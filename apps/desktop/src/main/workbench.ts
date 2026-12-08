@@ -1,8 +1,10 @@
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessDeployment, HarnessRun, WorkspaceResult } from '../shared/interface';
+import type { HarnessDeployment, HarnessRun, HarnessRunHistoryPage, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
+const historyCursor = /^[A-Za-z0-9_-]{1,512}$/u;
+const historyPageSize = 20;
 const maxDeployments = 100;
 const maxRuns = 128;
 const maxResponseBytes = 2 * 1024 * 1024;
@@ -20,7 +22,12 @@ type Target = HarnessDeployment & {
   budget_policy_id: string;
 };
 
-type RunLocation = { target: Target; terminal?: HarnessRun };
+type RunLocation = {
+  target: Target;
+  deploymentRevisionId: string;
+  reply?: { last: number; after: number; text: string };
+  textRead?: Promise<string>;
+};
 type Submission = { target: Target; input: string; sending: boolean };
 
 class WorkbenchError extends Error {}
@@ -47,13 +54,15 @@ function identifier(value: unknown): string {
 function parseTarget(value: unknown): Target {
   const target = object(value);
   if (target.harness !== 'hermes' || typeof target.name !== 'string' || !target.name.trim()
-    || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)) {
+    || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
+    || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return {
     id: identifier(target.id),
     name: target.name,
     harness: target.harness,
+    ...(target.can_submit === undefined ? {} : { canSubmit: target.can_submit }),
     organization_id: identifier(target.organization_id),
     project_id: identifier(target.project_id),
     session_id: identifier(target.session_id),
@@ -95,6 +104,10 @@ async function jsonResponse(response: Response): Promise<Record<string, unknown>
 
 function projectPath(target: Target): string {
   return `/v1/organizations/${target.organization_id}/projects/${target.project_id}`;
+}
+
+function sessionPath(target: Target): string {
+  return `${projectPath(target)}/sessions/${target.session_id}`;
 }
 
 export class DesktopWorkbench {
@@ -139,6 +152,11 @@ export class DesktopWorkbench {
     if (response.status === 404 && path.endsWith('/run-submissions:lookup')) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
+      throw new WorkbenchError('business_unavailable');
+    }
+    if (response.status === 404 && expectedStatus === 200) {
+      const problem = await jsonResponse(response);
+      if (problem.code === 'NOT_FOUND') throw new WorkbenchError('history_not_found');
       throw new WorkbenchError('business_unavailable');
     }
     if ([400, 409, 422, 429].includes(response.status)) {
@@ -194,7 +212,7 @@ export class DesktopWorkbench {
         }
         this.negotiated = true;
       }
-      const body = await this.request('/v1/workbench/deployments', 200);
+      const body = await this.request('/v1/workbench/deployments?include_history=true', 200);
       if (!Array.isArray(body.deployments) || body.deployments.length > maxDeployments) {
         throw new WorkbenchError('invalid_workbench_response');
       }
@@ -203,7 +221,57 @@ export class DesktopWorkbench {
       const indexed = new Map(targets.map(target => [target.id, target]));
       if (indexed.size !== targets.length) throw new WorkbenchError('invalid_workbench_response');
       this.targets = indexed;
-      return { deployments: targets.map(({ id, name, harness }) => ({ id, name, harness })) };
+      return { deployments: targets.map(({ id, name, harness, canSubmit }) => ({
+        id, name, harness, ...(canSubmit === undefined ? {} : { canSubmit }),
+      })) };
+    });
+  }
+
+  private rememberRun(id: string, target: Target, deploymentRevisionId: string): void {
+    const previous = this.runs.get(id);
+    const location = previous && sessionPath(previous.target) === sessionPath(target)
+      && previous.target.id === target.id && previous.deploymentRevisionId === deploymentRevisionId
+      ? previous : { target, deploymentRevisionId };
+    this.runs.delete(id);
+    this.runs.set(id, location);
+    if (this.runs.size > maxRuns) this.runs.delete(this.runs.keys().next().value!);
+  }
+
+  history(deploymentId: unknown, cursor: unknown): Promise<WorkspaceResult<HarnessRunHistoryPage>> {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)
+        || (cursor !== undefined && (typeof cursor !== 'string' || !historyCursor.test(cursor)))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const target = this.targets.get(deploymentId);
+      if (!target) throw new WorkbenchError('deployment_changed');
+      const query = new URLSearchParams({ limit: String(historyPageSize) });
+      if (cursor !== undefined) query.set('cursor', cursor);
+      const body = await this.request(`${sessionPath(target)}/runs?${query}`, 200);
+      const nextCursor = body.next_cursor;
+      if (!Array.isArray(body.runs) || body.runs.length > historyPageSize
+        || (nextCursor !== null && (typeof nextCursor !== 'string' || !historyCursor.test(nextCursor)
+          || nextCursor === cursor || body.runs.length !== historyPageSize))) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      const records = body.runs.map(value => {
+        const record = object(value);
+        const id = identifier(record.id);
+        const revision = identifier(record.deployment_revision_id);
+        const state = HARNESS_RUN_STATES.find(candidate => candidate === record.state);
+        const { accepted_at: acceptedAt, prompt_preview: promptPreview } = record;
+        if (!state || typeof acceptedAt !== 'string' || acceptedAt.length > 40 || !Number.isFinite(Date.parse(acceptedAt))
+          || typeof promptPreview !== 'string' || promptPreview.length > 400 || [...promptPreview].length > 200) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        return { item: { id, state, acceptedAt, promptPreview }, revision };
+      });
+      if (new Set(records.map(({ item }) => item.id)).size !== records.length) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      this.signal.signal.throwIfAborted();
+      for (const { item, revision } of records) this.rememberRun(item.id, target, revision);
+      return { runs: records.map(({ item }) => item), nextCursor };
     });
   }
 
@@ -220,11 +288,12 @@ export class DesktopWorkbench {
       if (previous?.sending) throw new WorkbenchError('business_unavailable');
       const target = previous?.target ?? this.targets.get(deploymentId);
       if (!target) throw new WorkbenchError('deployment_changed');
+      if (!previous && target.canSubmit === false) throw new WorkbenchError('deployment_changed');
       if (!previous && this.submissions.size >= maxRuns) throw new WorkbenchError('business_unavailable');
       const submission = previous ?? { target, input, sending: false };
       this.submissions.set(key, submission);
       submission.sending = true;
-      const path = `${projectPath(target)}/sessions/${target.session_id}`;
+      const path = sessionPath(target);
       const headers = { 'idempotency-key': key };
       try {
         let receipt: Record<string, unknown> | undefined;
@@ -251,9 +320,7 @@ export class DesktopWorkbench {
         const id = identifier(receipt.run_id);
         this.signal.signal.throwIfAborted();
         this.submissions.delete(key);
-        this.runs.delete(id);
-        this.runs.set(id, { target });
-        if (this.runs.size > maxRuns) this.runs.delete(this.runs.keys().next().value!);
+        this.rememberRun(id, target, target.deployment_revision_id);
         const run: HarnessRun = { id, deploymentId, state: 'accepted' };
         return { run };
       } catch (error) {
@@ -277,36 +344,47 @@ export class DesktopWorkbench {
       if (!location) throw new WorkbenchError('invalid_workbench_input');
       const { target } = location;
       const path = `${projectPath(target)}/runs/${runId}`;
-      const snapshot = await this.request(path, 200);
+      const snapshot = await this.request(`${path}?include_prompt=true`, 200);
       const raw = object(snapshot.run);
       const scope = object(raw.scope);
       const state = HARNESS_RUN_STATES.find(candidate => candidate === raw.state);
       if (raw.id !== runId || raw.session_id !== target.session_id
-        || raw.deployment_revision_id !== target.deployment_revision_id
+        || raw.deployment_revision_id !== location.deploymentRevisionId
         || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || !state) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       const run: HarnessRun = { id: runId, deploymentId: target.id, state };
+      if (snapshot.prompt !== undefined) {
+        if (typeof snapshot.prompt !== 'string' || snapshot.prompt.length > 131072
+          || [...snapshot.prompt].length > 65536) throw new WorkbenchError('invalid_workbench_response');
+        run.prompt = snapshot.prompt;
+      }
       if (state === 'succeeded') {
-        if (location.terminal) return { run: location.terminal };
         const last = snapshot.last_seq;
-        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1) {
+        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1 || last > 256 * eventPageSize) {
           throw new WorkbenchError('invalid_workbench_response');
         }
-        const reply = await this.readReply(path, runId, last);
+        const reply = await this.readReply(path, runId, last, location);
         if (reply) run.reply = reply;
         else run.message = '本次运行已结束，服务器未记录文本回复。';
-        location.terminal = run;
       }
       return { run };
     });
   }
 
-  private async readReply(path: string, runId: string, last: number): Promise<string> {
+  private async readReply(path: string, runId: string, last: number, location: RunLocation): Promise<string> {
+    if (location.reply && location.reply.last !== last) throw new WorkbenchError('invalid_workbench_response');
+    const progress = location.reply ??= { last, after: 0, text: '' };
+    if (progress.after === last) return progress.text;
+    location.textRead ??= this.readReplyPages(path, runId, progress).finally(() => { delete location.textRead; });
+    return location.textRead;
+  }
+
+  private async readReplyPages(path: string, runId: string, progress: NonNullable<RunLocation['reply']>): Promise<string> {
     const deadline = AbortSignal.timeout(12_000);
-    let after = 0;
-    let text = '';
-    for (let page = 0; page < 256 && after < last; page++) {
+    const { last } = progress;
+    while (progress.after < last) {
+      let { after, text } = progress;
       const result = await this.request(`${path}/events?after=${after}&limit=${eventPageSize}`, 200, undefined, deadline);
       if (result.run_id !== runId || !Array.isArray(result.events) || !result.events.length || result.events.length > eventPageSize) {
         throw new WorkbenchError('invalid_workbench_response');
@@ -330,8 +408,9 @@ export class DesktopWorkbench {
       if (result.next_after !== after || result.has_more !== (after < last)) {
         throw new WorkbenchError('invalid_workbench_response');
       }
+      progress.after = after;
+      progress.text = text;
     }
-    if (after !== last) throw new WorkbenchError('invalid_workbench_response');
-    return text;
+    return progress.text;
   }
 }

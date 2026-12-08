@@ -167,6 +167,60 @@
             }
           }
         ]
+      },
+      "get": {
+        "operationId": "listSessionRuns",
+        "description": "List this authorized session’s persisted Runs in descending acceptance order. A stable keyset preserves microsecond precision and uses the Run ID as a tie-breaker. Authorization is checked on every page independently of deployment readiness.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next_cursor from the preceding page of this session.",
+            "schema": {
+              "$ref": "#/components/schemas/RunHistoryCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized Run summaries and pagination continuation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHistoryPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ]
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}": {
@@ -223,6 +277,17 @@
         "security": [
           {
             "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_prompt",
+            "in": "query",
+            "required": false,
+            "description": "Include the persisted instruction in this authorized snapshot.",
+            "schema": {
+              "const": "true"
+            }
           }
         ]
       }
@@ -1248,7 +1313,7 @@
     "/v1/workbench/deployments": {
       "get": {
         "operationId": "listWorkbenchDeployments",
-        "description": "List at most 100 distinct, ready Hermes targets in projects where the current subject can send instructions. Each target binds a server-provisioned session to immutable deployment and configuration revisions, an input snapshot and a budget policy. Submission must reauthorize the subject and revalidate all references.",
+        "description": "List at most 100 distinct, ready Hermes targets in projects where the current subject can send instructions. Each target binds a server-provisioned session to immutable deployment and configuration revisions, an input snapshot and a budget policy. Submission must reauthorize the subject and revalidate all references. With include_history=true, list enabled session targets the subject can read, including deployments temporarily unable to accept a new Run.",
         "responses": {
           "200": {
             "description": "Authorized desktop deployment targets",
@@ -1274,6 +1339,17 @@
         "security": [
           {
             "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_history",
+            "in": "query",
+            "required": false,
+            "description": "Include enabled readable session targets even when submission is unavailable, and return can_submit.",
+            "schema": {
+              "const": "true"
+            }
           }
         ]
       }

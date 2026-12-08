@@ -23,6 +23,7 @@ type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_tar
   id: string;
   name: string;
   harness: 'hermes';
+  can_submit?: boolean;
 };
 export type SubmitRun = {
   deployment_revision_id: string;
@@ -71,19 +72,20 @@ const targetFields = sql`t.organization_id, t.project_id, t.session_id, t.worksp
   t.deployment_id, t.deployment_name, t.deployment_revision_id, t.configuration_revision_id,
   t.input_snapshot_id, t.budget_policy_id, t.execution_target_id`;
 
-export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string): Promise<readonly WorkbenchDeploymentTarget[]> {
+export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string, includeHistory = false): Promise<readonly WorkbenchDeploymentTarget[]> {
   return inScope(db, principal, async (tx) => {
+    const ready = currentEpoch ? sql`harniqo.hermes_execution_ready(t.organization_id, t.project_id, t.principal_id,
+      t.execution_target_id, t.deployment_revision_id, t.workspace_id, ${currentEpoch}::uuid)` : sql`true`;
     const { rows } = await sql<WorkbenchDeploymentTarget>`
       SELECT t.deployment_id AS id, t.deployment_name AS name, 'hermes' AS harness,
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
+        ${includeHistory ? sql`, (m.can_submit AND ${ready}) AS can_submit` : sql``}
       FROM harniqo.run_targets t
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
       WHERE t.organization_id = ${principal.organizationId}
         AND t.principal_id = ${principal.principalId}
-        AND m.can_submit AND t.enabled
-        ${currentEpoch ? sql`AND harniqo.hermes_execution_ready(t.organization_id, t.project_id, t.principal_id,
-          t.execution_target_id, t.deployment_revision_id, t.workspace_id, ${currentEpoch}::uuid)` : sql``}
+        AND t.enabled AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND ${ready}`}
       ORDER BY t.deployment_name, t.deployment_id LIMIT 100`.execute(tx);
     return rows;
   });
@@ -194,7 +196,36 @@ export function lookupRunSubmission(
   });
 }
 
-export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string): Promise<object> {
+type HistoryEntry = { id: string; deployment_revision_id: string; accepted_at: string; state: string; prompt_preview: string };
+type HistoryPosition = { acceptedAt: string; id: string };
+
+export function listSessionRuns(
+  db: Db, scope: ProjectPrincipal, sessionId: string, limit: number, position?: HistoryPosition,
+): Promise<readonly HistoryEntry[]> {
+  return inScope(db, scope, async (tx) => {
+    await checkMembership(tx, scope, false);
+    const { rows } = await sql<{ runs: HistoryEntry[] }>`
+      SELECT COALESCE((
+        SELECT jsonb_agg(to_jsonb(item) ORDER BY item.accepted_at DESC, item.id DESC) FROM (
+          SELECT r.id, r.deployment_revision_id, r.state, left(r.prompt, 200) AS prompt_preview,
+            to_char(r.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS accepted_at
+          FROM harniqo.runs r
+          WHERE (r.organization_id, r.project_id, r.principal_id, r.session_id) =
+            (t.organization_id, t.project_id, t.principal_id, t.session_id)
+            ${position ? sql`AND (r.accepted_at, r.id) < (${position.acceptedAt}::timestamptz, ${position.id}::uuid)` : sql``}
+          ORDER BY r.accepted_at DESC, r.id DESC LIMIT ${limit + 1}
+        ) item
+      ), '[]'::jsonb) AS runs
+      FROM harniqo.run_targets t
+      WHERE t.organization_id = ${scope.organizationId} AND t.project_id = ${scope.projectId}
+        AND t.principal_id = ${scope.principalId} AND t.session_id = ${sessionId}`.execute(tx);
+    const row = rows[0];
+    if (!row) throw new RunStoreError('NOT_FOUND');
+    return row.runs;
+  });
+}
+
+export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string, includePrompt = false): Promise<object> {
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
     const { rows } = await sql<{ snapshot: object }>`
@@ -211,7 +242,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string):
         'last_seq', r.last_seq,
         'snapshot_at', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'pending_approvals', '[]'::jsonb, 'pending_inputs', '[]'::jsonb
-      ) AS snapshot
+      ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessDeployment, HarnessRun } from '../shared/interface';
+import type { HarnessDeployment, HarnessRun, HarnessRunHistoryItem } from '../shared/interface';
 
 const maxInputLength = 16_384;
 const pollInterval = 1_000;
-const pollWindow = 120_000;
+const maxReconnectInterval = 10_000;
+const runDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 
 const errors: Record<string, string> = {
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
@@ -15,6 +16,8 @@ const errors: Record<string, string> = {
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
   version_incompatible: '客户端和平台的接口版本不兼容。请联系管理员。',
+  cursor_expired: '此历史位置已失效。请回到最新记录。',
+  history_not_found: '此记录已不可用。请刷新历史。',
   quota_exceeded: '当前会话已有任务，或项目已达到运行配额。指令已保留。',
   budget_exceeded: '项目运行预算不足。指令已保留。',
 };
@@ -40,8 +43,13 @@ type Command = { key: string; deployment: HarnessDeployment; input: string };
 
 type Execution = { status: 'idle' | 'sending' }
   | { status: 'rejected'; error: string }
-  | { status: 'unconfirmed'; command: Command; error: string }
-  | { status: 'received'; command: Command; run: HarnessRun };
+  | { status: 'unconfirmed'; command: Command; error: string };
+
+type HistoryPage = { status: 'loading' } | { status: 'loaded'; runs: HarnessRunHistoryItem[]; nextCursor: string | null }
+  | { status: 'error'; error: string };
+
+type RunSelection = HarnessRunHistoryItem & { submitted?: HarnessRun };
+type RunDetail = { selection: RunSelection; run: HarnessRun | undefined; issue?: string };
 
 function isTerminal(state: HarnessRun['state']): boolean {
   return state === 'succeeded' || state === 'failed' || state === 'cancelled';
@@ -51,19 +59,70 @@ function errorMessage(error: string): string {
   return (Object.hasOwn(errors, error) && errors[error]) || '操作未完成，请重试。';
 }
 
+function useRunDetail(selection: RunSelection | undefined) {
+  const [detail, setDetail] = useState<RunDetail>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!selection) return;
+    const selected = selection;
+    let current = true;
+    let interval = pollInterval;
+    let timer = window.setTimeout(() => void read(), 0);
+
+    async function read() {
+      const result = await window.harniqo.readHarnessRun(selected.id)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!current) return;
+      if (!result.ok) {
+        const retrying = result.error === 'business_unavailable';
+        setDetail(last => ({
+          selection: selected,
+          run: retrying && last?.selection === selected ? last.run : undefined,
+          issue: result.error,
+        }));
+        if (retrying) {
+          timer = window.setTimeout(() => void read(), interval);
+          interval = Math.min(interval * 2, maxReconnectInterval);
+        }
+        return;
+      }
+      setDetail({ selection: selected, run: result.run });
+      interval = pollInterval;
+      if (!isTerminal(result.run.state)) timer = window.setTimeout(() => void read(), interval);
+    }
+
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [selection, attempt]);
+
+  return { detail: detail?.selection === selection ? detail : undefined, retry: () => setAttempt(value => value + 1) };
+}
+
 export function Workbench() {
   const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [pollIssue, setPollIssue] = useState<string>();
+  const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [pages, setPages] = useState<(string | null)[]>([null]);
+  const [selection, setSelection] = useState<RunSelection>();
+  const [trackedRun, setTrackedRun] = useState<RunSelection>();
   const sending = useRef(false);
   const deployment = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
-  const run = execution.status === 'received' ? execution.run : undefined;
-  const activeRunId = run && !isTerminal(run.state) ? run.id : undefined;
-  const busy = execution.status === 'sending' || execution.status === 'unconfirmed' || !!activeRunId;
+  const cursor = pages.at(-1) ?? undefined;
+  const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
+  const active = useRunDetail(trackedRun);
+  const historical = useRunDetail(selectedIsTracked ? undefined : selection);
+  const { detail, retry } = selectedIsTracked ? active : historical;
+  const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
+  const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
+  const submitting = execution.status === 'sending' || execution.status === 'unconfirmed';
+  const canSubmit = !!deployment && deployment.canSubmit !== false && !activeRun && history.status === 'loaded';
 
   useEffect(() => {
     let current = true;
@@ -76,8 +135,9 @@ export function Workbench() {
       }
       const { deployments } = result;
       setCatalog({ status: 'loaded', deployments });
-      setDeploymentId(selected => deployments.some(item => item.id === selected) ? selected
-        : deployments.length === 1 ? deployments[0]?.id ?? '' : '');
+      const selected = deployments.some(item => item.id === deploymentId) ? deploymentId
+        : deployments.length === 1 ? deployments[0]?.id ?? '' : '';
+      if (selected !== deploymentId) changeDeployment(selected);
     }, 0);
     return () => {
       current = false;
@@ -86,36 +146,53 @@ export function Workbench() {
   }, [catalogAttempt]);
 
   useEffect(() => {
-    if (!activeRunId) return;
-    const runId = activeRunId;
-    const deadline = Date.now() + pollWindow;
+    if (!deploymentId) return;
     let current = true;
-    let timer = window.setTimeout(() => void poll(), pollInterval);
-
-    async function poll() {
-      const result = await window.harniqo.readHarnessRun(runId).catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+    const timer = window.setTimeout(async () => {
+      const page = await window.harniqo.listHarnessRuns(deploymentId, cursor)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
-      if (!result.ok) {
-        setPollIssue(errorMessage(result.error));
+      if (!page.ok) {
+        setHistory({ status: 'error', error: page.error });
+        if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(page.error)) {
+          setSelection(undefined);
+          setTrackedRun(undefined);
+        }
         return;
       }
-      setExecution(state => state.status === 'received' && state.run.id === runId ? { ...state, run: result.run } : state);
-      if (isTerminal(result.run.state)) return;
-      if (Date.now() >= deadline) {
-        setPollIssue('暂未收到最终状态。可继续查看此运行的状态。');
-      } else {
-        timer = window.setTimeout(() => void poll(), pollInterval);
+      setHistory({ status: 'loaded', runs: page.runs, nextCursor: page.nextCursor });
+      if (!cursor) {
+        const outstanding = page.runs.find(item => !isTerminal(item.state));
+        if (outstanding) {
+          setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
+        }
+        setSelection(previous => previous ?? outstanding ?? page.runs[0]);
       }
-    }
-
+    }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [activeRunId, pollAttempt]);
+  }, [deploymentId, cursor, historyAttempt]);
+
+  function changeDeployment(id: string) {
+    if (id === deploymentId) return;
+    setDeploymentId(id);
+    setExecution({ status: 'idle' });
+    setDraft('');
+    setSelection(undefined);
+    setTrackedRun(undefined);
+    selectPage([null]);
+  }
+
+  function selectPage(nextPages: (string | null)[]) {
+    setHistory({ status: 'loading' });
+    setPages(nextPages);
+    setHistoryAttempt(attempt => attempt + 1);
+  }
 
   function refreshCatalog() {
-    if (busy || catalog.status === 'loading') return;
+    if (submitting || catalog.status === 'loading') return;
     if (execution.status === 'rejected') setExecution({ status: 'idle' });
     setCatalog({ status: 'loading' });
     setCatalogAttempt(attempt => attempt + 1);
@@ -125,13 +202,19 @@ export function Workbench() {
     if (sending.current) return;
     sending.current = true;
     setExecution({ status: 'sending' });
-    setPollIssue(undefined);
     try {
       const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
+        const submitted: RunSelection = {
+          id: result.run.id, state: result.run.state, acceptedAt: new Date().toISOString(),
+          promptPreview: command.input, submitted: result.run,
+        };
         setDraft('');
-        setExecution({ status: 'received', command, run: result.run });
+        setSelection(submitted);
+        setTrackedRun(submitted);
+        setExecution({ status: 'idle' });
+        selectPage([null]);
       } else if (result.error === 'business_unavailable' || result.error === 'invalid_workbench_response'
         || (confirming && result.error === 'sign_in_required')) {
         setExecution({ status: 'unconfirmed', command, error: result.error });
@@ -145,7 +228,7 @@ export function Workbench() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || sending.current || !deployment || !draft.trim()) return;
+    if (submitting || sending.current || !canSubmit || !deployment || !draft.trim()) return;
     void send({ key: window.crypto.randomUUID(), deployment, input: draft });
   }
 
@@ -153,21 +236,21 @@ export function Workbench() {
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
         <h2 id="workbench-title">Harness 工作台</h2>
-        <button type="button" disabled={busy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <button type="button" disabled={submitting || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可用的 Hermes 部署。请联系项目管理员。</p>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <form className="workbench-form" onSubmit={submit}>
         <label htmlFor="harness-deployment">Harness 部署</label>
-        <select id="harness-deployment" value={deploymentId} disabled={busy} required onChange={event => setDeploymentId(event.currentTarget.value)}>
+        <select id="harness-deployment" value={deploymentId} disabled={submitting} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={busy}
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || deployment.canSubmit === false}
           onChange={event => setDraft(event.currentTarget.value)} />
-        <button id="harness-submit" type="submit" disabled={busy || !deployment || !draft.trim()}>下发指令</button>
+        <button id="harness-submit" type="submit" disabled={submitting || !canSubmit || !draft.trim()}>下发指令</button>
       </form>}
       {execution.status === 'sending' && <p role="status">正在提交指令…</p>}
       {execution.status === 'rejected' && <p className="probe-error" role="alert">{errorMessage(execution.error)}</p>}
@@ -175,28 +258,67 @@ export function Workbench() {
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
         <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>
       </div>}
-      {execution.status === 'received' && <section className="workbench-run" aria-labelledby="run-title"
-        data-run-state={execution.run.state} data-run-id={execution.run.id}>
-        <h3 id="run-title">{execution.command.deployment.name}</h3>
-        <p className="workbench-run-id">运行编号 <bdi>{execution.run.id}</bdi></p>
-        <div className="workbench-turn">
-          <h4>下发指令</h4>
-          <p>{execution.command.input}</p>
-        </div>
-        <div aria-live="polite">
-          <p className="workbench-run-status">{statusLabels[execution.run.state]}</p>
-          {execution.run.message && <p className="workbench-run-message">{execution.run.message}</p>}
-          {execution.run.reply && <div className="workbench-turn workbench-reply">
-            <h4>Hermes 回复</h4>
-            <p>{execution.run.reply}</p>
+      {deployment?.canSubmit === false && <p role="status">此部署当前只可查看历史。可刷新部署以检查是否恢复下发。</p>}
+      {activeRun && !selectedIsTracked && <div className="workbench-notice">
+        <p>此会话有未结束的运行。</p>
+        <button type="button" onClick={() => setSelection(trackedRun)}>查看当前运行</button>
+      </div>}
+      {deployment && <div className="workbench-session">
+        <section className="workbench-history" aria-labelledby="history-title" data-history-state={history.status}>
+          <div className="workbench-heading">
+            <h3 id="history-title">会话历史</h3>
+            <button type="button" disabled={history.status === 'loading'} onClick={() => selectPage(pages)}>刷新历史</button>
+          </div>
+          {history.status === 'loading' && <p role="status">正在读取会话历史…</p>}
+          {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
+          {history.status === 'loaded' && (history.runs.length > 0 ? <ul className="workbench-history-list">
+            {history.runs.map(item => <li key={item.id}>
+              <button type="button" data-history-run-id={item.id} aria-pressed={selection?.id === item.id}
+                onClick={() => setSelection(item)}>
+                <span className="workbench-history-preview">{item.promptPreview}</span>
+                <span className="workbench-history-meta">
+                  <time dateTime={item.acceptedAt}>{runDate.format(new Date(item.acceptedAt))}</time>
+                  <span>{statusLabels[active.detail?.run?.id === item.id ? active.detail.run.state : item.state]}</span>
+                </span>
+              </button>
+            </li>)}
+          </ul> : <p>此页没有运行记录。</p>)}
+          {(pages.length > 1 || history.status === 'loaded' && history.nextCursor) && <div className="workbench-history-pages">
+            {pages.length > 1 && <>
+              <button type="button" onClick={() => selectPage(pages.slice(0, -1))}>较新记录</button>
+              <button type="button" onClick={() => selectPage([null])}>回到最新</button>
+            </>}
+            {history.status === 'loaded' && history.nextCursor && <button type="button"
+              onClick={() => selectPage([...pages, history.nextCursor])}>较早记录</button>}
           </div>}
-          {execution.run.state === 'succeeded' && !execution.run.reply && !execution.run.message && <p>服务器未返回文本回复。</p>}
-        </div>
-        {pollIssue && <div className="workbench-notice">
-          <p className="probe-error" role="alert">{pollIssue}</p>
-          <button type="button" onClick={() => { setPollIssue(undefined); setPollAttempt(attempt => attempt + 1); }}>继续查看状态</button>
-        </div>}
-      </section>}
+        </section>
+        {selection && <section className="workbench-run" aria-labelledby="run-title"
+          data-run-state={run?.state} data-run-id={selection.id}
+          data-run-read-state={detail?.issue === 'business_unavailable' ? 'reconnecting' : detail?.issue ? 'error'
+            : detail?.run ? 'loaded' : 'loading'}>
+          <h3 id="run-title">{deployment.name}</h3>
+          <p className="workbench-run-id">运行编号 <bdi>{selection.id}</bdi></p>
+          {run && <div className="workbench-turn">
+            <h4>下发指令</h4>
+            <p>{run.prompt ?? selection.promptPreview}</p>
+          </div>}
+          <div aria-live="polite">
+            {!run && !detail?.issue && <p>正在读取运行详情…</p>}
+            {run && <p className="workbench-run-status">{statusLabels[run.state]}</p>}
+            {run?.message && <p className="workbench-run-message">{run.message}</p>}
+            {run?.reply && <div className="workbench-turn workbench-reply">
+              <h4>Hermes 回复</h4>
+              <p>{run.reply}</p>
+            </div>}
+          </div>
+          {detail?.issue && <div className="workbench-notice">
+            <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
+              {detail.issue === 'business_unavailable' ? '连接暂时中断，正在重新读取运行状态…' : errorMessage(detail.issue)}
+            </p>
+            <button type="button" onClick={retry}>立即查看状态</button>
+          </div>}
+        </section>}
+      </div>}
     </section>
   );
 }

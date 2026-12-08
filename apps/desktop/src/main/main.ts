@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
-  LIST_HARNESS_DEPLOYMENTS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
+  LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
@@ -39,7 +39,7 @@ let login: AbortController | undefined;
 let workbench: DesktopWorkbench | undefined;
 let smokeFinished = false;
 const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 250_000
-  : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] ? 150_000 : 25_000;
+  : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
 const smokeTimer = smoke ? setTimeout(() => finishSmoke(new Error('NATIVE_SMOKE_TIMEOUT')), smokeTimeout) : undefined;
 
 function finishSmoke(error?: Error, receipt?: object): void {
@@ -174,6 +174,11 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return workbench?.list() ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(LIST_HARNESS_RUNS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.history(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(START_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

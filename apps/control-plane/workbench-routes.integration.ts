@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -51,7 +51,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   assert.equal(adminUrl.hostname, host);
   assert.equal(adminUrl.pathname, '/harniqo_workbench_route_test');
   assert.equal(adminUrl.search, '');
-  const temp = await mkdtemp(join(tmpdir(), 'harniqo-workbench-routes-'));
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'harniqo-workbench-routes-')));
   const roles = ['harniqo_migrator', 'harniqo_control', 'harniqo_worker'].map(name => {
     const url = new URL(adminUrl.href);
     url.username = name;
@@ -66,6 +66,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const workspaceId = randomUUID();
   const sessionId = randomUUID();
   const principalId = randomUUID();
+  const otherPrincipalId = randomUUID();
   const executionId = randomUUID();
   const runtimeInstanceId = randomUUID();
   const harnessReleaseId = randomUUID();
@@ -95,13 +96,16 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/001-first-run.sql', './workbench-access/002-external-identities.sql',
       './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
       './workbench-execution/005-runtime-readiness.sql',
+      './workbench-store/006-session-run-history.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
       for (const migration of migrations) await sql.raw(migration).execute(tx);
-      await sql`INSERT INTO harniqo.project_memberships VALUES (${organizationId}, ${projectId}, ${principalId}, true, true)`.execute(tx);
+      await sql`INSERT INTO harniqo.project_memberships VALUES (${organizationId}, ${projectId}, ${principalId}, true, true),
+        (${organizationId}, ${projectId}, ${otherPrincipalId}, true, false)`.execute(tx);
       await sql`INSERT INTO harniqo.external_identities (issuer, subject, organization_id, principal_id)
         VALUES (${issuer}, 'authorized', ${organizationId}, ${principalId}),
+          (${issuer}, 'other-principal', ${organizationId}, ${otherPrincipalId}),
           (${issuer}, 'no-project', ${organizationId}, ${randomUUID()})`.execute(tx);
       await sql`INSERT INTO harniqo.run_targets (
         organization_id, project_id, principal_id, session_id, workspace_id, deployment_id, deployment_name,
@@ -257,6 +261,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       .setIssuer(issuer).setAudience(audience).setSubject(sub).setIssuedAt().setExpirationTime('2 minutes').sign(privateKey);
     const bearer = await jwt('authorized');
     const denied = await jwt('no-project');
+    const otherPrincipal = await jwt('other-principal');
     const http = (path: string, token?: string, input?: unknown, key?: string) => fetch(origin + path, {
       method: input === undefined ? 'GET' : 'POST',
       headers: {
@@ -267,6 +272,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     const list = '/v1/workbench/deployments';
+    const readableList = list + '?include_history=true';
+    const history = sessionPath + '/runs';
+    const runPath = (id: string) => projectPath + '/runs/' + id;
     assert.equal((await http('/v1/auth/discovery')).status, 200);
     assert.equal((await http(list)).status, 401);
     assert.equal((await http(list, await jwt('authorized', 'ID'))).status, 401);
@@ -276,10 +284,22 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http('/v1/handshakes', bearer, handshake)).status, 200);
     const deployments = await (await http(list, bearer)).json() as { deployments: { session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
+    assert.deepEqual(await (await http(readableList, bearer)).json(), {
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true })),
+    });
+    assert.deepEqual(await (await http(history, bearer)).json(), { runs: [], next_cursor: null });
+    assert.equal((await http(history)).status, 401);
+    assert.equal((await http(history, denied)).status, 403);
+    assert.equal((await http(history, otherPrincipal)).status, 404);
+    const unrelatedProject = `/v1/organizations/${organizationId}/projects/${randomUUID()}`;
+    assert.equal((await http(`${unrelatedProject}/sessions/${sessionId}/runs`, bearer)).status, 403);
     const key = randomUUID();
     assert.equal((await http(sessionPath + '/runs', denied, submission, key)).status, 403);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${randomUUID()}`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
+    assert.deepEqual(await (await http(readableList, bearer)).json(), {
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false })),
+    });
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${epoch}`.execute(owner);
@@ -322,8 +342,62 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       console.log(JSON.stringify({ liveHarness: true, runId: receipt.run_id, ...native.rows[0],
         requestedModel, replyMatched: true, terminalWriterStopped: true, servedModelReported: false }));
     }
+    await backgroundWorker.stop();
+    backgroundWorker = undefined;
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() - interval '1 second'`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
+    const fixturePrompt = '🧪'.repeat(201);
+    const sameTimeLowId = '10000000-0000-4000-8000-000000000001';
+    const sameTimeHighId = '10000000-0000-4000-8000-000000000002';
+    const olderHighId = '10000000-0000-4000-8000-000000000003';
+    await sql`INSERT INTO harniqo.runs (
+      organization_id, project_id, principal_id, id, session_id, workspace_id, deployment_revision_id,
+      configuration_revision_id, input_snapshot_id, budget_policy_id, execution_target_id, required_capabilities,
+      prompt, state, revision, last_seq, accepted_at, ended_at
+    ) SELECT r.organization_id, r.project_id, r.principal_id, previous.id, r.session_id, r.workspace_id,
+      r.deployment_revision_id, r.configuration_revision_id, r.input_snapshot_id, r.budget_policy_id,
+      r.execution_target_id, ARRAY[]::text[], ${fixturePrompt}, 'failed', 1, 1, previous.accepted_at, previous.accepted_at
+    FROM harniqo.runs r CROSS JOIN (VALUES
+      (${sameTimeLowId}::uuid, '2024-01-01T00:00:00.123456Z'::timestamptz),
+      (${sameTimeHighId}::uuid, '2024-01-01T00:00:00.123456Z'::timestamptz),
+      (${olderHighId}::uuid, '2024-01-01T00:00:00.123455Z'::timestamptz)
+    ) previous(id, accepted_at) WHERE r.id = ${receipt.run_id}::uuid`.execute(owner);
+
+    // A page stays readable with no live worker lease and without submit permission.
+    await sql`UPDATE harniqo.project_memberships SET can_submit = false
+      WHERE principal_id = ${principalId}::uuid`.execute(owner);
+    const historyResponse = await http(history + '?limit=2', bearer);
+    assert.equal(historyResponse.status, 200);
+    assert.equal(historyResponse.headers.get('cache-control'), 'no-store');
+    const historyPage = await historyResponse.json() as {
+      runs: { id: string; state: string; prompt_preview: string }[]; next_cursor: string;
+    };
+    assert.deepEqual(historyPage.runs.map(run => run.id), [receipt.run_id, sameTimeHighId]);
+    assert.equal(historyPage.runs[0]?.state, 'succeeded');
+    assert.equal(historyPage.runs[1]?.prompt_preview, '🧪'.repeat(200));
+    assert.match(historyPage.next_cursor, /^[A-Za-z0-9_-]+$/u);
+    const next = await http(`${history}?limit=2&cursor=${historyPage.next_cursor}`, bearer);
+    assert.equal(next.status, 200);
+    const lastHistoryPage = await next.json() as typeof historyPage;
+    assert.deepEqual(lastHistoryPage.runs.map(run => run.id), [sameTimeLowId, olderHighId]);
+    assert.equal(lastHistoryPage.next_cursor, null);
+    assert.equal((await http(`${history}?limit=51`, bearer)).status, 400);
+    assert.equal((await http(`${history}?cursor=invalid`, bearer)).status, 400);
+    const anotherSessionHistory = `${projectPath}/sessions/${randomUUID()}/runs`;
+    assert.equal((await http(`${anotherSessionHistory}?cursor=${historyPage.next_cursor}`, bearer)).status, 400);
+    assert.equal((await http(anotherSessionHistory, bearer)).status, 404);
+
+    const defaultSnapshot = await (await http(runPath(sameTimeLowId), bearer)).json() as object;
+    assert.equal(Object.hasOwn(defaultSnapshot, 'prompt'), false);
+    const fullSnapshot = await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer);
+    assert.equal(fullSnapshot.status, 200);
+    assert.equal((await fullSnapshot.json() as { prompt: string }).prompt, fixturePrompt);
+    assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', otherPrincipal)).status, 404);
+    await sql`UPDATE harniqo.project_memberships SET can_read = false
+      WHERE principal_id = ${principalId}::uuid`.execute(owner);
+    assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
+    assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
+    assert.deepEqual(await (await http(readableList, bearer)).json(), { deployments: [] });
   } finally {
     await server?.close();
     await workbench?.close?.();

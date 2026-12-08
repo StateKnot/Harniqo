@@ -30,6 +30,7 @@ export interface DesktopInterface {
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;
   readonly signOut: () => Promise<void>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
+  readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
   readonly startHarnessRun: (deploymentId: string, input: string, key: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessRun: (runId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
 }
@@ -40,6 +41,7 @@ export interface HarnessDeployment {
   id: string;
   name: string;
   harness: 'hermes';
+  canSubmit?: boolean;
 }
 
 export const HARNESS_RUN_STATES = [
@@ -51,8 +53,21 @@ export interface HarnessRun {
   id: string;
   deploymentId: string;
   state: typeof HARNESS_RUN_STATES[number];
+  prompt?: string;
   reply?: string;
   message?: string;
+}
+
+export interface HarnessRunHistoryItem {
+  id: string;
+  state: HarnessRun['state'];
+  acceptedAt: string;
+  promptPreview: string;
+}
+
+export interface HarnessRunHistoryPage {
+  runs: HarnessRunHistoryItem[];
+  nextCursor: string | null;
 }
 
 export type PlatformProbe = { readonly issuer: string; readonly clientId: string; readonly requiresIdentityConfirmation: boolean } |
@@ -82,5 +97,6 @@ export const PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';

@@ -4,7 +4,7 @@ import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunEvents, readRunSnapshot,
+  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun } from './workbench-store/index.ts';
 
@@ -15,6 +15,8 @@ const sessionRoute = projectRoute + '/sessions/:sessionId';
 const runRoute = projectRoute + '/runs/:runId';
 const jsonLimit = 400 * 1024;
 const validateIdentifier = contractValidator<string>('Identifier');
+const validateTimestamp = contractValidator<string>('Timestamp');
+const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
@@ -23,6 +25,7 @@ const responseValidators = {
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
   RunSnapshot: contractValidator('RunSnapshot'),
+  RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator('EventPage'),
 };
 
@@ -127,6 +130,25 @@ function queryInteger(value: unknown, fallback: number, min: number, max: number
   return number;
 }
 
+function queryOptIn(query: Record<string, unknown>, name: string): boolean {
+  if (Object.keys(query).some(key => key !== name) || (query[name] !== undefined && query[name] !== 'true')) {
+    throw new WorkbenchProblem('VALIDATION_FAILED');
+  }
+  return query[name] === 'true';
+}
+
+function readHistoryCursor(value: unknown, sessionId: string) {
+  if (value === undefined) return;
+  if (!validateHistoryCursor(value)) throw new WorkbenchProblem('VALIDATION_FAILED');
+  const decoded = Buffer.from(value, 'base64url');
+  const [session, acceptedAt, id, ...extra] = decoded.toString('utf8').split('|');
+  if (decoded.toString('base64url') !== value || extra.length || session !== sessionId
+    || !validateTimestamp(acceptedAt) || !validateIdentifier(id)) {
+    throw new WorkbenchProblem('VALIDATION_FAILED');
+  }
+  return { acceptedAt, id };
+}
+
 function sendContract(reply: FastifyReply, definition: keyof typeof responseValidators, value: unknown, status = 200) {
   if (!responseValidators[definition](value)) throw new WorkbenchProblem('INTERNAL_ERROR');
   return reply.code(status).send(value);
@@ -166,8 +188,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return platform;
   });
 
-  server.get('/v1/workbench/deployments', async (request, reply) => {
-    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch);
+  server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {
+    const includeHistory = queryOptIn(request.query, 'include_history');
+    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory);
     return sendContract(reply, 'WorkbenchDeploymentList', { deployments });
   });
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
@@ -182,14 +205,30 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const accepted = await acceptRun(db, scope, session, key, input, reserveAndEnqueue);
     return sendContract(reply, 'AcceptedRun', accepted, 202);
   });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(sessionRoute + '/runs', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    const session = identifier(request.params.sessionId);
+    if (Object.keys(request.query).some(key => key !== 'cursor' && key !== 'limit')) {
+      throw new WorkbenchProblem('VALIDATION_FAILED');
+    }
+    const limit = queryInteger(request.query.limit, 20, 1, 50);
+    const position = readHistoryCursor(request.query.cursor, session);
+    const rows = await listSessionRuns(db, scope, session, limit, position);
+    const runs = rows.slice(0, limit);
+    const last = runs.at(-1);
+    const next_cursor = rows.length > limit && last
+      ? Buffer.from(`${session}|${last.accepted_at}|${last.id}`).toString('base64url') : null;
+    return sendContract(reply, 'RunHistoryPage', { runs, next_cursor });
+  });
   server.get<{ Params: RouteParams }>(sessionRoute + '/run-submissions::lookup', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const result = await lookupRunSubmission(db, scope, identifier(request.params.sessionId), idempotencyKey(request));
     return sendContract(reply, 'AcceptedRun', result);
   });
-  server.get<{ Params: RouteParams }>(runRoute, async (request, reply) => {
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
-    return sendContract(reply, 'RunSnapshot', await readRunSnapshot(db, scope, identifier(request.params.runId)));
+    const includePrompt = queryOptIn(request.query, 'include_prompt');
+    return sendContract(reply, 'RunSnapshot', await readRunSnapshot(db, scope, identifier(request.params.runId), includePrompt));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/events', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

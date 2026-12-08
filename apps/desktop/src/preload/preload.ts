@@ -7,6 +7,7 @@ const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL 
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 const readHarnessRunChannel: typeof import('../shared/interface').READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 const desktop: DesktopInterface = Object.freeze({
@@ -26,6 +27,7 @@ const desktop: DesktopInterface = Object.freeze({
     if (navigator.userActivation.isActive) await ipcRenderer.invoke(signOutChannel);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
+  listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),
   startHarnessRun: async (deploymentId: string, input: string, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key);

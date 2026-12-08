@@ -2870,6 +2870,12 @@
             ]
           },
           "maxItems": 32
+        },
+        "prompt": {
+          "description": "Original persisted instruction, present when include_prompt=true on the authorized snapshot request.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
         }
       },
       "required": [
@@ -3317,6 +3323,10 @@
         },
         "budget_policy_id": {
           "$ref": "#/$defs/Identifier"
+        },
+        "can_submit": {
+          "description": "Current submission availability. Present when include_history=true.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -3346,6 +3356,69 @@
       },
       "required": [
         "deployments"
+      ],
+      "additionalProperties": false
+    },
+    "RunHistoryCursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "RunHistoryEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "accepted_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "prompt_preview": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "accepted_at",
+        "prompt_preview",
+        "deployment_revision_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunHistoryPage": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/RunHistoryEntry"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RunHistoryCursor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "runs",
+        "next_cursor"
       ],
       "additionalProperties": false
     }
