@@ -1,6 +1,6 @@
 # Harniqo 开发方案与里程碑
 
-版本：1.5 · 日期：2026-10-30 · 状态：M0 进行中（4/8 已验收）；三种目标Runtime已有真实运行证据，KVM固定canary的82项NIC检查和三平台契约CI通过；生产执行准入及应用实现继续推进。正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)，MIT 许可证。
+版本：1.6 · 日期：2026-12-10 · 状态：全量开发阶段，完成开发后集中验收；M0 为 4/8 已验收，M1/M2 有已验证子项，逐项进度见 BACKLOG。正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)，MIT 许可证。
 
 本文与 [BACKLOG](BACKLOG.md)、[ACCEPTANCE](ACCEPTANCE.md)、[GLOSSARY](../../GLOSSARY.md) 共同构成后续开发基线，当前结果与证据边界见 [M0 执行证据索引](M0-RESULTS.md)。正式开发与服务端验收使用指定的服务器工作区；确切目录、机器连接、资源和端口实测记录保存在不进入开源仓库的 `.private/development-environment.md`。本地副本便于阅读，开发开始后以服务器工作区和对应 Git 提交中的计划为准。
 
@@ -163,8 +163,8 @@ flowchart LR
 
 ## 6. 后续开发执行方式
 
-每次从 BACKLOG 选依赖已满足的任务，先核对相关契约和验收用例，再实现、验证、记录证据。状态按 `TODO → IN_PROGRESS → IMPLEMENTED → VERIFIED → ACCEPTED` 推进；真实外部依赖缺失写 `BLOCKED` 并说明解除条件。
+2026-12-10 用户调整为**先完成全部开发，再集中验证**，具体执行以 [开发主线](MAINLINE.md#开发与集中验收顺序) 为准。九个里程碑、67 项任务和退出条件不变；阶段表的依赖继续约束正式验收，开发按实际实现依赖推进。
 
-提交代码、更新任务状态、保存测试报告和记录限制应在同一阶段完成。通过门槛后推进下一阶段，不把仅有页面、模拟流或安装成功称为功能完成。需要改变正式范围时，先更新本计划及受影响的验收条目；具体执行格式见 [ACCEPTANCE](ACCEPTANCE.md)。
+每次从 BACKLOG 选择可实现的下一任务，核对相关契约和验收用例，完成实现及必要开发检查，提交源码、记录待验项后继续开发。状态按 `TODO → IN_PROGRESS → IMPLEMENTED → VERIFIED → ACCEPTED` 推进；真实外部依赖缺失写 `BLOCKED` 并说明解除条件。完整联调和正式退出条件在集中验收阶段执行；仅有页面、模拟流或安装成功不能证明功能可用。需要改变正式范围时，先更新本计划及受影响的验收条目；具体执行格式见 [ACCEPTANCE](ACCEPTANCE.md)。
 
 当前已验收 M0-01 产品规格、M0-03 固定 Hermes 组合技术验证和 M0-06 当前来源/依赖基线；M0-02 的 60 定义、18 路径、107 样例与 15 生命周期案例通过干净服务器验证。两模型工具协议探针、可信 Ubuntu 基础镜像及封闭 KVM 基线也已取得真实证据。固定 Hermes 组合已通过本轮原生技术验证；生产 Adapter、通用工具与完整用户流程、选择性出网、执行可靠性和后续应用功能仍待实现和验收。准确状态、失败历史与证据范围统一见 [M0 执行证据索引](M0-RESULTS.md)。项目采用 MIT。
