@@ -59,7 +59,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES

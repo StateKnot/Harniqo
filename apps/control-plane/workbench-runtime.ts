@@ -91,6 +91,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.input_snapshots') IS NOT NULL
         AND to_regclass('harniqo.workbench_uploads') IS NOT NULL
         AND to_regclass('harniqo.workbench_artifacts') IS NOT NULL
+        AND to_regclass('harniqo.workbench_objects') IS NOT NULL
         AND to_regprocedure('harniqo.hermes_execution_ready(uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NOT NULL
         AND NOT EXISTS (
           SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

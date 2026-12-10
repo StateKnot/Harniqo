@@ -9,6 +9,7 @@ import {
   connectorObject, parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
 } from './protocol.ts';
 import type { ConnectorOperation, ConnectorResults } from './protocol.ts';
+import { HERMES_FILE_PROTOCOL_VERSION } from './file-protocol.ts';
 
 export { HermesConnectorError } from './protocol.ts';
 
@@ -137,6 +138,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
         seal: opSignal => invoke('seal_inputs', {}, opSignal),
         listArtifacts: opSignal => invoke('list_artifacts', {}, opSignal),
         readArtifact: (uploadId, offset, opSignal) => invoke('read_artifact', { uploadId, offset }, opSignal),
+        acknowledgeArtifacts: (files, opSignal) => invoke('ack_artifacts', { files }, opSignal),
       } } : {}),
       assertLive: async operationSignal => (await invoke('assert_live', {}, operationSignal)).live,
       hasNativeSession: async operationSignal => (await invoke('has_native_session', {}, operationSignal)).exists,
@@ -159,11 +161,15 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal));
     },
     async ready(signal: AbortSignal) {
+      acceptsInputs = false;
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);
       if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
-        || !['binding,ready,version', 'acceptsInputs,binding,ready,version'].includes(Object.keys(result).sort().join(','))
-        || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean') || !binding) {
+        || !['binding,ready,version', 'acceptsInputs,binding,ready,version',
+          'acceptsInputs,binding,fileProtocolVersion,ready,version'].includes(Object.keys(result).sort().join(','))
+        || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean')
+        || (result.acceptsInputs === true ? result.fileProtocolVersion !== HERMES_FILE_PROTOCOL_VERSION
+          : result.fileProtocolVersion !== undefined) || !binding) {
         throw new HermesConnectorError('invalid_response');
       }
       const identity = parseAssignmentIdentity({

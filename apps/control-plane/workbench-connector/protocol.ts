@@ -1,4 +1,4 @@
-import { validManifest, validChunk, validOffset, validFile } from './file-protocol.ts';
+import { validManifest, validChunk, validOffset, validArtifacts } from './file-protocol.ts';
 import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
 import type { HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
@@ -31,6 +31,7 @@ export type ConnectorRequest = {
   | { operation: 'write_input'; payload: { uploadId: string; offset: number; data: string } }
   | { operation: 'seal_inputs' | 'list_artifacts'; payload: Record<string, never> }
   | { operation: 'read_artifact'; payload: { uploadId: string; offset: number } }
+  | { operation: 'ack_artifacts'; payload: { files: ExecutionFile[] } }
   | { operation: 'lookup_start'; payload: { requestSha256: string } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
   | { operation: 'read_reply'; payload: { run: HermesCompletedRun } }
@@ -45,6 +46,7 @@ export type ConnectorResults = {
   seal_inputs: { sealed: true };
   list_artifacts: { files: ExecutionFile[] };
   read_artifact: { data: string };
+  ack_artifacts: { acknowledged: true; reclaimed: boolean };
   open: { allowed: boolean };
   assert_live: { live: boolean };
   has_native_session: { exists: boolean };
@@ -114,6 +116,9 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
   if (!payload) throw new HermesConnectorError('invalid_request');
   let valid = false;
   switch (message.operation) {
+    case 'ack_artifacts':
+      valid = exactKeys(payload, ['files']) && validArtifacts(payload.files);
+      break;
     case 'prepare_inputs':
       valid = validManifest(payload) && payload.snapshotId === assignment.inputSnapshotId;
       break;
@@ -179,6 +184,10 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!result) throw new HermesConnectorError('invalid_response');
   let valid = false;
   switch (request.operation) {
+    case 'ack_artifacts':
+      valid = exactKeys(result, ['acknowledged', 'reclaimed']) && result.acknowledged === true
+        && typeof result.reclaimed === 'boolean';
+      break;
     case 'prepare_inputs':
       valid = exactKeys(result, ['files']) && Array.isArray(result.files) && result.files.length <= 16
         && result.files.every(f => { const row = connectorObject(f); return !!row && exactKeys(row, ['uploadId', 'offset'])
@@ -191,7 +200,7 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
       valid = exactKeys(result, ['sealed']) && result.sealed === true;
       break;
     case 'list_artifacts':
-      valid = exactKeys(result, ['files']) && Array.isArray(result.files) && result.files.length <= 16 && result.files.every(validFile);
+      valid = exactKeys(result, ['files']) && validArtifacts(result.files);
       break;
     case 'read_artifact':
       valid = exactKeys(result, ['data']) && validChunk(result.data);

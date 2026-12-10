@@ -23,6 +23,7 @@ export type AuthorizedExecution = {
     seal(signal: AbortSignal): Promise<{ sealed: true }>;
     listArtifacts(signal: AbortSignal): Promise<{ files: ExecutionFile[] }>;
     readArtifact(uploadId: string, offset: number, signal: AbortSignal): Promise<{ data: string }>;
+    acknowledgeArtifacts(files: ExecutionFile[], signal: AbortSignal): Promise<{ acknowledged: true; reclaimed: boolean }>;
   };
   readonly identity: Readonly<AssignmentIdentity>;
   readonly hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
@@ -106,6 +107,9 @@ async function publishOutputs(identity: AssignmentIdentity, execution: Authorize
     })();
   } }));
   await publish(identity, artifacts, signal);
+  // Only a completed authoritative publication can acknowledge these exact
+  // frozen bytes. A transfer response alone never authorizes spool deletion.
+  await remote.acknowledgeArtifacts(files, signal);
 }
 
 export async function executeHermesAssignment(db: Db, untrustedJob: unknown, open: OpenAuthorizedExecution,

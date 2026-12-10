@@ -53,6 +53,7 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       await sql.raw(migration).execute(tx);
       await sql.raw(retention).execute(tx);
       await sql.raw(await readFile(new URL('./009-files.sql', import.meta.url), 'utf8')).execute(tx);
+      await sql.raw(await readFile(new URL('./010-object-lifecycle.sql', import.meta.url), 'utf8')).execute(tx);
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true),
         (${other.organizationId}, ${other.projectId}, ${other.principalId}, true, true)`.execute(tx);

@@ -89,6 +89,7 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
     const result = {
       prepare_inputs: { files: [] }, write_input: { offset: 0 }, seal_inputs: { sealed: true },
       list_artifacts: { files: [] }, read_artifact: { data: '' },
+      ack_artifacts: { acknowledged: true, reclaimed: false },
       open: { allowed: true }, assert_live: { live: true }, has_native_session: { exists: true },
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
       lookup_start: { nativeRunId },
@@ -174,6 +175,41 @@ test('TLS identity, client authentication and secret files are enforced before a
   await writeFile(unsafeKeyPath, clientKey, { mode: 0o644 });
   await assert.rejects(loadHermesConnector({ origin, caFile: join(directory, 'ca.pem'), certFile: join(directory, 'client.pem'), keyFile: unsafeKeyPath }),
     { code: 'invalid_configuration' });
+});
+
+test('mTLS readiness requires publication ACK protocol before accepting file execution', async t => {
+  const binding = Object.fromEntries(Object.entries(identity).filter(([key]) =>
+    !['runId', 'commandId', 'attemptId', 'leaseGeneration', 'nativeSessionId', 'inputSnapshotId'].includes(key)));
+  let capability: Record<string, unknown> = {};
+  const server = createServer({ ca, cert: serverCert, key: serverKey, requestCert: true, rejectUnauthorized: true }, async (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.method === 'GET') {
+      assert.equal(req.url, '/connector/v1/ready');
+      res.end(JSON.stringify({ version: 1, binding, ready: true, ...capability }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const message = parseConnectorRequest(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    assert.equal(message.operation, 'open');
+    res.end(JSON.stringify({ version: 1, assignment: message.assignment, result: { allowed: true } }));
+  });
+  t.after(async () => { await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); });
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(10084, '127.0.0.1', resolve); });
+  const connector = createHermesConnector({ origin, ca, cert: clientCert, key: clientKey });
+  for (const legacyText of [{}, { acceptsInputs: false }]) {
+    capability = legacyText;
+    assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: false });
+    assert.equal((await connector(identity, controller.signal))?.files, undefined);
+  }
+  capability = { acceptsInputs: true, fileProtocolVersion: 2 };
+  assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: true });
+  assert.ok((await connector(identity, controller.signal))?.files?.acknowledgeArtifacts);
+  for (const unsupported of [{ acceptsInputs: true }, { acceptsInputs: true, fileProtocolVersion: 1 }]) {
+    capability = unsupported;
+    await assert.rejects(connector.ready(controller.signal), { code: 'invalid_response' });
+    assert.equal((await connector(identity, controller.signal))?.files, undefined, 'failed readiness clears stale file capability');
+  }
 });
 
 test('start receipt lookup validates the exact digest request and native identity response', () => {

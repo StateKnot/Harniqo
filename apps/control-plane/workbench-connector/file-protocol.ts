@@ -1,3 +1,4 @@
+export const HERMES_FILE_PROTOCOL_VERSION = 2;
 export const FILE_CHUNK_BYTES = 256 * 1024;
 export const FILE_MAX_BYTES = 64 * 1024 * 1024;
 export const FILE_TOTAL_BYTES = 256 * 1024 * 1024;
@@ -24,6 +25,15 @@ export function validManifest(value: unknown): value is InputManifest {
     && Array.isArray(m.files) && m.files.length <= 16 && m.files.every(validFile)
     && new Set(m.files.map(f => f.uploadId)).size === m.files.length
     && m.files.reduce((n, f) => n + f.byteSize, 0) <= FILE_TOTAL_BYTES;
+}
+export function validArtifacts(value: unknown): value is ExecutionFile[] {
+  return Array.isArray(value) && value.length <= 16 && value.every(validFile)
+    && new Set(value.map(file => file.uploadId)).size === value.length
+    && value.reduce((total, file) => total + file.byteSize, 0) <= FILE_TOTAL_BYTES;
+}
+export function artifactManifest(files: readonly ExecutionFile[]): string {
+  return JSON.stringify([...files].sort((a, b) => a.uploadId.localeCompare(b.uploadId)).map(file =>
+    [file.uploadId, file.filename, file.mediaType, file.byteSize, file.sha256]));
 }
 export function validChunk(data: unknown): data is string {
   if (typeof data !== 'string' || data.length > Math.ceil(FILE_CHUNK_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) return false;

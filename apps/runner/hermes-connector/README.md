@@ -71,6 +71,9 @@ On the designated Linux host, set `HARNIQO_DEADLINE_TEST_IMAGE` to an approved i
 Worker 配置 `HARNIQO_ASSETS_FILE` 指向与 API 相同的私有 S3 配置格式；存储
 凭据留在控制面。connector 的 ready 回执声明 `acceptsInputs`，Worker 只有
 在实际健康、绑定相符且对象存储已配置时才将目标 `accepts_files` 置为 true。
+启用文件时还须声明 `fileProtocolVersion: 2`，表示支持持久发布 ACK；新客户端
+拒绝未声明此版本的文件 ready 回执，仍接受旧的纯文本 connector。此版本与
+容器镜像的 `org.harniqo.file-protocol=1` 输入/输出工具标记分开。
 静态部署匹配不再固定 `inputSnapshotId`；它仍是每个 Assignment、持久 journal
 和文件 receipt 的不可变完整身份字段。旧配置中该字段可保留，但不作为静态匹配条件。
 
@@ -92,6 +95,25 @@ Attempt 和 Snapshot 身份；`harniqo_list_inputs`、`harniqo_read_input` 只�
 经 Assets Interface 上传、再次校验和发布，完成后才确认宿主 writer 停止。
 存储失败不重启原生 Run；冻结的产物仍可按完整 Assignment 读取且不续执行租约。
 取消优先停止 writer，不以产物上传成功作为停止前提。
+
+Worker 必须等 `ArtifactPublisher` 确认数据库发布完成后，才发送 `ack_artifacts`
+和本次冻结的完整产物清单（包括空清单）。connector 以完整 Assignment 核对
+持久 receipt，并逐项匹配 upload ID、文件名、类型、字节数及 SHA-256；网络
+传输成功、原生 Run 终态和停止证明均不能代替发布 ACK。ACK 摘要先持久化，
+然后只有 journal 已持久记录同一个原生 Run 的 writer 退出证明，才允许回收
+该 Attempt 的输入、输出和私有冻结 spool。
+
+回收先检查所有待删目录和文件。未知文件、符号链接、硬链接或发布后变化的
+输出会保留整组文件，等待明确协调。删除前持久写入 `pending` 墓碑，完成后
+写入 `complete`；中途崩溃可继续删除，旧 prepare/start 重试不能重建目录。
+命令、原生 Run、停止证明、文件清单和发布 ACK 墓碑保留。已回收的字节只能
+经控制面已发布的 Assets 下载；connector 仍能返回原冻结清单供幂等确认。
+
+ACK 回执丢失可按原清单重试。停止确认、ACK、connector 重开与健康探测都会
+推进符合条件的回收；后台每批最多检查 8 条记录、限时 2 秒，单条回收失败
+不会覆盖已确认终态或阻止服务启动。未发布或未 ACK 的取消输出、未知 writer
+状态，以及发现目录异常的文件均不自动丢弃。现有最多 128 条 ledger 墓碑的
+容量限制保持不变，不自动归档或解除旧 Assignment 的重试保护。
 
 本实现适用于现有可信专用容器 profile；不是通用不可信宿主目录入口。现有
 容器独立 deadline 上限仍为 120 秒，文件传输与执行共享该期限。真实大文件

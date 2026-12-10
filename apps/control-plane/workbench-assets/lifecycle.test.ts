@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { Kysely, PostgresDialect, sql } from 'kysely';
+import { Pool } from 'pg';
+import { getConstructionPlans } from 'pg-boss';
+import { WORKBENCH_QUEUE_SCHEMA } from '../workbench-queue/index.ts';
+import type { ProjectPrincipal } from '../workbench-store/index.ts';
+import { prepareUpload, transferUpload, completeUpload, createInputSnapshot } from './store.ts';
+import { ObjectStoreError } from './object-store.ts';
+import type { ObjectStore } from './object-store.ts';
+import { reconcileAssets } from './lifecycle.ts';
+
+function database(connectionString: string) {
+  return new Kysely<unknown>({ dialect: new PostgresDialect({ pool: new Pool({
+    connectionString, max: 3, connectionTimeoutMillis: 3000, statement_timeout: 8000,
+  }) }) });
+}
+const bytes = Buffer.from('persistent exact input');
+const metadata = {filename:'input.txt',media_type:'text/plain',size_bytes:bytes.length,
+  sha256:createHash('sha256').update(bytes).digest('hex')};
+const signal = () => AbortSignal.timeout(5000);
+async function* content() { yield bytes; }
+
+test('File lifecycle recovers uncertain uploads and reclaims only unreferenced expired bytes', {timeout:30_000}, async t => {
+  const url = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
+  assert.equal(url.protocol,'postgresql:'); assert.equal(url.hostname,'127.0.0.1');
+  assert.equal(url.pathname,'/harniqo_workbench_assets_test');
+  const admin=database(url.href);
+  const ownerUrl=new URL(url),controlUrl=new URL(url);
+  ownerUrl.username='harniqo_migrator';ownerUrl.password=randomBytes(32).toString('hex');
+  controlUrl.username='harniqo_control';controlUrl.password=randomBytes(32).toString('hex');
+  const owner=database(ownerUrl.href), control=database(controlUrl.href);
+  const scope:ProjectPrincipal={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID()};
+  const foreign={...scope,projectId:randomUUID()};
+  const objects=new Map<string,Buffer>();
+  let failDeleteAfterEffect=false, failPutAfterEffect=false, putCount=0, delayPut=false;
+  let finishLatePut:(()=>void)|undefined;
+  const removed:string[]=[];
+  const store:ObjectStore={
+    async put(key,body,size,hash,abort) {
+      abort.throwIfAborted(); putCount++; const chunks:Uint8Array[]=[];
+      for await(const chunk of body) chunks.push(chunk);
+      const data=Buffer.concat(chunks);assert.equal(data.length,size);
+      assert.equal(createHash('sha256').update(data).digest('hex'),hash);
+      if(objects.has(key)) throw new ObjectStoreError('conflict');
+      if(delayPut) {delayPut=false;finishLatePut=()=>objects.set(key,data);throw new ObjectStoreError('unavailable');}
+      objects.set(key,data);
+      if(failPutAfterEffect) {failPutAfterEffect=false;throw new ObjectStoreError('unavailable');}
+    },
+    async get(key,abort) {abort.throwIfAborted();const data=objects.get(key);if(!data)throw new ObjectStoreError('not_found');
+      return (async function*(){yield data;})();},
+    async remove(key,abort) {abort.throwIfAborted();objects.delete(key);removed.push(key);
+      if(failDeleteAfterEffect){failDeleteAfterEffect=false;throw new ObjectStoreError('unavailable');}},
+    close() {},
+  };
+  const upload=async(who=scope)=>{
+    const key=randomUUID();const ticket=await prepareUpload(control,who,key,metadata);
+    await transferUpload(control,store,who,ticket.upload_id,content(),bytes.length,signal());
+    const ready=await completeUpload(control,store,who,ticket.upload_id,metadata,signal());
+    return {key,ticket,ready};
+  };
+  const expire=async(id:string)=>{
+    await sql`UPDATE harniqo.workbench_uploads SET expires_at=now()-interval '1 hour',transfer_until=NULL WHERE id=${id}`.execute(owner);
+    await sql`UPDATE harniqo.workbench_objects SET writer_until=now()-interval '1 hour',gc_after=now()-interval '1 hour'
+      WHERE upload_id=${id}`.execute(owner);
+  };
+  try {
+    for(const role of [ownerUrl,controlUrl]) await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
+    await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(admin);
+    await sql`GRANT CREATE ON DATABASE harniqo_workbench_assets_test TO harniqo_migrator`.execute(admin);
+    await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
+    for(const path of ['../workbench-store/001-first-run.sql','../workbench-access/002-external-identities.sql',
+      '../workbench-queue/003-workbench-queue.sql','../workbench-execution/004-hermes-execution.sql',
+      '../workbench-execution/005-runtime-readiness.sql','../workbench-store/006-session-run-history.sql',
+      '../workbench-store/007-run-stop.sql','../workbench-store/008-event-retention.sql',
+      '../workbench-store/009-files.sql','../workbench-store/010-object-lifecycle.sql']) {
+      await owner.transaction().execute(async tx=>sql.raw(await readFile(new URL(path,import.meta.url),'utf8')).execute(tx));
+    }
+    for(const who of [scope,foreign]) await sql`INSERT INTO harniqo.project_memberships VALUES
+      (${who.organizationId},${who.projectId},${who.principalId},true,true)`.execute(owner);
+    await t.test('dry run is read-only; referenced and other-project content survives expired-upload cleanup',async()=>{
+      const unused=await upload(); const used=await upload(); const other=await upload(foreign);
+      const snapshotKey=randomUUID();
+      const frozen=await createInputSnapshot(control,scope,snapshotKey,[used.ticket.upload_id]);
+      await expire(unused.ticket.upload_id);await expire(used.ticket.upload_id);await expire(other.ticket.upload_id);
+      const preview=await reconcileAssets(owner,undefined,scope);
+      assert.equal(preview.apply,false);assert.equal(objects.size,3);assert.deepEqual(removed,[]);
+      const result=await reconcileAssets(owner,store,scope,{apply:true});
+      assert.equal(result.expiredUploads,1);assert.equal(result.deletedObjects,1);assert.equal(objects.size,2);
+      await assert.rejects(prepareUpload(control,scope,unused.key,metadata),{code:'UPLOAD_EXPIRED'});
+      await assert.rejects(createInputSnapshot(control,scope,randomUUID(),[unused.ticket.upload_id]),{code:'UPLOAD_EXPIRED'});
+      assert.deepEqual(await createInputSnapshot(control,scope,snapshotKey,[used.ticket.upload_id]),frozen);
+      assert.equal((await completeUpload(control,store,foreign,other.ticket.upload_id,metadata,signal())).state,'ready');
+      await assert.rejects(reconcileAssets(control,store,scope,{apply:true}));
+      assert.equal(objects.size,2);
+    });
+    await t.test('a missing delete response remains retryable without reviving an expired upload',async()=>{
+      const file=await upload();await expire(file.ticket.upload_id);failDeleteAfterEffect=true;
+      const first=await reconcileAssets(owner,store,scope,{apply:true});
+      assert.equal(first.failedDeletes,1);
+      await assert.rejects(prepareUpload(control,scope,file.key,metadata),{code:'UPLOAD_EXPIRED'});
+      const retry=await reconcileAssets(owner,store,scope,{apply:true});
+      assert.equal(retry.failedDeletes,0);assert.equal(retry.deletedObjects,1);
+      assert.equal(objects.size,2);
+    });
+    await t.test('the same upload recovers storage ACK loss and DB rollback without another PUT',async()=>{
+      for(const failure of ['storage_ack','database_rollback']) {
+        const key=randomUUID();const ticket=await prepareUpload(control,scope,key,metadata);
+        const before=putCount;
+        if(failure==='storage_ack') failPutAfterEffect=true;
+        else {
+          await sql`CREATE FUNCTION harniqo.reject_uploaded_fixture() RETURNS trigger LANGUAGE plpgsql AS $body$
+            BEGIN IF NEW.state='uploaded' THEN RAISE EXCEPTION 'uploaded publication failure'; END IF;RETURN NEW;END $body$`.execute(owner);
+          await sql`CREATE TRIGGER reject_uploaded_fixture BEFORE UPDATE ON harniqo.workbench_uploads
+            FOR EACH ROW EXECUTE FUNCTION harniqo.reject_uploaded_fixture()`.execute(owner);
+        }
+        await assert.rejects(transferUpload(control,store,scope,ticket.upload_id,content(),bytes.length,signal()));
+        assert.equal(putCount,before+1);
+        if(failure==='database_rollback') {
+          await sql`DROP TRIGGER reject_uploaded_fixture ON harniqo.workbench_uploads`.execute(owner);
+          await sql`DROP FUNCTION harniqo.reject_uploaded_fixture()`.execute(owner);
+        }
+        await transferUpload(control,store,scope,ticket.upload_id,content(),bytes.length,signal());
+        assert.equal(putCount,before+1,'retry verifies the original stored object instead of rewriting it');
+        assert.equal((await completeUpload(control,store,scope,ticket.upload_id,metadata,signal())).state,'ready');
+        await expire(ticket.upload_id);
+        assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
+      }
+    });
+    await t.test('an active object writer is skipped even after the logical upload TTL',async()=>{
+      const before=objects.size;
+      const file=await upload();
+      await sql`UPDATE harniqo.workbench_uploads SET expires_at=now()-interval '1 hour' WHERE id=${file.ticket.upload_id}`.execute(owner);
+      const result=await reconcileAssets(owner,store,scope,{apply:true});
+      assert.equal(result.expiredUploads,0);assert.equal(result.deletedObjects,0);assert.equal(objects.size,before+1);
+      await expire(file.ticket.upload_id);
+      assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
+      assert.equal(objects.size,before);
+    });
+    await t.test('a bounded sweep advances both cursors and never accepts a future cutoff',async()=>{
+      const before=objects.size;
+      for(let n=0;n<3;n++) {const file=await upload();await expire(file.ticket.upload_id);}
+      await assert.rejects(reconcileAssets(owner,store,scope,{apply:true,before:new Date(Date.now()+60_000)}),/future_cutoff/u);
+      let nextUpload:string|undefined,nextObject:string|undefined,deleted=0,passes=0;
+      for(;;) {
+        const result=await reconcileAssets(owner,store,scope,{apply:true,batchSize:1,
+          ...(nextUpload?{afterUploadId:nextUpload}:{}),...(nextObject?{afterObjectId:nextObject}:{})});
+        assert.ok(result.examinedUploads<=1 && result.examinedObjects<=1);
+        deleted+=result.deletedObjects;passes++;
+        nextUpload=result.nextUploadId??undefined;nextObject=result.nextObjectId??undefined;
+        assert.ok(passes<10);
+        if(!result.hasMore)break;
+      }
+      // A newly expired object can sort before this pass's object cursor. A fresh
+      // bounded pass is required; cursor continuation is not a global snapshot.
+      deleted+=(await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects;
+      assert.equal(deleted,3);assert.equal(objects.size,before);
+    });
+    await t.test('late storage completion is removed by a later exact tombstone sweep',async()=>{
+      const before=objects.size;
+      const ticket=await prepareUpload(control,scope,randomUUID(),metadata);
+      delayPut=true;
+      await assert.rejects(transferUpload(control,store,scope,ticket.upload_id,content(),bytes.length,signal()));
+      assert.ok(finishLatePut);
+      await expire(ticket.upload_id);
+      assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
+      finishLatePut();finishLatePut=undefined;
+      assert.equal(objects.size,before+1,'client timeout did not prove the S3 server stopped its PUT');
+      await sql`UPDATE harniqo.workbench_objects SET last_delete_at=now()-interval '25 hours'
+        WHERE upload_id=${ticket.upload_id}`.execute(owner);
+      assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
+      assert.equal(objects.size,before);
+      await assert.rejects(createInputSnapshot(control,scope,randomUUID(),[ticket.upload_id]),{code:'UPLOAD_EXPIRED'});
+    });
+    await t.test('corrupted stored bytes cannot become ready and can later be reclaimed',async()=>{
+      const before=objects.size;
+      const ticket=await prepareUpload(control,scope,randomUUID(),metadata);
+      const prior=new Set(objects.keys());
+      await transferUpload(control,store,scope,ticket.upload_id,content(),bytes.length,signal());
+      const key=[...objects.keys()].find(key=>!prior.has(key))!;
+      assert.ok(key);objects.set(key,Buffer.alloc(bytes.length,7));
+      await assert.rejects(completeUpload(control,store,scope,ticket.upload_id,metadata,signal()),{code:'VALIDATION_FAILED'});
+      await assert.rejects(createInputSnapshot(control,scope,randomUUID(),[ticket.upload_id]),{code:'ARTIFACT_NOT_READY'});
+      await expire(ticket.upload_id);
+      assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
+      assert.equal(objects.size,before);
+    });
+  } finally {await control.destroy();await owner.destroy();await admin.destroy();}
+});

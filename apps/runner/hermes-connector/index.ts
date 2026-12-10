@@ -13,6 +13,7 @@ import type {
   ConnectorRequest, ConnectorTerminalProof,
 } from '../../control-plane/workbench-connector/protocol.ts';
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
+import { HERMES_FILE_PROTOCOL_VERSION } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { ConnectorJournal } from './journal.ts';
 
 export { initializeConnectorState } from './journal.ts';
@@ -107,6 +108,34 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
 
   const bound = (assignment: AssignmentIdentity) =>
     (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => key === 'inputSnapshotId' || assignment[key] === binding[key]);
+  async function reclaimFiles(assignment: AssignmentIdentity, signal: AbortSignal): Promise<boolean> {
+    if (!files || !bound(assignment)) return false;
+    const record = journal.read(assignment);
+    if (record?.phase !== 'terminal' || !record.nativeRunId
+      || record.observedRun?.nativeRunId !== record.nativeRunId
+      || record.observedRun.nativeSessionId !== assignment.nativeSessionId
+      || !['completed', 'failed', 'cancelled'].includes(record.observedRun.status)
+      || record.terminalProof?.nativeRunId !== record.nativeRunId || record.terminalProof.writerExited !== true) return false;
+    try { return await files.reclaim(assignment, record.terminalProof, signal); }
+    catch { return false; } // Cleanup failure must not replace durable stop/result evidence.
+  }
+  let reclamationQueued = false;
+  let reclamationCursor = 0;
+  function scheduleReclamation(): void {
+    if (!files || closed || reclamationQueued) return;
+    reclamationQueued = true;
+    chain = chain.then(async () => {
+      const candidates = journal.stoppedAssignments();
+      if (!candidates.length) return;
+      const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(2000)]);
+      for (let count = 0; count < Math.min(8, candidates.length) && !signal.aborted; count++) {
+        const assignment = candidates[reclamationCursor % candidates.length]!;
+        reclamationCursor = (reclamationCursor + 1) % candidates.length;
+        await reclaimFiles(assignment, signal);
+      }
+    }).catch(() => {}).finally(() => { reclamationQueued = false; });
+  }
+  scheduleReclamation();
   async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
     if (!bound(assignment)) return;
     const grant = stop ? await options.authority.authorizeStop?.(assignment, signal)
@@ -124,6 +153,12 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       throw new HermesConnectorError('access_denied');
     }
     const completed = journal.read(assignment);
+    if (message.operation === 'ack_artifacts') {
+      if (!files || !completed?.nativeRunId) throw new HermesConnectorError('access_denied');
+      await files.acknowledge(assignment, message.payload.files);
+      const reclaimed = await reclaimFiles(assignment, signal);
+      return { acknowledged: true, reclaimed };
+    }
     // A lost receipt is recovered only from durable evidence. Do not authorize,
     // admit or contact the runtime: even an expired grant may still own a writer.
     if (message.operation === 'lookup_start') {
@@ -158,9 +193,11 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         return { reply: completed.reply ?? null };
       }
       if (message.operation === 'confirm_terminal' && completed.nativeRunId === message.payload.nativeRunId) {
+        await reclaimFiles(assignment, signal);
         return { proof: completed.terminalProof ?? null };
       }
       if (message.operation === 'request_stop' && completed.nativeRunId === message.payload.nativeRunId) {
+        await reclaimFiles(assignment, signal);
         return { proof: completed.stopRequested && completed.observedRun?.status === 'cancelled'
           ? completed.terminalProof ?? null : null };
       }
@@ -289,10 +326,13 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         }
         const proof = await options.authority.requestStop?.(assignment, message.payload.nativeRunId, signal) ?? null;
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
-        if (proof) journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
-          observedRun: naturalTerminal ? observed! : {
-            nativeRunId: message.payload.nativeRunId, nativeSessionId: assignment.nativeSessionId, status: 'cancelled',
-          } });
+        if (proof) {
+          journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
+            observedRun: naturalTerminal ? observed! : {
+              nativeRunId: message.payload.nativeRunId, nativeSessionId: assignment.nativeSessionId, status: 'cancelled',
+            } });
+          await reclaimFiles(assignment, signal);
+        }
         return { proof: naturalTerminal ? null : proof };
       }
       case 'confirm_terminal': {
@@ -306,6 +346,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stored, phase: 'terminal', terminalProof: proof });
+          await reclaimFiles(assignment, signal);
         }
         return { proof };
       }
@@ -324,9 +365,11 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       return;
     }
     if (request.method === 'GET' && request.url === '/connector/v1/ready') {
+      scheduleReclamation();
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
       void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
-        ready => response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files }),
+        ready => response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files,
+          ...(files ? { fileProtocolVersion: HERMES_FILE_PROTOCOL_VERSION } : {}) }),
         () => response(reply, 503, { error: 'unavailable' }),
       );
       return;

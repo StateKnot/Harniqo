@@ -20,6 +20,7 @@ import type { HermesConnector } from '../runner/hermes-connector/index.ts';
 import { loadHermesWorker } from './hermes-worker-runtime.ts';
 import { WORKBENCH_QUEUE_SCHEMA } from './workbench-queue/index.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
+import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 
 const host = '127.0.0.1';
 const issuer = 'https://127.0.0.1:10074';
@@ -94,6 +95,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const outputBytes = Buffer.from('verified downloadable output');
   const workspaceDirectory = join(temp, 'file-workspace');
   const objectData = new Map<string, Buffer>();
+  let artifactPuts=0;
   try {
     for (const role of roles) {
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
@@ -105,7 +107,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
       './workbench-execution/005-runtime-readiness.sql',
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
-      './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql',
+      './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -171,7 +173,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           if (objectData.has(path)) { response.writeHead(412).end(); return; }
           const chunks: Buffer[] = [];
           for await (const chunk of request) chunks.push(Buffer.from(chunk));
-          objectData.set(path, Buffer.concat(chunks)); response.writeHead(200, {etag:'"fixture"'}).end();
+          const stored=Buffer.concat(chunks);
+          if(stored.equals(outputBytes)) artifactPuts++;
+          objectData.set(path, stored); response.writeHead(200, {etag:'"fixture"'}).end();
         } else if (request.method === 'GET' && objectData.has(path)) {
           const bytes=objectData.get(path)!;
           response.writeHead(200, {'content-type':'application/octet-stream','content-length':bytes.length}).end(bytes);
@@ -409,6 +413,17 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`.execute(owner);
     assert.deepEqual(queued.rows[0], { jobs: 1, holds: 1 });
 
+    if (!liveCredentials) {
+      // Force one actual publication rollback after the S3 object exists.
+      // A sequence survives the failed transaction; no production schema uses this fixture trigger.
+      await sql`CREATE SEQUENCE harniqo.publication_failure_fixture`.execute(owner);
+      await sql`GRANT USAGE ON SEQUENCE harniqo.publication_failure_fixture TO harniqo_worker`.execute(owner);
+      await sql`CREATE FUNCTION harniqo.fail_publication_once() RETURNS trigger LANGUAGE plpgsql AS $body$
+        BEGIN IF nextval('harniqo.publication_failure_fixture')=1 THEN RAISE EXCEPTION 'publication fixture failure'; END IF;
+        RETURN NEW; END $body$`.execute(owner);
+      await sql`CREATE TRIGGER fail_publication_once BEFORE INSERT ON harniqo.workbench_artifacts
+        FOR EACH ROW EXECUTE FUNCTION harniqo.fail_publication_once()`.execute(owner);
+    }
     backgroundWorker = await loadHermesWorker(workerFile, workerDatabase);
     const deadline = Date.now() + (liveCredentials ? 90_000 : 10_000);
     for (;;) {
@@ -436,6 +451,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const artifactsResponse=await http(runPath(receipt.run_id)+'/artifacts',bearer);assert.equal(artifactsResponse.status,200);
       const {artifacts}=await artifactsResponse.json() as {artifacts:{id:string;owner:{kind:string;run_id:string};file:{sha256:string}}[]};
       assert.equal(artifacts.length,1);assert.equal(artifacts[0]!.owner.kind,'agent_attempt');
+      assert.equal(artifactPuts,1,'publication rollback must reuse the existing verified artifact object');
       assert.equal(artifacts[0]!.owner.run_id,receipt.run_id);
       const path=projectPath+'/artifacts/'+artifacts[0]!.id+'/content';
       assert.equal((await http(path,otherPrincipal)).status,404);
@@ -444,6 +460,17 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const range=await fetch(origin+path,{headers:{authorization:'Bearer '+bearer,range:'bytes=2-7'}});
       assert.equal(range.status,206);assert.deepEqual(Buffer.from(await range.arrayBuffer()),outputBytes.subarray(2,8));
       assert.ok(download.headers.get('content-disposition')?.startsWith('attachment;'));
+      await sql`UPDATE harniqo.workbench_uploads SET expires_at=now()-interval '2 hours'`.execute(owner);
+      await sql`UPDATE harniqo.workbench_objects SET gc_after=now()-interval '2 hours',writer_until=now()-interval '2 hours'`.execute(owner);
+      const reclaimed=await reconcileAssets(owner,workbench!.assets!,{organizationId,projectId,principalId},{apply:true});
+      assert.equal(reclaimed.failedDeletes,0);
+      const afterCleanup=await http(path,bearer);assert.equal(afterCleanup.status,200);
+      assert.deepEqual(Buffer.from(await afterCleanup.arrayBuffer()),outputBytes);
+      assert.equal((await http(projectPath+'/input-snapshots',bearer,{upload_ids:[
+        (await sql<{file_id:string}>`SELECT file_id FROM harniqo.input_snapshot_files WHERE snapshot_id=${submission.input_snapshot_id}`.execute(owner)).rows[0]!.file_id,
+      ]},randomUUID())).status,201);
+      const retainedFiles=(await readdir(workspaceDirectory)).filter(name=>name.startsWith('harniqo-run-'));
+      assert.deepEqual(retainedFiles,[], 'published and stopped attempt files have been reclaimed');
     }
     await backgroundWorker.stop();
     backgroundWorker = undefined;

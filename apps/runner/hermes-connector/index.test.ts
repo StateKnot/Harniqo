@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -269,7 +269,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const bytes = Buffer.from('uploaded input bytes');
     const inputFile = { uploadId: randomUUID(), filename: 'input.txt', mediaType: 'text/plain', byteSize: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
-    let sentText = ''; let fileStarts = 0;
+    let sentText = ''; let fileStarts = 0; let dropFileAck = false;
     const fileProfile: HermesConnectorOptions = { ...profile, stateDirectory: fileState, workspaceDirectory: fileWorkspace,
       authority: { async ready() { return true; }, async authorize() { return { expiresAt: Date.now() + 30_000 }; },
         async hasNativeSession() { return true; }, async confirmTerminal() { return { nativeRunId, writerExited: true }; } },
@@ -278,8 +278,18 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         async inspect(id, nativeSessionId) { return { nativeRunId: id, nativeSessionId, status: 'completed', output: 'file done' }; },
         async readReply() { return 'file done'; } },
     };
-    running = openHermesConnector(fileProfile);
-    await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
+    const listenFiles = async () => {
+      running = openHermesConnector(fileProfile);
+      running.server.on('request', (_request, reply) => {
+        if (!dropFileAck) return;
+        dropFileAck = false;
+        reply.end = () => { reply.destroy(); return reply; };
+      });
+      await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
+    };
+    await listenFiles();
+    await Promise.resolve();
+
     assert.equal((await open.ready(signal)).acceptsInputs, true);
     const fileExecution = await open(fileIdentity, signal);
     assert.ok(fileExecution?.files);
@@ -304,6 +314,25 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await fileExecution.files.listArtifacts(signal), { files: [output] });
     assert.deepEqual(await fileExecution.confirmTerminal(nativeRunId, signal), { nativeRunId, writerExited: true });
     assert.equal((await fileExecution.files.readArtifact(output.uploadId, 0, signal)).data, bytes.toString('base64'));
+    // Stop alone retained everything. The controller has now completed actual
+    // publication and loses the ACK response after the connector persisted it.
+    await writeFile(join(outdir, output.uploadId + '.data'), 'unpublished mutation');
+    dropFileAck = true;
+    await assert.rejects(fileExecution.files.acknowledgeArtifacts([output], signal), { code: 'unavailable' });
+    await access(outdir);
+    assert.equal(await fileExecution.confirmTerminal(nativeRunId, signal).then(proof => proof?.writerExited), true,
+      'failed cleanup must never overwrite terminal proof');
+    await writeFile(join(outdir, output.uploadId + '.data'), bytes);
+    await running!.close(); await listenFiles();
+    const recoveredFiles = await open(fileIdentity, signal); assert.ok(recoveredFiles?.files);
+    assert.deepEqual(await recoveredFiles.files.acknowledgeArtifacts([output], signal), { acknowledged: true, reclaimed: true });
+    await assert.rejects(access(outdir), { code: 'ENOENT' });
+    assert.deepEqual(await recoveredFiles.files.listArtifacts(signal), { files: [output] });
+    await assert.rejects(recoveredFiles.files.readArtifact(output.uploadId, 0, signal));
+    await assert.rejects(recoveredFiles.files.prepare(manifest, signal));
+    assert.deepEqual(await open.lookupStart(fileIdentity, requestSha256, signal), { nativeRunId });
+    assert.equal(fileStarts, 1);
+
   } finally {
     await running?.close();
     await rm(directory, { force: true, recursive: true });

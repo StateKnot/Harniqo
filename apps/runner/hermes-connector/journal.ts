@@ -129,6 +129,13 @@ export class ConnectorJournal {
         record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.stopRequested ? 1 : 0, record.assignment.attemptId);
   }
 
+  stoppedAssignments(): AssignmentIdentity[] {
+    // The ledger itself is capped at 128 records. Keep terminal tombstones;
+    // reclamation removes bytes, not command or writer-stop evidence.
+    return this.db.prepare("SELECT assignment FROM assignments WHERE phase = 'terminal' AND terminal_proof IS NOT NULL ORDER BY rowid LIMIT 128")
+      .all().map(row => parseAssignmentIdentity(JSON.parse(String(row.assignment))));
+  }
+
   close(): void {
     this.db.close();
   }

@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { RunStoreError } from '../workbench-store/index.ts';
 import type { Principal, ProjectPrincipal } from '../workbench-store/index.ts';
+import { ObjectStoreError } from './object-store.ts';
 import type { ObjectStore } from './object-store.ts';
 import type { AssignmentIdentity, InputSnapshotLoader, ArtifactPublisher } from '../workbench-execution/index.ts';
 
@@ -72,13 +73,13 @@ export async function prepareUpload(db: Db, scope: ProjectPrincipal, key: string
       AND principal_id = ${scope.principalId} AND request_key = ${key}`.execute(tx);
     if (existing.rows[0]) {
       if (existing.rows[0].request_hash !== digest) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
-      if (existing.rows[0].expires_at.getTime() <= Date.now() && existing.rows[0].state !== 'ready') throw new RunStoreError('UPLOAD_EXPIRED');
+      usableUpload(existing.rows[0]);
       return prepared(existing.rows[0]);
     }
     const quota = await sql<{ bytes: string; pending: string }>`SELECT COALESCE(sum(size_bytes),0)::text AS bytes,
       count(*) FILTER (WHERE state <> 'ready')::text AS pending FROM harniqo.workbench_uploads
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId} AND principal_id = ${scope.principalId}
-      AND (state = 'ready' OR expires_at > statement_timestamp())`.execute(tx);
+      AND state <> 'expired' AND (state = 'ready' OR expires_at > statement_timestamp())`.execute(tx);
     if (Number(quota.rows[0]!.bytes) + input.size_bytes > 1024 * 1024 * 1024 || Number(quota.rows[0]!.pending) >= 16) {
       throw new RunStoreError('QUOTA_EXCEEDED');
     }
@@ -107,29 +108,64 @@ export async function* checkedBytes(body: AsyncIterable<Uint8Array>, file: Pick<
   if (bytes !== file.size_bytes || hash.digest('hex') !== file.sha256) throw new RunStoreError('VALIDATION_FAILED');
   if (authorize) await authorize();
 }
+function usableUpload(row: Upload) {
+  if (row.state === 'expired') throw new RunStoreError('UPLOAD_EXPIRED');
+  if (row.state === 'ready' || row.expires_at.getTime() > Date.now()) return;
+  throw new RunStoreError('UPLOAD_EXPIRED');
+}
+async function registerObject(tx: Tx, scope: ProjectPrincipal, key: string, file: FileMetadata,
+  owner: { uploadId: string } | { runId: string; attemptId: string }, writerToken: string | null = null) {
+  await sql`INSERT INTO harniqo.workbench_objects
+    (id,organization_id,project_id,principal_id,object_key,purpose,upload_id,run_id,attempt_id,filename,size_bytes,sha256,writer_token)
+    VALUES (${randomUUID()},${scope.organizationId},${scope.projectId},${scope.principalId},${key},
+      ${'uploadId' in owner ? 'input' : 'artifact'},${'uploadId' in owner ? owner.uploadId : null},
+      ${'runId' in owner ? owner.runId : null},${'attemptId' in owner ? owner.attemptId : null},${file.filename},${file.size_bytes},${file.sha256},${writerToken})`.execute(tx);
+}
+async function objectWriter(tx: Tx, key: string, renew = false) {
+  const found = renew
+    ? await sql`UPDATE harniqo.workbench_objects SET writer_until=GREATEST(writer_until,statement_timestamp()+interval '15 minutes')
+        WHERE object_key=${key} AND state='registered' RETURNING id`.execute(tx)
+    : await sql`SELECT id FROM harniqo.workbench_objects WHERE object_key=${key}
+        AND state='registered' AND writer_until>statement_timestamp()`.execute(tx);
+  if (!found.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
+}
+async function publishObject(tx: Tx, key: string) {
+  const result = await sql`UPDATE harniqo.workbench_objects SET published_at=COALESCE(published_at,statement_timestamp())
+    WHERE object_key=${key} AND state='registered' RETURNING id`.execute(tx);
+  if (!result.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
+}
+async function verifyObject(store: ObjectStore, key: string, file: FileMetadata, signal: AbortSignal, authorize: () => Promise<void>) {
+  for await (const _chunk of checkedBytes(await store.get(key,signal),file,signal,authorize)) { /* Verify actual bytes. */ }
+}
+function recoverableObjectFailure(error: unknown): boolean {
+  return error instanceof ObjectStoreError && error.code === 'not_found'
+    || error instanceof RunStoreError && error.code === 'VALIDATION_FAILED';
+}
+
 export async function transferUpload(db: Db, store: ObjectStore, who: Principal, id: string,
   body: AsyncIterable<Uint8Array>, contentLength: number, signal: AbortSignal) {
   const claimed = await scoped(db, who, async tx => {
     const row = await upload(tx, who, id, true);
     const scope = { ...who, projectId: row.project_id };
-    await member(tx, scope, true);
+    await member(tx, scope, true); usableUpload(row);
     if (contentLength !== row.size_bytes) throw new RunStoreError('VALIDATION_FAILED');
-    if (row.state === 'ready') return { row, scope, claim: null };
-    if (row.expires_at.getTime() <= Date.now()) throw new RunStoreError('UPLOAD_EXPIRED');
-    if (row.state === 'uploaded') return { row, scope, claim: null };
+    if (row.state === 'uploaded' || row.state === 'ready') return { row, scope, claim: null };
     if (row.transfer_until && row.transfer_until.getTime() > Date.now()) throw new RunStoreError('UPSTREAM_UNAVAILABLE');
-    const claim = { id: randomUUID(), key: objectKey(scope) };
+    const claim = { id: randomUUID(), key: row.object_key ?? objectKey(scope), recover: row.object_key !== null };
+    if (claim.recover) await objectWriter(tx,claim.key,true);
+    else await registerObject(tx,scope,claim.key,row,{uploadId:id});
     await sql`UPDATE harniqo.workbench_uploads SET state='uploading', transfer_id=${claim.id},
       transfer_until=statement_timestamp()+interval '3 minutes', object_key=${claim.key} WHERE id=${id}`.execute(tx);
     return { row, scope, claim };
   });
   const authorize = () => scoped(db, claimed.scope, async tx => {
     await member(tx, claimed.scope, true);
+    const current = await upload(tx, who, id);
+    usableUpload(current);
     if (claimed.claim) {
-      const current = await upload(tx, who, id);
-      if (current.expires_at.getTime() <= Date.now()) throw new RunStoreError('UPLOAD_EXPIRED');
-      if (current.transfer_id !== claimed.claim.id || !current.transfer_until
+      if (current.transfer_id !== claimed.claim.id || current.object_key !== claimed.claim.key || !current.transfer_until
         || current.transfer_until.getTime() <= Date.now()) throw new RunStoreError('ARTIFACT_NOT_READY');
+      await objectWriter(tx,claimed.claim.key);
     }
   });
   let producerError: unknown;
@@ -137,62 +173,96 @@ export async function transferUpload(db: Db, store: ObjectStore, who: Principal,
     try { yield* checkedBytes(body, claimed.row, signal, authorize); }
     catch (error) { producerError = error; throw error; }
   })();
-  if (!claimed.claim) { for await (const _chunk of stream) { /* Verify same bytes on a lost-ACK replay. */ } return; }
+  if (!claimed.claim) { for await (const _chunk of stream) { /* Validate lost-ACK replay bytes. */ } return; }
   const claim = claimed.claim;
-  let commitAttempted = false;
   try {
-    await store.put(claim.key, stream, claimed.row.size_bytes, claimed.row.sha256, signal);
-    commitAttempted = true;
-    await scoped(db, claimed.scope, async tx => {
-      await member(tx, claimed.scope, true);
-      const result = await sql`UPDATE harniqo.workbench_uploads SET state='uploaded', transfer_id=NULL, transfer_until=NULL
-        WHERE id=${id} AND transfer_id=${claim.id} AND transfer_until>statement_timestamp()
-          AND expires_at>statement_timestamp() RETURNING id`.execute(tx);
-      if (!result.rows.length) throw new RunStoreError((await upload(tx,who,id)).expires_at.getTime() <= Date.now()
-        ? 'UPLOAD_EXPIRED' : 'ARTIFACT_NOT_READY');
+    let recovered = false;
+    if (claim.recover) {
+      try { await verifyObject(store,claim.key,claimed.row,signal,authorize); recovered = true; }
+      catch (error) {
+        if (!recoverableObjectFailure(error)) throw error;
+        // Keep the old exact key in the journal. A failed/late old PUT can never
+        // overwrite the new attempt, and maintenance can retry its eventual deletion.
+        await scoped(db,claimed.scope,async tx => {
+          await member(tx,claimed.scope,true);
+          const current=await upload(tx,who,id,true); usableUpload(current);
+          if(current.transfer_id!==claim.id || current.object_key!==claim.key) throw new RunStoreError('ARTIFACT_NOT_READY');
+          const nextKey=objectKey(claimed.scope);
+          await registerObject(tx,claimed.scope,nextKey,claimed.row,{uploadId:id});
+          await sql`UPDATE harniqo.workbench_uploads SET object_key=${nextKey} WHERE id=${id}`.execute(tx);
+          claim.key=nextKey;
+        });
+      }
+    }
+    if (recovered) { for await (const _chunk of stream) { /* Same caller bytes, recovered S3 object. */ } }
+    else await store.put(claim.key,stream,claimed.row.size_bytes,claimed.row.sha256,signal);
+    await scoped(db,claimed.scope,async tx => {
+      await member(tx,claimed.scope,true);
+      const current=await upload(tx,who,id,true); usableUpload(current);
+      if(current.transfer_id!==claim.id || current.object_key!==claim.key || !current.transfer_until
+        || current.transfer_until.getTime()<=Date.now()) throw new RunStoreError('ARTIFACT_NOT_READY');
+      await publishObject(tx,claim.key);
+      await sql`UPDATE harniqo.workbench_uploads SET state='uploaded',transfer_id=NULL,transfer_until=NULL WHERE id=${id}`.execute(tx);
     });
   } catch (error) {
-    // A lost COMMIT response may already reference these bytes. Keep the object
-    // until its authoritative database state can be reconciled.
-    if (!commitAttempted) {
-      await scoped(db, claimed.scope, tx => sql`UPDATE harniqo.workbench_uploads
-        SET state='prepared',object_key=NULL,transfer_id=NULL,transfer_until=NULL WHERE id=${id} AND transfer_id=${claim.id}`.execute(tx)).catch(() => {});
-      await store.remove(claim.key, AbortSignal.timeout(5000)).catch(() => {});
-    }
-    // Local validation/authorization failures belong to Assets; the SDK only
-    // exposes sanitized transport failures and cannot classify this producer.
+    // Preserve the registered key across PUT/COMMIT acknowledgement loss. Only
+    // this exact still-uncommitted claim is released; a committed uploaded row is untouched.
+    await scoped(db,claimed.scope,tx=>sql`UPDATE harniqo.workbench_uploads SET transfer_id=NULL,transfer_until=NULL
+      WHERE id=${id} AND transfer_id=${claim.id}`.execute(tx)).catch(()=>{});
     throw producerError ?? error;
   }
 }
 export async function completeUpload(db: Db, store: ObjectStore, scope: ProjectPrincipal, id: string,
   expected: {sha256: string; size_bytes: number}, signal: AbortSignal) {
-  const read = () => scoped(db, scope, async tx => {
-    await member(tx, scope, true);
-    const row = await upload(tx, scope, id);
-    if (row.project_id !== scope.projectId) throw new RunStoreError('NOT_FOUND');
-    if (row.sha256 !== expected.sha256 || row.size_bytes !== expected.size_bytes) throw new RunStoreError('VALIDATION_FAILED');
-    if (row.state !== 'ready' && row.expires_at.getTime() <= Date.now()) throw new RunStoreError('UPLOAD_EXPIRED');
-    if (!['uploaded','ready'].includes(row.state) || !row.object_key) throw new RunStoreError('ARTIFACT_NOT_READY');
+  const claimId=randomUUID();
+  const row=await scoped(db,scope,async tx=>{
+    await member(tx,scope,true);
+    const row=await upload(tx,scope,id,true);
+    if(row.project_id!==scope.projectId) throw new RunStoreError('NOT_FOUND');
+    if(row.sha256!==expected.sha256 || row.size_bytes!==expected.size_bytes) throw new RunStoreError('VALIDATION_FAILED');
+    usableUpload(row);
+    if(row.state==='ready') return row;
+    if(!row.object_key) throw new RunStoreError('ARTIFACT_NOT_READY');
+    if(row.transfer_until && row.transfer_until.getTime()>Date.now()) throw new RunStoreError('UPSTREAM_UNAVAILABLE');
+    await objectWriter(tx,row.object_key,true);
+    await sql`UPDATE harniqo.workbench_uploads SET transfer_id=${claimId},transfer_until=statement_timestamp()+interval '3 minutes'
+      WHERE id=${id}`.execute(tx);
     return row;
   });
-  const row = await read();
-  if (row.state !== 'ready') {
-    const stream = await store.get(row.object_key!, signal);
-    for await (const _chunk of checkedBytes(stream,row,signal,async () => { await read(); })) { /* Hash actual stored bytes. */ }
-    await scoped(db, scope, async tx => {
-      await member(tx, scope, true);
-      const changed = await sql`UPDATE harniqo.workbench_uploads SET state='ready',verified_at=statement_timestamp()
-        WHERE id=${id} AND object_key=${row.object_key} AND state='uploaded'
-          AND expires_at>statement_timestamp() RETURNING id`.execute(tx);
-      if (!changed.rows.length) {
-        const current = await upload(tx,scope,id);
-        if (current.state !== 'ready') throw new RunStoreError(current.expires_at.getTime() <= Date.now()
-          ? 'UPLOAD_EXPIRED' : 'ARTIFACT_NOT_READY');
-      }
+  if(row.state!=='ready') {
+    const authorize=()=>scoped(db,scope,async tx=>{
+      await member(tx,scope,true);
+      const current=await upload(tx,scope,id); usableUpload(current);
+      if(current.object_key!==row.object_key || current.transfer_id!==claimId || !current.transfer_until
+        || current.transfer_until.getTime()<=Date.now()) throw new RunStoreError('ARTIFACT_NOT_READY');
     });
+    try {
+      await verifyObject(store,row.object_key!,row,signal,authorize);
+      await scoped(db,scope,async tx=>{
+        await member(tx,scope,true);
+        const current=await upload(tx,scope,id,true); usableUpload(current);
+        if(current.object_key!==row.object_key || current.transfer_id!==claimId || !current.transfer_until
+          || current.transfer_until.getTime()<=Date.now()) throw new RunStoreError('ARTIFACT_NOT_READY');
+        await publishObject(tx,row.object_key!);
+        await sql`UPDATE harniqo.workbench_uploads SET state='ready',verified_at=statement_timestamp(),transfer_id=NULL,transfer_until=NULL
+          WHERE id=${id}`.execute(tx);
+      });
+    } catch(error) {
+      await scoped(db,scope,tx=> recoverableObjectFailure(error)
+        ? sql`UPDATE harniqo.workbench_uploads SET state='prepared',object_key=NULL,transfer_id=NULL,transfer_until=NULL
+            WHERE id=${id} AND transfer_id=${claimId}`.execute(tx)
+        : sql`UPDATE harniqo.workbench_uploads SET transfer_id=NULL,transfer_until=NULL
+            WHERE id=${id} AND transfer_id=${claimId}`.execute(tx)).catch(()=>{});
+      if (recoverableObjectFailure(error)) throw new RunStoreError('VALIDATION_FAILED');
+      throw error;
+    }
   }
-  const ready = await read();
-  return {upload_id:id,state:'ready',file:descriptor(ready),verified_at:ready.verified_at!.toISOString()};
+  return scoped(db,scope,async tx=>{
+    await member(tx,scope,true);
+    const ready=await upload(tx,scope,id); usableUpload(ready);
+    if(ready.state!=='ready') throw new RunStoreError('ARTIFACT_NOT_READY');
+    return {upload_id:id,state:'ready',file:descriptor(ready),verified_at:ready.verified_at!.toISOString()};
+  });
 }
 async function snapshot(tx: Tx, scope: ProjectPrincipal, id: string) {
   const exists = await sql`SELECT 1 FROM harniqo.input_snapshots WHERE organization_id=${scope.organizationId}
@@ -219,10 +289,18 @@ export async function createInputSnapshot(db: Db, scope: ProjectPrincipal, key: 
     let id=prior.rows[0]?.id;
     if (id && prior.rows[0]!.request_hash!==digest) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
     if (!id) {
+      const locked=new Map<string,Upload>();
+      for (const fileId of [...ids].sort()) locked.set(fileId,await upload(tx,scope,fileId,true));
       const rows:Upload[]=[];
       for (const fileId of ids) {
-        const row=await upload(tx,scope,fileId);
+        const row=locked.get(fileId)!;
         if(row.project_id!==scope.projectId) throw new RunStoreError('NOT_FOUND');
+        usableUpload(row);
+        if(row.expires_at.getTime()<=Date.now() && !(await sql`SELECT 1 FROM harniqo.input_snapshot_files
+          WHERE organization_id=${scope.organizationId} AND project_id=${scope.projectId}
+            AND principal_id=${scope.principalId} AND file_id=${row.id} LIMIT 1`.execute(tx)).rows.length) {
+          throw new RunStoreError('UPLOAD_EXPIRED');
+        }
         if(row.state!=='ready') throw new RunStoreError(row.expires_at.getTime() <= Date.now() ? 'UPLOAD_EXPIRED' : 'ARTIFACT_NOT_READY');
         rows.push(row);
       }
@@ -276,39 +354,87 @@ const artifactFields=sql`id,run_id,attempt_id,filename,media_type,size_bytes::fl
 export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublisher {
   return async (identity,artifacts,signal)=>{
     if(artifacts.length>16 || artifacts.reduce((n,a)=>n+a.byteSize,0)>MAX_TOTAL_BYTES) throw new RunStoreError('QUOTA_EXCEEDED');
-    const authorize=()=>scoped(db,identity,tx=>assigned(tx,identity));
     for(const artifact of artifacts) {
       const file={filename:artifact.filename,media_type:artifact.mediaType,size_bytes:artifact.byteSize,sha256:artifact.sha256};
-      checkFile(file);await authorize();
-      const existing=await scoped(db,identity,tx=>sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts
-        WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx));
-      if(existing.rows[0]) {
-        if(existing.rows[0].sha256!==file.sha256 || existing.rows[0].size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
-        continue;
-      }
-      const key=objectKey(identity);
-      let published=false;
-      let commitAttempted=false;
+      checkFile(file);
+      const token=randomUUID();
+      const logical=JSON.stringify([identity.organizationId,identity.projectId,identity.principalId,identity.runId,identity.attemptId,file.filename]);
+      const claim=await scoped(db,identity,async tx=>{
+        await assigned(tx,identity);
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${logical},209))`.execute(tx);
+        const existing=await sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts
+          WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx);
+        if(existing.rows[0]) {
+          if(existing.rows[0].sha256!==file.sha256 || existing.rows[0].size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
+          return null;
+        }
+        const pending=await sql<{object_key:string;size_bytes:string;sha256:string;writer_token:string|null;writer_until:Date}>`
+          SELECT object_key,size_bytes,sha256,writer_token,writer_until FROM harniqo.workbench_objects
+          WHERE organization_id=${identity.organizationId} AND project_id=${identity.projectId} AND principal_id=${identity.principalId}
+            AND purpose='artifact' AND run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}
+            AND state='registered' ORDER BY registered_at DESC,id DESC LIMIT 1 FOR UPDATE`.execute(tx);
+        const prior=pending.rows[0];
+        if(prior) {
+          if(prior.sha256!==file.sha256 || Number(prior.size_bytes)!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
+          if(prior.writer_token && prior.writer_until.getTime()>Date.now()) throw new RunStoreError('UPSTREAM_UNAVAILABLE');
+          await sql`UPDATE harniqo.workbench_objects SET writer_token=${token},
+            writer_until=GREATEST(writer_until,statement_timestamp()+interval '15 minutes') WHERE object_key=${prior.object_key}`.execute(tx);
+          return {key:prior.object_key,recover:true};
+        }
+        const key=objectKey(identity);
+        await registerObject(tx,identity,key,file,{runId:identity.runId,attemptId:identity.attemptId},token);
+        return {key,recover:false};
+      });
+      if(!claim) continue;
+      const claimActive=async(tx:Tx,lock=false)=>{
+        await assigned(tx,identity);
+        const active=await sql`SELECT id FROM harniqo.workbench_objects WHERE object_key=${claim.key}
+          AND state='registered' AND writer_token=${token} AND writer_until>statement_timestamp()
+          ${lock ? sql`FOR UPDATE` : sql``}`.execute(tx);
+        if(!active.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
+      };
+      const authorize=()=>scoped(db,identity,tx=>claimActive(tx));
       try {
-        await store.put(key,checkedBytes(await artifact.read(signal),file,signal,authorize),file.size_bytes,file.sha256,signal);
-        for await(const _chunk of checkedBytes(await store.get(key,signal),file,signal,authorize)) { /* Verify stored object. */ }
-        commitAttempted=true;
-        const inserted=await scoped(db,identity,async tx=>{
-          await assigned(tx,identity);
-          return sql`INSERT INTO harniqo.workbench_artifacts
+        let recovered=false;
+        if(claim.recover) {
+          try {await verifyObject(store,claim.key,file,signal,authorize);recovered=true;}
+          catch(error) {
+            if(!recoverableObjectFailure(error)) throw error;
+            await scoped(db,identity,async tx=>{
+              await claimActive(tx,true);
+              const next=objectKey(identity);
+              await registerObject(tx,identity,next,file,{runId:identity.runId,attemptId:identity.attemptId},token);
+              await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
+              claim.key=next;
+            });
+          }
+        }
+        if(!recovered) {
+          await store.put(claim.key,checkedBytes(await artifact.read(signal),file,signal,authorize),file.size_bytes,file.sha256,signal);
+          await verifyObject(store,claim.key,file,signal,authorize);
+        }
+        await scoped(db,identity,async tx=>{
+          await claimActive(tx,true);
+          const inserted=await sql`INSERT INTO harniqo.workbench_artifacts
             (organization_id,project_id,principal_id,id,run_id,attempt_id,filename,media_type,size_bytes,sha256,object_key)
             VALUES (${identity.organizationId},${identity.projectId},${identity.principalId},${randomUUID()},${identity.runId},
-              ${identity.attemptId},${file.filename},${file.media_type},${file.size_bytes},${file.sha256},${key})
+              ${identity.attemptId},${file.filename},${file.media_type},${file.size_bytes},${file.sha256},${claim.key})
             ON CONFLICT (organization_id,project_id,principal_id,run_id,attempt_id,filename) DO NOTHING RETURNING id`.execute(tx);
+          if(inserted.rows.length) await publishObject(tx,claim.key);
+          else {
+            const prior=await sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts
+              WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx);
+            if(prior.rows[0]?.sha256!==file.sha256 || prior.rows[0]?.size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
+          }
+          await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
         });
-        published=inserted.rows.length>0;
-        commitAttempted=false;
-        if(!published) {
-          const replay=await scoped(db,identity,tx=>sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts
-            WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx));
-          if(replay.rows[0]?.sha256!==file.sha256 || replay.rows[0]?.size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
-        }
-      } finally {if(!published && !commitAttempted) await store.remove(key,AbortSignal.timeout(5000)).catch(()=>{});}
+      } finally {
+        // A successful publication clears its token in the same transaction. On
+        // failure only this claimant is released, retaining every key and any committed reference.
+        await scoped(db,identity,tx=>sql`UPDATE harniqo.workbench_objects SET writer_token=NULL
+          WHERE organization_id=${identity.organizationId} AND project_id=${identity.projectId}
+            AND principal_id=${identity.principalId} AND writer_token=${token} AND state='registered'`.execute(tx)).catch(()=>{});
+      }
     }
   };
 }
