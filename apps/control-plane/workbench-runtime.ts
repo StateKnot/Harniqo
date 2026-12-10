@@ -11,6 +11,8 @@ import { createWorkbenchQueue, startWorkbenchProducer } from './workbench-queue/
 import { WorkbenchProblem } from './workbench-routes.ts';
 import type { PlatformMetadata, WorkbenchOptions } from './workbench-routes.ts';
 import type { ReserveAndEnqueue } from './workbench-store/index.ts';
+import { loadS3ObjectStore } from './workbench-assets/object-store.ts';
+import type { ObjectStore } from './workbench-assets/object-store.ts';
 
 type Configuration = { access: WorkbenchAccessConfig; platform: PlatformMetadata };
 const validatePlatform = contractValidator<PlatformMetadata>('PlatformMetadata');
@@ -56,7 +58,7 @@ export async function databaseConnectionString(path: string): Promise<string> {
 }
 
 export async function loadWorkbench(
-  discovery: unknown, configPath: string, databasePath: string,
+  discovery: unknown, configPath: string, databasePath: string, assetsConfigPath?: string,
 ): Promise<WorkbenchOptions> {
   const metadata = parseAuthenticationDiscovery(discovery);
   const config = configuration(JSON.parse(await readFile(configPath, 'utf8')));
@@ -71,18 +73,24 @@ export async function loadWorkbench(
   pool.on('error', () => console.error('Harniqo workbench lost an idle database connection.'));
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
   let producer: Awaited<ReturnType<typeof startWorkbenchProducer>> | undefined;
+  let assets: ObjectStore | undefined;
   let closing: Promise<void> | undefined;
   const close = () => closing ??= (async () => {
+    assets?.close();
     try { await producer?.stop({ graceful: true, close: true }); }
     finally { await db.destroy(); }
   })();
   try {
+    if (assetsConfigPath !== undefined) assets = await loadS3ObjectStore(assetsConfigPath);
     const authenticate = createWorkbenchAccess(db, config.access);
     const roleCheck = await sql<{ allowed: boolean }>`
       SELECT current_user = 'harniqo_control' AND NOT p.rolsuper AND NOT p.rolbypassrls
         AND to_regclass('harniqo.external_identities') IS NOT NULL
         AND to_regclass('harniqo.runs') IS NOT NULL
         AND to_regclass('harniqo.workbench_budget_reservations') IS NOT NULL
+        AND to_regclass('harniqo.input_snapshots') IS NOT NULL
+        AND to_regclass('harniqo.workbench_uploads') IS NOT NULL
+        AND to_regclass('harniqo.workbench_artifacts') IS NOT NULL
         AND to_regprocedure('harniqo.hermes_execution_ready(uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NOT NULL
         AND NOT EXISTS (
           SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -105,7 +113,7 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { db, authenticate, reserveAndEnqueue, platform: config.platform, close };
+    return { db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {
     await close();
     throw error;

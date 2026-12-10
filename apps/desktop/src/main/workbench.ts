@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload } from './files';
+import type { FrozenFile } from './files';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, WorkspaceResult } from '../shared/interface';
+import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -30,7 +35,9 @@ type RunLocation = {
   textRead?: Promise<void>;
   snapshot?: { revision: number; state: HarnessRun['state'] };
 };
-type Submission = { target: Target; input: string; sending: boolean };
+type Upload = { file: FrozenFile; key: string; prepared?: { id: string; path: string }; transferred?: boolean; fileId?: string };
+type Submission = { target: Target; input: string; sending: boolean; handles: string[]; uploads: Upload[];
+  snapshotKey: string; snapshotId?: string; attempted?: boolean };
 type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
 
 class WorkbenchError extends Error {}
@@ -59,7 +66,8 @@ function parseTarget(value: unknown): Target {
   if (target.harness !== 'hermes' || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
-    || (target.can_stop !== undefined && typeof target.can_stop !== 'boolean')) {
+    || (target.can_stop !== undefined && typeof target.can_stop !== 'boolean')
+    || (target.can_upload !== undefined && typeof target.can_upload !== 'boolean')) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return {
@@ -68,6 +76,7 @@ function parseTarget(value: unknown): Target {
     harness: target.harness,
     ...(target.can_submit === undefined ? {} : { canSubmit: target.can_submit }),
     ...(target.can_stop === undefined ? {} : { canStop: target.can_stop }),
+    ...(target.can_upload === undefined ? {} : { canUpload: target.can_upload }),
     organization_id: identifier(target.organization_id),
     project_id: identifier(target.project_id),
     session_id: identifier(target.session_id),
@@ -120,9 +129,14 @@ export class DesktopWorkbench {
   private targets = new Map<string, Target>();
   private readonly runs = new Map<string, RunLocation>();
   private readonly submissions = new Map<string, Submission>();
+  private readonly acceptedSubmissions = new Map<string, { command: Submission; run: HarnessRun }>();
   private readonly stops = new Map<string, StopCommand>();
   private readonly origin: string | undefined;
   private negotiated = false;
+  private readonly files = new FrozenFileStore();
+  private picking = false;
+  private selectionScope: string | undefined;
+  private downloading = false;
 
   constructor(
     origin: string | undefined,
@@ -136,26 +150,28 @@ export class DesktopWorkbench {
 
   close(): void {
     this.signal.abort();
+    this.files.close();
     this.accessToken = '';
     this.targets.clear();
     this.runs.clear();
     this.submissions.clear();
+    this.acceptedSubmissions.clear();
     this.stops.clear();
   }
 
-  private async request(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal) {
+  private async response(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal, timeout = 8000): Promise<Response> {
     if (!this.origin) throw new WorkbenchError('api_origin_required');
     if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     this.signal.signal.throwIfAborted();
     const response = await this.transport(new URL(path, this.origin), {
       ...init,
       headers: { ...init?.headers, accept: 'application/json', authorization: `Bearer ${this.accessToken}` },
-      signal: AbortSignal.any([this.signal.signal, AbortSignal.timeout(8000), ...(signal ? [signal] : [])]),
+      signal: AbortSignal.any([this.signal.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]),
       redirect: 'error',
       credentials: 'omit',
       cache: 'no-store',
     });
-    if (response.status === expectedStatus) return jsonResponse(response);
+    if (response.status === expectedStatus) return response;
     if (response.status === 410 && new URL(path, this.origin).pathname.endsWith('/events')) {
       const problem = await jsonResponse(response);
       if (problem.code === 'CURSOR_EXPIRED' && problem.retry_class === 'after_reconciliation') {
@@ -163,10 +179,19 @@ export class DesktopWorkbench {
       }
       throw new WorkbenchError('business_unavailable');
     }
+    if (response.status === 410 && /\/uploads(?:\/|$)/.test(path)) {
+      const problem = await jsonResponse(response);
+      if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
+      throw new WorkbenchError('business_unavailable');
+    }
     if (response.status === 404 && path.endsWith('/run-submissions:lookup')) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
       throw new WorkbenchError('business_unavailable');
+    }
+    if (response.status === 404 && /\/(uploads|input-snapshots|artifacts)(?:\/|$)/.test(path)) {
+      await response.body?.cancel();
+      throw new WorkbenchError('files_unavailable');
     }
     if (response.status === 404 && expectedStatus === 200) {
       const problem = await jsonResponse(response);
@@ -179,6 +204,8 @@ export class DesktopWorkbench {
       if (problem.code === 'VERSION_INCOMPATIBLE') throw new WorkbenchError('version_incompatible');
       if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError('quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
+      if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
+      if (problem.code === 'INTEGRITY_MISMATCH') throw new WorkbenchError('upload_integrity_failed');
       if (problem.code === 'VALIDATION_FAILED') throw new WorkbenchError('invalid_workbench_input');
       throw new WorkbenchError('business_unavailable');
     }
@@ -187,6 +214,10 @@ export class DesktopWorkbench {
     if (response.status === 403) throw new WorkbenchError('access_denied');
     if (response.status === 404 && expectedStatus === 202) throw new WorkbenchError('deployment_changed');
     throw new WorkbenchError('business_unavailable');
+  }
+
+  private async request(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal, timeout = 8000) {
+    return jsonResponse(await this.response(path, expectedStatus, init, signal, timeout));
   }
 
   private async result<T>(operation: () => Promise<T>): Promise<WorkspaceResult<T>> {
@@ -202,7 +233,7 @@ export class DesktopWorkbench {
       return {
         ok: false,
         error: this.signal.signal.aborted ? 'sign_in_required'
-          : error instanceof WorkbenchError ? error.message : 'business_unavailable',
+          : error instanceof WorkbenchError || error instanceof FileInputError ? error.message : 'business_unavailable',
       };
     }
   }
@@ -235,9 +266,9 @@ export class DesktopWorkbench {
       const indexed = new Map(targets.map(target => [target.id, target]));
       if (indexed.size !== targets.length) throw new WorkbenchError('invalid_workbench_response');
       this.targets = indexed;
-      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop }) => ({
+      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop, canUpload }) => ({
         id, name, harness, ...(canSubmit === undefined ? {} : { canSubmit }),
-        ...(canStop === undefined ? {} : { canStop }),
+        ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
     });
   }
@@ -290,14 +321,170 @@ export class DesktopWorkbench {
     });
   }
 
-  start(deploymentId: unknown, input: unknown, key: unknown) {
+  chooseFiles(deploymentId: unknown, picker: () => Promise<string[]>) {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
+      const target = this.targets.get(deploymentId);
+      if (!target?.canUpload || target.canSubmit === false) throw new WorkbenchError('files_unavailable');
+      if (this.picking || [...this.submissions.values()].some(command => command.uploads.length)) throw new WorkbenchError('file_selection_busy');
+      const scope = target.id + projectPath(target);
+      if (this.selectionScope !== scope) { this.files.clear(); this.selectionScope = scope; }
+      this.picking = true;
+      try {
+        const paths = await picker();
+        this.signal.signal.throwIfAborted();
+        const current = this.targets.get(deploymentId);
+        if (!current?.canUpload || projectPath(current) !== projectPath(target)) throw new WorkbenchError('deployment_changed');
+        return { files: await this.files.add(paths, target.id + projectPath(target), this.signal.signal) };
+      } finally { this.picking = false; }
+    });
+  }
+
+  removeFile(handle: unknown) {
+    return this.result(async () => {
+      if (typeof handle !== 'string' || !uuid.test(handle)) throw new WorkbenchError('invalid_workbench_input');
+      if (this.picking || [...this.submissions.values()].some(command => command.handles.includes(handle))) throw new WorkbenchError('file_selection_busy');
+      this.files.remove(handle);
+      return { files: this.files.list() };
+    });
+  }
+
+  clearFiles() {
+    return this.result(async () => {
+      if (this.picking || [...this.submissions.values()].some(command => command.uploads.length)) throw new WorkbenchError('file_selection_busy');
+      this.files.clear();
+      return { files: this.files.list() };
+    });
+  }
+
+  private async prepareInputs(command: Submission): Promise<void> {
+    const path = projectPath(command.target);
+    for (const upload of command.uploads) {
+      const { file } = upload;
+      if (!upload.prepared) {
+        const prepared = await this.request(`${path}/uploads`, 201, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': upload.key },
+          body: JSON.stringify({ purpose: 'input', filename: file.name, media_type: file.mediaType, sha256: file.sha256, size_bytes: file.sizeBytes }),
+        });
+        const id = identifier(prepared.upload_id);
+        if (prepared.upload_path !== `/v1/transfer/uploads/${id}/content`
+          || typeof prepared.expires_at !== 'string' || !Number.isFinite(Date.parse(prepared.expires_at))
+          || typeof prepared.maximum_size_bytes !== 'number' || !Number.isSafeInteger(prepared.maximum_size_bytes)
+          || prepared.maximum_size_bytes < file.sizeBytes) throw new WorkbenchError('invalid_workbench_response');
+        upload.prepared = { id, path: prepared.upload_path as string };
+      }
+      if (!upload.transferred) {
+        const source = createReadStream(file.path, { highWaterMark: 64 * 1024 });
+        try {
+          const init: RequestInit & { duplex: 'half' } = { method: 'PUT',
+            headers: { 'content-type': 'application/octet-stream', 'content-length': String(file.sizeBytes) },
+            body: Readable.toWeb(source) as ReadableStream<Uint8Array>, duplex: 'half' };
+          const response = await this.response(upload.prepared.path, 204, init, undefined, 120_000);
+          await response.body?.cancel();
+          upload.transferred = true;
+        } finally { source.destroy(); }
+      }
+      if (!upload.fileId) {
+        const completed = await this.request(`${path}/uploads/${upload.prepared.id}/complete`, 200, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sha256: file.sha256, size_bytes: file.sizeBytes }),
+        }, undefined, 120_000);
+        const stored = object(completed.file);
+        if (completed.upload_id !== upload.prepared.id || completed.state !== 'ready'
+          || stored.sha256 !== file.sha256 || stored.size_bytes !== file.sizeBytes || stored.media_type !== file.mediaType
+          || typeof completed.verified_at !== 'string' || !Number.isFinite(Date.parse(completed.verified_at))) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        upload.fileId = identifier(stored.file_object_id);
+      }
+    }
+    const snapshot = await this.request(`${path}/input-snapshots`, 201, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': command.snapshotKey },
+      body: JSON.stringify({ upload_ids: command.uploads.map(upload => upload.prepared!.id) }),
+    });
+    if (!Array.isArray(snapshot.files) || snapshot.files.length !== command.uploads.length) throw new WorkbenchError('invalid_workbench_response');
+    const seen = new Set<string>();
+    for (const value of snapshot.files) {
+      const stored = object(value);
+      const id = identifier(stored.file_object_id);
+      const expected = command.uploads.find(upload => upload.fileId === id)?.file;
+      if (!expected || seen.has(id) || stored.filename !== expected.name || stored.sha256 !== expected.sha256
+        || stored.size_bytes !== expected.sizeBytes || stored.media_type !== expected.mediaType) throw new WorkbenchError('invalid_workbench_response');
+      seen.add(id);
+    }
+    command.snapshotId = identifier(snapshot.id);
+  }
+
+  artifacts(runId: unknown) {
+    return this.result(async () => ({ artifacts: await this.loadArtifacts(runId) }));
+  }
+
+  private async loadArtifacts(runId: unknown): Promise<HarnessArtifact[]> {
+    if (typeof runId !== 'string' || !uuid.test(runId)) throw new WorkbenchError('invalid_workbench_input');
+    const location = this.runs.get(runId);
+    if (!location) throw new WorkbenchError('invalid_workbench_input');
+    const { target } = location;
+    const response = await this.request(`${projectPath(target)}/runs/${runId}/artifacts`, 200);
+    if (!Array.isArray(response.artifacts) || response.artifacts.length > 100) throw new WorkbenchError('invalid_workbench_response');
+    const artifacts = response.artifacts.map(value => {
+      const raw = object(value), scope = object(raw.scope), owner = object(raw.owner), file = object(raw.file);
+      if (scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || owner.run_id !== runId
+        || owner.kind !== 'agent_attempt' || raw.state !== 'ready' || !safeFilename(raw.display_name) || typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256)
+        || typeof file.size_bytes !== 'number' || !Number.isSafeInteger(file.size_bytes) || file.size_bytes < 0 || file.size_bytes > maxFileBytes
+        || typeof file.media_type !== 'string' || file.media_type.length > 255
+        || typeof raw.published_at !== 'string' || !Number.isFinite(Date.parse(raw.published_at))) throw new WorkbenchError('invalid_workbench_response');
+      identifier(file.file_object_id);
+      return { id: identifier(raw.id), name: raw.display_name, sizeBytes: file.size_bytes, sha256: file.sha256,
+        mediaType: file.media_type, runId, attemptId: identifier(owner.attempt_id), publishedAt: raw.published_at };
+    });
+    if (new Set(artifacts.map(item => item.id)).size !== artifacts.length) throw new WorkbenchError('invalid_workbench_response');
+    return artifacts;
+  }
+
+  saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string) => Promise<string | undefined>) {
+    return this.result(async () => {
+      if (typeof artifactId !== 'string' || !uuid.test(artifactId)) throw new WorkbenchError('invalid_workbench_input');
+      if (this.downloading) throw new WorkbenchError('file_selection_busy');
+      this.downloading = true;
+      try {
+        const artifact = (await this.loadArtifacts(runId)).find(item => item.id === artifactId);
+        if (!artifact) throw new WorkbenchError('history_not_found');
+        const location = this.runs.get(artifact.runId)!;
+        const destination = await picker(artifact.name);
+        if (!destination) return { saved: false };
+        const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(120_000)]);
+        await saveVerifiedDownload(destination, artifact, () => this.response(
+          `${projectPath(location.target)}/artifacts/${artifact.id}/content`, 200, undefined, signal, 120_000), signal);
+        return { saved: true };
+      } finally { this.downloading = false; }
+    });
+  }
+
+  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = []) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || typeof input !== 'string'
-        || !input.trim() || input.length > 16384 || typeof key !== 'string' || !idempotencyKey.test(key)) {
+        || !input.trim() || input.length > 16384 || typeof key !== 'string' || !idempotencyKey.test(key)
+        || !Array.isArray(handles) || handles.length > maxFiles || new Set(handles).size !== handles.length
+        || handles.some(handle => typeof handle !== 'string' || !uuid.test(handle))) {
         throw new WorkbenchError('invalid_workbench_input');
       }
+      if (this.picking) throw new WorkbenchError('file_selection_busy');
+      const accepted = this.acceptedSubmissions.get(key);
+      if (accepted) {
+        if (accepted.command.input !== input || accepted.command.target.id !== deploymentId
+          || JSON.stringify(accepted.command.handles) !== JSON.stringify(handles)) throw new WorkbenchError('idempotency_conflict');
+        const receipt = await this.request(`${sessionPath(accepted.command.target)}/run-submissions:lookup`, 200,
+          { headers: { 'idempotency-key': key } });
+        if (receipt.run_id !== accepted.run.id || receipt.initial_state !== 'accepted') throw new WorkbenchError('invalid_workbench_response');
+        for (const file of this.files.list()) if (accepted.command.handles.includes(file.handle)) this.files.remove(file.handle);
+        this.submissions.delete(key);
+        this.rememberRun(accepted.run.id, accepted.command.target, accepted.command.target.deployment_revision_id);
+        return { run: accepted.run };
+      }
+      if ([...this.submissions.entries()].some(([otherKey, command]) => otherKey !== key
+        && command.handles.some(handle => handles.includes(handle)))) throw new WorkbenchError('file_selection_busy');
       const previous = this.submissions.get(key);
-      if (previous && (previous.input !== input || previous.target.id !== deploymentId)) {
+      if (previous && (previous.input !== input || previous.target.id !== deploymentId || JSON.stringify(previous.handles) !== JSON.stringify(handles))) {
         throw new WorkbenchError('idempotency_conflict');
       }
       if (previous?.sending) throw new WorkbenchError('business_unavailable');
@@ -305,43 +492,54 @@ export class DesktopWorkbench {
       if (!target) throw new WorkbenchError('deployment_changed');
       if (!previous && target.canSubmit === false) throw new WorkbenchError('deployment_changed');
       if (!previous && this.submissions.size >= maxRuns) throw new WorkbenchError('business_unavailable');
-      const submission = previous ?? { target, input, sending: false };
+      if (!previous && handles.length && !target.canUpload) throw new WorkbenchError('files_unavailable');
+      const submission: Submission = previous ?? { target, input, sending: false, handles: [...handles],
+        uploads: handles.map(handle => ({ file: this.files.get(handle, target.id + projectPath(target)), key: randomUUID() })), snapshotKey: randomUUID() };
       this.submissions.set(key, submission);
       submission.sending = true;
       const path = sessionPath(target);
       const headers = { 'idempotency-key': key };
       try {
         let receipt: Record<string, unknown> | undefined;
-        if (previous) {
+        if (previous?.attempted) {
           try {
             receipt = await this.request(`${path}/run-submissions:lookup`, 200, { headers });
           } catch (error) {
             if (!(error instanceof WorkbenchError) || error.message !== 'receipt_not_found') throw error;
           }
         }
-        receipt ??= await this.request(`${path}/runs`, 202, {
-          method: 'POST',
-          headers: { ...headers, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            configuration_revision_id: target.configuration_revision_id,
-            deployment_revision_id: target.deployment_revision_id,
-            input_snapshot_id: target.input_snapshot_id,
-            budget_policy_id: target.budget_policy_id,
-            prompt: input,
-            required_capabilities: [],
-          }),
-        });
+        if (!receipt) {
+          if (submission.uploads.length && !submission.snapshotId) await this.prepareInputs(submission);
+          submission.attempted = true;
+          receipt = await this.request(`${path}/runs`, 202, {
+            method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              configuration_revision_id: target.configuration_revision_id,
+              deployment_revision_id: target.deployment_revision_id,
+              input_snapshot_id: submission.snapshotId ?? target.input_snapshot_id,
+              budget_policy_id: target.budget_policy_id,
+              prompt: input,
+              required_capabilities: [],
+            }),
+          });
+        }
         if (receipt.initial_state !== 'accepted') throw new WorkbenchError('invalid_workbench_response');
         const id = identifier(receipt.run_id);
         this.signal.signal.throwIfAborted();
+        const run: HarnessRun = { id, deploymentId, state: 'accepted' };
+        this.acceptedSubmissions.set(key, { command: submission, run });
+        if (this.acceptedSubmissions.size > maxRuns) this.acceptedSubmissions.delete(this.acceptedSubmissions.keys().next().value!);
+        // Keep the confirmed receipt recoverable even if local cleanup fails.
+        for (const handle of submission.handles) this.files.remove(handle);
         this.submissions.delete(key);
         this.rememberRun(id, target, target.deployment_revision_id);
-        const run: HarnessRun = { id, deploymentId, state: 'accepted' };
         return { run };
       } catch (error) {
         if (error instanceof WorkbenchError && [
           'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
-          'budget_exceeded', 'quota_exceeded',
+          'budget_exceeded', 'quota_exceeded', 'upload_expired', 'upload_integrity_failed',
+          'files_unavailable', 'file_read_failed', 'file_selection_changed',
         ].includes(error.message)) {
           this.submissions.delete(key);
         }

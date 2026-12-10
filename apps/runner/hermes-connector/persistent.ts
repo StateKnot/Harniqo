@@ -25,6 +25,7 @@ export type PersistentDockerOptions = {
   nativeOrigin: string;
   nativeToken: string;
   stateDirectory: string;
+  workspaceDirectory?: string;
 };
 
 function stateDirectory(input: string): string {
@@ -68,6 +69,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   }
   const binding = Object.freeze({ ...options.binding });
   const seed = parseAssignmentIdentity({ ...binding,
+    inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004',
     runId: '00000000-0000-4000-8000-000000000001', commandId: '00000000-0000-4000-8000-000000000002',
     attemptId: '00000000-0000-4000-8000-000000000003', leaseGeneration: 1, nativeSessionId: 'configuration-validation',
   });
@@ -85,7 +87,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   let closed = false;
 
   function bound(identity: AssignmentIdentity): boolean {
-    return Object.keys(binding).every(key => identity[key as keyof AssignmentIdentity] === binding[key as keyof ConnectorBinding]);
+    return Object.keys(binding).every(key => key === 'inputSnapshotId' || identity[key as keyof AssignmentIdentity] === binding[key as keyof ConnectorBinding]);
   }
 
   function parseGrant(row: Record<string, unknown>): Grant {

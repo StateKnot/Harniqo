@@ -246,3 +246,43 @@ pip/npm 包、宿主工具安装或二进制归档。未复制这些项目的实
 | semver、@types/semver | 7.8.5、7.7.1；[semver](https://registry.npmjs.org/semver/7.8.5)、[类型](https://registry.npmjs.org/@types%2fsemver/7.7.1) | ISC、MIT；以 SemVer 判断握手最低版本 |
 
 workspace 默认严格引擎、peer 与 store 完整性，安装脚本权限限定精确 Electron 版本；Electron45 的原生安装使用官方 `install-electron` 显式入口，不关闭 TLS/校验或沙箱。完整原生归档同时保留 Harniqo 根 MIT 与实际第三方 notices。M8 仍按最终发行包内容完成 SBOM/NOTICE 与分发核验；本记录不把所有传递依赖或未来插件一概改标 MIT。
+
+
+## M2-07 S3 服务端依赖（2026-12-10）
+
+[Control API/Worker 依赖](../../apps/control-plane/package.json) 新增精确运行依赖 `@aws-sdk/client-s3@3.1188.0`，用于已认证、流式的对象 PUT/GET/DELETE；不引入桌面 renderer 的依赖或 SDK 类型。安装复用 Node24.22.1/pnpm11.5.2，使用 `--ignore-scripts`，本次未改变 workspace 的安装脚本许可或新增基础镜像。
+
+本次锁新增 26 个包（直接 SDK 1 个、传递包 25 个），精确版本、依赖关系和全部 SHA-512 SRI 以 [pnpm-lock.yaml](../../pnpm-lock.yaml) 的 `packages`/`snapshots` 为准。包来源为 `.npmrc` 固定的 `https://registry.npmjs.org/`；下表链接指向对应精确版本的官方 registry metadata，分发 tarball 与 SRI 的上游字段为 `dist.tarball`/`dist.integrity`。许可表达式核对自本次实际安装包的 `package.json`，没有把顶层 SDK 的许可套用于全部传递依赖。
+
+直接 SDK 的锁定 tarball SRI 为 `sha512-2apHZPRwVkIP6akXzalCs0aJZ1WvFHrbukEyDw8atFdEQQEiuf5z3Il+bFB3wv3ccOG45xmVowzJk5+yJ6vvaw==`；其余 25 项完整 SRI 保留在同一锁中，不以版本号或网页链接替代完整性锁定。
+
+| 包及固定来源 | 精确版本 | 包元数据声明的许可 |
+| --- | --- | --- |
+| [@aws-sdk/checksums](https://registry.npmjs.org/@aws-sdk/checksums/3.1002.9) | 3.1002.9 | Apache-2.0 |
+| [@aws-sdk/client-s3](https://registry.npmjs.org/@aws-sdk/client-s3/3.1188.0) | 3.1188.0 | Apache-2.0 |
+| [@aws-sdk/core](https://registry.npmjs.org/@aws-sdk/core/3.981.4) | 3.981.4 | Apache-2.0 |
+| [@aws-sdk/credential-provider-env](https://registry.npmjs.org/@aws-sdk/credential-provider-env/3.972.88) | 3.972.88 | Apache-2.0 |
+| [@aws-sdk/credential-provider-http](https://registry.npmjs.org/@aws-sdk/credential-provider-http/3.972.91) | 3.972.91 | Apache-2.0 |
+| [@aws-sdk/credential-provider-ini](https://registry.npmjs.org/@aws-sdk/credential-provider-ini/3.973.35) | 3.973.35 | Apache-2.0 |
+| [@aws-sdk/credential-provider-login](https://registry.npmjs.org/@aws-sdk/credential-provider-login/3.972.96) | 3.972.96 | Apache-2.0 |
+| [@aws-sdk/credential-provider-node](https://registry.npmjs.org/@aws-sdk/credential-provider-node/3.972.102) | 3.972.102 | Apache-2.0 |
+| [@aws-sdk/credential-provider-process](https://registry.npmjs.org/@aws-sdk/credential-provider-process/3.972.88) | 3.972.88 | Apache-2.0 |
+| [@aws-sdk/credential-provider-sso](https://registry.npmjs.org/@aws-sdk/credential-provider-sso/3.973.32) | 3.973.32 | Apache-2.0 |
+| [@aws-sdk/credential-provider-web-identity](https://registry.npmjs.org/@aws-sdk/credential-provider-web-identity/3.972.94) | 3.972.94 | Apache-2.0 |
+| [@aws-sdk/middleware-sdk-s3](https://registry.npmjs.org/@aws-sdk/middleware-sdk-s3/3.972.94) | 3.972.94 | Apache-2.0 |
+| [@aws-sdk/nested-clients](https://registry.npmjs.org/@aws-sdk/nested-clients/3.998.7) | 3.998.7 | Apache-2.0 |
+| [@aws-sdk/signature-v4-multi-region](https://registry.npmjs.org/@aws-sdk/signature-v4-multi-region/3.996.53) | 3.996.53 | Apache-2.0 |
+| [@aws-sdk/token-providers](https://registry.npmjs.org/@aws-sdk/token-providers/3.1188.0) | 3.1188.0 | Apache-2.0 |
+| [@aws-sdk/types](https://registry.npmjs.org/@aws-sdk/types/3.975.2) | 3.975.2 | Apache-2.0 |
+| [@aws-sdk/xml-builder](https://registry.npmjs.org/@aws-sdk/xml-builder/3.972.45) | 3.972.45 | Apache-2.0 |
+| [@aws/lambda-invoke-store](https://registry.npmjs.org/@aws/lambda-invoke-store/0.3.0) | 0.3.0 | Apache-2.0 |
+| [@smithy/core](https://registry.npmjs.org/@smithy/core/3.42.0) | 3.42.0 | Apache-2.0 |
+| [@smithy/credential-provider-imds](https://registry.npmjs.org/@smithy/credential-provider-imds/4.6.0) | 4.6.0 | Apache-2.0 |
+| [@smithy/fetch-http-handler](https://registry.npmjs.org/@smithy/fetch-http-handler/5.8.1) | 5.8.1 | Apache-2.0 |
+| [@smithy/node-http-handler](https://registry.npmjs.org/@smithy/node-http-handler/4.14.2) | 4.14.2 | Apache-2.0 |
+| [@smithy/signature-v4](https://registry.npmjs.org/@smithy/signature-v4/5.7.6) | 5.7.6 | Apache-2.0 |
+| [@smithy/types](https://registry.npmjs.org/@smithy/types/4.21.0) | 4.21.0 | Apache-2.0 |
+| [bowser](https://registry.npmjs.org/bowser/2.15.1) | 2.15.1 | MIT |
+| [tslib](https://registry.npmjs.org/tslib/2.9.1) | 2.9.1 | 0BSD |
+
+合计 24 个 AWS/Smithy 包声明 Apache-2.0、`bowser` 声明 MIT、`tslib` 声明 0BSD。SDK 携带 credential-provider 等传递包，不代表平台启用了环境变量、共享 profile、实例元数据或默认凭据链；生产实现只接受部署私有配置中的显式凭据。此登记不代表逐文件 NOTICE、实际发行 SBOM、供应链发布签名或 SeaweedFS/S3 生产兼容验收已通过。M8 仍须按实际发行内容收集完整第三方许可和适用 NOTICE；存储部署、协议子集和当前限制见 [对象存储说明](../../apps/control-plane/workbench-assets/OBJECT-STORAGE.md)。

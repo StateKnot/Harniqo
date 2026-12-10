@@ -3,7 +3,7 @@ import { createControlPlane } from './discovery.ts';
 
 async function main() {
   const { HARNIQO_DISCOVERY_FILE, HARNIQO_TLS_KEY_FILE, HARNIQO_TLS_CERT_FILE,
-    HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE,
+    HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE, HARNIQO_ASSETS_FILE,
     HARNIQO_CONTROL_HOST = '127.0.0.1', HARNIQO_CONTROL_PORT = '10050',
     HARNIQO_CONTROL_PROTOCOL = 'https' } = process.env;
   if (!['http', 'https'].includes(HARNIQO_CONTROL_PROTOCOL)
@@ -19,9 +19,9 @@ async function main() {
   const config: unknown = HARNIQO_DISCOVERY_FILE === undefined ? undefined
     : JSON.parse(await readFile(HARNIQO_DISCOVERY_FILE, 'utf8'));
   if (Boolean(HARNIQO_WORKBENCH_FILE) !== Boolean(HARNIQO_WORKBENCH_DATABASE_URL_FILE)
-    || (HARNIQO_WORKBENCH_FILE && !tls)) throw new Error('invalid_workbench_startup');
+    || (HARNIQO_WORKBENCH_FILE && !tls) || (HARNIQO_ASSETS_FILE !== undefined && !HARNIQO_WORKBENCH_FILE)) throw new Error('invalid_workbench_startup');
   const workbench = HARNIQO_WORKBENCH_FILE && HARNIQO_WORKBENCH_DATABASE_URL_FILE
-    ? await (await import('./workbench-runtime.ts')).loadWorkbench(config, HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE)
+    ? await (await import('./workbench-runtime.ts')).loadWorkbench(config, HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE, HARNIQO_ASSETS_FILE)
     : undefined;
   try {
     const server = createControlPlane(config, tls, workbench);
@@ -40,6 +40,6 @@ async function main() {
 try {
   await main();
 } catch {
-  console.error('Harniqo control plane startup failed. Check service configuration, TLS and configured database/queue.');
+  console.error('Harniqo control plane startup failed. Check service configuration, TLS and configured database/queue/object storage.');
   process.exitCode = 1;
 }

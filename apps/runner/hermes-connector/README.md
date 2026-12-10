@@ -59,3 +59,41 @@ Startup checks the live container identity and current finite grant before liste
 Run `node --test apps/runner/hermes-connector/index.test.ts` using the repository's pinned Node 24 toolchain. The test establishes a real mTLS connection and verifies assignment scope, grant revocation, persistent unknown-start handling and workspace exclusion across connector restarts. It drops a response after SQLite records the native start, restarts the connector, and recovers the original native ID with an expired execution grant and no additional native start or authorization. Unknown/uncertain starts, changed digests and changed identities are also checked. Its native Adapter is a controlled fixture. A live deployment must also exercise the pinned native Harness and actual lifecycle authority.
 
 On the designated Linux host, set `HARNIQO_DEADLINE_TEST_IMAGE` to an approved immutable image ID with `/bin/sh` and run `node --test apps/runner/hermes-connector/deadline.integration.ts`. This no-model test uses a temporary hardened container on loopback port `10098`, exits the authorizing parent, confirms deadline stop and rejects a later deadline for the same container. It cleans up its container and private files.
+
+## M2-07 输入快照与产物
+
+显式配置 `workspaceDirectory` 启用文件协议。它必须是这一个获准容器的
+`/data/workspace` bind mount 的精确真实宿主目录；每次授权仍检查容器 ID、
+镜像 ID、组织/项目/工作区标签、隔离参数及映射端口。镜像必须具有
+`org.harniqo.file-protocol=1`，当前配方将三项定域文件工具与原四项工具一起
+安装到每个 managed worker 可发现的位置。旧镜像不继承文件能力。
+
+Worker 配置 `HARNIQO_ASSETS_FILE` 指向与 API 相同的私有 S3 配置格式；存储
+凭据留在控制面。connector 的 ready 回执声明 `acceptsInputs`，Worker 只有
+在实际健康、绑定相符且对象存储已配置时才将目标 `accepts_files` 置为 true。
+静态部署匹配不再固定 `inputSnapshotId`；它仍是每个 Assignment、持久 journal
+和文件 receipt 的不可变完整身份字段。旧配置中该字段可保留，但不作为静态匹配条件。
+
+执行文件流经过现有双向 TLS 和控制方证书 pin。`prepare_inputs` 固定清单；
+`write_input` 每次最多 256 KiB（JSON base64），按已落盘 offset 幂等重试；
+`seal_inputs` 对实际文件重新核验大小/SHA-256，再发布只读清单。最多 16 个
+文件、单文件 64 MiB、总计 256 MiB。整个文件不进入单个 JSON 或内存 Buffer。
+未封存的输入不得 start，封存发生在数据库 `authorizeStart` 前。丢失回执或
+25 秒轮询期限到达后按已落盘 offset 续传，且不改变原生 start 的幂等摘要。
+
+宿主路径只来自管理员配置，文件路径由内部 UUID 生成。原生指令附加当前
+Attempt 和 Snapshot 身份；`harniqo_list_inputs`、`harniqo_read_input` 只接受
+当前 Attempt 与清单中 upload ID，使用 descriptor-relative/no-follow 访问。
+`harniqo_write_output` 只写当前 Attempt 的输出目录，支持 UTF-8/base64，
+当前工具限制单产物 2 MiB、16 个产物；重用文件名在执行期间替换该输出。
+所有文件元数据和内容按不可信输入检查，工具不接受任意路径。
+
+自然完成/失败后，connector 将输出校验并复制到自身私有 spool，然后 Worker
+经 Assets Interface 上传、再次校验和发布，完成后才确认宿主 writer 停止。
+存储失败不重启原生 Run；冻结的产物仍可按完整 Assignment 读取且不续执行租约。
+取消优先停止 writer，不以产物上传成功作为停止前提。
+
+本实现适用于现有可信专用容器 profile；不是通用不可信宿主目录入口。现有
+容器独立 deadline 上限仍为 120 秒，文件传输与执行共享该期限。真实大文件
+耗时、镜像构建/安装、原生模型工具调用与 VM guest-only 文件代理属于集中验收
+及原 M2-01/02 集成范围；本机测试不替代它们。

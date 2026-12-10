@@ -88,3 +88,8 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
   .workbench .workbench-history-list button { align-items: stretch; flex-direction: column; gap: 4px; }
   .workbench-history-meta { justify-content: flex-start; }
 }
+
+.workbench-files, .workbench-artifacts { border-top: 1px solid #dfe3e8; padding-top: 0.75rem; }
+.workbench-files p, .workbench-artifacts p { font-size: 0.85rem; overflow-wrap: anywhere; }
+.workbench-files ul, .workbench-artifacts ul { padding-left: 1.25rem; }
+.workbench-files li, .workbench-artifacts li { margin: 0.5rem 0; overflow-wrap: anywhere; }

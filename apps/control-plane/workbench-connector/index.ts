@@ -58,7 +58,7 @@ function credentials(options: HermesConnectorOptions) {
 }
 
 export type HermesConnectorClient = OpenAuthorizedExecution & {
-  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean }>;
+  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean; acceptsInputs: boolean }>;
   lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal):
     Promise<ConnectorResults['lookup_start']>;
 };
@@ -121,6 +121,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     });
   }
 
+  let acceptsInputs = false;
   const openExecution: OpenAuthorizedExecution = async (untrustedIdentity, signal) => {
     const assignment = Object.freeze(parseAssignmentIdentity(untrustedIdentity));
     const invoke = async <O extends ConnectorOperation>(operation: O, payload: unknown, operationSignal: AbortSignal) => {
@@ -130,6 +131,13 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     if (!(await invoke('open', {}, signal)).allowed) return null;
     return {
       identity: assignment,
+      ...(acceptsInputs ? { files: {
+        prepare: (manifest, opSignal) => invoke('prepare_inputs', manifest, opSignal),
+        write: (uploadId, offset, data, opSignal) => invoke('write_input', { uploadId, offset, data }, opSignal),
+        seal: opSignal => invoke('seal_inputs', {}, opSignal),
+        listArtifacts: opSignal => invoke('list_artifacts', {}, opSignal),
+        readArtifact: (uploadId, offset, opSignal) => invoke('read_artifact', { uploadId, offset }, opSignal),
+      } } : {}),
       assertLive: async operationSignal => (await invoke('assert_live', {}, operationSignal)).live,
       hasNativeSession: async operationSignal => (await invoke('has_native_session', {}, operationSignal)).exists,
       confirmTerminal: async (nativeRunId, operationSignal) => (await invoke('confirm_terminal', { nativeRunId }, operationSignal)).proof,
@@ -154,16 +162,18 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);
       if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
-        || Object.keys(result).sort().join(',') !== 'binding,ready,version' || !binding) {
+        || !['binding,ready,version', 'acceptsInputs,binding,ready,version'].includes(Object.keys(result).sort().join(','))
+        || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean') || !binding) {
         throw new HermesConnectorError('invalid_response');
       }
       const identity = parseAssignmentIdentity({
-        ...binding, runId: '00000000-0000-4000-8000-000000000001',
+        ...binding, inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004', runId: '00000000-0000-4000-8000-000000000001',
         commandId: '00000000-0000-4000-8000-000000000002', attemptId: '00000000-0000-4000-8000-000000000003',
         leaseGeneration: 1, nativeSessionId: 'status',
       });
-      if (Object.keys(binding).length !== Object.keys(identity).length - 5) throw new HermesConnectorError('invalid_response');
-      return { binding, ready: result.ready };
+      if (Object.keys(binding).length !== Object.keys(identity).length - (binding.inputSnapshotId ? 5 : 6)) throw new HermesConnectorError('invalid_response');
+      acceptsInputs = result.acceptsInputs === true;
+      return { binding, ready: result.ready, acceptsInputs };
     },
   });
 }

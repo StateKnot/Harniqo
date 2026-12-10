@@ -11,6 +11,11 @@ const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 const readHarnessRunChannel: typeof import('../shared/interface').READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 const stopHarnessRunChannel: typeof import('../shared/interface').STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
+const selectHarnessFilesChannel: typeof import('../shared/interface').SELECT_HARNESS_FILES_CHANNEL = 'harniqo:select-harness-files';
+const removeHarnessFileChannel: typeof import('../shared/interface').REMOVE_HARNESS_FILE_CHANNEL = 'harniqo:remove-harness-file';
+const clearHarnessFilesChannel: typeof import('../shared/interface').CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
+const listHarnessArtifactsChannel: typeof import('../shared/interface').LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
+const saveHarnessArtifactChannel: typeof import('../shared/interface').SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';
 const desktop: DesktopInterface = Object.freeze({
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
     const main: MainRuntimeInfo = await ipcRenderer.invoke(channel);
@@ -29,9 +34,20 @@ const desktop: DesktopInterface = Object.freeze({
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),
-  startHarnessRun: async (deploymentId: string, input: string, key: string) => {
+  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[] = []) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key);
+    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles);
+  },
+  selectHarnessFiles: async (deploymentId: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(selectHarnessFilesChannel, deploymentId);
+  },
+  removeHarnessFile: (handle: string) => ipcRenderer.invoke(removeHarnessFileChannel, handle),
+  clearHarnessFiles: () => ipcRenderer.invoke(clearHarnessFilesChannel),
+  listHarnessArtifacts: (runId: string) => ipcRenderer.invoke(listHarnessArtifactsChannel, runId),
+  saveHarnessArtifact: async (runId: string, artifactId: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(saveHarnessArtifactChannel, runId, artifactId);
   },
   readHarnessRun: (runId: string) => ipcRenderer.invoke(readHarnessRunChannel, runId),
   stopHarnessRun: async (runId: string, revision: number, key: string) => {

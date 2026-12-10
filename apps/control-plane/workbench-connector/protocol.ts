@@ -1,3 +1,5 @@
+import { validManifest, validChunk, validOffset, validFile } from './file-protocol.ts';
+import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
 import type { HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 
@@ -25,6 +27,10 @@ export type ConnectorRequest = {
   | { operation: 'open' | 'assert_live' | 'has_native_session'; payload: Record<string, never> }
   | { operation: 'attach'; payload: { nativeSessionId: string; title?: string } }
   | { operation: 'start'; payload: { nativeSessionId: string; text: string; idempotencyKey: string } }
+  | { operation: 'prepare_inputs'; payload: InputManifest }
+  | { operation: 'write_input'; payload: { uploadId: string; offset: number; data: string } }
+  | { operation: 'seal_inputs' | 'list_artifacts'; payload: Record<string, never> }
+  | { operation: 'read_artifact'; payload: { uploadId: string; offset: number } }
   | { operation: 'lookup_start'; payload: { requestSha256: string } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
   | { operation: 'read_reply'; payload: { run: HermesCompletedRun } }
@@ -34,6 +40,11 @@ export type ConnectorRequest = {
 export type ConnectorOperation = ConnectorRequest['operation'];
 export type ConnectorTerminalProof = { nativeRunId: string; writerExited: true; servedModel?: string };
 export type ConnectorResults = {
+  prepare_inputs: { files: FileProgress[] };
+  write_input: { offset: number };
+  seal_inputs: { sealed: true };
+  list_artifacts: { files: ExecutionFile[] };
+  read_artifact: { data: string };
   open: { allowed: boolean };
   assert_live: { live: boolean };
   has_native_session: { exists: boolean };
@@ -103,6 +114,19 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
   if (!payload) throw new HermesConnectorError('invalid_request');
   let valid = false;
   switch (message.operation) {
+    case 'prepare_inputs':
+      valid = validManifest(payload) && payload.snapshotId === assignment.inputSnapshotId;
+      break;
+    case 'write_input':
+      valid = exactKeys(payload, ['uploadId', 'offset', 'data']) && typeof payload.uploadId === 'string'
+        && uuid.test(payload.uploadId) && validOffset(payload.offset) && validChunk(payload.data);
+      break;
+    case 'read_artifact':
+      valid = exactKeys(payload, ['uploadId', 'offset']) && typeof payload.uploadId === 'string'
+        && uuid.test(payload.uploadId) && validOffset(payload.offset);
+      break;
+    case 'seal_inputs':
+    case 'list_artifacts':
     case 'open':
     case 'assert_live':
     case 'has_native_session':
@@ -155,6 +179,23 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!result) throw new HermesConnectorError('invalid_response');
   let valid = false;
   switch (request.operation) {
+    case 'prepare_inputs':
+      valid = exactKeys(result, ['files']) && Array.isArray(result.files) && result.files.length <= 16
+        && result.files.every(f => { const row = connectorObject(f); return !!row && exactKeys(row, ['uploadId', 'offset'])
+          && typeof row.uploadId === 'string' && uuid.test(row.uploadId) && validOffset(row.offset); });
+      break;
+    case 'write_input':
+      valid = exactKeys(result, ['offset']) && validOffset(result.offset);
+      break;
+    case 'seal_inputs':
+      valid = exactKeys(result, ['sealed']) && result.sealed === true;
+      break;
+    case 'list_artifacts':
+      valid = exactKeys(result, ['files']) && Array.isArray(result.files) && result.files.length <= 16 && result.files.every(validFile);
+      break;
+    case 'read_artifact':
+      valid = exactKeys(result, ['data']) && validChunk(result.data);
+      break;
     case 'open':
       valid = exactKeys(result, ['allowed']) && typeof result.allowed === 'boolean';
       break;

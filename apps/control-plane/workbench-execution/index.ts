@@ -1,3 +1,5 @@
+import { FILE_CHUNK_BYTES } from '../workbench-connector/file-protocol.ts';
+import type { ExecutionFile, InputManifest, FileProgress } from '../workbench-connector/file-protocol.ts';
 import { createHash } from 'node:crypto';
 import type { HermesAdapter } from '@harniqo/hermes-adapter';
 import {
@@ -9,7 +11,19 @@ import type { AssignmentIdentity, Db } from './store.ts';
 export { assignHermesJob, HermesExecutionError, listHermesAssignments } from './store.ts';
 export type { AssignmentIdentity, HermesJob } from './store.ts';
 
+export type ExecutionArtifact = ExecutionFile & { read(signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> };
+export type InputSnapshotLoader = (identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
+  Promise<{ snapshotId: string; files: ExecutionArtifact[] }>;
+export type ArtifactPublisher = (identity: Readonly<AssignmentIdentity>, artifacts: ExecutionArtifact[], signal: AbortSignal) => Promise<void>;
+
 export type AuthorizedExecution = {
+  files?: {
+    prepare(manifest: InputManifest, signal: AbortSignal): Promise<{ files: FileProgress[] }>;
+    write(uploadId: string, offset: number, data: string, signal: AbortSignal): Promise<{ offset: number }>;
+    seal(signal: AbortSignal): Promise<{ sealed: true }>;
+    listArtifacts(signal: AbortSignal): Promise<{ files: ExecutionFile[] }>;
+    readArtifact(uploadId: string, offset: number, signal: AbortSignal): Promise<{ data: string }>;
+  };
   readonly identity: Readonly<AssignmentIdentity>;
   readonly hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
   // Implemented by the authority for the isolated Runner or dedicated external deployment.
@@ -32,6 +46,8 @@ export type AuthorizedExecution = {
 
 export type OpenAuthorizedExecution = ((identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
   Promise<AuthorizedExecution | null>) & {
+  loadInputSnapshot?: InputSnapshotLoader;
+  publishArtifacts?: ArtifactPublisher;
   // Read the durable receipt without opening or renewing an execution grant.
   lookupStart?(identity: Readonly<AssignmentIdentity>, requestSha256: string, signal: AbortSignal):
     Promise<{ nativeRunId: string | null }>;
@@ -44,6 +60,52 @@ function matchesAssignment(expected: AssignmentIdentity, result: AssignmentIdent
 
 function validModel(model: string | undefined): model is string {
   return typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model) && !model.includes('://');
+}
+
+async function prepareInputs(identity: AssignmentIdentity, execution: AuthorizedExecution, load: InputSnapshotLoader, signal: AbortSignal) {
+  const snapshot = await load(identity, signal);
+  if (snapshot.snapshotId !== identity.inputSnapshotId) throw new Error('execution_inputs_unavailable');
+  if (!execution.files) { if (snapshot.files.length) throw new Error('execution_inputs_unavailable'); return; }
+  const manifest = { snapshotId: snapshot.snapshotId, files: snapshot.files.map(({ read: _read, ...file }) => file) };
+  const progress = await execution.files.prepare(manifest, signal);
+  if (progress.files.length !== snapshot.files.length || new Set(progress.files.map(f => f.uploadId)).size !== snapshot.files.length) throw new Error('execution_input_identity_mismatch');
+  for (const file of snapshot.files) {
+    let offset = progress.files.find(f => f.uploadId === file.uploadId)?.offset;
+    if (offset === undefined || offset > file.byteSize) throw new Error('execution_input_offset_mismatch');
+    if (offset === file.byteSize) continue;
+    let read = 0;
+    for await (const raw of await file.read(signal)) {
+      signal.throwIfAborted();
+      const data = Buffer.from(raw); const start = Math.max(0, offset - read); read += data.length;
+      if (read > file.byteSize) throw new Error('execution_input_size_mismatch');
+      for (let index = start; index < data.length; index += FILE_CHUNK_BYTES) {
+        const chunk = data.subarray(index, index + FILE_CHUNK_BYTES);
+        const receipt = await execution.files.write(file.uploadId, offset, chunk.toString('base64'), signal);
+        if (receipt.offset !== offset + chunk.length) throw new Error('execution_input_offset_mismatch');
+        offset = receipt.offset;
+      }
+    }
+    if (offset !== file.byteSize) throw new Error('execution_input_size_mismatch');
+  }
+  await execution.files.seal(signal);
+}
+
+async function publishOutputs(identity: AssignmentIdentity, execution: AuthorizedExecution, publish: ArtifactPublisher, signal: AbortSignal) {
+  if (!execution.files) throw new Error('execution_outputs_unavailable');
+  const remote = execution.files;
+  const { files } = await remote.listArtifacts(signal);
+  const artifacts = files.map(file => ({ ...file, async read(readSignal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
+    return (async function* () {
+      let offset = 0;
+      while (offset < file.byteSize) {
+        readSignal.throwIfAborted();
+        const chunk = Buffer.from((await remote.readArtifact(file.uploadId, offset, readSignal)).data, 'base64');
+        if (!chunk.length || offset + chunk.length > file.byteSize) throw new Error('execution_output_size_mismatch');
+        offset += chunk.length; yield chunk;
+      }
+    })();
+  } }));
+  await publish(identity, artifacts, signal);
 }
 
 export async function executeHermesAssignment(db: Db, untrustedJob: unknown, open: OpenAuthorizedExecution,
@@ -103,6 +165,8 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       if (provisioning === 'native_resume' && !await execution.hasNativeSession(operation)) {
         return reconcile('native_session_unavailable');
       }
+      if (open.loadInputSnapshot) await prepareInputs(identity, execution, open.loadInputSnapshot, operation);
+      else if (execution.files) throw new Error('execution_inputs_unavailable');
       if (!await authorizeStart(db, job, attemptId)) return 'pending';
       startIssued = true;
       if (!await execution.assertLive(operation)) return reconcile('execution_binding_unavailable');
@@ -154,6 +218,10 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     const reply = native.status === 'completed' ? await hermes.readReply(native, operation) : undefined;
     if (native.status === 'completed' && (!reply || reply.length > 256 * 1024)) {
       return reconcile('native_reply_unconfirmed');
+    }
+    if (execution.files) {
+      if (!open.publishArtifacts) throw new Error('execution_outputs_unavailable');
+      await publishOutputs(identity, execution, open.publishArtifacts, operation);
     }
     const proof = await execution.confirmTerminal(run.nativeRunId, operation);
     if (!proof || proof.writerExited !== true || proof.nativeRunId !== run.nativeRunId) {

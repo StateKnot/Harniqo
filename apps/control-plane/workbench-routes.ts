@@ -7,6 +7,9 @@ import {
   RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
+import { ObjectStoreError } from './workbench-assets/object-store.ts';
+import type { ObjectStore } from './workbench-assets/object-store.ts';
+import { registerAssets } from './workbench-assets/routes.ts';
 
 const contractVersion = '0.1.0';
 const idempotencyPattern = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -54,6 +57,7 @@ export type WorkbenchOptions = {
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   reserveAndEnqueue: ReserveAndEnqueue;
   platform: unknown;
+  assets?: ObjectStore;
   close?: () => Promise<void>;
 };
 
@@ -68,6 +72,8 @@ const problems = {
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
   CURSOR_EXPIRED: [410, 'This event cursor has expired. Read the Run snapshot before continuing.'],
+  ARTIFACT_NOT_READY: [409, 'The requested file has not completed verification.'],
+  UPLOAD_EXPIRED: [410, 'The upload has expired. Select the file again to start a new upload.'],
   UPSTREAM_UNAVAILABLE: [503, 'A required platform resource is temporarily unavailable.'],
   INTERNAL_ERROR: [500, 'The platform could not complete the request.'],
 } as const;
@@ -83,6 +89,7 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof ObjectStoreError) return 'UPSTREAM_UNAVAILABLE';
   if (error instanceof WorkbenchProblem || error instanceof RunStoreError) return error.code;
   // The Access and queue modules expose only these stable failure codes.
   if (error instanceof Error && 'code' in error
@@ -98,6 +105,7 @@ function setResponseHeaders(reply: FastifyReply): void {
 }
 
 function sendProblem(reply: FastifyReply, code: ProblemCode) {
+  for (const header of ['content-length', 'content-range', 'content-disposition', 'etag', 'accept-ranges']) reply.removeHeader(header);
   const [status, message] = problems[code];
   const problem = {
     code, request_id: randomUUID(), message,
@@ -171,13 +179,17 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (!auth) throw new WorkbenchProblem('UNAUTHENTICATED');
     return auth;
   };
-  server.setErrorHandler((error, _request, reply) => sendProblem(reply, problemCode(error)));
+  server.setErrorHandler((error, _request, reply) => {
+    if (reply.raw.headersSent) { reply.raw.destroy(); return reply; }
+    return sendProblem(reply, problemCode(error));
+  });
   if (options.close) server.addHook('onClose', options.close);
   server.addHook('onRequest', async (request, reply) => {
     setResponseHeaders(reply);
     if (request.protocol !== 'https') throw new WorkbenchProblem('UNAUTHENTICATED');
     authByRequest.set(request, await authenticate(request.headers.authorization));
   });
+  if (options.assets) await registerAssets(server, db, options.assets, request => authenticate(request.headers.authorization));
 
   server.get('/v1/meta', async () => platform);
   server.post('/v1/handshakes', { bodyLimit: 8192 }, async (request) => {
@@ -195,7 +207,8 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {
     const includeHistory = queryOptIn(request.query, 'include_history');
     const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory);
-    return sendContract(reply, 'WorkbenchDeploymentList', { deployments });
+    return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(target => ({ ...target,
+      can_upload: Boolean(options.assets && target.can_upload) })) });
   });
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

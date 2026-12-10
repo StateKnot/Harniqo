@@ -29,6 +29,7 @@ export type DockerHermesAuthorityOptions = {
   nativeOrigin: string;
   nativeToken: string;
   deadlineDirectory: string;
+  workspaceDirectory?: string;
   awaitStart?: boolean;
   // Reconstruct stop control from a persisted grant without renewing execution.
   stopOnly?: boolean;
@@ -75,7 +76,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + `"pidMode":{{json .HostConfig.PidMode}},"ipcMode":{{json .HostConfig.IpcMode}},`
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
-    + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},`
+    + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
     + `"published":{{json (index .HostConfig.PortBindings "8642/tcp")}},"labels":{${labels}}}`;
 
   async function inspect(signal: AbortSignal): Promise<ContainerState> {
@@ -108,6 +109,12 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       || !Array.isArray(published) || published.length !== 1
       || published[0]?.HostIp !== '127.0.0.1' || published[0]?.HostPort !== hostPort) {
       throw new HermesConnectorError('access_denied');
+    }
+    if (options.workspaceDirectory) {
+      const workspace = mounts.filter(mount => mount.Destination === '/data/workspace');
+      if (value.filesVersion !== '1' || workspace.length !== 1 || workspace[0]?.Type !== 'bind' || workspace[0]?.Source !== options.workspaceDirectory) {
+        throw new HermesConnectorError('access_denied');
+      }
     }
     for (const mount of mounts) {
       if (mount.Type === 'tmpfs') continue;

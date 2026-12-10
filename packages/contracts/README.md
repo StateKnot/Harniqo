@@ -74,6 +74,7 @@ python3 scripts/contracts/validate.py --write-openapi
 - 工作台的历史列表可返回独立的 `can_stop` 权限；运行端离线造成 `can_submit=false` 时仍可受理获准取消。旧服务未返回此字段时，客户端不推断它支持取消。用户停止接口仅接受 `user_requested`，管理/预算/策略原因需要独立授权；同键重放保留命令 ID 并返回当前状态，客户端继续以 Run 快照确认终态。
 - 交互响应以服务端时钟和当前 Attempt、租约、请求修订、摘要、权限为准。已过期或被替换的交互返回 `INTERACTION_EXPIRED`，不再触发动作。重放前仍核验当前权限，已提交的相同响应只读回执。
 - 输入和产物上传收到字节不等于 ready，必须再次完成对象存在/hash/大小校验。用户不能选内部 object key。下载由代理逐次授权，不对用户暴露内部长期签名直链。
+- M2-07 用户上传只接受 `purpose=input`，使用获准主体的 `Idempotency-Key` 预备上传，再以精确 `Content-Length` 传输二进制并完成读回校验。`POST .../input-snapshots` 接受去重、有序的 `upload_ids`（最多 16 个），幂等地冻结为 `InputSnapshotResponse`；其中 `files` 仅含内容摘要、大小、类型、文件名和逻辑 ID，不含对象 key。工作台 `can_upload` 是当前目标权限与平台配置的能力提示，每次请求仍重新授权。`GET .../runs/{run_id}/artifacts` 返回 canonical `ArtifactList`；文件下载支持单个字节范围，非法或不可满足范围返回 416，每次续传重新认证，活动传输持续复核撤权。
 - 所有金额使用十进制字符串；unknown 用量不得填 `0`。Server 提交的实际费用不因旧租约拒绝状态写入而丢弃。
 - 草稿响应只接受所协商版本的字段，未协商新字段不默默生效；新增稳定字段的协商/降级在 M0 冻结。Handshake 可携带语法正确的未知版本，服务端无交集时返回 `VERSION_INCOMPATIBLE`，不能把它误判为坏 JSON。
 

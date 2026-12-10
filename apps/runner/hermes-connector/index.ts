@@ -1,3 +1,4 @@
+import { ConnectorFiles } from './files.ts';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
@@ -19,7 +20,7 @@ export { createDockerHermesAuthority } from './docker-authority.ts';
 export type { DockerHermesAuthorityOptions } from './docker-authority.ts';
 
 export type ConnectorBinding = Omit<AssignmentIdentity,
-  'runId' | 'commandId' | 'attemptId' | 'leaseGeneration' | 'nativeSessionId'>;
+  'runId' | 'commandId' | 'attemptId' | 'leaseGeneration' | 'nativeSessionId' | 'inputSnapshotId'> & { inputSnapshotId?: string };
 
 export type ConnectorAuthority = {
   ready?(signal: AbortSignal): Promise<boolean>;
@@ -38,6 +39,7 @@ export type HermesConnectorOptions = {
   controllerFingerprint256: string;
   binding: ConnectorBinding;
   stateDirectory: string;
+  workspaceDirectory?: string;
   hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
   authority: ConnectorAuthority;
 };
@@ -85,16 +87,18 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   const binding = Object.freeze({ ...options.binding });
   const knownIds = {
     ...binding,
+    inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004',
     runId: '00000000-0000-4000-8000-000000000001',
     commandId: '00000000-0000-4000-8000-000000000002',
     attemptId: '00000000-0000-4000-8000-000000000003',
     leaseGeneration: 1, nativeSessionId: 'configuration-validation',
   };
   const validBinding = parseAssignmentIdentity(knownIds);
-  if (Object.keys(binding).length !== Object.keys(validBinding).length - 5) {
+  if (Object.keys(binding).length !== Object.keys(validBinding).length - (binding.inputSnapshotId ? 5 : 6)) {
     throw new HermesConnectorError('invalid_configuration');
   }
   const journal = new ConnectorJournal(options.stateDirectory);
+  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory) : undefined;
   const shutdown = new AbortController();
   let queued = 0;
   let chain: Promise<void> = Promise.resolve();
@@ -102,7 +106,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   let closing: Promise<void> | undefined;
 
   const bound = (assignment: AssignmentIdentity) =>
-    (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => assignment[key] === binding[key]);
+    (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => key === 'inputSnapshotId' || assignment[key] === binding[key]);
   async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
     if (!bound(assignment)) return;
     const grant = stop ? await options.authority.authorizeStop?.(assignment, signal)
@@ -129,7 +133,21 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       return { nativeRunId: completed?.startHash === message.payload.requestSha256
         ? completed.nativeRunId ?? null : null };
     }
+    // Frozen output bytes belong to the persisted assignment; reading them
+    // does not restart the runtime or renew its expired execution grant.
+    if (files && completed && (message.operation === 'list_artifacts' || message.operation === 'read_artifact')) {
+      const frozen = await files.cachedArtifacts(assignment);
+      if (frozen) return message.operation === 'list_artifacts' ? frozen
+        : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
+    }
     if (completed?.phase === 'terminal') {
+      // A natural result may win a simultaneous stop before artifact collection.
+      // Its dedicated per-attempt directory survives the writer and can still be
+      // frozen without allocating a new execution or touching another attempt.
+      if (files && message.operation === 'list_artifacts'
+        && completed.observedRun && ['completed', 'failed'].includes(completed.observedRun.status)) {
+        return files.collect(assignment, signal);
+      }
       if (message.operation === 'open') return { allowed: true };
       if (message.operation === 'assert_live') return { live: true };
       if (message.operation === 'inspect' && completed.nativeRunId === message.payload.nativeRunId) {
@@ -166,6 +184,20 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       throw new HermesConnectorError('access_denied');
     }
     switch (message.operation) {
+      case 'prepare_inputs':
+      case 'write_input':
+      case 'seal_inputs': {
+        if (!files || stored.stopRequested || !['admitted', 'attached'].includes(stored.phase)) throw new HermesConnectorError('access_denied');
+        if (message.operation === 'prepare_inputs') return files.prepare(assignment, message.payload);
+        if (message.operation === 'write_input') return files.write(assignment, message.payload.uploadId, message.payload.offset, Buffer.from(message.payload.data, 'base64'));
+        return files.seal(assignment, signal);
+      }
+      case 'list_artifacts':
+      case 'read_artifact': {
+        if (!files || !stored.observedRun || !['completed', 'failed'].includes(stored.observedRun.status)) throw new HermesConnectorError('access_denied');
+        return message.operation === 'list_artifacts' ? files.collect(assignment, signal)
+          : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
+      }
       case 'has_native_session':
         return { exists: await options.authority.hasNativeSession(assignment, signal) };
       case 'attach':
@@ -185,9 +217,14 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         if (stored.startHash && stored.startHash !== digest) throw new HermesConnectorError('identity_mismatch');
         if (stored.nativeRunId) return { nativeRunId: stored.nativeRunId, replayed: true };
         if (stored.phase !== 'attached') throw new HermesConnectorError('unavailable');
+        const context = files ? await files.context(assignment) : '';
+        const nativeInput = { ...message.payload, text: message.payload.text + context };
+        if (Buffer.byteLength(JSON.stringify({ session_id: nativeInput.nativeSessionId, input: nativeInput.text })) > 64 * 1024) {
+          throw new HermesConnectorError('invalid_request');
+        }
         journal.update({ ...stored, phase: 'starting', startHash: digest });
         if (await grantExpiry(assignment, signal) === undefined) throw new HermesConnectorError('access_denied');
-        const started = await options.hermes.start(message.payload, signal);
+        const started = await options.hermes.start(nativeInput, signal);
         const result = { version: 1, assignment, result: started };
         parseConnectorResponse(message, result);
         journal.update({ ...stored, phase: 'running', startHash: digest, nativeRunId: started.nativeRunId });
@@ -289,7 +326,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     if (request.method === 'GET' && request.url === '/connector/v1/ready') {
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
       void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
-        ready => response(reply, 200, { version: 1, binding, ready }),
+        ready => response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files }),
         () => response(reply, 503, { error: 'unavailable' }),
       );
       return;

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
+import { createServer as createS3Fixture } from 'node:http';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { test } from 'node:test';
@@ -72,7 +73,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const harnessReleaseId = randomUUID();
   const submission = {
     deployment_revision_id: randomUUID(), configuration_revision_id: randomUUID(),
-    input_snapshot_id: randomUUID(), budget_policy_id: randomUUID(),
+    input_snapshot_id: randomUUID() as string, budget_policy_id: randomUUID(),
     prompt: liveCredentials ? '只回复 HARNIQO_WORKBENCH_LIVE_OK，不使用任何工具。' : 'qualification command',
     required_capabilities: [],
   };
@@ -86,6 +87,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   let connector: HermesConnector | undefined;
   let liveContainer: string | undefined;
   let requestedModel: string | undefined;
+  let storage: ReturnType<typeof createS3Fixture> | undefined;
+  const originalAssetsFile = process.env.HARNIQO_ASSETS_FILE;
+  const assetsFile = join(temp, 'assets.json');
+  const inputBytes = Buffer.from('frozen input for the same native attempt');
+  const outputBytes = Buffer.from('verified downloadable output');
+  const workspaceDirectory = join(temp, 'file-workspace');
+  const objectData = new Map<string, Buffer>();
   try {
     for (const role of roles) {
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
@@ -97,7 +105,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
       './workbench-execution/005-runtime-readiness.sql',
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
-      './workbench-store/008-event-retention.sql',
+      './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -155,7 +163,28 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }));
     await assert.rejects(loadWorkbench(discovery, configPath, urlPath), /invalid_workbench_database_options/u);
     await writeFile(urlPath, runtimeUrl.href);
-    workbench = await loadWorkbench(discovery, configPath, urlPath);
+    if (!liveCredentials) {
+      storage = createS3Fixture(async (request, response) => {
+        if (!request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) { response.writeHead(403).end(); return; }
+        const path = new URL(request.url!, 'http://127.0.0.1:10089').pathname;
+        if (request.method === 'PUT') {
+          if (objectData.has(path)) { response.writeHead(412).end(); return; }
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(Buffer.from(chunk));
+          objectData.set(path, Buffer.concat(chunks)); response.writeHead(200, {etag:'"fixture"'}).end();
+        } else if (request.method === 'GET' && objectData.has(path)) {
+          const bytes=objectData.get(path)!;
+          response.writeHead(200, {'content-type':'application/octet-stream','content-length':bytes.length}).end(bytes);
+        } else if (request.method === 'DELETE') { objectData.delete(path); response.writeHead(204).end(); }
+        else response.writeHead(404, {'content-type':'application/xml'}).end('<Error><Code>NoSuchKey</Code></Error>');
+      });
+      await new Promise<void>(resolve => storage!.listen(10089,host,resolve));
+      await writeFile(assetsFile, JSON.stringify({endpoint:'http://127.0.0.1:10089',region:'us-east-1',bucket:'harniqo-test',
+        accessKeyId:'fixture-access',secretAccessKey:'fixture-secret-for-local-test-only'}), {mode:0o600});
+      process.env.HARNIQO_ASSETS_FILE=assetsFile;
+      await mkdir(workspaceDirectory,{mode:0o700});
+    }
+    workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile);
     assert.throws(() => createControlPlane(discovery, null, workbench), /workbench_tls_required/u);
     server = createControlPlane(discovery, tls, workbench);
     await server.listen({ host, port: 10073 });
@@ -212,6 +241,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     let containerAuthority: ReturnType<typeof createDockerHermesAuthority> | undefined;
     connector = openHermesConnector({
       tls: { ...tls, ca: tls.cert }, binding, stateDirectory,
+      ...(!liveCredentials ? {workspaceDirectory} : {}),
       controllerFingerprint256: new X509Certificate(tls.cert).fingerprint256,
       authority: liveCredentials ? {
         async ready() {
@@ -236,7 +266,20 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       hermes: liveCredentials ? new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: hermesToken }) : {
         async attach(nativeSessionId) { return { nativeSessionId }; },
         async start(input) {
-          assert.equal(input.text, submission.prompt);
+          assert.ok(input.text.startsWith(submission.prompt));
+          const directories=(await readdir(workspaceDirectory)).filter(name=>name.startsWith('harniqo-run-'));
+          assert.equal(directories.length,1);
+          const root=join(workspaceDirectory,directories[0]!);
+          const manifest=JSON.parse(await readFile(join(root,'manifest.json'),'utf8')) as {
+            snapshotId:string;files:{uploadId:string}[];assignment:{attemptId:string};
+          };
+          assert.equal(manifest.snapshotId,submission.input_snapshot_id);
+          assert.equal(manifest.files.length,1);
+          assert.deepEqual(await readFile(join(root,'inputs',manifest.files[0]!.uploadId)),inputBytes);
+          const uploadId=randomUUID();
+          await writeFile(join(root,'outputs',uploadId+'.data'),outputBytes,{mode:0o600});
+          await writeFile(join(root,'outputs',uploadId+'.json'),JSON.stringify({uploadId,filename:'result.txt',
+            mediaType:'text/plain',byteSize:outputBytes.length,sha256:createHash('sha256').update(outputBytes).digest('hex')}),{mode:0o600});
           starts++;
           return { nativeRunId, replayed: false };
         },
@@ -286,7 +329,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const deployments = await (await http(list, bearer)).json() as { deployments: { session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true, can_stop: true })),
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true, can_stop: true, can_upload: false })),
     });
     assert.deepEqual(await (await http(history, bearer)).json(), { runs: [], next_cursor: null });
     assert.equal((await http(history)).status, 401);
@@ -294,12 +337,58 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http(history, otherPrincipal)).status, 404);
     const unrelatedProject = `/v1/organizations/${organizationId}/projects/${randomUUID()}`;
     assert.equal((await http(`${unrelatedProject}/sessions/${sessionId}/runs`, bearer)).status, 403);
+    if (!liveCredentials) {
+      const metadata={filename:'input.txt',media_type:'text/plain',size_bytes:inputBytes.length,
+        sha256:createHash('sha256').update(inputBytes).digest('hex'),purpose:'input'};
+      const uploadKey=randomUUID();
+      const prepare=await http(projectPath+'/uploads',bearer,metadata,uploadKey);
+      assert.equal(prepare.status,201);
+      const ticket=await prepare.json() as {upload_id:string;upload_path:string};
+      assert.deepEqual(await (await http(projectPath+'/uploads',bearer,metadata,uploadKey)).json(),ticket);
+      assert.equal((await http(projectPath+'/uploads',bearer,{...metadata,filename:'different.txt'},uploadKey)).status,409);
+      const complete=projectPath+'/uploads/'+ticket.upload_id+'/complete';
+      const proof={sha256:metadata.sha256,size_bytes:metadata.size_bytes};
+      assert.equal((await http(complete,bearer,proof)).status,409);
+      const transfer=(token:string,bytes:Buffer)=>fetch(origin+ticket.upload_path,{method:'PUT',
+        headers:{authorization:'Bearer '+token,'content-type':'application/octet-stream','content-length':String(bytes.length)},
+        body:new Uint8Array(bytes),signal:AbortSignal.timeout(5000)});
+      assert.equal((await transfer(otherPrincipal,inputBytes)).status,404);
+      await sql`UPDATE harniqo.workbench_uploads SET state='uploading', transfer_id=${randomUUID()},
+        transfer_until=now()+interval '1 minute' WHERE id=${ticket.upload_id}`.execute(owner);
+      const busyUpload=await transfer(bearer,inputBytes);assert.equal(busyUpload.status,503);
+      assert.partialDeepStrictEqual(await busyUpload.json(),{code:'UPSTREAM_UNAVAILABLE',retry_class:'idempotent_transport'});
+      await sql`UPDATE harniqo.workbench_uploads SET state='prepared', transfer_id=NULL, transfer_until=NULL
+        WHERE id=${ticket.upload_id}`.execute(owner);
+      assert.equal((await transfer(bearer,Buffer.alloc(inputBytes.length,1))).status,400);
+      assert.equal((await transfer(bearer,inputBytes)).status,204);
+      assert.equal((await transfer(bearer,inputBytes)).status,204);
+      const ready=await http(complete,bearer,proof);assert.equal(ready.status,200);
+      const file=(await ready.json() as {file:{file_object_id:string}}).file;
+      const snapshotKey=randomUUID();
+      const snapshotRequest={upload_ids:[file.file_object_id]};
+      const frozen=await http(projectPath+'/input-snapshots',bearer,snapshotRequest,snapshotKey);assert.equal(frozen.status,201);
+      const snapshot=await frozen.json() as {id:string;files:unknown[]};
+      assert.deepEqual(await (await http(projectPath+'/input-snapshots',bearer,snapshotRequest,snapshotKey)).json(),snapshot);
+      assert.equal((await http(projectPath+'/input-snapshots',otherPrincipal,snapshotRequest,randomUUID())).status,403);
+      submission.input_snapshot_id=snapshot.id;
+      const expiryKey=randomUUID();
+      const expiring=await (await http(projectPath+'/uploads',bearer,metadata,expiryKey)).json() as {upload_id:string;upload_path:string};
+      await sql`UPDATE harniqo.workbench_uploads SET expires_at=now()-interval '1 second' WHERE id=${expiring.upload_id}`.execute(owner);
+      for (const expired of [
+        await http(projectPath+'/uploads',bearer,metadata,expiryKey),
+        await http(projectPath+'/uploads/'+expiring.upload_id+'/complete',bearer,proof),
+        await http(projectPath+'/input-snapshots',bearer,{upload_ids:[expiring.upload_id]},randomUUID()),
+      ]) {assert.equal(expired.status,410);assert.partialDeepStrictEqual(await expired.json(),{code:'UPLOAD_EXPIRED'});}
+      assert.equal((await http(sessionPath+'/runs',bearer,submission,randomUUID())).status,422);
+      await sql`UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=${sessionId}`.execute(owner);
+      assert.partialDeepStrictEqual(await (await http(readableList,bearer)).json(),{deployments:[{can_upload:true}]});
+    }
     const key = randomUUID();
     assert.equal((await http(sessionPath + '/runs', denied, submission, key)).status, 403);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${randomUUID()}`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true })),
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true, can_upload: false })),
     });
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
@@ -342,6 +431,19 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         SELECT native_run_id, native_session_id FROM harniqo.hermes_attempts WHERE run_id = ${receipt.run_id}::uuid`.execute(owner);
       console.log(JSON.stringify({ liveHarness: true, runId: receipt.run_id, ...native.rows[0],
         requestedModel, replyMatched: true, terminalWriterStopped: true, servedModelReported: false }));
+    }
+    if (!liveCredentials) {
+      const artifactsResponse=await http(runPath(receipt.run_id)+'/artifacts',bearer);assert.equal(artifactsResponse.status,200);
+      const {artifacts}=await artifactsResponse.json() as {artifacts:{id:string;owner:{kind:string;run_id:string};file:{sha256:string}}[]};
+      assert.equal(artifacts.length,1);assert.equal(artifacts[0]!.owner.kind,'agent_attempt');
+      assert.equal(artifacts[0]!.owner.run_id,receipt.run_id);
+      const path=projectPath+'/artifacts/'+artifacts[0]!.id+'/content';
+      assert.equal((await http(path,otherPrincipal)).status,404);
+      const download=await http(path,bearer);assert.equal(download.status,200);
+      assert.deepEqual(Buffer.from(await download.arrayBuffer()),outputBytes);
+      const range=await fetch(origin+path,{headers:{authorization:'Bearer '+bearer,range:'bytes=2-7'}});
+      assert.equal(range.status,206);assert.deepEqual(Buffer.from(await range.arrayBuffer()),outputBytes.subarray(2,8));
+      assert.ok(download.headers.get('content-disposition')?.startsWith('attachment;'));
     }
     await backgroundWorker.stop();
     backgroundWorker = undefined;
@@ -462,7 +564,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const stopKey = randomUUID();
       await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() - interval '1 second'`.execute(owner);
       assert.deepEqual(await (await http(readableList, bearer)).json(), {
-        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true })),
+        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true, can_upload: false })),
       });
       assert.equal((await http(stopPath, undefined, stop, stopKey)).status, 401);
       assert.equal((await http(stopPath, denied, stop, stopKey)).status, 403);
@@ -503,7 +605,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await sql`UPDATE harniqo.project_memberships SET can_submit = false WHERE principal_id = ${principalId}::uuid`.execute(owner);
       assert.equal((await http(stopPath, bearer, stop, stopKey)).status, 403);
       assert.deepEqual(await (await http(readableList, bearer)).json(), {
-        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: false })),
+        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: false, can_upload: false })),
       });
       assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id), bearer)).json(), {
         run: pending.run, last_seq: pending.last_seq,
@@ -512,6 +614,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
     }
   } finally {
+    if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;
+    else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
     await server?.close();
     await workbench?.close?.();
     await backgroundWorker?.stop();
@@ -523,6 +627,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const instance = provider;
       await new Promise<void>(resolve => { instance.close(() => resolve()); instance.closeAllConnections(); });
     }
+    if(storage) await new Promise<void>(resolve=>{storage!.close(()=>resolve());storage!.closeAllConnections();});
     setDefaultCACertificates(ca);
     await Promise.all([owner.destroy(), admin.destroy()]);
     await removeDisposableRuntime(temp);

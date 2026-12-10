@@ -106,6 +106,7 @@
         "STALE_LEASE",
         "INTERACTION_EXPIRED",
         "ARTIFACT_NOT_READY",
+        "UPLOAD_EXPIRED",
         "UPSTREAM_UNAVAILABLE",
         "INTERNAL_ERROR"
       ]
@@ -3350,6 +3351,10 @@
         },
         "can_stop": {
           "type": "boolean"
+        },
+        "can_upload": {
+          "type": "boolean",
+          "description": "Whether the current principal may upload inputs for this target and platform object storage is configured."
         }
       },
       "required": [
@@ -3442,6 +3447,98 @@
       "required": [
         "runs",
         "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "InputSnapshotRequest": {
+      "type": "object",
+      "properties": {
+        "upload_ids": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        }
+      },
+      "required": [
+        "upload_ids"
+      ],
+      "additionalProperties": false
+    },
+    "InputSnapshotResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "file_object_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1099511627776
+              },
+              "media_type": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[^/\\\\\\u0000-\\u001f]+$",
+                "not": {
+                  "enum": [
+                    ".",
+                    ".."
+                  ]
+                }
+              }
+            },
+            "required": [
+              "file_object_id",
+              "sha256",
+              "size_bytes",
+              "media_type",
+              "filename"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "id",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactList": {
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        }
+      },
+      "required": [
+        "artifacts"
       ],
       "additionalProperties": false
     }

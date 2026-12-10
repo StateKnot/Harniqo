@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+import type { HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 const maxInputLength = 16_384;
 const pollInterval = 1_000;
@@ -7,6 +7,17 @@ const maxReconnectInterval = 10_000;
 const runDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 
 const errors: Record<string, string> = {
+  files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
+  file_limit_exceeded: '最多选择 16 个文件，单个不超过 64 MiB，总计不超过 256 MiB。',
+  file_type_rejected: '只支持普通文件，不能选择文件夹或符号链接。',
+  invalid_file_name: '文件名包含不支持的字符，请重命名后重新选择。',
+  file_changed: '文件在读取过程中发生变化，请重新选择。',
+  file_read_failed: '无法读取所选文件，请检查访问权限后重新选择。',
+  file_selection_changed: '所选文件已失效，请重新选择。',
+  file_selection_busy: '正在处理本次文件，请完成或确认提交后再修改。',
+  upload_expired: '上传已过期，请移除并重新选择文件。',
+  upload_integrity_failed: '上传内容校验失败，请重新选择文件。',
+  download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
   sign_in_required: '请重新登录后继续。',
@@ -41,7 +52,7 @@ const statusLabels: Record<HarnessRun['state'], string> = {
 type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
   | { status: 'error'; error: string };
 
-type Command = { key: string; deployment: HarnessDeployment; input: string };
+type Command = { key: string; deployment: HarnessDeployment; input: string; handles: string[] };
 type StopCommand = { key: string; runId: string; revision: number };
 type StopOperation = { command: StopCommand } & (
   { status: 'sending' }
@@ -114,6 +125,9 @@ export function Workbench() {
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileError, setFileError] = useState<string>();
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -201,8 +215,14 @@ export function Workbench() {
     };
   }, [deploymentId, cursor, historyAttempt]);
 
-  function changeDeployment(id: string) {
-    if (id === deploymentId) return;
+  async function changeDeployment(id: string) {
+    if (id === deploymentId || fileBusy) return;
+    setFileBusy(true);
+    const cleared = await window.harniqo.clearHarnessFiles().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+    setFileBusy(false);
+    if (!cleared.ok) { setFileError(cleared.error); return; }
+    setFiles([]);
+    setFileError(undefined);
     setDeploymentId(id);
     setExecution({ status: 'idle' });
     setDraft('');
@@ -229,7 +249,7 @@ export function Workbench() {
     sending.current = true;
     setExecution({ status: 'sending' });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
         const submitted: RunSelection = {
@@ -237,6 +257,8 @@ export function Workbench() {
           promptPreview: command.input, submitted: result.run,
         };
         setDraft('');
+        setFiles([]);
+        setFileError(undefined);
         setSelection(submitted);
         setTrackedRun(submitted);
         setExecution({ status: 'idle' });
@@ -254,8 +276,27 @@ export function Workbench() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || sending.current || !canSubmit || !deployment || !draft.trim()) return;
-    void send({ key: window.crypto.randomUUID(), deployment, input: draft });
+    if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim()) return;
+    void send({ key: window.crypto.randomUUID(), deployment, input: draft, handles: files.map(file => file.handle) });
+  }
+
+  async function chooseFiles() {
+    if (fileBusy || submitting || !deployment?.canUpload) return;
+    setFileBusy(true);
+    setFileError(undefined);
+    const result = await window.harniqo.selectHarnessFiles(deployment.id)
+      .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
+    if (result.ok) setFiles(result.files); else setFileError(result.error);
+    setFileBusy(false);
+  }
+
+  async function removeFile(handle: string) {
+    if (fileBusy || submitting) return;
+    setFileBusy(true);
+    const result = await window.harniqo.removeHarnessFile(handle)
+      .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
+    if (result.ok) { setFiles(result.files); setFileError(undefined); } else setFileError(result.error);
+    setFileBusy(false);
   }
 
   async function requestStop(command: StopCommand) {
@@ -282,23 +323,34 @@ export function Workbench() {
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
         <h2 id="workbench-title">Harness 工作台</h2>
-        <button type="button" disabled={submitting || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <button type="button" disabled={submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可用的 Hermes 部署。请联系项目管理员。</p>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <form className="workbench-form" onSubmit={submit}>
         <label htmlFor="harness-deployment">Harness 部署</label>
-        <select id="harness-deployment" value={deploymentId} disabled={submitting} required onChange={event => changeDeployment(event.currentTarget.value)}>
+        <select id="harness-deployment" value={deploymentId} disabled={submitting || fileBusy} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <label htmlFor="harness-input">文本指令</label>
         <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || deployment.canSubmit === false}
           onChange={event => setDraft(event.currentTarget.value)} />
-        <button id="harness-submit" type="submit" disabled={submitting || !canSubmit || !draft.trim()}>下发指令</button>
+        <div className="workbench-files">
+          <button type="button" onClick={() => void chooseFiles()} disabled={submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
+          <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>
+          {deployment && !deployment.canUpload && <p>此部署暂不支持文件输入。</p>}
+          {fileBusy && <p role="status">正在准备文件…</p>}
+          {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+          {files.length > 0 && <ul>{files.map(file => <li key={file.handle}>
+            <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节{' '}
+            <button type="button" disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle)}>移除</button>
+          </li>)}</ul>}
+        </div>
+        <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim()}>下发指令</button>
       </form>}
-      {execution.status === 'sending' && <p role="status">正在提交指令…</p>}
+      {execution.status === 'sending' && <p role="status">{files.length ? '正在上传、校验文件并提交指令…' : '正在提交指令…'}</p>}
       {execution.status === 'rejected' && <p className="probe-error" role="alert">{errorMessage(execution.error)}</p>}
       {execution.status === 'unconfirmed' && <div className="workbench-notice">
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
@@ -370,6 +422,7 @@ export function Workbench() {
             {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
             {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
           </div>}
+          {run && <ArtifactList key={run.id} run={run} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
               {detail.issue === 'business_unavailable' ? '连接暂时中断，正在重新读取运行状态…' : errorMessage(detail.issue)}
@@ -380,4 +433,44 @@ export function Workbench() {
       </div>}
     </section>
   );
+}
+
+function ArtifactList({ run }: { run: HarnessRun }) {
+  const [artifacts, setArtifacts] = useState<HarnessArtifact[]>();
+  const [issue, setIssue] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    void window.harniqo.listHarnessArtifacts(run.id).catch(() => ({ ok: false, error: 'business_unavailable' }) as const).then(result => {
+      if (!current) return;
+      if (result.ok) { setArtifacts(result.artifacts); setIssue(undefined); }
+      else { setArtifacts(undefined); setIssue(result.error); }
+    });
+    return () => { current = false; };
+  }, [run.id, run.state, attempt]);
+  async function save(artifact: HarnessArtifact) {
+    if (saving) return;
+    setSaving(artifact.id); setSaved(undefined); setIssue(undefined);
+    const result = await window.harniqo.saveHarnessArtifact(run.id, artifact.id)
+      .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+    setSaving(undefined);
+    if (!result.ok) setIssue(result.error);
+    else if (result.saved) setSaved(artifact.id);
+  }
+  return <section className="workbench-artifacts" aria-label="运行产物">
+    <h4>运行产物</h4>
+    <button type="button" disabled={!!saving} onClick={() => setAttempt(value => value + 1)}>刷新产物</button>
+    {issue && <p role="alert">{errorMessage(issue)}</p>}
+    {saving && <p role="status">正在下载并校验文件…</p>}
+    {saved && <p role="status">文件已通过校验并保存。</p>}
+    {artifacts?.length === 0 && <p>当前没有已发布的产物。</p>}
+    {artifacts && artifacts.length > 0 && <ul>{artifacts.map(artifact => <li key={artifact.id}>
+      <bdi>{artifact.name}</bdi> · {artifact.sizeBytes.toLocaleString()} 字节
+      <p>执行尝试 <bdi>{artifact.attemptId}</bdi></p>
+      <p>SHA-256 <code>{artifact.sha256}</code></p>
+      <button type="button" disabled={!!saving} onClick={() => void save(artifact)}>保存文件</button>
+    </li>)}</ul>}
+  </section>;
 }

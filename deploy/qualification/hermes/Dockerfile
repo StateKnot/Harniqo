@@ -10,7 +10,8 @@ RUN printf '%s  %s\n' '0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9
     CFLAGS='-O2 -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_SESSION -DSQLITE_SECURE_DELETE -DSQLITE_THREADSAFE=1 -DSQLITE_MAX_VARIABLE_NUMBER=250000' \
       ./configure --prefix=/opt/sqlite-fixed --disable-static && make -j2 && make install
 FROM ${PYTHON_BASE}
-LABEL org.opencontainers.image.source="https://github.com/NousResearch/hermes-agent" \
+LABEL org.harniqo.file-protocol="1" \
+      org.opencontainers.image.source="https://github.com/NousResearch/hermes-agent" \
       org.opencontainers.image.revision="a382af23f4c067d23463b5781958684c2cda82bc" \
       org.opencontainers.image.version="git-a382af23f4c0-harniqo-qualification" \
       io.harniqo.scope="trusted-native-interface-qualification"

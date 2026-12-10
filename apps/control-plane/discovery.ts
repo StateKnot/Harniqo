@@ -12,7 +12,7 @@ export function createControlPlane(
   const server = Fastify({
     ...(tls ? { https: { ...tls, minVersion: 'TLSv1.2' } } : {}),
     logger: false, trustProxy: false, exposeHeadRoutes: false,
-    requestTimeout: 10_000, connectionTimeout: 10_000, keepAliveTimeout: 5000,
+    requestTimeout: 120_000, connectionTimeout: 10_000, keepAliveTimeout: 5000,
   });
   server.get(authenticationDiscoveryPath, (_request, reply) => {
     reply.type('application/json').header('cache-control', 'no-store');

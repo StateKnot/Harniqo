@@ -72,7 +72,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     };
     await listen();
     const signal = AbortSignal.timeout(10_000);
-    assert.deepEqual(await open.ready(signal), { binding, ready: true });
+    assert.deepEqual(await open.ready(signal), { binding, ready: true, acceptsInputs: false });
     assert.equal(await open({ ...identity, workspaceId: randomUUID() }, signal), null);
     const session = await open(identity, signal);
     assert.ok(session);
@@ -98,7 +98,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const other = { ...identity, runId: randomUUID(), commandId: randomUUID(), attemptId: randomUUID(), leaseGeneration: 2 };
     assert.equal(await open(other, signal), null);
     available = false;
-    assert.deepEqual(await open.ready(signal), { binding, ready: false });
+    assert.deepEqual(await open.ready(signal), { binding, ready: false, acceptsInputs: false });
     assert.equal(await recovered.assertLive(signal), false);
     await assert.rejects(recovered.hasNativeSession(signal), { code: 'access_denied' });
     const beforeUnknownLookup = authorizations;
@@ -259,6 +259,51 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     if (observed.status !== 'completed') assert.fail('missing reply is not cancellation');
     assert.equal(await missingReply.hermes.readReply(observed, signal), undefined);
     assert.ok(await missingReply.confirmTerminal(thirdNativeId, signal));
+    // Actual mTLS file operations bind a dynamic frozen snapshot to this same
+    // assignment and native start; artifacts remain readable after host stop.
+    await running!.close();
+    const fileState = material('file-state'); const fileWorkspace = material('file-workspace');
+    await mkdir(fileState, { mode: 0o700 }); await mkdir(fileWorkspace, { mode: 0o700 });
+    initializeConnectorState(fileState);
+    const fileIdentity = { ...identity, inputSnapshotId: randomUUID() };
+    const bytes = Buffer.from('uploaded input bytes');
+    const inputFile = { uploadId: randomUUID(), filename: 'input.txt', mediaType: 'text/plain', byteSize: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') };
+    let sentText = ''; let fileStarts = 0;
+    const fileProfile: HermesConnectorOptions = { ...profile, stateDirectory: fileState, workspaceDirectory: fileWorkspace,
+      authority: { async ready() { return true; }, async authorize() { return { expiresAt: Date.now() + 30_000 }; },
+        async hasNativeSession() { return true; }, async confirmTerminal() { return { nativeRunId, writerExited: true }; } },
+      hermes: { async attach(nativeSessionId) { return { nativeSessionId }; },
+        async start(input) { sentText = input.text; fileStarts++; return { nativeRunId, replayed: false }; },
+        async inspect(id, nativeSessionId) { return { nativeRunId: id, nativeSessionId, status: 'completed', output: 'file done' }; },
+        async readReply() { return 'file done'; } },
+    };
+    running = openHermesConnector(fileProfile);
+    await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
+    assert.equal((await open.ready(signal)).acceptsInputs, true);
+    const fileExecution = await open(fileIdentity, signal);
+    assert.ok(fileExecution?.files);
+    const manifest = { snapshotId: fileIdentity.inputSnapshotId, files: [inputFile] };
+    await fileExecution.files.prepare(manifest, signal);
+    await fileExecution.files.write(inputFile.uploadId, 0, bytes.toString('base64'), signal);
+    await fileExecution.files.seal(signal);
+    await fileExecution.hermes.attach(fileIdentity.nativeSessionId, undefined, signal);
+    await fileExecution.hermes.start(payload, signal);
+    assert.equal(fileStarts, 1);
+    assert.match(sentText, new RegExp(fileIdentity.attemptId));
+    assert.match(sentText, new RegExp(fileIdentity.inputSnapshotId));
+    await assert.rejects(open({ ...fileIdentity, inputSnapshotId: randomUUID() }, signal));
+    const observedFile = await fileExecution.hermes.inspect(nativeRunId, fileIdentity.nativeSessionId, signal);
+    assert.equal(observedFile.status, 'completed');
+    if (observedFile.status !== 'completed') assert.fail();
+    await fileExecution.hermes.readReply(observedFile, signal);
+    const output = { ...inputFile, uploadId: randomUUID(), filename: 'result.txt' };
+    const outdir = join(fileWorkspace, 'harniqo-run-' + identity.attemptId, 'outputs');
+    await writeFile(join(outdir, output.uploadId + '.data'), bytes);
+    await writeFile(join(outdir, output.uploadId + '.json'), JSON.stringify(output));
+    assert.deepEqual(await fileExecution.files.listArtifacts(signal), { files: [output] });
+    assert.deepEqual(await fileExecution.confirmTerminal(nativeRunId, signal), { nativeRunId, writerExited: true });
+    assert.equal((await fileExecution.files.readArtifact(output.uploadId, 0, signal)).data, bytes.toString('base64'));
   } finally {
     await running?.close();
     await rm(directory, { force: true, recursive: true });

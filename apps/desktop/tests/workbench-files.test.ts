@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { DesktopWorkbench } from '../src/main/workbench';
+const org = '00000000-0000-4000-8000-000000000001';
+const project = '00000000-0000-4000-8000-000000000002';
+const deployment = '00000000-0000-4000-8000-000000000003';
+const revision = '00000000-0000-4000-8000-000000000004';
+const session = '00000000-0000-4000-8000-000000000005';
+const uploadId = '00000000-0000-4000-8000-000000000006';
+const fileId = '00000000-0000-4000-8000-000000000007';
+const snapshotId = '00000000-0000-4000-8000-000000000008';
+const runId = '00000000-0000-4000-8000-000000000009';
+const artifactId = '00000000-0000-4000-8000-000000000010';
+const origin = 'https://platform.example.invalid';
+const base = `/v1/organizations/${org}/projects/${project}`;
+const key = 'test-command-key-0001';
+const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
+const bytes = 'frozen fixture input';
+const digest = createHash('sha256').update(bytes).digest('hex');
+const metadata = { file_object_id: fileId, sha256: digest, size_bytes: Buffer.byteLength(bytes), media_type: 'application/octet-stream' };
+const target = { id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+  session_id: session, configuration_revision_id: revision, deployment_revision_id: revision,
+  input_snapshot_id: revision, budget_policy_id: revision, can_submit: true, can_upload: true };
+const handshake = { platform_id: org, platform_epoch: revision, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
+
+for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
+  test(`file submit preserves the exact input and idempotency when ${lostStage} acknowledgement is lost`, async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
+    const source = path.join(directory, 'input.txt');
+    let failed = false, accepted = false, submissions = 0, snapshots = 0;
+    const keys = new Map<string, string>();
+    const transport: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, origin);
+      assert.equal(init?.redirect, 'error');
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture');
+      const checkKey = (stage: string) => {
+        const value = new Headers(init?.headers).get('idempotency-key');
+        assert.ok(value);
+        if (keys.has(stage)) assert.equal(value, keys.get(stage)); else keys.set(stage, value);
+      };
+      const response = (stage: string, body: object, status = 200) => {
+        if (stage === lostStage && !failed) { failed = true; throw new TypeError('lost acknowledgement'); }
+        return Response.json(body, { status });
+      };
+      if (url.pathname === '/v1/handshakes') return Response.json(handshake);
+      if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+      if (url.pathname === `${base}/uploads`) {
+        checkKey('prepare');
+        assert.deepEqual(JSON.parse(String(init?.body)), { purpose: 'input', filename: 'input.txt',
+          sha256: digest, size_bytes: metadata.size_bytes, media_type: metadata.media_type });
+        return response('prepare', { upload_id: uploadId, upload_path: `/v1/transfer/uploads/${uploadId}/content`,
+          expires_at: new Date(Date.now() + 300_000).toISOString(), maximum_size_bytes: 64 * 1024 * 1024 }, 201);
+      }
+      if (url.pathname === `/v1/transfer/uploads/${uploadId}/content`) {
+        assert.equal(init?.method, 'PUT');
+        assert.equal(new Headers(init.headers).get('content-length'), String(metadata.size_bytes));
+        assert.equal(await new Response(init.body).text(), bytes);
+        if (lostStage === 'put' && !failed) { failed = true; throw new TypeError('lost acknowledgement'); }
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === `${base}/uploads/${uploadId}/complete`) {
+        assert.deepEqual(JSON.parse(String(init?.body)), { sha256: digest, size_bytes: metadata.size_bytes });
+        return response('complete', { upload_id: uploadId, state: 'ready', file: metadata, verified_at: new Date().toISOString() });
+      }
+      if (url.pathname === `${base}/input-snapshots`) {
+        checkKey('snapshot'); snapshots++;
+        assert.deepEqual(JSON.parse(String(init?.body)), { upload_ids: [uploadId] });
+        return response('snapshot', { id: snapshotId, files: [{ ...metadata, filename: 'input.txt' }] }, 201);
+      }
+      if (url.pathname === `${base}/sessions/${session}/runs`) {
+        checkKey('submit'); submissions++; accepted = true;
+        assert.equal(JSON.parse(String(init?.body)).input_snapshot_id, snapshotId);
+        return response('submit', { run_id: runId, initial_state: 'accepted' }, 202);
+      }
+      if (url.pathname.endsWith('/run-submissions:lookup')) {
+        assert.ok(accepted);
+        return Response.json({ run_id: runId, initial_state: 'accepted' });
+      }
+      assert.fail(`unexpected path: ${url.pathname}`);
+    };
+    const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, transport, build);
+    try {
+      await writeFile(source, bytes);
+      assert.equal((await workspace.list()).ok, true);
+      const selected = await workspace.chooseFiles(deployment, async () => [source]);
+      assert.equal(selected.ok, true); if (!selected.ok) return;
+      const handles = selected.files.map(file => file.handle);
+      await writeFile(source, 'source changed after selection');
+      assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), { ok: false, error: 'business_unavailable' });
+      assert.deepEqual(await workspace.start(deployment, 'different text', key, handles), { ok: false, error: 'idempotency_conflict' });
+      assert.deepEqual(await workspace.removeFile(handles[0]), { ok: false, error: 'file_selection_busy' });
+      assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), {
+        ok: true, run: { id: runId, deploymentId: deployment, state: 'accepted' },
+      });
+      assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), {
+        ok: true, run: { id: runId, deploymentId: deployment, state: 'accepted' },
+      }, 'a lost renderer acknowledgement can still recover after frozen files are cleaned');
+      assert.equal(submissions, 1);
+      assert.equal(snapshots, lostStage === 'snapshot' ? 2 : 1);
+      assert.deepEqual(await workspace.clearFiles(), { ok: true, files: [] });
+    } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
+  });
+}
+
+test('no file dialog without actual target capability; no renderer supplied paths or foreign handles', async () => {
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async input =>
+    String(input).endsWith('/v1/handshakes') ? Response.json(handshake) : Response.json({ deployments: [{ ...target, can_upload: false }] }), build);
+  try {
+    await workspace.list();
+    assert.deepEqual(await workspace.chooseFiles(deployment, async () => assert.fail('must not open dialog')), { ok: false, error: 'files_unavailable' });
+    assert.deepEqual(await workspace.start(deployment, 'input', key, ['/etc/passwd']), { ok: false, error: 'invalid_workbench_input' });
+    assert.deepEqual(await workspace.removeFile('/etc/passwd'), { ok: false, error: 'invalid_workbench_input' });
+  } finally { workspace.close(); }
+});
+
+test('server upload URLs cannot redirect the credential or chosen input off origin', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
+  const source = path.join(directory, 'input.txt');
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async input => {
+    const url = new URL(String(input)); assert.equal(url.origin, origin);
+    if (url.pathname === '/v1/handshakes') return Response.json(handshake);
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+    assert.equal(url.pathname, `${base}/uploads`);
+    return Response.json({ upload_id: uploadId, upload_path: 'https://attacker.invalid/content', expires_at: new Date().toISOString(), maximum_size_bytes: 1024 }, { status: 201 });
+  }, build);
+  try {
+    await writeFile(source, bytes); await workspace.list();
+    const selection = await workspace.chooseFiles(deployment, async () => [source]);
+    assert.ok(selection.ok); if (!selection.ok) return;
+    assert.deepEqual(await workspace.start(deployment, 'input', key, selection.files.map(file => file.handle)), { ok: false, error: 'invalid_workbench_response' });
+  } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('artifact identity is checked before save; download reauthorizes and stores only verified bytes', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
+  const destination = path.join(directory, 'result.txt');
+  let wrongOwner = false, corrupt = false, downloads = 0;
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture');
+    if (url.pathname === '/v1/handshakes') return Response.json(handshake);
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+    if (url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({ run_id: runId, initial_state: 'accepted' }, { status: 202 });
+    if (url.pathname.endsWith(`/runs/${runId}/artifacts`)) return Response.json({ artifacts: [{ id: artifactId,
+      scope: { organization_id: org, project_id: wrongOwner ? revision : project }, state: 'ready',
+      owner: { kind: 'agent_attempt', run_id: runId, attempt_id: revision }, file: metadata,
+      display_name: 'result.txt', published_at: new Date().toISOString() }] });
+    assert.equal(url.pathname, `${base}/artifacts/${artifactId}/content`); downloads++;
+    return new Response(corrupt ? 'invalid' : bytes);
+  }, build);
+  try {
+    await workspace.list(); await workspace.start(deployment, 'text only', key);
+    wrongOwner = true;
+    assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => assert.fail('foreign artifact must never open save')), { ok: false, error: 'invalid_workbench_response' });
+    wrongOwner = false;
+    assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async name => { assert.equal(name, 'result.txt'); return destination; }), { ok: true, saved: true });
+    assert.equal(await readFile(destination, 'utf8'), bytes);
+    corrupt = true;
+    assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => destination), { ok: false, error: 'download_integrity_failed' });
+    assert.equal(await readFile(destination, 'utf8'), bytes); assert.equal(downloads, 2);
+  } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('sign-out during the native picker prevents reading selected paths and clears the session', async () => {
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async input =>
+    String(input).endsWith('/v1/handshakes') ? Response.json(handshake) : Response.json({ deployments: [target] }), build);
+  await workspace.list();
+  assert.deepEqual(await workspace.chooseFiles(deployment, async () => { workspace.close(); return ['/must-not-read']; }),
+    { ok: false, error: 'sign_in_required' });
+  assert.deepEqual(await workspace.clearFiles(), { ok: false, error: 'sign_in_required' });
+});
+
+test('completion permits slow object verification beyond the metadata deadline', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
+  const source = path.join(directory, 'input.txt');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(AbortSignal, 'timeout', (milliseconds: number) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('deadline', 'TimeoutError')), milliseconds);
+    return controller.signal;
+  });
+  let completed = false;
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async (input, init) => {
+    const pathname = new URL(String(input)).pathname;
+    if (pathname === '/v1/handshakes') return Response.json(handshake);
+    if (pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+    if (pathname === `${base}/uploads`) return Response.json({ upload_id: uploadId,
+      upload_path: `/v1/transfer/uploads/${uploadId}/content`, expires_at: new Date(Date.now() + 60_000).toISOString(),
+      maximum_size_bytes: 64 * 1024 * 1024 }, { status: 201 });
+    if (pathname === `/v1/transfer/uploads/${uploadId}/content`) {
+      assert.equal(await new Response(init?.body).text(), bytes);
+      return new Response(null, { status: 204 });
+    }
+    if (pathname.endsWith(`/uploads/${uploadId}/complete`)) {
+      t.mock.timers.tick(9000);
+      init?.signal?.throwIfAborted();
+      completed = true;
+      return Response.json({ upload_id: uploadId, state: 'ready', file: metadata, verified_at: new Date().toISOString() });
+    }
+    if (pathname.endsWith('/input-snapshots')) return Response.json({ id: snapshotId, files: [{ ...metadata, filename: 'input.txt' }] }, { status: 201 });
+    assert.equal(pathname, `${base}/sessions/${session}/runs`);
+    return Response.json({ run_id: runId, initial_state: 'accepted' }, { status: 202 });
+  }, build);
+  try {
+    await writeFile(source, bytes); await workspace.list();
+    const selection = await workspace.chooseFiles(deployment, async () => [source]);
+    assert.ok(selection.ok); if (!selection.ok) return;
+    assert.equal((await workspace.start(deployment, 'input', key, selection.files.map(file => file.handle))).ok, true);
+    assert.ok(completed);
+  } finally { workspace.close(); t.mock.restoreAll(); t.mock.timers.reset(); await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const stage of ['prepare', 'transfer']) {
+  test(`expired ${stage} returns a terminal file error and releases selections for replacement`, async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
+    const source = path.join(directory, 'input.txt');
+    const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async (input, init) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/v1/handshakes') return Response.json(handshake);
+      if (pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+      if (stage === 'transfer' && pathname === `${base}/uploads`) return Response.json({ upload_id: uploadId,
+        upload_path: `/v1/transfer/uploads/${uploadId}/content`, expires_at: new Date(Date.now() - 1).toISOString(),
+        maximum_size_bytes: 64 * 1024 * 1024 }, { status: 201 });
+      if (stage === 'transfer') {
+        assert.equal(pathname, `/v1/transfer/uploads/${uploadId}/content`);
+        await new Response(init?.body).arrayBuffer();
+      } else assert.equal(pathname, `${base}/uploads`);
+      return Response.json({ code: 'UPLOAD_EXPIRED', retry_class: 'never' }, { status: 410 });
+    }, build);
+    try {
+      await writeFile(source, bytes); await workspace.list();
+      const selection = await workspace.chooseFiles(deployment, async () => [source]);
+      assert.ok(selection.ok); if (!selection.ok) return;
+      const handles = selection.files.map(file => file.handle);
+      assert.deepEqual(await workspace.start(deployment, 'input', key, handles), { ok: false, error: 'upload_expired' });
+      assert.deepEqual(await workspace.removeFile(handles[0]), { ok: true, files: [] });
+      const replacement = await workspace.chooseFiles(deployment, async () => [source]);
+      assert.ok(replacement.ok); if (!replacement.ok) return;
+      assert.notEqual(replacement.files[0]!.handle, handles[0]);
+      assert.deepEqual(await workspace.clearFiles(), { ok: true, files: [] });
+    } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
+  });
+}

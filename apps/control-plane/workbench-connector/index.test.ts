@@ -87,6 +87,8 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
     if (mode === 'oversize') { res.end(' '.repeat(HERMES_CONNECTOR_MAX_BYTES + 1)); return; }
     if (mode === 'stall') { res.write('{'); return; }
     const result = {
+      prepare_inputs: { files: [] }, write_input: { offset: 0 }, seal_inputs: { sealed: true },
+      list_artifacts: { files: [] }, read_artifact: { data: '' },
       open: { allowed: true }, assert_live: { live: true }, has_native_session: { exists: true },
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
       lookup_start: { nativeRunId },

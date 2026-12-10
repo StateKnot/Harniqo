@@ -31,7 +31,12 @@ export interface DesktopInterface {
   readonly signOut: () => Promise<void>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
-  readonly startHarnessRun: (deploymentId: string, input: string, key: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles?: string[]) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
+  readonly removeHarnessFile: (handle: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
+  readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
+  readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
+  readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
   readonly readHarnessRun: (runId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
@@ -44,6 +49,7 @@ export interface HarnessDeployment {
   harness: 'hermes';
   canSubmit?: boolean;
   canStop?: boolean;
+  canUpload?: boolean;
 }
 
 export const HARNESS_RUN_STATES = [
@@ -111,3 +117,15 @@ export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
+
+/** Opaque native-dialog selection; renderer never sees a filesystem path. */
+export interface SelectedFile { handle: string; name: string; sizeBytes: number }
+export interface HarnessArtifact {
+  id: string; name: string; sizeBytes: number; sha256: string; mediaType: string;
+  runId: string; attemptId: string; publishedAt: string;
+}
+export const SELECT_HARNESS_FILES_CHANNEL = 'harniqo:select-harness-files';
+export const REMOVE_HARNESS_FILE_CHANNEL = 'harniqo:remove-harness-file';
+export const CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
+export const LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
+export const SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';

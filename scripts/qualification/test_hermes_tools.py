@@ -114,9 +114,45 @@ class ProfileToolTests(unittest.TestCase):
         raw = (self.workspace / self.tools.RESULT).read_bytes()
         return written, read, raw
 
+    def test_uploaded_input_and_downloadable_output_are_scoped_to_active_attempt(self):
+        import uuid
+        attempt, upload_id, snapshot = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        root = self.workspace / ("harniqo-run-" + attempt)
+        (root / "inputs").mkdir(parents=True)
+        (root / "outputs").mkdir()
+        data = b"frozen uploaded input"
+        metadata = {"uploadId": upload_id, "filename": "input.txt", "mediaType": "text/plain",
+                    "byteSize": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        (root / "inputs" / upload_id).write_bytes(data)
+        (root / "inputs" / upload_id).chmod(0o444)
+        (root / "manifest.json").write_text(json.dumps({"assignment": {"attemptId": attempt, "inputSnapshotId": snapshot},
+                                                       "snapshotId": snapshot, "files": [metadata]}))
+        (root / "manifest.json").chmod(0o444)
+        active = self.workspace / "harniqo-active-attempt.json"
+        active.write_text(json.dumps({"attemptId": attempt}))
+        active.chmod(0o444)
+        listing = json.loads(self.tools.harniqo_list_inputs({"attempt_id": attempt}))
+        self.assertEqual(listing["files"], [metadata])
+        read = json.loads(self.tools.harniqo_read_input({"attempt_id": attempt, "upload_id": upload_id}))
+        self.assertEqual(read["content"], data.decode())
+        for malicious in ["../outside", str(uuid.uuid4())]:
+            self.assertIn("error", json.loads(self.tools.harniqo_read_input({"attempt_id": attempt, "upload_id": malicious})))
+        written = json.loads(self.tools.harniqo_write_output({"attempt_id": attempt, "filename": "result.txt", "content": "real output"}))
+        self.assertTrue(written["ok"])
+        self.assertEqual((root / "outputs" / (written["uploadId"] + ".data")).read_bytes(), b"real output")
+        for name in ["../escaped", "CON.txt", "trailing."]:
+            self.assertIn("error", json.loads(self.tools.harniqo_write_output({"attempt_id": attempt, "filename": name, "content": "bad"})))
+        active.chmod(0o600)
+        active.write_text(json.dumps({"attemptId": str(uuid.uuid4())}))
+        active.chmod(0o444)
+        self.assertIn("error", json.loads(self.tools.harniqo_list_inputs({"attempt_id": attempt})))
+        active.chmod(0o600)
+        (root / "manifest.json").chmod(0o600)
+        (root / "inputs" / upload_id).chmod(0o600)
+
     def test_registration_and_real_write_read_receipt_hash(self):
         self.assertEqual([r["name"] for r in self.registrations], list(PROBE.TOOLS) +
-                         ["qualification_wait", "qualification_approved_write"])
+                         ["qualification_wait", "qualification_approved_write", "harniqo_list_inputs", "harniqo_read_input", "harniqo_write_output"])
         written, read, raw = self.loop()
         self.assertTrue(written["ok"])
         self.assertRegex(written["receipt"], r"^[0-9a-f]{48}$")

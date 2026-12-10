@@ -121,7 +121,7 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
         '../workbench-execution/004-hermes-execution.sql', '../workbench-store/007-run-stop.sql',
-        '../workbench-store/008-event-retention.sql']) {
+        '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -129,7 +129,7 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
       await sql`INSERT INTO harniqo.run_targets VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${session}, ${workspace}, ${randomUUID()},
           'Hermes', ${request.deployment_revision_id}, ${request.configuration_revision_id}, ${request.input_snapshot_id},
-          ${request.budget_policy_id}, ${target}, true)`.execute(tx);
+          ${request.budget_policy_id}, ${target}, true, false)`.execute(tx);
       await sql`INSERT INTO harniqo.workbench_organization_budgets VALUES (${scope.organizationId}, 10, 1, 0)`.execute(tx);
       await sql`INSERT INTO harniqo.workbench_project_budgets VALUES
         (${scope.organizationId}, ${scope.projectId}, ${request.budget_policy_id}, 10, 1, 0)`.execute(tx);

@@ -38,6 +38,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
+    ...(Object.hasOwn(input, 'workspaceDirectory') ? ['workspaceDirectory'] : []),
   ]);
   const tlsConfig = record(config.tls, ['keyFile', 'certFile', 'caFile']);
   const assignment = persistent ? undefined : parseAssignmentIdentity(config.assignment);
@@ -55,7 +56,10 @@ async function start(): Promise<HermesConnector> {
     configFile(tlsConfig.caFile, false, 256 * 1024), configFile(config.nativeTokenFile, true, 1024),
   ]);
   const nativeToken = new TextDecoder('utf-8', { fatal: true }).decode(token).trim();
+  if (config.workspaceDirectory !== undefined && (typeof config.workspaceDirectory !== 'string' || !isAbsolute(config.workspaceDirectory))) throw new Error('invalid_connector_configuration');
+  const files = typeof config.workspaceDirectory === 'string' ? { workspaceDirectory: config.workspaceDirectory } : {};
   const common = {
+    ...files,
     containerId: config.containerId, imageId: config.imageId,
     nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
   };
@@ -74,7 +78,7 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority,
+    stateDirectory: config.stateDirectory, binding, authority, ...files,
     hermes: new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {

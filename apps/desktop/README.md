@@ -87,3 +87,26 @@ reply. Very long histories and the 256-page event budget use the same bounded
 snapshot path. Ordinary history remains compatible with servers that still
 provide the complete event stream. Recovery does not submit commands or change
 the platform sign-in and business-transport boundaries.
+
+### M2-07 文件输入与产物（已实现，待集中验收）
+
+实际执行目标声明 `can_upload: true` 后，工作台可用原生文件选择器添加文件。
+主进程固定该窗口和顶层 IPC 来源，不接受 renderer 提供的本地路径。选择时将普通文件以
+64 KiB 分块复制、计算 SHA-256，并比较读取前后的文件身份、大小、mtime/ctime；拒绝符号链接、
+变化中的文件和跨平台不安全文件名。上限为 16 个、单个 64 MiB、总计 256 MiB。
+本机临时目录为 0700、文件为 0600；移除、提交成功、退出账号或正常关闭时回收。
+强制结束进程或操作系统崩溃不保证立即回收 OS 临时目录，集中验收包括其生命周期检查。
+
+renderer 只持有不透明 handle、文件名和大小。主进程经已登录的同源 HTTPS 接口创建上传、
+流式传输固定字节、完成内容校验、创建不可变快照，再把快照 ID 交给原提交命令。
+网络回执不明时保留指令和选择，以原上传/快照幂等键、原 Run 提交编号重试，不重复生成快照或任务。
+旧服务器或不支持文件的执行目标保持文本输入，文件入口给出明确不可用状态。
+元数据请求限时 8 秒，内容传输限时 120 秒；不接受服务器指定的外站上传地址或重定向。
+
+历史 Run 可读取产物的名称、大小、SHA-256 和执行尝试。保存使用同一窗口的原生保存对话框，
+重新核验项目/Run/Attempt 后请求鉴权下载，将响应流写入私有暂存文件，验证大小及摘要后原子发布
+到用户选定的位置；校验失败不覆盖既有文件，且不自动打开 HTML、脚本或其他主动内容。
+
+必要开发检查覆盖真实本地文件冻结、路径/大小/身份边界、上传五个阶段的回执丢失、
+同源凭据约束、产物归属、损坏内容与原子保存。三端原生文件对话框、安装版到实际
+API/对象存储/隔离执行环境的文件与产物流程、大文件和中断恢复纳入集中验收；本次不更新安装包。

@@ -21,3 +21,7 @@ node --test apps/control-plane/workbench-store/index.test.ts
 ```
 
 The test exercises forced RLS, scoped membership, resource isolation, concurrent submission, readback and rollback with a real transaction-side probe row. Production pg-boss, budget policy and native execution require separate acceptance.
+
+Apply `009-files.sql` transactionally before starting this source version, including text-only deployments. It backfills provisioned/historical empty input snapshots and replaces the Run's target/snapshot combined foreign key with separate scoped execution-binding and immutable-snapshot keys. A newly provisioned text-only target creates its empty default snapshot in the accepting Run transaction. Nonempty snapshots must contain only ready uploads belonging to the same organization, project and principal; the target must have a currently available file capability.
+
+The API and Worker use the private S3 configuration described in [object storage](../workbench-assets/OBJECT-STORAGE.md). A file-capable trusted Hermes connector requires its exact workspace bind and the image file-protocol label described in [connector setup](../../runner/hermes-connector/README.md). Apply the migration as the schema owner; runtime accounts never migrate automatically. The ordinary roles cannot delete snapshots or objects. Incomplete-upload reconciliation, periodic orphan collection and VM file delivery remain development work before the complete M2-07 task can be marked implemented.

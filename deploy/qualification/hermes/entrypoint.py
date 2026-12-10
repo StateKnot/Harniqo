@@ -8,6 +8,8 @@ reads credentials or starts the gateway. This is not a plugin loader.
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -18,6 +20,8 @@ import stat
 import sys
 import time
 import urllib.parse
+import uuid
+import unicodedata
 
 from transport_audit import install as install_transport_audit
 
@@ -176,6 +180,134 @@ def qualification_approved_write(args, **_kwargs):
         return _tool_error()
 
 
+# File access uses descriptor-relative, no-follow operations. Model arguments never
+# become a host/container path, and the frozen input manifest is connector-owned.
+_FILE_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
+
+
+@contextlib.contextmanager
+def _attempt_files(args):
+    attempt = args.get("attempt_id") if isinstance(args, dict) else None
+    if not isinstance(attempt, str) or not _FILE_UUID.fullmatch(attempt):
+        raise ValueError("Invalid attempt")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    base = os.open(WORKSPACE, flags)
+    root = None
+    try:
+        active_fd = os.open("harniqo-active-attempt.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=base)
+        with os.fdopen(active_fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 256 or info.st_mode & 0o222:
+                raise ValueError("Invalid active attempt")
+            if json.load(stream).get("attemptId") != attempt:
+                raise ValueError("Stale attempt")
+        root = os.open("harniqo-run-" + attempt, flags, dir_fd=base)
+        fd = os.open("manifest.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536 or info.st_mode & 0o222:
+                raise ValueError("Unsealed input manifest")
+            manifest = json.load(stream)
+        if manifest.get("assignment", {}).get("attemptId") != attempt or manifest.get("snapshotId") != manifest["assignment"].get("inputSnapshotId"):
+            raise ValueError("Wrong input identity")
+        yield root, manifest
+    finally:
+        if root is not None:
+            os.close(root)
+        os.close(base)
+
+
+def harniqo_list_inputs(args, **_kwargs):
+    try:
+        if set(args) != {"attempt_id"}:
+            raise ValueError("Unexpected argument")
+        with _attempt_files(args) as (_, manifest):
+            return json.dumps({"snapshot_id": manifest["snapshotId"], "files": manifest["files"]}, ensure_ascii=False)
+    except (OSError, ValueError, TypeError, KeyError):
+        return _tool_error()
+
+
+def harniqo_read_input(args, **_kwargs):
+    try:
+        if set(args) - {"attempt_id", "upload_id", "offset", "length", "encoding"}:
+            raise ValueError("Unexpected argument")
+        offset, length = args.get("offset", 0), args.get("length", 32768)
+        encoding = args.get("encoding", "utf8")
+        if type(offset) is not int or type(length) is not int or offset < 0 or not 1 <= length <= 65536 or encoding not in {"utf8", "base64"}:
+            raise ValueError("Invalid range")
+        with _attempt_files(args) as (root, manifest):
+            entry = next((f for f in manifest["files"] if f["uploadId"] == args.get("upload_id")), None)
+            if entry is None or offset > entry["byteSize"]:
+                raise ValueError("Unknown input")
+            inputs = os.open("inputs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
+            try:
+                fd = os.open(entry["uploadId"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=inputs)
+                with os.fdopen(fd, "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != entry["byteSize"] or info.st_mode & 0o222:
+                        raise ValueError("Invalid input")
+                    stream.seek(offset)
+                    data = stream.read(length)
+            finally:
+                os.close(inputs)
+            return json.dumps({"upload_id": entry["uploadId"], "sha256": entry["sha256"], "offset": offset,
+                               "next_offset": offset + len(data), "eof": offset + len(data) == entry["byteSize"],
+                               "encoding": encoding, "content": data.decode("utf-8") if encoding == "utf8" else base64.b64encode(data).decode("ascii")})
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError):
+        return _tool_error()
+
+
+def harniqo_write_output(args, **_kwargs):
+    output = None
+    temporary = None
+    try:
+        if set(args) - {"attempt_id", "filename", "content", "media_type", "encoding"}:
+            raise ValueError("Unexpected argument")
+        filename, content = args.get("filename"), args.get("content")
+        media_type, encoding = args.get("media_type", "text/plain"), args.get("encoding", "utf8")
+        if (not isinstance(filename, str) or not 1 <= len(filename) <= 255 or filename.endswith((".", " ")) or re.match(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", filename, re.I)
+                or any(unicodedata.category(c) in {"Cc", "Cf"} or c in "/\\:" for c in filename)
+                or not isinstance(content, str) or len(content) > 3 * 1024 * 1024
+                or not isinstance(media_type, str) or len(media_type) > 128 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*", media_type)):
+            raise ValueError("Invalid output")
+        if encoding == "utf8":
+            data = content.encode("utf-8")
+        elif encoding == "base64":
+            data = base64.b64decode(content, validate=True)
+        else:
+            raise ValueError("Invalid encoding")
+        if len(data) > 2 * 1024 * 1024:
+            raise ValueError("Output exceeds 2 MiB tool limit")
+        with _attempt_files(args) as (root, _):
+            output = os.open("outputs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
+            identity = str(uuid.uuid5(uuid.NAMESPACE_URL, args["attempt_id"] + "/" + filename))
+            if len(os.listdir(output)) >= 32 and identity + ".json" not in os.listdir(output):
+                raise ValueError("Too many outputs")
+            metadata = {"uploadId": identity, "filename": filename, "mediaType": media_type,
+                        "byteSize": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for suffix, raw in [(".data", data), (".json", json.dumps(metadata).encode())]:
+                temporary = ".writing-" + secrets.token_hex(16)
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=output)
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(raw)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, identity + suffix, src_dir_fd=output, dst_dir_fd=output)
+                temporary = None
+            os.fsync(output)
+            return json.dumps({"ok": True, **metadata})
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError):
+        return _tool_error()
+    finally:
+        if output is not None:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary, dir_fd=output)
+                except OSError:
+                    pass
+            os.close(output)
+
+
 # Literal module-scope registrations are intentionally visible to the pinned
 # upstream tools.registry AST scanner, including in agent.managed_worker.
 from tools.registry import registry
@@ -210,6 +342,33 @@ registry.register(
                            "properties": {"nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,128}$"}},
                            "required": ["nonce"]}},
     check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=50)
+
+
+
+registry.register(
+    name="harniqo_list_inputs", toolset=TOOLSET, handler=harniqo_list_inputs,
+    schema={"name": "harniqo_list_inputs", "description": "List the immutable verified input snapshot for this Harniqo attempt. Use the attempt_id provided in the current file context.",
+            "parameters": {"type": "object", "additionalProperties": False,
+                           "properties": {"attempt_id": {"type": "string"}}, "required": ["attempt_id"]}},
+    check_fn=lambda: True, max_result_size_chars=32768, execution_timeout=5)
+registry.register(
+    name="harniqo_read_input", toolset=TOOLSET, handler=harniqo_read_input,
+    schema={"name": "harniqo_read_input", "description": "Read an uploaded file by its upload_id from the current immutable input snapshot. Read bounded byte ranges; use base64 for binary content or a split UTF-8 boundary.",
+            "parameters": {"type": "object", "additionalProperties": False,
+                           "properties": {"attempt_id": {"type": "string"}, "upload_id": {"type": "string"},
+                                          "offset": {"type": "integer", "minimum": 0}, "length": {"type": "integer", "minimum": 1, "maximum": 65536},
+                                          "encoding": {"type": "string", "enum": ["utf8", "base64"]}},
+                           "required": ["attempt_id", "upload_id"]}},
+    check_fn=lambda: True, max_result_size_chars=100000, execution_timeout=5)
+registry.register(
+    name="harniqo_write_output", toolset=TOOLSET, handler=harniqo_write_output,
+    schema={"name": "harniqo_write_output", "description": "Publish a downloadable output file for the current Harniqo attempt. Maximum 2 MiB per file, 16 files. Reusing a filename replaces that output before completion. Use base64 for binary files.",
+            "parameters": {"type": "object", "additionalProperties": False,
+                           "properties": {"attempt_id": {"type": "string"}, "filename": {"type": "string", "maxLength": 255},
+                                          "content": {"type": "string"}, "media_type": {"type": "string"},
+                                          "encoding": {"type": "string", "enum": ["utf8", "base64"]}},
+                           "required": ["attempt_id", "filename", "content"]}},
+    check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=5)
 
 
 def _prepare_home(config):

@@ -10,7 +10,7 @@ import { startHermesWorker } from './workbench-worker/index.ts';
 
 const bindingKeys = [
   'organizationId', 'projectId', 'principalId', 'workspaceId', 'executionTargetId',
-  'deploymentRevisionId', 'configurationRevisionId', 'inputSnapshotId', 'budgetPolicyId',
+  'deploymentRevisionId', 'configurationRevisionId', 'budgetPolicyId',
   'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch', 'instanceGeneration',
 ] as const;
 type BindingKey = typeof bindingKeys[number];
@@ -37,7 +37,7 @@ function parseConfiguration(value: unknown): WorkerConfig {
   const seen = new Set<string>();
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
   for (const target of value.targets) {
-    if (!record(target, ['binding', 'origin', 'caFile', 'certFile', 'keyFile']) || !record(target.binding, bindingKeys)
+    if (!record(target, ['binding', 'origin', 'caFile', 'certFile', 'keyFile']) || !(record(target.binding, bindingKeys) || record(target.binding, [...bindingKeys, 'inputSnapshotId']))
       || !['origin', 'caFile', 'certFile', 'keyFile'].every(name => typeof target[name] === 'string')) {
       throw new Error('invalid_hermes_worker_target');
     }
@@ -76,6 +76,13 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     statement_timeout: 7000, lock_timeout: 4000, idle_in_transaction_session_timeout: 10000 });
   pool.on('error', () => console.error('Harniqo Hermes worker lost an idle database connection.'));
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
+  const assets = process.env.HARNIQO_ASSETS_FILE
+    ? await (await import('./workbench-assets/object-store.ts')).loadS3ObjectStore(process.env.HARNIQO_ASSETS_FILE).catch(async error => { await db.destroy(); throw error; }) : undefined;
+  if (assets) {
+    const { createInputSnapshotLoader, createArtifactPublisher } = await import('./workbench-assets/store.ts');
+    open.loadInputSnapshot = createInputSnapshotLoader(db, assets);
+    open.publishArtifacts = createArtifactPublisher(db, assets);
+  }
   let queue: Awaited<ReturnType<typeof startWorkbenchProducer>> | undefined;
   let worker: Awaited<ReturnType<typeof startHermesWorker>> | undefined;
   const healthStopping = new AbortController();
@@ -86,7 +93,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     try { await worker?.stop(); await healthLoop; }
     finally {
       try { await queue?.stop({ graceful: true, close: true }); }
-      finally { await db.destroy(); }
+      finally { try { await db.destroy(); } finally { assets?.close(); } }
     }
   })();
   try {
@@ -95,9 +102,11 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
       await Promise.all(targets.map(async target => {
         const b = target.binding;
         let healthy = false;
+        let acceptsInputs = false;
         try {
           const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)]));
           healthy = status.ready && bindingKeys.every(key => status.binding[key] === b[key]);
+          acceptsInputs = healthy && status.acceptsInputs && !!assets;
         } catch { /* A failed probe expires availability while execution remains fenced separately. */ }
         await db.transaction().execute(async tx => {
           await sql`SELECT set_config('app.organization_id', ${b.organizationId}, true),
@@ -109,6 +118,11 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
               AND deployment_revision_id = ${b.deploymentRevisionId} AND runtime_instance_id = ${b.runtimeInstanceId}
               AND harness_release_id = ${b.harnessReleaseId} AND platform_epoch = ${b.platformEpoch}
               AND instance_generation = ${b.instanceGeneration} AND enabled`.execute(tx);
+          await sql`UPDATE harniqo.run_targets SET accepts_files = ${acceptsInputs && !healthStopping.signal.aborted}
+            WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId}
+              AND principal_id = ${b.principalId} AND configuration_revision_id = ${b.configurationRevisionId}
+              AND budget_policy_id = ${b.budgetPolicyId} AND workspace_id = ${b.workspaceId} AND execution_target_id = ${b.executionTargetId}
+              AND deployment_revision_id = ${b.deploymentRevisionId}`.execute(tx);
         });
       }));
     };

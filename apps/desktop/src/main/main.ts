@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
   LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
-  SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
+  SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
+  LIST_HARNESS_ARTIFACTS_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
 import { signIn } from './oidc';
@@ -182,8 +183,42 @@ async function configureAssets(): Promise<void> {
   });
   ipcMain.handle(START_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
-    return workbench?.start(args[0], args[1], args[2]) ?? { ok: false, error: 'sign_in_required' };
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 4);
+    return workbench?.start(args[0], args[1], args[2], args[3]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(SELECT_HARNESS_FILES_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    const owner = window;
+    return workbench?.chooseFiles(args[0], async () => {
+      const result = await dialog.showOpenDialog(owner, { title: '选择运行输入文件', properties: ['openFile', 'multiSelections'],
+        buttonLabel: '添加文件', message: '最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后保存本次内容。' });
+      return result.canceled || owner.isDestroyed() ? [] : result.filePaths;
+    }) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(REMOVE_HARNESS_FILE_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    return workbench?.removeFile(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(CLEAR_HARNESS_FILES_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
+    return workbench?.clearFiles() ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(LIST_HARNESS_ARTIFACTS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    return workbench?.artifacts(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(SAVE_HARNESS_ARTIFACT_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    const owner = window;
+    return workbench?.saveArtifact(args[0], args[1], async name => {
+      const result = await dialog.showSaveDialog(owner, { title: '保存运行产物', defaultPath: name, buttonLabel: '保存' });
+      return result.canceled || owner.isDestroyed() ? undefined : result.filePath;
+    }) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
@@ -220,7 +255,7 @@ function createWindow(): void {
   current.webContents.on('will-redirect', (event) => event.preventDefault());
   current.webContents.on('will-attach-webview', (event) => event.preventDefault());
   current.webContents.on('preload-error', (_event, _preload, error) => smoke ? finishSmoke(new Error(`PRELOAD_FAILED: ${error.message}`)) : console.error('Harniqo preload failed', error.message));
-  current.webContents.on('render-process-gone', (_event, details) => smoke ? finishSmoke(new Error(`RENDERER_GONE: ${details.reason}`)) : app.exit(1));
+  current.webContents.on('render-process-gone', (_event, details) => smoke ? finishSmoke(new Error(`RENDERER_GONE: ${details.reason}`)) : (closeWorkbench(), app.exit(1)));
   current.webContents.on('did-fail-load', (_event, code) => { if (smoke) finishSmoke(new Error(`RENDERER_LOAD_FAILED: ${code}`)); });
   if (!smoke) current.once('ready-to-show', () => current.show());
   current.on('closed', () => {
@@ -247,6 +282,7 @@ else {
     if (smoke) finishSmoke(error instanceof Error ? error : new Error('STARTUP_FAILED'));
     else { console.error('Harniqo startup failed', error instanceof Error ? error.message : 'unknown'); app.exit(1); }
   });
+  app.on('before-quit', () => closeWorkbench());
   app.on('activate', () => { if (runtime && !window) createWindow(); });
   app.on('window-all-closed', () => { if (smoke) finishSmoke(new Error('WINDOW_CLOSED')); else if (process.platform !== 'darwin') app.quit(); });
 }

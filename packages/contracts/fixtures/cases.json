@@ -3512,6 +3512,115 @@
         }
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-InputSnapshotRequest",
+      "schema": "InputSnapshotRequest",
+      "valid": true,
+      "instance": {
+        "upload_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    },
+    {
+      "id": "invalid-InputSnapshotRequest-duplicate",
+      "schema": "InputSnapshotRequest",
+      "valid": false,
+      "instance": {
+        "upload_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "valid-InputSnapshotResponse",
+      "schema": "InputSnapshotResponse",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "files": [
+          {
+            "file_object_id": "00000000-0000-4000-8000-000000000001",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size_bytes": 5,
+            "media_type": "text/plain",
+            "filename": "input.txt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-InputSnapshotResponse-object-key",
+      "schema": "InputSnapshotResponse",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "files": [
+          {
+            "file_object_id": "00000000-0000-4000-8000-000000000001",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size_bytes": 5,
+            "media_type": "text/plain",
+            "filename": "input.txt",
+            "object_key": "internal"
+          }
+        ]
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-ArtifactList",
+      "schema": "ArtifactList",
+      "valid": true,
+      "instance": {
+        "artifacts": [
+          {
+            "id": "00000000-0000-4000-8000-000000000020",
+            "scope": {
+              "organization_id": "00000000-0000-4000-8000-000000000001",
+              "project_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "owner": {
+              "kind": "agent_attempt",
+              "run_id": "00000000-0000-4000-8000-000000000004",
+              "attempt_id": "00000000-0000-4000-8000-000000000005"
+            },
+            "state": "ready",
+            "file": {
+              "file_object_id": "00000000-0000-4000-8000-000000000006",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size_bytes": 123,
+              "media_type": "text/plain"
+            },
+            "display_name": "result.txt",
+            "published_at": "2026-10-29T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-ArtifactList-extra",
+      "schema": "ArtifactList",
+      "valid": false,
+      "instance": {
+        "artifacts": [],
+        "object_key": "internal"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-Problem-upload-expired",
+      "schema": "Problem",
+      "valid": true,
+      "instance": {
+        "code": "UPLOAD_EXPIRED",
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "message": "The upload has expired.",
+        "retry_class": "never"
+      }
     }
   ]
 }
