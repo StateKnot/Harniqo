@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { createHermesConnector } from '../../control-plane/workbench-connector/i
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import { initializeConnectorState, openHermesConnector } from './index.ts';
 import type { ConnectorBinding, ConnectorAuthority, HermesConnectorOptions } from './index.ts';
+import { ConnectorJournal } from './journal.ts';
 
 test('mTLS server binds one workspace and preserves an uncertain native start across restart', { timeout: 20_000 }, async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'harniqo-connector-server-')));
@@ -27,6 +28,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     nativeSessionId: _session, ...binding } = identity;
   let available = true;
   let starts = 0;
+  let authorizations = 0;
   let running: ReturnType<typeof openHermesConnector> | undefined;
   try {
     openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -48,7 +50,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     initializeConnectorState(state);
     const authority: ConnectorAuthority = {
       async ready() { return available; },
-      async authorize() { return available ? { expiresAt: Date.now() + 30_000 } : null; },
+      async authorize() { authorizations++; return available ? { expiresAt: Date.now() + 30_000 } : null; },
       async hasNativeSession() { return true; },
       async confirmTerminal() { return null; },
     };
@@ -77,10 +79,18 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.equal(await session.assertLive(signal), true);
     assert.deepEqual(await session.hermes.attach(identity.nativeSessionId, undefined, signal), { nativeSessionId: identity.nativeSessionId });
     const payload = { nativeSessionId: identity.nativeSessionId, text: 'first command', idempotencyKey: identity.attemptId };
+    const requestSha256 = createHash('sha256').update(JSON.stringify([
+      payload.nativeSessionId, payload.text, payload.idempotencyKey,
+    ])).digest('hex');
+    assert.deepEqual(await open.lookupStart(identity, requestSha256, signal), { nativeRunId: null });
     await assert.rejects(session.hermes.start(payload, signal));
     assert.equal(starts, 1);
     await running!.close();
     await listen();
+    const beforeLookup = authorizations;
+    assert.deepEqual(await open.lookupStart(identity, requestSha256, signal), { nativeRunId: null });
+    await assert.rejects(open.lookupStart(identity, '0'.repeat(64), signal), { code: 'identity_mismatch' });
+    assert.equal(authorizations, beforeLookup);
     const recovered = await open(identity, signal);
     assert.ok(recovered);
     await assert.rejects(recovered.hermes.start(payload, signal));
@@ -91,10 +101,16 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await open.ready(signal), { binding, ready: false });
     assert.equal(await recovered.assertLive(signal), false);
     await assert.rejects(recovered.hasNativeSession(signal), { code: 'access_denied' });
+    const beforeUnknownLookup = authorizations;
+    assert.deepEqual(await open.lookupStart(other, requestSha256, signal), { nativeRunId: null });
+    assert.equal(authorizations, beforeUnknownLookup);
 
     // Stop control remains scoped to an existing assignment when native health
     // disappears. A lost stop receipt must recover without another native start.
     await running!.close();
+    const ledger = new ConnectorJournal(state);
+    assert.equal(ledger.read(other), undefined, 'unknown lookup must not admit an assignment');
+    ledger.close();
     const stopState = material('stop-state');
     await mkdir(stopState, { mode: 0o700 });
     initializeConnectorState(stopState);
@@ -104,14 +120,18 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     let stopAllowed = true;
     let stopCalls = 0;
     let nativeStarts = 0;
+    let attaches = 0;
+    let executionExpiresAt = Date.now() + 30_000;
+    let stopAuthorizations = 0;
+    let dropNextStartResponse = false;
     let completes = false;
     let loseStopReceipt = true;
     let nativeStalled = false;
     const stopProfile: HermesConnectorOptions = {
       ...profile, stateDirectory: stopState,
       authority: {
-        async authorize() { return executionAllowed && nativeRunning ? { expiresAt: Date.now() + 30_000 } : null; },
-        async authorizeStop() { return stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
+        async authorize() { authorizations++; return executionAllowed && nativeRunning ? { expiresAt: executionExpiresAt } : null; },
+        async authorizeStop() { stopAuthorizations++; return stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
         async hasNativeSession() { return true; },
         async confirmTerminal() { return { nativeRunId, writerExited: true }; },
         async requestStop(_assignment, stoppedRunId) {
@@ -122,7 +142,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         },
       },
       hermes: {
-        async attach(nativeSessionId) { return { nativeSessionId }; },
+        async attach(nativeSessionId) { attaches++; return { nativeSessionId }; },
         async start() { nativeStarts++; return { nativeRunId, replayed: false }; },
         async inspect(id, nativeSessionId, operationSignal) {
           if (!nativeRunning) throw new Error('native process is gone');
@@ -138,13 +158,37 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     };
     const listenStop = async () => {
       running = openHermesConnector(stopProfile);
+      running.server.on('request', (_request, reply) => {
+        if (!dropNextStartResponse) return;
+        dropNextStartResponse = false;
+        // Destroy the transport only when the response is ready to send: start
+        // has returned and its native ID has already been committed to SQLite.
+        reply.end = () => { reply.destroy(); return reply; };
+      });
       await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
     };
     await listenStop();
     const stopping = await open(identity, signal);
     assert.ok(stopping);
     await stopping.hermes.attach(identity.nativeSessionId, undefined, signal);
-    await stopping.hermes.start(payload, signal);
+    dropNextStartResponse = true;
+    await assert.rejects(stopping.hermes.start(payload, signal), { code: 'unavailable' });
+    await running!.close();
+    await listenStop();
+    executionExpiresAt = Date.now() - 1;
+    const beforeReceiptLookup = authorizations;
+    assert.deepEqual(await open.lookupStart(identity, requestSha256, signal), { nativeRunId });
+    assert.deepEqual(await open.lookupStart(other, requestSha256, signal), { nativeRunId: null });
+    await assert.rejects(open.lookupStart(identity, '0'.repeat(64), signal), { code: 'identity_mismatch' });
+    await assert.rejects(open.lookupStart({ ...identity, commandId: randomUUID() }, requestSha256, signal),
+      { code: 'identity_mismatch' });
+    await assert.rejects(open.lookupStart({ ...identity, workspaceId: randomUUID() }, requestSha256, signal),
+      { code: 'access_denied' });
+    assert.equal(authorizations, beforeReceiptLookup, 'lookup must not renew or allocate execution grants');
+    assert.equal(stopAuthorizations, 0);
+    assert.equal(nativeStarts, 1);
+    assert.equal(attaches, 1);
+    executionExpiresAt = Date.now() + 30_000;
     await assert.rejects(stopping.requestStop('run_' + 'b'.repeat(32), signal));
     assert.equal(stopCalls, 0);
     stopAllowed = false;
@@ -166,6 +210,9 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     stopAllowed = false;
     assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
     assert.equal(stopCalls, 2);
+    const beforeTerminalLookup = authorizations;
+    assert.deepEqual(await open.lookupStart(identity, requestSha256, signal), { nativeRunId });
+    assert.equal(authorizations, beforeTerminalLookup);
 
     // A native completion discovered by the stop request wins over cancellation.
     nativeRunning = true;

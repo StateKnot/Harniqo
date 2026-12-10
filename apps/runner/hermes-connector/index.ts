@@ -120,6 +120,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       throw new HermesConnectorError('access_denied');
     }
     const completed = journal.read(assignment);
+    // A lost receipt is recovered only from durable evidence. Do not authorize,
+    // admit or contact the runtime: even an expired grant may still own a writer.
+    if (message.operation === 'lookup_start') {
+      if (completed?.startHash && completed.startHash !== message.payload.requestSha256) {
+        throw new HermesConnectorError('identity_mismatch');
+      }
+      return { nativeRunId: completed?.startHash === message.payload.requestSha256
+        ? completed.nativeRunId ?? null : null };
+    }
     if (completed?.phase === 'terminal') {
       if (message.operation === 'open') return { allowed: true };
       if (message.operation === 'assert_live') return { live: true };
@@ -309,7 +318,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     chain = operation.catch(() => {});
     void operation.catch(error => {
       const code = error instanceof HermesConnectorError ? error.code : 'unavailable';
-      response(reply, code === 'access_denied' ? 403 : code === 'invalid_request' ? 400 : 503, { error: code });
+      response(reply, code === 'access_denied' ? 403 : code === 'invalid_request' ? 400
+        : code === 'identity_mismatch' ? 409 : 503, { error: code });
     }).finally(() => { queued--; });
     void body.catch(() => {});
   });

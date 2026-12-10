@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { HermesAdapter } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
@@ -29,8 +30,12 @@ export type AuthorizedExecution = {
   } | null>;
 };
 
-export type OpenAuthorizedExecution = (identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
-  Promise<AuthorizedExecution | null>;
+export type OpenAuthorizedExecution = ((identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
+  Promise<AuthorizedExecution | null>) & {
+  // Read the durable receipt without opening or renewing an execution grant.
+  lookupStart?(identity: Readonly<AssignmentIdentity>, requestSha256: string, signal: AbortSignal):
+    Promise<{ nativeRunId: string | null }>;
+};
 type PollResult = 'pending' | 'reconciling' | 'terminal';
 
 function matchesAssignment(expected: AssignmentIdentity, result: AssignmentIdentity): boolean {
@@ -56,15 +61,32 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     await markReconciling(db, job, attemptId, reason);
     return 'reconciling' as const;
   };
+  if (run.startAuthorizedAt && !run.nativeRunId) {
+    if (!run.bindingCurrent) return reconcile('execution_binding_unavailable');
+    if (open.lookupStart) {
+      try {
+        const requestSha256 = createHash('sha256')
+          .update(JSON.stringify([identity.nativeSessionId, run.prompt, attemptId])).digest('hex');
+        const receipt = await open.lookupStart(identity, requestSha256, operation);
+        operation.throwIfAborted();
+        if (receipt.nativeRunId !== null) {
+          if (typeof receipt.nativeRunId !== 'string' || receipt.nativeRunId.length !== 36
+            || !/^run_[0-9a-f]{32}$/.test(receipt.nativeRunId)) return reconcile('native_start_receipt_unexpected');
+          return await recordStarted(db, job, attemptId, receipt.nativeRunId)
+            ? 'pending' : reconcile('execution_binding_unavailable');
+        }
+      } catch {
+        return reconcile('native_start_unconfirmed');
+      }
+    }
+    const expired = Date.now() - run.startAuthorizedAt.getTime() >= 60_000;
+    if (expired || run.state === 'reconciling') return reconcile('native_start_unconfirmed');
+    return 'pending';
+  }
   if (!(run.stop_requested ? run.bindingCurrent : run.bindingLive)) {
     const waitingForStartup = !run.startAuthorizedAt && !run.nativeRunId
       && (run.state === 'queued' || run.state === 'provisioning');
     return waitingForStartup ? 'pending' : reconcile('execution_binding_unavailable');
-  }
-  if (run.startAuthorizedAt && !run.nativeRunId) {
-    const expired = Date.now() - run.startAuthorizedAt.getTime() >= 60_000;
-    if (expired || run.state === 'reconciling') return reconcile('native_start_unconfirmed');
-    return 'pending';
   }
 
   let startIssued = !!run.startAuthorizedAt;
@@ -97,8 +119,8 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       if (started.replayed || !/^run_[0-9a-f]{32}$/.test(started.nativeRunId)) {
         return reconcile('native_start_receipt_unexpected');
       }
-      await recordStarted(db, job, attemptId, started.nativeRunId);
-      return 'pending';
+      return await recordStarted(db, job, attemptId, started.nativeRunId)
+        ? 'pending' : reconcile('execution_binding_unavailable');
     }
 
     const stop = async () => {

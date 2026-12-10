@@ -25,6 +25,7 @@ export type ConnectorRequest = {
   | { operation: 'open' | 'assert_live' | 'has_native_session'; payload: Record<string, never> }
   | { operation: 'attach'; payload: { nativeSessionId: string; title?: string } }
   | { operation: 'start'; payload: { nativeSessionId: string; text: string; idempotencyKey: string } }
+  | { operation: 'lookup_start'; payload: { requestSha256: string } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
   | { operation: 'read_reply'; payload: { run: HermesCompletedRun } }
   | { operation: 'confirm_terminal' | 'request_stop'; payload: { nativeRunId: string } }
@@ -38,6 +39,7 @@ export type ConnectorResults = {
   has_native_session: { exists: boolean };
   attach: { nativeSessionId: string };
   start: { nativeRunId: string; replayed: boolean };
+  lookup_start: { nativeRunId: string | null };
   inspect: HermesRun;
   read_reply: { reply: string | null };
   confirm_terminal: { proof: ConnectorTerminalProof | null };
@@ -120,6 +122,10 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
       valid = exactKeys(payload, ['nativeRunId', 'nativeSessionId']) && payload.nativeSessionId === assignment.nativeSessionId
         && typeof payload.nativeRunId === 'string' && runId.test(payload.nativeRunId);
       break;
+    case 'lookup_start':
+      valid = exactKeys(payload, ['requestSha256']) && typeof payload.requestSha256 === 'string'
+        && payload.requestSha256.length === 64 && /^[0-9a-f]{64}$/u.test(payload.requestSha256);
+      break;
     case 'read_reply': {
       const run = nativeRun(payload.run, assignment);
       valid = exactKeys(payload, ['run']) && run?.status === 'completed';
@@ -170,6 +176,10 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
       valid = !!run && run.nativeRunId === (request.payload as { nativeRunId: string }).nativeRunId;
       break;
     }
+    case 'lookup_start':
+      valid = exactKeys(result, ['nativeRunId']) && (result.nativeRunId === null
+        || typeof result.nativeRunId === 'string' && result.nativeRunId.length === 36 && runId.test(result.nativeRunId));
+      break;
     case 'read_reply':
       valid = exactKeys(result, ['reply']) && (result.reply === null
         || (typeof result.reply === 'string' && result.reply.length <= HERMES_CONNECTOR_REPLY_LIMIT));

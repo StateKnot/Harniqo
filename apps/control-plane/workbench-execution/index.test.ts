@@ -278,12 +278,37 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
     assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
     assert.equal(startCalls, startsBeforeLostReceipt + 1);
-    assert.deepEqual(await listHermesAssignments(worker, scope), []);
+    assert.deepEqual(await listHermesAssignments(worker, scope), [next]);
     await stop(next);
     assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
     assert.equal(startCalls, startsBeforeLostReceipt + 1, 'cancel never replays an uncertain start');
     assert.equal(stopCalls, 3, 'unknown native identity must not stop an unrelated writer');
     await assert.rejects(assignHermesJob(worker, another), { code: 'workspace_busy' });
+
+    let lookups = 0;
+    let recoveredNativeId: string | null = null;
+    const recovery = Object.assign(async () => {
+      assert.fail('read-only start recovery must not open or grant a new execution');
+    }, {
+      async lookupStart(identity: Parameters<OpenAuthorizedExecution>[0], requestSha256: string) {
+        assert.equal(identity.runId, next.runId);
+        assert.match(requestSha256, /^[0-9a-f]{64}$/u);
+        lookups++;
+        return { nativeRunId: recoveredNativeId };
+      },
+    });
+    assert.equal(await executeHermesAssignment(worker, next, recovery), 'reconciling');
+    assert.equal(lookups, 1);
+    recoveredNativeId = 'invalid-native-id';
+    assert.equal(await executeHermesAssignment(worker, next, recovery), 'reconciling');
+    // A stopped or unhealthy runtime can still provide its persisted receipt.
+    recoveredNativeId = nativeRunId;
+    await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
+    assert.equal(await executeHermesAssignment(worker, next, recovery), 'pending');
+    assert.equal(startCalls, startsBeforeLostReceipt + 1);
+    assert.equal(await executeHermesAssignment(worker, next, open), 'terminal');
+    assert.equal((await readRunSnapshot(control, scope, next.runId) as { run: { state: string } }).run.state, 'cancelled');
+    assert.equal(stopCalls, 4, 'the recovered identity resumes cancellation of the same writer');
   } finally {
     await Promise.allSettled([
       producer?.stop({ graceful: false }), consumer?.stop({ graceful: false }),

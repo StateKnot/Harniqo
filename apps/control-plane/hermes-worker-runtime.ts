@@ -67,6 +67,10 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     const target = targets.find(candidate => bindingKeys.every(key => assignment[key] === candidate.binding[key]));
     return target ? target.open(assignment, signal) : null;
   };
+  open.lookupStart = async (assignment, requestSha256, signal) => {
+    const target = targets.find(candidate => bindingKeys.every(key => assignment[key] === candidate.binding[key]));
+    return target ? target.open.lookupStart(assignment, requestSha256, signal) : { nativeRunId: null };
+  };
   const connectionString = await databaseConnectionString(databasePath);
   const pool = new Pool({ connectionString, max: config.concurrency + 2, connectionTimeoutMillis: 3000,
     statement_timeout: 7000, lock_timeout: 4000, idle_in_transaction_session_timeout: 10000 });

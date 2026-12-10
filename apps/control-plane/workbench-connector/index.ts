@@ -59,6 +59,8 @@ function credentials(options: HermesConnectorOptions) {
 
 export type HermesConnectorClient = OpenAuthorizedExecution & {
   ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean }>;
+  lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal):
+    Promise<ConnectorResults['lookup_start']>;
 };
 
 export function createHermesConnector(options: HermesConnectorOptions): HermesConnectorClient {
@@ -84,7 +86,8 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       }, async response => {
         try {
           if (response.statusCode === 401 || response.statusCode === 403) throw new HermesConnectorError('access_denied');
-          if (response.statusCode !== 200 || !/^application\/json(?:\s*;|$)/iu.test(response.headers['content-type'] ?? '')) {
+          if ((response.statusCode !== 200 && response.statusCode !== 409)
+            || !/^application\/json(?:\s*;|$)/iu.test(response.headers['content-type'] ?? '')) {
             throw new HermesConnectorError('invalid_response');
           }
           if (Number(response.headers['content-length']) > HERMES_CONNECTOR_MAX_BYTES) throw new HermesConnectorError('invalid_response');
@@ -100,6 +103,11 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
           let json: unknown;
           try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))); }
           catch { throw new HermesConnectorError('invalid_response'); }
+          if (response.statusCode === 409) {
+            const error = connectorObject(json);
+            throw new HermesConnectorError(error && Object.keys(error).join(',') === 'error'
+              && error.error === 'identity_mismatch' ? 'identity_mismatch' : 'invalid_response');
+          }
           resolve(json);
         } catch (error) {
           response.destroy();
@@ -137,6 +145,11 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     };
   };
   return Object.assign(openExecution, {
+    async lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal) {
+      const message = parseConnectorRequest({ version: 1, assignment: identity,
+        operation: 'lookup_start', payload: { requestSha256 } });
+      return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal));
+    },
     async ready(signal: AbortSignal) {
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);

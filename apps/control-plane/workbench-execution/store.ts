@@ -294,8 +294,7 @@ export async function listHermesAssignments(db: Db,
       JOIN harniqo.hermes_attempts a ON (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
         (r.organization_id, r.project_id, r.principal_id, r.id, r.active_attempt_id)
       WHERE a.released_at IS NULL AND c.operation = 'submit_run' AND c.state IN ('accepted', 'applied')
-        AND r.state IN ('queued', 'provisioning', 'running', 'stopping', 'reconciling') AND
-        (a.start_authorized_at IS NULL OR a.native_run_id IS NOT NULL OR r.state <> 'reconciling')
+        AND r.state IN ('queued', 'provisioning', 'running', 'stopping', 'reconciling')
       ORDER BY r.accepted_at, r.id LIMIT 100`.execute(tx);
     return rows;
   });
@@ -361,21 +360,24 @@ export function authorizeStart(db: Db, job: HermesJob, attemptId: string): Promi
   });
 }
 
-export function recordStarted(db: Db, job: HermesJob, attemptId: string, nativeRunId: string): Promise<void> {
+export function recordStarted(db: Db, job: HermesJob, attemptId: string, nativeRunId: string): Promise<boolean> {
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
-    if (run.active_attempt_id !== attemptId || !['provisioning', 'stopping', 'reconciling'].includes(run.state)) return;
+    if (run.active_attempt_id !== attemptId || !['provisioning', 'running', 'stopping', 'reconciling'].includes(run.state)) return false;
     const attempt = await readAttempt(tx, job, run);
+    if (!attempt.bindingCurrent) return false;
     if (!attempt.startAuthorizedAt || (attempt.nativeRunId && attempt.nativeRunId !== nativeRunId)) {
       throw new HermesExecutionError('assignment_unavailable');
     }
+    if (attempt.nativeRunId === nativeRunId) return true;
     await sql`UPDATE harniqo.hermes_attempts SET native_run_id = ${nativeRunId}
       WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);
-    if (run.stop_requested) return;
+    if (run.stop_requested) return true;
     if (attempt.bindingLive) await transition(tx, job, run, 'running');
     else if (run.state === 'provisioning') {
       await transition(tx, job, run, 'reconciling', { reason: 'execution_binding_unavailable' });
     }
+    return true;
   });
 }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
@@ -26,7 +26,7 @@ async function eventually(condition: () => Promise<boolean>) {
   }
 }
 
-test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue claim was lost', { timeout: 25_000 }, async () => {
+test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orphaned queue claims', { timeout: 25_000 }, async () => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
   assert.equal(adminUrl.protocol, 'postgresql:');
   assert.equal(adminUrl.hostname, '127.0.0.1');
@@ -58,7 +58,15 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
   let starts = 0;
   let allowTerminal = false;
   let stops = 0;
+  let opens = 0;
+  let lookups = 0;
+  let loseStartReceipt = false;
+  let exposeStartReceipt = false;
+  const receipts = new Map<string, {
+    identity: Parameters<OpenAuthorizedExecution>[0]; requestSha256: string; nativeRunId: string;
+  }>();
   const open: OpenAuthorizedExecution = async identity => {
+    opens++;
     const nativeRunId = 'run_' + identity.runId.replaceAll('-', '');
     return {
       identity,
@@ -68,14 +76,19 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
         return allowTerminal ? { nativeRunId: id, writerExited: true, servedModel: 'fixture-model' } : null;
       },
       async requestStop(id) {
+        assert.equal(id, nativeRunId);
         stops++;
         return { nativeRunId: id, writerExited: true };
       },
       hermes: {
         async attach(nativeSessionId) { return { nativeSessionId }; },
         async start(input) {
-          assert.equal(input.idempotencyKey, identity.attemptId);
           starts++;
+          assert.equal(input.idempotencyKey, identity.attemptId);
+          assert.equal(receipts.has(identity.attemptId), false, 'an assignment must never start twice');
+          receipts.set(identity.attemptId, { identity, nativeRunId, requestSha256: createHash('sha256')
+            .update(JSON.stringify([input.nativeSessionId, input.text, input.idempotencyKey])).digest('hex') });
+          if (loseStartReceipt) throw new Error('start response lost after the native identity was recorded');
           return { nativeRunId, replayed: false };
         },
         async inspect(id, nativeSessionId) {
@@ -86,6 +99,15 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
         async readReply() { return 'persisted worker reply'; },
       },
     };
+  };
+  open.lookupStart = async (identity, requestSha256, signal) => {
+    signal.throwIfAborted();
+    const receipt = receipts.get(identity.attemptId);
+    assert.ok(receipt);
+    assert.deepEqual(identity, receipt.identity);
+    assert.equal(requestSha256, receipt.requestSha256);
+    lookups++;
+    return { nativeRunId: exposeStartReceipt ? receipt.nativeRunId : null };
   };
   const state = async (runId: string) => (await readRunSnapshot(control, scope, runId) as { run: { state: string } }).run.state;
   try {
@@ -171,6 +193,52 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
     await loop.stop();
     assert.equal(starts, 4, 'a persisted stop survives worker restart without restarting native execution');
     assert.equal(stops, 1);
+
+    for (const terminal of ['succeeded', 'cancelled'] as const) {
+      allowTerminal = false;
+      loseStartReceipt = true;
+      exposeStartReceipt = false;
+      const startsBefore: number = starts;
+      const lost = await acceptRun(control, scope, session, randomUUID(), request, reserve);
+      loop = await startHermesWorker(options);
+      await eventually(async () => await state(lost.run_id) === 'reconciling');
+      await loop.stop();
+      const opensBeforeRecovery = opens;
+      const lookupsBeforeRecovery = lookups;
+      const activation = await sql<{ state: string }>`SELECT state FROM harniqo_queue.job
+        WHERE id = ${lost.run_id}`.execute(owner);
+      assert.equal(activation.rows[0]?.state, 'completed');
+
+      // The new worker has only the durable Assignment; its queue ACK and lost
+      // receipt cannot authorize another start or release the workspace claim.
+      loop = await startHermesWorker(options);
+      await eventually(async () => lookups >= lookupsBeforeRecovery + 2);
+      await loop.stop();
+      assert.equal(await state(lost.run_id), 'reconciling');
+      assert.equal(starts, startsBefore + 1);
+      assert.equal(opens, opensBeforeRecovery, 'an unresolved receipt must use only read-only lookup');
+      const unknown = await sql<{ authorized: boolean; native_run_id: string | null; released: boolean }>`
+        SELECT start_authorized_at IS NOT NULL AS authorized, native_run_id,
+          released_at IS NOT NULL AS released FROM harniqo.hermes_attempts WHERE run_id = ${lost.run_id}`.execute(owner);
+      assert.deepEqual(unknown.rows, [{ authorized: true, native_run_id: null, released: false }]);
+
+      if (terminal === 'cancelled') {
+        const snapshot = await readRunSnapshot(control, scope, lost.run_id) as { run: { revision: number } };
+        await requestRunStop(control, scope, lost.run_id, randomUUID(), {
+          reason: 'user_requested', expected_run_revision: snapshot.run.revision,
+        });
+      }
+      exposeStartReceipt = true;
+      allowTerminal = terminal === 'succeeded';
+      loop = await startHermesWorker(options);
+      await eventually(async () => await state(lost.run_id) === terminal);
+      await loop.stop();
+      assert.equal(starts, startsBefore + 1, 'recover the existing writer after restart without a second start');
+      const recovered = await sql<{ native_run_id: string; released: boolean }>`SELECT native_run_id,
+        released_at IS NOT NULL AS released FROM harniqo.hermes_attempts WHERE run_id = ${lost.run_id}`.execute(owner);
+      assert.deepEqual(recovered.rows, [{ native_run_id: 'run_' + lost.run_id.replaceAll('-', ''), released: true }]);
+    }
+    assert.equal(stops, 2, 'a recovered lost receipt permits stopping only its original writer');
     assert.deepEqual(issues.filter(issue => issue.code !== 'scope_not_served'), []);
   } finally {
     await loop?.stop();

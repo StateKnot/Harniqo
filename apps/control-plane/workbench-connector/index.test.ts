@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { TLSSocket } from 'node:tls';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 import { createHermesConnector, loadHermesConnector } from './index.ts';
-import { HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, parseConnectorRequest } from './protocol.ts';
+import { HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, parseConnectorRequest, parseConnectorResponse } from './protocol.ts';
 
 let directory: string;
 let ca: Buffer;
@@ -57,7 +57,8 @@ before(async () => {
 
 after(async () => { if (directory) await rm(directory, { recursive: true, force: true }); });
 
-type ResponseMode = 'normal' | 'mismatched_identity' | 'redirect' | 'oversize' | 'stall' | 'denied';
+type ResponseMode = 'normal' | 'mismatched_identity' | 'redirect' | 'oversize' | 'stall' | 'denied'
+  | 'hash_mismatch' | 'invalid_error';
 
 test('the mTLS connector drives exact assignment operations and fails closed on changed identity, redirects and size', async t => {
   let mode: ResponseMode = 'normal';
@@ -76,12 +77,19 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
     calls.push(message.operation);
     if (mode === 'redirect') { res.writeHead(302, { location: origin + '/unexpected' }).end(); return; }
     if (mode === 'denied') { res.writeHead(403).end(); return; }
+    if (mode === 'hash_mismatch' || mode === 'invalid_error') {
+      res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({
+        error: 'identity_mismatch', ...(mode === 'invalid_error' ? { detail: 'unexpected' } : {}),
+      }));
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     if (mode === 'oversize') { res.end(' '.repeat(HERMES_CONNECTOR_MAX_BYTES + 1)); return; }
     if (mode === 'stall') { res.write('{'); return; }
     const result = {
       open: { allowed: true }, assert_live: { live: true }, has_native_session: { exists: true },
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
+      lookup_start: { nativeRunId },
       inspect: { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'completed', output: answer },
       read_reply: { reply: answer }, confirm_terminal: { proof: { nativeRunId, writerExited: true, servedModel: 'fixture-model' } },
       request_stop: { proof: { nativeRunId, writerExited: true } },
@@ -92,6 +100,8 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
   t.after(async () => { await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(10084, '127.0.0.1', resolve); });
   const connector = createHermesConnector({ origin, ca, cert: clientCert, key: clientKey });
+  assert.deepEqual(await connector.lookupStart(identity, 'a'.repeat(64), controller.signal), { nativeRunId });
+  assert.deepEqual(calls, ['lookup_start']);
   const execution = await connector(identity, controller.signal);
   assert.ok(execution);
   assert.deepEqual(execution.identity, identity);
@@ -107,13 +117,20 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
   assert.equal(await execution.hermes.readReply(run), answer);
   assert.deepEqual(await execution.confirmTerminal(nativeRunId, controller.signal), { nativeRunId, writerExited: true, servedModel: 'fixture-model' });
   assert.deepEqual(await execution.requestStop(nativeRunId, controller.signal), { nativeRunId, writerExited: true });
-  assert.deepEqual(calls, ['open', 'assert_live', 'has_native_session', 'attach', 'start', 'inspect', 'read_reply', 'confirm_terminal', 'request_stop']);
+  assert.deepEqual(calls, ['lookup_start', 'open', 'assert_live', 'has_native_session', 'attach', 'start', 'inspect', 'read_reply', 'confirm_terminal', 'request_stop']);
   const beforeBadRequest = calls.length;
   await assert.rejects(execution.hermes.start({ nativeSessionId: identity.nativeSessionId, text: 'instruction', idempotencyKey: randomUUID() }),
     { code: 'invalid_request' });
   assert.equal(calls.length, beforeBadRequest);
+  await assert.rejects(connector.lookupStart(identity, 'A'.repeat(64), controller.signal), { code: 'invalid_request' });
+  assert.equal(calls.length, beforeBadRequest);
   mode = 'mismatched_identity';
   await assert.rejects(execution.assertLive(controller.signal), { code: 'identity_mismatch' });
+  await assert.rejects(connector.lookupStart(identity, 'a'.repeat(64), controller.signal), { code: 'identity_mismatch' });
+  mode = 'hash_mismatch';
+  await assert.rejects(connector.lookupStart(identity, 'a'.repeat(64), controller.signal), { code: 'identity_mismatch' });
+  mode = 'invalid_error';
+  await assert.rejects(connector.lookupStart(identity, 'a'.repeat(64), controller.signal), { code: 'invalid_response' });
   mode = 'redirect';
   await assert.rejects(execution.assertLive(controller.signal), { code: 'invalid_response' });
   mode = 'oversize';
@@ -140,6 +157,7 @@ test('TLS identity, client authentication and secret files are enforced before a
     { code: 'invalid_configuration' });
   const wrongHost = createHermesConnector({ origin: 'https://localhost:10084', ca, cert: clientCert, key: clientKey });
   await assert.rejects(wrongHost(identity, controller.signal), { code: 'tls_rejected' });
+  await assert.rejects(wrongHost.lookupStart(identity, 'a'.repeat(64), controller.signal), { code: 'tls_rejected' });
   const anonymous = new Promise((resolve, reject) => {
     const outgoing = request(origin, { ca, rejectUnauthorized: true, method: 'POST', agent: false }, response => {
       response.resume();
@@ -154,4 +172,24 @@ test('TLS identity, client authentication and secret files are enforced before a
   await writeFile(unsafeKeyPath, clientKey, { mode: 0o644 });
   await assert.rejects(loadHermesConnector({ origin, caFile: join(directory, 'ca.pem'), certFile: join(directory, 'client.pem'), keyFile: unsafeKeyPath }),
     { code: 'invalid_configuration' });
+});
+
+test('start receipt lookup validates the exact digest request and native identity response', () => {
+  const message = { version: 1, assignment: identity, operation: 'lookup_start' as const,
+    payload: { requestSha256: 'a'.repeat(64) } };
+  assert.deepEqual(parseConnectorRequest(message), message);
+  for (const payload of [{}, { requestSha256: null }, { requestSha256: 'A'.repeat(64) },
+    { requestSha256: 'a'.repeat(63) }, { requestSha256: 'a'.repeat(65) },
+    { requestSha256: 'a'.repeat(64) + '\n' },
+    { requestSha256: 'a'.repeat(64), text: 'extra' }]) {
+    assert.throws(() => parseConnectorRequest({ ...message, payload }), { code: 'invalid_request' });
+  }
+  for (const result of [{ nativeRunId }, { nativeRunId: null }]) {
+    assert.deepEqual(parseConnectorResponse(message, { version: 1, assignment: identity, result }), result);
+  }
+  for (const result of [{}, { nativeRunId: '' }, { nativeRunId: 'other' }, { nativeRunId: 1 }, { nativeRunId: nativeRunId + '\n' },
+    { nativeRunId: null, replayed: true }]) {
+    assert.throws(() => parseConnectorResponse(message, { version: 1, assignment: identity, result }),
+      { code: 'invalid_response' });
+  }
 });
