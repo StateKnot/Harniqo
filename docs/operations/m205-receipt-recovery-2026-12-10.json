@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-10",
+  "task_ids": [
+    "M2-05"
+  ],
+  "status": "IMPLEMENTED",
+  "parent_status": "IN_PROGRESS",
+  "implementation_commit": "5f223877272663c68a4110390c10b91977325900",
+  "scope": "Recovery of a durably recorded native start receipt after response loss",
+  "delivered": [
+    "Read-only mTLS lookup using the immutable Assignment and original request digest, without execution admission or authorization renewal.",
+    "Worker restart includes unknown-native reconciling attempts after their original queue job was acknowledged.",
+    "Coordinator persists the recovered native ID under the Run lock and current binding check, then resumes inspection or cancellation on a later pass.",
+    "Unavailable or invalid evidence retains uncertainty, writer exclusion and budget reservation; no second native start.",
+    "Production multi-target Worker forwards receipt lookup to the exact configured connector."
+  ],
+  "development_checks": [
+    {
+      "scope": "PostgreSQL 17.11: lost receipt retains claims; recovery resumes cancellation without opening or starting execution",
+      "result": "passed",
+      "private_log": "execution-green.log",
+      "sha256": "9c7f8b158508c3ddd134199e8128fe378f4184ae72dbbc98cf21a7ef84bbbaa2"
+    },
+    {
+      "scope": "PostgreSQL 17.11: restarted Worker recovers the same writer to success or cancellation",
+      "result": "passed",
+      "private_log": "worker-green.log",
+      "sha256": "4ea0df694a76d0dd1711d8036cbd17c7cbd52188b453a4d87aabc8b980071796"
+    },
+    {
+      "scope": "Control plane TypeScript including production Worker routing",
+      "result": "passed",
+      "private_log": "typecheck-green.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    },
+    {
+      "scope": "Loopback mTLS client and persistent SQLite connector; lost transport response, reopen, expired grant, exact digest and Assignment",
+      "result": "passed",
+      "tests": 4,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 2645.677584,
+      "evidence": "Tool execution output observed by delegated connector agent; stdout not archived to disk"
+    },
+    {
+      "scope": "Strict lookup payload and receipt parsing after final boundary check",
+      "result": "passed",
+      "tests": 1,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 498.107584,
+      "evidence": "Tool execution output observed by delegated connector agent; stdout not archived to disk"
+    }
+  ],
+  "failed_runs_retained": [
+    {
+      "private_log": "execution-red.log",
+      "cause": "Unknown-native reconciling assignment excluded from recovery scan before implementation",
+      "resolved": true
+    },
+    {
+      "private_log": "typecheck.log",
+      "cause": "TypeScript inference required an explicit numeric type in the Worker regression",
+      "resolved": true
+    }
+  ],
+  "model_calls": 0,
+  "installed_client_changed": false,
+  "deployed_service_changed": false,
+  "deferred_acceptance": [
+    "Designated server and installed desktop recovery after actual process/network failure.",
+    "Recovery with the actual Hermes writer and expired/replaced execution resources in production deployment."
+  ],
+  "remaining_limits": [
+    "If the native call took effect but the connector never durably recorded its native ID, lookup remains unknown; the writer claim is not released.",
+    "M2-05 parent remains IN_PROGRESS; shared-tenant fencing and original fault/isolation acceptance remain required."
+  ],
+  "resources": {
+    "local_free_space_gib": 18,
+    "new_dependencies": false,
+    "large_builds": false,
+    "postgres": "Cached image; temporary memory-backed containers stopped after each regression"
+  },
+  "next_task": "M2-06 event retention-window recovery"
+}
