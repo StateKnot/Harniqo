@@ -1,0 +1,152 @@
+{
+  "date": "2026-12-10",
+  "task_ids": [
+    "M2-07"
+  ],
+  "status": "IMPLEMENTED",
+  "scope": "File input and artifact vertical slice for the dedicated trusted Hermes connector",
+  "parent_status": "IN_PROGRESS",
+  "implementation_commit": "73ec1b5ac4bf020048782b56bb61fb073eeee41a",
+  "delivered": [
+    "Native file selection through narrow IPC; main process freezes and hashes private copies, validates regular files and limits, retains handles across ambiguous acknowledgements.",
+    "Authenticated API stages, streams and verifies actual object bytes, freezes scoped immutable snapshots, and binds the chosen snapshot into the accepted Run.",
+    "Pinned S3 SDK backend supports configured HTTP/HTTPS origins, SigV4, conditional creation, streaming and exact opaque keys; credentials remain in private service configuration.",
+    "Connector mTLS chunked transfer resumes persisted offsets and seals hashes before native start. Exact Assignment and input snapshot remain bound through execution. Scoped native tools list/read input and write output.",
+    "Output is frozen in a private connector spool before stopped-resource confirmation, read back and published with Run/Attempt ownership. Downloads continuously reauthorize and verify actual bytes, including Range.",
+    "Upload session expiry returns typed HTTP410; active same-upload leases remain retryable; uncertain database COMMIT retains object bytes instead of deleting a possibly published object.",
+    "009 migration, startup migration requirement, deployment capability gating, canonical contracts, source image label and configuration/dependency documentation are included."
+  ],
+  "development_checks": [
+    {
+      "scope": "Actual PostgreSQL 17.11, HTTPS/JWT, mTLS connector, SDK HTTP S3 fixture: upload integrity/readback, idempotency, busy/expired recovery, frozen same-Run input, scoped Run/Attempt artifact and full/Range download; controlled native Hermes fixture, no model.",
+      "result": "passed",
+      "private_log": "route-fourth.log",
+      "sha256": "8a86d80c6f732cf279f08131400c3ff0187e3151fb4c7af9152411875497262b"
+    },
+    {
+      "scope": "PostgreSQL 17.11 scoped Run transaction/history and 009 migration regression; 2 tests.",
+      "result": "passed",
+      "private_log": "store-first.log",
+      "sha256": "6ccda449f919eece9b80cb8d1685ffa9b6648424552e3ded7ae52bd31162c485"
+    },
+    {
+      "scope": "PostgreSQL 17.11 existing execution/cancellation/terminal recovery regression with dynamic snapshot binding.",
+      "result": "passed",
+      "private_log": "execution-first.log",
+      "sha256": "33189d7e00d55478dfeaa029ea25cce1eaebaeb994de44d78baf5c1b57d752e1"
+    },
+    {
+      "scope": "PostgreSQL 17.11 assignment/lease/unknown start/queue recovery regression.",
+      "result": "passed",
+      "private_log": "worker-first.log",
+      "sha256": "a2de807125286d680e9a5d04bbb059e0ca1155b402cce8e7da2e237ed0c0c899"
+    },
+    {
+      "scope": "6 SDK HTTP-wire cases including independently recomputed SigV4, checksums, streaming, exact keys, provider errors and abort; not actual SeaweedFS.",
+      "result": "passed",
+      "private_log": "s3-wire-tests.log",
+      "sha256": "28d9000dc28f37db03a186562e8d1d2ca4f92c5cc1ff5687e62aaf98d7efd124"
+    },
+    {
+      "scope": "43 desktop public-interface cases including frozen source, lost acknowledgements, slow verification, expiry recovery and verified save; no native picker or installed app.",
+      "result": "passed",
+      "private_log": "desktop-focused-tests.log",
+      "sha256": "6f0ce66494fee46c4ef9d4d9d226f6036c3ae8ec813b091b56f36b09d7977dc2"
+    },
+    {
+      "scope": "Desktop TypeScript.",
+      "result": "passed",
+      "private_log": "desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    },
+    {
+      "scope": "Control-plane/connector TypeScript.",
+      "result": "passed",
+      "private_log": "control-typecheck-final.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    },
+    {
+      "scope": "Canonical Schema/OpenAPI: 151 fixtures, 15 lifecycle transitions and 5 unsafe refs.",
+      "result": "passed",
+      "private_log": "contracts-final.json",
+      "sha256": "a2a0402a41c2b0bd30b086b21f065206aa28dc04b4ba402572ded68698e378ea"
+    },
+    {
+      "scope": "6 Node connector/file tests including real loopback mTLS and filesystem bytes",
+      "result": "passed",
+      "evidence": "Execution subagent tool output; raw file log not saved",
+      "command": "node --test apps/runner/hermes-connector/files.test.ts apps/runner/hermes-connector/index.test.ts apps/control-plane/workbench-connector/index.test.ts"
+    },
+    {
+      "scope": "15 Python Hermes bounded file/tool cases",
+      "result": "passed",
+      "evidence": "Execution subagent tool output; raw file log not saved",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qualification/test_hermes_tools.py"
+    }
+  ],
+  "resolved_development_findings": [
+    {
+      "evidence": "control-typecheck-initial.log",
+      "cause": "Test UUID variable inferred too narrowly for returned snapshot ID",
+      "resolved": true
+    },
+    {
+      "evidence": "Desktop/API cross-review and desktop-protocol-tests.log",
+      "cause": "Snapshot field mismatch file_object_ids versus canonical upload_ids",
+      "resolved": true
+    },
+    {
+      "evidence": "desktop-focused-tests.log",
+      "cause": "Complete verification used ordinary 8-second timeout and upload expiry did not unlock selection",
+      "resolved": true
+    },
+    {
+      "evidence": "route-first.log",
+      "cause": "SDK error wrapper hid producer integrity error behind 503; stream producer error is preserved",
+      "resolved": true
+    },
+    {
+      "evidence": "route-second.log",
+      "cause": "S3 test fixture incorrectly included operation query string in object key; fixture now uses URL pathname",
+      "resolved": true
+    },
+    {
+      "evidence": "route-third.log",
+      "cause": "Upload capability remained advertised after target readiness expired; hint now requires current readiness",
+      "resolved": true
+    },
+    {
+      "evidence": "Desktop/API cross-review plus route-fourth.log",
+      "cause": "Active upload lease incorrectly used terminal quota error; now a retryable same-upload state",
+      "resolved": true
+    },
+    {
+      "evidence": "Desktop and execution subagent tool output",
+      "cause": "Sandbox denied unrelated loopback listeners; affected connector suite passed after approved local-loopback execution; desktop focused suite avoided unrelated OIDC listeners",
+      "resolved": true
+    }
+  ],
+  "remaining_development": [
+    "Durable reconciliation of pending/ambiguous objects, expired uploads and bounded orphan/spool cleanup; ready uploads currently consume a fixed 1GiB per-principal/project quota without a release flow.",
+    "File handoff and collection for the production VM backend under M2-02/M2-07; this implementation supports the dedicated trusted-container connector only.",
+    "The current native artifact-writing tool is text-only with a 2MiB per-file limit; broader native file capability remains M2-03/M2-07 work, not a completed universal file interface.",
+    "Original remaining M2 Runner/deployment/streaming/usage work stays open."
+  ],
+  "deferred_acceptance": [
+    "Designated server 009 migration and deployed real SeaweedFS/customer S3 compatibility, restart and failure recovery.",
+    "Installed desktop picker, submit, read and save flow on macOS/Windows/Linux, with actual Hermes/model and persisted native continuation.",
+    "Actual VM cross-tenant/path/symlink isolation, active-stream revocation, large files, concurrency, storage capacity and backup restoration.",
+    "New pinned Hermes image build/archive/checksum in images; changed source Dockerfile is not evidence of an updated deployed image.",
+    "Existing execution grant remains 120 seconds; large-file transfer/execution capacity must be measured and any required runtime implementation completed before acceptance."
+  ],
+  "resources": {
+    "model_calls": 0,
+    "installed_client_changed": false,
+    "deployed_service_changed": false,
+    "large_builds": false,
+    "postgres": "Cached PG17.11 image, temporary memory-backed local containers stopped after each suite",
+    "new_dependency": "@aws-sdk/client-s3 3.1188.0 and 25 pinned transitive packages",
+    "disk_available_last_check": "14 GiB; assessed current task caches, no unrelated cleanup; existing 199MiB toolchain, 390MiB qualification cache and 148KiB desktop test cache retained"
+  },
+  "next_task": "M2-07 bounded file/object lifecycle reconciliation, then remaining original task implementation"
+}
