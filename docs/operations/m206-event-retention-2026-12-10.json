@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-10",
+  "task_ids": [
+    "M2-06"
+  ],
+  "status": "IMPLEMENTED",
+  "parent_status": "IN_PROGRESS",
+  "implementation_commit": "452432b784c558a27d7de920581e930c587eec14",
+  "scope": "Recover terminal reply text when the event replay cursor expires",
+  "delivered": [
+    "008 migration retains terminal text and a persisted event replay watermark; no migration-time deletion or unbounded backfill.",
+    "Coordinator atomically commits terminal output, final state and sequence; empty confirmed output differs from unavailable legacy projection.",
+    "Authorized opt-in snapshot returns output and matching sequence from one SQL snapshot; expired event cursor returns HTTP410/CURSOR_EXPIRED/after_reconciliation.",
+    "Desktop replaces partial text with one verified output snapshot, with bounded time/pages and no repeated or duplicated text.",
+    "Explicit schema-owner maintenance command has dry-run default, scope/age/run/event bounds and continuation across skipped records. Ordinary API/Worker have no deletion rights.",
+    "Legacy history is backfilled only if complete and bounded; pruning and watermark advancement share the Run lock/transaction."
+  ],
+  "development_checks": [
+    {
+      "scope": "PostgreSQL 17.11: atomic terminal output, owner-only bounded retention, legacy backfill, prefix/full pruning and skipped-row continuation",
+      "result": "passed",
+      "private_log": "execution-verified.log",
+      "sha256": "54eb0732ec48219e98058de825864bcaf1a1fdffa5a22412b2ad322eaf85f48e"
+    },
+    {
+      "scope": "HTTPS/JWT and PostgreSQL: scoped output snapshot, 410 cursor expiry, watermark tail, unauthorized/revoked reads",
+      "result": "passed",
+      "private_log": "route-first.log",
+      "sha256": "ff73da9ad2051d23c2782dbf28a23a83db166f2dbf7fa9f646282b376d331430"
+    },
+    {
+      "scope": "PostgreSQL 17.11: scoped command/snapshot/event store and migration",
+      "result": "passed",
+      "private_log": "store-first.log",
+      "sha256": "fce789aaa46fef923d240037f2b34c8cacdf303e13ec10c13a1dc0f7b56f8c72"
+    },
+    {
+      "scope": "Desktop public boundary: 22 cases including mid-page expiry, snapshot replacement, scope/revision rejection and bounded large-history reads",
+      "result": "passed",
+      "private_log": "desktop-workbench-test.log",
+      "sha256": "d95fbd78b402a89777c1b07c4281c67706c1d2df2fe98e1650e22c960862c783"
+    },
+    {
+      "scope": "Desktop TypeScript",
+      "result": "passed",
+      "private_log": "desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    },
+    {
+      "scope": "Control plane TypeScript",
+      "result": "passed",
+      "private_log": "control-typecheck-verified.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    },
+    {
+      "scope": "Canonical schema/OpenAPI, 144 fixtures and 15 lifecycle cases",
+      "result": "passed",
+      "private_log": "contracts-green.json",
+      "sha256": "1692f3140c364588cf60f78faf49dc6de0f41a950de3a30700b5693432233caa"
+    }
+  ],
+  "resolved_development_findings": [
+    {
+      "evidence": "desktop-typecheck-initial-failure.log",
+      "cause": "ES2023 desktop configuration did not include String.isWellFormed; removed redundant validation without changing compiler target",
+      "resolved": true
+    },
+    {
+      "evidence": "Tool-observed canonical validation failure; validator did not create a failure report file",
+      "cause": "Four new negative fixtures lacked the expected_keyword annotation",
+      "resolved": true
+    },
+    {
+      "evidence": "Focused source review plus execution-verified.log regression",
+      "cause": "Skipped legacy histories could monopolize the bounded retention window; added keyset continuation",
+      "resolved": true
+    }
+  ],
+  "model_calls": 0,
+  "installed_client_changed": false,
+  "deployed_service_changed": false,
+  "production_event_deletion_performed": false,
+  "remaining_development": [
+    "M2-06 full event following and source-event handling remain under the original task, with the richer streaming workbench in M3-01.",
+    "Active-stream compaction and organization retention/audit/archive policy remain separate M3/M7 work.",
+    "Remaining original M2 tasks include file/input/artifact flow, deployment configuration, Runner/VM and measured usage."
+  ],
+  "deferred_acceptance": [
+    "Designated server migration compatibility and actual process restart with persisted histories.",
+    "Installed desktop disconnect/reopen/expired replay against the designated server.",
+    "Original cross-platform, long-stream, concurrency and real runtime acceptance."
+  ],
+  "resources": {
+    "new_dependencies": false,
+    "large_builds": false,
+    "postgres": "Cached image with temporary memory-backed databases, stopped after each suite",
+    "desktop_cache": "Existing small .test-build reused; no native package or installation changed"
+  },
+  "next_task": "M2-07 input upload, immutable snapshots and authorized artifact delivery"
+}
