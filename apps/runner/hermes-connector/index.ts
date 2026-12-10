@@ -24,8 +24,12 @@ export type ConnectorBinding = Omit<AssignmentIdentity,
 export type ConnectorAuthority = {
   ready?(signal: AbortSignal): Promise<boolean>;
   authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
+  // Control-plane stop authority only. It must never allocate or restart a runtime.
+  authorizeStop?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   hasNativeSession(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   confirmTerminal(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
+    Promise<ConnectorTerminalProof | null>;
+  requestStop?(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
     Promise<ConnectorTerminalProof | null>;
 };
 
@@ -99,9 +103,10 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
 
   const bound = (assignment: AssignmentIdentity) =>
     (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => assignment[key] === binding[key]);
-  async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<number | undefined> {
+  async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
     if (!bound(assignment)) return;
-    const grant = await options.authority.authorize(assignment, signal);
+    const grant = stop ? await options.authority.authorizeStop?.(assignment, signal)
+      : await options.authority.authorize(assignment, signal);
     signal.throwIfAborted();
     if (grant && Number.isSafeInteger(grant.expiresAt)
       && grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 120_000) return grant.expiresAt;
@@ -128,16 +133,29 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       if (message.operation === 'confirm_terminal' && completed.nativeRunId === message.payload.nativeRunId) {
         return { proof: completed.terminalProof ?? null };
       }
+      if (message.operation === 'request_stop' && completed.nativeRunId === message.payload.nativeRunId) {
+        return { proof: completed.stopRequested && completed.observedRun?.status === 'cancelled'
+          ? completed.terminalProof ?? null : null };
+      }
       throw new HermesConnectorError('access_denied');
     }
-    const expiresAt = await grantExpiry(assignment, signal);
+    const stopControl = message.operation === 'request_stop' || !!completed?.stopRequested;
+    let expiresAt = await grantExpiry(assignment, signal, stopControl);
+    // An existing assignment can still be stopped when its native API is down.
+    // This control grant never authorizes attach/start or admits a new assignment.
+    if (expiresAt === undefined && completed && (message.operation === 'open' || message.operation === 'assert_live')) {
+      expiresAt = await grantExpiry(assignment, signal, true);
+    }
     const allowed = expiresAt !== undefined;
     if (message.operation === 'open') return { allowed: allowed && journal.admit(assignment) };
     if (message.operation === 'assert_live') return { live: allowed && !!journal.read(assignment) };
-    if (!allowed) throw new HermesConnectorError('access_denied');
+    if (expiresAt === undefined) throw new HermesConnectorError('access_denied');
     signal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, expiresAt - Date.now()))]);
     const stored = journal.read(assignment);
     if (!stored) throw new HermesConnectorError('access_denied');
+    if (stored.stopRequested && (message.operation === 'attach' || message.operation === 'start')) {
+      throw new HermesConnectorError('access_denied');
+    }
     switch (message.operation) {
       case 'has_native_session':
         return { exists: await options.authority.hasNativeSession(assignment, signal) };
@@ -189,12 +207,56 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         }
         return { reply: reply ?? null };
       }
+      case 'request_stop': {
+        if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
+        let observed = stored.observedRun;
+        if (!stored.stopRequested && observed?.status !== 'completed' && observed?.status !== 'failed') {
+          try {
+            // Stop control must not wait indefinitely behind an unhealthy native
+            // API; the host independently checks the writer's actual resources.
+            observed = await options.hermes.inspect(message.payload.nativeRunId, assignment.nativeSessionId,
+              AbortSignal.any([signal, AbortSignal.timeout(1000)]));
+            parseConnectorResponse({ ...message, operation: 'inspect' }, { version: 1, assignment, result: observed });
+          } catch (error) {
+            // A missing native API is not evidence of completion. The independent
+            // host authority may still prove this exact writer stopped.
+            if (error instanceof HermesConnectorError) throw error;
+            observed = undefined;
+          }
+        }
+        const naturalTerminal = observed?.status === 'completed' || observed?.status === 'failed';
+        let stoppedRecord = { ...stored, stopRequested: true, ...(observed ? { observedRun: observed } : {}) };
+        journal.update(stoppedRecord);
+        // Save an available natural reply before stopping its server. Missing
+        // reply evidence remains missing; it cannot turn into a cancellation.
+        if (observed?.status === 'completed' && stored.reply === undefined) {
+          try {
+            const reply = await options.hermes.readReply(observed,
+              AbortSignal.any([signal, AbortSignal.timeout(1000)]));
+            parseConnectorResponse({ ...message, operation: 'read_reply' },
+              { version: 1, assignment, result: { reply: reply ?? null } });
+            if (reply !== undefined) {
+              stoppedRecord = { ...stoppedRecord, reply };
+              journal.update(stoppedRecord);
+            }
+          } catch { /* Preserve the actual outcome and stop the writer even if its reply is unavailable. */ }
+        }
+        const proof = await options.authority.requestStop?.(assignment, message.payload.nativeRunId, signal) ?? null;
+        parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
+        if (proof) journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
+          observedRun: naturalTerminal ? observed! : {
+            nativeRunId: message.payload.nativeRunId, nativeSessionId: assignment.nativeSessionId, status: 'cancelled',
+          } });
+        return { proof: naturalTerminal ? null : proof };
+      }
       case 'confirm_terminal': {
         if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
         if (stored.terminalProof) return { proof: stored.terminalProof };
         if (!stored.observedRun || !['failed', 'completed'].includes(stored.observedRun.status)
           || (stored.observedRun.status === 'completed' && !stored.reply)) return { proof: null };
-        const proof = await options.authority.confirmTerminal(assignment, message.payload.nativeRunId, signal);
+        const proof = stored.stopRequested
+          ? await options.authority.requestStop?.(assignment, message.payload.nativeRunId, signal) ?? null
+          : await options.authority.confirmTerminal(assignment, message.payload.nativeRunId, signal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stored, phase: 'terminal', terminalProof: proof });

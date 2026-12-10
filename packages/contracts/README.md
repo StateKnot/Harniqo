@@ -71,6 +71,7 @@ python3 scripts/contracts/validate.py --write-openapi
 - 相同 Workspace 的连续 Run 可以保留状态且只允许一个写者；Assignment/Grant 绑定平台恢复 epoch、工作区、实例、owner、租约代次和 scope。新操作逐次核对撤权与当前代次。
 - `DeploymentRevision` 固定部署归属、两个发行包、集成模式、配置修订和执行目标；RuntimeInstance、部署能力、提交请求、Run 及 Assignment 均关联该修订。受理和派发前分别核对修订、配置和目标，避免排队中的 Run 误用替换目标。配置或目标改变须创建新修订并重新解析能力。未知的必需能力拒绝派发。`strong_stop` 要求该修订的 `reliable_stop` 为 supported，且满足后端的资源停止保证。受管不可信 KVM 要求 `workspace_vm`；外部服务至少需有独立可验证的 `process_tree`，并只操作该执行获准的资源。原生 abort 或断开流最多提供原生逻辑停止证据。
 - `StopReceipt` 的 stopping/reconciling 返回 `stop_confirmed=false`，cancelled 返回 true。已确认终态不因迟到取消或完成而改写；终态前修订不符且无幂等重放结果时返回 `VALIDATION_FAILED`，客户端读取当前快照。Attempt 的 stop_evidence_id 引用受信资源证据。未启动取消须原子关闭或隔离仍可生效的派发，失联时保持 reconciling。
+- 工作台的历史列表可返回独立的 `can_stop` 权限；运行端离线造成 `can_submit=false` 时仍可受理获准取消。旧服务未返回此字段时，客户端不推断它支持取消。用户停止接口仅接受 `user_requested`，管理/预算/策略原因需要独立授权；同键重放保留命令 ID 并返回当前状态，客户端继续以 Run 快照确认终态。
 - 交互响应以服务端时钟和当前 Attempt、租约、请求修订、摘要、权限为准。已过期或被替换的交互返回 `INTERACTION_EXPIRED`，不再触发动作。重放前仍核验当前权限，已提交的相同响应只读回执。
 - 输入和产物上传收到字节不等于 ready，必须再次完成对象存在/hash/大小校验。用户不能选内部 object key。下载由代理逐次授权，不对用户暴露内部长期签名直链。
 - 所有金额使用十进制字符串；unknown 用量不得填 `0`。Server 提交的实际费用不因旧租约拒绝状态写入而丢弃。

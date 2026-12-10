@@ -91,6 +91,127 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await open.ready(signal), { binding, ready: false });
     assert.equal(await recovered.assertLive(signal), false);
     await assert.rejects(recovered.hasNativeSession(signal), { code: 'access_denied' });
+
+    // Stop control remains scoped to an existing assignment when native health
+    // disappears. A lost stop receipt must recover without another native start.
+    await running!.close();
+    const stopState = material('stop-state');
+    await mkdir(stopState, { mode: 0o700 });
+    initializeConnectorState(stopState);
+    const nativeRunId = 'run_' + 'a'.repeat(32);
+    let nativeRunning = true;
+    let executionAllowed = true;
+    let stopAllowed = true;
+    let stopCalls = 0;
+    let nativeStarts = 0;
+    let completes = false;
+    let loseStopReceipt = true;
+    let nativeStalled = false;
+    const stopProfile: HermesConnectorOptions = {
+      ...profile, stateDirectory: stopState,
+      authority: {
+        async authorize() { return executionAllowed && nativeRunning ? { expiresAt: Date.now() + 30_000 } : null; },
+        async authorizeStop() { return stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
+        async hasNativeSession() { return true; },
+        async confirmTerminal() { return { nativeRunId, writerExited: true }; },
+        async requestStop(_assignment, stoppedRunId) {
+          stopCalls++;
+          nativeRunning = false;
+          if (loseStopReceipt) { loseStopReceipt = false; throw new Error('lost host stop response'); }
+          return { nativeRunId: stoppedRunId, writerExited: true };
+        },
+      },
+      hermes: {
+        async attach(nativeSessionId) { return { nativeSessionId }; },
+        async start() { nativeStarts++; return { nativeRunId, replayed: false }; },
+        async inspect(id, nativeSessionId, operationSignal) {
+          if (!nativeRunning) throw new Error('native process is gone');
+          if (nativeStalled) await new Promise<never>((_resolve, reject) => {
+            operationSignal!.throwIfAborted();
+            operationSignal!.addEventListener('abort', () => reject(new Error('native API stalled')), { once: true });
+          });
+          return completes ? { nativeRunId: id, nativeSessionId, status: 'completed', output: 'finished before stop' }
+            : { nativeRunId: id, nativeSessionId, status: 'running' };
+        },
+        async readReply() { return 'finished before stop'; },
+      },
+    };
+    const listenStop = async () => {
+      running = openHermesConnector(stopProfile);
+      await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
+    };
+    await listenStop();
+    const stopping = await open(identity, signal);
+    assert.ok(stopping);
+    await stopping.hermes.attach(identity.nativeSessionId, undefined, signal);
+    await stopping.hermes.start(payload, signal);
+    await assert.rejects(stopping.requestStop('run_' + 'b'.repeat(32), signal));
+    assert.equal(stopCalls, 0);
+    stopAllowed = false;
+    await assert.rejects(stopping.requestStop(nativeRunId, signal), { code: 'access_denied' });
+    assert.equal(stopCalls, 0);
+    stopAllowed = true;
+    nativeStalled = true;
+    await assert.rejects(stopping.requestStop(nativeRunId, signal));
+    assert.equal(stopCalls, 1);
+    await running!.close();
+    await listenStop();
+    const stopRecovery = await open(identity, signal);
+    assert.ok(stopRecovery);
+    assert.equal(await stopRecovery.assertLive(signal), true);
+    await assert.rejects(stopRecovery.hermes.start(payload, signal));
+    assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
+    assert.equal(nativeStarts, 1);
+    assert.equal((await stopRecovery.hermes.inspect(nativeRunId, identity.nativeSessionId, signal)).status, 'cancelled');
+    stopAllowed = false;
+    assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
+    assert.equal(stopCalls, 2);
+
+    // A native completion discovered by the stop request wins over cancellation.
+    nativeRunning = true;
+    nativeStalled = false;
+    stopAllowed = true;
+    completes = true;
+    const finishing = await open(other, signal);
+    assert.ok(finishing);
+    await finishing.hermes.attach(other.nativeSessionId, undefined, signal);
+    // Use a distinct native ID for the next immutable assignment.
+    const secondNativeId = 'run_' + 'c'.repeat(32);
+    stopProfile.hermes.start = async () => ({ nativeRunId: secondNativeId, replayed: false });
+    stopProfile.authority.confirmTerminal = async () => ({ nativeRunId: secondNativeId, writerExited: true });
+    await finishing.hermes.start({ ...payload, idempotencyKey: other.attemptId }, signal);
+    executionAllowed = false;
+    assert.equal(await finishing.requestStop(secondNativeId, signal), null);
+    assert.equal(nativeRunning, false);
+    const finished = await finishing.hermes.inspect(secondNativeId, other.nativeSessionId, signal);
+    assert.equal(finished.status, 'completed');
+    if (finished.status !== 'completed') assert.fail('natural completion is retained');
+    assert.equal(await finishing.hermes.readReply(finished, signal), 'finished before stop');
+    assert.ok(await finishing.confirmTerminal(secondNativeId, signal));
+    assert.equal(await finishing.requestStop(secondNativeId, signal), null);
+    assert.equal(stopCalls, 3);
+
+    // A completed native outcome with an unavailable verified reply stays
+    // completed-without-reply, even though the owned writer is safely stopped.
+    nativeRunning = true;
+    executionAllowed = true;
+    const missingReplyIdentity = { ...other, runId: randomUUID(), commandId: randomUUID(),
+      attemptId: randomUUID(), leaseGeneration: 3 };
+    const thirdNativeId = 'run_' + 'd'.repeat(32);
+    stopProfile.hermes.start = async () => ({ nativeRunId: thirdNativeId, replayed: false });
+    stopProfile.hermes.readReply = async () => { throw new Error('history unavailable'); };
+    const missingReply = await open(missingReplyIdentity, signal);
+    assert.ok(missingReply);
+    await missingReply.hermes.attach(missingReplyIdentity.nativeSessionId, undefined, signal);
+    await missingReply.hermes.start({ ...payload, idempotencyKey: missingReplyIdentity.attemptId }, signal);
+    executionAllowed = false;
+    assert.equal(await missingReply.requestStop(thirdNativeId, signal), null);
+    assert.equal(nativeRunning, false);
+    const observed = await missingReply.hermes.inspect(thirdNativeId, missingReplyIdentity.nativeSessionId, signal);
+    assert.equal(observed.status, 'completed');
+    if (observed.status !== 'completed') assert.fail('missing reply is not cancellation');
+    assert.equal(await missingReply.hermes.readReply(observed, signal), undefined);
+    assert.ok(await missingReply.confirmTerminal(thirdNativeId, signal));
   } finally {
     await running?.close();
     await rm(directory, { force: true, recursive: true });

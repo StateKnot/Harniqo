@@ -30,6 +30,8 @@ export type DockerHermesAuthorityOptions = {
   nativeToken: string;
   deadlineDirectory: string;
   awaitStart?: boolean;
+  // Reconstruct stop control from a persisted grant without renewing execution.
+  stopOnly?: boolean;
   dockerBinary?: string;
   servedModelReceipt?: (assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal) => Promise<string | undefined>;
 };
@@ -43,7 +45,8 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const assignment = Object.freeze(parseAssignmentIdentity(options.assignment));
   const origin = URL.parse(options.nativeOrigin);
   if (process.platform !== 'linux' || !containerIdPattern.test(options.containerId) || !imageIdPattern.test(options.imageId)
-    || !Number.isSafeInteger(options.expiresAt) || options.expiresAt <= Date.now()
+    || !Number.isSafeInteger(options.expiresAt) || options.expiresAt <= 0
+    || (!options.stopOnly && options.expiresAt <= Date.now())
     || options.expiresAt > Date.now() + 120_000
     || !origin || !/^http:\/\/127\.0\.0\.1:\d{5}\/?$/u.test(options.nativeOrigin)
     || origin.pathname !== '/' || Number(origin.port) < 10000 || Number(origin.port) > 10100
@@ -117,12 +120,42 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
 
   function inGrant(actual: Readonly<AssignmentIdentity>, signal: AbortSignal): boolean {
     signal.throwIfAborted();
-    return sameAssignment(assignment, actual) && Date.now() < expiresAt;
+    return !options.stopOnly && sameAssignment(assignment, actual) && Date.now() < expiresAt;
+  }
+
+  async function stopContainer(signal: AbortSignal) {
+    const container = await inspect(signal);
+    if (container.running) {
+      try {
+        await execute(docker, ['--host', 'unix:///var/run/docker.sock', 'container', 'stop', '--time', '5', containerId], {
+          timeout: 8000, maxBuffer: 1024, signal, encoding: 'utf8',
+        });
+      } catch { return false; }
+    }
+    const stopped = await inspect(signal);
+    return !stopped.running && stopped.pid === 0;
   }
 
   return {
     inspectRuntime: inspect,
-    prepareDeadline: deadlineGuard,
+    prepareDeadline: () => {
+      if (options.stopOnly) throw new HermesConnectorError('access_denied');
+      return deadlineGuard();
+    },
+    async authorizeStop(actual, signal) {
+      signal.throwIfAborted();
+      if (!sameAssignment(assignment, actual)) return null;
+      await inspect(signal);
+      return { expiresAt: Date.now() + 30_000 };
+    },
+    async requestStop(actual, nativeRunId, signal) {
+      signal.throwIfAborted();
+      if (!sameAssignment(assignment, actual) || !/^run_[0-9a-f]{32}$/u.test(nativeRunId)) return null;
+      // The connector verified the persisted native ID and recorded stop intent.
+      // This authority only controls the immutable, assigned host container.
+      if (!await stopContainer(signal)) return null;
+      return { nativeRunId, writerExited: true };
+    },
     async authorize(actual, signal) {
       if (!inGrant(actual, signal)) return null;
       const guard = await deadlineGuard();
@@ -181,15 +214,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       if (observed?.model && servedModel && observed.model !== servedModel) throw new HermesConnectorError('identity_mismatch');
       servedModel ??= observed?.model;
       if (!inGrant(actual, signal)) return null;
-      if (container.running) {
-        try {
-          await execute(docker, ['--host', 'unix:///var/run/docker.sock', 'container', 'stop', '--time', '5', containerId], {
-            timeout: 8000, maxBuffer: 1024, signal, encoding: 'utf8',
-          });
-        } catch { return null; }
-      }
-      const stopped = await inspect(signal);
-      if (stopped.running || stopped.pid !== 0) return null;
+      if (!await stopContainer(signal)) return null;
       return { nativeRunId, writerExited: true, ...(servedModel ? { servedModel } : {}) };
     },
   };

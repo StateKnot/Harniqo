@@ -184,7 +184,38 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     catch (error) { authorities.delete(identity.attemptId); throw error; }
   }
 
+  function stopAuthority(identity: AssignmentIdentity): DockerAuthority | undefined {
+    if (closed || !bound(identity)) return;
+    const grant = existing(identity);
+    const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+    // Never stop a reused container on behalf of an older assignment, including
+    // terminal replay after the next writer has acquired it.
+    if (!grant || !latest || !sameAssignment(parseGrant(latest).assignment, identity)) return;
+    return createDockerHermesAuthority({ ...options, assignment: identity, expiresAt: grant.expiresAt,
+      deadlineDirectory: grantDirectory(identity), stopOnly: true });
+  }
+
+  async function settle(grant: Grant, signal: AbortSignal): Promise<boolean> {
+    const deadline = Date.now() + 2500;
+    while (!await stoppedReceipt(grant)) {
+      if (Date.now() >= deadline) return false;
+      await sleep(100, undefined, { signal });
+    }
+    db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(grant.assignment.attemptId);
+    return true;
+  }
+
   return {
+    async authorizeStop(actual, signal) {
+      const current = stopAuthority(actual);
+      return current ? current.authorizeStop!(actual, signal) : null;
+    },
+    async requestStop(actual, nativeRunId, signal) {
+      const current = stopAuthority(actual);
+      if (!current) return null;
+      const proof = await current.requestStop!(actual, nativeRunId, signal);
+      return proof && await settle(existing(actual)!, signal) ? proof : null;
+    },
     async authorize(actual, signal) {
       if (closed || !bound(actual)) return null;
       try {
@@ -202,14 +233,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) return null;
       const proof = await (await authority(actual)).confirmTerminal(actual, nativeRunId, signal);
       if (!proof) return null;
-      const grant = existing(actual)!;
-      const deadline = Date.now() + 2500;
-      while (!await stoppedReceipt(grant)) {
-        if (Date.now() >= deadline) return null;
-        await sleep(100, undefined, { signal });
-      }
-      db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(actual.attemptId);
-      return proof;
+      return await settle(existing(actual)!, signal) ? proof : null;
     },
     async ready(signal) {
       if (closed) return false;

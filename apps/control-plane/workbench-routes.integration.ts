@@ -96,7 +96,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/001-first-run.sql', './workbench-access/002-external-identities.sql',
       './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
       './workbench-execution/005-runtime-readiness.sql',
-      './workbench-store/006-session-run-history.sql',
+      './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -285,7 +285,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const deployments = await (await http(list, bearer)).json() as { deployments: { session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true })),
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true, can_stop: true })),
     });
     assert.deepEqual(await (await http(history, bearer)).json(), { runs: [], next_cursor: null });
     assert.equal((await http(history)).status, 401);
@@ -298,7 +298,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${randomUUID()}`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false })),
+      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true })),
     });
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
@@ -344,6 +344,14 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     await backgroundWorker.stop();
     backgroundWorker = undefined;
+    // A late stop is an audited no-op; stale revisions cannot rewrite a terminal result.
+    const lateStopKey = randomUUID();
+    const lateStop = { reason: 'user_requested', expected_run_revision: 1 };
+    const lateResponse = await http(runPath(receipt.run_id) + '/stop', bearer, lateStop, lateStopKey);
+    assert.equal(lateResponse.status, 202);
+    const lateReceipt = await lateResponse.json();
+    assert.partialDeepStrictEqual(lateReceipt, { run_id: receipt.run_id, state: 'succeeded', stop_confirmed: false });
+    assert.deepEqual(await (await http(runPath(receipt.run_id) + '/stop', bearer, lateStop, lateStopKey)).json(), lateReceipt);
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() - interval '1 second'`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
     const fixturePrompt = '🧪'.repeat(201);
@@ -398,6 +406,71 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
     assert.deepEqual(await (await http(readableList, bearer)).json(), { deployments: [] });
+
+    if (!liveCredentials) {
+      // Exercise cancellation intake with a real DB/HTTPS boundary while the worker is offline.
+      await sql`UPDATE harniqo.project_memberships SET can_read = true, can_submit = true
+        WHERE principal_id = ${principalId}::uuid`.execute(owner);
+      await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit = 2`.execute(owner);
+      await sql`UPDATE harniqo.workbench_project_budgets SET run_limit = 2`.execute(owner);
+      await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() + interval '30 seconds'`.execute(owner);
+      const nextRunResponse = await http(history, bearer, submission, randomUUID());
+      assert.equal(nextRunResponse.status, 202);
+      const nextRun = await nextRunResponse.json() as { run_id: string };
+      const stopPath = runPath(nextRun.run_id) + '/stop';
+      const stop = { reason: 'user_requested', expected_run_revision: 1 };
+      const stopKey = randomUUID();
+      await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() - interval '1 second'`.execute(owner);
+      assert.deepEqual(await (await http(readableList, bearer)).json(), {
+        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true })),
+      });
+      assert.equal((await http(stopPath, undefined, stop, stopKey)).status, 401);
+      assert.equal((await http(stopPath, denied, stop, stopKey)).status, 403);
+      assert.equal((await http(stopPath, otherPrincipal, stop, stopKey)).status, 403);
+      assert.equal((await http(stopPath, bearer, stop)).status, 400);
+      assert.equal((await http(stopPath, bearer, { ...stop, expected_run_revision: 0 }, stopKey)).status, 400);
+      assert.equal((await http(stopPath, bearer, { ...stop, expected_run_revision: 2 }, stopKey)).status, 400);
+      assert.equal((await http(stopPath, bearer, { ...stop, reason: 'administrator_requested' }, stopKey)).status, 403);
+      assert.equal((await http(stopPath, bearer, { ...stop, reason: 'budget_limit' }, stopKey)).status, 403);
+      assert.equal((await http(runPath(randomUUID()) + '/stop', bearer, stop, stopKey)).status, 404);
+      await sql`CREATE FUNCTION harniqo.reject_stop_event() RETURNS trigger LANGUAGE plpgsql AS $body$
+        BEGIN IF NEW.platform #>> '{payload,state}' = 'stopping' THEN RAISE EXCEPTION 'stop event unavailable'; END IF;
+        RETURN NEW; END $body$`.execute(owner);
+      await sql`CREATE TRIGGER reject_stop_event BEFORE INSERT ON harniqo.run_events
+        FOR EACH ROW EXECUTE FUNCTION harniqo.reject_stop_event()`.execute(owner);
+      assert.equal((await http(stopPath, bearer, stop, stopKey)).status, 500);
+      assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id), bearer)).json(), {
+        run: { state: 'accepted', revision: 1 }, last_seq: 1,
+      });
+      await sql`DROP TRIGGER reject_stop_event ON harniqo.run_events`.execute(owner);
+      await sql`DROP FUNCTION harniqo.reject_stop_event()`.execute(owner);
+      const stopped = await Promise.all([http(stopPath, bearer, stop, stopKey), http(stopPath, bearer, stop, stopKey)]);
+      assert.deepEqual(stopped.map(response => response.status), [202, 202]);
+      const [stopReceipt, replay] = await Promise.all(stopped.map(response => response.json()));
+      assert.deepEqual(stopReceipt, replay);
+      assert.partialDeepStrictEqual(stopReceipt, { run_id: nextRun.run_id, state: 'stopping', stop_confirmed: false });
+      assert.equal((await http(stopPath, bearer, { ...stop, expected_run_revision: 2 }, stopKey)).status, 409);
+      assert.equal((await http(stopPath, bearer, stop, randomUUID())).status, 400);
+      const pending = await (await http(runPath(nextRun.run_id), bearer)).json() as {
+        run: unknown; last_seq: number; pending_approvals: unknown[]; pending_inputs: unknown[];
+      };
+      assert.partialDeepStrictEqual(pending, { run: { state: 'stopping', revision: 2, active_attempt_id: null }, last_seq: 2 });
+      const stoppedEvents = await (await http(runPath(nextRun.run_id) + '/events', bearer)).json() as {
+        events: { platform?: { payload: { state?: string } } }[];
+      };
+      assert.deepEqual(stoppedEvents.events.map(event => event.platform?.payload.state), ['accepted', 'stopping']);
+      // Revocation applies to retries too; no stale command receipt is disclosed.
+      await sql`UPDATE harniqo.project_memberships SET can_submit = false WHERE principal_id = ${principalId}::uuid`.execute(owner);
+      assert.equal((await http(stopPath, bearer, stop, stopKey)).status, 403);
+      assert.deepEqual(await (await http(readableList, bearer)).json(), {
+        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: false })),
+      });
+      assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id), bearer)).json(), {
+        run: pending.run, last_seq: pending.last_seq,
+        pending_approvals: pending.pending_approvals, pending_inputs: pending.pending_inputs,
+      });
+      assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
+    }
   } finally {
     await server?.close();
     await workbench?.close?.();

@@ -3327,6 +3327,9 @@
         "can_submit": {
           "description": "Current submission availability. Present when include_history=true.",
           "type": "boolean"
+        },
+        "can_stop": {
+          "type": "boolean"
         }
       },
       "required": [

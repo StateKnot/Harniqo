@@ -47,10 +47,12 @@ type RunRow = {
   target_enabled: boolean;
   reserved: boolean;
   can_submit: boolean;
+  stop_requested: boolean;
 };
 type AssignedRun = RunRow & {
   assignment: AssignmentIdentity;
   bindingLive: boolean;
+  bindingCurrent: boolean;
   nativeRunId: string | null;
   startAuthorizedAt: Date | null;
 };
@@ -91,6 +93,10 @@ async function lockRun(tx: Tx, job: HermesJob): Promise<RunRow> {
     SELECT r.id, r.session_id, r.state, r.revision, r.last_seq, r.active_attempt_id, r.prompt,
       r.configuration_revision_id, r.input_snapshot_id, r.budget_policy_id,
       t.enabled AS target_enabled,
+      EXISTS (SELECT 1 FROM harniqo.commands stop WHERE
+        (stop.organization_id, stop.project_id, stop.principal_id, stop.resource_id) =
+          (r.organization_id, r.project_id, r.principal_id, r.id)
+        AND stop.operation = 'request_stop' AND stop.state IN ('accepted', 'applied')) AS stop_requested,
       EXISTS (SELECT 1 FROM harniqo.project_memberships m WHERE
         (m.organization_id, m.project_id, m.principal_id) = (r.organization_id, r.project_id, r.principal_id)
         AND m.can_submit) AS can_submit,
@@ -126,7 +132,7 @@ function scopedJob(job: HermesJob): HermesJob {
 
 async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<AssignedRun> {
   type Row = Omit<AssignmentIdentity, keyof HermesJob | 'configurationRevisionId' | 'inputSnapshotId' | 'budgetPolicyId'> & {
-    live: boolean; native_run_id: string | null; start_authorized_at: Date | null;
+    live: boolean; current: boolean; native_run_id: string | null; start_authorized_at: Date | null;
   };
   const { rows } = await sql<Row>`
     SELECT ${assignmentFields}, a.native_run_id, a.start_authorized_at,
@@ -134,12 +140,17 @@ async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<Assigne
         AND (b.organization_id, b.project_id, b.principal_id, b.execution_target_id, b.deployment_revision_id,
           b.workspace_id, b.runtime_instance_id, b.harness_release_id, b.platform_epoch, b.instance_generation) =
         (a.organization_id, a.project_id, a.principal_id, a.execution_target_id, a.deployment_revision_id,
-          a.workspace_id, a.runtime_instance_id, a.harness_release_id, a.platform_epoch, a.instance_generation)) AS live
+          a.workspace_id, a.runtime_instance_id, a.harness_release_id, a.platform_epoch, a.instance_generation)) AS live,
+      EXISTS (SELECT 1 FROM harniqo.hermes_execution_bindings b WHERE
+        (b.organization_id, b.project_id, b.principal_id, b.execution_target_id, b.deployment_revision_id,
+          b.workspace_id, b.runtime_instance_id, b.harness_release_id, b.platform_epoch, b.instance_generation) =
+        (a.organization_id, a.project_id, a.principal_id, a.execution_target_id, a.deployment_revision_id,
+          a.workspace_id, a.runtime_instance_id, a.harness_release_id, a.platform_epoch, a.instance_generation)) AS current
     FROM harniqo.hermes_attempts a
     WHERE a.run_id = ${job.runId} AND a.attempt_id = ${run.active_attempt_id} AND a.released_at IS NULL`.execute(tx);
   const row = rows[0];
   if (!row) throw new HermesExecutionError('assignment_unavailable');
-  const { live, native_run_id, start_authorized_at, ...binding } = row;
+  const { live, current, native_run_id, start_authorized_at, ...binding } = row;
   return {
     ...run,
     assignment: {
@@ -150,6 +161,7 @@ async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<Assigne
       budgetPolicyId: run.budget_policy_id,
     },
     bindingLive: live && run.target_enabled && run.reserved,
+    bindingCurrent: current && run.reserved,
     nativeRunId: native_run_id,
     startAuthorizedAt: start_authorized_at,
   };
@@ -202,6 +214,30 @@ async function finalizeReservation(tx: Tx, job: HermesJob) {
   const finalized = await sql`UPDATE harniqo.workbench_budget_reservations SET finalized_at = statement_timestamp()
     WHERE run_id = ${job.runId} AND command_id = ${job.commandId} AND finalized_at IS NULL RETURNING run_id`.execute(tx);
   if (!finalized.rows.length) throw new HermesExecutionError('missing_reservation');
+  await sql`UPDATE harniqo.commands SET state = 'applied'
+    WHERE resource_id = ${job.runId} AND operation = 'request_stop' AND state = 'accepted'`.execute(tx);
+}
+
+async function cancelUnstarted(tx: Tx, job: HermesJob, run: RunRow): Promise<boolean> {
+  if (!run.stop_requested) return false;
+  if (run.active_attempt_id) {
+    const attempt = await readAttempt(tx, job, run);
+    if (attempt.startAuthorizedAt) return false;
+    await sql`UPDATE harniqo.hermes_attempts SET released_at = statement_timestamp()
+      WHERE run_id = ${job.runId} AND attempt_id = ${run.active_attempt_id}`.execute(tx);
+  }
+  // authorizeStart takes this same Run lock and requires provisioning. Committing
+  // a terminal Run here fences every pending dispatch before releasing its writer.
+  await transition(tx, job, run, 'cancelled', { reason: 'cancelled_before_native_start' });
+  await finalizeReservation(tx, job);
+  return true;
+}
+
+export function cancelUnstartedAssignment(db: Db, job: HermesJob): Promise<boolean> {
+  return withScope(db, job, async tx => {
+    const run = await lockRun(tx, job);
+    return isTerminal(run.state) || cancelUnstarted(tx, job, run);
+  });
 }
 
 export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' | 'terminal'> {
@@ -209,6 +245,7 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
     if (isTerminal(run.state)) return 'terminal';
+    if (await cancelUnstarted(tx, job, run)) return 'terminal';
     if (run.active_attempt_id) {
       await readAttempt(tx, job, run);
       return 'assigned';
@@ -257,7 +294,7 @@ export async function listHermesAssignments(db: Db,
       JOIN harniqo.hermes_attempts a ON (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
         (r.organization_id, r.project_id, r.principal_id, r.id, r.active_attempt_id)
       WHERE a.released_at IS NULL AND c.operation = 'submit_run' AND c.state IN ('accepted', 'applied')
-        AND r.state IN ('queued', 'provisioning', 'running', 'reconciling') AND
+        AND r.state IN ('queued', 'provisioning', 'running', 'stopping', 'reconciling') AND
         (a.start_authorized_at IS NULL OR a.native_run_id IS NOT NULL OR r.state <> 'reconciling')
       ORDER BY r.accepted_at, r.id LIMIT 100`.execute(tx);
     return rows;
@@ -327,13 +364,14 @@ export function authorizeStart(db: Db, job: HermesJob, attemptId: string): Promi
 export function recordStarted(db: Db, job: HermesJob, attemptId: string, nativeRunId: string): Promise<void> {
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
-    if (run.active_attempt_id !== attemptId || !['provisioning', 'reconciling'].includes(run.state)) return;
+    if (run.active_attempt_id !== attemptId || !['provisioning', 'stopping', 'reconciling'].includes(run.state)) return;
     const attempt = await readAttempt(tx, job, run);
     if (!attempt.startAuthorizedAt || (attempt.nativeRunId && attempt.nativeRunId !== nativeRunId)) {
       throw new HermesExecutionError('assignment_unavailable');
     }
     await sql`UPDATE harniqo.hermes_attempts SET native_run_id = ${nativeRunId}
       WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);
+    if (run.stop_requested) return;
     if (attempt.bindingLive) await transition(tx, job, run, 'running');
     else if (run.state === 'provisioning') {
       await transition(tx, job, run, 'reconciling', { reason: 'execution_binding_unavailable' });
@@ -344,7 +382,7 @@ export function recordStarted(db: Db, job: HermesJob, attemptId: string, nativeR
 export function markReconciling(db: Db, job: HermesJob, attemptId: string, reason: string): Promise<void> {
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
-    if (run.active_attempt_id === attemptId && ['provisioning', 'running'].includes(run.state)) {
+    if (run.active_attempt_id === attemptId && ['provisioning', 'running', 'stopping'].includes(run.state)) {
       await transition(tx, job, run, 'reconciling', { reason });
     }
   });
@@ -352,7 +390,7 @@ export function markReconciling(db: Db, job: HermesJob, attemptId: string, reaso
 
 export type ConfirmedResult = {
   nativeRunId: string;
-  state: 'succeeded' | 'failed';
+  state: 'succeeded' | 'failed' | 'cancelled';
   reply?: string;
   servedModel?: string;
 };
@@ -361,9 +399,10 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
     if (isTerminal(run.state)) return true;
-    if (run.active_attempt_id !== attemptId || !['running', 'reconciling'].includes(run.state)) return false;
+    if (run.active_attempt_id !== attemptId || !['running', 'stopping', 'reconciling'].includes(run.state)) return false;
     const attempt = await readAttempt(tx, job, run);
-    if (!attempt.bindingLive || attempt.nativeRunId !== result.nativeRunId) return false;
+    if (!(run.stop_requested ? attempt.bindingCurrent : attempt.bindingLive)
+      || attempt.nativeRunId !== result.nativeRunId || (result.state === 'cancelled' && !run.stop_requested)) return false;
     const identity = attempt.assignment;
     const source = {
       contract_version: '0.1.0',
@@ -387,7 +426,7 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
     }
     await appendEvent(tx, job, Number(run.last_seq) + ++count, 'source', {
       ...source, source_seq: count, type: 'attempt.result_observed',
-      payload: { outcome: result.state === 'succeeded' ? 'completed' : 'failed' },
+      payload: { outcome: result.state === 'succeeded' ? 'completed' : result.state === 'cancelled' ? 'aborted' : 'failed' },
     });
     await transition(tx, job, run, result.state, { writtenEvents: count });
     await sql`UPDATE harniqo.hermes_attempts SET released_at = statement_timestamp(),

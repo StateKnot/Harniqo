@@ -24,6 +24,7 @@ type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_tar
   name: string;
   harness: 'hermes';
   can_submit?: boolean;
+  can_stop?: boolean;
 };
 export type SubmitRun = {
   deployment_revision_id: string;
@@ -80,7 +81,7 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
       SELECT t.deployment_id AS id, t.deployment_name AS name, 'hermes' AS harness,
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
-        ${includeHistory ? sql`, (m.can_submit AND ${ready}) AS can_submit` : sql``}
+        ${includeHistory ? sql`, (m.can_submit AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop` : sql``}
       FROM harniqo.run_targets t
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
       WHERE t.organization_id = ${principal.organizationId}
@@ -181,6 +182,84 @@ export function acceptRun(
     )`.execute(tx);
     await reserveAndEnqueue(tx, { scope, runId, commandId, target, request });
     return { run_id: runId, command_id: commandId, initial_state: 'accepted', accepted_at: acceptedAt };
+  });
+}
+
+export type StopRequest = {
+  reason: 'user_requested' | 'administrator_requested' | 'budget_limit' | 'policy_violation';
+  expected_run_revision: number;
+};
+export type StopReceipt = {
+  run_id: string;
+  command_id: string;
+  state: 'stopping' | 'reconciling' | 'succeeded' | 'failed' | 'cancelled';
+  stop_confirmed: boolean;
+};
+
+// A receipt acknowledges durable intent, not a native abort or stopped writer.
+// The coordinator shares the Run lock for start authorization and terminal
+// evidence; a committed stop prevents any new start authorization.
+export function requestRunStop(
+  db: Db, scope: ProjectPrincipal, runId: string, key: string, request: StopRequest,
+): Promise<StopReceipt> {
+  const sha256 = createHash('sha256').update(JSON.stringify([
+    runId.toLowerCase(), request.reason, request.expected_run_revision,
+  ])).digest('hex');
+  return inScope(db, scope, async tx => {
+    await checkMembership(tx, scope, true);
+    // Administrative and policy stops require a separate authorized service flow.
+    if (request.reason !== 'user_requested') throw new RunStoreError('FORBIDDEN');
+    const lockKey = JSON.stringify([
+      scope.organizationId.toLowerCase(), scope.projectId.toLowerCase(),
+      scope.principalId.toLowerCase(), 'request_stop', key,
+    ]);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.execute(tx);
+    await checkMembership(tx, scope, true);
+    const existing = await sql<{ command_id: string; run_id: string; sha256: string; state: StopReceipt['state'] }>`
+      SELECT c.id AS command_id, r.id AS run_id, c.canonical_request_sha256 AS sha256, r.state
+      FROM harniqo.commands c JOIN harniqo.runs r ON
+        (r.organization_id, r.project_id, r.principal_id, r.id) =
+        (c.organization_id, c.project_id, c.principal_id, c.resource_id)
+      WHERE c.organization_id = ${scope.organizationId} AND c.project_id = ${scope.projectId}
+        AND c.principal_id = ${scope.principalId} AND c.operation = 'request_stop'
+        AND c.idempotency_key = ${key}`.execute(tx);
+    const previous = existing.rows[0];
+    if (previous) {
+      if (previous.sha256 !== sha256) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
+      return { run_id: previous.run_id, command_id: previous.command_id,
+        state: previous.state, stop_confirmed: previous.state === 'cancelled' };
+    }
+    const { rows } = await sql<{ state: string; revision: string; last_seq: string }>`
+      SELECT state, revision, last_seq FROM harniqo.runs
+      WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
+        AND principal_id = ${scope.principalId} AND id = ${runId} FOR UPDATE`.execute(tx);
+    const run = rows[0];
+    if (!run) throw new RunStoreError('NOT_FOUND');
+    await checkMembership(tx, scope, true);
+    const terminal = run.state === 'succeeded' || run.state === 'failed' || run.state === 'cancelled';
+    if (!terminal && Number(run.revision) !== request.expected_run_revision) {
+      throw new RunStoreError('VALIDATION_FAILED');
+    }
+    const state = (terminal || run.state === 'reconciling' ? run.state : 'stopping') as StopReceipt['state'];
+    const commandId = randomUUID();
+    await sql`INSERT INTO harniqo.commands (
+      organization_id, project_id, principal_id, id, operation, idempotency_key,
+      canonical_request_sha256, state, resource_id, created_at
+    ) VALUES (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${commandId}, 'request_stop',
+      ${key}, ${sha256}, ${terminal ? 'applied' : 'accepted'}, ${runId}, statement_timestamp())`.execute(tx);
+    if (state !== run.state) {
+      const revision = Number(run.revision) + 1;
+      const sequence = Number(run.last_seq) + 1;
+      await sql`UPDATE harniqo.runs SET state = 'stopping', revision = ${revision}, last_seq = ${sequence}
+        WHERE id = ${runId}`.execute(tx);
+      await sql`INSERT INTO harniqo.run_events (
+        organization_id, project_id, principal_id, event_id, run_id, seq, persisted_at, platform
+      ) VALUES (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${randomUUID()}, ${runId},
+        ${sequence}, statement_timestamp(), ${JSON.stringify({ type: 'run.status_changed', payload: {
+          previous_state: run.state, state: 'stopping', run_revision: revision, reason: 'user_requested',
+        } })}::jsonb)`.execute(tx);
+    }
+    return { run_id: runId.toLowerCase(), command_id: commandId, state, stop_confirmed: state === 'cancelled' };
   });
 }
 

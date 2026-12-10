@@ -95,8 +95,9 @@ async function recoverable(db: Kysely<unknown>, scope: WorkerScope, after: strin
       WHERE r.organization_id = ${scope.organizationId} AND r.project_id = ${scope.projectId}
         AND r.principal_id = ${scope.principalId} AND c.operation = 'submit_run'
         AND c.state IN ('accepted', 'applied')
-        AND r.state IN ('accepted', 'queued', 'provisioning', 'running', 'reconciling')
-        AND (r.state = 'accepted' OR (a.released_at IS NULL AND a.attempt_id IS NOT NULL
+        AND r.state IN ('accepted', 'queued', 'provisioning', 'running', 'stopping', 'reconciling')
+        AND (r.state = 'accepted' OR (r.state = 'stopping' AND r.active_attempt_id IS NULL)
+          OR (a.released_at IS NULL AND a.attempt_id IS NOT NULL
           AND (a.start_authorized_at IS NULL OR a.native_run_id IS NOT NULL OR r.state <> 'reconciling')))
         ${after ? sql`AND r.id > ${after}::uuid` : sql``}
       ORDER BY r.id LIMIT ${limit}`.execute(tx);

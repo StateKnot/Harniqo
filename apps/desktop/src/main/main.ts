@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
   LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
-  SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL,
+  SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
 import { signIn } from './oidc';
@@ -189,6 +189,11 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
     return workbench?.read(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(STOP_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
+    return workbench?.stop(args[0], args[1], args[2]) ?? { ok: false, error: 'sign_in_required' };
   });
 }
 

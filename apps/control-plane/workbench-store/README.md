@@ -6,7 +6,9 @@ Apply `001-first-run.sql` transactionally as the migration owner to a new Harniq
 
 `acceptRun` owns its transaction. The caller must implement the required callback using that same Kysely transaction for budget reservation and the pg-boss transactional adapter. Propagate quota and enqueue errors so they roll back command acceptance. A same-key replay checks current membership and returns the existing receipt. A distinct submission for a Session with a nonterminal Run returns `QUOTA_EXCEEDED` before invoking the callback.
 
-This module covers storage and first-event retrieval. Queue consumption, current execution authorization, workspace writer leases, native result persistence and desktop-to-Hermes acceptance remain follow-up work. Run snapshots contain empty pending-interaction lists until the interaction store is wired.
+After the existing migrations, apply `007-run-stop.sql` for durable stop requests. `requestRunStop` accepts the canonical stop body and idempotency key, checks current submit permission before replay, and commits a `request_stop` command with the `stopping` event in one transaction. Revision mismatch rejects a new nonterminal request; an existing key returns the same command ID and current state. Late requests retain the established terminal outcome. Ordinary users may request `user_requested` only; administrative and policy actions require their own authorized service flow.
+
+Stop intake works without a live runtime lease. The history-inclusive deployment catalogue reports `can_stop` from permission independently of execution readiness. The coordinator is responsible for confirming the actual writer stopped, completing the command and settling its execution reservation; accepting a stop does none of those. Run snapshots contain empty pending-interaction lists until the interaction store is wired.
 
 Run the PostgreSQL regression against a disposable, otherwise empty PostgreSQL 17 instance on loopback with a database named `harniqo_workbench_test`. Supply its administrative connection URL through private environment configuration.
 

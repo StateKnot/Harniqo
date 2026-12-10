@@ -3223,6 +3223,44 @@
         "next_cursor": "invalid cursor"
       },
       "expected_keyword": "pattern"
+    },
+    {
+      "id": "valid-WorkbenchDeploymentTarget-offline-stop",
+      "schema": "WorkbenchDeploymentTarget",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000071",
+        "name": "Hermes fixture",
+        "harness": "hermes",
+        "organization_id": "00000000-0000-4000-8000-000000000072",
+        "project_id": "00000000-0000-4000-8000-000000000073",
+        "session_id": "00000000-0000-4000-8000-000000000074",
+        "configuration_revision_id": "00000000-0000-4000-8000-000000000075",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000076",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000077",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000078",
+        "can_submit": false,
+        "can_stop": true
+      }
+    },
+    {
+      "id": "invalid-WorkbenchDeploymentTarget-stop-permission",
+      "schema": "WorkbenchDeploymentTarget",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000071",
+        "name": "Hermes fixture",
+        "harness": "hermes",
+        "organization_id": "00000000-0000-4000-8000-000000000072",
+        "project_id": "00000000-0000-4000-8000-000000000073",
+        "session_id": "00000000-0000-4000-8000-000000000074",
+        "configuration_revision_id": "00000000-0000-4000-8000-000000000075",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000076",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000077",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000078",
+        "can_stop": "true"
+      },
+      "expected_keyword": "type"
     }
   ]
 }

@@ -33,6 +33,7 @@ export interface DesktopInterface {
   readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
   readonly startHarnessRun: (deploymentId: string, input: string, key: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessRun: (runId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
 
 export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -42,6 +43,7 @@ export interface HarnessDeployment {
   name: string;
   harness: 'hermes';
   canSubmit?: boolean;
+  canStop?: boolean;
 }
 
 export const HARNESS_RUN_STATES = [
@@ -53,9 +55,17 @@ export interface HarnessRun {
   id: string;
   deploymentId: string;
   state: typeof HARNESS_RUN_STATES[number];
+  revision?: number;
   prompt?: string;
   reply?: string;
   message?: string;
+}
+
+export interface HarnessStopReceipt {
+  runId: string;
+  commandId: string;
+  state: 'stopping' | 'reconciling' | 'succeeded' | 'failed' | 'cancelled';
+  stopConfirmed: boolean;
 }
 
 export interface HarnessRunHistoryItem {
@@ -100,3 +110,4 @@ export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployment
 export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
+export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';

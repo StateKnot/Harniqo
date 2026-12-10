@@ -84,6 +84,7 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
       inspect: { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'completed', output: answer },
       read_reply: { reply: answer }, confirm_terminal: { proof: { nativeRunId, writerExited: true, servedModel: 'fixture-model' } },
+      request_stop: { proof: { nativeRunId, writerExited: true } },
     }[message.operation];
     res.end(JSON.stringify({ version: 1, assignment: { ...message.assignment,
       ...(mode === 'mismatched_identity' ? { leaseGeneration: 999 } : {}) }, result }));
@@ -105,7 +106,8 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
   if (run.status !== 'completed') assert.fail('completion expected');
   assert.equal(await execution.hermes.readReply(run), answer);
   assert.deepEqual(await execution.confirmTerminal(nativeRunId, controller.signal), { nativeRunId, writerExited: true, servedModel: 'fixture-model' });
-  assert.deepEqual(calls, ['open', 'assert_live', 'has_native_session', 'attach', 'start', 'inspect', 'read_reply', 'confirm_terminal']);
+  assert.deepEqual(await execution.requestStop(nativeRunId, controller.signal), { nativeRunId, writerExited: true });
+  assert.deepEqual(calls, ['open', 'assert_live', 'has_native_session', 'attach', 'start', 'inspect', 'read_reply', 'confirm_terminal', 'request_stop']);
   const beforeBadRequest = calls.length;
   await assert.rejects(execution.hermes.start({ nativeSessionId: identity.nativeSessionId, text: 'instruction', idempotencyKey: randomUUID() }),
     { code: 'invalid_request' });

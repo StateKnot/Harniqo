@@ -75,12 +75,21 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
     const next = await admit(second);
     assert.ok(next.expiresAt > initial.expiresAt);
     assert.equal(await authority.authorize(first, AbortSignal.timeout(3000)), null);
+    assert.equal(await authority.authorizeStop!(first, AbortSignal.timeout(3000)), null);
     authority.close();
     authority = createPersistentDockerAuthority(options);
     const resumed = await admit(second);
     assert.equal(resumed.expiresAt, next.expiresAt);
-    assert.deepEqual(await authority.confirmTerminal(second, runId, AbortSignal.timeout(8000)),
+    assert.ok(await authority.authorizeStop!(second, AbortSignal.timeout(3000)));
+    assert.deepEqual(await authority.requestStop!(second, runId, AbortSignal.timeout(8000)),
       { nativeRunId: runId, writerExited: true });
+    authority.close();
+    authority = createPersistentDockerAuthority(options);
+    // Stop recovery inspects the existing immutable grant; it cannot start a
+    // fresh process or extend the original execution deadline.
+    assert.deepEqual(await authority.requestStop!(second, runId, AbortSignal.timeout(8000)),
+      { nativeRunId: runId, writerExited: true });
+    assert.equal(await authority.authorize(second, AbortSignal.timeout(3000)), null);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
     // An unexpected already-running writer cannot become a new authorized start.
     await docker(['container', 'start', container]);

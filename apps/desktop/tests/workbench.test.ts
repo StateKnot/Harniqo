@@ -46,7 +46,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
         assert.equal(new Headers(init?.headers).get('idempotency-key'), key);
         return Response.json({ run_id: run, initial_state: 'accepted' });
       case runPath:
-        return Response.json({ last_seq: 3, run: { id: run, state: 'succeeded', session_id: firstSession,
+        return Response.json({ last_seq: 3, run: { id: run, revision: 6, state: 'succeeded', session_id: firstSession,
           scope: { organization_id: org, project_id: project }, deployment_revision_id: revision } });
       case runPath + '/events':
         assert.equal(target.searchParams.get('after'), '0');
@@ -67,7 +67,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
     ok: true, run: { id: run, deploymentId: deployment, state: 'accepted' },
   });
   assert.deepEqual(await workspace.read(run), {
-    ok: true, run: { id: run, deploymentId: deployment, state: 'succeeded', reply: 'Hermes reply' },
+    ok: true, run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', reply: 'Hermes reply' },
   });
   assert.equal(posts, 1);
   assert.equal(lookups, 1);
@@ -106,7 +106,7 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
           deployment_revision_id: historicRevision, prompt_preview: 'Original instruction' }], next_cursor: null });
       case `${projectPath}/runs/${run}`:
         assert.equal(url.searchParams.get('include_prompt'), 'true');
-        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, state: 'succeeded', session_id: firstSession,
+        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: firstSession,
           scope: { organization_id: org, project_id: project }, deployment_revision_id: historicRevision } });
       case `${projectPath}/runs/${run}/events`: {
         const after = url.searchParams.get('after')!;
@@ -129,6 +129,110 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   assert.deepEqual(await workspace.start(deployment, 'unexpected', key), { ok: false, error: 'deployment_changed' });
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
   assert.deepEqual(await workspace.read(run), { ok: true,
-    run: { id: run, deploymentId: deployment, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply' } });
+    run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply' } });
   assert.deepEqual(offsets, ['0', '4', '4']);
+});
+
+
+test('stopping a restored run retries the original command after a lost receipt without submitting a new run', async () => {
+  const projectPath = `/v1/organizations/${org}/projects/${project}`;
+  const runPath = `${projectPath}/runs/${run}`;
+  const sent: { key: string | null; body: unknown }[] = [];
+  let canStop = true;
+  let drop = true;
+  let runRevision = 4;
+  let receiptState = 'stopping';
+  let confirmed = false;
+  const transport: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_submit: false, can_stop: canStop,
+    }] });
+    if (url.pathname === `${projectPath}/sessions/${firstSession}/runs`) {
+      assert.notEqual(init?.method, 'POST', 'recovering a stop never submits a new Run');
+      return Response.json({ runs: [{ id: run, state: 'running', accepted_at: '2026-12-10T00:00:00Z',
+        deployment_revision_id: revision, prompt_preview: 'already running' }], next_cursor: null });
+    }
+    if (url.pathname === runPath) return Response.json({ run: { id: run, revision: runRevision,
+      state: 'running', session_id: firstSession, scope: { organization_id: org, project_id: project },
+      deployment_revision_id: revision } });
+    if (url.pathname === `${runPath}/stop`) {
+      assert.equal(init?.method, 'POST');
+      sent.push({ key: new Headers(init?.headers).get('idempotency-key'), body: JSON.parse(String(init?.body)) });
+      if (drop) { drop = false; throw new TypeError('receipt lost after acceptance'); }
+      return Response.json({ run_id: run, command_id: key, state: receiptState, stop_confirmed: confirmed }, { status: 202 });
+    }
+    assert.fail('unexpected business route');
+  };
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
+  assert.equal((await workspace.list()).ok, true);
+  assert.equal((await workspace.history(deployment, undefined)).ok, true);
+  assert.equal((await workspace.read(run)).ok, true);
+  assert.deepEqual(await workspace.stop(run, 4, key), { ok: false, error: 'business_unavailable' });
+  runRevision = 5;
+  assert.equal((await workspace.read(run)).ok, true);
+  assert.deepEqual(await workspace.stop(run, 5, key), { ok: false, error: 'idempotency_conflict' });
+  assert.deepEqual(await workspace.stop(run, 4, key), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'stopping', stopConfirmed: false } });
+  assert.deepEqual(sent, [1, 2].map(() => ({ key, body: { reason: 'user_requested', expected_run_revision: 4 } })));
+  const nextKey = 'another-stop-command-0001';
+  receiptState = 'cancelled';
+  assert.deepEqual(await workspace.stop(run, 5, nextKey), { ok: false, error: 'invalid_workbench_response' },
+    'a cancelled response requires actual stop confirmation');
+  confirmed = true;
+  assert.deepEqual(await workspace.stop(run, 5, nextKey), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'cancelled', stopConfirmed: true } });
+  canStop = false;
+  assert.equal((await workspace.list()).ok, true);
+  const attempts = sent.length;
+  assert.deepEqual(await workspace.stop(run, 5, 'denied-stop-command-0001'), { ok: false, error: 'access_denied' });
+  assert.equal(sent.length, attempts, 'read-only users do not send stop commands');
+  workspace.close();
+  assert.deepEqual(await workspace.stop(run, 5, key), { ok: false, error: 'sign_in_required' });
+});
+
+test('a stale stop revision requires a refreshed snapshot and a new explicit command', async () => {
+  const projectPath = `/v1/organizations/${org}/projects/${project}`;
+  const runPath = `${projectPath}/runs/${run}`;
+  let currentRevision = 8;
+  let rejectsRevision = true;
+  const requests: unknown[] = [];
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_stop: true,
+    }] });
+    if (url.pathname.endsWith(`/sessions/${firstSession}/runs`)) return Response.json({ runs: [{
+      id: run, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revision,
+      prompt_preview: 'running',
+    }], next_cursor: null });
+    if (url.pathname === runPath) return Response.json({ run: { id: run, revision: currentRevision,
+      state: 'running', session_id: firstSession, scope: { organization_id: org, project_id: project },
+      deployment_revision_id: revision } });
+    assert.equal(url.pathname, `${runPath}/stop`);
+    requests.push(JSON.parse(String(init?.body)));
+    if (rejectsRevision) return Response.json({ code: 'VALIDATION_FAILED' }, { status: 400 });
+    return Response.json({ run_id: run, command_id: key, state: 'reconciling', stop_confirmed: false }, { status: 202 });
+  }, build);
+  await workspace.list();
+  await workspace.history(deployment, undefined);
+  await workspace.read(run);
+  assert.deepEqual(await workspace.stop(run, 8, key), { ok: false, error: 'stop_revision_changed' });
+  currentRevision = 9;
+  rejectsRevision = false;
+  await workspace.read(run);
+  assert.deepEqual(await workspace.stop(run, 9, 'new-stop-command-0002'), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'reconciling', stopConfirmed: false } });
+  assert.deepEqual(requests, [{ reason: 'user_requested', expected_run_revision: 8 },
+    { reason: 'user_requested', expected_run_revision: 9 }]);
 });

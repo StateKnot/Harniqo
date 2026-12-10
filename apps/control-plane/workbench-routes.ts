@@ -4,9 +4,9 @@ import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
+  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot, requestRunStop,
 } from './workbench-store/index.ts';
-import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun } from './workbench-store/index.ts';
+import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 
 const contractVersion = '0.1.0';
 const idempotencyPattern = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -18,12 +18,14 @@ const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
+const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
 const validateProblem = contractValidator('Problem');
 const responseValidators = {
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
+  StopReceipt: contractValidator('StopReceipt'),
   RunSnapshot: contractValidator('RunSnapshot'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator('EventPage'),
@@ -224,6 +226,14 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope = scopeFor(principal(request), request.params);
     const result = await lookupRunSubmission(db, scope, identifier(request.params.sessionId), idempotencyKey(request));
     return sendContract(reply, 'AcceptedRun', result);
+  });
+  server.post<{ Params: RouteParams }>(runRoute + '/stop', { bodyLimit: 8192 }, async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    const runId = identifier(request.params.runId);
+    const key = idempotencyKey(request);
+    if (!validateStop(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const receipt = await requestRunStop(db, scope, runId, key, request.body);
+    return sendContract(reply, 'StopReceipt', receipt, 202);
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

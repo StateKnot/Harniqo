@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessDeployment, HarnessRun, HarnessRunHistoryItem } from '../shared/interface';
+import type { HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 const maxInputLength = 16_384;
 const pollInterval = 1_000;
@@ -20,6 +20,8 @@ const errors: Record<string, string> = {
   history_not_found: '此记录已不可用。请刷新历史。',
   quota_exceeded: '当前会话已有任务，或项目已达到运行配额。指令已保留。',
   budget_exceeded: '项目运行预算不足。指令已保留。',
+  stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
+  run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
 
 const statusLabels: Record<HarnessRun['state'], string> = {
@@ -40,6 +42,12 @@ type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessD
   | { status: 'error'; error: string };
 
 type Command = { key: string; deployment: HarnessDeployment; input: string };
+type StopCommand = { key: string; runId: string; revision: number };
+type StopOperation = { command: StopCommand } & (
+  { status: 'sending' }
+  | { status: 'unconfirmed' | 'rejected'; error: string }
+  | { status: 'accepted'; receipt: HarnessStopReceipt }
+);
 
 type Execution = { status: 'idle' | 'sending' }
   | { status: 'rejected'; error: string }
@@ -112,6 +120,8 @@ export function Workbench() {
   const [pages, setPages] = useState<(string | null)[]>([null]);
   const [selection, setSelection] = useState<RunSelection>();
   const [trackedRun, setTrackedRun] = useState<RunSelection>();
+  const [stops, setStops] = useState<Record<string, StopOperation>>({});
+  const stopping = useRef(new Set<string>());
   const sending = useRef(false);
   const deployment = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const cursor = pages.at(-1) ?? undefined;
@@ -123,6 +133,22 @@ export function Workbench() {
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed';
   const canSubmit = !!deployment && deployment.canSubmit !== false && !activeRun && history.status === 'loaded';
+  const stop = selection ? stops[selection.id] : undefined;
+  const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
+    && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
+    && stop?.status !== 'accepted'
+    && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
+
+  useEffect(() => {
+    const terminalIds = [run, active.detail?.run].filter(item => item && isTerminal(item.state)).map(item => item!.id);
+    if (!terminalIds.length) return;
+    setStops(previous => {
+      if (!terminalIds.some(id => Object.hasOwn(previous, id))) return previous;
+      const remaining = { ...previous };
+      for (const id of terminalIds) delete remaining[id];
+      return remaining;
+    });
+  }, [run?.id, run?.state, active.detail?.run?.id, active.detail?.run?.state]);
 
   useEffect(() => {
     let current = true;
@@ -232,6 +258,26 @@ export function Workbench() {
     void send({ key: window.crypto.randomUUID(), deployment, input: draft });
   }
 
+  async function requestStop(command: StopCommand) {
+    if (stopping.current.has(command.runId)) return;
+    stopping.current.add(command.runId);
+    setStops(previous => ({ ...previous, [command.runId]: { command, status: 'sending' } }));
+    try {
+      const result = await window.harniqo.stopHarnessRun(command.runId, command.revision, command.key)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      const operation: StopOperation = result.ok ? { command, status: 'accepted', receipt: result.receipt }
+        : { command, status: ['business_unavailable', 'invalid_workbench_response', 'sign_in_required'].includes(result.error)
+          ? 'unconfirmed' : 'rejected', error: result.error };
+      setStops(previous => ({ ...previous, [command.runId]: operation }));
+      // A receipt acknowledges the request. Only the persisted Run snapshot drives the terminal UI.
+      active.retry();
+      historical.retry();
+      if (result.ok) setHistoryAttempt(value => value + 1);
+    } finally {
+      stopping.current.delete(command.runId);
+    }
+  }
+
   return (
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
@@ -311,6 +357,19 @@ export function Workbench() {
               <p>{run.reply}</p>
             </div>}
           </div>
+          {run && !isTerminal(run.state) && deployment.canStop === true && <div className="workbench-notice">
+            {canStop && <button id="harness-stop" type="button" onClick={() => void requestStop({
+              key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
+            })}>取消运行</button>}
+            {stop?.status === 'sending' && <p role="status">正在请求取消…</p>}
+            {stop?.status === 'accepted' && <p role="status">取消请求已受理，正在读取实际执行结果。执行端确认前，任务仍可能继续运行。</p>}
+            {stop?.status === 'unconfirmed' && <>
+              <p role="alert">尚未确认服务器是否受理取消。任务可能继续运行。{errorMessage(stop.error)}</p>
+              <button type="button" onClick={() => void requestStop(stop.command)}>重新确认取消</button>
+            </>}
+            {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
+            {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
+          </div>}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
               {detail.issue === 'business_unavailable' ? '连接暂时中断，正在重新读取运行状态…' : errorMessage(detail.issue)}

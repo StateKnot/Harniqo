@@ -8,7 +8,7 @@ import { Pool } from 'pg';
 import { getConstructionPlans, PgBoss } from 'pg-boss';
 import type { HermesJob, OpenAuthorizedExecution } from '../workbench-execution/index.ts';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
-import { acceptRun, readRunSnapshot } from '../workbench-store/index.ts';
+import { acceptRun, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { startHermesWorker } from './index.ts';
 import type { HermesWorker, WorkerIssue } from './index.ts';
 
@@ -57,6 +57,7 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
   const issues: WorkerIssue[] = [];
   let starts = 0;
   let allowTerminal = false;
+  let stops = 0;
   const open: OpenAuthorizedExecution = async identity => {
     const nativeRunId = 'run_' + identity.runId.replaceAll('-', '');
     return {
@@ -65,6 +66,10 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
       async hasNativeSession() { return true; },
       async confirmTerminal(id) {
         return allowTerminal ? { nativeRunId: id, writerExited: true, servedModel: 'fixture-model' } : null;
+      },
+      async requestStop(id) {
+        stops++;
+        return { nativeRunId: id, writerExited: true };
       },
       hermes: {
         async attach(nativeSessionId) { return { nativeSessionId }; },
@@ -93,7 +98,7 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        '../workbench-execution/004-hermes-execution.sql']) {
+        '../workbench-execution/004-hermes-execution.sql', '../workbench-store/007-run-stop.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -150,6 +155,22 @@ test('PostgreSQL worker resumes ACKed assignments and accepted Runs whose queue 
     await eventually(async () => await state(third.run_id) === 'succeeded');
     await Promise.all([loop.stop(), loop.stop()]);
     assert.equal(starts, 3);
+
+    allowTerminal = false;
+    const fourth = await acceptRun(control, scope, session, randomUUID(), request, reserve);
+    loop = await startHermesWorker(options);
+    await eventually(async () => await state(fourth.run_id) === 'running');
+    await loop.stop();
+    const running = await readRunSnapshot(control, scope, fourth.run_id) as { run: { revision: number } };
+    await requestRunStop(control, scope, fourth.run_id, randomUUID(), {
+      reason: 'user_requested', expected_run_revision: running.run.revision,
+    });
+    assert.equal(await state(fourth.run_id), 'stopping');
+    loop = await startHermesWorker(options);
+    await eventually(async () => await state(fourth.run_id) === 'cancelled');
+    await loop.stop();
+    assert.equal(starts, 4, 'a persisted stop survives worker restart without restarting native execution');
+    assert.equal(stops, 1);
     assert.deepEqual(issues.filter(issue => issue.code !== 'scope_not_served'), []);
   } finally {
     await loop?.stop();

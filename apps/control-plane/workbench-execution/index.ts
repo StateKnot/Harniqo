@@ -1,6 +1,6 @@
 import type { HermesAdapter } from '@harniqo/hermes-adapter';
 import {
-  authorizeStart, beginProvisioning, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
+  authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
   recordStarted, recordTerminal,
 } from './store.ts';
 import type { AssignmentIdentity, Db } from './store.ts';
@@ -17,6 +17,12 @@ export type AuthorizedExecution = {
   // Native continuation must exist before calling attach, which can otherwise create a session.
   hasNativeSession(signal: AbortSignal): Promise<boolean>;
   confirmTerminal(nativeRunId: string, signal: AbortSignal): Promise<{
+    nativeRunId: string;
+    writerExited: true;
+    servedModel?: string;
+  } | null>;
+  // An ACK is insufficient: the authority must confirm this exact writer exited.
+  requestStop(nativeRunId: string, signal: AbortSignal): Promise<{
     nativeRunId: string;
     writerExited: true;
     servedModel?: string;
@@ -39,6 +45,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
   signal?: AbortSignal): Promise<PollResult> {
   if (!isHermesJob(untrustedJob)) throw new HermesExecutionError('invalid_job');
   const job = untrustedJob;
+  if (await cancelUnstartedAssignment(db, job)) return 'terminal';
   const run = await readAssignedRun(db, job);
   if (!run) return 'terminal';
   const identity = Object.freeze(run.assignment);
@@ -49,7 +56,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     await markReconciling(db, job, attemptId, reason);
     return 'reconciling' as const;
   };
-  if (!run.bindingLive) {
+  if (!(run.stop_requested ? run.bindingCurrent : run.bindingLive)) {
     const waitingForStartup = !run.startAuthorizedAt && !run.nativeRunId
       && (run.state === 'queued' || run.state === 'provisioning');
     return waitingForStartup ? 'pending' : reconcile('execution_binding_unavailable');
@@ -94,10 +101,30 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       return 'pending';
     }
 
-    const native = await hermes.inspect(run.nativeRunId, identity.nativeSessionId, operation);
+    const stop = async () => {
+      const proof = await execution.requestStop(run.nativeRunId!, operation);
+      if (!proof || proof.writerExited !== true || proof.nativeRunId !== run.nativeRunId
+        || (proof.servedModel !== undefined && !validModel(proof.servedModel))) {
+        return reconcile('execution_stop_unconfirmed');
+      }
+      const persisted = await recordTerminal(db, job, attemptId, {
+        nativeRunId: run.nativeRunId!, state: 'cancelled',
+        ...(proof.servedModel ? { servedModel: proof.servedModel } : {}),
+      });
+      return persisted ? 'terminal' as const : reconcile('execution_binding_unavailable');
+    };
+    let native;
+    try { native = await hermes.inspect(run.nativeRunId, identity.nativeSessionId, operation); }
+    catch (error) {
+      // A broken native API cannot prevent an authorized host from stopping its
+      // exact assigned writer. The connector still checks identity and evidence.
+      if (run.stop_requested) return await stop();
+      throw error;
+    }
     if (native.nativeRunId !== run.nativeRunId || native.nativeSessionId !== identity.nativeSessionId) {
       return reconcile('native_run_identity_mismatch');
     }
+    if (run.stop_requested && native.status !== 'completed' && native.status !== 'failed') return await stop();
     if (native.status === 'queued' || native.status === 'running') return 'pending';
     if (native.status !== 'failed' && native.status !== 'completed') return reconcile('native_result_unconfirmed');
 

@@ -1,5 +1,5 @@
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessDeployment, HarnessRun, HarnessRunHistoryPage, WorkspaceResult } from '../shared/interface';
+import type { HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -27,8 +27,10 @@ type RunLocation = {
   deploymentRevisionId: string;
   reply?: { last: number; after: number; text: string };
   textRead?: Promise<string>;
+  snapshot?: { revision: number; state: HarnessRun['state'] };
 };
 type Submission = { target: Target; input: string; sending: boolean };
+type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
 
 class WorkbenchError extends Error {}
 
@@ -55,7 +57,8 @@ function parseTarget(value: unknown): Target {
   const target = object(value);
   if (target.harness !== 'hermes' || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
-    || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')) {
+    || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
+    || (target.can_stop !== undefined && typeof target.can_stop !== 'boolean')) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return {
@@ -63,6 +66,7 @@ function parseTarget(value: unknown): Target {
     name: target.name,
     harness: target.harness,
     ...(target.can_submit === undefined ? {} : { canSubmit: target.can_submit }),
+    ...(target.can_stop === undefined ? {} : { canStop: target.can_stop }),
     organization_id: identifier(target.organization_id),
     project_id: identifier(target.project_id),
     session_id: identifier(target.session_id),
@@ -115,6 +119,7 @@ export class DesktopWorkbench {
   private targets = new Map<string, Target>();
   private readonly runs = new Map<string, RunLocation>();
   private readonly submissions = new Map<string, Submission>();
+  private readonly stops = new Map<string, StopCommand>();
   private readonly origin: string | undefined;
   private negotiated = false;
 
@@ -134,6 +139,7 @@ export class DesktopWorkbench {
     this.targets.clear();
     this.runs.clear();
     this.submissions.clear();
+    this.stops.clear();
   }
 
   private async request(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal) {
@@ -221,8 +227,9 @@ export class DesktopWorkbench {
       const indexed = new Map(targets.map(target => [target.id, target]));
       if (indexed.size !== targets.length) throw new WorkbenchError('invalid_workbench_response');
       this.targets = indexed;
-      return { deployments: targets.map(({ id, name, harness, canSubmit }) => ({
+      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop }) => ({
         id, name, harness, ...(canSubmit === undefined ? {} : { canSubmit }),
+        ...(canStop === undefined ? {} : { canStop }),
       })) };
     });
   }
@@ -350,10 +357,17 @@ export class DesktopWorkbench {
       const state = HARNESS_RUN_STATES.find(candidate => candidate === raw.state);
       if (raw.id !== runId || raw.session_id !== target.session_id
         || raw.deployment_revision_id !== location.deploymentRevisionId
-        || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || !state) {
+        || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || !state
+        || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1) {
         throw new WorkbenchError('invalid_workbench_response');
       }
-      const run: HarnessRun = { id: runId, deploymentId: target.id, state };
+      const revision = Number(raw.revision);
+      const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+      // Concurrent detail readers must not replace a newer revision with an older response.
+      if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
+      if (['succeeded', 'failed', 'cancelled'].includes(state)) {
+        for (const [key, command] of this.stops) if (command.runId === runId) this.stops.delete(key);
+      }
       if (snapshot.prompt !== undefined) {
         if (typeof snapshot.prompt !== 'string' || snapshot.prompt.length > 131072
           || [...snapshot.prompt].length > 65536) throw new WorkbenchError('invalid_workbench_response');
@@ -369,6 +383,63 @@ export class DesktopWorkbench {
         else run.message = '本次运行已结束，服务器未记录文本回复。';
       }
       return { run };
+    });
+  }
+
+  stop(runId: unknown, revision: unknown, key: unknown): Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>> {
+    return this.result(async () => {
+      if (typeof runId !== 'string' || !uuid.test(runId) || typeof revision !== 'number'
+        || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !idempotencyKey.test(key)) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const previous = this.stops.get(key);
+      if (previous && (previous.runId !== runId || previous.revision !== revision)) {
+        throw new WorkbenchError('idempotency_conflict');
+      }
+      if (previous?.sending) throw new WorkbenchError('business_unavailable');
+      const location = this.runs.get(runId);
+      const target = previous?.target ?? location?.target;
+      if (!target) throw new WorkbenchError('invalid_workbench_input');
+      const authorized = this.targets.get(target.id);
+      if (!authorized?.canStop || projectPath(authorized) !== projectPath(target)) {
+        throw new WorkbenchError('access_denied');
+      }
+      if (!previous && (!location?.snapshot || location.snapshot.revision !== revision)) {
+        throw new WorkbenchError('stop_revision_changed');
+      }
+      if (!previous && location?.snapshot && ['succeeded', 'failed', 'cancelled'].includes(location.snapshot.state)) {
+        throw new WorkbenchError('run_already_terminal');
+      }
+      if (!previous && this.stops.size >= maxRuns) throw new WorkbenchError('business_unavailable');
+      const command = previous ?? { runId, revision, target, sending: false };
+      this.stops.set(key, command);
+      command.sending = true;
+      try {
+        const response = await this.request(`${projectPath(target)}/runs/${runId}/stop`, 202, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key },
+          body: JSON.stringify({ reason: 'user_requested', expected_run_revision: revision }),
+        });
+        const state = (['stopping', 'reconciling', 'succeeded', 'failed', 'cancelled'] as const)
+          .find(value => value === response.state);
+        if (Object.keys(response).length !== 4 || response.run_id !== runId || !state
+          || typeof response.stop_confirmed !== 'boolean'
+          || (state === 'cancelled' && !response.stop_confirmed)
+          || (['stopping', 'reconciling'].includes(state) && response.stop_confirmed)) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        const receipt = { runId, commandId: identifier(response.command_id), state, stopConfirmed: response.stop_confirmed };
+        this.stops.delete(key);
+        return { receipt };
+      } catch (error) {
+        if (error instanceof WorkbenchError && ['invalid_workbench_input', 'access_denied',
+          'idempotency_conflict', 'deployment_changed'].includes(error.message)) {
+          this.stops.delete(key);
+          if (error.message === 'invalid_workbench_input') throw new WorkbenchError('stop_revision_changed');
+        }
+        throw error;
+      } finally {
+        command.sending = false;
+      }
     });
   }
 

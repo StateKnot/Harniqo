@@ -27,7 +27,7 @@ export type ConnectorRequest = {
   | { operation: 'start'; payload: { nativeSessionId: string; text: string; idempotencyKey: string } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
   | { operation: 'read_reply'; payload: { run: HermesCompletedRun } }
-  | { operation: 'confirm_terminal'; payload: { nativeRunId: string } }
+  | { operation: 'confirm_terminal' | 'request_stop'; payload: { nativeRunId: string } }
 );
 
 export type ConnectorOperation = ConnectorRequest['operation'];
@@ -41,6 +41,7 @@ export type ConnectorResults = {
   inspect: HermesRun;
   read_reply: { reply: string | null };
   confirm_terminal: { proof: ConnectorTerminalProof | null };
+  request_stop: { proof: ConnectorTerminalProof | null };
 };
 
 export class HermesConnectorError extends Error {
@@ -124,6 +125,7 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
       valid = exactKeys(payload, ['run']) && run?.status === 'completed';
       break;
     }
+    case 'request_stop':
     case 'confirm_terminal':
       valid = exactKeys(payload, ['nativeRunId']) && typeof payload.nativeRunId === 'string' && runId.test(payload.nativeRunId);
       break;
@@ -172,6 +174,7 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
       valid = exactKeys(result, ['reply']) && (result.reply === null
         || (typeof result.reply === 'string' && result.reply.length <= HERMES_CONNECTOR_REPLY_LIMIT));
       break;
+    case 'request_stop':
     case 'confirm_terminal': {
       const proof = connectorObject(result.proof);
       valid = exactKeys(result, ['proof']) && (result.proof === null || !!proof

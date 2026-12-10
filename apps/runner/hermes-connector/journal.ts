@@ -20,6 +20,7 @@ export type ConnectorRecord = {
   observedRun?: HermesRun;
   reply?: string;
   terminalProof?: ConnectorTerminalProof;
+  stopRequested?: boolean;
 };
 
 function privateDirectory(path: string): string {
@@ -70,11 +71,15 @@ export class ConnectorJournal {
   constructor(stateDirectory: string) {
     this.db = openDatabase(join(privateDirectory(stateDirectory), databaseName));
     try {
+      const version = this.db.prepare('PRAGMA user_version').get()?.user_version;
       if (this.db.prepare('PRAGMA application_id').get()?.application_id !== applicationId
-        || this.db.prepare('PRAGMA user_version').get()?.user_version !== 1) {
+        || (version !== 1 && version !== 2)) {
         throw new HermesConnectorError('invalid_configuration');
       }
       this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT;');
+      if (version === 1) this.db.exec(`BEGIN EXCLUSIVE;
+        ALTER TABLE assignments ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0,1));
+        PRAGMA user_version = 2; COMMIT;`);
       if (this.db.prepare('PRAGMA locking_mode').get()?.locking_mode !== 'exclusive'
         || this.db.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal'
         || this.db.prepare('PRAGMA synchronous').get()?.synchronous !== 2) {
@@ -100,6 +105,7 @@ export class ConnectorJournal {
       ...(row.observed_run ? { observedRun: JSON.parse(String(row.observed_run)) as HermesRun } : {}),
       ...(row.reply ? { reply: String(row.reply) } : {}),
       ...(row.terminal_proof ? { terminalProof: JSON.parse(String(row.terminal_proof)) as ConnectorTerminalProof } : {}),
+      ...(row.stop_requested === 1 ? { stopRequested: true } : {}),
     };
   }
 
@@ -117,10 +123,10 @@ export class ConnectorJournal {
   update(record: ConnectorRecord): void {
     if (!this.read(record.assignment)) throw new HermesConnectorError('access_denied');
     this.db.prepare(`UPDATE assignments SET phase = ?, start_hash = ?, native_run_id = ?,
-      observed_run = ?, reply = ?, terminal_proof = ? WHERE attempt_id = ?`)
+      observed_run = ?, reply = ?, terminal_proof = ?, stop_requested = ? WHERE attempt_id = ?`)
       .run(record.phase, record.startHash ?? null, record.nativeRunId ?? null,
         record.observedRun ? JSON.stringify(record.observedRun) : null, record.reply ?? null,
-        record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.assignment.attemptId);
+        record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.stopRequested ? 1 : 0, record.assignment.attemptId);
   }
 
   close(): void {

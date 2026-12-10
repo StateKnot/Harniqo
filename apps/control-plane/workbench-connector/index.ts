@@ -125,6 +125,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       assertLive: async operationSignal => (await invoke('assert_live', {}, operationSignal)).live,
       hasNativeSession: async operationSignal => (await invoke('has_native_session', {}, operationSignal)).exists,
       confirmTerminal: async (nativeRunId, operationSignal) => (await invoke('confirm_terminal', { nativeRunId }, operationSignal)).proof,
+      requestStop: async (nativeRunId, operationSignal) => (await invoke('request_stop', { nativeRunId }, operationSignal)).proof,
       hermes: {
         attach: (nativeSessionId, title, operationSignal = signal) => invoke('attach', {
           nativeSessionId, ...(title === undefined ? {} : { title }),

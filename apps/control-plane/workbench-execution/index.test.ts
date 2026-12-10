@@ -7,7 +7,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { PgBoss, getConstructionPlans } from 'pg-boss';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
-import { acceptRun, readRunEvents, readRunSnapshot } from '../workbench-store/index.ts';
+import { acceptRun, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { assignHermesJob, executeHermesAssignment, listHermesAssignments } from './index.ts';
 import type { HermesJob, OpenAuthorizedExecution } from './index.ts';
 
@@ -58,7 +58,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -100,6 +100,16 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     let attachCalls = 0;
     let loseReceipt = false;
     let allowTerminal = false;
+    let nativeStatus: 'running' | 'completed' = 'completed';
+    let allowStop = false;
+    let stopCalls = 0;
+    let cancelDuringStart: HermesJob | undefined;
+    const stop = async (job: HermesJob) => {
+      const snapshot = await readRunSnapshot(control, scope, job.runId) as { run: { revision: number } };
+      return requestRunStop(control, scope, job.runId, randomUUID(), {
+        reason: 'user_requested', expected_run_revision: snapshot.run.revision,
+      });
+    };
     const nativeRunId = 'run_' + 'a'.repeat(32);
     const nativeOutput = 'Hermes result from persisted history';
     const open: OpenAuthorizedExecution = async identity => ({
@@ -115,12 +125,14 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
           assert.equal(input.text, request.prompt);
           startCalls++;
           if (loseReceipt) throw new Error('start response was lost');
+          if (cancelDuringStart) await stop(cancelDuringStart);
           return { nativeRunId, replayed: false };
         },
         async inspect(id, nativeSessionId) {
           assert.equal(id, nativeRunId);
           assert.equal(nativeSessionId, identity.nativeSessionId);
-          return { nativeRunId, nativeSessionId, status: 'completed', output: nativeOutput };
+          return nativeStatus === 'completed' ? { nativeRunId, nativeSessionId, status: 'completed', output: nativeOutput }
+            : { nativeRunId, nativeSessionId, status: 'running' };
         },
         async readReply() { return nativeOutput; },
       },
@@ -133,6 +145,10 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
       async hasNativeSession() { return true; },
       async confirmTerminal(id) {
         return allowTerminal ? { nativeRunId: id, writerExited: true, servedModel: 'fixture-model' } : null;
+      },
+      async requestStop(id) {
+        stopCalls++;
+        return allowStop ? { nativeRunId: id, writerExited: true } : null;
       },
     });
     assert.equal(await executeHermesAssignment(worker, job, async (...args) => {
@@ -198,13 +214,75 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal((await readRunSnapshot(control, scope, revoked.runId) as { run: { state: string } }).run.state, 'failed');
     await sql`UPDATE harniqo.project_memberships SET can_submit = true WHERE principal_id = ${scope.principalId}`.execute(owner);
 
+    const unassigned = await submit(session);
+    assert.equal((await stop(unassigned)).state, 'stopping');
+    assert.equal(await assignHermesJob(worker, unassigned), 'terminal');
+    assert.equal((await readRunSnapshot(control, scope, unassigned.runId) as { run: { state: string } }).run.state, 'cancelled');
+
+    const queued = await submit(session);
+    await assignHermesJob(worker, queued);
+    await stop(queued);
+    await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
+    assert.equal(await executeHermesAssignment(worker, queued, async () => {
+      assert.fail('cancelling before start authorization must close dispatch without native execution');
+    }), 'terminal');
+    assert.equal((await readRunSnapshot(control, scope, queued.runId) as { run: { state: string } }).run.state, 'cancelled');
+    await sql`UPDATE harniqo.hermes_execution_bindings
+      SET ready_until = statement_timestamp() + interval '3 minutes'`.execute(owner);
+
+    const stopping = await submit(session);
+    await assignHermesJob(worker, stopping);
+    nativeStatus = 'running';
+    await executeHermesAssignment(worker, stopping, open);
+    await stop(stopping);
+    assert.equal(await executeHermesAssignment(worker, stopping, open), 'reconciling');
+    await assert.rejects(acceptRun(control, scope, session, randomUUID(), request, reserve), { code: 'QUOTA_EXCEEDED' });
+    allowStop = true;
+    // A stale health heartbeat cannot prevent stopping the still-owned writer.
+    await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
+    assert.equal(await executeHermesAssignment(worker, stopping, open), 'terminal');
+    assert.equal(await executeHermesAssignment(worker, stopping, open), 'terminal');
+    assert.equal(stopCalls, 2);
+    const cancelled = await readRunSnapshot(control, scope, stopping.runId) as { run: { state: string } };
+    assert.equal(cancelled.run.state, 'cancelled');
+    const cancellationEvents = await readRunEvents(control, scope, stopping.runId);
+    assert.ok(contractValidator('EventPage')(cancellationEvents));
+    await sql`UPDATE harniqo.hermes_execution_bindings
+      SET ready_until = statement_timestamp() + interval '3 minutes'`.execute(owner);
+
+    const finishes = await submit(session);
+    await assignHermesJob(worker, finishes);
+    await executeHermesAssignment(worker, finishes, open);
+    await stop(finishes);
+    nativeStatus = 'completed';
+    assert.equal(await executeHermesAssignment(worker, finishes, open), 'terminal');
+    assert.equal((await readRunSnapshot(control, scope, finishes.runId) as { run: { state: string } }).run.state, 'succeeded');
+    assert.equal((await stop(finishes)).state, 'succeeded');
+    assert.equal(stopCalls, 2, 'a confirmed natural result must win over a late cancel');
+
+    const concurrent = await submit(session);
+    await assignHermesJob(worker, concurrent);
+    nativeStatus = 'running';
+    cancelDuringStart = concurrent;
+    await executeHermesAssignment(worker, concurrent, open);
+    cancelDuringStart = undefined;
+    assert.equal((await readRunSnapshot(control, scope, concurrent.runId) as { run: { state: string } }).run.state, 'stopping');
+    assert.equal(await executeHermesAssignment(worker, concurrent, open), 'terminal');
+    assert.equal((await readRunSnapshot(control, scope, concurrent.runId) as { run: { state: string } }).run.state, 'cancelled');
+    assert.equal(stopCalls, 3, 'a late start receipt remains recoverable without overwriting stopping');
+
     const next = await submit(session);
     assert.equal(await assignHermesJob(worker, next), 'assigned');
     loseReceipt = true;
+    const startsBeforeLostReceipt = startCalls;
     assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
     assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
-    assert.equal(startCalls, 2);
+    assert.equal(startCalls, startsBeforeLostReceipt + 1);
     assert.deepEqual(await listHermesAssignments(worker, scope), []);
+    await stop(next);
+    assert.equal(await executeHermesAssignment(worker, next, open), 'reconciling');
+    assert.equal(startCalls, startsBeforeLostReceipt + 1, 'cancel never replays an uncertain start');
+    assert.equal(stopCalls, 3, 'unknown native identity must not stop an unrelated writer');
     await assert.rejects(assignHermesJob(worker, another), { code: 'workspace_busy' });
   } finally {
     await Promise.allSettled([

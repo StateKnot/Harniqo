@@ -10,6 +10,7 @@ const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_H
 const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 const readHarnessRunChannel: typeof import('../shared/interface').READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
+const stopHarnessRunChannel: typeof import('../shared/interface').STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 const desktop: DesktopInterface = Object.freeze({
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
     const main: MainRuntimeInfo = await ipcRenderer.invoke(channel);
@@ -33,5 +34,9 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key);
   },
   readHarnessRun: (runId: string) => ipcRenderer.invoke(readHarnessRunChannel, runId),
+  stopHarnessRun: async (runId: string, revision: number, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(stopHarnessRunChannel, runId, revision, key);
+  },
 });
 contextBridge.exposeInMainWorld('harniqo', desktop);
