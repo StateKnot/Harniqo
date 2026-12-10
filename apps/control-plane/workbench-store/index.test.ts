@@ -42,13 +42,16 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     const version = rows[0]!.version;
     assert.ok(version >= 170000 && version < 180000);
     const migration = await readFile(new URL('./001-first-run.sql', import.meta.url), 'utf8');
+    const retention = await readFile(new URL('./008-event-retention.sql', import.meta.url), 'utf8');
     const runtimePassword = randomBytes(32).toString('hex');
     await admin.transaction().execute(async (tx) => {
       await sql`CREATE ROLE harniqo_migrator NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`CREATE ROLE harniqo_control LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(runtimePassword)}`.execute(tx);
+      await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`GRANT CREATE ON DATABASE harniqo_workbench_test TO harniqo_migrator`.execute(tx);
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
       await sql.raw(migration).execute(tx);
+      await sql.raw(retention).execute(tx);
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true),
         (${other.organizationId}, ${other.projectId}, ${other.principalId}, true, true)`.execute(tx);
@@ -107,6 +110,10 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       run: { id: receipt.run_id, state: 'accepted', revision: 1, native_session: null, active_attempt_id: null },
       last_seq: 1,
     });
+    const unprojected = await readRunSnapshot(runtime, scope, receipt.run_id, true, true);
+    assert.partialDeepStrictEqual(unprojected, { prompt: request.prompt, last_seq: 1 });
+    assert.equal(Object.hasOwn(unprojected, 'output'), false, 'an absent projection is not an empty reply');
+    await assert.rejects(readRunSnapshot(runtime, other, receipt.run_id, true, true), { code: 'NOT_FOUND' });
     assert.partialDeepStrictEqual(await readRunEvents(runtime, scope, receipt.run_id, 0, 1), {
       run_id: receipt.run_id,
       events: [{ seq: 1, platform: { type: 'run.status_changed', payload: { state: 'accepted', run_revision: 1 } } }],

@@ -97,6 +97,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
       './workbench-execution/005-runtime-readiness.sql',
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
+      './workbench-store/008-event-retention.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -401,10 +402,49 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(fullSnapshot.status, 200);
     assert.equal((await fullSnapshot.json() as { prompt: string }).prompt, fixturePrompt);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', otherPrincipal)).status, 404);
+
+    // Expired replay cursors recover the exact persisted reply even when the
+    // native runtime is offline and this principal only has read permission.
+    const outputPath = runPath(receipt.run_id) + '?include_prompt=true&include_output=true';
+    const outputResponse = await http(outputPath, bearer);
+    assert.equal(outputResponse.status, 200);
+    const outputSnapshot = await outputResponse.json() as {
+      run: { id: string; state: string }; prompt: string; last_seq: number; output: { text: string; through_seq: number };
+    };
+    assert.partialDeepStrictEqual(outputSnapshot, {
+      run: { id: receipt.run_id, state: 'succeeded' }, prompt: submission.prompt,
+      output: { text: fixtureReply, through_seq: outputSnapshot.last_seq },
+    });
+    assert.equal(Object.hasOwn(await (await http(runPath(receipt.run_id), bearer)).json(), 'output'), false);
+    assert.equal((await http(outputPath, otherPrincipal)).status, 404);
+    assert.equal((await http(runPath(receipt.run_id) + '?include_output=false', bearer)).status, 400);
+    assert.equal((await http(outputPath + '&unexpected=true', bearer)).status, 400);
+    const unprojected = await (await http(runPath(sameTimeLowId) + '?include_output=true', bearer)).json() as object;
+    assert.equal(Object.hasOwn(unprojected, 'output'), false, 'an incomplete legacy history has no fabricated output');
+    await owner.transaction().execute(async tx => {
+      await sql`SELECT id FROM harniqo.runs WHERE id = ${receipt.run_id}::uuid FOR UPDATE`.execute(tx);
+      await sql`UPDATE harniqo.runs SET events_pruned_through = last_seq WHERE id = ${receipt.run_id}::uuid`.execute(tx);
+      await sql`DELETE FROM harniqo.run_events WHERE run_id = ${receipt.run_id}::uuid`.execute(tx);
+    });
+    const expiredPath = runPath(receipt.run_id) + '/events?after=0&limit=4';
+    const expired = await http(expiredPath, bearer);
+    assert.equal(expired.status, 410);
+    assert.equal(expired.headers.get('cache-control'), 'no-store');
+    assert.partialDeepStrictEqual(await expired.json(), { code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' });
+    const resynced = await (await http(outputPath, bearer)).json();
+    assert.partialDeepStrictEqual(resynced, {
+      run: outputSnapshot.run, prompt: submission.prompt, last_seq: outputSnapshot.last_seq, output: outputSnapshot.output,
+    });
+    const tail = await http(runPath(receipt.run_id) + '/events?after=' + outputSnapshot.last_seq, bearer);
+    assert.equal(tail.status, 200);
+    assert.deepEqual(await tail.json(), { run_id: receipt.run_id, events: [], next_after: outputSnapshot.last_seq, has_more: false });
+    assert.equal((await http(expiredPath, otherPrincipal)).status, 404, 'retention metadata must not disclose another principal Run');
     await sql`UPDATE harniqo.project_memberships SET can_read = false
       WHERE principal_id = ${principalId}::uuid`.execute(owner);
     assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
+    assert.equal((await http(outputPath, bearer)).status, 403);
+    assert.equal((await http(expiredPath, bearer)).status, 403);
     assert.deepEqual(await (await http(readableList, bearer)).json(), { deployments: [] });
 
     if (!liveCredentials) {

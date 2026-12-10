@@ -288,6 +288,15 @@
             "schema": {
               "const": "true"
             }
+          },
+          {
+            "name": "include_output",
+            "in": "query",
+            "required": false,
+            "description": "Include the persisted text projection at this snapshot last_seq when one exists.",
+            "schema": {
+              "const": "true"
+            }
           }
         ]
       }
@@ -334,6 +343,16 @@
           },
           "default": {
             "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "CURSOR_EXPIRED: retained events no longer cover this cursor. retry_class is after_reconciliation; replace local text and cursor from an authorized snapshot requested with include_output=true and include_prompt=true before resuming.",
             "content": {
               "application/json": {
                 "schema": {

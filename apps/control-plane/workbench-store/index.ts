@@ -53,7 +53,8 @@ export type ReserveAndEnqueue = (
 
 export class RunStoreError extends Error {
   readonly code:
-    'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_FAILED' | 'IDEMPOTENCY_CONFLICT' | 'CAPABILITY_UNSUPPORTED' | 'QUOTA_EXCEEDED';
+    'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_FAILED' | 'IDEMPOTENCY_CONFLICT' | 'CAPABILITY_UNSUPPORTED' | 'QUOTA_EXCEEDED'
+    | 'CURSOR_EXPIRED';
   constructor(code: RunStoreError['code']) {
     super(code);
     this.code = code;
@@ -304,7 +305,8 @@ export function listSessionRuns(
   });
 }
 
-export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string, includePrompt = false): Promise<object> {
+export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
+  includePrompt = false, includeOutput = false): Promise<object> {
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
     const { rows } = await sql<{ snapshot: object }>`
@@ -321,7 +323,10 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string, 
         'last_seq', r.last_seq,
         'snapshot_at', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'pending_approvals', '[]'::jsonb, 'pending_inputs', '[]'::jsonb
-      ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``} AS snapshot
+      ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}
+      ${includeOutput ? sql`|| CASE WHEN r.output_text IS NOT NULL THEN
+        jsonb_build_object('output', jsonb_build_object('text', r.output_text, 'through_seq', r.last_seq))
+        ELSE '{}'::jsonb END` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);
@@ -339,8 +344,8 @@ export async function readRunEvents(
   }
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
-    const { rows } = await sql<{ events: (object & { seq: number })[] }>`
-      SELECT COALESCE((
+    const { rows } = await sql<{ events: (object & { seq: number })[]; events_pruned_through: number }>`
+      SELECT r.events_pruned_through::float8 AS events_pruned_through, COALESCE((
         SELECT jsonb_agg(to_jsonb(e) ORDER BY e.seq) FROM (
           SELECT v.event_id, v.run_id, v.seq,
             to_char(v.persisted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS persisted_at,
@@ -348,6 +353,7 @@ export async function readRunEvents(
           FROM harniqo.run_events v
           WHERE (v.organization_id, v.project_id, v.principal_id, v.run_id) =
             (r.organization_id, r.project_id, r.principal_id, r.id) AND v.seq > ${after}
+            AND ${after} >= r.events_pruned_through
           ORDER BY v.seq LIMIT ${limit + 1}
         ) e
       ), '[]'::jsonb) AS events
@@ -356,6 +362,7 @@ export async function readRunEvents(
         AND r.principal_id = ${scope.principalId} AND r.id = ${runId}`.execute(tx);
     const row = rows[0];
     if (!row) throw new RunStoreError('NOT_FOUND');
+    if (after < row.events_pruned_through) throw new RunStoreError('CURSOR_EXPIRED');
     const page = row.events.slice(0, limit);
     const events = page.map((event) => Object.fromEntries(Object.entries(event).filter(([, value]) => value !== null)));
     return { run_id: runId.toLowerCase(), events, next_after: page.at(-1)?.seq ?? after, has_more: row.events.length > limit };

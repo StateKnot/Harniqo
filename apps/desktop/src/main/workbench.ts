@@ -10,6 +10,7 @@ const maxRuns = 128;
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxReplyLength = 256 * 1024;
 const eventPageSize = 4;
+const maxEventPages = 256;
 const contractVersion = '0.1.0';
 
 type Target = HarnessDeployment & {
@@ -25,8 +26,8 @@ type Target = HarnessDeployment & {
 type RunLocation = {
   target: Target;
   deploymentRevisionId: string;
-  reply?: { last: number; after: number; text: string };
-  textRead?: Promise<string>;
+  reply?: { last: number; after: number; text: string; revision: number };
+  textRead?: Promise<void>;
   snapshot?: { revision: number; state: HarnessRun['state'] };
 };
 type Submission = { target: Target; input: string; sending: boolean };
@@ -155,6 +156,13 @@ export class DesktopWorkbench {
       cache: 'no-store',
     });
     if (response.status === expectedStatus) return jsonResponse(response);
+    if (response.status === 410 && new URL(path, this.origin).pathname.endsWith('/events')) {
+      const problem = await jsonResponse(response);
+      if (problem.code === 'CURSOR_EXPIRED' && problem.retry_class === 'after_reconciliation') {
+        throw new WorkbenchError('cursor_expired');
+      }
+      throw new WorkbenchError('business_unavailable');
+    }
     if (response.status === 404 && path.endsWith('/run-submissions:lookup')) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
@@ -375,11 +383,12 @@ export class DesktopWorkbench {
       }
       if (state === 'succeeded') {
         const last = snapshot.last_seq;
-        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1 || last > 256 * eventPageSize) {
+        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1) {
           throw new WorkbenchError('invalid_workbench_response');
         }
-        const reply = await this.readReply(path, runId, last, location);
-        if (reply) run.reply = reply;
+        const reply = await this.readReply(path, runId, last, revision, location);
+        run.revision = reply.revision;
+        if (reply.text) run.reply = reply.text;
         else run.message = '本次运行已结束，服务器未记录文本回复。';
       }
       return { run };
@@ -443,20 +452,61 @@ export class DesktopWorkbench {
     });
   }
 
-  private async readReply(path: string, runId: string, last: number, location: RunLocation): Promise<string> {
+  private async readReply(path: string, runId: string, last: number, revision: number, location: RunLocation) {
     if (location.reply && location.reply.last !== last) throw new WorkbenchError('invalid_workbench_response');
-    const progress = location.reply ??= { last, after: 0, text: '' };
-    if (progress.after === last) return progress.text;
-    location.textRead ??= this.readReplyPages(path, runId, progress).finally(() => { delete location.textRead; });
-    return location.textRead;
+    const progress = location.reply ??= { last, after: 0, text: '', revision };
+    progress.revision = Math.max(progress.revision, revision);
+    if (progress.after < last) {
+      location.textRead ??= this.readReplyPages(path, runId, progress, location).finally(() => { delete location.textRead; });
+      await location.textRead;
+    }
+    return { text: progress.text, revision: progress.revision };
   }
 
-  private async readReplyPages(path: string, runId: string, progress: NonNullable<RunLocation['reply']>): Promise<string> {
+  private async resyncReply(path: string, runId: string, progress: NonNullable<RunLocation['reply']>,
+    location: RunLocation, signal: AbortSignal): Promise<void> {
+    const snapshot = await this.request(`${path}?include_prompt=true&include_output=true`, 200, undefined, signal);
+    const raw = object(snapshot.run);
+    const scope = object(raw.scope);
+    const output = object(snapshot.output);
+    const { target } = location;
+    const last = snapshot.last_seq;
+    if (raw.id !== runId || raw.session_id !== target.session_id || raw.state !== 'succeeded'
+      || raw.deployment_revision_id !== location.deploymentRevisionId
+      || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id
+      || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < Math.max(progress.revision, location.snapshot?.revision ?? 1)
+      || typeof last !== 'number' || !Number.isSafeInteger(last) || last < progress.last
+      || Object.keys(output).length !== 2 || output.through_seq !== last
+      || typeof output.text !== 'string' || output.text.length > maxReplyLength) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    signal.throwIfAborted();
+    this.signal.signal.throwIfAborted();
+    // The snapshot replaces all previously assembled deltas. Mixing these two
+    // sources would duplicate text when retention expires between event pages.
+    Object.assign(progress, { last, after: last, text: output.text, revision: Number(raw.revision) });
+    location.snapshot = { revision: Number(raw.revision), state: 'succeeded' };
+  }
+
+  private async readReplyPages(path: string, runId: string, progress: NonNullable<RunLocation['reply']>,
+    location: RunLocation): Promise<void> {
     const deadline = AbortSignal.timeout(12_000);
     const { last } = progress;
+    let pages = 0;
     while (progress.after < last) {
+      deadline.throwIfAborted();
+      if (last - progress.after > maxEventPages * eventPageSize || pages >= maxEventPages) {
+        return this.resyncReply(path, runId, progress, location, deadline);
+      }
       let { after, text } = progress;
-      const result = await this.request(`${path}/events?after=${after}&limit=${eventPageSize}`, 200, undefined, deadline);
+      let result: Record<string, unknown>;
+      try {
+        result = await this.request(`${path}/events?after=${after}&limit=${eventPageSize}`, 200, undefined, deadline);
+      } catch (error) {
+        if (!(error instanceof WorkbenchError) || error.message !== 'cursor_expired') throw error;
+        return this.resyncReply(path, runId, progress, location, deadline);
+      }
+      pages++;
       if (result.run_id !== runId || !Array.isArray(result.events) || !result.events.length || result.events.length > eventPageSize) {
         throw new WorkbenchError('invalid_workbench_response');
       }
@@ -482,6 +532,5 @@ export class DesktopWorkbench {
       progress.after = after;
       progress.text = text;
     }
-    return progress.text;
   }
 }

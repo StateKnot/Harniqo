@@ -120,7 +120,8 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        '../workbench-execution/004-hermes-execution.sql', '../workbench-store/007-run-stop.sql']) {
+        '../workbench-execution/004-hermes-execution.sql', '../workbench-store/007-run-stop.sql',
+        '../workbench-store/008-event-retention.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES

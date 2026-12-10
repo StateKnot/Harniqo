@@ -190,6 +190,7 @@ async function transition(tx: Tx, job: HermesJob, run: RunRow, state: State, opt
   native?: ReturnType<typeof nativeSession>;
   reason?: string;
   writtenEvents?: number;
+  output?: string;
 } = {}) {
   const revision = Number(run.revision) + 1;
   const sequence = Number(run.last_seq) + (options.writtenEvents ?? 0) + 1;
@@ -197,7 +198,8 @@ async function transition(tx: Tx, job: HermesJob, run: RunRow, state: State, opt
     active_attempt_id = CASE WHEN ${isTerminal(state)} THEN NULL ELSE COALESCE(${options.attemptId ?? null}, active_attempt_id) END,
     native_session = COALESCE(${options.native ? JSON.stringify(options.native) : null}::jsonb, native_session),
     started_at = CASE WHEN ${state === 'running'} THEN COALESCE(started_at, statement_timestamp()) ELSE started_at END,
-    ended_at = CASE WHEN ${isTerminal(state)} THEN statement_timestamp() ELSE ended_at END
+    ended_at = CASE WHEN ${isTerminal(state)} THEN statement_timestamp() ELSE ended_at END,
+    output_text = CASE WHEN ${isTerminal(state)} THEN ${options.output ?? ''} ELSE output_text END
     WHERE id = ${job.runId}`.execute(tx);
   await appendEvent(tx, job, sequence, 'platform', {
     type: 'run.status_changed',
@@ -430,7 +432,7 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
       ...source, source_seq: count, type: 'attempt.result_observed',
       payload: { outcome: result.state === 'succeeded' ? 'completed' : result.state === 'cancelled' ? 'aborted' : 'failed' },
     });
-    await transition(tx, job, run, result.state, { writtenEvents: count });
+    await transition(tx, job, run, result.state, { writtenEvents: count, output: result.reply ?? '' });
     await sql`UPDATE harniqo.hermes_attempts SET released_at = statement_timestamp(),
       served_model = ${result.servedModel ?? null} WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);
     await finalizeReservation(tx, job);

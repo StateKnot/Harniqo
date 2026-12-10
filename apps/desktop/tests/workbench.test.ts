@@ -133,6 +133,130 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   assert.deepEqual(offsets, ['0', '4', '4']);
 });
 
+function completedSnapshot(last = 5, runRevision = 6) {
+  return { prompt: 'Original instruction', last_seq: last, run: { id: run, revision: runRevision,
+    state: 'succeeded', session_id: firstSession, scope: { organization_id: org, project_id: project },
+    deployment_revision_id: revision } };
+}
+
+async function replyRecoveryFixture(options: {
+  last?: number;
+  expiredAfter?: number;
+  singleEventPages?: boolean;
+  expiredResponse?: () => Response;
+  outputResponse?: () => Response;
+}) {
+  const last = options.last ?? 5;
+  const calls = { output: 0, events: [] as number[] };
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
+    assert.ok(init?.signal);
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    assert.equal(init?.method, undefined, 'recovery is read-only');
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_submit: false,
+    }] });
+    if (url.pathname.endsWith(`/sessions/${firstSession}/runs`)) return Response.json({ runs: [{
+      id: run, state: 'succeeded', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revision,
+      prompt_preview: 'Original instruction',
+    }], next_cursor: null });
+    if (url.pathname.endsWith(`/runs/${run}`)) {
+      assert.equal(url.searchParams.get('include_prompt'), 'true');
+      if (url.searchParams.get('include_output') !== 'true') return Response.json(completedSnapshot(last));
+      calls.output++;
+      assert.equal(calls.output, 1, 'one read must never loop through output snapshots');
+      return options.outputResponse?.() ?? Response.json({ ...completedSnapshot(last, 7),
+        output: { text: 'original complete reply', through_seq: last } });
+    }
+    assert.ok(url.pathname.endsWith(`/runs/${run}/events`));
+    const after = Number(url.searchParams.get('after'));
+    calls.events.push(after);
+    if (after === (options.expiredAfter ?? 0)) return options.expiredResponse?.()
+      ?? Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' }, { status: 410 });
+    const count = options.singleEventPages ? 1 : Math.min(4, last - after);
+    const next = after + count;
+    return Response.json({ run_id: run, next_after: next, has_more: next < last,
+      events: Array.from({ length: count }, (_, i) => ({ run_id: run, seq: after + i + 1,
+        ...(i === count - 1 ? { source: { run_id: run, type: 'text.delta', payload: { text: 'original ' } } } : {}),
+      })) });
+  }, build);
+  assert.equal((await workspace.list()).ok, true);
+  assert.equal((await workspace.history(deployment, undefined)).ok, true);
+  return { workspace, calls };
+}
+
+test('expired history replaces partial text with one complete snapshot and caches the recovered cursor', async () => {
+  for (const expiredAfter of [0, 4]) {
+    const { workspace, calls } = await replyRecoveryFixture({ expiredAfter });
+    const expected = { ok: true, run: { id: run, deploymentId: deployment, revision: 7, state: 'succeeded',
+      prompt: 'Original instruction', reply: 'original complete reply' } };
+    assert.deepEqual(await workspace.read(run), expected);
+    assert.deepEqual(await workspace.read(run), expected, 'repeated reads must not append cached text again');
+    assert.deepEqual(calls, { output: 1, events: expiredAfter === 0 ? [0] : [0, 4] });
+    workspace.close();
+  }
+});
+
+test('recovery rejects missing projections and mismatched snapshot identity, revision or cursor without retrying', async t => {
+  const good = () => ({ ...completedSnapshot(), output: { text: 'reply', through_seq: 5 } });
+  const invalid: [string, () => unknown][] = [
+    ['missing output', () => completedSnapshot()],
+    ['wrong organization', () => { const value = good(); value.run.scope.organization_id = project; return value; }],
+    ['wrong project', () => { const value = good(); value.run.scope.project_id = org; return value; }],
+    ['wrong session', () => { const value = good(); value.run.session_id = otherSession; return value; }],
+    ['wrong deployment revision', () => { const value = good(); value.run.deployment_revision_id = key; return value; }],
+    ['wrong Run', () => { const value = good(); value.run.id = key; return value; }],
+    ['nonterminal Run', () => { const value = good(); value.run.state = 'running'; return value; }],
+    ['revision regression', () => { const value = good(); value.run.revision = 5; return value; }],
+    ['cursor regression', () => { const value = good(); value.last_seq = value.output.through_seq = 4; return value; }],
+    ['unsafe cursor', () => { const value = good(); value.last_seq = value.output.through_seq = Number.MAX_SAFE_INTEGER + 1; return value; }],
+    ['output cursor mismatch', () => { const value = good(); value.output.through_seq = 4; return value; }],
+    ['oversize output', () => { const value = good(); value.output.text = 'a'.repeat(256 * 1024 + 1); return value; }],
+  ];
+  for (const [name, value] of invalid) await t.test(name, async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ outputResponse: () => Response.json(value()) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'invalid_workbench_response' });
+    assert.deepEqual(calls, { output: 1, events: [0] });
+    workspace.close();
+  });
+  await t.test('read authorization revoked', async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ outputResponse: () => new Response(null, { status: 403 }) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'access_denied' });
+    assert.deepEqual(calls, { output: 1, events: [0] });
+    workspace.close();
+  });
+  await t.test('an unrelated 410 does not trigger reconciliation', async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ expiredResponse: () =>
+      Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'automatic' }, { status: 410 }) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
+    assert.deepEqual(calls, { output: 0, events: [0] });
+    workspace.close();
+  });
+});
+
+test('large history and short event pages use a bounded snapshot recovery', async () => {
+  const large = await replyRecoveryFixture({ last: 1_000_000 });
+  const result = await large.workspace.read(run);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.run.reply, 'original complete reply');
+  assert.deepEqual(large.calls, { output: 1, events: [] });
+  assert.deepEqual(await large.workspace.read(run), result);
+  large.workspace.close();
+
+  const paged = await replyRecoveryFixture({ last: 300, expiredAfter: -1, singleEventPages: true });
+  const pagedResult = await paged.workspace.read(run);
+  assert.equal(pagedResult.ok, true);
+  if (pagedResult.ok) assert.equal(pagedResult.run.reply, 'original complete reply');
+  assert.equal(paged.calls.events.length, 256);
+  assert.equal(paged.calls.output, 1);
+  paged.workspace.close();
+});
+
 
 test('stopping a restored run retries the original command after a lost receipt without submitting a new run', async () => {
   const projectPath = `/v1/organizations/${org}/projects/${project}`;

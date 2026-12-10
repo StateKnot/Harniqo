@@ -66,8 +66,8 @@ python3 scripts/contracts/validate.py --write-openapi
 - `Run.succeeded` 表示 Agent 执行生命周期完成，业务成功由独立 VerificationResult 决定。Verifier 错误不能同时给业务成功分数。
 - Runner 上报的 `SourceEvent` 绑定 Attempt、流和租约。`attempt.result_observed` 报告原生结果，平台结合受信的执行核对决定终态。平台在业务事务内提交权威状态事件，首次受理在没有 Attempt 时写入 `accepted`、revision 1 和 seq 1。客户端收到的 `EventEnvelope` 携带平台分配的 event_id/seq，且只有 `platform` 或 `source` 一种内容。原生未知事件通过受限原始对象引用保留。
 - committed ACK 是每 `(attempt_id, stream_id)` 的最高连续提交序号。Schema 只能限制其整数形状，不能证明它没有越过缺口；平台必须根据持久记录计算。
-- 会话历史按 Run 的受理时间倒序读取，同一时刻按 Run ID 排序。客户端使用上一页的 `next_cursor`，每一页都复核当前主体的项目读取权限。部署目录使用 `include_history=true` 时同时返回可读目标和当前提交可用性。Run 快照使用 `include_prompt=true` 时带回该 Run 的原始指令。
-- 游标失效时，重新授权获取同一数据库快照内的 Run、当前可见待处理交互和 `last_seq`，再从该游标补取。每类交互最多 32 条，平台在创建时限制数量，快照必须完整返回当前可见范围。已过期或不再属于当前 Attempt 的交互不能用于响应。历史正文的保留与恢复按 M3 验收。
+- 会话历史按 Run 的受理时间倒序读取，同一时刻按 Run ID 排序。客户端使用上一页的 `next_cursor`，每一页都复核当前主体的项目读取权限。部署目录使用 `include_history=true` 时同时返回可读目标和当前提交可用性。Run 快照使用 `include_prompt=true` 时带回原始指令；`include_output=true` 且已有持久正文投影时返回 `output`，包含最多 262144 字符的 `text`（可为空）与安全整数 `through_seq`。投影和 Run 在同一数据库快照读取，`through_seq` 必须等于该快照的 `last_seq`；此跨字段关系须由运行时验证。缺失 `output` 不能解释为空回复或据此跳过未读事件。
+- 事件游标超出保留窗口返回 HTTP 410、`CURSOR_EXPIRED`、`retry_class=after_reconciliation`。客户端重新授权请求 `include_output=true&include_prompt=true`，获取同一数据库快照内的 Run、正文、当前可见待处理交互和 `last_seq`；用投影**替换**本地正文并重设游标，再补取后续事件，避免重复拼接或从已裁剪的事件恢复空回复。每类交互最多 32 条，平台在创建时限制数量，快照必须完整返回当前可见范围。已过期或不再属于当前 Attempt 的交互不能用于响应。
 - 相同 Workspace 的连续 Run 可以保留状态且只允许一个写者；Assignment/Grant 绑定平台恢复 epoch、工作区、实例、owner、租约代次和 scope。新操作逐次核对撤权与当前代次。
 - `DeploymentRevision` 固定部署归属、两个发行包、集成模式、配置修订和执行目标；RuntimeInstance、部署能力、提交请求、Run 及 Assignment 均关联该修订。受理和派发前分别核对修订、配置和目标，避免排队中的 Run 误用替换目标。配置或目标改变须创建新修订并重新解析能力。未知的必需能力拒绝派发。`strong_stop` 要求该修订的 `reliable_stop` 为 supported，且满足后端的资源停止保证。受管不可信 KVM 要求 `workspace_vm`；外部服务至少需有独立可验证的 `process_tree`，并只操作该执行获准的资源。原生 abort 或断开流最多提供原生逻辑停止证据。
 - `StopReceipt` 的 stopping/reconciling 返回 `stop_confirmed=false`，cancelled 返回 true。已确认终态不因迟到取消或完成而改写；终态前修订不符且无幂等重放结果时返回 `VALIDATION_FAILED`，客户端读取当前快照。Attempt 的 stop_evidence_id 引用受信资源证据。未启动取消须原子关闭或隔离仍可生效的派发，失联时保持 reconciling。

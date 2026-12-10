@@ -67,6 +67,7 @@ const problems = {
   IDEMPOTENCY_CONFLICT: [409, 'This command key has been used for another request.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
+  CURSOR_EXPIRED: [410, 'This event cursor has expired. Read the Run snapshot before continuing.'],
   UPSTREAM_UNAVAILABLE: [503, 'A required platform resource is temporarily unavailable.'],
   INTERNAL_ERROR: [500, 'The platform could not complete the request.'],
 } as const;
@@ -100,7 +101,8 @@ function sendProblem(reply: FastifyReply, code: ProblemCode) {
   const [status, message] = problems[code];
   const problem = {
     code, request_id: randomUUID(), message,
-    retry_class: code === 'UPSTREAM_UNAVAILABLE' ? 'idempotent_transport' : 'never',
+    retry_class: code === 'UPSTREAM_UNAVAILABLE' ? 'idempotent_transport'
+      : code === 'CURSOR_EXPIRED' ? 'after_reconciliation' : 'never',
   };
   if (!validateProblem(problem)) throw new Error('invalid_workbench_problem');
   if (code === 'UNAUTHENTICATED') reply.header('www-authenticate', 'Bearer');
@@ -132,8 +134,8 @@ function queryInteger(value: unknown, fallback: number, min: number, max: number
   return number;
 }
 
-function queryOptIn(query: Record<string, unknown>, name: string): boolean {
-  if (Object.keys(query).some(key => key !== name) || (query[name] !== undefined && query[name] !== 'true')) {
+function queryOptIn(query: Record<string, unknown>, name: string, allowed: readonly string[] = [name]): boolean {
+  if (Object.entries(query).some(([key, value]) => !allowed.includes(key) || value !== 'true')) {
     throw new WorkbenchProblem('VALIDATION_FAILED');
   }
   return query[name] === 'true';
@@ -237,8 +239,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
-    const includePrompt = queryOptIn(request.query, 'include_prompt');
-    return sendContract(reply, 'RunSnapshot', await readRunSnapshot(db, scope, identifier(request.params.runId), includePrompt));
+    const allowed = ['include_prompt', 'include_output'];
+    const includePrompt = queryOptIn(request.query, 'include_prompt', allowed);
+    const includeOutput = queryOptIn(request.query, 'include_output', allowed);
+    return sendContract(reply, 'RunSnapshot', await readRunSnapshot(db, scope,
+      identifier(request.params.runId), includePrompt, includeOutput));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/events', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

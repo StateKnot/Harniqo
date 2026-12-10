@@ -10,6 +10,7 @@ import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, W
 import { acceptRun, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { assignHermesJob, executeHermesAssignment, listHermesAssignments } from './index.ts';
 import type { HermesJob, OpenAuthorizedExecution } from './index.ts';
+import { pruneRunEvents } from '../workbench-retention.ts';
 
 function database(url: URL) {
   return new Kysely<unknown>({ dialect: new PostgresDialect({
@@ -58,7 +59,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -309,6 +310,55 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(await executeHermesAssignment(worker, next, open), 'terminal');
     assert.equal((await readRunSnapshot(control, scope, next.runId) as { run: { state: string } }).run.state, 'cancelled');
     assert.equal(stopCalls, 4, 'the recovered identity resumes cancellation of the same writer');
+
+    // Terminal output survives both partial and complete event replay expiry.
+    const beforePrune = await readRunSnapshot(control, scope, job.runId, true, true) as {
+      last_seq: number; output: { text: string; through_seq: number };
+    };
+    assert.deepEqual(beforePrune.output, { text: nativeOutput, through_seq: beforePrune.last_seq });
+    await sql`UPDATE harniqo.runs SET ended_at = statement_timestamp() - interval '31 days'
+      WHERE id = ${job.runId}`.execute(owner);
+    const preview = await pruneRunEvents(owner, scope, { maxEvents: 2 });
+    assert.equal(preview.prunedEvents, 2);
+    assert.equal((await readRunEvents(control, scope, job.runId, 0, 1) as { next_after: number }).next_after, 1);
+    await assert.rejects(pruneRunEvents(worker, scope, { apply: true }), /retention_owner_required/u);
+    await assert.rejects(sql`DELETE FROM harniqo.run_events WHERE run_id = ${job.runId}`.execute(control), { code: '42501' });
+    assert.equal((await pruneRunEvents(owner, { ...scope, projectId: randomUUID() }, { apply: true })).prunedRuns, 0);
+    assert.equal((await pruneRunEvents(owner, scope, { apply: true, maxEvents: 2 })).prunedEvents, 2);
+    await assert.rejects(readRunEvents(control, scope, job.runId), { code: 'CURSOR_EXPIRED' });
+    assert.equal((await readRunEvents(control, scope, job.runId, 2, 1) as { next_after: number }).next_after, 3);
+    assert.equal((await pruneRunEvents(owner, scope, { apply: true })).prunedEvents, beforePrune.last_seq - 2);
+    assert.deepEqual(await readRunEvents(control, scope, job.runId, beforePrune.last_seq), {
+      run_id: job.runId, events: [], next_after: beforePrune.last_seq, has_more: false,
+    });
+    assert.deepEqual((await readRunSnapshot(control, scope, job.runId, true, true) as { output: unknown }).output, beforePrune.output);
+
+    // Old Workers can finish after the migration. Backfill only a complete
+    // legacy stream; a missing prefix cannot be treated as an empty reply.
+    await sql`UPDATE harniqo.runs SET output_text = NULL, ended_at = statement_timestamp() - interval '31 days'
+      WHERE id IN (${finishes.runId}, ${next.runId})`.execute(owner);
+    await sql`DELETE FROM harniqo.run_events WHERE run_id = ${next.runId} AND seq = 1`.execute(owner);
+    const legacy = await pruneRunEvents(owner, scope, { apply: true });
+    assert.equal(legacy.backfilled, 1);
+    assert.equal(legacy.skipped, 1);
+    assert.equal((await readRunSnapshot(control, scope, finishes.runId, true, true) as { output: { text: string } }).output.text, nativeOutput);
+    assert.equal(Object.hasOwn(await readRunSnapshot(control, scope, next.runId, true, true), 'output'), false);
+    assert.equal((await readRunSnapshot(control, scope, another.runId) as { run: { state: string } }).run.state, 'accepted');
+
+    // A skipped legacy row cannot permanently hide later eligible histories.
+    await sql`UPDATE harniqo.runs SET ended_at = statement_timestamp() WHERE id = ${next.runId}`.execute(owner);
+    const [skippedId, healthyId] = [stopping.runId, concurrent.runId].sort();
+    await sql`UPDATE harniqo.runs SET ended_at = statement_timestamp() - interval '31 days'
+      WHERE id IN (${skippedId!}, ${healthyId!})`.execute(owner);
+    await sql`UPDATE harniqo.runs SET output_text = NULL WHERE id = ${skippedId!}`.execute(owner);
+    await sql`DELETE FROM harniqo.run_events WHERE run_id = ${skippedId!} AND seq = 1`.execute(owner);
+    const firstWindow = await pruneRunEvents(owner, scope, { apply: true, maxRuns: 1 });
+    assert.equal(firstWindow.skipped, 1);
+    assert.equal(firstWindow.nextAfter, skippedId);
+    assert.equal(firstWindow.hasMore, true);
+    const secondWindow = await pruneRunEvents(owner, scope, { apply: true, maxRuns: 1, after: firstWindow.nextAfter! });
+    assert.equal(secondWindow.prunedRuns, 1);
+    assert.equal(secondWindow.nextAfter, healthyId);
   } finally {
     await Promise.allSettled([
       producer?.stop({ graceful: false }), consumer?.stop({ graceful: false }),

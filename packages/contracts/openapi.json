@@ -288,6 +288,15 @@
             "schema": {
               "const": "true"
             }
+          },
+          {
+            "name": "include_output",
+            "in": "query",
+            "required": false,
+            "description": "Include the persisted text projection at this snapshot last_seq when one exists.",
+            "schema": {
+              "const": "true"
+            }
           }
         ]
       }
@@ -334,6 +343,16 @@
           },
           "default": {
             "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "CURSOR_EXPIRED: retained events no longer cover this cursor. retry_class is after_reconciliation; replace local text and cursor from an authorized snapshot requested with include_output=true and include_prompt=true before resuming.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4241,6 +4260,26 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 65536
+          },
+          "output": {
+            "description": "Persisted text projection, present only when include_output=true and a projection exists. through_seq must equal this snapshot last_seq; both are read atomically.",
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 262144
+              },
+              "through_seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "text",
+              "through_seq"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

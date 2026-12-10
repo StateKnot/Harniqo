@@ -75,3 +75,15 @@ provided, it submits the actual form against a live HTTPS endpoint and verifies
 successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
+
+Completed Hermes replies normally resume from the last validated event page.
+When the server returns `410 CURSOR_EXPIRED` with `after_reconciliation`, the
+desktop reads one Run snapshot with `include_prompt=true&include_output=true`
+under the existing read deadline. It validates the Run's organization, project,
+session, deployment revision, succeeded state, non-regressing revision and the
+output's exact event position before replacing the full cached text and cursor.
+Missing or invalid projections fail visibly instead of presenting a partial
+reply. Very long histories and the 256-page event budget use the same bounded
+snapshot path. Ordinary history remains compatible with servers that still
+provide the complete event stream. Recovery does not submit commands or change
+the platform sign-in and business-transport boundaries.

@@ -3261,6 +3261,257 @@
         "can_stop": "true"
       },
       "expected_keyword": "type"
+    },
+    {
+      "id": "valid-RunSnapshot-output",
+      "schema": "RunSnapshot",
+      "valid": true,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "Persisted reply.",
+          "through_seq": 4
+        }
+      }
+    },
+    {
+      "id": "valid-RunSnapshot-empty-output",
+      "schema": "RunSnapshot",
+      "valid": true,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": 4
+        }
+      }
+    },
+    {
+      "id": "invalid-RunSnapshot-output-negative-sequence",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": -1
+        }
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "invalid-RunSnapshot-output-unsafe-sequence",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": 9007199254740992
+        }
+      },
+      "expected_keyword": "maximum"
+    },
+    {
+      "id": "invalid-RunSnapshot-output-text-type",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": null,
+          "through_seq": 4
+        }
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "invalid-RunSnapshot-output-extra-field",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "running",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": "00000000-0000-4000-8000-000000000005",
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": 4,
+          "native_token": "synthetic-only"
+        }
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }
