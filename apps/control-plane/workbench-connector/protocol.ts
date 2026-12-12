@@ -1,5 +1,7 @@
 import { validManifest, validChunk, validOffset, validArtifacts } from './file-protocol.ts';
 import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
+import { validNativeCursor, validNativeEventPage } from './event-protocol.ts';
+import type { NativeEventPage } from './event-protocol.ts';
 import type { HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 
@@ -34,6 +36,7 @@ export type ConnectorRequest = {
   | { operation: 'ack_artifacts'; payload: { files: ExecutionFile[] } }
   | { operation: 'lookup_start'; payload: { requestSha256: string } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
+  | { operation: 'read_native_events'; payload: { nativeRunId: string; after: number | null } }
   | { operation: 'read_reply'; payload: { run: HermesCompletedRun } }
   | { operation: 'confirm_terminal' | 'request_stop'; payload: { nativeRunId: string } }
 );
@@ -54,6 +57,7 @@ export type ConnectorResults = {
   start: { nativeRunId: string; replayed: boolean };
   lookup_start: { nativeRunId: string | null };
   inspect: HermesRun;
+  read_native_events: { nativeRunId: string; page: NativeEventPage };
   read_reply: { reply: string | null };
   confirm_terminal: { proof: ConnectorTerminalProof | null };
   request_stop: { proof: ConnectorTerminalProof | null };
@@ -151,6 +155,10 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
       valid = exactKeys(payload, ['nativeRunId', 'nativeSessionId']) && payload.nativeSessionId === assignment.nativeSessionId
         && typeof payload.nativeRunId === 'string' && runId.test(payload.nativeRunId);
       break;
+    case 'read_native_events':
+      valid = exactKeys(payload, ['nativeRunId', 'after']) && typeof payload.nativeRunId === 'string'
+        && payload.nativeRunId.length === 36 && runId.test(payload.nativeRunId) && validNativeCursor(payload.after);
+      break;
     case 'lookup_start':
       valid = exactKeys(payload, ['requestSha256']) && typeof payload.requestSha256 === 'string'
         && payload.requestSha256.length === 64 && /^[0-9a-f]{64}$/u.test(payload.requestSha256);
@@ -224,6 +232,12 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
     case 'inspect': {
       const run = nativeRun(result, request.assignment);
       valid = !!run && run.nativeRunId === (request.payload as { nativeRunId: string }).nativeRunId;
+      break;
+    }
+    case 'read_native_events': {
+      const payload = request.payload as { nativeRunId: string; after: number | null };
+      if (result.nativeRunId !== payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
+      valid = exactKeys(result, ['nativeRunId', 'page']) && validNativeEventPage(result.page, payload.after);
       break;
     }
     case 'lookup_start':

@@ -2319,7 +2319,10 @@
               "$ref": "#/$defs/Timestamp"
             },
             "type": {
-              "const": "text.delta"
+              "enum": [
+                "text.delta",
+                "text.preview_delta"
+              ]
             },
             "payload": {
               "$ref": "#/$defs/TextDeltaPayload"

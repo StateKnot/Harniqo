@@ -3,8 +3,9 @@ import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload } from './files';
 import type { FrozenFile } from './files';
+import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, WorkspaceResult } from '../shared/interface';
+import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -14,6 +15,8 @@ const maxDeployments = 100;
 const maxRuns = 128;
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxReplyLength = 256 * 1024;
+const maxPreviewUnits = 64 * 1024;
+const maxVisibleTools = 12;
 const eventPageSize = 4;
 const maxEventPages = 256;
 const contractVersion = '0.1.0';
@@ -40,7 +43,17 @@ type Submission = { target: Target; input: string; sending: boolean; handles: st
   snapshotKey: string; snapshotId?: string; attempted?: boolean };
 type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
 
-class WorkbenchError extends Error {}
+type Follow = {
+  runId: string;
+  controller: AbortController;
+  after: number;
+  busy: boolean;
+  run?: HarnessRun;
+  frames?: AsyncGenerator<RunStreamFrame[]>;
+  recent: Map<number, string>;
+  reconcile: boolean;
+  legacy?: RunLocation;
+};
 
 export function httpsApiOrigin(input: unknown): string | undefined {
   if (typeof input !== 'string' || input.length > 2048
@@ -127,6 +140,7 @@ function sessionPath(target: Target): string {
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private targets = new Map<string, Target>();
+  private readonly follows = new Map<string, Follow>();
   private readonly runs = new Map<string, RunLocation>();
   private readonly submissions = new Map<string, Submission>();
   private readonly acceptedSubmissions = new Map<string, { command: Submission; run: HarnessRun }>();
@@ -150,6 +164,7 @@ export class DesktopWorkbench {
 
   close(): void {
     this.signal.abort();
+    for (const key of this.follows.keys()) this.unfollow(key);
     this.files.close();
     this.accessToken = '';
     this.targets.clear();
@@ -165,14 +180,14 @@ export class DesktopWorkbench {
     this.signal.signal.throwIfAborted();
     const response = await this.transport(new URL(path, this.origin), {
       ...init,
-      headers: { ...init?.headers, accept: 'application/json', authorization: `Bearer ${this.accessToken}` },
+      headers: { accept: 'application/json', ...init?.headers, authorization: `Bearer ${this.accessToken}` },
       signal: AbortSignal.any([this.signal.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]),
       redirect: 'error',
       credentials: 'omit',
       cache: 'no-store',
     });
     if (response.status === expectedStatus) return response;
-    if (response.status === 410 && new URL(path, this.origin).pathname.endsWith('/events')) {
+    if (response.status === 410 && /\/(?:events|stream)$/u.test(new URL(path, this.origin).pathname)) {
       const problem = await jsonResponse(response);
       if (problem.code === 'CURSOR_EXPIRED' && problem.retry_class === 'after_reconciliation') {
         throw new WorkbenchError('cursor_expired');
@@ -280,7 +295,11 @@ export class DesktopWorkbench {
       ? previous : { target, deploymentRevisionId };
     this.runs.delete(id);
     this.runs.set(id, location);
-    if (this.runs.size > maxRuns) this.runs.delete(this.runs.keys().next().value!);
+    if (this.runs.size > maxRuns) {
+      const active = new Set([...this.follows.values()].map(follow => follow.runId));
+      const oldest = [...this.runs.keys()].find(runId => !active.has(runId));
+      if (oldest) this.runs.delete(oldest);
+    }
   }
 
   history(deploymentId: unknown, cursor: unknown): Promise<WorkspaceResult<HarnessRunHistoryPage>> {
@@ -550,6 +569,32 @@ export class DesktopWorkbench {
     });
   }
 
+  private snapshotRun(runId: string, location: RunLocation, snapshot: Record<string, unknown>): HarnessRun {
+    const { target } = location;
+    const raw = object(snapshot.run);
+    const scope = object(raw.scope);
+    const state = HARNESS_RUN_STATES.find(candidate => candidate === raw.state);
+    if (raw.id !== runId || raw.session_id !== target.session_id
+      || raw.deployment_revision_id !== location.deploymentRevisionId
+      || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || !state
+      || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    const revision = Number(raw.revision);
+    const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+    // Concurrent detail readers must not replace a newer revision with an older response.
+    if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
+    if (['succeeded', 'failed', 'cancelled'].includes(state)) {
+      for (const [key, command] of this.stops) if (command.runId === runId) this.stops.delete(key);
+    }
+    if (snapshot.prompt !== undefined) {
+      if (typeof snapshot.prompt !== 'string' || snapshot.prompt.length > 131072
+        || [...snapshot.prompt].length > 65536) throw new WorkbenchError('invalid_workbench_response');
+      run.prompt = snapshot.prompt;
+    }
+    return run;
+  }
+
   read(runId: unknown) {
     return this.result(async () => {
       if (typeof runId !== 'string' || !uuid.test(runId)) throw new WorkbenchError('invalid_workbench_input');
@@ -558,39 +603,206 @@ export class DesktopWorkbench {
       const { target } = location;
       const path = `${projectPath(target)}/runs/${runId}`;
       const snapshot = await this.request(`${path}?include_prompt=true`, 200);
-      const raw = object(snapshot.run);
-      const scope = object(raw.scope);
-      const state = HARNESS_RUN_STATES.find(candidate => candidate === raw.state);
-      if (raw.id !== runId || raw.session_id !== target.session_id
-        || raw.deployment_revision_id !== location.deploymentRevisionId
-        || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || !state
-        || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1) {
-        throw new WorkbenchError('invalid_workbench_response');
-      }
-      const revision = Number(raw.revision);
-      const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
-      // Concurrent detail readers must not replace a newer revision with an older response.
-      if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
-      if (['succeeded', 'failed', 'cancelled'].includes(state)) {
-        for (const [key, command] of this.stops) if (command.runId === runId) this.stops.delete(key);
-      }
-      if (snapshot.prompt !== undefined) {
-        if (typeof snapshot.prompt !== 'string' || snapshot.prompt.length > 131072
-          || [...snapshot.prompt].length > 65536) throw new WorkbenchError('invalid_workbench_response');
-        run.prompt = snapshot.prompt;
-      }
+      const run = this.snapshotRun(runId, location, snapshot);
+      const { state, revision } = run;
       if (state === 'succeeded') {
         const last = snapshot.last_seq;
         if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1) {
           throw new WorkbenchError('invalid_workbench_response');
         }
-        const reply = await this.readReply(path, runId, last, revision, location);
+        const reply = await this.readReply(path, runId, last, revision!, location);
         run.revision = reply.revision;
         if (reply.text) run.reply = reply.text;
         else run.message = '本次运行已结束，服务器未记录文本回复。';
       }
       return { run };
     });
+  }
+
+  /** A renderer can own at most two readers (the selected Run and its background submission).
+   * Each pull is backpressured by IPC; only this process owns credentials, cursors and sockets. */
+  follow(runId: unknown, key: unknown): Promise<WorkspaceResult<{ run: HarnessRun }>> {
+    return this.result(async () => {
+      if (typeof runId !== 'string' || typeof key !== 'string' || !uuid.test(key)) throw new WorkbenchError('invalid_workbench_input');
+      const location = this.runs.get(runId);
+      if (!location) throw new WorkbenchError('invalid_workbench_input');
+      let follow = this.follows.get(key);
+      if (!follow) {
+        if (this.follows.size >= 2) throw new WorkbenchError('invalid_workbench_input');
+        follow = { runId, after: 0, controller: new AbortController(), busy: false, recent: new Map(), reconcile: false };
+        this.follows.set(key, follow);
+      }
+      if (follow.runId !== runId || follow.busy) throw new WorkbenchError('invalid_workbench_input');
+      const path = `${projectPath(location.target)}/runs/${runId}`;
+      follow.busy = true;
+      try {
+        const run = await this.nextUpdate(path, location, follow);
+        follow.controller.signal.throwIfAborted();
+        if (['succeeded', 'failed', 'cancelled'].includes(run.state)) this.unfollow(key);
+        return { run: { ...run } };
+      } catch (error) {
+        if (follow.frames) {
+          await follow.frames.return(undefined);
+          delete follow.frames;
+        }
+        if (error instanceof WorkbenchError && error.message !== 'business_unavailable' && this.follows.get(key) === follow) this.unfollow(key);
+        throw error;
+      } finally {
+        follow.busy = false;
+      }
+    });
+  }
+
+  unfollow(key: unknown): void {
+    if (typeof key !== 'string') return;
+    const follow = this.follows.get(key);
+    if (!follow) return;
+    this.follows.delete(key);
+    follow.controller.abort();
+    void follow.frames?.return(undefined).catch(() => {});
+  }
+
+  private async nextUpdate(path: string, location: RunLocation, follow: Follow): Promise<HarnessRun> {
+    const signal = follow.controller.signal;
+    for (;;) {
+      signal.throwIfAborted();
+      if (!follow.run || follow.reconcile) {
+        const snapshot = await this.request(`${path}?include_prompt=true&include_output=true`, 200, undefined, signal);
+        const run = this.snapshotRun(follow.runId, location, snapshot);
+        const last = snapshot.last_seq;
+        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < Math.max(1, follow.after)
+          || run.revision! < (follow.run?.revision ?? 1)) throw new WorkbenchError('invalid_workbench_response');
+        if (snapshot.output !== undefined) {
+          const output = object(snapshot.output);
+          if (output.through_seq !== last || typeof output.text !== 'string' || (output.text.length > maxReplyLength && [...output.text].length > maxReplyLength)) {
+            throw new WorkbenchError('invalid_workbench_response');
+          }
+          run.reply = output.text;
+          follow.after = last;
+          follow.recent.clear();
+        } else if (follow.reconcile) {
+          throw new WorkbenchError('invalid_workbench_response');
+        } else if (run.state === 'succeeded') {
+          // Older completed Runs can have only retained event pages. Keep page progress across failed pulls.
+          follow.legacy ??= { target: location.target, deploymentRevisionId: location.deploymentRevisionId };
+          const reply = await this.readReply(path, follow.runId, last, run.revision!, follow.legacy, signal);
+          run.reply = reply.text;
+          run.revision = reply.revision;
+        }
+        if (run.state === 'succeeded' && !run.reply) run.message = '本次运行已结束，服务器未记录文本回复。';
+        follow.reconcile = false;
+        follow.run = run;
+        return run;
+      }
+      if (!follow.frames) {
+        const lifetime = Math.max(1, Math.min(2_147_483_647, this.expiry - Date.now()));
+        const connection = AbortSignal.any([signal, this.signal.signal, AbortSignal.timeout(lifetime)]);
+        const handshake = new AbortController();
+        const timer = setTimeout(() => handshake.abort(), 8000);
+        try {
+          const headers = { accept: 'text/event-stream', 'last-event-id': String(follow.after) };
+          const response = await this.response(`${path}/stream?after=${follow.after}`, 200, { headers }, AbortSignal.any([connection, handshake.signal]), lifetime);
+          follow.frames = runStreamFrames(response, connection);
+        } catch (error) {
+          if (!(error instanceof WorkbenchError) || error.message !== 'cursor_expired') throw error;
+          follow.reconcile = true;
+          continue;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      const batch = await follow.frames.next();
+      if (batch.done) throw new WorkbenchError('business_unavailable');
+      let changed = false;
+      for (const frame of batch.value) {
+        const { seq, envelope } = frame;
+        const eventId = identifier(envelope.event_id);
+        if (seq !== envelope.seq || envelope.run_id !== follow.runId || (envelope.platform === undefined) === (envelope.source === undefined)) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        if (seq <= follow.after) {
+          if (follow.recent.has(seq) && follow.recent.get(seq) !== eventId) throw new WorkbenchError('invalid_workbench_response');
+          continue;
+        }
+        if ([...follow.recent.values()].includes(eventId)) throw new WorkbenchError('invalid_workbench_response');
+        if (seq !== follow.after + 1) {
+          await follow.frames.return(undefined);
+          delete follow.frames;
+          follow.reconcile = true;
+          break;
+        }
+        const visible = envelope.platform !== undefined
+          ? this.applyStatus(follow.run, location, envelope.platform)
+          : this.applySource(follow.run, location.target, envelope.source);
+        changed ||= visible;
+        follow.after = seq;
+        if (follow.recent.size >= 128) follow.recent.delete(follow.recent.keys().next().value!);
+        follow.recent.set(seq, eventId);
+      }
+      if (changed && !follow.reconcile) {
+        if (follow.run.state === 'succeeded' && !follow.run.reply) follow.run.message = '本次运行已结束，服务器未记录文本回复。';
+        return follow.run;
+      }
+    }
+  }
+
+  private applyStatus(run: HarnessRun, location: RunLocation, event: unknown): boolean {
+    const platform = object(event);
+    const payload = object(platform.payload);
+    const state = HARNESS_RUN_STATES.find(candidate => candidate === payload.state);
+    const revision = payload.run_revision;
+    if (platform.type !== 'run.status_changed' || !state || typeof revision !== 'number' || !Number.isSafeInteger(revision)
+      || revision < 1 || (revision === run.revision && state !== run.state)) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    if (revision > run.revision!) {
+      Object.assign(run, { revision, state });
+      if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
+      if (['succeeded', 'failed', 'cancelled'].includes(state)) {
+        delete run.preview;
+        for (const [key, command] of this.stops) if (command.runId === run.id) this.stops.delete(key);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private applySource(run: HarnessRun, target: Target, event: unknown): boolean {
+    const source = object(event);
+    const scope = object(source.scope);
+    if (source.run_id !== run.id || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    if (source.type === 'tool.completed') {
+      const item = object(source.payload);
+      const outcomes = ['succeeded', 'failed', 'denied', 'cancelled'] as const;
+      const outcome = outcomes.find(value => value === item.outcome);
+      if (typeof item.tool_call_id !== 'string' || !item.tool_call_id.length || [...item.tool_call_id].length > 256 || !outcome
+        || typeof item.elapsed_ms !== 'number' || !Number.isSafeInteger(item.elapsed_ms) || item.elapsed_ms < 0 || item.elapsed_ms > 604800000) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      const tool: HarnessToolResult = { callId: item.tool_call_id.replace(/[\p{Cc}\p{Cf}]/gu, '�'), outcome, elapsedMs: item.elapsed_ms };
+      run.tools = [...(run.tools ?? []).slice(1 - maxVisibleTools), tool];
+      return true;
+    }
+    if (source.type !== 'text.delta' && source.type !== 'text.preview_delta') return false;
+    const payload = object(source.payload);
+    identifier(payload.block_id);
+    const { text } = payload;
+    if (typeof text !== 'string' || !text.length || text.length > 131072 || (text.length > 65536 && [...text].length > 65536)) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    if (source.type === 'text.preview_delta') {
+      if (run.reply || ['succeeded', 'failed', 'cancelled'].includes(run.state)) return false;
+      const preview = (run.preview ?? '') + text;
+      run.preview = preview.length <= maxPreviewUnits ? preview : '…' + preview.slice(1 - maxPreviewUnits).replace(/^[\uDC00-\uDFFF]/u, '');
+    } else {
+      const body = (run.reply ?? '') + text;
+      if (body.length > maxReplyLength && [...body].length > maxReplyLength) throw new WorkbenchError('invalid_workbench_response');
+      run.reply = body;
+      delete run.preview;
+    }
+    return true;
   }
 
   stop(runId: unknown, revision: unknown, key: unknown): Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>> {
@@ -650,12 +862,12 @@ export class DesktopWorkbench {
     });
   }
 
-  private async readReply(path: string, runId: string, last: number, revision: number, location: RunLocation) {
+  private async readReply(path: string, runId: string, last: number, revision: number, location: RunLocation, signal?: AbortSignal) {
     if (location.reply && location.reply.last !== last) throw new WorkbenchError('invalid_workbench_response');
     const progress = location.reply ??= { last, after: 0, text: '', revision };
     progress.revision = Math.max(progress.revision, revision);
     if (progress.after < last) {
-      location.textRead ??= this.readReplyPages(path, runId, progress, location).finally(() => { delete location.textRead; });
+      location.textRead ??= this.readReplyPages(path, runId, progress, location, signal).finally(() => { delete location.textRead; });
       await location.textRead;
     }
     return { text: progress.text, revision: progress.revision };
@@ -675,7 +887,7 @@ export class DesktopWorkbench {
       || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < Math.max(progress.revision, location.snapshot?.revision ?? 1)
       || typeof last !== 'number' || !Number.isSafeInteger(last) || last < progress.last
       || Object.keys(output).length !== 2 || output.through_seq !== last
-      || typeof output.text !== 'string' || output.text.length > maxReplyLength) {
+      || typeof output.text !== 'string' || (output.text.length > maxReplyLength && [...output.text].length > maxReplyLength)) {
       throw new WorkbenchError('invalid_workbench_response');
     }
     signal.throwIfAborted();
@@ -687,8 +899,8 @@ export class DesktopWorkbench {
   }
 
   private async readReplyPages(path: string, runId: string, progress: NonNullable<RunLocation['reply']>,
-    location: RunLocation): Promise<void> {
-    const deadline = AbortSignal.timeout(12_000);
+    location: RunLocation, signal?: AbortSignal): Promise<void> {
+    const deadline = AbortSignal.any([AbortSignal.timeout(12_000), ...(signal ? [signal] : [])]);
     const { last } = progress;
     let pages = 0;
     while (progress.after < last) {

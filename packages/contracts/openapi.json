@@ -3903,7 +3903,10 @@
                 "$ref": "#/components/schemas/Timestamp"
               },
               "type": {
-                "const": "text.delta"
+                "enum": [
+                  "text.delta",
+                  "text.preview_delta"
+                ]
               },
               "payload": {
                 "$ref": "#/components/schemas/TextDeltaPayload"

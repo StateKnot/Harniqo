@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import test from 'node:test';
 import { HermesAdapter } from './adapter.ts';
 import type { HermesAdapterOptions, HermesCompletedRun } from './adapter.ts';
 
-type NativeResponse = { status: number; data?: unknown; raw?: Buffer; hold?: boolean };
+type NativeResponse = { status: number; data?: unknown; raw?: Buffer; hold?: boolean; sse?: (string | Buffer)[] };
 const nativeSessionId = 'harniqo_0123456789abcdef';
 const nativeRunId = 'run_0123456789abcdef0123456789abcdef';
 const input = { nativeSessionId, text: '请输出测试回执', idempotencyKey: 'harniqo-0123456789abcdef' };
@@ -14,6 +14,7 @@ const completed = { nativeRunId, nativeSessionId, status: 'completed', output: '
 
 function harness(...responses: NativeResponse[]) {
   const requests: { path: string; method: unknown; headers: unknown; body: unknown }[] = [];
+  const streams: Readable[] = [];
   const request: NonNullable<HermesAdapterOptions['request']> = (url, options, callback) => {
     const outgoing = new EventEmitter();
     return Object.assign(outgoing, {
@@ -22,18 +23,20 @@ function harness(...responses: NativeResponse[]) {
           headers: options.headers, body: payload ? JSON.parse(payload.toString()) : undefined });
         const fixture = responses.shift();
         assert.ok(fixture, 'unexpected native request');
-        const body = new PassThrough();
+        const body = fixture.sse && !fixture.hold ? Readable.from(fixture.sse.map(value => Buffer.from(value))) : new PassThrough();
+        streams.push(body);
         const response = Object.assign(body, {
-          statusCode: fixture.status, headers: { 'content-type': 'application/json; charset=utf-8' },
-          complete: !fixture.hold,
+          statusCode: fixture.status,
+          headers: { 'content-type': fixture.sse ? 'text/event-stream' : 'application/json; charset=utf-8' },
+          complete: !fixture.hold, setTimeout() { return this; },
         }) as unknown as IncomingMessage;
         options.signal?.addEventListener('abort', () => body.destroy(new Error('network details withheld')), { once: true });
         callback(response);
-        if (!fixture.hold) body.end(fixture.raw ?? JSON.stringify(fixture.data));
+        if (body instanceof PassThrough && !fixture.hold) body.end(fixture.raw ?? JSON.stringify(fixture.data));
       },
     }) as unknown as ClientRequest;
   };
-  return { requests, adapter: new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: 'synthetic-test-token', request }) };
+  return { requests, streams, adapter: new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: 'synthetic-test-token', request }) };
 }
 
 test('creates or attaches the exact session and preserves native run and replay identity', async () => {
@@ -112,4 +115,76 @@ test('bounds streamed JSON bytes and respects cancellation during the response b
   const pending = adapter.inspect(nativeRunId, nativeSessionId, cancellation.signal);
   cancellation.abort('private reason');
   await assert.rejects(pending, { code: 'aborted', message: 'aborted' });
+});
+
+function eventFrame(seq: number, event: string, fields: Record<string, unknown> = {}): string {
+  return `id: ${seq}\ndata: ${JSON.stringify({ event, run_id: nativeRunId, seq, ...fields })}\n\n`;
+}
+
+async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+  const events: T[] = [];
+  for await (const event of iterable) events.push(event);
+  return events;
+}
+
+test('follows native events and resumes from the committed cursor, including zero', async () => {
+  const delta = Buffer.from(eventFrame(1, 'message.delta', { delta: '到' }).replaceAll('\n', '\r\n'));
+  const split = delta.indexOf(Buffer.from('到')) + 1;
+  const { requests, streams, adapter } = harness(
+    { status: 200, sse: [': open\n\n', eventFrame(0, 'tool.started', { tool: 'read_file', tool_call_id: 'c0' })] },
+    { status: 200, sse: [delta.subarray(0, split), delta.subarray(split), ': keepalive\r\n\r\n',
+      eventFrame(2, 'tool.completed', { tool: 'read_file', tool_call_id: 'c0' }),
+      eventFrame(3, 'run.completed', { output: '到' }), ': stream closed\n\n'] },
+    { status: 200, sse: [': open\n\n: stream closed\n\n'] },
+  );
+  for await (const first of adapter.followEvents(nativeRunId, null)) {
+    assert.deepEqual(first, { event: 'tool.started', run_id: nativeRunId, seq: 0, tool: 'read_file', tool_call_id: 'c0' });
+    break;
+  }
+  assert.equal(streams[0]?.destroyed, true);
+  const resumed = await collect(adapter.followEvents(nativeRunId, 0));
+  assert.deepEqual(resumed.map(event => [event.seq, event.event]), [[1, 'message.delta'], [2, 'tool.completed'], [3, 'run.completed']]);
+  assert.equal(resumed[0]?.delta, '到');
+  assert.deepEqual(await collect(adapter.followEvents(nativeRunId, 3)), []);
+  assert.deepEqual(requests.map(request => [request.method, request.path]), Array(3).fill(['GET', `/v1/runs/${nativeRunId}/events`]));
+  assert.deepEqual(requests.map(({ headers }) => headers), [null, 0, 3].map(after => ({
+    accept: 'text/event-stream', authorization: 'Bearer synthetic-test-token',
+    ...(after === null ? {} : { 'last-event-id': String(after) }),
+  })));
+});
+
+test('reports retention gaps, invalid cursors, conflicting run IDs, and incomplete wire frames', async () => {
+  const cases = [
+    { wire: [`data: ${JSON.stringify({ event: 'replay.truncated', run_id: nativeRunId, oldest_retained_seq: 2 })}\n\n`], code: 'replay_truncated' },
+    { wire: [eventFrame(1, 'tool.started')], code: 'event_gap' },
+    { wire: [eventFrame(0, 'tool.started'), eventFrame(0, 'tool.completed')], code: 'event_gap' },
+    { wire: [eventFrame(0, 'tool.started', { seq: 7 })], code: 'invalid_response' },
+    { wire: [eventFrame(0, 'message.delta', { run_id: 'different' })], code: 'identity_mismatch' },
+    { wire: [eventFrame(0, 'run.completed')], code: 'network_error' },
+    { wire: ['id: 0\ndata: {'], code: 'network_error' },
+    { wire: [Buffer.alloc(256 * 1024 + 1, 65)], code: 'response_too_large' },
+  ];
+  for (const { wire, code } of cases) {
+    const { adapter } = harness({ status: 200, sse: wire });
+    await assert.rejects(collect(adapter.followEvents(nativeRunId, null)), { code, message: code });
+  }
+});
+
+test('closes cancelled subscriptions and refuses redirects, depleted run streams, or non-SSE responses', async () => {
+  const { requests, streams, adapter } = harness({ status: 200, sse: [], hold: true },
+    { status: 307, sse: [] }, { status: 404, sse: [] }, { status: 200, data: { status: 'completed' } });
+  const controller = new AbortController();
+  const following = collect(adapter.followEvents(nativeRunId, 2, controller.signal));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  controller.abort('private token');
+  await assert.rejects(following, { code: 'aborted', message: 'aborted' });
+  assert.equal(streams[0]?.destroyed, true);
+  for (const code of ['redirect_rejected', 'not_found', 'invalid_response']) {
+    await assert.rejects(collect(adapter.followEvents(nativeRunId, 2)), { code, message: code });
+  }
+  for (const cursor of [-1, 1.5, NaN]) {
+    await assert.rejects(collect(adapter.followEvents(nativeRunId, cursor)), { code: 'invalid_input' });
+  }
+  await assert.rejects(collect(adapter.followEvents(nativeRunId, null, controller.signal)), { code: 'aborted' });
+  assert.equal(requests.length, 4);
 });

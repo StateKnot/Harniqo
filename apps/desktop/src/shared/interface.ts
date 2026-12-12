@@ -37,6 +37,8 @@ export interface DesktopInterface {
   readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
   readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
+  readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly unfollowHarnessRun: (reader: string) => Promise<void>;
   readonly readHarnessRun: (runId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
@@ -57,6 +59,12 @@ export const HARNESS_RUN_STATES = [
   'reconciling', 'succeeded', 'failed', 'cancelled',
 ] as const;
 
+export interface HarnessToolResult {
+  callId: string;
+  outcome: 'succeeded' | 'failed' | 'denied' | 'cancelled';
+  elapsedMs: number;
+}
+
 export interface HarnessRun {
   id: string;
   deploymentId: string;
@@ -64,6 +72,8 @@ export interface HarnessRun {
   revision?: number;
   prompt?: string;
   reply?: string;
+  preview?: string;
+  tools?: HarnessToolResult[];
   message?: string;
 }
 
@@ -115,6 +125,8 @@ export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
 export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
+export const FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
+export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 

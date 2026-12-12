@@ -10,6 +10,7 @@ import {
 } from './protocol.ts';
 import type { ConnectorOperation, ConnectorResults } from './protocol.ts';
 import { HERMES_FILE_PROTOCOL_VERSION } from './file-protocol.ts';
+import { HERMES_EVENT_PROTOCOL_VERSION } from './event-protocol.ts';
 
 export { HermesConnectorError } from './protocol.ts';
 
@@ -59,7 +60,7 @@ function credentials(options: HermesConnectorOptions) {
 }
 
 export type HermesConnectorClient = OpenAuthorizedExecution & {
-  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean; acceptsInputs: boolean }>;
+  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean; acceptsInputs: boolean; supportsNativeEvents?: true }>;
   lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal):
     Promise<ConnectorResults['lookup_start']>;
 };
@@ -82,7 +83,8 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       if (effective.aborted) { reject(new HermesConnectorError(transportCode())); return; }
       const outgoing = httpsRequest(new URL(data ? HERMES_CONNECTOR_PATH : '/connector/v1/ready', origin), {
         ...tls, rejectUnauthorized: true, method: data ? 'POST' : 'GET', agent: false, maxHeaderSize: 8192, signal: effective,
-        headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length } : {}),
+        headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length }
+          : { 'x-harniqo-event-protocol': String(HERMES_EVENT_PROTOCOL_VERSION) }),
           'cache-control': 'no-store', connection: 'close' },
       }, async response => {
         try {
@@ -124,19 +126,21 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
 
   // A failed/in-flight capability probe cannot turn a file Attempt into a
   // text-only Attempt and silently skip publication when its Run is recovered.
-  let acceptsInputs: boolean | undefined = false;
+  let capabilities: { files: boolean; events: boolean } | undefined = { files: false, events: false };
   const openExecution: OpenAuthorizedExecution = async (untrustedIdentity, signal) => {
     const assignment = Object.freeze(parseAssignmentIdentity(untrustedIdentity));
     const invoke = async <O extends ConnectorOperation>(operation: O, payload: unknown, operationSignal: AbortSignal) => {
       const parsed = parseConnectorRequest({ version: 1, assignment, operation, payload });
       return parseConnectorResponse<O>({ ...parsed, operation }, await exchange(parsed, operationSignal));
     };
-    const filesEnabled = acceptsInputs;
-    if (filesEnabled === undefined) throw new HermesConnectorError('unavailable');
+    const supported = capabilities;
+    if (supported === undefined) throw new HermesConnectorError('unavailable');
     if (!(await invoke('open', {}, signal)).allowed) return null;
     return {
       identity: assignment,
-      ...(filesEnabled ? { files: {
+      ...(supported.events ? { readNativeEvents: async (nativeRunId: string, after: number | null, operationSignal: AbortSignal) =>
+        (await invoke('read_native_events', { nativeRunId, after }, operationSignal)).page } : {}),
+      ...(supported.files ? { files: {
         prepare: (manifest, opSignal) => invoke('prepare_inputs', manifest, opSignal),
         write: (uploadId, offset, data, opSignal) => invoke('write_input', { uploadId, offset, data }, opSignal),
         seal: opSignal => invoke('seal_inputs', {}, opSignal),
@@ -165,12 +169,12 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal));
     },
     async ready(signal: AbortSignal) {
-      acceptsInputs = undefined;
+      capabilities = undefined;
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);
       if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
-        || !['binding,ready,version', 'acceptsInputs,binding,ready,version',
-          'acceptsInputs,binding,fileProtocolVersion,ready,version'].includes(Object.keys(result).sort().join(','))
+        || !Object.keys(result).every(key => ['version', 'binding', 'ready', 'acceptsInputs', 'fileProtocolVersion', 'eventProtocolVersion'].includes(key))
+        || (result.eventProtocolVersion !== undefined && result.eventProtocolVersion !== HERMES_EVENT_PROTOCOL_VERSION)
         || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean')
         || (result.acceptsInputs === true ? result.fileProtocolVersion !== HERMES_FILE_PROTOCOL_VERSION
           : result.fileProtocolVersion !== undefined) || !binding) {
@@ -182,8 +186,10 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
         leaseGeneration: 1, nativeSessionId: 'status',
       });
       if (Object.keys(binding).length !== Object.keys(identity).length - (binding.inputSnapshotId ? 5 : 6)) throw new HermesConnectorError('invalid_response');
-      acceptsInputs = result.acceptsInputs === true;
-      return { binding, ready: result.ready, acceptsInputs };
+      const acceptsInputs = result.acceptsInputs === true;
+      const supportsNativeEvents = result.eventProtocolVersion === HERMES_EVENT_PROTOCOL_VERSION;
+      capabilities = { files: acceptsInputs, events: supportsNativeEvents };
+      return { binding, ready: result.ready, acceptsInputs, ...(supportsNativeEvents ? { supportsNativeEvents: true as const } : {}) };
     },
   });
 }

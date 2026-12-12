@@ -76,17 +76,21 @@ successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
 
-Completed Hermes replies normally resume from the last validated event page.
-When the server returns `410 CURSOR_EXPIRED` with `after_reconciliation`, the
-desktop reads one Run snapshot with `include_prompt=true&include_output=true`
-under the existing read deadline. It validates the Run's organization, project,
-session, deployment revision, succeeded state, non-regressing revision and the
-output's exact event position before replacing the full cached text and cursor.
-Missing or invalid projections fail visibly instead of presenting a partial
-reply. Very long histories and the 256-page event budget use the same bounded
-snapshot path. Ordinary history remains compatible with servers that still
-provide the complete event stream. Recovery does not submit commands or change
-the platform sign-in and business-transport boundaries.
+Opening a Run reads its authorized snapshot with `include_prompt=true&include_output=true`.
+For an active Run the main process follows its authenticated SSE stream from the
+projection’s exact sequence, or replays from zero while the projection is absent.
+A dropped connection resumes at the last validated event. Expired cursors and
+sequence gaps trigger a fresh authorized projection, which replaces the cached
+reply and sequence together. A missing or inconsistent recovery projection
+displays an error. Completed Runs with older storage can recover their reply
+from retained event pages.
+
+The workbench displays up to 64 Ki UTF-16 code units of running assistant preview
+and the last 12 completed tool call identifiers, outcomes and elapsed times. Final
+reply deltas replace the preview. Switching history entries closes the previous
+entry’s reader. A submitted Run keeps its own reader while you inspect history.
+Signing out closes both. All credentials, event envelopes and cursors stay in the
+main process.
 
 ### M2-07 文件输入与产物（已实现，待集中验收）
 

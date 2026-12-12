@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
-  LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
+  FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
   LIST_HARNESS_ARTIFACTS_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
@@ -219,6 +219,16 @@ async function configureAssets(): Promise<void> {
       const result = await dialog.showSaveDialog(owner, { title: '保存运行产物', defaultPath: name, buttonLabel: '保存' });
       return result.canceled || owner.isDestroyed() ? undefined : result.filePath;
     }) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(FOLLOW_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.follow(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(UNFOLLOW_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    workbench?.unfollow(args[0]);
   });
   ipcMain.handle(READ_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

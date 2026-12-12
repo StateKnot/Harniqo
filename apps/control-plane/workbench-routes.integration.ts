@@ -24,6 +24,7 @@ import { loadHermesWorker } from './hermes-worker-runtime.ts';
 import { WORKBENCH_QUEUE_SCHEMA } from './workbench-queue/index.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
+import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 
 const host = '127.0.0.1';
 const issuer = 'https://127.0.0.1:10074';
@@ -126,7 +127,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-execution/005-runtime-readiness.sql',
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
       './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
-      './workbench-store/011-artifact-publication-claims.sql',
+      './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -331,6 +332,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           assert.equal(writerStopped, false, 'stopped native API is unavailable; use its durable result');
           return { nativeRunId: id, nativeSessionId, status: 'completed', output: fixtureReply };
         },
+        async *followEvents(id, after) {
+          assert.equal(id, nativeRunId);
+          assert.equal(writerStopped, false);
+          const events = [
+            { run_id: id, seq: 0, event: 'message.delta', delta: 'Inspecting input' },
+            { run_id: id, seq: 1, event: 'tool.completed', tool_call_id: 'call_read', error: false, duration: 0.05 },
+          ];
+          for (const event of events) if (event.seq > (after ?? -1)) yield event;
+        },
         async readReply() { assert.equal(writerStopped, false); return fixtureReply; },
       },
     };
@@ -346,9 +356,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       targets: [{ binding, origin: 'https://127.0.0.1:10076', caFile: certPath, certFile: certPath, keyFile: keyPath }],
       concurrency: 1, pollIntervalMs: 100,
     }));
-    const jwt = (sub: string, typ = 'Bearer') => new SignJWT({ typ, azp: desktopClientId })
+    const jwt = (sub: string, typ = 'Bearer', expires = '2 minutes') => new SignJWT({ typ, azp: desktopClientId })
       .setProtectedHeader({ kid: 'fixture', alg: 'RS256', typ: 'JWT' })
-      .setIssuer(issuer).setAudience(audience).setSubject(sub).setIssuedAt().setExpirationTime('2 minutes').sign(privateKey);
+      .setIssuer(issuer).setAudience(audience).setSubject(sub).setIssuedAt().setExpirationTime(expires).sign(privateKey);
     const bearer = await jwt('authorized');
     const denied = await jwt('no-project');
     const otherPrincipal = await jwt('other-principal');
@@ -540,6 +550,28 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(finalPage.status, 200);
     const page = await finalPage.json() as { events: { source?: { type: string; payload: { text?: string } } }[] };
     assert.equal(page.events.find(event => event.source?.type === 'text.delta')?.source?.payload.text, fixtureReply);
+    if (!liveCredentials) {
+      assert.deepEqual(page.events.filter(event => event.source?.type === 'text.preview_delta')
+        .map(event => event.source?.payload.text), ['Inspecting input']);
+      assert.deepEqual(page.events.find(event => event.source?.type === 'tool.completed')?.source?.payload,
+        { tool_call_id: 'call_read', outcome: 'succeeded', elapsed_ms: 50 });
+    }
+    const streamPath = runPath(receipt.run_id) + '/stream';
+    const streamUrl = origin + streamPath;
+    assert.equal((await http(streamPath)).status, 401);
+    assert.equal((await http(streamPath, otherPrincipal)).status, 404);
+    assert.equal((await http(streamPath, denied)).status, 403);
+    for (const [query, lastId] of [['?after=1', '2'], ['', '01'], ['', '9007199254740992'], ['?after=1&after=2', '1']]) {
+      const invalid = await fetch(streamUrl + query, {
+        headers: { authorization: 'Bearer ' + bearer, 'last-event-id': lastId! }, signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(invalid.status, 400);
+      assert.partialDeepStrictEqual(await invalid.json(), { code: 'VALIDATION_FAILED' });
+    }
+    const replayStream = await openEventProbe(streamUrl + '?after=1', bearer, '1');
+    try {
+      for (const event of page.events.slice(1)) assert.deepEqual(await replayStream.event(), event);
+    } finally { await replayStream.close(); }
     if (liveCredentials) {
       const native = await sql<{ native_run_id: string; native_session_id: string }>`
         SELECT native_run_id, native_session_id FROM harniqo.hermes_attempts WHERE run_id = ${receipt.run_id}::uuid`.execute(owner);
@@ -663,6 +695,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(expired.status, 410);
     assert.equal(expired.headers.get('cache-control'), 'no-store');
     assert.partialDeepStrictEqual(await expired.json(), { code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' });
+    const expiredStream = await http(streamPath + '?after=0', bearer);
+    assert.equal(expiredStream.status, 410);
+    assert.partialDeepStrictEqual(await expiredStream.json(), { code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' });
     const resynced = await (await http(outputPath, bearer)).json();
     assert.partialDeepStrictEqual(resynced, {
       run: outputSnapshot.run, prompt: submission.prompt, last_seq: outputSnapshot.last_seq, output: outputSnapshot.output,
@@ -671,8 +706,17 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(tail.status, 200);
     assert.deepEqual(await tail.json(), { run_id: receipt.run_id, events: [], next_after: outputSnapshot.last_seq, has_more: false });
     assert.equal((await http(expiredPath, otherPrincipal)).status, 404, 'retention metadata must not disclose another principal Run');
+    const revocableStream = await openEventProbe(streamUrl, bearer, String(outputSnapshot.last_seq));
+    const shortSession = await jwt('authorized', 'Bearer', '3 seconds');
+    const expiringStream = await openEventProbe(streamUrl, shortSession, String(outputSnapshot.last_seq));
+    await expiringStream.expectClosed();
+    assert.equal((await http(streamPath + '?after=' + outputSnapshot.last_seq, shortSession)).status, 401);
     await sql`UPDATE harniqo.project_memberships SET can_read = false
       WHERE principal_id = ${principalId}::uuid`.execute(owner);
+    const revokedAt = performance.now();
+    await revocableStream.expectClosed();
+    assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
+    assert.equal((await http(streamPath, bearer)).status, 403);
     assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
     assert.equal((await http(outputPath, bearer)).status, 403);
@@ -719,6 +763,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       });
       await sql`DROP TRIGGER reject_stop_event ON harniqo.run_events`.execute(owner);
       await sql`DROP FUNCTION harniqo.reject_stop_event()`.execute(owner);
+      const followStop = await openEventProbe(origin + runPath(nextRun.run_id) + '/stream', bearer, '1');
       const stopped = await Promise.all([http(stopPath, bearer, stop, stopKey), http(stopPath, bearer, stop, stopKey)]);
       assert.deepEqual(stopped.map(response => response.status), [202, 202]);
       const [stopReceipt, replay] = await Promise.all(stopped.map(response => response.json()));
@@ -734,6 +779,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         events: { platform?: { payload: { state?: string } } }[];
       };
       assert.deepEqual(stoppedEvents.events.map(event => event.platform?.payload.state), ['accepted', 'stopping']);
+      try { assert.deepEqual(await followStop.event(), stoppedEvents.events[1]); }
+      finally { await followStop.close(); }
       // Revocation applies to retries too; no stale command receipt is disclosed.
       await sql`UPDATE harniqo.project_memberships SET can_submit = false WHERE principal_id = ${principalId}::uuid`.execute(owner);
       assert.equal((await http(stopPath, bearer, stop, stopKey)).status, 403);
@@ -745,6 +792,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         pending_approvals: pending.pending_approvals, pending_inputs: pending.pending_inputs,
       });
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
+      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
+      server = undefined;
     }
   } finally {
     if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;

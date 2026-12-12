@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 const maxInputLength = 16_384;
-const pollInterval = 1_000;
+const initialReconnectInterval = 1_000;
 const maxReconnectInterval = 10_000;
 const runDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -34,6 +34,8 @@ const errors: Record<string, string> = {
   stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
   run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
+
+const toolOutcomes = { succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消' } as const;
 
 const statusLabels: Record<HarnessRun['state'], string> = {
   accepted: '已受理',
@@ -85,12 +87,13 @@ function useRunDetail(selection: RunSelection | undefined) {
   useEffect(() => {
     if (!selection) return;
     const selected = selection;
+    const reader = window.crypto.randomUUID();
     let current = true;
-    let interval = pollInterval;
+    let interval = initialReconnectInterval;
     let timer = window.setTimeout(() => void read(), 0);
 
     async function read() {
-      const result = await window.harniqo.readHarnessRun(selected.id)
+      const result = await window.harniqo.followHarnessRun(selected.id, reader)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
       if (!result.ok) {
@@ -107,13 +110,14 @@ function useRunDetail(selection: RunSelection | undefined) {
         return;
       }
       setDetail({ selection: selected, run: result.run });
-      interval = pollInterval;
-      if (!isTerminal(result.run.state)) timer = window.setTimeout(() => void read(), interval);
+      interval = initialReconnectInterval;
+      if (!isTerminal(result.run.state)) void read();
     }
 
     return () => {
       current = false;
       window.clearTimeout(timer);
+      void window.harniqo.unfollowHarnessRun(reader).catch(() => {});
     };
   }, [selection, attempt]);
 
@@ -404,6 +408,16 @@ export function Workbench() {
             {!run && !detail?.issue && <p>正在读取运行详情…</p>}
             {run && <p className="workbench-run-status">{statusLabels[run.state]}</p>}
             {run?.message && <p className="workbench-run-message">{run.message}</p>}
+            {run?.preview && !isTerminal(run.state) && <div className="workbench-turn">
+              <h4>执行中的回复</h4>
+              <p>{run.preview}</p>
+            </div>}
+            {run?.tools?.length ? <div className="workbench-turn">
+              <h4>最近的工具调用</h4>
+              <ul>{run.tools.map((tool, index) => <li key={index}>
+                <bdi>{tool.callId}</bdi> · {toolOutcomes[tool.outcome]} · {tool.elapsedMs} 毫秒
+              </li>)}</ul>
+            </div> : null}
             {run?.reply && <div className="workbench-turn workbench-reply">
               <h4>Hermes 回复</h4>
               <p>{run.reply}</p>

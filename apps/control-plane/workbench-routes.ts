@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { contractValidator } from '@harniqo/contracts/validation';
+import { decodeJwt } from 'jose';
 import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -25,13 +28,22 @@ const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
 const validateProblem = contractValidator('Problem');
+type EventPage = {
+  run_id: string;
+  events: {
+    run_id: string; seq: number;
+    source?: { run_id: string; scope: { organization_id: string; project_id: string } };
+  }[];
+  next_after: number;
+  has_more: boolean;
+};
 const responseValidators = {
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
   StopReceipt: contractValidator('StopReceipt'),
   RunSnapshot: contractValidator('RunSnapshot'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
-  EventPage: contractValidator('EventPage'),
+  EventPage: contractValidator<EventPage>('EventPage'),
 };
 
 type DesktopHandshake = {
@@ -142,6 +154,32 @@ function queryInteger(value: unknown, fallback: number, min: number, max: number
   return number;
 }
 
+function streamPosition(query: Record<string, unknown>, header: string | string[] | undefined): number {
+  if (Object.keys(query).some(key => key !== 'after')
+    || (header !== undefined && (typeof header !== 'string' || !/^(0|[1-9]\d*)$/u.test(header)))) {
+    throw new WorkbenchProblem('VALIDATION_FAILED');
+  }
+  const resumed = queryInteger(header, 0, 0, Number.MAX_SAFE_INTEGER);
+  const after = queryInteger(query.after, resumed, 0, Number.MAX_SAFE_INTEGER);
+  if (header !== undefined && after !== resumed) throw new WorkbenchProblem('VALIDATION_FAILED');
+  return after;
+}
+
+async function readStreamPage(db: Kysely<unknown>, scope: ProjectPrincipal, runId: string, after: number) {
+  const page = await readRunEvents(db, scope, runId, after, 8);
+  if (!responseValidators.EventPage(page) || page.run_id !== runId
+    || page.next_after !== (page.events.at(-1)?.seq ?? after) || (page.has_more && !page.events.length)) {
+    throw new WorkbenchProblem('INTERNAL_ERROR');
+  }
+  for (const [index, event] of page.events.entries()) {
+    if (event.run_id !== runId || event.seq !== after + index + 1) throw new WorkbenchProblem('INTERNAL_ERROR');
+    const source = event.source;
+    if (source && (source.run_id.toLowerCase() !== runId || source.scope.organization_id.toLowerCase() !== scope.organizationId
+      || source.scope.project_id.toLowerCase() !== scope.projectId.toLowerCase())) throw new WorkbenchProblem('INTERNAL_ERROR');
+  }
+  return page;
+}
+
 function queryOptIn(query: Record<string, unknown>, name: string, allowed: readonly string[] = [name]): boolean {
   if (Object.entries(query).some(([key, value]) => !allowed.includes(key) || value !== 'true')) {
     throw new WorkbenchProblem('VALIDATION_FAILED');
@@ -190,6 +228,14 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     authByRequest.set(request, await authenticate(request.headers.authorization));
   });
   if (options.assets) await registerAssets(server, db, options.assets, request => authenticate(request.headers.authorization));
+
+  // Bound retained DB pages, sockets and outstanding reads on each API process.
+  const streams = new Map<AbortController, string>();
+  let closing = false;
+  server.addHook('preClose', async () => {
+    closing = true;
+    for (const stream of streams.keys()) stream.abort();
+  });
 
   server.get('/v1/meta', async () => platform);
   server.post('/v1/handshakes', { bodyLimit: 8192 }, async (request) => {
@@ -267,5 +313,84 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const limit = queryInteger(request.query.limit, 100, 1, 256);
     const result = await readRunEvents(db, scope, identifier(request.params.runId), after, Math.min(limit, 32));
     return sendContract(reply, 'EventPage', result);
+  });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/stream', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    const runId = identifier(request.params.runId).toLowerCase();
+    let after = streamPosition(request.query, request.headers['last-event-id']);
+    // onRequest already verified this exact Bearer. Even clock-skew tolerance
+    // for admission must not extend the lifetime of an open data stream.
+    const tokenExpiry = decodeJwt(request.headers.authorization!.slice(7)).exp;
+    if (!tokenExpiry || tokenExpiry * 1000 <= Date.now()) throw new WorkbenchProblem('UNAUTHENTICATED');
+    if (closing) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
+    const owner = scope.organizationId + '/' + scope.principalId;
+    if (streams.size >= 128 || Array.from(streams.values()).filter(value => value === owner).length >= 16) {
+      throw new WorkbenchProblem('QUOTA_EXCEEDED');
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const raw = reply.raw;
+    const disconnect = () => controller.abort();
+    const destroy = () => raw.destroy();
+    raw.once('close', disconnect);
+    signal.addEventListener('abort', destroy, { once: true });
+    streams.set(controller, owner);
+    let authorizationDeadline: NodeJS.Timeout | undefined;
+    let checkedAt = -Infinity;
+    let heartbeatAt = performance.now();
+    try {
+      while (!raw.destroyed && !signal.aborted) {
+        // A blocked read/write must also close within the 5s revocation window.
+        const started = performance.now();
+        const refresh = started - checkedAt >= 1500;
+        if (refresh && Number.isFinite(checkedAt)) {
+          const current = await authenticate(request.headers.authorization);
+          if (current.organizationId !== scope.organizationId || current.principalId !== scope.principalId) {
+            throw new WorkbenchProblem('FORBIDDEN');
+          }
+        }
+        const page = await readStreamPage(db, scope, runId, after);
+        signal.throwIfAborted();
+        if (refresh) {
+          if (tokenExpiry * 1000 <= Date.now()) throw new WorkbenchProblem('UNAUTHENTICATED');
+          const remaining = Math.min(4000 - (performance.now() - started), tokenExpiry * 1000 - Date.now());
+          if (remaining <= 0) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
+          clearTimeout(authorizationDeadline);
+          authorizationDeadline = setTimeout(disconnect, remaining);
+          checkedAt = started;
+        }
+        if (!raw.headersSent) {
+          reply.hijack();
+          raw.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform',
+            'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no',
+          });
+          raw.write(': connected\n\n');
+        }
+        for (const event of page.events) {
+          const frame = `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`;
+          if (Buffer.byteLength(frame) > 512 * 1024) throw new WorkbenchProblem('INTERNAL_ERROR');
+          if (!raw.write(frame)) await once(raw, 'drain', { signal });
+          after = event.seq;
+        }
+        if (page.events.length) heartbeatAt = performance.now();
+        else if (performance.now() - heartbeatAt >= 3000) {
+          if (!raw.write(': heartbeat\n\n')) await once(raw, 'drain', { signal });
+          heartbeatAt = performance.now();
+        }
+        if (!page.has_more) await delay(500, undefined, { signal });
+      }
+    } catch (error) {
+      if (!raw.headersSent && !raw.destroyed) throw error;
+      // The client reconnects at its last applied id. Errors (including 410)
+      // belong to the next HTTP handshake, never to the durable event ledger.
+      raw.destroy();
+    } finally {
+      clearTimeout(authorizationDeadline);
+      raw.off('close', disconnect);
+      signal.removeEventListener('abort', destroy);
+      streams.delete(controller);
+    }
+    return reply;
   });
 }

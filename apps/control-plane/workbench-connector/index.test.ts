@@ -93,6 +93,7 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
       open: { allowed: true }, assert_live: { live: true }, has_native_session: { exists: true },
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
       lookup_start: { nativeRunId },
+      read_native_events: { nativeRunId, page: { events: [], state: 'closed' } },
       inspect: { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'completed', output: answer },
       read_reply: { reply: answer }, confirm_terminal: { proof: { nativeRunId, writerExited: true, servedModel: 'fixture-model' } },
       request_stop: { proof: { nativeRunId, writerExited: true } },
@@ -185,6 +186,7 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
     res.writeHead(200, { 'content-type': 'application/json' });
     if (req.method === 'GET') {
       assert.equal(req.url, '/connector/v1/ready');
+      assert.equal(req.headers['x-harniqo-event-protocol'], '1');
       res.end(JSON.stringify({ version: 1, binding, ready: true, ...capability }));
       return;
     }
@@ -201,15 +203,44 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
     capability = legacyText;
     assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: false });
     assert.equal((await connector(identity, controller.signal))?.files, undefined);
+    assert.equal((await connector(identity, controller.signal))?.readNativeEvents, undefined);
   }
   capability = { acceptsInputs: true, fileProtocolVersion: 2 };
   assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: true });
   assert.ok((await connector(identity, controller.signal))?.files?.acknowledgeArtifacts);
-  for (const unsupported of [{ acceptsInputs: true }, { acceptsInputs: true, fileProtocolVersion: 1 }]) {
+  for (const fileSupport of [false, true]) {
+    capability = { eventProtocolVersion: 1, acceptsInputs: fileSupport, ...(fileSupport ? { fileProtocolVersion: 2 } : {}) };
+    assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: fileSupport, supportsNativeEvents: true });
+    const handle = await connector(identity, controller.signal);
+    assert.ok(handle?.readNativeEvents);
+    assert.equal(!!handle.files, fileSupport);
+  }
+  for (const unsupported of [{ acceptsInputs: true }, { acceptsInputs: true, fileProtocolVersion: 1 }, { eventProtocolVersion: 2 }]) {
     capability = unsupported;
     await assert.rejects(connector.ready(controller.signal), { code: 'invalid_response' });
     await assert.rejects(connector(identity, controller.signal), { code: 'unavailable' },
       'an unverified file capability must not finalize a Run as text-only');
+  }
+});
+
+test('native event pages bind their run and exact cursor and reject private fields or invalid payloads', () => {
+  const message = { version: 1, assignment: identity, operation: 'read_native_events' as const, payload: { nativeRunId, after: 1 } };
+  const page = { events: [{ seq: 2, text: '好' }, { seq: 3 }], state: 'idle' };
+  const envelope = { version: 1, assignment: identity, result: { nativeRunId, page } };
+  assert.deepEqual(parseConnectorRequest(message), message);
+  assert.deepEqual(parseConnectorResponse(message, envelope), envelope.result);
+  for (const payload of [{ nativeRunId }, { nativeRunId, after: -1 }, { nativeRunId, after: 1, raw: true }, { nativeRunId: nativeRunId + '\n', after: null }]) {
+    assert.throws(() => parseConnectorRequest({ ...message, payload }), { code: 'invalid_request' });
+  }
+  assert.throws(() => parseConnectorResponse(message, { ...envelope, result: { nativeRunId: 'run_' + 'b'.repeat(32), page } }),
+    { code: 'identity_mismatch' });
+  for (const invalid of [{ ...page, raw: 'private' }, { state: 'more', events: [] }, { ...page, state: 'done' },
+    { ...page, events: [{ seq: 1 }] }, { ...page, events: [{ seq: 2 }, { seq: 4 }] },
+    { ...page, events: [{ seq: 2, text: 'hi', preview: 'private' }] }, { ...page, events: [{ seq: 2, text: '\u0000' }] },
+    { ...page, events: [{ seq: 2, tool: { id: 'x', outcome: 'failed', elapsedMs: 1, args: {} } }] },
+    { ...page, events: Array.from({ length: 33 }, (_, index) => ({ seq: index + 2 })) },
+    { ...page, events: Array.from({ length: 3 }, (_, index) => ({ seq: index + 2, text: '\n'.repeat(65536) })) }]) {
+    assert.throws(() => parseConnectorResponse(message, { ...envelope, result: { nativeRunId, page: invalid } }), { code: 'invalid_response' });
   }
 });
 

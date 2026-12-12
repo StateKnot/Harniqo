@@ -8,11 +8,13 @@ const runIdPattern = /^run_[0-9a-f]{32}$/;
 const requestKeyPattern = /^[A-Za-z0-9._:-]{16,128}$/;
 const maxRequestBytes = 64 * 1024;
 const maxResponseBytes = 2 * 1024 * 1024;
+const maxEventFrameBytes = 256 * 1024;
 const historyLimit = 32;
 
 export type HermesAdapterErrorCode = 'invalid_origin' | 'invalid_input' | 'invalid_response'
   | 'identity_mismatch' | 'redirect_rejected' | 'response_too_large' | 'unauthorized'
-  | 'not_found' | 'conflict' | 'upstream_http_error' | 'network_error' | 'timeout' | 'aborted';
+  | 'not_found' | 'conflict' | 'upstream_http_error' | 'network_error' | 'timeout' | 'aborted'
+  | 'event_gap' | 'replay_truncated';
 
 export class HermesAdapterError extends Error {
   readonly code: HermesAdapterErrorCode;
@@ -51,6 +53,7 @@ const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses
 type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
 export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus }>);
+export type HermesNativeEvent = Readonly<Record<string, unknown> & { run_id: string; seq: number; event: string }>;
 
 function object(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -109,6 +112,75 @@ function visibleToolCalls(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   // Some serialized messages carry JSON empty lists in this field.
   return value != null && value !== '' && value !== '[]';
+}
+
+// Pinned Hermes writes LF-delimited SSE with an id and JSON data; intermediaries may use CRLF.
+// Keep one bounded frame in memory and yield before consuming another from the same network chunk.
+async function* readNativeEvents(response: IncomingMessage, runId: string, after: number | null): AsyncGenerator<HermesNativeEvent> {
+  const line = Buffer.allocUnsafe(maxEventFrameBytes);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let used = 0;
+  let frameBytes = 0;
+  let id: string | undefined;
+  let data: string | undefined;
+  let closed = false;
+  let expected = (after ?? -1) + 1;
+  for await (const chunk of response) {
+    const bytes: Buffer = chunk;
+    let offset = 0;
+    while (offset < bytes.length) {
+      const newline = bytes.indexOf(10, offset);
+      const end = newline < 0 ? bytes.length : newline;
+      frameBytes += end - offset + (newline < 0 ? 0 : 1);
+      if (frameBytes > maxEventFrameBytes) throw new HermesAdapterError('response_too_large', 200);
+      used += bytes.copy(line, used, offset, end);
+      if (newline < 0) break;
+      offset = newline + 1;
+      let field: string;
+      try {
+        field = decoder.decode(line.subarray(0, used > 0 && line[used - 1] === 13 ? used - 1 : used));
+      } catch {
+        throw new HermesAdapterError('invalid_response', 200);
+      }
+      used = 0;
+      if (field.startsWith(':')) {
+        if (field === ': stream closed') closed = true;
+      } else if (field === '') {
+        if (closed) {
+          if (id !== undefined || data !== undefined) throw new HermesAdapterError('invalid_response', 200);
+          return;
+        }
+        if (data !== undefined || id !== undefined) {
+          if (data === undefined) throw new HermesAdapterError('invalid_response', 200);
+          const payload = json(Buffer.from(data), 200);
+          if (payload.run_id !== runId) throw new HermesAdapterError('identity_mismatch', 200);
+          if (payload.event === 'replay.truncated' && id === undefined && typeof payload.oldest_retained_seq === 'number'
+            && Number.isSafeInteger(payload.oldest_retained_seq) && payload.oldest_retained_seq > expected) {
+            throw new HermesAdapterError('replay_truncated', 200);
+          }
+          if (id === undefined || !/^(?:0|[1-9][0-9]{0,15})$/.test(id) || !Number.isSafeInteger(payload.seq)
+            || payload.seq !== Number(id) || typeof payload.event !== 'string' || !payload.event) {
+            throw new HermesAdapterError('invalid_response', 200);
+          }
+          if (payload.seq !== expected) throw new HermesAdapterError('event_gap', 200);
+          expected++;
+          yield { ...payload, run_id: runId, seq: payload.seq, event: payload.event };
+        }
+        frameBytes = 0;
+        data = undefined;
+        id = undefined;
+      } else {
+        const colon = field.indexOf(':');
+        const key = colon < 0 ? field : field.slice(0, colon);
+        const value = colon < 0 ? '' : field.slice(colon + (field[colon + 1] === ' ' ? 2 : 1));
+        if (key === 'data') data = data === undefined ? value : data + '\n' + value;
+        else if (key === 'id' && id === undefined) id = value;
+        else if (key !== 'event' && key !== 'retry') throw new HermesAdapterError('invalid_response', 200);
+      }
+    }
+  }
+  // Hermes also ends a slow subscriber's response without a close marker. Resume at the durable cursor.
+  throw new HermesAdapterError('network_error');
 }
 
 export class HermesAdapter {
@@ -177,6 +249,52 @@ export class HermesAdapter {
     }
     if (!nonCompletedStatusSet.has(body.status)) throw new HermesAdapterError('invalid_response', 200);
     return { ...identity, status: body.status as NonCompletedStatus };
+  }
+
+  /** Subscribe using the last durably recorded native seq. Null starts at the first event (seq 0). */
+  async *followEvents(nativeRunId: string, after: number | null, signal?: AbortSignal,
+    onOpen?: () => void): AsyncGenerator<HermesNativeEvent> {
+    if (!runIdPattern.test(nativeRunId) || (after !== null && (!Number.isSafeInteger(after) || after < 0))) {
+      throw new HermesAdapterError('invalid_input');
+    }
+    if (signal?.aborted) throw new HermesAdapterError('aborted');
+    const timeout = new AbortController();
+    const effectiveSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+    const abortTimeout = () => timeout.abort();
+    const headerTimer = setTimeout(abortTimeout, this.#timeoutMs);
+    let response: IncomingMessage | undefined;
+    try {
+      response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const outgoing = this.#request(new URL(`/v1/runs/${nativeRunId}/events`, this.#origin), {
+          method: 'GET', headers: { accept: 'text/event-stream', authorization: `Bearer ${this.#token}`,
+            ...(after === null ? {} : { 'last-event-id': String(after) }) },
+          signal: effectiveSignal, agent: false, maxHeaderSize: 8192, rejectUnauthorized: true, minVersion: 'TLSv1.2',
+        }, resolve);
+        outgoing.once('error', reject);
+        outgoing.end();
+      });
+      clearTimeout(headerTimer);
+      if (!response.statusCode) throw new HermesAdapterError('invalid_response');
+      if (response.statusCode !== 200) throw httpFailure(response.statusCode);
+      if (!/^text\/event-stream(?:\s*;|$)/i.test(response.headers['content-type'] ?? '')) {
+        throw new HermesAdapterError('invalid_response', 200);
+      }
+      // Native keepalives arrive every 10s, even when model/tools are still running.
+      response.setTimeout(Math.max(30_000, this.#timeoutMs), abortTimeout);
+      onOpen?.();
+      for await (const event of readNativeEvents(response, nativeRunId, after)) {
+        effectiveSignal.throwIfAborted();
+        yield event;
+      }
+      effectiveSignal.throwIfAborted();
+    } catch (error) {
+      if (signal?.aborted) throw new HermesAdapterError('aborted');
+      if (timeout.signal.aborted) throw new HermesAdapterError('timeout');
+      throw error instanceof HermesAdapterError ? error : new HermesAdapterError('network_error');
+    } finally {
+      clearTimeout(headerTimer);
+      response?.destroy();
+    }
   }
 
   async readReply(run: HermesCompletedRun, signal?: AbortSignal): Promise<string | undefined> {

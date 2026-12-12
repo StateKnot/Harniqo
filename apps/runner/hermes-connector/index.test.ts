@@ -2,16 +2,59 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import { get as httpsGet } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHermesConnector } from '../../control-plane/workbench-connector/index.ts';
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import { initializeConnectorState, openHermesConnector } from './index.ts';
 import type { ConnectorBinding, ConnectorAuthority, HermesConnectorOptions } from './index.ts';
 import { ConnectorJournal } from './journal.ts';
+import { HermesAdapter, HermesAdapterError } from '../../../packages/adapters/hermes/adapter.ts';
+import { readNativeEventPage } from './events.ts';
 
-test('mTLS server binds one workspace and preserves an uncertain native start across restart', { timeout: 20_000 }, async () => {
+test('native page reading bounds rows, escaped bytes and observation time, and preserves gaps after a prefix', async () => {
+  const id = 'run_' + 'a'.repeat(32);
+  const signal = AbortSignal.timeout(5000);
+  const many: Pick<HermesAdapter, 'followEvents'> = {
+    async *followEvents(run_id, after) {
+      for (let seq = (after ?? -1) + 1; seq < 35; seq++) yield { run_id, seq, event: 'tool.started', preview: 'private' };
+    },
+  };
+  const first = await readNativeEventPage(many, id, null, signal);
+  assert.deepEqual(first, { state: 'more', events: Array.from({ length: 32 }, (_, seq) => ({ seq })) });
+  assert.deepEqual(await readNativeEventPage(many, id, 31, signal), { state: 'closed', events: [{ seq: 32 }, { seq: 33 }, { seq: 34 }] });
+  const large: Pick<HermesAdapter, 'followEvents'> = {
+    async *followEvents(run_id) {
+      for (let seq = 0; seq < 2; seq++) yield { run_id, seq, event: 'message.delta', delta: '\n'.repeat(65536) };
+    },
+  };
+  const bounded = await readNativeEventPage(large, id, null, signal);
+  assert.equal(bounded.state, 'more');
+  assert.equal(bounded.events.length, 1);
+  assert.deepEqual(bounded.events[0], { seq: 0, text: '\n'.repeat(65536) });
+  for (const [error, state] of [['replay_truncated', 'truncated'], ['network_error', 'unavailable'], ['not_found', 'unavailable']] as const) {
+    const source: Pick<HermesAdapter, 'followEvents'> = { async *followEvents(run_id) {
+      yield { run_id, seq: 0, event: 'reasoning.available', text: 'private' };
+      throw new HermesAdapterError(error);
+    } };
+    assert.deepEqual(await readNativeEventPage(source, id, null, signal), { events: [{ seq: 0 }], state });
+  }
+  const timed = async (opens: boolean) => readNativeEventPage({
+    async *followEvents(_runId, _cursor, effective, onOpen) {
+      if (opens) onOpen?.();
+      assert.ok(effective);
+      await delay(5000, undefined, { signal: effective });
+    },
+  }, id, null, signal);
+  assert.deepEqual(await Promise.all([timed(true), timed(false)]),
+    [{ state: 'idle', events: [] }, { state: 'unavailable', events: [] }]);
+});
+
+test('mTLS server binds one workspace and preserves an uncertain native start across restart', { timeout: 20_000 }, async t => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'harniqo-connector-server-')));
   await chmod(directory, 0o700);
   const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'ignore', timeout: 5000 });
@@ -122,6 +165,27 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await mkdir(stopState, { mode: 0o700 });
     initializeConnectorState(stopState);
     const nativeRunId = 'run_' + 'a'.repeat(32);
+    const eventCursors: (string | undefined)[] = [];
+    const source = createHttpServer((req, res) => {
+      assert.equal(req.method, 'GET');
+      assert.equal(req.url, `/v1/runs/${nativeRunId}/events`);
+      assert.equal(req.headers.authorization, 'Bearer synthetic-event-token');
+      const cursor = req.headers['last-event-id'] as string | undefined;
+      eventCursors.push(cursor);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(': open\n\n');
+      const raw = [{ event: 'reasoning.available', text: 'private reasoning' },
+        { event: 'message.delta', delta: '正在读取', preview: 'private' },
+        { event: 'tool.completed', tool_call_id: 'call-1', duration: 0.191, error: false, result: 'private' },
+        { event: 'tool.completed', duration: 0.3, error: true, preview: 'private' }];
+      for (const [seq, event] of raw.entries()) if (seq > Number(cursor ?? -1)) {
+        res.write(`id: ${seq}\ndata: ${JSON.stringify({ run_id: nativeRunId, seq, ...event })}\n\n`);
+      }
+      res.end(': stream closed\n\n');
+    });
+    t.after(() => new Promise<void>(resolve => { source.close(() => resolve()); source.closeAllConnections(); }));
+    await new Promise<void>((resolve, reject) => { source.once('error', reject); source.listen(10087, '127.0.0.1', resolve); });
+    const nativeEvents = new HermesAdapter({ origin: 'http://127.0.0.1:10087', token: 'synthetic-event-token' });
     let nativeRunning = true;
     let executionAllowed = true;
     let stopAllowed = true;
@@ -150,6 +214,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       },
       hermes: {
         async attach(nativeSessionId) { attaches++; return { nativeSessionId }; },
+        followEvents: nativeEvents.followEvents.bind(nativeEvents),
         async start() { nativeStarts++; return { nativeRunId, replayed: false }; },
         async inspect(id, nativeSessionId, operationSignal) {
           if (!nativeRunning) throw new Error('native process is gone');
@@ -175,8 +240,22 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
     };
     await listenStop();
+    const legacyReady = await new Promise<unknown>((resolve, reject) => {
+      const request = httpsGet('https://127.0.0.1:10085/connector/v1/ready',
+        { ca: ca!, cert: clientCert!, key: clientKey!, signal, agent: false }, async res => {
+          try {
+            const chunks: Buffer[] = [];
+            for await (const chunk of res) chunks.push(chunk as Buffer);
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch (error) { reject(error); }
+        });
+      request.once('error', reject);
+    });
+    assert.deepEqual(legacyReady, { version: 1, binding, ready: false, acceptsInputs: false });
+    assert.equal((await open.ready(signal)).supportsNativeEvents, true);
     const stopping = await open(identity, signal);
-    assert.ok(stopping);
+    assert.ok(stopping?.readNativeEvents);
+    await assert.rejects(stopping.readNativeEvents(nativeRunId, null, signal), { code: 'access_denied' });
     await stopping.hermes.attach(identity.nativeSessionId, undefined, signal);
     dropNextStartResponse = true;
     await assert.rejects(stopping.hermes.start(payload, signal), { code: 'unavailable' });
@@ -196,6 +275,17 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.equal(nativeStarts, 1);
     assert.equal(attaches, 1);
     executionExpiresAt = Date.now() + 30_000;
+    const beforeReading = authorizations;
+    await assert.rejects(stopping.readNativeEvents('run_' + 'b'.repeat(32), null, signal), { code: 'identity_mismatch' });
+    stopAllowed = false;
+    await assert.rejects(stopping.readNativeEvents(nativeRunId, null, signal), { code: 'access_denied' });
+    stopAllowed = true;
+    assert.deepEqual(await stopping.readNativeEvents(nativeRunId, null, signal), { state: 'closed', events: [
+      { seq: 0 }, { seq: 1, text: '正在读取' },
+      { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' } }, { seq: 3 }] });
+    assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }] });
+    assert.deepEqual(eventCursors, [undefined, '2']);
+    assert.equal(authorizations, beforeReading, 'event reads never create an execution grant');
     await assert.rejects(stopping.requestStop('run_' + 'b'.repeat(32), signal));
     assert.equal(stopCalls, 0);
     stopAllowed = false;
@@ -214,6 +304,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
     assert.equal(nativeStarts, 1);
     assert.equal((await stopRecovery.hermes.inspect(nativeRunId, identity.nativeSessionId, signal)).status, 'cancelled');
+    assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'unavailable', events: [] });
+    assert.deepEqual(eventCursors, [undefined, '2'], 'stopped execution never contacts the native API');
     stopAllowed = false;
     assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
     assert.equal(stopCalls, 2);

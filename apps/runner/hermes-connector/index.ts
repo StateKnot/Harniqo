@@ -15,6 +15,8 @@ import type {
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import { HERMES_FILE_PROTOCOL_VERSION } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { ConnectorJournal } from './journal.ts';
+import { HERMES_EVENT_PROTOCOL_VERSION } from '../../control-plane/workbench-connector/event-protocol.ts';
+import { readNativeEventPage } from './events.ts';
 
 export { initializeConnectorState } from './journal.ts';
 export { createDockerHermesAuthority } from './docker-authority.ts';
@@ -41,7 +43,7 @@ export type HermesConnectorOptions = {
   binding: ConnectorBinding;
   stateDirectory: string;
   workspaceDirectory?: string;
-  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
+  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents'>>;
   authority: ConnectorAuthority;
 };
 
@@ -156,6 +158,22 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       throw new HermesConnectorError('access_denied');
     }
     const completed = journal.read(assignment);
+    if (message.operation === 'read_native_events') {
+      const { nativeRunId, after } = message.payload;
+      if (!completed?.nativeRunId || !options.hermes.followEvents) throw new HermesConnectorError('access_denied');
+      if (completed.nativeRunId !== nativeRunId) throw new HermesConnectorError('identity_mismatch');
+      if (completed.stopRequested || completed.phase === 'terminal') {
+        return { nativeRunId, page: { events: [], state: 'unavailable' } };
+      }
+      // Event recovery is observation: this authority only inspects the exact existing resources.
+      const expiresAt = await grantExpiry(assignment, signal, true);
+      if (expiresAt === undefined) throw new HermesConnectorError('access_denied');
+      const authorized = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, expiresAt - Date.now()))]);
+      const page = await readNativeEventPage({ followEvents: options.hermes.followEvents.bind(options.hermes) },
+        nativeRunId, after, authorized);
+      authorized.throwIfAborted();
+      return { nativeRunId, page };
+    }
     if (message.operation === 'ack_artifacts') {
       if (!files || !completed?.nativeRunId) throw new HermesConnectorError('access_denied');
       await files.acknowledge(assignment, message.payload.files);
@@ -393,7 +411,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
       void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
         ready => response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files,
-          ...(files ? { fileProtocolVersion: HERMES_FILE_PROTOCOL_VERSION } : {}) }),
+          ...(files ? { fileProtocolVersion: HERMES_FILE_PROTOCOL_VERSION } : {}),
+          ...(options.hermes.followEvents && request.headers['x-harniqo-event-protocol'] === String(HERMES_EVENT_PROTOCOL_VERSION)
+            ? { eventProtocolVersion: HERMES_EVENT_PROTOCOL_VERSION } : {}) }),
         () => response(reply, 503, { error: 'unavailable' }),
       );
       return;

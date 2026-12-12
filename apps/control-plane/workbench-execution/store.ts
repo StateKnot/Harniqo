@@ -1,3 +1,4 @@
+import type { NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
@@ -54,6 +55,10 @@ type AssignedRun = RunRow & {
   bindingLive: boolean;
   bindingCurrent: boolean;
   nativeRunId: string | null;
+  nativeCursor: number;
+  nativeSourceSeq: number;
+  nativePreviewBytes: number;
+  nativeEventState: string;
   startAuthorizedAt: Date | null;
 };
 
@@ -132,10 +137,12 @@ function scopedJob(job: HermesJob): HermesJob {
 
 async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<AssignedRun> {
   type Row = Omit<AssignmentIdentity, keyof HermesJob | 'configurationRevisionId' | 'inputSnapshotId' | 'budgetPolicyId'> & {
-    live: boolean; current: boolean; native_run_id: string | null; start_authorized_at: Date | null;
+    cursor: number; source_seq: number; preview_bytes: number; event_state: string; live: boolean; current: boolean; native_run_id: string | null; start_authorized_at: Date | null;
   };
   const { rows } = await sql<Row>`
     SELECT ${assignmentFields}, a.native_run_id, a.start_authorized_at,
+      a.native_event_cursor::float8 AS cursor, a.native_event_state AS event_state,
+      a.native_source_seq AS source_seq, a.native_preview_bytes AS preview_bytes,
       EXISTS (SELECT 1 FROM harniqo.hermes_execution_bindings b WHERE b.enabled AND b.ready_until > statement_timestamp()
         AND (b.organization_id, b.project_id, b.principal_id, b.execution_target_id, b.deployment_revision_id,
           b.workspace_id, b.runtime_instance_id, b.harness_release_id, b.platform_epoch, b.instance_generation) =
@@ -150,7 +157,7 @@ async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<Assigne
     WHERE a.run_id = ${job.runId} AND a.attempt_id = ${run.active_attempt_id} AND a.released_at IS NULL`.execute(tx);
   const row = rows[0];
   if (!row) throw new HermesExecutionError('assignment_unavailable');
-  const { live, current, native_run_id, start_authorized_at, ...binding } = row;
+  const { live, current, cursor, source_seq, preview_bytes, event_state, native_run_id, start_authorized_at, ...binding } = row;
   return {
     ...run,
     assignment: {
@@ -163,6 +170,10 @@ async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<Assigne
     bindingLive: live && run.target_enabled && run.reserved,
     bindingCurrent: current && run.reserved,
     nativeRunId: native_run_id,
+    nativeCursor: cursor,
+    nativeSourceSeq: source_seq,
+    nativePreviewBytes: preview_bytes,
+    nativeEventState: event_state,
     startAuthorizedAt: start_authorized_at,
   };
 }
@@ -392,6 +403,70 @@ export function markReconciling(db: Db, job: HermesJob, attemptId: string, reaso
   });
 }
 
+function eventSource(identity: AssignmentIdentity) {
+  return {
+    contract_version: '0.1.0',
+    scope: { organization_id: identity.organizationId, project_id: identity.projectId },
+    run_id: identity.runId,
+    attempt_id: identity.attemptId,
+    runtime_instance_id: identity.runtimeInstanceId,
+    binding: { platform_epoch: identity.platformEpoch, lease_generation: identity.leaseGeneration },
+    stream_id: identity.attemptId,
+    observed_at: new Date().toISOString(),
+  };
+}
+
+// The native cursor counts every frame, including private/unsupported events.
+// The SourceEvent sequence counts only published DTOs. Advance them in the
+// same transaction as the Run sequence so a competing poll cannot double-emit.
+export function recordNativeEvents(db: Db, job: HermesJob, attemptId: string, nativeRunId: string,
+  after: number, page: NativeEventPage): Promise<'more' | 'done'> {
+  return withScope(db, job, async tx => {
+    const run = await lockRun(tx, job);
+    if (isTerminal(run.state) || run.active_attempt_id !== attemptId) return 'done';
+    const attempt = await readAttempt(tx, job, run);
+    if (!attempt.bindingCurrent || attempt.nativeRunId !== nativeRunId
+      || ['truncated', 'closed', 'limited'].includes(attempt.nativeEventState)) return 'done';
+    if (attempt.nativeCursor !== after) return 'more';
+    let cursor = after;
+    let sourceSeq = attempt.nativeSourceSeq;
+    let previewBytes = attempt.nativePreviewBytes;
+    let state = page.state === 'more' || page.state === 'idle' ? 'following' : page.state;
+    const source = eventSource(attempt.assignment);
+    for (const item of page.events) {
+      if (item.seq !== cursor + 1) throw new Error('native_event_sequence_mismatch');
+      // Stop at the last accounted-for event. The verified terminal output
+      // remains independently readable even when the live preview hits a cap.
+      const bytes = item.text === undefined ? 0 : Buffer.byteLength(item.text);
+      if (item.seq >= 32768 || sourceSeq >= 4096 || previewBytes + bytes > 262144) {
+        state = 'limited';
+        break;
+      }
+      cursor = item.seq;
+      if (!item.text && !item.tool) continue;
+      const event = item.tool
+        ? { type: 'tool.completed', payload: {
+          tool_call_id: item.tool.id, outcome: item.tool.outcome, elapsed_ms: item.tool.elapsedMs,
+        } }
+        : { type: 'text.preview_delta', payload: { block_id: attemptId, text: item.text } };
+      previewBytes += bytes;
+      sourceSeq++;
+      await appendEvent(tx, job, Number(run.last_seq) + sourceSeq - attempt.nativeSourceSeq, 'source',
+        { ...source, source_seq: sourceSeq, ...event });
+    }
+    if (sourceSeq > attempt.nativeSourceSeq) {
+      await sql`UPDATE harniqo.runs SET last_seq = ${Number(run.last_seq) + sourceSeq - attempt.nativeSourceSeq}
+        WHERE id = ${job.runId}`.execute(tx);
+    }
+    if (cursor !== after || state !== attempt.nativeEventState) {
+      await sql`UPDATE harniqo.hermes_attempts SET native_event_cursor = ${cursor}, native_source_seq = ${sourceSeq},
+        native_preview_bytes = ${previewBytes}, native_event_state = ${state}
+        WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);
+    }
+    return page.state === 'more' && state === 'following' ? 'more' : 'done';
+  });
+}
+
 export type ConfirmedResult = {
   nativeRunId: string;
   writerExited: true;
@@ -412,28 +487,19 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
     if (!attempt.bindingCurrent || result.writerExited !== true
       || attempt.nativeRunId !== result.nativeRunId || (result.state === 'cancelled' && !run.stop_requested)) return false;
     const identity = attempt.assignment;
-    const source = {
-      contract_version: '0.1.0',
-      scope: { organization_id: job.organizationId, project_id: job.projectId },
-      run_id: job.runId,
-      attempt_id: attemptId,
-      runtime_instance_id: identity.runtimeInstanceId,
-      binding: { platform_epoch: identity.platformEpoch, lease_generation: identity.leaseGeneration },
-      stream_id: attemptId,
-      observed_at: new Date().toISOString(),
-    };
+    const source = eventSource(identity);
     let count = 0;
     if (result.reply) {
       const blockId = randomUUID();
       const parts = result.reply.match(/[\s\S]{1,16000}/gu) ?? [];
       for (const text of parts) {
         await appendEvent(tx, job, Number(run.last_seq) + ++count, 'source', {
-          ...source, source_seq: count, type: 'text.delta', payload: { block_id: blockId, text },
+          ...source, source_seq: attempt.nativeSourceSeq + count, type: 'text.delta', payload: { block_id: blockId, text },
         });
       }
     }
     await appendEvent(tx, job, Number(run.last_seq) + ++count, 'source', {
-      ...source, source_seq: count, type: 'attempt.result_observed',
+      ...source, source_seq: attempt.nativeSourceSeq + count, type: 'attempt.result_observed',
       payload: { outcome: result.state === 'succeeded' ? 'completed' : result.state === 'cancelled' ? 'aborted' : 'failed' },
     });
     await transition(tx, job, run, result.state, { writtenEvents: count, output: result.reply ?? '' });

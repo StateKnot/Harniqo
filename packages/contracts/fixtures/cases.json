@@ -960,6 +960,60 @@
       }
     },
     {
+      "id": "event-text.preview_delta",
+      "schema": "SourceEvent",
+      "valid": true,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "text.preview_delta",
+        "payload": {
+          "block_id": "00000000-0000-4000-8000-000000000029",
+          "text": "Synthetic native preview"
+        }
+      }
+    },
+    {
+      "id": "invalid-preview-without-block",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "text.preview_delta",
+        "payload": {
+          "text": "Synthetic native preview"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
       "id": "event-tool.started",
       "schema": "SourceEvent",
       "valid": true,

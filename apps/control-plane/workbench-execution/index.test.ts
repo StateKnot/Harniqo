@@ -59,7 +59,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -173,6 +173,31 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(startCalls, 1);
     assert.equal(attachCalls, 1);
     assert.equal((await readRunSnapshot(control, scope, job.runId) as { run: { state: string } }).run.state, 'running');
+    // Two pollers may read the same native page before either has committed.
+    nativeStatus = 'running';
+    const cursors: (number | null)[] = [];
+    const follow: OpenAuthorizedExecution = async (...args) => {
+      const execution = await open(...args);
+      assert.ok(execution);
+      return { ...execution, readNativeEvents: async (id, after) => {
+        assert.equal(id, nativeRunId);
+        cursors.push(after);
+        if (after === null) return { state: 'more', events: [
+          { seq: 0 }, { seq: 1, text: 'Inspecting the workspace.' },
+          { seq: 2, tool: { id: 'call_a1', outcome: 'succeeded', elapsedMs: 8 } },
+        ] };
+        assert.equal(after, 2);
+        return { state: 'truncated', events: [] };
+      } };
+    };
+    await Promise.all([executeHermesAssignment(worker, job, follow), executeHermesAssignment(worker, job, follow)]);
+    await executeHermesAssignment(worker, job, follow);
+    assert.ok(cursors.includes(null) && cursors.includes(2));
+    const progress = await sql<{ native_event_cursor: string; native_source_seq: number; native_event_state: string }>`
+      SELECT native_event_cursor, native_source_seq, native_event_state FROM harniqo.hermes_attempts
+      WHERE run_id = ${job.runId}`.execute(owner);
+    assert.deepEqual(progress.rows[0], { native_event_cursor: '2', native_source_seq: 2, native_event_state: 'truncated' });
+    nativeStatus = 'completed';
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
     assert.equal(await executeHermesAssignment(worker, job, open), 'reconciling');
     assert.equal(startCalls, 1);
@@ -199,15 +224,18 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(snapshot.run.state, 'succeeded');
     assert.equal(snapshot.run.native_session.native_id, 'harniqo_' + session);
     const history = await readRunEvents(control, scope, job.runId) as {
-      events: { seq: number; source?: { type: string; payload: { text?: string } }; platform?: { payload: { state: string } } }[];
+      events: { seq: number; source?: { type: string; source_seq: number; payload: { text?: string } }; platform?: { payload: { state: string } } }[];
     };
     for (const [definition, data] of [['RunSnapshot', snapshot], ['EventPage', history]] as const) {
       const validates = contractValidator(definition);
       assert.ok(validates(data), JSON.stringify(validates.errors));
     }
     assert.deepEqual(history.events.map(e => e.source?.type ?? e.platform?.payload.state),
-      ['accepted', 'queued', 'provisioning', 'running', 'reconciling', 'text.delta', 'attempt.result_observed', 'succeeded']);
-    assert.equal(history.events[5]!.source?.payload.text, nativeOutput);
+      ['accepted', 'queued', 'provisioning', 'running', 'text.preview_delta', 'tool.completed', 'reconciling',
+        'text.delta', 'attempt.result_observed', 'succeeded']);
+    assert.equal(history.events[4]!.source?.payload.text, 'Inspecting the workspace.');
+    assert.equal(history.events[7]!.source?.payload.text, nativeOutput);
+    assert.deepEqual(history.events.flatMap(event => event.source ? [event.source.source_seq] : []), [1, 2, 3, 4]);
     assert.equal(history.events.at(-1)?.seq, snapshot.last_seq);
     const settled = await sql<{ finalized: boolean; model: string }>`SELECT r.finalized_at IS NOT NULL AS finalized,
       a.served_model AS model FROM harniqo.workbench_budget_reservations r JOIN harniqo.hermes_attempts a USING (run_id)

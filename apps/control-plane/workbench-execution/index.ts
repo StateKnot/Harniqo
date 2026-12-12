@@ -1,10 +1,11 @@
+import { validNativeEventPage, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { FILE_CHUNK_BYTES } from '../workbench-connector/file-protocol.ts';
 import type { ExecutionFile, InputManifest, FileProgress } from '../workbench-connector/file-protocol.ts';
 import { createHash } from 'node:crypto';
 import type { HermesAdapter } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
-  recordStarted, recordTerminal,
+  recordStarted, recordTerminal, recordNativeEvents,
 } from './store.ts';
 import type { AssignmentIdentity, Db } from './store.ts';
 
@@ -17,6 +18,7 @@ export type InputSnapshotLoader = (identity: Readonly<AssignmentIdentity>, signa
 export type ArtifactPublisher = (identity: Readonly<AssignmentIdentity>, artifacts: ExecutionArtifact[], signal: AbortSignal) => Promise<void>;
 
 export type AuthorizedExecution = {
+  readNativeEvents?(nativeRunId: string, after: number | null, signal: AbortSignal): Promise<NativeEventPage>;
   files?: {
     prepare(manifest: InputManifest, signal: AbortSignal): Promise<{ files: FileProgress[] }>;
     write(uploadId: string, offset: number, data: string, signal: AbortSignal): Promise<{ offset: number }>;
@@ -216,6 +218,21 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       return reconcile('native_run_identity_mismatch');
     }
     if (run.stop_requested && native.status !== 'completed' && native.status !== 'failed') return await stop();
+    if (execution.readNativeEvents && !run.stop_requested
+      && !['closed', 'truncated', 'limited'].includes(run.nativeEventState)) {
+      let page: NativeEventPage;
+      try {
+        const after = run.nativeCursor < 0 ? null : run.nativeCursor;
+        page = await execution.readNativeEvents(run.nativeRunId, after, operation);
+        if (!validNativeEventPage(page, after)) throw new Error('invalid_native_page');
+      } catch {
+        // A transient stream failure is retried from the durable cursor while
+        // running. It must never convert an independently proven result to loss.
+        page = { events: [], state: 'unavailable' };
+      }
+      const follow = await recordNativeEvents(db, job, attemptId, run.nativeRunId, run.nativeCursor, page);
+      if (follow === 'more') return 'pending';
+    }
     if (native.status === 'queued' || native.status === 'running') return 'pending';
     if (native.status !== 'failed' && native.status !== 'completed') return reconcile('native_result_unconfirmed');
 

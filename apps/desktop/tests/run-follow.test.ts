@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { DesktopWorkbench } from '../src/main/workbench';
+import { runStreamFrames } from '../src/main/run-stream';
+
+const org = randomUUID(), project = randomUUID(), session = randomUUID(), deployment = randomUUID();
+const runId = randomUUID(), revisionId = randomUUID(), reader = randomUUID();
+const scope = { organization_id: org, project_id: project };
+const path = `/v1/organizations/${org}/projects/${project}/runs/${runId}`;
+const headers = { 'content-type': 'text/event-stream; charset=utf-8' };
+
+function snapshot(state: string, revision: number, last: number, text?: string) {
+  return { run: { id: runId, session_id: session, deployment_revision_id: revisionId, scope, state, revision },
+    prompt: '任务', last_seq: last, ...(text === undefined ? {} : { output: { through_seq: last, text } }) };
+}
+
+function frame(seq: number, payload: object) {
+  return `id: ${seq}\r\ndata: ${JSON.stringify({ seq, event_id: randomUUID(), run_id: runId, ...payload })}\r\n\r\n`;
+}
+function delta(seq: number, text: string) {
+  return frame(seq, { source: { type: 'text.delta', scope, run_id: runId, payload: { text, block_id: randomUUID() } } });
+}
+function status(seq: number, state: string, revision: number) {
+  return frame(seq, { platform: { type: 'run.status_changed', payload: { state, run_revision: revision } } });
+}
+
+async function fixture(serve: (url: URL, init: RequestInit) => Response | Promise<Response>) {
+  const workbench = new DesktopWorkbench('https://api.example.invalid', 'test-token', Date.now() + 60_000, async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-token');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: project,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', ...scope, session_id: session, deployment_revision_id: revisionId,
+      configuration_revision_id: revisionId, input_snapshot_id: revisionId, budget_policy_id: revisionId,
+    }] });
+    if (url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({ runs: [{
+      id: runId, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revisionId, prompt_preview: '任务',
+    }], next_cursor: null });
+    if (url.pathname === path) assert.equal(url.search, '?include_prompt=true&include_output=true');
+    else {
+      assert.equal(url.pathname, path + '/stream');
+      assert.equal(new Headers(init.headers).get('accept'), 'text/event-stream');
+      assert.equal(new Headers(init.headers).get('last-event-id'), url.searchParams.get('after'));
+    }
+    return serve(url, init);
+  }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });
+  assert.ok((await workbench.list()).ok);
+  assert.ok((await workbench.history(deployment, undefined)).ok);
+  return workbench;
+}
+
+test('live run renders deltas, reconnects at the validated sequence, and deduplicates overlap', async () => {
+  const first = delta(3, '开始');
+  const cursors: string[] = [];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('running', 2, 2));
+    cursors.push(url.search);
+    return new Response(cursors.length === 1 ? ': heartbeat\n\n' + status(1, 'accepted', 1) + status(2, 'running', 2) + first
+      : first + delta(4, '结束') + status(5, 'succeeded', 3), { headers });
+  });
+  assert.deepEqual(await workbench.follow(randomUUID(), reader), { ok: false, error: 'invalid_workbench_input' });
+  const read = () => workbench.follow(runId, reader);
+  const running = { id: runId, state: 'running', deploymentId: deployment, revision: 2, prompt: '任务' };
+  assert.deepEqual(await read(), { ok: true, run: running });
+  assert.deepEqual(await read(), { ok: true, run: { ...running, reply: '开始' } });
+  assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
+  assert.deepEqual(await read(), { ok: true, run: { ...running, reply: '开始结束', revision: 3, state: 'succeeded' } });
+  assert.deepEqual(cursors, ['?after=0', '?after=3']);
+  workbench.close();
+});
+
+test('cursor expiration and gaps replace the body from a scoped snapshot at its exact through_seq', async () => {
+  for (const expired of [true, false]) {
+    let snapshots = 0;
+    const cursors: number[] = [];
+    const workbench = await fixture(url => {
+      if (url.pathname === path) return Response.json(++snapshots === 1
+        ? snapshot('running', 2, 2, '旧') : snapshot('running', 2, 5, '完整'));
+      cursors.push(Number(url.searchParams.get('after')));
+      if (cursors.length === 1) return expired
+        ? Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' }, { status: 410 })
+        : new Response(delta(4, '有缺口'), { headers });
+      return new Response(delta(6, '正文') + status(7, 'succeeded', 3), { headers });
+    });
+    const read = async () => {
+      const update = await workbench.follow(runId, reader);
+      assert.ok(update.ok);
+      return update.run.reply;
+    };
+    assert.equal(await read(), '旧');
+    assert.equal(await read(), '完整');
+    assert.equal(await read(), '完整正文');
+    assert.deepEqual(cursors, [2, 5]);
+    workbench.close();
+  }
+});
+
+test('does not skip retained output or accept another project on resync', async () => {
+  for (const invalid of ['missing', 'stale', 'scope']) {
+    let snapshots = 0;
+    const workbench = await fixture(url => {
+      if (url.pathname !== path) return Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' }, { status: 410 });
+      const body = snapshot('running', 2, 5, invalid === 'missing' ? undefined : 'safe');
+      if (invalid === 'scope') body.run.scope = { ...scope, project_id: randomUUID() };
+      if (invalid === 'stale') body.output!.through_seq = 4;
+      return Response.json(++snapshots === 1 ? snapshot('running', 2, 2, '旧') : body);
+    });
+    assert.ok((await workbench.follow(runId, reader)).ok);
+    assert.deepEqual(await workbench.follow(runId, reader), { ok: false, error: 'invalid_workbench_response' });
+    workbench.close();
+  }
+});
+
+test('release and logout abort the outstanding read and free its server stream', async () => {
+  for (const logout of [false, true]) {
+    let onStream!: () => void;
+    let onCancel!: () => void;
+    const streamed = new Promise<void>(resolve => { onStream = resolve; });
+    const cancelled = new Promise<void>(resolve => { onCancel = resolve; });
+    const workbench = await fixture(url => {
+      if (url.pathname === path) return Response.json(snapshot('running', 2, 2, '已有'));
+      const body = new ReadableStream<Uint8Array>({ pull() { onStream(); }, cancel() { onCancel(); } });
+      return new Response(body, { headers });
+    });
+    assert.ok((await workbench.follow(runId, reader)).ok);
+    const pending = workbench.follow(runId, reader);
+    await streamed;
+    assert.deepEqual(await workbench.follow(runId, reader), { ok: false, error: 'invalid_workbench_input' });
+    if (logout) workbench.close();
+    else workbench.unfollow(reader);
+    const result = await pending;
+    assert.equal(result.ok, false);
+    await cancelled;
+    workbench.close();
+  }
+});
+
+test('decoder handles fragmented UTF-8, CRLF, heartbeat and incomplete last frame', async () => {
+  const wire = new TextEncoder().encode(': heartbeat\r\n\r\n' + delta(3, '中文') + 'id: 4\ndata: {');
+  const stream = new ReadableStream<Uint8Array>({ start(controller) {
+    for (const byte of wire) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  } });
+  const seen = [];
+  for await (const batch of runStreamFrames(new Response(stream, { headers }), AbortSignal.timeout(1000))) seen.push(...batch);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.seq, 3);
+  assert.deepEqual((seen[0]!.envelope.source as { payload: { text: string } }).payload.text, '中文');
+});
+
+test('invalid wire ID, malformed JSON and oversized unfinished frames are rejected', async () => {
+  for (const wire of ['id: -1\ndata: {}\n\n', 'id: 1\ndata: {\n\n', 'data: ' + 'x'.repeat(2 * 1024 * 1024)]) {
+    const frames = runStreamFrames(new Response(wire, { headers }), AbortSignal.timeout(1000));
+    await assert.rejects(frames.next(), /invalid_workbench_response/u);
+  }
+});
+
+test('bounds live previews, exposes only tool summaries, and replaces preview with independently confirmed final output', async () => {
+  const preview = (seq: number, text: string) => frame(seq, { source: { type: 'text.preview_delta', scope, run_id: runId,
+    payload: { text, block_id: randomUUID() } } });
+  const tool = (seq: number) => frame(seq, { source: { type: 'tool.completed', scope, run_id: runId, payload: {
+    tool_call_id: 'call-' + seq, elapsed_ms: 21, outcome: 'succeeded', result_file_id: randomUUID(),
+  } } });
+  const chunks = [
+    preview(3, '中'.repeat(65_536)) + preview(4, '还在检查'),
+    Array.from({ length: 13 }, (_, index) => tool(5 + index)).join(''),
+    delta(18, '核对后的结果') + status(19, 'succeeded', 3),
+  ];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('running', 2, 2, ''));
+    const stream = new ReadableStream<Uint8Array>({ start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    } });
+    return new Response(stream, { headers });
+  });
+  const read = async () => {
+    const result = await workbench.follow(runId, reader);
+    assert.ok(result.ok);
+    return result.run;
+  };
+  await read();
+  const live = await read();
+  assert.equal(live.preview?.length, 65_536);
+  assert.ok(live.preview?.startsWith('…') && live.preview.endsWith('还在检查'));
+  assert.equal(live.reply, '');
+  const tools = (await read()).tools!;
+  assert.equal(tools.length, 12);
+  assert.deepEqual(tools[0], { callId: 'call-6', outcome: 'succeeded', elapsedMs: 21 });
+  const final = await read();
+  assert.equal(final.state, 'succeeded');
+  assert.equal(final.reply, '核对后的结果');
+  assert.equal(final.preview, undefined);
+  workbench.close();
+});
+
+test('rejects a foreign source scope, a conflicting reused sequence or event identity', async () => {
+  const original = delta(3, '原文');
+  for (const invalid of [
+    frame(4, { source: { scope: { ...scope, organization_id: randomUUID() }, run_id: runId,
+      type: 'text.delta', payload: { text: '另一个组织', block_id: randomUUID() } } }),
+    delta(3, '不同事件'),
+    original.replace('id: 3', 'id: 4').replace('"seq":3', '"seq":4'),
+  ]) {
+    const workbench = await fixture(url => url.pathname === path ? Response.json(snapshot('running', 2, 2, ''))
+      : new Response(original + invalid, { headers }));
+    assert.ok((await workbench.follow(runId, reader)).ok);
+    assert.deepEqual(await workbench.follow(runId, reader), { ok: false, error: 'invalid_workbench_response' });
+    workbench.close();
+  }
+});
