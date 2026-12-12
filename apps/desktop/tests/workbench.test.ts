@@ -100,13 +100,14 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
         assert.equal(url.searchParams.get('include_history'), 'true');
         return Response.json({ deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes',
           organization_id: org, project_id: project, session_id: firstSession, configuration_revision_id: revision,
-          deployment_revision_id: revision, input_snapshot_id: revision, budget_policy_id: revision, can_submit: false }] });
+          deployment_revision_id: revision, input_snapshot_id: revision, budget_policy_id: revision, can_submit: false, has_previous_sessions: true }] });
       case `${sessionPath}/runs`:
+        assert.equal(url.searchParams.get('include_deployment_history'), 'true');
         return Response.json({ runs: [{ id: run, state: 'succeeded', accepted_at: '2026-11-25T08:39:33.643Z',
-          deployment_revision_id: historicRevision, prompt_preview: 'Original instruction' }], next_cursor: null });
+          session_id: otherSession, deployment_revision_id: historicRevision, prompt_preview: 'Original instruction' }], next_cursor: null });
       case `${projectPath}/runs/${run}`:
         assert.equal(url.searchParams.get('include_prompt'), 'true');
-        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: firstSession,
+        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: otherSession, configuration_revision_id: key, configuration_sha256: 'c'.repeat(64),
           scope: { organization_id: org, project_id: project }, deployment_revision_id: historicRevision } });
       case `${projectPath}/runs/${run}/events`: {
         const after = url.searchParams.get('after')!;
@@ -129,7 +130,8 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   assert.deepEqual(await workspace.start(deployment, 'unexpected', key), { ok: false, error: 'deployment_changed' });
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
   assert.deepEqual(await workspace.read(run), { ok: true,
-    run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply' } });
+    run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply',
+      configuration: {revisionId: key, deploymentRevisionId: historicRevision, sha256: 'c'.repeat(64)} } });
   assert.deepEqual(offsets, ['0', '4', '4']);
 });
 

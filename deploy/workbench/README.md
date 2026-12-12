@@ -51,6 +51,38 @@ The operator command reads the private `migrator.database-url` file created by `
 
 Draining closes admission for new instructions. Already accepted Runs keep their recorded target binding and can still start, continue, or receive an authorized stop. Resuming admission allows new commands once the target satisfies its normal readiness and identity checks.
 
+## Approve deployment configuration options
+
+Once migration 016 has been applied, the deployment administrator imports an executable combination for a specific project deployment. Prepare an owner-only JSON file such as `/absolute/private/workbench/option.json`. Its fields are `option_id`, `execution_target_id`, `harness_release_id`, `adapter_release_id`, `image_digest`, `model`, `endpoint_ref`, `secret_ref`, `budget_policy_id` and `limits`. The IDs and references are UUIDs. Use the verified image digest in `sha256:<64 lowercase hex digits>` format and the connector's exact model identifier. Endpoint and credential references identify the corresponding operator-owned configuration. The five integer limits are `vcpus`, `memory_mib`, `disk_mib`, `wall_time_seconds` and `max_output_bytes`. The current Hermes connector accepts a whole-second deadline of 1–120 seconds. Supply the active budget policy UUID provisioned for this organization and project. Approval, draft changes and publication check this policy. The deployable option schema and limits are in the [API contract](../../packages/contracts/openapi.json).
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  configuration-option approve "$ORG_ID" "$PROJECT_ID" "$DEPLOYMENT_ID" /absolute/private/workbench/option.json
+
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  configuration-option withdraw "$ORG_ID" "$PROJECT_ID" "$DEPLOYMENT_ID" "$OPTION_ID"
+```
+
+A project Maintainer selects an approved option, saves the shared draft, then publishes it from the desktop client. Each publication records immutable deployment and configuration revision IDs and a digest. The current publication awaits its matching execution binding. Once the successor Session is bound, later bootstrap runs recognize the superseded seed Session and preserve both records. Withdrawing an option removes it from the catalog and prevents new submissions against that configuration. Previously published revisions keep their snapshots. Reapprove the same option file to restore its approval. If any value changes, allocate a fresh option ID.
+
+## Bind a published Hermes configuration to a private Session
+
+Run this operation from the pinned checkout on the deployment host after migrations 016 and 017. A project manager first publishes an approved option in the desktop client. An operator provisions a dedicated stopped Linux Hermes container, private Workspace and connector for the member who will send instructions. The current implementation requires operator provisioning of the container, bounded backing filesystem, reference files, connector ledger, certificates and worker target entry.
+
+1. Create an owner-only `binding.json` with exactly ten UUID strings. Copy `organizationId`, `projectId`, `deploymentId` and the published `deploymentRevisionId` from this deployment. Use the submitting member's `principalId` and the current platform's `platformEpoch`. Allocate fresh `sessionId`, `workspaceId`, `runtimeInstanceId` and `inputSnapshotId`. Reuse this file when retrying the same bind.
+2. Run the command below. The receipt contains `binding`, `imageId`, `runDeadlineMs` and `configurationProfile`. The transaction checks the current publication, the option, the submitting member and the project budget. The private Session appears in the member's history while readiness awaits a worker heartbeat. Replaying identical input returns the binding. A newer selected Session supersedes the previous one. Keep the previous worker entry, runtime, grants and state directory until its accepted Runs have finished or been stopped.
+3. On the connector host, create a private absolute reference directory owned by the connector account. Directories use mode 0700. Use regular owner-only files without links. Store the endpoint URL at `endpoints/<endpoint_ref>/base-url` and an exact JSON object with `base_url` and `model` at `endpoints/<endpoint_ref>/<option_id>.json`. Use the approved model and the exact same URL. Store the model key at `secrets/<secret_ref>`. Store the SHA-256 hex of the deployed `packages/adapters/hermes/adapter.ts` at `adapters/<adapter_release_id>` after verifying the approved release. Keep these references immutable for running containers. Use a new option and private files when switching model or credentials.
+4. Follow the [Hermes container setup](../qualification/hermes/README.md) using the receipt's immutable image, assigned runtime labels and fresh workspace. Use the approved CPU count, set Docker memory and memory-swap to the same memory cap, and give the writable home and Workspace bind mounts bounded filesystems with a combined capacity within `disk_mib`. The reference model file and key must be the exact read-only bind sources of `/run/config/model.json` and `/run/secrets/model-api-key`. Keep the pinned image's entrypoint, arguments, working directory and environment. The image runs under a numeric non-root UID. Keep the host API port on loopback. The connector checks live mounted file identities under the runtime PID's Linux mount namespace. Its account must be able to stat those mounts.
+5. Initialize a new [connector state directory and private configuration](../../apps/runner/hermes-connector/README.md). Set its `binding`, `imageId` and `runDeadlineMs` from the receipt, and point `containerId` and `workspaceDirectory` at that dedicated stopped container and Workspace. Copy the returned `configurationProfile` and add the absolute `referenceDirectory` from step 3. The persistent connector supports deadlines of 1–120 seconds. Each Run reserves up to one quarter of the output limit for live text preview (capped at 256 KiB), with the balance available for terminal output and artifact content. An oversized terminal result records a failed Run.
+6. Add the same `binding` to a worker target with that connector's mTLS origin and private CA/certificate/key file paths. Configure the worker's object store, then start the connector and reload the worker with both the current and previously active targets. Only a live matching proof and platform epoch open submission. On a startup failure, correct the failing mount, limit or identity and restart using the same IDs, configuration and ledgers. Existing Run recovery uses its captured configuration digest and previous runtime.
+
+```sh
+umask 077
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  configuration-binding /absolute/private/workbench/binding.json \
+  > /absolute/private/workbench/binding-receipt.json
+```
+
 ## Service configuration
 
 Prepare private `api.env`, `worker.env` and `connector.env` files using the corresponding runtime settings.

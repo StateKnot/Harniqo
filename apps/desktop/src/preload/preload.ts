@@ -8,6 +8,10 @@ const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'har
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 const projectDeploymentsChannel: typeof import('../shared/interface').LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
+const readDeploymentConfigurationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
+const listDeploymentConfigurationOptionsChannel: typeof import('../shared/interface').LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
+const saveDeploymentDraftChannel: typeof import('../shared/interface').SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
+const publishDeploymentRevisionChannel: typeof import('../shared/interface').PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
@@ -41,6 +45,16 @@ const desktop: DesktopInterface = Object.freeze({
   },
   listManagementProjects: (cursor?: string) => ipcRenderer.invoke(managementProjectsChannel, cursor),
   listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),
+  readDeploymentConfiguration: (projectId: string, deploymentId: string) => ipcRenderer.invoke(readDeploymentConfigurationChannel, projectId, deploymentId),
+  listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listDeploymentConfigurationOptionsChannel, projectId, deploymentId, cursor),
+  saveDeploymentDraft: async (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(saveDeploymentDraftChannel, projectId, deploymentId, optionId, revision, key);
+  },
+  publishDeploymentRevision: async (projectId: string, deploymentId: string, revision: number, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(publishDeploymentRevisionChannel, projectId, deploymentId, revision, key);
+  },
   readDeploymentAdmission: (id: string, projectId?: string) => ipcRenderer.invoke(readAdmissionChannel, id, projectId),
   setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;

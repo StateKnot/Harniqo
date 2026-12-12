@@ -11,6 +11,7 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json && tsc -p tsconfig.test.json --noEmit",
+    "test:configuration-editor": "node scripts/test-configuration-editor.mjs",
     "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/*.test.js",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",

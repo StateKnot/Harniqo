@@ -23,6 +23,10 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 平台使用 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/admission` 返回当前接单策略、修订和当前成员的管理权限。获准成员使用 `PUT`、`Idempotency-Key` 和 `expected_revision` 变更策略。排空状态下，新命令收到 `DEPLOYMENT_DRAINING`，已受理命令可继续执行、取消及用原键查询。同键重放返回原操作回执；最新策略从 GET 读取。陈旧修订返回 `REVISION_CONFLICT`。恢复接单后仍须通过实际运行端健康和授权检查。
 
+管理员在同一部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
+
+个人部署目录返回 `has_previous_sessions: true` 时，客户端可在会话运行列表传 `include_deployment_history=true` 读取该成员在同一项目部署下的历次运行。每条记录提供原 `session_id`，分页游标只适用于签发它的会话与查询范围。
+
 ## 运行验证
 
 锁定与正式验收环境为 Python3.12/Linux x86_64，目前仅此组合经过实测。锁中部分传递依赖要求 Python3.11+，不能根据两个直接工具包的最低版本推导整个环境支持 Python3.10。其他 Python/OS/架构需独立兼容验收。

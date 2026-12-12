@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, open, readFile, realpath, stat, statfs } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import type { ConnectorBinding } from './index.ts';
+import { HermesConnectorError } from '../../control-plane/workbench-connector/protocol.ts';
+
+const denied = () => new HermesConnectorError('invalid_configuration');
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const sha = /^[a-f0-9]{64}$/u;
+const MiB = 1024 * 1024;
+export type MaterializedConfiguration = {
+  deploymentId: string; optionId: string; endpointRef: string; secretRef: string; adapterReleaseId: string;
+  referenceDirectory: string; configurationSha256: string; diskMiB: number; maxOutputBytes: number;
+};
+
+export function parseMaterialization(input: unknown): MaterializedConfiguration {
+  const ids = ['deploymentId', 'optionId', 'endpointRef', 'secretRef', 'adapterReleaseId'] as const;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw denied();
+  const p = input as MaterializedConfiguration;
+  if (Object.keys(p).length !== 9 || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
+      || typeof p.referenceDirectory !== 'string' || !isAbsolute(p.referenceDirectory)
+      || typeof p.configurationSha256 !== 'string' || !sha.test(p.configurationSha256)
+      || !Number.isSafeInteger(p.diskMiB) || p.diskMiB < 1024 || p.diskMiB > 10485760
+      || !Number.isSafeInteger(p.maxOutputBytes) || p.maxOutputBytes < 1 || p.maxOutputBytes > 1099511627776) throw denied();
+  return Object.freeze({ ...p });
+}
+
+async function privateFile(path: string, read: boolean) {
+  if (await realpath(path) !== path) throw denied();
+  const f = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await f.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() || (stat.mode & 0o077)
+        || stat.size < 1 || stat.size > 8192) throw denied();
+    return read ? await f.readFile('utf8') : '';
+  } finally { await f.close(); }
+}
+
+export async function verifyMaterialization(p: MaterializedConfiguration, b: ConnectorBinding,
+  facts: Record<string, unknown>, runDeadlineMs: number): Promise<string> {
+  const mounts = facts.mounts as { Source?: string; Destination?: string; Type?: string; RW?: boolean }[];
+  const cpu = Number(facts.nanoCpus) / 1e9;
+  const memory = Number(facts.memory) / MiB;
+  if (!Array.isArray(mounts) || !Number.isInteger(cpu) || cpu < 1 || cpu > 128
+      || !Number.isInteger(memory) || memory < 256 || memory > 1048576 || facts.swap !== facts.memory
+      || runDeadlineMs % 1000 || runDeadlineMs < 1000 || runDeadlineMs > 120000) throw denied();
+  const reference = p.referenceDirectory;
+  const root = await lstat(reference);
+  if (await realpath(reference) !== reference || !root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077)) throw denied();
+  const endpoint = join(reference, 'endpoints', p.endpointRef);
+  const modelFile = join(endpoint, p.optionId + '.json');
+  const keyFile = join(reference, 'secrets', p.secretRef);
+  const sealed = (dst: string, src: string) => mounts.some(m => m.Type === 'bind' && m.RW === false && m.Destination === dst && m.Source === src);
+  if (!sealed('/run/config/model.json', modelFile) || !sealed('/run/secrets/model-api-key', keyFile)) throw denied();
+  if (facts.running === true) {
+    // A running native process may retain an older inode or have loaded config
+    // before an in-place edit. Verify the mounts inside its namespace and require
+    // both private input files to predate this start. No key bytes are read.
+    if (!Number.isSafeInteger(facts.pid) || Number(facts.pid) <= 0 || typeof facts.startedAt !== 'string') throw denied();
+    const startMs = Date.parse(facts.startedAt);
+    if (!Number.isFinite(startMs)) throw denied();
+    for (const [path, destination] of [[modelFile, '/run/config/model.json'], [keyFile, '/run/secrets/model-api-key']] as const) {
+      const [host, mounted] = await Promise.all([lstat(path, { bigint: true }), stat('/proc/' + facts.pid + '/root' + destination, { bigint: true })]);
+      if (host.dev !== mounted.dev || host.ino !== mounted.ino || host.ctimeNs >= BigInt(startMs) * 1000000n) throw denied();
+    }
+  }
+  const [modelText, base, adapter, adapterSource] = await Promise.all([
+    privateFile(modelFile, true), privateFile(join(endpoint, 'base-url'), true),
+    privateFile(join(reference, 'adapters', p.adapterReleaseId), true),
+    readFile(new URL('../../../packages/adapters/hermes/adapter.ts', import.meta.url)),
+    privateFile(keyFile, false),
+  ]);
+  const model = JSON.parse(modelText) as Record<string, unknown>;
+  if (!model || Object.keys(model).length !== 2 || typeof model.model !== 'string'
+      || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(model.model) || model.model.includes('://')
+      || model.base_url !== base.trim() || typeof model.base_url !== 'string'
+      || createHash('sha256').update(adapterSource).digest('hex') !== adapter.trim()) throw denied();
+  const url = new URL(model.base_url);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw denied();
+  // A read-only root plus bounded filesystems for every writable bind. Multiple
+  // directories on one device count once. tmpfs is charged to the memory cgroup.
+  const devices = new Map<bigint, bigint>();
+  const submounts = process.platform === 'linux' ? (await readFile('/proc/self/mountinfo','utf8')).split('\n')
+    .map(line => (line.split(' ')[4] ?? '').replace(/\\([0-7]{3})/gu, (_, code: string) => String.fromCharCode(parseInt(code,8)))) : [];
+  for (const mount of mounts) {
+    if (mount.Type === 'tmpfs' && mount.Destination === '/tmp') continue;
+    if (mount.Type !== 'bind' || typeof mount.RW !== 'boolean' || !mount.Source) throw denied();
+    if (!mount.RW) {
+      if (!['/run/config/model.json','/run/secrets/model-api-key','/run/secrets/api-token'].includes(mount.Destination ?? '')) throw denied();
+      continue;
+    }
+    if (mount.Destination !== '/data/workspace' && mount.Destination !== '/data/hermes') throw denied();
+    const [stat, fs] = await Promise.all([lstat(mount.Source, { bigint: true }), statfs(mount.Source, { bigint: true })]);
+    if (submounts.some(path => path.startsWith(mount.Source + '/'))) throw denied();
+    if (facts.running === true) {
+      const mounted = await lstat('/proc/' + facts.pid + '/root' + mount.Destination, { bigint:true });
+      if (mounted.ino !== stat.ino || mounted.dev !== stat.dev) throw denied();
+    }
+    if (!stat.isDirectory() || fs.blocks <= 0n || fs.bsize <= 0n) throw denied();
+    devices.set(stat.dev, fs.blocks * fs.bsize);
+  }
+  if (!mounts.some(m => m.Destination === '/data/workspace' && m.RW) || !mounts.some(m => m.Destination === '/data/hermes' && m.RW)
+      || [...devices.values()].reduce((sum, n) => sum + n, 0n) > BigInt(p.diskMiB) * BigInt(MiB)) throw denied();
+  const digest = createHash('sha256').update(['harniqo.configuration.v1', b.organizationId, b.projectId,
+    p.deploymentId, p.optionId, b.executionTargetId, b.harnessReleaseId, p.adapterReleaseId, facts.image,
+    model.model, p.endpointRef, p.secretRef, b.budgetPolicyId, cpu, memory, p.diskMiB, runDeadlineMs / 1000, p.maxOutputBytes].join('\n')).digest('hex');
+  if (digest !== p.configurationSha256) throw denied();
+  return digest;
+}

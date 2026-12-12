@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { bindConfiguration } from './configuration-binding.mjs';
+import { manageConfigurationOption } from './configuration-option.mjs';
 import { constants } from 'node:fs';
 import { open, readFile, readdir, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -62,17 +64,36 @@ async function insertExact(client, table, row, keys) {
   const columns = Object.keys(row);
   await client.query(`INSERT INTO harniqo.${table} (${columns.join(',')})
     VALUES (${columns.map((_, index) => '$' + (index + 1)).join(',')}) ON CONFLICT DO NOTHING`, Object.values(row));
-  const result = await client.query(`SELECT ${columns.join(',')} FROM harniqo.${table}
-    WHERE ${keys.map((key, index) => key + '=$' + (index + 1)).join(' AND ')}`, keys.map(key => row[key]));
-  if (result.rows.length !== 1 || columns.some(key => {
-    const actual = result.rows[0][key];
+  const result = await client.query(`SELECT ${columns.join(',')}${table === 'run_targets' ? ',superseded' : ''} FROM harniqo.${table}
+    WHERE ${keys.map((key, index) => key + '=$' + (index + 1)).join(' AND ')} FOR SHARE`, keys.map(key => row[key]));
+  const stored = result.rows[0];
+  if (!stored) throw new Error('EXISTING_SEED_DIFFERS');
+  const differences = columns.filter(key => {
+    const actual = stored[key];
     return (typeof row[key] === 'number' && typeof actual === 'string' ? Number(actual) : actual) !== row[key];
-  })) {
-    throw new Error('EXISTING_SEED_DIFFERS');
+  });
+  if (!differences.length) return;
+  // Binding preserves the original private Session for accepted Runs and
+  // leaves a distinct published revision attached to the successor Session.
+  if (table === 'run_targets' && stored.superseded && stored.enabled === false && row.enabled === true
+      && differences.length === 1 && differences[0] === 'enabled') {
+    const successor = await client.query(`SELECT 1 FROM harniqo.run_targets t
+      JOIN harniqo.deployment_configuration_revisions r USING
+        (organization_id,project_id,deployment_id,deployment_revision_id,configuration_revision_id)
+      JOIN harniqo.hermes_execution_bindings b USING
+        (organization_id,project_id,principal_id,workspace_id,execution_target_id,deployment_revision_id)
+      JOIN harniqo.deployment_configuration_options o USING (organization_id,project_id,deployment_id,option_id)
+      WHERE (t.organization_id,t.project_id,t.deployment_id,t.principal_id)=($1,$2,$3,$4)
+        AND t.session_id<>$5 AND t.deployment_revision_id<>$6 AND t.workspace_id<>$7
+        AND b.expected_configuration_sha256=r.configuration_sha256
+        AND (o.execution_target_id,o.budget_policy_id,o.harness_release_id)=(t.execution_target_id,t.budget_policy_id,b.harness_release_id)
+      LIMIT 1`, [row.organization_id,row.project_id,row.deployment_id,row.principal_id,row.session_id,row.deployment_revision_id,row.workspace_id]);
+    if (successor.rowCount === 1) return;
   }
+  throw new Error('EXISTING_SEED_DIFFERS');
 }
 
-async function seedDatabase(client, seed) {
+export async function seedDatabase(client, seed) {
   const p = seed.profile;
   for (const identity of seed.identities) {
     await insertExact(client, 'external_identities', {
@@ -108,14 +129,7 @@ async function seedDatabase(client, seed) {
   }, ['organization_id', 'project_id', 'principal_id', 'execution_target_id', 'deployment_revision_id', 'workspace_id']);
 }
 
-async function changeDeploymentPermission(directory, args) {
-  const [action, organizationId, projectId, principalId] = args;
-  const scope = [organizationId, projectId, principalId];
-  if (args.length !== 4 || !['grant', 'revoke'].includes(action)
-    || !scope.every(id => typeof id === 'string' && id.length === 36 && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
-    throw new Error('EXPECTED_GRANT_OR_REVOKE_AND_EXACT_ORG_PROJECT_PRINCIPAL');
-  }
-  stage = 'deployment-permission';
+async function withMigrator(directory, operation) {
   const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
   if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
     || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
@@ -123,24 +137,9 @@ async function changeDeploymentPermission(directory, args) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const member = await client.query(`SELECT can_read, can_manage_deployments FROM harniqo.project_memberships
-      WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 FOR UPDATE`, scope);
-    if (member.rowCount !== 1) throw new Error('PROJECT_MEMBER_NOT_FOUND');
-    const granted = action === 'grant';
-    if (granted) {
-      if (!member.rows[0].can_read) throw new Error('PROJECT_READ_REQUIRED');
-      const identity = await client.query(`SELECT 1 FROM harniqo.external_identities
-        WHERE organization_id=$1 AND principal_id=$2 AND enabled LIMIT 1 FOR SHARE`, [organizationId, principalId]);
-      if (!identity.rowCount) throw new Error('ENABLED_ORGANIZATION_IDENTITY_REQUIRED');
-    }
-    const changed = member.rows[0].can_manage_deployments !== granted;
-    if (changed) {
-      const updated = await client.query(`UPDATE harniqo.project_memberships SET can_manage_deployments=$4
-        WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 RETURNING can_manage_deployments`, [...scope, granted]);
-      if (updated.rowCount !== 1 || updated.rows[0].can_manage_deployments !== granted) throw new Error('MEMBERSHIP_UPDATE_FAILED');
-    }
+    const receipt = await operation(client);
     await client.query('COMMIT');
-    console.log(JSON.stringify({ ok: true, changed, organizationId, projectId, principalId, canManageDeployments: granted }));
+    console.log(JSON.stringify({ ok:true, ...receipt }));
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -150,10 +149,46 @@ async function changeDeploymentPermission(directory, args) {
   }
 }
 
+async function changeDeploymentPermission(client, args) {
+  const [action, organizationId, projectId, principalId] = args;
+  const scope = [organizationId, projectId, principalId];
+  if (args.length !== 4 || !['grant', 'revoke'].includes(action)
+    || !scope.every(id => typeof id === 'string' && id.length === 36 && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
+    throw new Error('EXPECTED_GRANT_OR_REVOKE_AND_EXACT_ORG_PROJECT_PRINCIPAL');
+  }
+  const member = await client.query(`SELECT can_read, can_manage_deployments FROM harniqo.project_memberships
+    WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 FOR UPDATE`, scope);
+  if (member.rowCount !== 1) throw new Error('PROJECT_MEMBER_NOT_FOUND');
+  const granted = action === 'grant';
+  if (granted) {
+    if (!member.rows[0].can_read) throw new Error('PROJECT_READ_REQUIRED');
+    const identity = await client.query(`SELECT 1 FROM harniqo.external_identities
+      WHERE organization_id=$1 AND principal_id=$2 AND enabled LIMIT 1 FOR SHARE`, [organizationId, principalId]);
+    if (!identity.rowCount) throw new Error('ENABLED_ORGANIZATION_IDENTITY_REQUIRED');
+  }
+  const changed = member.rows[0].can_manage_deployments !== granted;
+  if (changed) {
+    const updated = await client.query(`UPDATE harniqo.project_memberships SET can_manage_deployments=$4
+      WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 RETURNING can_manage_deployments`, [...scope, granted]);
+    if (updated.rowCount !== 1 || updated.rows[0].can_manage_deployments !== granted) throw new Error('MEMBERSHIP_UPDATE_FAILED');
+  }
+  return { changed, organizationId, projectId, principalId, canManageDeployments: granted };
+}
+
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
-  if (seedPath === 'deployment-permission') return changeDeploymentPermission(directory, args);
+  if (seedPath === 'configuration-binding') {
+    if (args.length !== 1) throw new Error('PRIVATE_BINDING_SPEC_REQUIRED');
+    stage = seedPath;
+    const spec = JSON.parse(await privateText(args[0]));
+    return withMigrator(directory, client => bindConfiguration(client, spec));
+  }
+  if (seedPath === 'deployment-permission' || seedPath === 'configuration-option') {
+    stage = seedPath;
+    return withMigrator(directory, client => seedPath === 'configuration-option'
+      ? manageConfigurationOption(client, args, privateText) : changeDeploymentPermission(client, args));
+  }
   if (args.length) throw new Error('EXPECTED_DIRECTORY_AND_SEED');
   const seed = JSON.parse(await privateText(seedPath));
   validateSeed(seed);
@@ -236,10 +271,12 @@ async function main() {
   }
 }
 
-try { await main(); }
-catch (error) {
-  const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(error.code) ? error.code
-    : typeof error?.message === 'string' && /^[A-Z0-9_]+$/u.test(error.message) ? error.message : 'BOOTSTRAP_FAILED';
-  console.error(JSON.stringify({ ok: false, stage, code }));
-  process.exitCode = 1;
+if (import.meta.main) {
+  try { await main(); }
+  catch (error) {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(error.code) ? error.code
+      : typeof error?.message === 'string' && /^[A-Z0-9_]+$/u.test(error.message) ? error.message : 'BOOTSTRAP_FAILED';
+    console.error(JSON.stringify({ ok: false, stage, code }));
+    process.exitCode = 1;
+  }
 }

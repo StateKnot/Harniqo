@@ -154,9 +154,27 @@ export class ConnectorFiles {
     const receipt = await this.#receipt(a);
     return receipt.artifacts ? { files: receipt.artifacts } : undefined;
   }
-  async collect(a: AssignmentIdentity, signal: AbortSignal): Promise<{ files: ExecutionFile[] }> {
+
+  async outputSize(a: AssignmentIdentity): Promise<number> {
+    const outputs = await directory(join(await this.#root(a), 'outputs'));
+    const names = await readdir(outputs);
+    if (names.length > 32) throw denied();
+    let size = 0;
+    for (const name of names.filter(name => /^[0-9a-f-]{36}\.json$/u.test(name))) {
+      const file = await jsonFile(join(outputs, name));
+      if (!validFile(file) || name !== file.uploadId + '.json') throw denied();
+      size += file.byteSize;
+    }
+    return size;
+  }
+
+  async collect(a: AssignmentIdentity, signal: AbortSignal, maxBytes = FILE_TOTAL_BYTES): Promise<{ files: ExecutionFile[] }> {
     const receipt = await this.#receipt(a);
     if (receipt.artifacts) return { files: receipt.artifacts };
+    if (maxBytes < FILE_TOTAL_BYTES && await this.outputSize(a) > maxBytes) {
+      await atomicJson(this.#receiptPath(a), { ...receipt, artifacts: [] });
+      return { files: [] };
+    }
     const root = await this.#root(a); const outputs = await directory(join(root, 'outputs'));
     const names = await readdir(outputs); if (names.length > 32) throw denied();
     const artifacts: ExecutionFile[] = [];
@@ -165,7 +183,7 @@ export class ConnectorFiles {
     for (const name of names.filter(n => /^[0-9a-f-]{36}\.json$/u.test(n)).sort()) {
       const metadata = await jsonFile(join(outputs, name));
       if (!validFile(metadata) || name !== metadata.uploadId + '.json') throw denied();
-      total += metadata.byteSize; if (total > FILE_TOTAL_BYTES || artifacts.length >= 16) throw denied();
+      total += metadata.byteSize; if (total > Math.min(maxBytes, FILE_TOTAL_BYTES) || artifacts.length >= 16) throw denied();
       const source = await regular(join(outputs, metadata.uploadId + '.data'));
       const temp = join(spool, metadata.uploadId + '.' + randomUUID());
       const target = await regular(temp, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL);

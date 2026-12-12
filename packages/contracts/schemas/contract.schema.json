@@ -110,7 +110,8 @@
         "UPSTREAM_UNAVAILABLE",
         "INTERNAL_ERROR",
         "REVISION_CONFLICT",
-        "DEPLOYMENT_DRAINING"
+        "DEPLOYMENT_DRAINING",
+        "CONFIGURATION_UNAVAILABLE"
       ]
     },
     "Problem": {
@@ -597,6 +598,9 @@
         },
         "deployment_revision_id": {
           "$ref": "#/$defs/Identifier"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/Sha256"
         }
       },
       "required": [
@@ -3360,6 +3364,10 @@
         "can_upload": {
           "type": "boolean",
           "description": "Whether the current principal may upload inputs for this target and platform object storage is configured."
+        },
+        "has_previous_sessions": {
+          "type": "boolean",
+          "description": "When true, deployment history can include runs from prior personal sessions."
         }
       },
       "required": [
@@ -3416,6 +3424,9 @@
           "maxLength": 200
         },
         "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "session_id": {
           "$ref": "#/$defs/Identifier"
         }
       },
@@ -3841,6 +3852,216 @@
       "required": [
         "deployments",
         "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigurationOption": {
+      "type": "object",
+      "properties": {
+        "option_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "execution_target_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harness_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "adapter_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "endpoint_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "secret_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "budget_policy_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "image_digest": {
+          "$ref": "#/$defs/ImageDigest"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$",
+          "not": {
+            "pattern": "://"
+          }
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceLimits"
+        }
+      },
+      "required": [
+        "option_id",
+        "execution_target_id",
+        "harness_release_id",
+        "adapter_release_id",
+        "endpoint_ref",
+        "secret_ref",
+        "budget_policy_id",
+        "image_digest",
+        "model",
+        "limits"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigurationOptionPage": {
+      "type": "object",
+      "properties": {
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigurationOption"
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "options",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "DeploymentConfiguration": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "draft": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ConfigurationOption"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "configuration_revision_id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "deployment_revision_id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "configuration_sha256": {
+                  "$ref": "#/$defs/Sha256"
+                },
+                "option": {
+                  "$ref": "#/$defs/ConfigurationOption"
+                }
+              },
+              "required": [
+                "configuration_revision_id",
+                "deployment_revision_id",
+                "configuration_sha256",
+                "option"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "binding_status": {
+          "enum": [
+            "unpublished",
+            "awaiting_binding",
+            "ready"
+          ]
+        }
+      },
+      "required": [
+        "deployment_id",
+        "revision",
+        "draft",
+        "published",
+        "binding_status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "published": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "binding_status": {
+                "const": "unpublished"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "binding_status": {
+                "enum": [
+                  "awaiting_binding",
+                  "ready"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DeploymentConfigurationDraft": {
+      "type": "object",
+      "properties": {
+        "option_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "option_id",
+        "expected_revision"
+      ],
+      "additionalProperties": false
+    },
+    "DeploymentConfigurationPublish": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "expected_revision"
       ],
       "additionalProperties": false
     }

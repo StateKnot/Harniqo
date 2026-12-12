@@ -3903,6 +3903,195 @@
         "next_cursor": null
       },
       "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-ConfigurationOption",
+      "schema": "ConfigurationOption",
+      "valid": true,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        }
+      }
+    },
+    {
+      "id": "deny-ConfigurationOption",
+      "schema": "ConfigurationOption",
+      "valid": false,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "secret-data",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        }
+      },
+      "expected_keyword": "format"
+    },
+    {
+      "id": "valid-ConfigurationOptionPage",
+      "schema": "ConfigurationOptionPage",
+      "valid": true,
+      "instance": {
+        "options": [
+          {
+            "option_id": "00000000-0000-4000-8000-000000000001",
+            "execution_target_id": "00000000-0000-4000-8000-000000000002",
+            "harness_release_id": "00000000-0000-4000-8000-000000000003",
+            "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+            "secret_ref": "00000000-0000-4000-8000-000000000006",
+            "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+            "model": "example/model-1",
+            "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "limits": {
+              "vcpus": 1,
+              "memory_mib": 512,
+              "disk_mib": 1024,
+              "wall_time_seconds": 60,
+              "max_output_bytes": 2048
+            }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-ConfigurationOptionPage",
+      "schema": "ConfigurationOptionPage",
+      "valid": false,
+      "instance": {
+        "options": [
+          {
+            "option_id": "00000000-0000-4000-8000-000000000001",
+            "execution_target_id": "00000000-0000-4000-8000-000000000002",
+            "harness_release_id": "00000000-0000-4000-8000-000000000003",
+            "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+            "secret_ref": "00000000-0000-4000-8000-000000000006",
+            "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+            "model": "example/model-1",
+            "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "limits": {
+              "vcpus": 1,
+              "memory_mib": 512,
+              "disk_mib": 1024,
+              "wall_time_seconds": 60,
+              "max_output_bytes": 2048
+            },
+            "api_key": "untrusted"
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-DeploymentConfiguration",
+      "schema": "DeploymentConfiguration",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000011",
+        "revision": 2,
+        "draft": null,
+        "published": {
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000009",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000010",
+          "configuration_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "option": {
+            "option_id": "00000000-0000-4000-8000-000000000001",
+            "execution_target_id": "00000000-0000-4000-8000-000000000002",
+            "harness_release_id": "00000000-0000-4000-8000-000000000003",
+            "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+            "secret_ref": "00000000-0000-4000-8000-000000000006",
+            "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+            "model": "example/model-1",
+            "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "limits": {
+              "vcpus": 1,
+              "memory_mib": 512,
+              "disk_mib": 1024,
+              "wall_time_seconds": 60,
+              "max_output_bytes": 2048
+            }
+          }
+        },
+        "binding_status": "awaiting_binding"
+      }
+    },
+    {
+      "id": "deny-DeploymentConfiguration",
+      "schema": "DeploymentConfiguration",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000011",
+        "revision": 2,
+        "draft": null,
+        "published": null,
+        "binding_status": "ready"
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "valid-DeploymentConfigurationDraft",
+      "schema": "DeploymentConfigurationDraft",
+      "valid": true,
+      "instance": {
+        "expected_revision": 0,
+        "option_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "deny-DeploymentConfigurationDraft",
+      "schema": "DeploymentConfigurationDraft",
+      "valid": false,
+      "instance": {
+        "expected_revision": -1,
+        "option_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-DeploymentConfigurationPublish",
+      "schema": "DeploymentConfigurationPublish",
+      "valid": true,
+      "instance": {
+        "expected_revision": 1
+      }
+    },
+    {
+      "id": "deny-DeploymentConfigurationPublish",
+      "schema": "DeploymentConfigurationPublish",
+      "valid": false,
+      "instance": {
+        "expected_revision": 1,
+        "model": "override"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

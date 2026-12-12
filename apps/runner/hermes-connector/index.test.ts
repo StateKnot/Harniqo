@@ -93,6 +93,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     initializeConnectorState(state);
     const authority: ConnectorAuthority = {
       async ready() { return available; },
+      async configurationDigest() { return 'a'.repeat(64); },
       async authorize() { authorizations++; return available ? { expiresAt: Date.now() + 30_000 } : null; },
       async authorizeStop() { return null; },
       async requestStop() { return null; },
@@ -122,7 +123,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     };
     await listen();
     const signal = AbortSignal.timeout(10_000);
-    assert.deepEqual(await open.ready(signal), { binding, ready: true, acceptsInputs: false });
+    assert.deepEqual(await open.ready(signal), { binding, ready: true, acceptsInputs: false, configurationSha256:'a'.repeat(64) });
     assert.equal(await open({ ...identity, workspaceId: randomUUID() }, signal), null);
     const session = await open(identity, signal);
     assert.ok(session);

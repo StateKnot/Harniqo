@@ -1,0 +1,51 @@
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const idFields = ['option_id', 'execution_target_id', 'harness_release_id', 'adapter_release_id', 'endpoint_ref', 'secret_ref', 'budget_policy_id'];
+const limitFields = ['vcpus', 'memory_mib', 'disk_mib', 'wall_time_seconds', 'max_output_bytes'];
+
+function hasFields(value, fields) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
+}
+
+export function validateConfigurationOption(option) {
+  if (!hasFields(option, [...idFields, 'model', 'image_digest', 'limits'])
+    || !idFields.every(key => typeof option[key] === 'string' && uuid.test(option[key]))
+    || typeof option.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(option.model)
+    || option.model.includes('://') || typeof option.image_digest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(option.image_digest)
+    || !hasFields(option.limits, limitFields) || !limitFields.every(key => Number.isSafeInteger(option.limits[key]))) {
+    throw new Error('INVALID_CONFIGURATION_OPTION');
+  }
+  if (option.limits.wall_time_seconds < 1 || option.limits.wall_time_seconds > 120) throw new Error('HERMES_DEADLINE_OUT_OF_RANGE');
+  return option;
+}
+
+// Caller holds a migrator transaction. The unique option key serializes
+// concurrent imports, and even a disabled key can only name its original content.
+export async function manageConfigurationOption(client, args, privateText) {
+  const [action, organizationId, projectId, deploymentId, source] = args;
+  const scope = [organizationId, projectId, deploymentId];
+  if (args.length !== 5 || !['approve', 'withdraw'].includes(action) || !scope.every(id => uuid.test(id))) {
+    throw new Error('EXPECTED_ACTION_AND_EXACT_ORG_PROJECT_DEPLOYMENT_OPTION');
+  }
+  if (action === 'withdraw') {
+    if (!uuid.test(source)) throw new Error('EXPECTED_OPTION_ID');
+    const { rowCount } = await client.query(`UPDATE harniqo.deployment_configuration_options SET enabled=false
+      WHERE (organization_id,project_id,deployment_id,option_id)=($1,$2,$3,$4)`, [...scope,source]);
+    if (rowCount !== 1) throw new Error('CONFIGURATION_OPTION_NOT_FOUND');
+    return { organizationId, projectId, deploymentId, optionId: source, enabled: false };
+  }
+  const option = validateConfigurationOption(JSON.parse(await privateText(source)));
+  const budget = await client.query(`SELECT 1 FROM harniqo.workbench_project_budgets
+    WHERE (organization_id,project_id,budget_policy_id)=($1,$2,$3) FOR SHARE`, [organizationId,projectId,option.budget_policy_id]);
+  if (!budget.rowCount) throw new Error('CONFIGURATION_UNAVAILABLE');
+  const { rowCount } = await client.query(`INSERT INTO harniqo.deployment_configuration_options AS existing (
+    organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
+    endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+    ON CONFLICT (organization_id,project_id,deployment_id,option_id) DO UPDATE SET enabled=true
+      WHERE harniqo.configuration_option_snapshot(existing)=$18::jsonb`,
+  [...scope, ...idFields.map(key => option[key]), option.model, option.image_digest,
+    ...limitFields.map(key => option.limits[key]), JSON.stringify(option)]);
+  if (rowCount !== 1) throw new Error('EXISTING_OPTION_DIFFERS');
+  return { organizationId, projectId, deploymentId, optionId: option.option_id, enabled: true };
+}

@@ -6,6 +6,7 @@ import { HermesAdapter } from '../../../packages/adapters/hermes/adapter.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { createDockerHermesAuthority, openHermesConnector } from './index.ts';
 import type { ConnectorBinding, HermesConnector } from './index.ts';
+import { parseMaterialization } from './configuration.ts';
 import { createPersistentDockerAuthority } from './persistent.ts';
 
 async function configFile(path: unknown, secret: boolean, maxBytes: number): Promise<Buffer> {
@@ -38,6 +39,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
+    ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
     ...(Object.hasOwn(input, 'workspaceDirectory') ? ['workspaceDirectory'] : []),
   ]);
   const tlsConfig = record(config.tls, ['keyFile', 'certFile', 'caFile']);
@@ -58,13 +60,15 @@ async function start(): Promise<HermesConnector> {
   const nativeToken = new TextDecoder('utf-8', { fatal: true }).decode(token).trim();
   if (config.workspaceDirectory !== undefined && (typeof config.workspaceDirectory !== 'string' || !isAbsolute(config.workspaceDirectory))) throw new Error('invalid_connector_configuration');
   const files = typeof config.workspaceDirectory === 'string' ? { workspaceDirectory: config.workspaceDirectory } : {};
+  const configurationProfile = config.configurationProfile === undefined ? undefined : parseMaterialization(config.configurationProfile);
+  if (configurationProfile && !files.workspaceDirectory) throw new Error('configured_workspace_required');
   const common = {
     ...files,
     containerId: config.containerId, imageId: config.imageId,
     nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
   };
   const authority = persistent ? createPersistentDockerAuthority({
-    ...common, binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
+    ...common, ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
     stateDirectory: config.stateDirectory,
   }) : createDockerHermesAuthority({ ...common, assignment: assignment!, expiresAt: config.expiresAt as number });
   let binding: ConnectorBinding;
@@ -78,7 +82,7 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...files,
+    stateDirectory: config.stateDirectory, binding, authority, ...files, ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     hermes: new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {

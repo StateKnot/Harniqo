@@ -339,7 +339,7 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
-      <ProjectDeploymentManagement onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
+      <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
@@ -380,10 +380,10 @@ export function Workbench() {
       {deployment && <div className="workbench-session">
         <section className="workbench-history" aria-labelledby="history-title" data-history-state={history.status}>
           <div className="workbench-heading">
-            <h3 id="history-title">会话历史</h3>
+            <h3 id="history-title">运行历史</h3>
             <button type="button" disabled={history.status === 'loading'} onClick={() => selectPage(pages)}>刷新历史</button>
           </div>
-          {history.status === 'loading' && <p role="status">正在读取会话历史…</p>}
+          {history.status === 'loading' && <p role="status">正在读取运行历史…</p>}
           {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
           {history.status === 'loaded' && (history.runs.length > 0 ? <ul className="workbench-history-list">
             {history.runs.map(item => <li key={item.id}>
@@ -412,6 +412,14 @@ export function Workbench() {
             : detail?.run ? 'loaded' : 'loading'}>
           <h3 id="run-title">{deployment.name}</h3>
           <p className="workbench-run-id">运行编号 <bdi>{selection.id}</bdi></p>
+          {run?.configuration && <details className="workbench-run-id">
+            <summary>本次运行的配置</summary>
+            <dl>
+              <dt>配置修订</dt><dd><code>{run.configuration.revisionId}</code></dd>
+              <dt>部署修订</dt><dd><code>{run.configuration.deploymentRevisionId}</code></dd>
+              <dt>配置摘要（SHA-256）</dt><dd><code>{run.configuration.sha256}</code></dd>
+            </dl>
+          </details>}
           {run && <div className="workbench-turn">
             <h4>下发指令</h4>
             <p>{run.prompt ?? selection.promptPreview}</p>

@@ -192,6 +192,16 @@
             "schema": {
               "$ref": "#/components/schemas/RunHistoryCursor"
             }
+          },
+          {
+            "name": "include_deployment_history",
+            "in": "query",
+            "description": "Include this principal’s other sessions on the same deployment and return session_id on every row. Cursors are scoped to the selected view.",
+            "schema": {
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1890,6 +1900,310 @@
           }
         }
       ]
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readDeploymentConfiguration",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current draft, frozen published configuration and execution binding status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentConfiguration"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Current draft, frozen published configuration and execution binding status."
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/options": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listConfigurationOptions",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project-approved runtime configurations currently offered for this deployment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationOptionPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Project-approved runtime configurations currently offered for this deployment.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/draft": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "saveDeploymentDraft",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Save a draft using a currently approved option and the observed revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentConfiguration"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Save a draft using a currently approved option and the observed revision.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentConfigurationDraft"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/revisions": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "publishDeploymentRevision",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Freeze a new deployment and configuration revision from the saved draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentConfiguration"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Freeze a new deployment and configuration revision from the saved draft.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentConfigurationPublish"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2012,7 +2326,8 @@
           "UPSTREAM_UNAVAILABLE",
           "INTERNAL_ERROR",
           "REVISION_CONFLICT",
-          "DEPLOYMENT_DRAINING"
+          "DEPLOYMENT_DRAINING",
+          "CONFIGURATION_UNAVAILABLE"
         ]
       },
       "Problem": {
@@ -2499,6 +2814,9 @@
           },
           "deployment_revision_id": {
             "$ref": "#/components/schemas/Identifier"
+          },
+          "configuration_sha256": {
+            "$ref": "#/components/schemas/Sha256"
           }
         },
         "required": [
@@ -5262,6 +5580,10 @@
           "can_upload": {
             "type": "boolean",
             "description": "Whether the current principal may upload inputs for this target and platform object storage is configured."
+          },
+          "has_previous_sessions": {
+            "type": "boolean",
+            "description": "When true, deployment history can include runs from prior personal sessions."
           }
         },
         "required": [
@@ -5318,6 +5640,9 @@
             "maxLength": 200
           },
           "deployment_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "session_id": {
             "$ref": "#/components/schemas/Identifier"
           }
         },
@@ -5743,6 +6068,216 @@
         "required": [
           "deployments",
           "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ConfigurationOption": {
+        "type": "object",
+        "properties": {
+          "option_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "execution_target_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "harness_release_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "adapter_release_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "endpoint_ref": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "secret_ref": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "budget_policy_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "image_digest": {
+            "$ref": "#/components/schemas/ImageDigest"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$",
+            "not": {
+              "pattern": "://"
+            }
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ResourceLimits"
+          }
+        },
+        "required": [
+          "option_id",
+          "execution_target_id",
+          "harness_release_id",
+          "adapter_release_id",
+          "endpoint_ref",
+          "secret_ref",
+          "budget_policy_id",
+          "image_digest",
+          "model",
+          "limits"
+        ],
+        "additionalProperties": false
+      },
+      "ConfigurationOptionPage": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationOption"
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "options",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "DeploymentConfiguration": {
+        "type": "object",
+        "properties": {
+          "deployment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConfigurationOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "configuration_revision_id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "deployment_revision_id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "configuration_sha256": {
+                    "$ref": "#/components/schemas/Sha256"
+                  },
+                  "option": {
+                    "$ref": "#/components/schemas/ConfigurationOption"
+                  }
+                },
+                "required": [
+                  "configuration_revision_id",
+                  "deployment_revision_id",
+                  "configuration_sha256",
+                  "option"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "binding_status": {
+            "enum": [
+              "unpublished",
+              "awaiting_binding",
+              "ready"
+            ]
+          }
+        },
+        "required": [
+          "deployment_id",
+          "revision",
+          "draft",
+          "published",
+          "binding_status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "published": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "binding_status": {
+                  "const": "unpublished"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "binding_status": {
+                  "enum": [
+                    "awaiting_binding",
+                    "ready"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DeploymentConfigurationDraft": {
+        "type": "object",
+        "properties": {
+          "option_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "option_id",
+          "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "DeploymentConfigurationPublish": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expected_revision"
         ],
         "additionalProperties": false
       }

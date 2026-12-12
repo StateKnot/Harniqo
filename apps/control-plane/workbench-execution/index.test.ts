@@ -10,6 +10,7 @@ import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, W
 import { acceptRun, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { assignHermesJob, executeHermesAssignment, listHermesAssignments } from './index.ts';
 import type { HermesJob, OpenAuthorizedExecution } from './index.ts';
+import { verifyConfiguredExecution } from './configured.integration.ts';
 import { pruneRunEvents } from '../workbench-retention.ts';
 
 function database(url: URL) {
@@ -60,8 +61,10 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
-        '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql']) {
+        './004-hermes-execution.sql', './005-runtime-readiness.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
+        '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql',
+        '../workbench-store/015-deployment-directory.sql','../workbench-store/016-deployment-configuration.sql',
+        '../workbench-store/017-configured-execution.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -411,6 +414,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     const secondWindow = await pruneRunEvents(owner, scope, { apply: true, maxRuns: 1, after: firstWindow.nextAfter! });
     assert.equal(secondWindow.prunedRuns, 1);
     assert.equal(secondWindow.nextAfter, healthyId);
+    await verifyConfiguredExecution(ownerUrl,owner,control,worker,scope,deploymentId,session,request.budget_policy_id,reserve);
   } finally {
     await Promise.allSettled([
       producer?.stop({ graceful: false }), consumer?.stop({ graceful: false }),

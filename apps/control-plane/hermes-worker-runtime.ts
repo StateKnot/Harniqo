@@ -52,6 +52,35 @@ function parseConfiguration(value: unknown): WorkerConfig {
   return value as WorkerConfig;
 }
 
+export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding'],
+  status: { ready: boolean; acceptsInputs: boolean; configurationSha256?: string; binding: Record<string, unknown> } | undefined,
+  assetsAvailable: boolean): Promise<void> {
+  const healthy = !!status?.ready && bindingKeys.every(key => status.binding[key] === b[key])
+    && (!status.configurationSha256 || (assetsAvailable && status.acceptsInputs));
+  const acceptsInputs = healthy && !!status?.acceptsInputs && assetsAvailable;
+  const digest = healthy ? status?.configurationSha256 ?? null : null;
+  await db.transaction().execute(async tx => {
+    await sql`SELECT set_config('app.organization_id', ${b.organizationId}, true),
+      set_config('app.project_id', ${b.projectId}, true), set_config('app.principal_id', ${b.principalId}, true)`.execute(tx);
+    await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until =
+      CASE WHEN ${healthy} AND (expected_configuration_sha256 IS NULL OR expected_configuration_sha256=${digest}) THEN statement_timestamp() + interval '10 seconds' END,
+      configuration_confirmed_until=CASE WHEN ${healthy} AND expected_configuration_sha256=${digest}
+        THEN statement_timestamp() + interval '10 seconds' END
+      WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId} AND principal_id = ${b.principalId}
+        AND execution_target_id = ${b.executionTargetId} AND workspace_id = ${b.workspaceId}
+        AND deployment_revision_id = ${b.deploymentRevisionId} AND runtime_instance_id = ${b.runtimeInstanceId}
+        AND harness_release_id = ${b.harnessReleaseId} AND platform_epoch = ${b.platformEpoch}
+        AND instance_generation = ${b.instanceGeneration} AND enabled`.execute(tx);
+    await sql`UPDATE harniqo.run_targets SET accepts_files = (${acceptsInputs} AND EXISTS (
+        SELECT 1 FROM harniqo.hermes_execution_bindings b WHERE b.runtime_instance_id=${b.runtimeInstanceId}
+          AND b.enabled AND b.ready_until > statement_timestamp()))
+      WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId}
+        AND principal_id = ${b.principalId} AND configuration_revision_id = ${b.configurationRevisionId}
+        AND budget_policy_id = ${b.budgetPolicyId} AND workspace_id = ${b.workspaceId} AND execution_target_id = ${b.executionTargetId}
+        AND deployment_revision_id = ${b.deploymentRevisionId}`.execute(tx);
+  });
+}
+
 export async function loadHermesWorker(configPath: string, databasePath: string): Promise<{ stop(): Promise<void> }> {
   const config = parseConfiguration(JSON.parse(await readFile(configPath, 'utf8')));
   const targets = await Promise.all(config.targets.map(async target => ({
@@ -101,29 +130,8 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     const renewReadiness = async () => {
       await Promise.all(targets.map(async target => {
         const b = target.binding;
-        let healthy = false;
-        let acceptsInputs = false;
-        try {
-          const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)]));
-          healthy = status.ready && bindingKeys.every(key => status.binding[key] === b[key]);
-          acceptsInputs = healthy && status.acceptsInputs && !!assets;
-        } catch { /* A failed probe expires availability while execution remains fenced separately. */ }
-        await db.transaction().execute(async tx => {
-          await sql`SELECT set_config('app.organization_id', ${b.organizationId}, true),
-            set_config('app.project_id', ${b.projectId}, true), set_config('app.principal_id', ${b.principalId}, true)`.execute(tx);
-          await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until =
-            CASE WHEN ${healthy && !healthStopping.signal.aborted} THEN statement_timestamp() + interval '10 seconds' ELSE NULL END
-            WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId} AND principal_id = ${b.principalId}
-              AND execution_target_id = ${b.executionTargetId} AND workspace_id = ${b.workspaceId}
-              AND deployment_revision_id = ${b.deploymentRevisionId} AND runtime_instance_id = ${b.runtimeInstanceId}
-              AND harness_release_id = ${b.harnessReleaseId} AND platform_epoch = ${b.platformEpoch}
-              AND instance_generation = ${b.instanceGeneration} AND enabled`.execute(tx);
-          await sql`UPDATE harniqo.run_targets SET accepts_files = ${acceptsInputs && !healthStopping.signal.aborted}
-            WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId}
-              AND principal_id = ${b.principalId} AND configuration_revision_id = ${b.configurationRevisionId}
-              AND budget_policy_id = ${b.budgetPolicyId} AND workspace_id = ${b.workspaceId} AND execution_target_id = ${b.executionTargetId}
-              AND deployment_revision_id = ${b.deploymentRevisionId}`.execute(tx);
-        });
+        const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)])).catch(() => undefined);
+        await renewHermesBinding(db, b, healthStopping.signal.aborted ? undefined : status, !!assets);
       }));
     };
     await renewReadiness();

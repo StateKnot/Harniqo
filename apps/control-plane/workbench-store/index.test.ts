@@ -4,9 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
+import { getConstructionPlans } from 'pg-boss';
 import { RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunEvents, readRunSnapshot } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
 import { verifyDeploymentAdmission } from './deployment-admission.integration.ts';
+import { verifyDeploymentConfiguration } from './deployment-configuration.integration.ts';
 import { verifyDeploymentDirectory } from './deployment-directory.integration.ts';
 
 function database(connectionString: string): Kysely<unknown> {
@@ -52,7 +54,13 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`GRANT CREATE ON DATABASE harniqo_workbench_test TO harniqo_migrator`.execute(tx);
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+      // Bootstrap owns this transaction and its migration role.
+      const queue = getConstructionPlans('harniqo_queue').replace(/^\s*BEGIN;\s*/u, '').replace(/\s*COMMIT;\s*$/u, '');
+      await sql.raw(queue).execute(tx);
       await sql.raw(migration).execute(tx);
+      await sql.raw(await readFile(new URL('../workbench-access/002-external-identities.sql', import.meta.url), 'utf8')).execute(tx);
+      await sql.raw(await readFile(new URL('../workbench-queue/003-workbench-queue.sql', import.meta.url), 'utf8')).execute(tx);
+      await sql.raw(await readFile(new URL('../workbench-execution/004-hermes-execution.sql', import.meta.url), 'utf8')).execute(tx);
       await sql.raw(retention).execute(tx);
       await sql.raw(await readFile(new URL('./009-files.sql', import.meta.url), 'utf8')).execute(tx);
       await sql.raw(await readFile(new URL('./010-object-lifecycle.sql', import.meta.url), 'utf8')).execute(tx);
@@ -84,6 +92,14 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     runtime = database(url.href);
     await t.test('management directory migrates legacy target names and pages current project permissions', async () =>
       verifyDeploymentDirectory(admin, runtime!));
+    await admin.transaction().execute(async tx => {
+      await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+      for (const file of ['./016-deployment-configuration.sql','./017-configured-execution.sql']) {
+        await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
+      }
+    });
+    await t.test('managers publish operator-approved revisions and bootstrap preserves bound successor Sessions', async () =>
+      verifyDeploymentConfiguration(admin, runtime!));
     const expected = {
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: scope.organizationId,
       project_id: scope.projectId, session_id: session, deployment_revision_id: request.deployment_revision_id,

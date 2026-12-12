@@ -13,6 +13,9 @@ import {
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
+import {
+  listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
+} from './workbench-store/deployment-configuration.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
 import { registerAssets } from './workbench-assets/routes.ts';
@@ -28,6 +31,8 @@ const validateTimestamp = contractValidator<string>('Timestamp');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
+const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
 const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
@@ -42,6 +47,8 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  DeploymentConfiguration: contractValidator('DeploymentConfiguration'),
+  ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
@@ -89,7 +96,8 @@ const problems = {
   CAPABILITY_UNSUPPORTED: [422, 'The selected deployment does not support the required capabilities.'],
   VERSION_INCOMPATIBLE: [409, 'This desktop and platform do not share a supported version.'],
   IDEMPOTENCY_CONFLICT: [409, 'This command key has been used for another request.'],
-  REVISION_CONFLICT: [409, 'The deployment admission revision has changed.'],
+  REVISION_CONFLICT: [409, 'The deployment revision has changed.'],
+  CONFIGURATION_UNAVAILABLE: [409, 'The selected runtime configuration is unavailable.'],
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
@@ -271,7 +279,8 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {
     const includeHistory = queryOptIn(request.query, 'include_history');
     const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory);
-    return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(target => ({ ...target,
+    return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(({ has_previous_sessions, ...target }) => ({ ...target,
+      ...(has_previous_sessions ? { has_previous_sessions: true } : {}),
       can_upload: Boolean(options.assets && target.can_upload) })) });
   });
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployment-projects', async (request, reply) => {
@@ -297,6 +306,32 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       idempotencyKey(request), request.body);
     return sendContract(reply, 'DeploymentAdmission', receipt);
   });
+  const configurationRoute = projectRoute + '/deployments/:deploymentId/configuration';
+  type ConfigurationRequest = { Params: RouteParams; Querystring: Record<string, unknown> };
+  server.get<ConfigurationRequest>(configurationRoute + '/options', async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    const { cursor, limit } = idPage(request.query);
+    const page = await listConfigurationOptions(db, scope, identifier(request.params.deploymentId), cursor, limit);
+    return sendContract(reply, 'ConfigurationOptionPage', page);
+  });
+  server.get<ConfigurationRequest>(configurationRoute, async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'DeploymentConfiguration',
+      await readDeploymentConfiguration(db, scope, identifier(request.params.deploymentId)));
+  });
+  server.put<ConfigurationRequest>(configurationRoute + '/draft', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'DeploymentConfiguration', await saveDeploymentDraft(db, scope,
+      identifier(request.params.deploymentId), idempotencyKey(request), request.body));
+  });
+  server.post<ConfigurationRequest>(configurationRoute + '/revisions', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    if (Object.keys(request.query).length || !validatePublish(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'DeploymentConfiguration', await publishDeploymentRevision(db, scope,
+      identifier(request.params.deploymentId), idempotencyKey(request), request.body));
+  });
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const session = identifier(request.params.sessionId);
@@ -312,16 +347,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(sessionRoute + '/runs', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const session = identifier(request.params.sessionId);
-    if (Object.keys(request.query).some(key => key !== 'cursor' && key !== 'limit')) {
+    const includePrevious = request.query.include_deployment_history === 'true';
+    if (Object.keys(request.query).some(key => key !== 'cursor' && key !== 'limit'
+      && !(key === 'include_deployment_history' && includePrevious))) {
       throw new WorkbenchProblem('VALIDATION_FAILED');
     }
     const limit = queryInteger(request.query.limit, 20, 1, 50);
-    const position = readHistoryCursor(request.query.cursor, session);
-    const rows = await listSessionRuns(db, scope, session, limit, position);
+    const historyScope = includePrevious ? 'deployment/' + session : session;
+    const position = readHistoryCursor(request.query.cursor, historyScope);
+    const rows = await listSessionRuns(db, scope, session, limit, position, includePrevious);
     const runs = rows.slice(0, limit);
     const last = runs.at(-1);
     const next_cursor = rows.length > limit && last
-      ? Buffer.from(`${session}|${last.accepted_at}|${last.id}`).toString('base64url') : null;
+      ? Buffer.from(`${historyScope}|${last.accepted_at}|${last.id}`).toString('base64url') : null;
     return sendContract(reply, 'RunHistoryPage', { runs, next_cursor });
   });
   server.get<{ Params: RouteParams }>(sessionRoute + '/run-submissions::lookup', async (request, reply) => {

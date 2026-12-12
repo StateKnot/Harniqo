@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -22,6 +22,7 @@ const maxEventPages = 256;
 const contractVersion = '0.1.0';
 
 type Target = HarnessDeployment & {
+  hasPreviousSessions?: boolean;
   organization_id: string;
   project_id: string;
   session_id: string;
@@ -79,6 +80,7 @@ function parseTarget(value: unknown): Target {
   if (target.harness !== 'hermes' || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
+    || (target.has_previous_sessions !== undefined && typeof target.has_previous_sessions !== 'boolean')
     || (target.can_stop !== undefined && typeof target.can_stop !== 'boolean')
     || (target.can_upload !== undefined && typeof target.can_upload !== 'boolean')) {
     throw new WorkbenchError('invalid_workbench_response');
@@ -87,6 +89,7 @@ function parseTarget(value: unknown): Target {
     id: identifier(target.id),
     name: target.name,
     harness: target.harness,
+    hasPreviousSessions: target.has_previous_sessions === true,
     ...(target.can_submit === undefined ? {} : { canSubmit: target.can_submit }),
     ...(target.can_stop === undefined ? {} : { canStop: target.can_stop }),
     ...(target.can_upload === undefined ? {} : { canUpload: target.can_upload }),
@@ -121,6 +124,60 @@ function directoryCursor(after: unknown, ids: string[], value: unknown): string 
     previous = normalized;
   }
   return next;
+}
+
+function configurationNumber(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return value;
+}
+
+function configurationText(value: unknown, pattern: RegExp): string {
+  if (typeof value !== 'string' || !pattern.test(value)) throw new WorkbenchError('invalid_workbench_response');
+  return value;
+}
+
+function configurationOption(value: unknown): DeploymentConfigurationOption {
+  const option = object(value);
+  const limits = object(option.limits);
+  const model = configurationText(option.model, /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u);
+  if (model.includes('://')) throw new WorkbenchError('invalid_workbench_response');
+  return {
+    option_id: identifier(option.option_id),
+    execution_target_id: identifier(option.execution_target_id),
+    harness_release_id: identifier(option.harness_release_id),
+    adapter_release_id: identifier(option.adapter_release_id),
+    image_digest: configurationText(option.image_digest, /^sha256:[a-f0-9]{64}$/u),
+    model,
+    endpoint_ref: identifier(option.endpoint_ref),
+    secret_ref: identifier(option.secret_ref),
+    budget_policy_id: identifier(option.budget_policy_id),
+    limits: {
+      vcpus: configurationNumber(limits.vcpus, 1, 128),
+      memory_mib: configurationNumber(limits.memory_mib, 256, 1_048_576),
+      disk_mib: configurationNumber(limits.disk_mib, 1024, 10_485_760),
+      wall_time_seconds: configurationNumber(limits.wall_time_seconds, 1, 604_800),
+      max_output_bytes: configurationNumber(limits.max_output_bytes, 1, 1_099_511_627_776),
+    },
+  };
+}
+
+function parseConfiguration(raw: Record<string, unknown>, deploymentId: string): DeploymentConfiguration {
+  const binding = raw.binding_status;
+  if (raw.deployment_id !== deploymentId || (binding !== 'unpublished' && binding !== 'awaiting_binding' && binding !== 'ready')
+    || (binding === 'unpublished') !== (raw.published === null)) throw new WorkbenchError('invalid_workbench_response');
+  const published = raw.published === null ? null : object(raw.published);
+  return {
+    deployment_id: deploymentId, revision: configurationNumber(raw.revision, 0), binding_status: binding,
+    draft: raw.draft === null ? null : configurationOption(raw.draft),
+    published: published && {
+      configuration_revision_id: identifier(published.configuration_revision_id),
+      deployment_revision_id: identifier(published.deployment_revision_id),
+      configuration_sha256: configurationText(published.configuration_sha256, /^[a-f0-9]{64}$/u),
+      option: configurationOption(published.option),
+    },
+  };
 }
 
 function parseAdmission(raw: Record<string, unknown>, deploymentId: string): DeploymentAdmission {
@@ -271,6 +328,10 @@ export class DesktopWorkbench {
       await response.body?.cancel();
       throw new WorkbenchError('management_unavailable');
     }
+    if (response.status === 404 && /\/configuration(?:$|\/)/u.test(path)) {
+      await response.body?.cancel();
+      throw new WorkbenchError('configuration_unavailable');
+    }
     if (response.status === 404 && path.endsWith('/admission')) {
       await response.body?.cancel();
       throw new WorkbenchError('admission_unavailable');
@@ -292,6 +353,10 @@ export class DesktopWorkbench {
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
+      if (response.status === 409 && /\/configuration\//u.test(path)) {
+        if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('configuration_revision_changed');
+        if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
+      }
       if (response.status === 409 && path.endsWith('/admission') && problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('admission_revision_changed');
       if (response.status === 409 && problem.code === 'DEPLOYMENT_DRAINING') throw new WorkbenchError('deployment_draining');
       if (problem.code === 'VERSION_INCOMPATIBLE') throw new WorkbenchError('version_incompatible');
@@ -459,6 +524,67 @@ export class DesktopWorkbench {
     }
   }
 
+  private withConfiguration<T>(projectId: unknown, deploymentId: unknown,
+    operation: (path: string, id: string) => Promise<T>): Promise<WorkspaceResult<T>> {
+    return this.result(async () => {
+      if (typeof projectId !== 'string' || !uuid.test(projectId) || typeof deploymentId !== 'string' || !uuid.test(deploymentId)) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const { scope, grants } = this.admissionContext(deploymentId, projectId);
+      try {
+        const result = await operation(`${scope}/deployments/${deploymentId}/configuration`, deploymentId);
+        const current = this.admissionContext(deploymentId, projectId);
+        if (current.grants !== grants || current.scope !== scope) throw new WorkbenchError('deployment_changed');
+        return result;
+      } catch (error) {
+        if (error instanceof WorkbenchError && error.message === 'access_denied') this.revokeAdmission(deploymentId, grants, projectId);
+        throw error;
+      }
+    });
+  }
+
+  readConfiguration(projectId: unknown, deploymentId: unknown) {
+    return this.withConfiguration(projectId, deploymentId, async (path, id) => ({
+      configuration: parseConfiguration(await this.request(path, 200), id),
+    }));
+  }
+
+  configurationOptions(projectId: unknown, deploymentId: unknown, cursor?: unknown) {
+    return this.withConfiguration(projectId, deploymentId, async path => {
+      const query = directoryQuery(cursor);
+      const raw = await this.request(`${path}/options?${query}`, 200);
+      if (!Array.isArray(raw.options) || raw.options.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+      const options = raw.options.map(configurationOption);
+      return { options, nextCursor: directoryCursor(cursor, options.map(option => option.option_id), raw.next_cursor) };
+    });
+  }
+
+  private async writeConfiguration(path: string, deploymentId: string, revision: unknown, key: unknown, option?: string) {
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || typeof key !== 'string' || !uuid.test(key)) {
+      throw new WorkbenchError('invalid_workbench_input');
+    }
+    const raw = await this.request(path, 200, {
+      method: option ? 'PUT' : 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify(option ? { option_id: option, expected_revision: revision } : { expected_revision: revision }),
+    });
+    const configuration = parseConfiguration(raw, deploymentId);
+    if (configuration.revision < revision || (option ? configuration.draft?.option_id !== option : !configuration.published)) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    return { configuration };
+  }
+
+  saveConfigurationDraft(projectId: unknown, deploymentId: unknown, option: unknown, revision: unknown, key: unknown) {
+    return this.withConfiguration(projectId, deploymentId, (path, id) => {
+      if (typeof option !== 'string' || !uuid.test(option)) throw new WorkbenchError('invalid_workbench_input');
+      return this.writeConfiguration(path + '/draft', id, revision, key, option);
+    });
+  }
+
+  publishConfiguration(projectId: unknown, deploymentId: unknown, revision: unknown, key: unknown) {
+    return this.withConfiguration(projectId, deploymentId, (path, id) => this.writeConfiguration(path + '/revisions', id, revision, key));
+  }
+
   readAdmission(deploymentId: unknown, projectId?: unknown) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
@@ -533,6 +659,7 @@ export class DesktopWorkbench {
       if (!target) throw new WorkbenchError('deployment_changed');
       const query = new URLSearchParams({ limit: String(historyPageSize) });
       if (cursor !== undefined) query.set('cursor', cursor);
+      if (target.hasPreviousSessions) query.set('include_deployment_history', 'true');
       const body = await this.request(`${sessionPath(target)}/runs?${query}`, 200);
       const nextCursor = body.next_cursor;
       if (!Array.isArray(body.runs) || body.runs.length > historyPageSize
@@ -550,13 +677,16 @@ export class DesktopWorkbench {
           || typeof promptPreview !== 'string' || promptPreview.length > 400 || [...promptPreview].length > 200) {
           throw new WorkbenchError('invalid_workbench_response');
         }
-        return { item: { id, state, acceptedAt, promptPreview }, revision };
+        const sessionId = target.hasPreviousSessions ? identifier(record.session_id) : target.session_id;
+        return { item: { id, state, acceptedAt, promptPreview }, revision, sessionId };
       });
       if (new Set(records.map(({ item }) => item.id)).size !== records.length) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       this.signal.signal.throwIfAborted();
-      for (const { item, revision } of records) this.rememberRun(item.id, target, revision);
+      for (const { item, revision, sessionId } of records) {
+        this.rememberRun(item.id, { ...target, session_id: sessionId }, revision);
+      }
       return { runs: records.map(({ item }) => item), nextCursor };
     });
   }
@@ -832,6 +962,13 @@ export class DesktopWorkbench {
     }
     const revision = Number(raw.revision);
     const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+    if (raw.configuration_sha256 !== undefined) {
+      if (typeof raw.configuration_sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.configuration_sha256)) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      run.configuration = { revisionId: identifier(raw.configuration_revision_id),
+        deploymentRevisionId: location.deploymentRevisionId, sha256: raw.configuration_sha256 };
+    }
     // Concurrent detail readers must not replace a newer revision with an older response.
     if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
     if (['succeeded', 'failed', 'cancelled'].includes(state)) {

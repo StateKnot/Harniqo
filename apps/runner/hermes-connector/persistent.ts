@@ -19,6 +19,7 @@ type DockerAuthority = ReturnType<typeof createDockerHermesAuthority>;
 
 export type PersistentDockerOptions = {
   binding: ConnectorBinding;
+  configurationProfile?: import('./configuration.ts').MaterializedConfiguration;
   runDeadlineMs: number;
   containerId: string;
   imageId: string;
@@ -220,7 +221,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       return proof && await settle(existing(actual)!, signal) ? proof : null;
     },
     async authorize(actual, signal) {
-      if (closed || !bound(actual)) return null;
+      if (actual.configurationSha256 !== options.configurationProfile?.configurationSha256 || closed || !bound(actual)) return null;
       try {
         const current = await authority(actual);
         const grant = await current.authorize(actual, signal);
@@ -237,6 +238,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       const proof = await (await authority(actual)).confirmTerminal(actual, nativeRunId, signal);
       if (!proof) return null;
       return await settle(existing(actual)!, signal) ? proof : null;
+    },
+    async configurationDigest(signal) {
+      return options.configurationProfile ? (await inspector.inspectRuntime(signal)).configurationSha256 : undefined;
     },
     async ready(signal) {
       if (closed) return false;

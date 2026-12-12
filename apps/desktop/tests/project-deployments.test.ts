@@ -104,3 +104,102 @@ test('rejects mixed organizations, duplicate projects, oversized/unordered pages
   assert.deepEqual(await client.managementProjects('../forbidden'), { ok: false, error: 'invalid_workbench_input' });
   client.close();
 });
+
+const option = {
+  option_id: randomUUID(), execution_target_id: randomUUID(), harness_release_id: randomUUID(),
+  adapter_release_id: randomUUID(), image_digest: 'sha256:' + 'a'.repeat(64), model: 'example/model:1',
+  endpoint_ref: randomUUID(), secret_ref: randomUUID(), budget_policy_id: randomUUID(),
+  limits: { vcpus: 2, memory_mib: 2048, disk_mib: 8192, wall_time_seconds: 600, max_output_bytes: 65536 },
+};
+const emptyConfiguration = { deployment_id: firstDeployment, draft: null, revision: 0, published: null, binding_status: 'unpublished' };
+function configuredManager(serve: (path: string, init: RequestInit, query: URLSearchParams) => Response | Promise<Response>) {
+  return fixture((url, init) => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname === projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    const root = projectPath(first) + '/' + firstDeployment + '/configuration';
+    assert.ok(url.pathname === root || url.pathname.startsWith(root + '/'));
+    return serve(url.pathname.slice(root.length), init, url.searchParams);
+  });
+}
+async function selectManagementPage(client: DesktopWorkbench) {
+  assert.ok((await client.managementProjects(undefined)).ok);
+  assert.ok((await client.projectDeployments(first, undefined)).ok);
+}
+
+test('manager can select an approved option and publish without a personal session; replayed receipt and current binding remain distinct', async () => {
+  const draftKey = randomUUID(), publishKey = randomUUID();
+  const draft = { ...emptyConfiguration, revision: 1, draft: option };
+  const published = { ...draft, revision: 2, binding_status: 'awaiting_binding', published: {
+    option, configuration_revision_id: randomUUID(), deployment_revision_id: randomUUID(), configuration_sha256: '7'.repeat(64),
+  } };
+  let state: object = emptyConfiguration;
+  const client = configuredManager((path, init, query) => {
+    if (path === '') return Response.json(state);
+    if (path === '/options') {
+      assert.equal(query.get('limit'), '20');
+      if (query.has('cursor')) {
+        assert.equal(query.get('cursor'), option.option_id);
+        return Response.json({ options: [], next_cursor: null });
+      }
+      return Response.json({ options: [{ ...option, credential: 'must-not-leave-the-main-process' }], next_cursor: option.option_id });
+    }
+    if (path === '/draft') {
+      assert.equal(init.method, 'PUT');
+      assert.equal(new Headers(init.headers).get('idempotency-key'), draftKey);
+      assert.deepEqual(JSON.parse(String(init.body)), { expected_revision: 0, option_id: option.option_id });
+      if (state === emptyConfiguration) state = draft;
+      return Response.json(draft);
+    }
+    assert.equal(path, '/revisions');
+    assert.equal(init.method, 'POST');
+    assert.equal(new Headers(init.headers).get('idempotency-key'), publishKey);
+    assert.deepEqual(JSON.parse(String(init.body)), { expected_revision: 1 });
+    state = published;
+    return Response.json(published);
+  });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: false, error: 'access_denied' });
+  await selectManagementPage(client);
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: true, configuration: emptyConfiguration });
+  assert.deepEqual(await client.configurationOptions(first, firstDeployment), { ok: true, options: [option], nextCursor: option.option_id });
+  assert.deepEqual(await client.configurationOptions(first, firstDeployment, option.option_id), { ok: true, options: [], nextCursor: null });
+  assert.deepEqual(await client.saveConfigurationDraft(first, firstDeployment, option.option_id, 0, draftKey), { ok: true, configuration: draft });
+  assert.deepEqual(await client.publishConfiguration(first, firstDeployment, 1, publishKey), { ok: true, configuration: published });
+  state = { ...published, binding_status: 'ready' };
+  assert.deepEqual(await client.saveConfigurationDraft(first, firstDeployment, option.option_id, 0, draftKey), { ok: true, configuration: draft });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: true, configuration: state });
+  client.close();
+});
+
+test('configuration rejects cross-scope requests, malformed choices and inconsistent binding status, tolerates older servers and revokes denied access', async () => {
+  let next = () => Response.json(emptyConfiguration);
+  let calls = 0;
+  const client = configuredManager(() => { calls++; return next(); });
+  await selectManagementPage(client);
+  assert.deepEqual(await client.configurationOptions(second, firstDeployment), { ok: false, error: 'access_denied' });
+  assert.deepEqual(await client.readConfiguration(undefined, firstDeployment), { ok: false, error: 'invalid_workbench_input' });
+  assert.deepEqual(await client.saveConfigurationDraft(first, firstDeployment, 'https://other.invalid', 0, randomUUID()), { ok: false, error: 'invalid_workbench_input' });
+  assert.deepEqual(await client.publishConfiguration(first, firstDeployment, -1, randomUUID()), { ok: false, error: 'invalid_workbench_input' });
+  assert.deepEqual(await client.configurationOptions(first, firstDeployment, 'untrusted'), { ok: false, error: 'invalid_workbench_input' });
+  assert.equal(calls, 0);
+  for (const changed of [{ secret_ref: 'secret-value' }, { endpoint_ref: 'https://other.invalid' }, { model: 'https://other.invalid' },
+    { limits: { ...option.limits, memory_mib: 1 } }, { image_digest: 'latest' }]) {
+    next = () => Response.json({ options: [{ ...option, ...changed }], next_cursor: null });
+    assert.deepEqual(await client.configurationOptions(first, firstDeployment), { ok: false, error: 'invalid_workbench_response' });
+  }
+  next = () => Response.json({ ...emptyConfiguration, binding_status: 'ready' });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: false, error: 'invalid_workbench_response' });
+  next = () => Response.json({ ...emptyConfiguration, deployment_id: secondDeployment });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: false, error: 'invalid_workbench_response' });
+  next = () => new Response(null, { status: 404 });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: false, error: 'configuration_unavailable' });
+  for (const [code, error] of [['REVISION_CONFLICT', 'configuration_revision_changed'], ['CONFIGURATION_UNAVAILABLE', 'configuration_option_unavailable']]) {
+    next = () => Response.json({ code }, { status: 409 });
+    assert.deepEqual(await client.publishConfiguration(first, firstDeployment, 1, randomUUID()), { ok: false, error });
+  }
+  next = () => new Response(null, { status: 403 });
+  assert.deepEqual(await client.readConfiguration(first, firstDeployment), { ok: false, error: 'access_denied' });
+  const afterRevocation = calls;
+  assert.deepEqual(await client.configurationOptions(first, firstDeployment), { ok: false, error: 'access_denied' });
+  assert.equal(calls, afterRevocation);
+  client.close();
+});

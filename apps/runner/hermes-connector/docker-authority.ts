@@ -21,6 +21,9 @@ const labelKeys = {
   runtimeInstanceId: 'org.harniqo.runtime-instance-id',
 } as const;
 
+import { verifyMaterialization } from './configuration.ts';
+import type { MaterializedConfiguration } from './configuration.ts';
+
 export type DockerHermesAuthorityOptions = {
   assignment: AssignmentIdentity;
   expiresAt: number;
@@ -33,11 +36,13 @@ export type DockerHermesAuthorityOptions = {
   awaitStart?: boolean;
   // Reconstruct stop control from a persisted grant without renewing execution.
   stopOnly?: boolean;
+  configurationProfile?: MaterializedConfiguration;
+  runDeadlineMs?: number;
   dockerBinary?: string;
   servedModelReceipt?: (assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal) => Promise<string | undefined>;
 };
 
-export type ContainerState = { id: string; image: string; running: boolean; pid: number };
+export type ContainerState = { id: string; image: string; running: boolean; pid: number; configurationSha256?: string };
 
 export function createDockerHermesAuthority(options: DockerHermesAuthorityOptions): ConnectorAuthority & {
   inspectRuntime(signal: AbortSignal): Promise<ContainerState>;
@@ -71,12 +76,16 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const labels = Object.entries(labelKeys).map(([field, label]) =>
     `"${field}":{{json (index .Config.Labels "${label}")}}`).join(',');
   const format = `{"id":{{json .Id}},"image":{{json .Image}},"running":{{json .State.Running}},`
-    + `"pid":{{json .State.Pid}},"readonly":{{json .HostConfig.ReadonlyRootfs}},`
+    + `"pid":{{json .State.Pid}},"startedAt":{{json .State.StartedAt}},"readonly":{{json .HostConfig.ReadonlyRootfs}},`
+    + `"nanoCpus":{{json .HostConfig.NanoCpus}},"memory":{{json .HostConfig.Memory}},"swap":{{json .HostConfig.MemorySwap}},`
     + `"restart":{{json .HostConfig.RestartPolicy.Name}},`
     + `"pidMode":{{json .HostConfig.PidMode}},"ipcMode":{{json .HostConfig.IpcMode}},`
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
     + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
+    + (options.configurationProfile ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
+      + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
+      + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
     + `"published":{{json (index .HostConfig.PortBindings "8642/tcp")}},"labels":{${labels}}}`;
 
   async function inspect(signal: AbortSignal): Promise<ContainerState> {
@@ -122,12 +131,29 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       const source = await lstat(mount.Source);
       if (!source.isFile() && !source.isDirectory()) throw new HermesConnectorError('access_denied');
     }
-    return { id: containerId, image: expectedImage, running: value.running, pid: Number(value.pid) };
+    if (options.configurationProfile && !options.stopOnly) {
+      // Reject entrypoint/argument/env overrides that could bypass the pinned
+      // image's model reader. Keep all Docker output private to this process.
+      const image = await execute(docker, ['--host','unix:///var/run/docker.sock','image','inspect','--format',
+        '{{json .Config.Env}}', expectedImage], { timeout:3000, maxBuffer:32768, encoding:'utf8', signal });
+      const env = JSON.parse(image.stdout) as unknown;
+      if (!Array.isArray(env) || !Array.isArray(value.environment)
+          || JSON.stringify(env.sort()) !== JSON.stringify(value.environment.sort())
+          || JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
+          || (value.cmd !== null && JSON.stringify(value.cmd) !== '[]') || value.workdir !== '/data/workspace'
+          || typeof value.user !== 'string' || !/^[1-9][0-9]*(?::[1-9][0-9]*)?$/u.test(value.user)
+          || !value.tmpfs || typeof value.tmpfs !== 'object' || Object.keys(value.tmpfs).some(key => key !== '/tmp')) {
+        throw new HermesConnectorError('access_denied');
+      }
+    }
+    const digest = options.configurationProfile && !options.stopOnly
+      ? await verifyMaterialization(options.configurationProfile, assignment, value, options.runDeadlineMs ?? 0) : undefined;
+    return { id: containerId, image: expectedImage, running: value.running, pid: Number(value.pid), ...(digest ? { configurationSha256: digest } : {}) };
   }
 
   function inGrant(actual: Readonly<AssignmentIdentity>, signal: AbortSignal): boolean {
     signal.throwIfAborted();
-    return !options.stopOnly && sameAssignment(assignment, actual) && Date.now() < expiresAt;
+    return !options.stopOnly && actual.configurationSha256 === options.configurationProfile?.configurationSha256 && sameAssignment(assignment, actual) && Date.now() < expiresAt;
   }
 
   async function stopContainer(signal: AbortSignal) {

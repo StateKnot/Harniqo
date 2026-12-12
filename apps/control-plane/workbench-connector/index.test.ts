@@ -187,6 +187,7 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
     if (req.method === 'GET') {
       assert.equal(req.url, '/connector/v1/ready');
       assert.equal(req.headers['x-harniqo-event-protocol'], '1');
+      assert.equal(req.headers['x-harniqo-configuration-proof'], '1');
       res.end(JSON.stringify({ version: 1, binding, ready: true, ...capability }));
       return;
     }
@@ -205,6 +206,8 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
     assert.equal((await connector(identity, controller.signal))?.files, undefined);
     assert.equal((await connector(identity, controller.signal))?.readNativeEvents, undefined);
   }
+  capability = { configurationSha256:'malformed' };
+  await assert.rejects(connector.ready(controller.signal), {code:'invalid_response'});
   capability = { acceptsInputs: true, fileProtocolVersion: 2 };
   assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: true });
   assert.ok((await connector(identity, controller.signal))?.files?.acknowledgeArtifacts);

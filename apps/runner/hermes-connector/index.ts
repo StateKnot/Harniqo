@@ -26,6 +26,7 @@ export type ConnectorBinding = Omit<AssignmentIdentity,
   'runId' | 'commandId' | 'attemptId' | 'leaseGeneration' | 'nativeSessionId' | 'inputSnapshotId'> & { inputSnapshotId?: string };
 
 export type ConnectorAuthority = {
+  configurationDigest?(signal: AbortSignal): Promise<string | undefined>;
   ready?(signal: AbortSignal): Promise<boolean>;
   authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
@@ -43,6 +44,7 @@ export type HermesConnectorOptions = {
   binding: ConnectorBinding;
   stateDirectory: string;
   workspaceDirectory?: string;
+  maxOutputBytes?: number;
   hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents'>>;
   authority: ConnectorAuthority;
 };
@@ -118,6 +120,16 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   }
   const journal = new ConnectorJournal(options.stateDirectory);
   const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory) : undefined;
+  const outputLimit = options.maxOutputBytes === undefined ? undefined :
+    options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
+  const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
+    outputLimit - (run.status === 'completed' ? Buffer.byteLength(run.output) : 0);
+  async function inspectOutput(assignment: AssignmentIdentity, run: HermesRun): Promise<HermesRun> {
+    if (outputLimit === undefined || run.status !== 'completed') return run;
+    if (Buffer.byteLength(run.output) + (files ? await files.outputSize(assignment) : 0) <= outputLimit) return run;
+    const { output: _overLimit, ...identity } = run;
+    return { ...identity, status: 'failed' };
+  }
   const shutdown = new AbortController();
   let queued = 0;
   let chain: Promise<void> = Promise.resolve();
@@ -217,7 +229,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       // frozen without allocating a new execution or touching another attempt.
       if (files && message.operation === 'list_artifacts'
         && completed.observedRun && ['completed', 'failed'].includes(completed.observedRun.status)) {
-        return files.collect(assignment, signal);
+        return files.collect(assignment, signal, artifactsBudget(completed.observedRun));
       }
       if (message.operation === 'open') return { allowed: true };
       if (message.operation === 'assert_live') return { live: true };
@@ -289,7 +301,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       case 'list_artifacts':
       case 'read_artifact': {
         if (!files || !stored.observedRun || !['completed', 'failed'].includes(stored.observedRun.status)) throw new HermesConnectorError('access_denied');
-        return message.operation === 'list_artifacts' ? files.collect(assignment, signal)
+        return message.operation === 'list_artifacts' ? files.collect(assignment, signal, artifactsBudget(stored.observedRun))
           : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
       }
       case 'has_native_session':
@@ -329,7 +341,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
         if (stored.observedRun?.status === 'completed' || stored.phase === 'terminal') return stored.observedRun;
         const native = retainTerminalMetering(stored.observedRun,
-          await options.hermes.inspect(message.payload.nativeRunId, message.payload.nativeSessionId, signal));
+          await inspectOutput(assignment, await options.hermes.inspect(message.payload.nativeRunId, message.payload.nativeSessionId, signal)));
         parseConnectorResponse(message, { version: 1, assignment, result: native });
         journal.update({ ...stored, observedRun: native });
         return native;
@@ -341,7 +353,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           throw new HermesConnectorError('identity_mismatch');
         }
         if (stored.reply !== undefined) return { reply: stored.reply };
-        const reply = await options.hermes.readReply(run, signal);
+        const verified = await options.hermes.readReply(run, signal);
+        const reply = verified && outputLimit !== undefined ? run.output : verified;
         if (reply !== undefined) {
           parseConnectorResponse(message, { version: 1, assignment, result: { reply } });
           journal.update({ ...stored, reply });
@@ -355,8 +368,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           try {
             // Stop control must not wait indefinitely behind an unhealthy native
             // API; the host independently checks the writer's actual resources.
-            observed = retainTerminalMetering(stored.observedRun, await options.hermes.inspect(message.payload.nativeRunId, assignment.nativeSessionId,
-              AbortSignal.any([signal, AbortSignal.timeout(1000)])));
+            observed = retainTerminalMetering(stored.observedRun, await inspectOutput(assignment, await options.hermes.inspect(message.payload.nativeRunId, assignment.nativeSessionId,
+              AbortSignal.any([signal, AbortSignal.timeout(1000)]))));
             parseConnectorResponse({ ...message, operation: 'inspect' }, { version: 1, assignment, result: observed });
           } catch (error) {
             // A missing native API is not evidence of completion. The independent
@@ -372,8 +385,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         // reply evidence remains missing; it cannot turn into a cancellation.
         if (observed?.status === 'completed' && stored.reply === undefined) {
           try {
-            const reply = await options.hermes.readReply(observed,
+            const verified = await options.hermes.readReply(observed,
               AbortSignal.any([signal, AbortSignal.timeout(1000)]));
+            const reply = verified && outputLimit !== undefined ? observed.output : verified;
             parseConnectorResponse({ ...message, operation: 'read_reply' },
               { version: 1, assignment, result: { reply: reply ?? null } });
             if (reply !== undefined) {
@@ -426,12 +440,14 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       scheduleReclamation();
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
       void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
-        ready => response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files,
+        async ready => {
+          const digest = ready && request.headers['x-harniqo-configuration-proof'] === '1' ? await options.authority.configurationDigest?.(signal) : undefined;
+          response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files, ...(digest ? { configurationSha256: digest } : {}),
           ...(files ? { fileProtocolVersion: HERMES_FILE_PROTOCOL_VERSION } : {}),
           ...(options.hermes.followEvents && request.headers['x-harniqo-event-protocol'] === String(HERMES_EVENT_PROTOCOL_VERSION)
-            ? { eventProtocolVersion: HERMES_EVENT_PROTOCOL_VERSION } : {}) }),
-        () => response(reply, 503, { error: 'unavailable' }),
-      );
+            ? { eventProtocolVersion: HERMES_EVENT_PROTOCOL_VERSION } : {}) });
+        },
+      ).catch(() => response(reply, 503, { error: 'unavailable' }));
       return;
     }
     if (request.method !== 'POST' || request.url !== HERMES_CONNECTOR_PATH) {

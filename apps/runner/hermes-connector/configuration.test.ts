@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { ConnectorBinding } from './index.ts';
+import { parseMaterialization, verifyMaterialization } from './configuration.ts';
+
+test('configured proof is reconstructed from private model, mounted identities, adapter bytes, image and resource limits', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(),'harniqo-config-proof-')));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const b: ConnectorBinding = { organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID(),
+    executionTargetId:randomUUID(),configurationRevisionId:randomUUID(),deploymentRevisionId:randomUUID(),
+    runtimeInstanceId:randomUUID(),workspaceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),
+    instanceGeneration:1,budgetPolicyId:randomUUID() };
+  const p = { deploymentId:randomUUID(),optionId:randomUUID(),adapterReleaseId:randomUUID(),endpointRef:randomUUID(),
+    secretRef:randomUUID(),referenceDirectory:root,configurationSha256:'0'.repeat(64),diskMiB:10485760,maxOutputBytes:2000 };
+  const endpoint = join(root,'endpoints',p.endpointRef);
+  await Promise.all([endpoint,join(root,'secrets'),join(root,'adapters'),join(root,'home'),join(root,'workspace')].map(path=>mkdir(path,{recursive:true,mode:0o700})));
+  const model = join(endpoint,p.optionId+'.json');
+  const secret = join(root,'secrets',p.secretRef);
+  const url = 'https://model.invalid/v1';
+  const adapter = await readFile(new URL('../../../packages/adapters/hermes/adapter.ts',import.meta.url));
+  const write = (path:string,data:string) => writeFile(path,data,{mode:0o600});
+  await Promise.all([write(model,JSON.stringify({model:'test',base_url:url})),write(join(endpoint,'base-url'),url),write(secret,'test-only'),
+    write(join(root,'adapters',p.adapterReleaseId),createHash('sha256').update(adapter).digest('hex'))]);
+  const mounts = [[model,'/run/config/model.json',false],[secret,'/run/secrets/model-api-key',false],
+    [join(root,'workspace'),'/data/workspace',true],[join(root,'home'),'/data/hermes',true]].map(([Source,Destination,RW])=>({Source,Destination,RW,Type:'bind'}));
+  const facts = {nanoCpus:2e9,memory:256*1048576,swap:256*1048576,image:'sha256:'+'1'.repeat(64),running:false,mounts};
+  p.configurationSha256 = createHash('sha256').update(['harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
+    b.harnessReleaseId,p.adapterReleaseId,facts.image,'test',p.endpointRef,p.secretRef,b.budgetPolicyId,2,256,p.diskMiB,60,p.maxOutputBytes].join('\n')).digest('hex');
+  const profile = parseMaterialization(p);
+  assert.equal(await verifyMaterialization(profile,b,facts,60000),p.configurationSha256);
+  for (const invalid of [{nanoCpus:1e9},{swap:-1},{image:'sha256:'+'2'.repeat(64)},{running:true,pid:0},{mounts:[...mounts,{Type:'bind',Source:root,Destination:'/opt',RW:false}]}]) {
+    await assert.rejects(verifyMaterialization(profile,b,{...facts,...invalid},60000));
+  }
+  await assert.rejects(verifyMaterialization(profile,b,facts,59000));
+  await write(model,JSON.stringify({model:'replacement',base_url:url}));
+  await assert.rejects(verifyMaterialization(profile,b,facts,60000));
+  await write(model,JSON.stringify({model:'test',base_url:'https://other.invalid/v1'}));
+  await assert.rejects(verifyMaterialization(profile,b,facts,60000));
+});

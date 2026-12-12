@@ -18,6 +18,7 @@ export type AssignmentIdentity = HermesJob & {
   executionTargetId: string;
   deploymentRevisionId: string;
   configurationRevisionId: string;
+  configurationSha256?: string;
   inputSnapshotId: string;
   budgetPolicyId: string;
   runtimeInstanceId: string;
@@ -39,6 +40,7 @@ type RunRow = {
   id: string;
   session_id: string;
   configuration_revision_id: string;
+  configuration_sha256: string | null;
   input_snapshot_id: string;
   budget_policy_id: string;
   state: State;
@@ -47,6 +49,7 @@ type RunRow = {
   active_attempt_id: string | null;
   prompt: string;
   target_enabled: boolean;
+  preview_limit: number;
   reserved: boolean;
   can_submit: boolean;
   stop_requested: boolean;
@@ -97,8 +100,9 @@ async function withScope<T>(db: Db, scope: Pick<HermesJob, 'organizationId' | 'p
 async function lockRun(tx: Tx, job: HermesJob): Promise<RunRow> {
   const { rows } = await sql<RunRow>`
     SELECT r.id, r.session_id, r.state, r.revision, r.last_seq, r.active_attempt_id, r.prompt,
-      r.configuration_revision_id, r.input_snapshot_id, r.budget_policy_id,
-      t.enabled AS target_enabled,
+      r.configuration_revision_id, r.configuration_sha256, r.input_snapshot_id, r.budget_policy_id,
+      least(262144, coalesce(r.configuration_max_output_bytes / 4, 262144))::int AS preview_limit,
+      (t.enabled OR t.superseded) AS target_enabled,
       EXISTS (SELECT 1 FROM harniqo.commands stop WHERE
         (stop.organization_id, stop.project_id, stop.principal_id, stop.resource_id) =
           (r.organization_id, r.project_id, r.principal_id, r.id)
@@ -165,6 +169,7 @@ async function readAttempt(tx: Tx, job: HermesJob, run: RunRow): Promise<Assigne
       ...scopedJob(job),
       ...binding,
       configurationRevisionId: run.configuration_revision_id,
+      ...(run.configuration_sha256 ? { configurationSha256: run.configuration_sha256 } : {}),
       inputSnapshotId: run.input_snapshot_id,
       budgetPolicyId: run.budget_policy_id,
     },
@@ -439,7 +444,7 @@ export function recordNativeEvents(db: Db, job: HermesJob, attemptId: string, na
       // Stop at the last accounted-for event. The verified terminal output
       // remains independently readable even when the live preview hits a cap.
       const bytes = item.text === undefined ? 0 : Buffer.byteLength(item.text);
-      if (item.seq >= 32768 || sourceSeq >= 4096 || previewBytes + bytes > 262144) {
+      if (item.seq >= 32768 || sourceSeq >= 4096 || previewBytes + bytes > run.preview_limit) {
         state = 'limited';
         break;
       }

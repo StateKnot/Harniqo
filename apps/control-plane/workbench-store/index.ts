@@ -27,6 +27,7 @@ type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_tar
   can_submit?: boolean;
   can_stop?: boolean;
   can_upload?: boolean;
+  has_previous_sessions?: boolean;
 };
 export type SubmitRun = {
   deployment_revision_id: string;
@@ -57,7 +58,7 @@ export class RunStoreError extends Error {
   readonly code:
     'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_FAILED' | 'IDEMPOTENCY_CONFLICT' | 'CAPABILITY_UNSUPPORTED' | 'QUOTA_EXCEEDED'
     | 'CURSOR_EXPIRED' | 'ARTIFACT_NOT_READY' | 'UPLOAD_EXPIRED' | 'UPSTREAM_UNAVAILABLE'
-    | 'DEPLOYMENT_DRAINING' | 'REVISION_CONFLICT';
+    | 'DEPLOYMENT_DRAINING' | 'REVISION_CONFLICT' | 'CONFIGURATION_UNAVAILABLE';
   constructor(code: RunStoreError['code']) {
     super(code);
     this.code = code;
@@ -86,7 +87,11 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
         ${includeHistory ? sql`, (m.can_submit AND a.mode='accepting' AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop,
-          (m.can_submit AND a.mode='accepting' AND t.accepts_files AND ${ready}) AS can_upload` : sql``}
+          (m.can_submit AND a.mode='accepting' AND t.accepts_files AND ${ready}) AS can_upload,
+          EXISTS (SELECT 1 FROM harniqo.run_targets prior
+            WHERE (prior.organization_id, prior.project_id, prior.principal_id, prior.deployment_id) =
+              (t.organization_id, t.project_id, t.principal_id, t.deployment_id)
+              AND prior.session_id <> t.session_id) AS has_previous_sessions` : sql``}
       FROM harniqo.run_targets t
       JOIN harniqo.deployment_admissions a USING (organization_id, project_id, deployment_id)
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
@@ -185,7 +190,10 @@ export function acceptRun(
       ${target.execution_target_id}, ${request.required_capabilities},
       ${request.prompt}, 'accepted', 1, 1, ${acceptedAt}
     ) ON CONFLICT (session_id) WHERE ended_at IS NULL DO NOTHING
-    RETURNING id`.execute(tx);
+    RETURNING id`.execute(tx).catch((error: unknown) => {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'HQ017') throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
+      throw error;
+    });
     if (inserted.rows.length === 0) throw new RunStoreError('QUOTA_EXCEEDED');
     await sql`INSERT INTO harniqo.commands (
       organization_id, project_id, principal_id, id, operation, idempotency_key,
@@ -295,23 +303,33 @@ export function lookupRunSubmission(
   });
 }
 
-type HistoryEntry = { id: string; deployment_revision_id: string; accepted_at: string; state: string; prompt_preview: string };
+type HistoryEntry = {
+  id: string; deployment_revision_id: string; session_id?: string; accepted_at: string; state: string; prompt_preview: string;
+};
 type HistoryPosition = { acceptedAt: string; id: string };
 
 export function listSessionRuns(
-  db: Db, scope: ProjectPrincipal, sessionId: string, limit: number, position?: HistoryPosition,
+  db: Db, scope: ProjectPrincipal, sessionId: string, limit: number, position?: HistoryPosition, includePrevious = false,
 ): Promise<readonly HistoryEntry[]> {
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
     const { rows } = await sql<{ runs: HistoryEntry[] }>`
       SELECT COALESCE((
         SELECT jsonb_agg(to_jsonb(item) ORDER BY item.accepted_at DESC, item.id DESC) FROM (
-          SELECT r.id, r.deployment_revision_id, r.state, left(r.prompt, 200) AS prompt_preview,
+          SELECT r.id, r.deployment_revision_id, r.state, ${includePrevious ? sql`r.session_id,` : sql``} left(r.prompt, 200) AS prompt_preview,
             to_char(r.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS accepted_at
-          FROM harniqo.runs r
-          WHERE (r.organization_id, r.project_id, r.principal_id, r.session_id) =
-            (t.organization_id, t.project_id, t.principal_id, t.session_id)
-            ${position ? sql`AND (r.accepted_at, r.id) < (${position.acceptedAt}::timestamptz, ${position.id}::uuid)` : sql``}
+          FROM harniqo.run_targets prior
+          CROSS JOIN LATERAL (
+            SELECT h.id, h.session_id, h.deployment_revision_id, h.state, h.prompt, h.accepted_at
+            FROM harniqo.runs h
+            WHERE (h.organization_id, h.project_id, h.principal_id, h.session_id) =
+              (prior.organization_id, prior.project_id, prior.principal_id, prior.session_id)
+              ${position ? sql`AND (h.accepted_at, h.id) < (${position.acceptedAt}::timestamptz, ${position.id}::uuid)` : sql``}
+            ORDER BY h.accepted_at DESC, h.id DESC LIMIT ${limit + 1}
+          ) r
+          WHERE (prior.organization_id, prior.project_id, prior.principal_id, prior.deployment_id) =
+            (t.organization_id, t.project_id, t.principal_id, t.deployment_id)
+            ${includePrevious ? sql`` : sql`AND prior.session_id = t.session_id`}
           ORDER BY r.accepted_at DESC, r.id DESC LIMIT ${limit + 1}
         ) item
       ), '[]'::jsonb) AS runs
@@ -333,7 +351,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
         'run', jsonb_strip_nulls(jsonb_build_object(
           'id', r.id, 'scope', jsonb_build_object('organization_id', r.organization_id, 'project_id', r.project_id),
           'purpose', 'interactive', 'session_id', r.session_id, 'workspace_id', r.workspace_id,
-          'configuration_revision_id', r.configuration_revision_id, 'input_snapshot_id', r.input_snapshot_id,
+          'configuration_revision_id', r.configuration_revision_id, 'configuration_sha256', r.configuration_sha256, 'input_snapshot_id', r.input_snapshot_id,
           'deployment_revision_id', r.deployment_revision_id, 'state', r.state, 'revision', r.revision,
           'accepted_at', to_char(r.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'started_at', to_char(r.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),

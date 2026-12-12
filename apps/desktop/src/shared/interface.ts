@@ -31,6 +31,10 @@ export interface DesktopInterface {
   readonly signOut: () => Promise<void>;
   readonly listManagementProjects: (cursor?: string) => Promise<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>;
   readonly listProjectDeployments: (projectId: string, cursor?: string) => Promise<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>;
+  readonly readDeploymentConfiguration: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
+  readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
+  readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
+  readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
@@ -50,6 +54,32 @@ export interface DesktopInterface {
 }
 
 export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export interface DeploymentConfigurationOption {
+  option_id: string;
+  execution_target_id: string;
+  harness_release_id: string;
+  adapter_release_id: string;
+  image_digest: string;
+  model: string;
+  endpoint_ref: string;
+  secret_ref: string;
+  budget_policy_id: string;
+  limits: { vcpus: number; memory_mib: number; disk_mib: number; wall_time_seconds: number; max_output_bytes: number };
+}
+
+export interface DeploymentConfiguration {
+  deployment_id: string;
+  revision: number;
+  draft: DeploymentConfigurationOption | null;
+  published: {
+    configuration_revision_id: string;
+    deployment_revision_id: string;
+    configuration_sha256: string;
+    option: DeploymentConfigurationOption;
+  } | null;
+  binding_status: 'unpublished' | 'awaiting_binding' | 'ready';
+}
 
 export interface DeploymentAdmission {
   id: string;
@@ -97,6 +127,7 @@ export interface HarnessToolResult {
 }
 
 export interface HarnessRun {
+  configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string };
   id: string;
   deploymentId: string;
   state: typeof HARNESS_RUN_STATES[number];
@@ -155,6 +186,10 @@ export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 export const LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
+export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
+export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
+export const SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
+export const PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';

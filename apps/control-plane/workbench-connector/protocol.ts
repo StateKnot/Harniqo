@@ -86,7 +86,8 @@ function exactKeys(value: Record<string, unknown>, required: readonly string[], 
 
 export function parseAssignmentIdentity(value: unknown): AssignmentIdentity {
   const identity = connectorObject(value);
-  if (!identity || !exactKeys(identity, identityKeys)
+  if (!identity || !exactKeys(identity, identityKeys, ['configurationSha256'])
+    || (Object.hasOwn(identity,'configurationSha256') && (typeof identity.configurationSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(identity.configurationSha256)))
     || !identityIds.every(key => typeof identity[key] === 'string' && uuid.test(identity[key]))
     || typeof identity.nativeSessionId !== 'string' || !sessionId.test(identity.nativeSessionId)
     || !['instanceGeneration', 'leaseGeneration'].every(key => Number.isSafeInteger(identity[key]) && Number(identity[key]) > 0)) {
@@ -96,7 +97,7 @@ export function parseAssignmentIdentity(value: unknown): AssignmentIdentity {
 }
 
 export function sameAssignment(expected: AssignmentIdentity, received: AssignmentIdentity): boolean {
-  return identityKeys.every(key => expected[key as keyof AssignmentIdentity] === received[key as keyof AssignmentIdentity]);
+  return expected.configurationSha256 === received.configurationSha256 && identityKeys.every(key => expected[key as keyof AssignmentIdentity] === received[key as keyof AssignmentIdentity]);
 }
 
 function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | undefined {

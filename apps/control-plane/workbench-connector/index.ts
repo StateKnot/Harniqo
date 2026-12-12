@@ -60,7 +60,7 @@ function credentials(options: HermesConnectorOptions) {
 }
 
 export type HermesConnectorClient = OpenAuthorizedExecution & {
-  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean; acceptsInputs: boolean; supportsNativeEvents?: true }>;
+  ready(signal: AbortSignal): Promise<{ binding: Record<string, unknown>; ready: boolean; acceptsInputs: boolean; configurationSha256?: string; supportsNativeEvents?: true }>;
   lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal):
     Promise<ConnectorResults['lookup_start']>;
 };
@@ -84,7 +84,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       const outgoing = httpsRequest(new URL(data ? HERMES_CONNECTOR_PATH : '/connector/v1/ready', origin), {
         ...tls, rejectUnauthorized: true, method: data ? 'POST' : 'GET', agent: false, maxHeaderSize: 8192, signal: effective,
         headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length, 'x-harniqo-run-tokens': '1' }
-          : { 'x-harniqo-event-protocol': String(HERMES_EVENT_PROTOCOL_VERSION) }),
+          : { 'x-harniqo-configuration-proof': '1', 'x-harniqo-event-protocol': String(HERMES_EVENT_PROTOCOL_VERSION) }),
           'cache-control': 'no-store', connection: 'close' },
       }, async response => {
         try {
@@ -173,7 +173,8 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);
       if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
-        || !Object.keys(result).every(key => ['version', 'binding', 'ready', 'acceptsInputs', 'fileProtocolVersion', 'eventProtocolVersion'].includes(key))
+        || !Object.keys(result).every(key => ['version', 'binding', 'ready', 'configurationSha256', 'acceptsInputs', 'fileProtocolVersion', 'eventProtocolVersion'].includes(key))
+        || (result.configurationSha256 !== undefined && (!result.ready || typeof result.configurationSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(result.configurationSha256)))
         || (result.eventProtocolVersion !== undefined && result.eventProtocolVersion !== HERMES_EVENT_PROTOCOL_VERSION)
         || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean')
         || (result.acceptsInputs === true ? result.fileProtocolVersion !== HERMES_FILE_PROTOCOL_VERSION
@@ -189,7 +190,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       const acceptsInputs = result.acceptsInputs === true;
       const supportsNativeEvents = result.eventProtocolVersion === HERMES_EVENT_PROTOCOL_VERSION;
       capabilities = { files: acceptsInputs, events: supportsNativeEvents };
-      return { binding, ready: result.ready, acceptsInputs, ...(supportsNativeEvents ? { supportsNativeEvents: true as const } : {}) };
+      return { binding, ready: result.ready, acceptsInputs, ...(typeof result.configurationSha256 === 'string' ? { configurationSha256: result.configurationSha256 } : {}), ...(supportsNativeEvents ? { supportsNativeEvents: true as const } : {}) };
     },
   });
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ManagedDeployment, WorkspaceResult } from '../shared/interface';
+import { DeploymentConfigurationPanel } from './deployment-configuration';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 
-type ChangeListener = { onChange: (deploymentId: string) => void };
+type ChangeListener = { onChange: (deploymentId: string) => void; onPublished: () => void };
 
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 
@@ -34,7 +35,7 @@ function DirectoryError({ error }: { error: string }) {
   return <p role="status">{text}</p>;
 }
 
-function DeploymentsPage({ projectId, pages, onLost, onChange }: { projectId: string; pages: Pages; onLost: () => void } & ChangeListener) {
+function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { projectId: string; pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>();
   const [selected, setSelected] = useState<string>();
   const controls = useDeploymentAdmission(selected, undefined, {
@@ -61,22 +62,23 @@ function DeploymentsPage({ projectId, pages, onLost, onChange }: { projectId: st
       </button>
     </li>)}</ul> : <p>此页没有项目部署。</p>}
     <PageButtons pages={pages} next={page.nextCursor} />
-    {selected && <section aria-label="所选部署的接单设置">
+    {selected && <section aria-label="所选部署的管理设置">
       <h4>{page.deployments.find(item => item.id === selected)?.name}</h4>
       <AdmissionControls control={controls} disabled={false} />
+      <DeploymentConfigurationPanel key={selected} projectId={projectId} deploymentId={selected} onLost={onLost} onPublished={onPublished} />
     </section>}
   </>;
 }
 
-function ProjectDeployments({ id, onLost, onChange }: { id: string; onLost: () => void } & ChangeListener) {
+function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string; onLost: () => void } & ChangeListener) {
   const pages = usePages();
   return <section aria-label="项目部署">
     <div className="workbench-heading"><h4>项目部署</h4><button type="button" onClick={pages.reload}>刷新项目部署</button></div>
-    <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} />
+    <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} onPublished={onPublished} />
   </section>;
 }
 
-function ProjectsPage({ pages, onLost, onChange }: { pages: Pages; onLost: () => void } & ChangeListener) {
+function ProjectsPage({ pages, onLost, onChange, onPublished }: { pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -95,11 +97,11 @@ function ProjectsPage({ pages, onLost, onChange }: { pages: Pages; onLost: () =>
       </select>
     </> : <p>当前页没有可管理的项目。</p>}
     <PageButtons pages={pages} next={page.nextCursor} />
-    {project && <ProjectDeployments key={project} id={project} onLost={onLost} onChange={onChange} />}
+    {project && <ProjectDeployments key={project} id={project} onLost={onLost} onChange={onChange} onPublished={onPublished} />}
   </>;
 }
 
-export function ProjectDeploymentManagement({ onChange }: ChangeListener) {
+export function ProjectDeploymentManagement({ onChange, onPublished }: ChangeListener) {
   const [open, setOpen] = useState(false);
   const [lost, setLost] = useState(false);
   const pages = usePages();
@@ -108,7 +110,7 @@ export function ProjectDeploymentManagement({ onChange }: ChangeListener) {
     {open && <>
       <button type="button" onClick={() => { setLost(false); pages.reload(); }}>刷新项目目录</button>
       {lost && <p role="status">部署或访问权限已变更，已重新读取项目目录。</p>}
-      <ProjectsPage key={pages.key} pages={pages} onChange={onChange} onLost={() => { setLost(true); pages.reload(); }} />
+      <ProjectsPage key={pages.key} pages={pages} onChange={onChange} onPublished={onPublished} onLost={() => { setLost(true); pages.reload(); }} />
     </>}
   </details>;
 }

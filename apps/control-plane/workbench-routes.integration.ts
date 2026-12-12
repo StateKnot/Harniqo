@@ -26,6 +26,7 @@ import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
+import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
 import { verifyAdmissionHttp } from './workbench-store/deployment-admission.integration.ts';
 
 const host = '127.0.0.1';
@@ -131,7 +132,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
       './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
       './workbench-store/013-attempt-model-usage.sql', './workbench-store/014-deployment-admission.sql',
-      './workbench-store/015-deployment-directory.sql',
+      './workbench-store/015-deployment-directory.sql', './workbench-store/016-deployment-configuration.sql',
+      './workbench-store/017-configured-execution.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -816,6 +818,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         pending_approvals: pending.pending_approvals, pending_inputs: pending.pending_inputs,
       });
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
+      await verifyConfigurationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
+        origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
+        bearer, otherPrincipal, principalId, epoch, ownerUrl);
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
       server = undefined;
     }
