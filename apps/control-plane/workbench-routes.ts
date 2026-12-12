@@ -382,7 +382,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       || input.prompt.includes('\0') || Buffer.byteLength(JSON.stringify(input.prompt)) > 65_300) {
       throw new WorkbenchProblem('VALIDATION_FAILED');
     }
-    const accepted = await acceptRun(db, scope, session, key, input, reserveAndEnqueue);
+    const accepted = await acceptRun(db, scope, session, key, input, reserveAndEnqueue, platform.platform_epoch);
     return sendContract(reply, 'AcceptedRun', accepted, 202);
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(sessionRoute + '/runs', async (request, reply) => {

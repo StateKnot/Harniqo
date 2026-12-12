@@ -65,6 +65,10 @@ node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
 
 A project Maintainer selects an approved option, saves the shared draft, then publishes it from the desktop client. Each publication records immutable deployment and configuration revision IDs and a digest. The current publication awaits its matching execution binding. Once the successor Session is bound, later bootstrap runs recognize the superseded seed Session and preserve both records. Withdrawing an option removes it from the catalog and prevents new submissions against that configuration. Previously published revisions keep their snapshots. Reapprove the same option file to restore its approval. If any value changes, allocate a fresh option ID.
 
+## Outbound Linux Runner
+
+Register a remote execution host, assign a dedicated Hermes Session to its authorized pool and send instructions through the workbench. [Runner API and operator commands](runner-api.md)
+
 ## Prepare a managed Hermes instance from the desktop
 
 Apply migration 018 with the existing bootstrap. It adds a separate `harniqo_provisioner` login and retains its owner-only connection file at `provisioner.database-url`. The host service uses that credential to claim and update preparations for its registered targets. Give the shared worker its existing worker credential.

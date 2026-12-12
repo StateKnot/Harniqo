@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Pool } from 'pg';
+import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
+import { verifyDispatchRecovery } from './dispatch.integration.ts';
+import { createRunnerApi, runnerPolicyId } from './api.ts';
+import { claimAssignment } from './dispatch.ts';
+import { loadRunnerAuthority } from './authority.ts';
+import { mintEnrollment, revokeRunner } from './store.ts';
+type Scope = { organizationId:string; projectId:string; principalId:string; deploymentId:string; executionTargetId:string; platformEpoch:string };
+type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;
+  platform:Parameters<typeof createRunnerApi>[0]['platform']};
+
+export async function verifySupervisorHttp(scope:Scope,env:Env) {
+  const { binding: bindModule, supervisor } = {
+    binding: new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url),
+    supervisor: new URL('../../runner/supervisor/service.mjs',import.meta.url),
+  };
+  const { bindConfiguration }=await import(bindModule.href);
+  const { startSupervisor }=await import(supervisor.href);
+  const client = async (url:string,body?:object,expected=200)=>{
+    const response=await fetch(url,{headers:{authorization:'Bearer '+env.token,...(body && {'content-type':'application/json','idempotency-key':randomUUID()})},
+      ...(body && {method:'POST',body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(5000)});
+    const payload=await response.json();
+    assert.equal(response.status,expected,`workbench ${new URL(url).pathname} ${payload.code ?? ''}`);
+    return payload;
+  };
+  const catalog = new URL('/v1/workbench/deployments',env.projectUrl).href;
+  const {published} = await client(env.projectUrl+'/deployments/'+scope.deploymentId+'/configuration');
+  const [owner,runner,operator]=[env.ownerUrl,env.runnerUrl,env.operatorUrl].map(url=>new Pool({connectionString:url.href,max:4})) as [Pool,Pool,Pool];
+  const shutdown = new AbortController();
+  const poolId=randomUUID(), sessionId=randomUUID(), runtimeInstanceId=randomUUID(), inputSnapshotId=randomUUID();
+  const tokenFile=join(env.temp,'supervisor-enrollment'), state=join(env.temp,'supervisor-state');
+  const nativeState=join(env.temp,'supervisor-connector-ledger'), workspace=join(env.temp,'supervisor-workspace');
+  let server:ReturnType<typeof createRunnerApi>|undefined, native:ReturnType<typeof openHermesConnector>|undefined;
+  let running:Promise<void>|undefined;
+  const issues:string[]=[];
+  let observed='';
+  const progress = async (label:string,predicate:()=>Promise<boolean>,timeout=15000) => {
+    const end=Date.now()+timeout;
+    while(!await predicate()) {
+      assert.ok(Date.now()<end,`${label}; ${observed}; supervisor issues: ${issues.slice(-4).join(', ')}`);
+      await delay(100);
+    }
+  };
+  try {
+    await Promise.all([state,nativeState,workspace].map(p=>mkdir(p,{mode:0o700})));
+    initializeConnectorState(nativeState);
+    const admin = await owner.connect();
+    let binding;
+    try {
+      await admin.query('BEGIN');
+      const result=await bindConfiguration(admin,{organizationId:scope.organizationId,projectId:scope.projectId,
+        deploymentId:scope.deploymentId,principalId:scope.principalId,deploymentRevisionId:published.deployment_revision_id,
+        runtimeInstanceId,sessionId,workspaceId:randomUUID(),inputSnapshotId,platformEpoch:scope.platformEpoch});
+      binding=result.binding;
+      await admin.query('SELECT harniqo.configure_runner_route($1,$2,$3,$4,$5)',[scope.organizationId,scope.projectId,sessionId,poolId,scope.platformEpoch]);
+      await admin.query('COMMIT');
+    } catch(error) {await admin.query('ROLLBACK');throw error;} finally {admin.release();}
+    const adminScope={...scope,poolId};
+    const bootstrap=await mintEnrollment(owner,adminScope,1);
+    await writeFile(tokenFile,bootstrap.token,{mode:0o600});
+    const cert=await readFile(env.certPath), key=await readFile(env.keyPath);
+    const leafIssuer=join(env.temp,'runner-ca.pem'), issuerKey=join(env.temp,'runner-ca-key.pem');
+    const openssl = process.env.HARNIQO_TEST_OPENSSL ?? process.env.PATH?.split(delimiter).map(p=>join(p,'openssl')).find(existsSync);
+    assert.ok(openssl,'OpenSSL 3 or later required to issue client certificates');
+    execFileSync(openssl,['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-sha256','-days','3',
+      '-subj','/CN=Harniqo fixture Runner CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign',
+      '-keyout',issuerKey,'-out',leafIssuer],{stdio:'ignore',timeout:5000});
+    const authority=await loadRunnerAuthority(openssl,leafIssuer,issuerKey);
+    server=createRunnerApi({db:runner,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    await server.listen({host:'127.0.0.1',port:10069});
+    const answer='Hermes reply through the enrolled Runner';
+    const nativeId='run_'+randomBytes(16).toString('hex');
+    const cancellableId='run_'+randomBytes(16).toString('hex');
+    let starts=0,stops=0,cancelProofRequests=0;
+    let confirmCancelledWriter=false;
+    native=openHermesConnector({binding,stateDirectory:nativeState,workspaceDirectory:workspace,maxOutputBytes:published.option.limits.max_output_bytes,
+      tls:{cert,key,ca:cert},controllerFingerprint256:new X509Certificate(cert).fingerprint256,
+      authority:{ready:async()=>true,configurationDigest:async()=>published.configuration_sha256,
+        authorize:async a=>a.runtimeInstanceId===runtimeInstanceId && a.configurationSha256===published.configuration_sha256 ? {expiresAt:Date.now()+15000} : null,
+        authorizeStop:async()=>({expiresAt:Date.now()+15000}),hasNativeSession:async()=>true,
+        confirmTerminal:async(_a,id)=>{assert.equal(id,nativeId);stops++;return {nativeRunId:id,writerExited:true};},
+        requestStop:async(_a,id)=>{
+          if(id===cancellableId) {
+            cancelProofRequests++;
+            if(!confirmCancelledWriter) return null;
+          } else { assert.equal(id,nativeId); }
+          stops++;
+          return {nativeRunId:id,writerExited:true};
+        }},
+      hermes:{attach:async nativeSessionId=>({nativeSessionId}),start:async input=>{
+        const prompt=input.text.split('\n\n')[0];
+        assert.equal(prompt,starts===0?'Runner integration instruction':'Cancel this running instruction');
+        assert.ok(input.text.includes('attempt_id='+input.idempotencyKey+'; input_snapshot_id='+inputSnapshotId+'.'));
+        starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
+        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId
+          ? {nativeRunId,nativeSessionId,status:'running'} : {nativeRunId,nativeSessionId,status:'completed',output:answer},
+        readReply:async()=>answer}});
+    await new Promise<void>((resolve,reject)=>{native!.server.once('error',reject);native!.server.listen(10079,'127.0.0.1',resolve);});
+    assert.deepEqual(await client(catalog),{deployments:[]},'no Runner heartbeat or runtime has been advertised');
+    const config={platformOrigin:'https://127.0.0.1:10069',platformId:env.platform.platform_id,platformEpoch:scope.platformEpoch,
+      organizationId:scope.organizationId,projectId:scope.projectId,executionTargetId:scope.executionTargetId,
+      buildId:'runner-integration',platformCaFile:env.certPath,stateDirectory:state,tokenFile,
+      targets:[{runtimeInstanceId,origin:'https://127.0.0.1:10079',caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}]};
+    running=Promise.resolve(startSupervisor(config,{signal:shutdown.signal,onIssue:(code:string,error?:Error)=>issues.push(error && /^[a-z0-9_.-]{1,100}$/iu.test(error.message) ? code+'/'+error.message : code)}))
+      .catch(err=>{issues.push(err instanceof Error ? err.message : 'supervisor_error');});
+    await progress('Runner enrollment → negotiation → target offer',async()=>(await client(catalog)).deployments.some((d:{session_id:string})=>d.session_id===sessionId));
+    const {deployments:[target]}=await client(catalog);
+    const submit={deployment_revision_id:target.deployment_revision_id,configuration_revision_id:target.configuration_revision_id,
+      budget_policy_id:target.budget_policy_id,input_snapshot_id:target.input_snapshot_id,prompt:'Runner integration instruction',required_capabilities:[]};
+    const submitUrl=env.projectUrl+'/sessions/'+sessionId+'/runs';
+    const {run_id}=await client(submitUrl,submit,202);
+    const runUrl=env.projectUrl+'/runs/'+run_id+'?include_output=true';
+    await progress('Runner claim → native reply → confirmed writer exit',async()=>{
+      const item=await client(runUrl);
+      observed=item.run.state+' / native starts '+starts+' / exit proofs '+stops;
+      if (item.run.state==='succeeded') {assert.equal(item.output.text,answer);assert.equal(item.run.configuration_sha256,published.configuration_sha256);return true;}
+      assert.ok(!['cancelled','failed'].includes(item.run.state),item.run.state);return false;
+    });
+    assert.equal(starts,1);
+    assert.ok(stops>=1);
+    const {events:feed}=await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100') as {events:{
+      source?:{type:string;payload:{text?:string}};platform?:{type:string;payload:{state?:string}}}[]};
+    const closed=feed.findIndex(e=>e.platform?.payload.state==='succeeded');
+    assert.ok(closed>0);
+    assert.equal(feed.slice(0,closed).filter(e=>e.source?.type==='text.delta').map(e=>e.source!.payload.text).join(''),answer);
+    assert.ok(feed.slice(0,closed).some(e=>e.source?.type==='attempt.result_observed'));
+    assert.ok(feed.slice(closed).every(e=>e.source?.type!=='text.delta'));
+    const claimed=await owner.query('SELECT runner_id,terminal_result FROM harniqo.runner_assignments WHERE run_id=$1',[run_id]);
+    assert.equal(claimed.rows[0]?.runner_id,bootstrap.runnerId);
+    assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
+    await progress('Runner offers the freed slot',async()=>(await client(catalog)).deployments.some((d:{session_id:string})=>d.session_id===sessionId));
+    const second = await client(submitUrl,{...submit,prompt:'Cancel this running instruction'},202);
+    const secondUrl=env.projectUrl+'/runs/'+second.run_id;
+    let observedRevision=0;
+    await progress('second instruction reports its confirmed native start',async()=>{
+      const item=await client(secondUrl);
+      if(item.run.state!=='running') return false;
+      observedRevision=item.run.revision;
+      return true;
+    });
+    assert.equal(starts,2);
+    const stopReceipt=await client(secondUrl+'/stop',{reason:'user_requested',expected_run_revision:observedRevision},202);
+    assert.equal(stopReceipt.stop_confirmed,false);
+    await progress('mTLS connector receives the scoped stop',async()=>cancelProofRequests>0);
+    const stopping=await client(secondUrl);
+    assert.ok(['stopping','reconciling'].includes(stopping.run.state),'no cancelled state before the writer exit proof');
+    assert.equal(stopping.run.ended_at,undefined);
+    confirmCancelledWriter=true;
+    await progress('confirmed exit changes the second Run to cancelled',async()=>(await client(secondUrl)).run.state==='cancelled');
+    assert.ok(cancelProofRequests>=2);
+    assert.equal(starts,2);
+    const certRow=await owner.query('SELECT fingerprint FROM harniqo.runner_registrations WHERE runner_id=$1',[bootstrap.runnerId]);
+    assert.equal(await revokeRunner(operator,bootstrap.runnerId,adminScope),true);
+    await assert.rejects(claimAssignment(runner,certRow.rows[0].fingerprint,scope.platformEpoch,config.buildId,runnerPolicyId(env.platform),
+      randomUUID(),[{runtime_instance_id:runtimeInstanceId,configuration_sha256:published.configuration_sha256}]),{code:'28000'});
+    assert.deepEqual(await client(catalog),{deployments:[]});
+    assert.equal((await client(runUrl)).output.text,answer);
+    const denied=await fetch(submitUrl,{method:'POST',headers:{authorization:'Bearer '+env.token,'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify(submit)});
+    assert.ok([403,409,503].includes(denied.status),`revoked target admitted with status ${denied.status}`);
+    assert.equal(starts,2);
+    const events=await owner.query("SELECT platform->'payload'->>'state' AS state FROM harniqo.run_events WHERE run_id=$1 ORDER BY seq",[run_id]);
+    assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
+    await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
+      submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+  } finally {
+    shutdown.abort(); await running;
+    await Promise.all([server?.close(),native?.close()]);
+    await Promise.all([owner.end(),runner.end(),operator.end()]);
+  }
+}

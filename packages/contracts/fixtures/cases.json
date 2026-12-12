@@ -4225,6 +4225,440 @@
         "expected_revision": 0
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-RunnerCertificateRequest",
+      "schema": "RunnerCertificateRequest",
+      "valid": true,
+      "instance": {
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "csr_pem": "synthetic CSR"
+      }
+    },
+    {
+      "id": "invalid-RunnerCertificateRequest-scope",
+      "schema": "RunnerCertificateRequest",
+      "valid": false,
+      "instance": {
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "csr_pem": "synthetic CSR",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerCertificateReceipt",
+      "schema": "RunnerCertificateReceipt",
+      "valid": true,
+      "instance": {
+        "runner_id": "00000000-0000-4000-8000-000000000001",
+        "certificate_pem": "synthetic certificate",
+        "expires_at": "2026-12-12T00:00:00Z"
+      }
+    },
+    {
+      "id": "invalid-RunnerCertificateReceipt-scope",
+      "schema": "RunnerCertificateReceipt",
+      "valid": false,
+      "instance": {
+        "runner_id": "00000000-0000-4000-8000-000000000001",
+        "certificate_pem": "synthetic certificate",
+        "expires_at": "2026-12-12T00:00:00Z",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerHeartbeat",
+      "schema": "RunnerHeartbeat",
+      "valid": true,
+      "instance": {
+        "capacity": 0,
+        "build_id": "runner-0.1.0"
+      }
+    },
+    {
+      "id": "invalid-RunnerHeartbeat-scope",
+      "schema": "RunnerHeartbeat",
+      "valid": false,
+      "instance": {
+        "capacity": 0,
+        "build_id": "runner-0.1.0",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerClaimRequest",
+      "schema": "RunnerClaimRequest",
+      "valid": true,
+      "instance": {
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "build_id": "runner-0.1.0"
+      }
+    },
+    {
+      "id": "invalid-RunnerClaimRequest-scope",
+      "schema": "RunnerClaimRequest",
+      "valid": false,
+      "instance": {
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "build_id": "runner-0.1.0",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerLeaseRequest",
+      "schema": "RunnerLeaseRequest",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0"
+      }
+    },
+    {
+      "id": "invalid-RunnerLeaseRequest-scope",
+      "schema": "RunnerLeaseRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerAssignmentInput",
+      "schema": "RunnerAssignmentInput",
+      "valid": true,
+      "instance": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "prompt": "Describe the input",
+        "assignment": {
+          "organizationId": "00000000-0000-4000-8000-000000000001",
+          "projectId": "00000000-0000-4000-8000-000000000001",
+          "principalId": "00000000-0000-4000-8000-000000000001",
+          "runId": "00000000-0000-4000-8000-000000000001",
+          "commandId": "00000000-0000-4000-8000-000000000001",
+          "attemptId": "00000000-0000-4000-8000-000000000001",
+          "workspaceId": "00000000-0000-4000-8000-000000000001",
+          "executionTargetId": "00000000-0000-4000-8000-000000000001",
+          "deploymentRevisionId": "00000000-0000-4000-8000-000000000001",
+          "configurationRevisionId": "00000000-0000-4000-8000-000000000001",
+          "inputSnapshotId": "00000000-0000-4000-8000-000000000001",
+          "budgetPolicyId": "00000000-0000-4000-8000-000000000001",
+          "runtimeInstanceId": "00000000-0000-4000-8000-000000000001",
+          "harnessReleaseId": "00000000-0000-4000-8000-000000000001",
+          "platformEpoch": "00000000-0000-4000-8000-000000000001",
+          "configurationSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "instanceGeneration": 1,
+          "leaseGeneration": 1,
+          "nativeSessionId": "synthetic"
+        },
+        "native_resume": false
+      }
+    },
+    {
+      "id": "invalid-RunnerAssignmentInput-scope",
+      "schema": "RunnerAssignmentInput",
+      "valid": false,
+      "instance": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "prompt": "Describe the input",
+        "unexpected_authority": true,
+        "assignment": {
+          "organizationId": "00000000-0000-4000-8000-000000000001",
+          "projectId": "00000000-0000-4000-8000-000000000001",
+          "principalId": "00000000-0000-4000-8000-000000000001",
+          "runId": "00000000-0000-4000-8000-000000000001",
+          "commandId": "00000000-0000-4000-8000-000000000001",
+          "attemptId": "00000000-0000-4000-8000-000000000001",
+          "workspaceId": "00000000-0000-4000-8000-000000000001",
+          "executionTargetId": "00000000-0000-4000-8000-000000000001",
+          "deploymentRevisionId": "00000000-0000-4000-8000-000000000001",
+          "configurationRevisionId": "00000000-0000-4000-8000-000000000001",
+          "inputSnapshotId": "00000000-0000-4000-8000-000000000001",
+          "budgetPolicyId": "00000000-0000-4000-8000-000000000001",
+          "runtimeInstanceId": "00000000-0000-4000-8000-000000000001",
+          "harnessReleaseId": "00000000-0000-4000-8000-000000000001",
+          "platformEpoch": "00000000-0000-4000-8000-000000000001",
+          "configurationSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "instanceGeneration": 1,
+          "leaseGeneration": 1,
+          "nativeSessionId": "synthetic"
+        },
+        "native_resume": false
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerRevocation",
+      "schema": "RunnerRevocation",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000001",
+        "pool_id": "00000000-0000-4000-8000-000000000001",
+        "platform_epoch": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "invalid-RunnerRevocation-scope",
+      "schema": "RunnerRevocation",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000001",
+        "pool_id": "00000000-0000-4000-8000-000000000001",
+        "platform_epoch": "00000000-0000-4000-8000-000000000001",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-HermesAssignmentIdentity",
+      "schema": "HermesAssignmentIdentity",
+      "valid": true,
+      "instance": {
+        "organizationId": "00000000-0000-4000-8000-000000000001",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "principalId": "00000000-0000-4000-8000-000000000001",
+        "runId": "00000000-0000-4000-8000-000000000001",
+        "commandId": "00000000-0000-4000-8000-000000000001",
+        "attemptId": "00000000-0000-4000-8000-000000000001",
+        "workspaceId": "00000000-0000-4000-8000-000000000001",
+        "executionTargetId": "00000000-0000-4000-8000-000000000001",
+        "deploymentRevisionId": "00000000-0000-4000-8000-000000000001",
+        "configurationRevisionId": "00000000-0000-4000-8000-000000000001",
+        "inputSnapshotId": "00000000-0000-4000-8000-000000000001",
+        "budgetPolicyId": "00000000-0000-4000-8000-000000000001",
+        "runtimeInstanceId": "00000000-0000-4000-8000-000000000001",
+        "harnessReleaseId": "00000000-0000-4000-8000-000000000001",
+        "platformEpoch": "00000000-0000-4000-8000-000000000001",
+        "configurationSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "instanceGeneration": 1,
+        "leaseGeneration": 1,
+        "nativeSessionId": "synthetic"
+      }
+    },
+    {
+      "id": "invalid-HermesAssignmentIdentity-authority",
+      "schema": "HermesAssignmentIdentity",
+      "valid": false,
+      "instance": {
+        "organizationId": "00000000-0000-4000-8000-000000000001",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "principalId": "00000000-0000-4000-8000-000000000001",
+        "runId": "00000000-0000-4000-8000-000000000001",
+        "commandId": "00000000-0000-4000-8000-000000000001",
+        "attemptId": "00000000-0000-4000-8000-000000000001",
+        "workspaceId": "00000000-0000-4000-8000-000000000001",
+        "executionTargetId": "00000000-0000-4000-8000-000000000001",
+        "deploymentRevisionId": "00000000-0000-4000-8000-000000000001",
+        "configurationRevisionId": "00000000-0000-4000-8000-000000000001",
+        "inputSnapshotId": "00000000-0000-4000-8000-000000000001",
+        "budgetPolicyId": "00000000-0000-4000-8000-000000000001",
+        "runtimeInstanceId": "00000000-0000-4000-8000-000000000001",
+        "harnessReleaseId": "00000000-0000-4000-8000-000000000001",
+        "platformEpoch": "00000000-0000-4000-8000-000000000001",
+        "configurationSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "instanceGeneration": 1,
+        "leaseGeneration": 1,
+        "nativeSessionId": "synthetic",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerStopProof",
+      "schema": "RunnerStopProof",
+      "valid": true,
+      "instance": {
+        "resource_identity": "00000000-0000-4000-8000-000000000001",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "writer_exited": true
+      }
+    },
+    {
+      "id": "invalid-RunnerStopProof-authority",
+      "schema": "RunnerStopProof",
+      "valid": false,
+      "instance": {
+        "resource_identity": "00000000-0000-4000-8000-000000000001",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "writer_exited": true,
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerTerminalResult",
+      "schema": "RunnerTerminalResult",
+      "valid": true,
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        }
+      }
+    },
+    {
+      "id": "invalid-RunnerTerminalResult-authority",
+      "schema": "RunnerTerminalResult",
+      "valid": false,
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerTerminalReceipt",
+      "schema": "RunnerTerminalReceipt",
+      "valid": true,
+      "instance": {
+        "state": "succeeded",
+        "run_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "invalid-RunnerTerminalReceipt-authority",
+      "schema": "RunnerTerminalReceipt",
+      "valid": false,
+      "instance": {
+        "state": "succeeded",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerCompleteRequest",
+      "schema": "RunnerCompleteRequest",
+      "valid": true,
+      "instance": {
+        "build_id": "node-a",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "result": {
+          "state": "succeeded",
+          "output_text": "reply",
+          "native_run_id": "run_fixture",
+          "native_session_id": "fixture",
+          "stop_proof": {
+            "resource_identity": "00000000-0000-4000-8000-000000000001",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "writer_exited": true
+          }
+        }
+      }
+    },
+    {
+      "id": "invalid-RunnerCompleteRequest-authority",
+      "schema": "RunnerCompleteRequest",
+      "valid": false,
+      "instance": {
+        "build_id": "node-a",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "result": {
+          "state": "succeeded",
+          "output_text": "reply",
+          "native_run_id": "run_fixture",
+          "native_session_id": "fixture",
+          "stop_proof": {
+            "resource_identity": "00000000-0000-4000-8000-000000000001",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "writer_exited": true
+          }
+        },
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerStartedRequest",
+      "schema": "RunnerStartedRequest",
+      "valid": true,
+      "instance": {
+        "build_id": "runner",
+        "native_session_id": "fixture",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "invalid-RunnerStartedRequest-authority",
+      "schema": "RunnerStartedRequest",
+      "valid": false,
+      "instance": {
+        "build_id": "runner",
+        "native_session_id": "fixture",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerStartedReceipt",
+      "schema": "RunnerStartedReceipt",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "invalid-RunnerStartedReceipt-authority",
+      "schema": "RunnerStartedReceipt",
+      "valid": false,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "unexpected_authority": true
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

@@ -957,7 +957,17 @@
             }
           }
         },
-        "description": "Require a successful compatible negotiation for the current registered mTLS identity and build before offering any assignment. Recheck current authorization and compatibility; a changed registration, build or compatibility policy invalidates the previous negotiation. Reject incompatible versions with VERSION_INCOMPATIBLE."
+        "description": "Require a current registered mTLS identity, compatible negotiated build and a fresh capacity heartbeat. Replay a claim request ID after an uncertain response.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerClaimRequest"
+              }
+            }
+          }
+        }
       }
     },
     "/runner/v1/events:batch": {
@@ -2667,6 +2677,378 @@
           }
         ]
       }
+    },
+    "/runner/v1/enrollments": {
+      "post": {
+        "operationId": "enrollRunner",
+        "security": [
+          {
+            "RunnerEnrollmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerCertificateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerCertificateReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/v1/certificates:rotate": {
+      "post": {
+        "operationId": "rotateRunnerCertificate",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerCertificateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerCertificateReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/v1/heartbeats": {
+      "post": {
+        "operationId": "reportRunnerCapacity",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerHeartbeat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Applied"
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/v1/assignments/{assignment_id}/renew": {
+      "post": {
+        "operationId": "renewRunnerAssignment",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Assignment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/assignments/{assignment_id}/input": {
+      "post": {
+        "operationId": "readRunnerAssignmentInput",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerAssignmentInput"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/registrations/{runner_id}/revoke": {
+      "post": {
+        "operationId": "revokeRunner",
+        "security": [
+          {
+            "RunnerOperatorMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerRevocation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Applied"
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "runner_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/assignments/{assignment_id}/complete": {
+      "post": {
+        "operationId": "completeRunnerAssignment",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerTerminalReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/assignments/{assignment_id}/started": {
+      "post": {
+        "operationId": "acknowledgeRunnerStart",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerStartedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerStartedReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2680,6 +3062,15 @@
       "RunnerMTLS": {
         "type": "mutualTLS",
         "description": "Enrolled, scoped Runner certificate; not a user or guest identity."
+      },
+      "RunnerEnrollmentBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Operator-issued short-lived single-use registration ticket."
+      },
+      "RunnerOperatorMTLS": {
+        "type": "mutualTLS",
+        "description": "Pinned platform operator certificate, authorized separately from Runner identities."
       }
     },
     "schemas": {
@@ -6892,6 +7283,427 @@
         },
         "required": [
           "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerCertificateRequest": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "csr_pem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "request_id",
+          "csr_pem"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerCertificateReceipt": {
+        "type": "object",
+        "properties": {
+          "runner_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "certificate_pem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "runner_id",
+          "certificate_pem",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerHeartbeat": {
+        "type": "object",
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 128
+          },
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          }
+        },
+        "required": [
+          "capacity",
+          "build_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerClaimRequest": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "runtime_proofs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runtime_instance_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "configuration_sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                }
+              },
+              "required": [
+                "runtime_instance_id",
+                "configuration_sha256"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "request_id",
+          "build_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerLeaseRequest": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          },
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          }
+        },
+        "required": [
+          "binding",
+          "build_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerAssignmentInput": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "input_snapshot_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/HermesAssignmentIdentity"
+          },
+          "native_resume": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prompt",
+          "session_id",
+          "input_snapshot_id",
+          "assignment",
+          "native_resume"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerRevocation": {
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "execution_target_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "pool_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "platform_epoch": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "organization_id",
+          "project_id",
+          "execution_target_id",
+          "pool_id",
+          "platform_epoch"
+        ],
+        "additionalProperties": false
+      },
+      "HermesAssignmentIdentity": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "principalId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "runId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "attemptId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "executionTargetId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "deploymentRevisionId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "configurationRevisionId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "inputSnapshotId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "budgetPolicyId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "runtimeInstanceId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "harnessReleaseId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "platformEpoch": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "configurationSha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "instanceGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "leaseGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "nativeSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "organizationId",
+          "projectId",
+          "principalId",
+          "runId",
+          "commandId",
+          "attemptId",
+          "workspaceId",
+          "executionTargetId",
+          "deploymentRevisionId",
+          "configurationRevisionId",
+          "inputSnapshotId",
+          "budgetPolicyId",
+          "runtimeInstanceId",
+          "harnessReleaseId",
+          "platformEpoch",
+          "configurationSha256",
+          "instanceGeneration",
+          "leaseGeneration",
+          "nativeSessionId"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerStopProof": {
+        "type": "object",
+        "properties": {
+          "resource_identity": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "runtime_instance_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "writer_exited": {
+            "const": true
+          }
+        },
+        "required": [
+          "resource_identity",
+          "runtime_instance_id",
+          "attempt_id",
+          "writer_exited"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerTerminalResult": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "output_text": {
+            "type": "string",
+            "maxLength": 262144
+          },
+          "native_session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "native_run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "stop_proof": {
+            "$ref": "#/components/schemas/RunnerStopProof"
+          }
+        },
+        "required": [
+          "state",
+          "output_text",
+          "native_session_id",
+          "native_run_id",
+          "stop_proof"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerCompleteRequest": {
+        "type": "object",
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RunnerTerminalResult"
+          }
+        },
+        "required": [
+          "build_id",
+          "binding",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerTerminalReceipt": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerStartedRequest": {
+        "type": "object",
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          },
+          "native_session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "native_run_id": {
+            "type": "string",
+            "pattern": "^run_[0-9a-f]{32}$"
+          }
+        },
+        "required": [
+          "build_id",
+          "binding",
+          "native_session_id",
+          "native_run_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerStartedReceipt": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "native_run_id": {
+            "type": "string",
+            "pattern": "^run_[0-9a-f]{32}$"
+          }
+        },
+        "required": [
+          "run_id",
+          "native_run_id"
         ],
         "additionalProperties": false
       }

@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual as equal } from 'node:util';
+import { contractValidator } from '../../../packages/contracts/validation.ts';
+import { ensureIdentity, transport, uuid } from './identity.mjs';
+import { openState, privateFile } from './state.mjs';
+import { acknowledgeEmptyArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
+
+const validateMetadata = contractValidator('PlatformMetadata');
+const validateAssignment = contractValidator('Assignment');
+const contractVersion = '0.1.0';
+function publicConfig(config) {
+  const { platformId, platformEpoch, organizationId, projectId, executionTargetId, buildId, targets } = config;
+  if (![platformId,platformEpoch,organizationId,projectId,executionTargetId].every(id => uuid.test(id))
+    || typeof buildId !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/u.test(buildId) || !Array.isArray(targets) || targets.length>128
+    || ![config.stateDirectory,config.platformCaFile,config.tokenFile].every(p=>typeof p==='string' && isAbsolute(p))) throw Error('invalid_runner_config');
+  return JSON.stringify([config.platformOrigin,platformId,platformEpoch,organizationId,projectId,executionTargetId]);
+}
+
+function trustedAssignment(a, config, offered, recovery=false) {
+  if (!validateAssignment(a) || !offered.includes(a.runtime_instance_id) || a.owner.kind!=='agent_attempt'
+    || a.scope.organization_id!==config.organizationId || a.scope.project_id!==config.projectId
+    || a.binding.platform_epoch!==config.platformEpoch || (!recovery && Date.parse(a.lease_expires_at)<=Date.now())
+    || a.execution_grants.some(g=>!equal(g.scope,a.scope)||!equal(g.owner,a.owner)||!equal(g.binding,a.binding)
+      || g.workspace_id!==a.workspace_id || g.runtime_instance_id!==a.runtime_instance_id
+      || Date.parse(g.expires_at)>Date.parse(a.lease_expires_at) || Date.parse(g.expires_at)<=Date.parse(g.issued_at))) throw Error('invalid_assignment');
+}
+
+function immutable(a) {
+  const {lease_expires_at, execution_grants, ...fixed}=a;
+  return fixed;
+}
+function fenced(error) { return [401,403,404,409,410,412,426].includes(error?.status); }
+const authDenied = error => [401,403].includes(error?.status);
+const short = (signal,ms) => AbortSignal.any([signal,AbortSignal.timeout(ms)]);
+
+export async function startSupervisor(config,{signal,onIssue=code=>console.error('Harniqo Runner: '+code)}={}) {
+  if (!signal) throw Error('shutdown_signal_required');
+  const pin = publicConfig(config);
+  const post = transport(config.platformOrigin,await privateFile(config.platformCaFile,262144,false));
+  const connectors = await openTargets(config);
+  const state = await openState(config.stateDirectory,pin);
+  const jobs = new Map();
+  let identity, handshaken=false, authFailure=false, claiming;
+  let rotation;
+  async function call(path,body,options={}) {
+    const previous=identity;
+    try { return await post(path,body,{identity:previous,signal,...options}); }
+    catch (error) {
+      // Rotation fences the old leaf. Retry an idempotent control request only after a successful local switch.
+      if (!authDenied(error)) throw error;
+      await rotation;
+      if (!identity || identity.certificate_pem===previous?.certificate_pem) throw error;
+      return await post(path,body,{identity,signal,...options});
+    }
+  }
+  const update = (a,local) => state.update(a,local);
+  async function advance(a,local) {
+    const base = '/runner/v1/assignments/'+a.id+'/';
+    const leaseRequest = {binding:a.binding,build_id:config.buildId};
+    let stopping = !!local.stop || authFailure || Date.parse(a.lease_expires_at)<=Date.now();
+    let authorized=false;
+    if (handshaken && !local.result && !local.stop) {
+      try {
+        const renewed=await call(base+'renew',leaseRequest);
+        trustedAssignment(renewed,config,[a.runtime_instance_id]);
+        if (!equal(immutable(a),immutable(renewed))) throw Error('assignment_changed');
+        a=renewed;
+        update(a,local);
+        stopping=false;
+        authorized=true;
+      } catch (error) {
+        if (error.status===410 && !local.startIntent && !local.nativeRunId) { state.release(a.id); return; }
+        stopping ||= fenced(error) || Date.parse(a.lease_expires_at)<=Date.now();
+        if (!stopping) throw error;
+      }
+    }
+    if (stopping && !local.stop) { local.stop=true; update(a,local); }
+    if (stopping && !local.startIntent && !local.nativeRunId && local.claimRequestId) {
+      // A read-only claim lookup can confirm that the control plane reconciled an unstarted Run.
+      // Renewing a stopped operation here could indefinitely extend a lease we will never use.
+      if (handshaken) {
+        try { await call('/runner/v1/assignments:claim',{request_id:local.claimRequestId,build_id:config.buildId,runtime_proofs:[]}); }
+        catch (error) { if (error.status===410) state.release(a.id); else throw error; }
+      }
+      return;
+    }
+    if (!local.result && (authorized || stopping)) {
+      const connector=connectors.get(a.runtime_instance_id);
+      if (!connector) throw Error('restore_assigned_connector');
+      const op = stopping ? short(signal,10000) : short(signal, Math.max(1, Math.min(15000,Date.parse(a.lease_expires_at)-Date.now())));
+      await stepHermes({config,a,local,connector,signal:op,stopping,save:item=>update(a,item),
+        input:()=>call(base+'input',leaseRequest,{signal:op}),
+        started:(nativeRunId,nativeSessionId)=>call(base+'started',
+          {...leaseRequest,native_run_id:nativeRunId,native_session_id:nativeSessionId},{signal:op})});
+    }
+    if (local.result && handshaken && !local.committed) {
+      const receipt=await call(base+'complete',{...leaseRequest,result:local.result});
+      if (receipt?.run_id!==a.owner.run_id || receipt.state!==local.result.state) throw Error('terminal_receipt_mismatch');
+      local.committed=true;
+      update(a,local);
+    }
+    if (local.committed) {
+      if (local.ackEmptyArtifacts) await acknowledgeEmptyArtifacts(config,a,local,connectors.get(a.runtime_instance_id),short(signal,10000));
+      state.release(a.id);
+    }
+  }
+  const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
+    'input_binding_mismatch','artifact_transfer_required','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
+    'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment']);
+  const scheduled = err => {
+    if (!signal.aborted) onIssue(err?.status ? 'platform_request_'+err.status
+      : diagnostics.has(err?.message) ? err.message : 'operation_unconfirmed',err);
+  };
+  let offerCursor=0;
+  async function claim() {
+    let pending = state.value('claim');
+    const replay=!!pending;
+    if (!pending) {
+      const busy = new Set(state.assignments().map(({assignment})=>assignment.runtime_instance_id));
+      const proofs = await Promise.all([...connectors].filter(([id])=>!busy.has(id)).map(async ([id,connector]) => {
+        try {
+          const observation=await observeTarget(config,id,connector,short(signal,4000));
+          if (observation.ready && /^[0-9a-f]{64}$/u.test(observation.configurationSha256))
+            return {runtime_instance_id:id,configuration_sha256:observation.configurationSha256};
+        } catch { return undefined; }
+      }));
+      const all=proofs.filter(Boolean);
+      const ready=all.slice(offerCursor % (all.length || 1)).concat(all.slice(0,offerCursor % (all.length || 1))).slice(0,50);
+      offerCursor=(offerCursor+ready.length) % (all.length || 1);
+      if (!ready.length) return;
+      pending={request_id:randomUUID(),build_id:config.buildId,runtime_proofs:ready};
+      state.save('claim',pending);
+    }
+    let a;
+    try { a=await call('/runner/v1/assignments:claim',replay ? {...pending,runtime_proofs:[]} : pending,{timeout:35000}); }
+    catch (error) {
+      if (error.status===410) { state.save('claim',null); return; }
+      throw error;
+    }
+    if (a===null) { state.save('claim',null); return; }
+    const offered=pending.runtime_proofs.find(i=>i.runtime_instance_id===a.runtime_instance_id && i.configuration_sha256===a.configuration_sha256);
+    if (!offered) throw Error('unoffered_assignment');
+    trustedAssignment(a,config,[offered.runtime_instance_id],true);
+    state.accept(a);
+  }
+  async function refresh() {
+    rotation=ensureIdentity(state,post,config.tokenFile,signal).then(next=>{identity=next;});
+    try { await rotation; } finally { rotation=undefined; }
+    const metadata = await call('/runner/v1/handshakes',{component:'runner',build_id:config.buildId,
+      software_version:'0.1.0',supported_contract_versions:[contractVersion]});
+    if (!validateMetadata(metadata) || metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch
+      || metadata.selected_contract_version!==contractVersion) { authFailure=true; throw Error('unexpected_platform'); }
+    await call('/runner/v1/heartbeats',{capacity:connectors.size,build_id:config.buildId});
+    handshaken=true;
+    authFailure=false;
+  }
+  let refreshAfter=0, refreshing;
+  try {
+    while (!signal.aborted) {
+      if (!refreshing && Date.now()>=refreshAfter) {
+        refreshing=refresh().catch(error=>{ handshaken=false; authFailure ||= authDenied(error); scheduled(error); })
+          .finally(()=>{refreshAfter=Date.now()+4000; refreshing=undefined;});
+      }
+      for (const {assignment,local} of state.assignments()) {
+        if (!jobs.has(assignment.id)) jobs.set(assignment.id,advance(assignment,local)
+          .catch(scheduled).finally(()=>jobs.delete(assignment.id)));
+      }
+      if (handshaken && !claiming && (state.value('claim') || state.assignments().length<connectors.size))
+        claiming=claim().catch(scheduled).finally(()=>{claiming=undefined;});
+      await delay(850,undefined,{signal}).catch(()=>{});
+    }
+  } finally {
+    await Promise.allSettled([refreshing,claiming,...jobs.values()]);
+    state.close();
+  }
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  process.umask(0o077);
+  const shutdown=new AbortController();
+  process.once('SIGTERM',()=>shutdown.abort());
+  process.once('SIGINT',()=>shutdown.abort());
+  try { await startSupervisor(JSON.parse(await privateFile(process.argv[2],131072)),{signal:shutdown.signal}); }
+  catch { console.error('Harniqo Runner could not start with this configuration and state directory.'); process.exitCode=1; }
+}

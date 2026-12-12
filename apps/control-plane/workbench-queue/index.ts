@@ -53,6 +53,7 @@ export function createWorkbenchQueue(boss: PgBoss): Parameters<typeof acceptRun>
       if (result === 'FORBIDDEN' || result === 'BUDGET_EXCEEDED' || result === 'QUOTA_EXCEEDED') {
         throw new WorkbenchQueueError(result);
       }
+      if (result === 'reserved_runner') return; // The durable Run is the Runner pull queue.
       if (result !== 'reserved') throw new WorkbenchQueueError('UPSTREAM_UNAVAILABLE');
       const job: WorkbenchRunJob = {
         runId, commandId, organizationId: scope.organizationId, projectId: scope.projectId,

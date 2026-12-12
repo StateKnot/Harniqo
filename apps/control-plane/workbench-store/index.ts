@@ -126,7 +126,7 @@ async function findCommand(tx: Tx, scope: ProjectPrincipal, key: string) {
 
 export function acceptRun(
   db: Db, scope: ProjectPrincipal, sessionId: string, key: string, request: SubmitRun,
-  reserveAndEnqueue: ReserveAndEnqueue,
+  reserveAndEnqueue: ReserveAndEnqueue, currentEpoch?: string,
 ): Promise<AcceptedRun> {
   const sha256 = createHash('sha256').update(JSON.stringify([
     sessionId.toLowerCase(), request.deployment_revision_id.toLowerCase(),
@@ -134,6 +134,7 @@ export function acceptRun(
     request.budget_policy_id.toLowerCase(), request.prompt, [...request.required_capabilities].sort(),
   ])).digest('hex');
   return inScope(db, scope, async (tx) => {
+    if (currentEpoch) await sql`SELECT set_config('app.platform_epoch', ${currentEpoch}, true)`.execute(tx);
     await checkMembership(tx, scope, true);
     // Serialize requests for this exact command key. Hash collisions only make
     // unrelated transactions wait, since the command lookup uses the full key.

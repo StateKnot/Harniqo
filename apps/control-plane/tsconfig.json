@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "workbench-*/*.ts", "../runner/hermes-connector/*.ts"]
+  "include": ["*.ts", "workbench-*/*.ts", "runner-registration/*.ts", "../runner/hermes-connector/*.ts"]
 }

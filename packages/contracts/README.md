@@ -113,3 +113,5 @@ python3 scripts/contracts/validate.py --write-openapi
 M0-02 的 Interface 草稿供后续实现使用。正式准入冻结仍须结合 M0-03/04 的真实原生能力和 M0-05 的真实隔离验证，见[有限对账及剩余条件](../../research/m0-contract-admission.md)。当前 `0.1.0` 草稿尚无上线调用方；状态事件和快照改动属于首次冻结前的修订。对外支持须逐项实际验收。
 
 规范和依赖来源：[JSON Schema draft2020-12](https://json-schema.org/draft/2020-12)、[OpenAPI3.1](https://spec.openapis.org/oas/v3.1.0)、[jsonschema4.26.0/MIT](https://pypi.org/project/jsonschema/4.26.0/)、[openapi-spec-validator0.9.0/Apache-2.0](https://pypi.org/project/openapi-spec-validator/0.9.0/)。
+
+Runner 登记使用一次性票据和本机签发请求。握手、容量心跳、领取、续租、输入和终态回执要求有效的 Runner mTLS 身份。每个领取请求使用可恢复的请求 ID 和已证明的运行实例。运维撤销接口另核对运维证书及完整归属。[配置与使用](../../deploy/workbench/runner-api.md)

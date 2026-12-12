@@ -24,23 +24,23 @@ async function privateText(path, maximum = 32768) {
   } finally { await file.close(); }
 }
 
-// Existing deployments gain a separate host-service credential on their next bootstrap.
-async function provisionerPassword(directory, adminUrl, client) {
-  const file = join(directory, 'provisioner.database-url');
+// Bootstrap upgrades persist a separate credential for each service before creating its role.
+async function servicePassword(directory, adminUrl, client, name) {
+  const file = join(directory, name + '.database-url');
   const expected = new URL(adminUrl.href);
-  expected.username = 'harniqo_provisioner';
+  expected.username = 'harniqo_' + name;
   let stored;
   try { stored = new URL((await privateText(file)).trim()); }
   catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    if ((await client.query("SELECT 1 FROM pg_roles WHERE rolname='harniqo_provisioner'")).rowCount) {
-      throw new Error('RESTORE_PROVISIONER_DATABASE_URL');
+    if ((await client.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [expected.username])).rowCount) {
+      throw new Error('RESTORE_' + name.toUpperCase() + '_DATABASE_URL');
     }
     const root = await lstat(directory);
     if (!root.isDirectory() || (root.mode & 0o077) || root.uid !== process.getuid?.()) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
     // The caller holds the database-wide bootstrap lock. Persist before CREATE ROLE so a retry reuses it.
     expected.password = randomBytes(32).toString('hex');
-    const temp = join(directory, '.provisioner-' + randomUUID());
+    const temp = join(directory, '.' + name + '-' + randomUUID());
     const handle = await open(temp, 'wx', 0o600);
     try {
       try { await handle.writeFile(expected.href + '\n'); await handle.sync(); } finally { await handle.close(); }
@@ -51,7 +51,7 @@ async function provisionerPassword(directory, adminUrl, client) {
     return expected.password;
   }
   expected.password = stored.password;
-  if (expected.href !== stored.href || !/^[0-9a-f]{64}$/u.test(stored.password)) throw new Error('INVALID_PROVISIONER_DATABASE_URL');
+  if (expected.href !== stored.href || !/^[0-9a-f]{64}$/u.test(stored.password)) throw new Error('INVALID_' + name.toUpperCase() + '_DATABASE_URL');
   return stored.password;
 }
 
@@ -232,6 +232,11 @@ async function changeDeploymentPermission(client, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (['runner-enroll', 'runner-revoke', 'runner-route'].includes(seedPath)) {
+    stage = seedPath;
+    const { manageRunner } = await import('./runner-registration.mjs');
+    return withMigrator(directory, client => manageRunner(client, seedPath, args));
+  }
   if (seedPath === 'preparation-host') {
     stage = seedPath;
     return withMigrator(directory, client => registerPreparationHost(client, args));
@@ -267,19 +272,19 @@ async function main() {
     stage = 'roles';
     const version = await client.query("SELECT current_setting('server_version_num')::integer AS version");
     if (version.rows[0].version < 170000 || version.rows[0].version >= 180000) throw new Error('POSTGRES_17_REQUIRED');
-    passwords.provisioner = await provisionerPassword(directory, url, client);
+    for (const name of ['provisioner', 'runner_api', 'runner_operator']) passwords[name] = await servicePassword(directory, url, client, name);
     for (const [name, password] of Object.entries(passwords)) {
       const role = 'harniqo_' + name;
       const result = await client.query('SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname=$1', [role]);
       if (result.rows.length) {
         const row = result.rows[0];
         if (!row.rolcanlogin || row.rolsuper || row.rolbypassrls
-          || (name === 'provisioner' && (row.rolcreaterole || row.rolcreatedb))) throw new Error('UNSAFE_EXISTING_ROLE');
+          || (['provisioner','runner_api','runner_operator'].includes(name) && (row.rolcreaterole || row.rolcreatedb))) throw new Error('UNSAFE_EXISTING_ROLE');
       } else {
         await client.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}'`);
       }
     }
-    for (const role of ['harniqo_control', 'harniqo_worker', 'harniqo_provisioner']) {
+    for (const role of ['harniqo_control', 'harniqo_worker', 'harniqo_provisioner', 'harniqo_runner_api', 'harniqo_runner_operator']) {
       const member = await client.query("SELECT pg_has_role($1, 'harniqo_migrator', 'MEMBER') AS member", [role]);
       if (member.rows[0].member) throw new Error('RUNTIME_INHERITS_MIGRATION_ROLE');
     }

@@ -1,0 +1,141 @@
+import { createHash } from 'node:crypto';
+import { loadHermesConnector } from '../../control-plane/workbench-connector/index.ts';
+import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
+import { uuid } from './identity.mjs';
+
+export async function openTargets(config) {
+  const targets = new Map();
+  for (const {runtimeInstanceId, ...tls} of config.targets) {
+    if (!uuid.test(runtimeInstanceId) || targets.has(runtimeInstanceId)) throw Error('invalid_target');
+    targets.set(runtimeInstanceId,await loadHermesConnector(tls));
+  }
+  return targets;
+}
+
+export async function observeTarget(config, id, connector, signal) {
+  const info = await connector.ready(signal);
+  const b = info.binding;
+  if (b.runtimeInstanceId !== id || b.organizationId !== config.organizationId || b.projectId !== config.projectId
+    || b.platformEpoch !== config.platformEpoch || b.executionTargetId !== config.executionTargetId) throw Error('connector_scope_changed');
+  return info;
+}
+
+function identityFor(config, a, input, info) {
+  const i = parseAssignmentIdentity(input.assignment);
+  if (!uuid.test(input.session_id) || i.nativeSessionId !== 'harniqo_'+input.session_id
+    || typeof input.native_resume !== 'boolean' || typeof input.prompt !== 'string' || !input.prompt.trim()
+    || Buffer.byteLength(JSON.stringify({session_id:i.nativeSessionId,input:input.prompt})) > 65536
+    || i.runId !== a.owner.run_id || i.attemptId !== a.owner.attempt_id
+    || i.organizationId !== a.scope.organization_id || i.projectId !== a.scope.project_id
+    || i.workspaceId !== a.workspace_id || i.runtimeInstanceId !== a.runtime_instance_id
+    || i.inputSnapshotId !== a.input_snapshot_id || input.input_snapshot_id !== a.input_snapshot_id
+    || i.configurationRevisionId !== a.configuration_revision_id || i.configurationSha256 !== a.configuration_sha256
+    || i.deploymentRevisionId !== a.deployment_revision_id || i.platformEpoch !== a.binding.platform_epoch
+    || i.leaseGeneration !== a.binding.lease_generation || i.executionTargetId !== config.executionTargetId
+    || Object.entries(info.binding).some(([key,value])=>key !== 'inputSnapshotId' && i[key] !== value)
+    || !info.ready || info.configurationSha256 !== a.configuration_sha256) throw Error('input_binding_mismatch');
+  return i;
+}
+
+function stoppedResult(a, local, proof, state, output) {
+  if (proof?.writerExited !== true || proof.nativeRunId !== local.nativeRunId) throw Error('unconfirmed_writer');
+  return {state,output_text:output,native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId,
+    stop_proof:{resource_identity:a.resource_identity, runtime_instance_id:a.runtime_instance_id,
+      attempt_id:a.owner.attempt_id,writer_exited:true}};
+}
+
+async function naturalResult(a, local, execution, run, signal) {
+  const succeeded=run.status==='completed';
+  const text=succeeded ? await execution.hermes.readReply(run,signal) : '';
+  // Request physical exit even when the returned text cannot be represented by the RunOutput contract.
+  const proof=await execution.confirmTerminal(local.nativeRunId,signal);
+  const representable=typeof text==='string' && (!succeeded || text.length>0) && text.isWellFormed()
+    && !text.includes('\0') && Buffer.byteLength(text)<=a.limits.max_output_bytes
+    && (text.length<=262144 || Array.from(text).length<=262144);
+  const diagnostic='native_reply_unrepresentable';
+  const message=representable ? text : a.limits.max_output_bytes>=diagnostic.length ? diagnostic : '!';
+  const result=stoppedResult(a,local,proof,succeeded && representable ? 'succeeded' : 'failed',message);
+  if (execution.files) {
+    const {files}=await execution.files.listArtifacts(signal);
+    if (files.length) throw Error('artifact_transfer_required');
+    local.ackEmptyArtifacts=true;
+  }
+  return result;
+}
+
+export async function acknowledgeEmptyArtifacts(config, a, local, connector, signal) {
+  await observeTarget(config,a.runtime_instance_id,connector,signal);
+  const execution=await connector(local.identity,signal);
+  if (!execution?.files) throw Error('artifact_ack_unconfirmed');
+  const receipt=await execution.files.acknowledgeArtifacts([],signal);
+  if (!receipt.acknowledged) throw Error('artifact_ack_unconfirmed');
+}
+
+// Perform at most one durable native transition. Native start is preceded by a durable intent;
+// a lost response is recovered read-only from the existing connector's per-Attempt journal.
+export async function stepHermes({config, a, local, save, input, started, connector, signal, stopping=false}) {
+  const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
+  if (!local.identity) {
+    if (stopping) return;
+    const value = await input();
+    local.identity = identityFor(config,a,value,info);
+    local.requestHash = createHash('sha256').update(JSON.stringify([local.identity.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
+    save(local);
+  }
+  const id = local.identity;
+  if (local.startIntent && !local.nativeRunId) {
+    const known = await connector.lookupStart(id,local.requestHash,signal);
+    if (!known.nativeRunId) throw Error('native_start_unconfirmed');
+    local.nativeRunId=known.nativeRunId;
+    save(local);
+  }
+  if (!local.nativeRunId && stopping) return;
+  // The native open can allocate a private deadline lease. Fence it behind current platform authority.
+  if (!stopping && local.nativeRunId && !local.startAcknowledged) {
+    const receipt=await started(local.nativeRunId,id.nativeSessionId);
+    if (receipt.run_id!==a.owner.run_id || receipt.native_run_id!==local.nativeRunId) throw Error('invalid_native_ack');
+    local.startAcknowledged=true;
+    save(local);
+  }
+  const execution = await connector(id,signal);
+  if (!execution) throw Error('runtime_unavailable');
+  if (!local.nativeRunId) {
+    const value = await input();
+    identityFor(config,a,value,info);
+    const digest=createHash('sha256').update(JSON.stringify([id.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
+    if (digest !== local.requestHash || !await execution.assertLive(signal)) throw Error('native_input_changed');
+    if (value.native_resume && !await execution.hasNativeSession(signal)) throw Error('native_history_missing');
+    if (execution.files) {
+      await execution.files.prepare({snapshotId:a.input_snapshot_id,files:[]},signal);
+      await execution.files.seal(signal);
+    }
+    const attached = await execution.hermes.attach(id.nativeSessionId,undefined,signal);
+    if (attached.nativeSessionId !== id.nativeSessionId || !await execution.assertLive(signal)) throw Error('native_binding_changed');
+    signal.throwIfAborted();
+    local.startIntent = true;
+    save(local);
+    const receipt=await execution.hermes.start({nativeSessionId:id.nativeSessionId,text:value.prompt,idempotencyKey:id.attemptId},signal);
+    if (!/^run_[0-9a-f]{32}$/u.test(receipt.nativeRunId)) throw Error('native_start_unconfirmed');
+    local.nativeRunId=receipt.nativeRunId;
+    save(local);
+    return;
+  }
+  if (stopping) {
+    const proof=await execution.requestStop(local.nativeRunId,signal);
+    // Native completion can race with cancellation. Preserve any independently observed terminal outcome.
+    if (!proof) {
+      const observed=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,signal);
+      if (observed.status !== 'completed' && observed.status !== 'failed') throw Error('unconfirmed_writer');
+      local.result=await naturalResult(a,local,execution,observed,signal);
+      save(local);
+      return;
+    }
+    local.result=stoppedResult(a,local,proof,'cancelled','');
+    save(local);
+    return;
+  }
+  const run=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,signal);
+  if (run.status !== 'completed' && run.status !== 'failed') return;
+  local.result=await naturalResult(a,local,execution,run,signal);
+  save(local);
+}

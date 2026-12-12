@@ -1,0 +1,61 @@
+# Register a Linux Runner and route a dedicated Hermes Session
+
+Use this service when the execution host connects outbound to the control plane. The normal desktop entry remains the platform's configured HTTP or HTTPS address. Runner enrollment uses server-authenticated HTTPS. Registered Runners use mutual TLS. Only the control-plane service opens a database connection.
+
+## Control plane
+
+1. Apply the workbench bootstrap from this checkout to install migrations 019 and 020. The bootstrap provisions independent `runner_api.database-url` and `runner_operator.database-url` credentials. The latter grants scoped revocation to the optional operator endpoint.
+2. Install a TLS server certificate that covers the name Runners use. Supply a dedicated Runner client CA and matching protected signing key. Ensure its validity covers the full next 24 hours. The service verifies a P-256 signing request and assigns the registered Runner ID as the leaf subject. The one-day leaf permits client authentication. The operator's enrollment ticket expires after five minutes. The [OpenSSL x509 manual](https://docs.openssl.org/3.0/man1/openssl-x509/) describes the underlying CSR signature check.
+3. Configure an owner-only `runner-api.env` alongside the usual workbench files. Use the same `platform` metadata file as the desktop-facing API. Private key files and database URL files must be owned by the service account with mode 0600. Use physical absolute paths for certificate inputs. The OpenSSL executable must implement the OpenSSL 3 x509 options.
+
+```ini
+HARNIQO_WORKBENCH_FILE=/absolute/private/workbench/workbench.json
+HARNIQO_TLS_CERT_FILE=/absolute/private/workbench/tls/runner-api.pem
+HARNIQO_TLS_KEY_FILE=/absolute/private/workbench/tls/runner-api.key
+HARNIQO_RUNNER_CA_FILE=/absolute/private/workbench/tls/runner-issuer.pem
+HARNIQO_RUNNER_CA_KEY_FILE=/absolute/private/workbench/tls/runner-issuer.key
+HARNIQO_RUNNER_API_DB_FILE=/absolute/private/workbench/runner_api.database-url
+HARNIQO_RUNNER_API_HOST=127.0.0.1
+HARNIQO_RUNNER_API_PORT=10068
+```
+
+Select a reachable private interface for remote execution hosts. Keep the connection end-to-end TLS or use a TCP passthrough proxy so the API can verify the peer certificate. Provision the issuer separately from guest images and execution credentials.
+
+Render and enable the unit from the control-plane checkout.
+
+```sh
+python3 deploy/workbench/render-units.py --repository "$REPOSITORY" --node "$NODE" \
+  --directory "$PRIVATE_DIRECTORY" --unit harniqo-runner-api.service
+systemctl --user enable --now "$PRIVATE_DIRECTORY/systemd/harniqo-runner-api.service"
+```
+
+## Operator enrollment and revocation
+
+Select an existing organization/project, a specific target and pool, the platform's current epoch, and the maximum number of concurrently admitted assignments. The destination directory for the ticket must already exist with mode 0700. Use an unused file name.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-enroll \
+  "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$POOL_ID" "$EPOCH" "$MAX_CAPACITY" "$TICKET_FILE"
+```
+
+The JSON receipt identifies the Runner and expiry. Deliver the protected ticket file to that Runner. Start the [Supervisor service](../runner/supervisor.md) with its private state directory, trusted API address, expected platform/target identities, and mTLS connection details for each dedicated Hermes connector. It generates its private key locally and persists pending certificate requests and assignment receipts. Configure service startup with the same state directory after a restart. One active registration represents one Supervisor installation. If the identity is lost or its certificate expires, revoke that registration and issue a new ticket to a fresh state directory. Reconcile any unresolved assignment on its original runtime before making that workspace available to a new writer.
+
+Revoke from the operator CLI with the same scope and the Runner ID from enrollment.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-revoke \
+  "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$POOL_ID" "$EPOCH" "$RUNNER_ID"
+```
+
+For remote operator automation, configure `HARNIQO_RUNNER_OPERATOR_CA_FILE`, `HARNIQO_RUNNER_OPERATOR_CERT_FILE` and `HARNIQO_RUNNER_OPERATOR_DB_FILE`. Install the operator's exact public client certificate and issuing CA in the API service, and keep its private key with the operator. With that TLS credential, POST the five scope IDs to `/runner/v1/registrations/{runner_id}/revoke` as `organization_id`, `project_id`, `execution_target_id`, `pool_id`, `platform_epoch`. HTTP 204 confirms the registration is revoked. A live connection and a previously negotiated build both lose authorization when the database records revocation.
+
+## Send a workbench instruction
+
+Use a fresh personal Session bound to the current published deployment revision via the existing [configuration binding command](README.md#bind-a-published-hermes-configuration-to-a-private-session). Configure the dedicated connector with that exact runtime, image and configuration digest. Route the Session to its authorized pool before accepting its first Run.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-route \
+  "$ORG_ID" "$PROJECT_ID" "$SESSION_ID" "$POOL_ID" "$EPOCH"
+```
+
+The Supervisor authenticates, negotiates the contract, reports capacity and offers the exact runtime and observed configuration digest. Once the target is available, the member selects the deployment and submits a text instruction from the existing workbench. The Runner retrieves the frozen input over mTLS, calls the scoped connector, and reports the terminal result with its writer-exit evidence. The client reads the Run through its usual history API. A running assignment whose writer cannot be confirmed stays in reconciliation. Existing legacy worker Sessions keep their original dispatch path. Managed VM allocation and file-bearing assignments on that backend belong to M2-02/07.

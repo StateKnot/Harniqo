@@ -4215,6 +4215,427 @@
         "expected_revision"
       ],
       "additionalProperties": false
+    },
+    "RunnerCertificateRequest": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "csr_pem": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "request_id",
+        "csr_pem"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerCertificateReceipt": {
+      "type": "object",
+      "properties": {
+        "runner_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "certificate_pem": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "runner_id",
+        "certificate_pem",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerHeartbeat": {
+      "type": "object",
+      "properties": {
+        "capacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "required": [
+        "capacity",
+        "build_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerClaimRequest": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "runtime_proofs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runtime_instance_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "configuration_sha256": {
+                "$ref": "#/$defs/Sha256"
+              }
+            },
+            "required": [
+              "runtime_instance_id",
+              "configuration_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "request_id",
+        "build_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerLeaseRequest": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "required": [
+        "binding",
+        "build_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerAssignmentInput": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "input_snapshot_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "assignment": {
+          "$ref": "#/$defs/HermesAssignmentIdentity"
+        },
+        "native_resume": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "prompt",
+        "session_id",
+        "input_snapshot_id",
+        "assignment",
+        "native_resume"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerRevocation": {
+      "type": "object",
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "execution_target_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "pool_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "platform_epoch": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "organization_id",
+        "project_id",
+        "execution_target_id",
+        "pool_id",
+        "platform_epoch"
+      ],
+      "additionalProperties": false
+    },
+    "HermesAssignmentIdentity": {
+      "type": "object",
+      "properties": {
+        "organizationId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "projectId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "principalId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "runId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "commandId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attemptId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "executionTargetId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deploymentRevisionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "configurationRevisionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "inputSnapshotId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "budgetPolicyId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "runtimeInstanceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harnessReleaseId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "platformEpoch": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "configurationSha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "instanceGeneration": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "leaseGeneration": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "nativeSessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "organizationId",
+        "projectId",
+        "principalId",
+        "runId",
+        "commandId",
+        "attemptId",
+        "workspaceId",
+        "executionTargetId",
+        "deploymentRevisionId",
+        "configurationRevisionId",
+        "inputSnapshotId",
+        "budgetPolicyId",
+        "runtimeInstanceId",
+        "harnessReleaseId",
+        "platformEpoch",
+        "configurationSha256",
+        "instanceGeneration",
+        "leaseGeneration",
+        "nativeSessionId"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerStopProof": {
+      "type": "object",
+      "properties": {
+        "resource_identity": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "runtime_instance_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "writer_exited": {
+          "const": true
+        }
+      },
+      "required": [
+        "resource_identity",
+        "runtime_instance_id",
+        "attempt_id",
+        "writer_exited"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerTerminalResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "output_text": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "native_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "native_run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "stop_proof": {
+          "$ref": "#/$defs/RunnerStopProof"
+        }
+      },
+      "required": [
+        "state",
+        "output_text",
+        "native_session_id",
+        "native_run_id",
+        "stop_proof"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerCompleteRequest": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "result": {
+          "$ref": "#/$defs/RunnerTerminalResult"
+        }
+      },
+      "required": [
+        "build_id",
+        "binding",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerTerminalReceipt": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerStartedRequest": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "native_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        }
+      },
+      "required": [
+        "build_id",
+        "binding",
+        "native_session_id",
+        "native_run_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerStartedReceipt": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        }
+      },
+      "required": [
+        "run_id",
+        "native_run_id"
+      ],
+      "additionalProperties": false
     }
   }
 }

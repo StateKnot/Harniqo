@@ -1,0 +1,19 @@
+[Unit]
+Description=Harniqo Runner registration and assignment API
+
+[Service]
+Type=simple
+WorkingDirectory=@REPOSITORY@
+EnvironmentFile=@PRIVATE@/runner-api.env
+ExecStart="@NODE@" "@REPOSITORY@/apps/control-plane/main-runner-api.ts"
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=40
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target

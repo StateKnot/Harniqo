@@ -1,0 +1,35 @@
+# Outbound Runner
+
+Run the supervisor under a dedicated unprivileged Linux account using Node 24.22.1, the installed workspace dependencies and OpenSSL at `/usr/bin/openssl`. The Runner makes outbound HTTPS requests to the control plane’s Runner listener. The Harniqo desktop uses its existing HTTP or HTTPS workbench address. Provision the Runner with the control plane’s TLS root and expected platform, epoch, organization, project and target IDs. The control plane binds the one-time ticket to the target and pool.
+
+Install the source checkout at `/opt/harniqo` and the pinned Node at `/opt/harniqo/node/bin/node`, or adjust the supplied [systemd unit](supervisor.service). The account needs read access to the config, ticket and connector credentials, and exclusive write access to its local state directory. Keep the config and token as private regular files owned by this account (0600). Use an owner-only physical directory for the SQLite ledger, on local durable storage. The service unit creates `/var/lib/harniqo-runner` with these permissions. Use a distinct directory and enrolled identity per Runner.
+
+The private config takes the following fields. Substitute real UUIDs and absolute paths. The runtime IDs and connector certificates come from the eligible dedicated Hermes connectors on this host. Enable only targets dedicated to this Runner pool. The private connector control keys and the Runner platform identity stay on the host.
+
+```json
+{
+  "platformOrigin": "https://runner.example.internal:10068",
+  "platformCaFile": "/etc/harniqo-runner/platform-ca.pem",
+  "platformId": "<platform UUID>",
+  "platformEpoch": "<platform epoch UUID>",
+  "organizationId": "<organization UUID>",
+  "projectId": "<project UUID>",
+  "executionTargetId": "<execution target UUID>",
+  "stateDirectory": "/var/lib/harniqo-runner",
+  "tokenFile": "/etc/harniqo-runner/ticket",
+  "buildId": "<release build identifier>",
+  "targets": [{
+    "runtimeInstanceId": "<runtime instance UUID>",
+    "origin": "https://127.0.0.1:10062",
+    "caFile": "/etc/harniqo-runner/connector-ca.pem",
+    "certFile": "/etc/harniqo-runner/controller.pem",
+    "keyFile": "/etc/harniqo-runner/controller.key"
+  }]
+}
+```
+
+The registration ticket grants one enrollment, with exact-request replay for a lost reply. Initial enrollment and subsequent certificate rotations generate a P-256 key on the Runner. The SQLite transaction retains the pending key and CSR until the signed certificate is confirmed. Keep this ledger across restarts. Losing the ledger requires fencing/revoking the old registration and reconciling its writers before enrolling a replacement. Rotation needs network connectivity before certificate expiry. Remove the consumed ticket after successful enrollment. The supervisor continues using its own short-lived certificate.
+
+After the scope and contract handshake, the supervisor advertises capacity and offers individual runtime IDs with the SHA-256 digest observed from each live connector. A Runner with an empty target list can enroll and heartbeat with zero capacity. Each claim is recorded locally, renewed and rechecked before the connector receives its matched prompt. Starts and terminal results are recoverable by exact Attempt and native Run. A failed or ambiguous native start remains held until the connector proves its identity. A definitive authorization failure or expired lease stops new execution and requests a verified stop for a known native writer. The connector’s independent host deadline covers supervisor crashes. Retain both ledgers for reconciliation. The dedicated backend supports text-only input and verified text replies. When a reply exceeds the output budget or RunOutput limit, contains a NUL, or cannot be encoded as Unicode, the Runner verifies writer exit and reports a failed Run with `native_reply_unrepresentable` (or `!` when the budget cannot fit the diagnostic). If the Harness generates files, the Runner keeps the Attempt and its frozen artifacts pending transfer; its journal reports `artifact_transfer_required`. Empty artifact manifests are acknowledged only after the platform commits the result. Per-workspace VM execution, Runner file/artifact transfer and dynamic VM lease fencing are tracked by M2-02/07.
+
+Use a stable source checkout and install the unit as `harniqo-runner.service`. After provisioning the operator ticket, private config and connector targets, start it with `systemctl enable --now harniqo-runner.service`. Check its local journal for bounded error categories and use the platform’s service registration state to observe successful negotiation and heartbeat. Renew the host’s connector certificates and platform trust roots through the deployment’s normal private configuration process.
