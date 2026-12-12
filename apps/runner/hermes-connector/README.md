@@ -12,6 +12,12 @@ This connector accepts the control worker's mTLS requests for one administrator-
 
 `authorizeStop` grants only bounded stop control over an already granted assignment; it does not authorize native execution. The Docker implementation checks the pinned runtime identity even when the execution deadline has expired or native health is unavailable. Its persistent variant refuses an older assignment once a newer grant exists, never creates a grant on this path, and waits for the independent deadline guard's stopped receipt before releasing the active grant. `requestStop` uses the same exact-container stop and `Running=false/Pid=0` checks as normal completion. A missing proof leaves the platform stopping/reconciling.
 
+Both `authorizeStop` and `requestStop` are required authority methods. Construction rejects a missing implementation before opening the journal or listener, so a connector cannot report ready while lacking normal observation and terminal-confirmation support.
+
+Once the journal contains a native Run ID, `open`, `assert_live`, native observation and terminal confirmation use only the existing stop authority; they cannot invoke execution `authorize`, allocate a replacement grant, or restart the runtime. A persisted natural `completed`/`failed` Run and verified reply can be replayed before terminal proof exists, including after a connector restart and execution-grant expiry. The complete Assignment, native Run and native session must still match. This recovery path rejects attach/start and session attachment checks.
+
+`confirm_terminal` requires the recorded natural result and, for success, its verified reply. It durably records stop intent, invokes `requestStop`, and commits the matching writer-exit proof before returning. It never invents cancellation from an inaccessible native API. A lost stop reply can be recovered through the same existing stop authority. Missing native outcome or verified reply remains unknown/reconciling; a still-readable native server may supply the missing reply through a bounded, stop-authorized read. Cached natural result/reply reads do not themselves require a live execution grant or allocate any resource. A stop proof without independent served-model metadata does not manufacture that metadata from the native model label.
+
 ## Dedicated Docker authority
 
 `createDockerHermesAuthority(options)` provides a concrete Linux host authority for an administrator-provisioned, dedicated container through the local `/var/run/docker.sock` daemon. It pins the complete container ID and immutable image ID, verifies a read-only root filesystem, private process and IPC namespaces, dropped capabilities and no-new-privileges, refuses root or socket mounts, and checks the following labels against the assigned scope.
@@ -25,7 +31,7 @@ The native API must publish container port `8642/tcp` exactly once to a fixed `1
 
 The Docker authority also requires `deadlineDirectory`, normally the existing connector state directory. Before admission it persists the immutable container identity, assignment and original expiry and starts a separate detached Node deadline process. The helper checks the exact local container before acknowledging readiness. Its environment contains no model credentials. It survives a connector or worker exit, stops the pinned container at the original deadline and records the actual stopped state. An existing deadline cannot be replaced with a later expiry. A running container requires a live guard for further authorization. Container restart policy must be `no`.
 
-For terminal confirmation, the authority reads the actual native Run, requires `completed` or `failed`, stops the pinned container ID and checks `State.Running=false` and `State.Pid=0`. Disable container auto-removal so the stopped identity remains available for inspection. Docker control stays in the trusted connector process. The Agent receives no Docker socket.
+For terminal confirmation, the connector first persists the actual native `completed` or `failed` Run and required verified reply. It then uses the existing stop authority to stop the pinned container ID and check `State.Running=false` and `State.Pid=0`. Disable container auto-removal so the stopped identity remains available for inspection. Docker control stays in the trusted connector process. The Agent receives no Docker socket.
 
 An optional `servedModelReceipt` callback can provide independently correlated model evidence. The pinned Hermes canonical Run route may omit served-model metadata. Omitted model information remains unknown.
 
@@ -91,9 +97,11 @@ Attempt 和 Snapshot 身份；`harniqo_list_inputs`、`harniqo_read_input` 只�
 当前工具限制单产物 2 MiB、16 个产物；重用文件名在执行期间替换该输出。
 所有文件元数据和内容按不可信输入检查，工具不接受任意路径。
 
-自然完成/失败后，connector 将输出校验并复制到自身私有 spool，然后 Worker
-经 Assets Interface 上传、再次校验和发布，完成后才确认宿主 writer 停止。
-存储失败不重启原生 Run；冻结的产物仍可按完整 Assignment 读取且不续执行租约。
+自然完成/失败后，connector 持久保存原生结果和所需的已核验回复，先确认同一
+宿主 writer 已停止，再从保留的 Attempt 工作目录校验并冻结输出到私有 spool。
+Worker 经 Assets Interface 上传、再次校验和发布；执行授权过期和原生 API
+停止不阻止按完整 Assignment 恢复读取冻结产物。存储失败不重启原生 Run，
+不重新调用执行授权，也不续执行租约。
 取消优先停止 writer，不以产物上传成功作为停止前提。
 
 Worker 必须等 `ArtifactPublisher` 确认数据库发布完成后，才发送 `ack_artifacts`
@@ -116,6 +124,7 @@ ACK 回执丢失可按原清单重试。停止确认、ACK、connector 重开与
 容量限制保持不变，不自动归档或解除旧 Assignment 的重试保护。
 
 本实现适用于现有可信专用容器 profile；不是通用不可信宿主目录入口。现有
-容器独立 deadline 上限仍为 120 秒，文件传输与执行共享该期限。真实大文件
+容器独立 deadline 上限仍为 120 秒，输入暂存与执行共享该期限；已停止 Attempt
+的产物发布恢复不续期该 deadline。真实大文件
 耗时、镜像构建/安装、原生模型工具调用与 VM guest-only 文件代理属于集中验收
 及原 M2-01/02 集成范围；本机测试不替代它们。

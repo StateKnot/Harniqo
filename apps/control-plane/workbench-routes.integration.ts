@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -16,7 +19,7 @@ import { HermesAdapter } from '@harniqo/hermes-adapter';
 import { createDockerHermesAuthority } from '../runner/hermes-connector/docker-authority.ts';
 import { createControlPlane } from './discovery.ts';
 import { initializeConnectorState, openHermesConnector } from '../runner/hermes-connector/index.ts';
-import type { HermesConnector } from '../runner/hermes-connector/index.ts';
+import type { HermesConnector, HermesConnectorOptions } from '../runner/hermes-connector/index.ts';
 import { loadHermesWorker } from './hermes-worker-runtime.ts';
 import { WORKBENCH_QUEUE_SCHEMA } from './workbench-queue/index.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
@@ -85,6 +88,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   let workbench: Awaited<ReturnType<typeof loadWorkbench>> | undefined;
   let server: ReturnType<typeof createControlPlane> | undefined;
   let backgroundWorker: Awaited<ReturnType<typeof loadHermesWorker>> | undefined;
+  let workerProcess: ChildProcess | undefined;
+  const stopWorkerProcess = async (signal: NodeJS.Signals = 'SIGTERM') => {
+    const child = workerProcess;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
+    child.kill(signal);
+    try { await exited; }
+    catch { child.kill('SIGKILL'); await once(child, 'exit', { signal: AbortSignal.timeout(3000) }); }
+  };
   let connector: HermesConnector | undefined;
   let liveContainer: string | undefined;
   let requestedModel: string | undefined;
@@ -96,6 +108,12 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const workspaceDirectory = join(temp, 'file-workspace');
   const objectData = new Map<string, Buffer>();
   let artifactPuts=0;
+  let artifactWritten: (() => void) | undefined;
+  const artifactPutPending = new Promise<void>(resolve => { artifactWritten = resolve; });
+  let writerStopped = false;
+  let executionExpired = false;
+  let authorizeCallsAfterExpiry = 0;
+  let recoveredAttemptId: string | undefined;
   try {
     for (const role of roles) {
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
@@ -108,6 +126,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-execution/005-runtime-readiness.sql',
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
       './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
+      './workbench-store/011-artifact-publication-claims.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -175,7 +194,14 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           for await (const chunk of request) chunks.push(Buffer.from(chunk));
           const stored=Buffer.concat(chunks);
           if(stored.equals(outputBytes)) artifactPuts++;
-          objectData.set(path, stored); response.writeHead(200, {etag:'"fixture"'}).end();
+          objectData.set(path, stored);
+          if (stored.equals(outputBytes) && artifactPuts === 1) {
+            // Actual bytes exist, but the Worker cannot advance to DB publication
+            // before this response. SIGKILL bypasses its finally/claim release.
+            artifactWritten!();
+            return;
+          }
+          response.writeHead(200, {etag:'"fixture"'}).end();
         } else if (request.method === 'GET' && objectData.has(path)) {
           const bytes=objectData.get(path)!;
           response.writeHead(200, {'content-type':'application/octet-stream','content-length':bytes.length}).end(bytes);
@@ -243,7 +269,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       }
     }
     let containerAuthority: ReturnType<typeof createDockerHermesAuthority> | undefined;
-    connector = openHermesConnector({
+    const connectorOptions: HermesConnectorOptions = {
       tls: { ...tls, ca: tls.cert }, binding, stateDirectory,
       ...(!liveCredentials ? {workspaceDirectory} : {}),
       controllerFingerprint256: new X509Certificate(tls.cert).fingerprint256,
@@ -261,15 +287,29 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         },
         async hasNativeSession(identity, signal) { return containerAuthority!.hasNativeSession(identity, signal); },
         async confirmTerminal(identity, id, signal) { return containerAuthority!.confirmTerminal(identity, id, signal); },
+        async authorizeStop(identity, signal) { return containerAuthority?.authorizeStop?.(identity, signal) ?? null; },
+        async requestStop(identity, id, signal) { return containerAuthority?.requestStop?.(identity, id, signal) ?? null; },
       } : {
-        async ready() { return true; },
-        async authorize() { return { expiresAt: Date.now() + 30_000 }; },
+        async ready() { return !executionExpired; },
+        async authorize() {
+          if (executionExpired) { authorizeCallsAfterExpiry++; return null; }
+          return { expiresAt: Date.now() + 30_000 };
+        },
+        async authorizeStop() { return { expiresAt: Date.now() + 30_000 }; },
         async hasNativeSession() { return true; },
-        async confirmTerminal(_assignment, id) { return { nativeRunId: id, writerExited: true }; },
+        async confirmTerminal(_assignment, id) {
+          assert.equal(id, nativeRunId); writerStopped = true;
+          return { nativeRunId: id, writerExited: true };
+        },
+        async requestStop(_assignment, id) {
+          assert.equal(id, nativeRunId); writerStopped = true;
+          return { nativeRunId: id, writerExited: true };
+        },
       },
       hermes: liveCredentials ? new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: hermesToken }) : {
-        async attach(nativeSessionId) { return { nativeSessionId }; },
+        async attach(nativeSessionId) { assert.equal(writerStopped, false); return { nativeSessionId }; },
         async start(input) {
+          assert.equal(writerStopped, false, 'recovery must not start the stopped writer');
           assert.ok(input.text.startsWith(submission.prompt));
           const directories=(await readdir(workspaceDirectory)).filter(name=>name.startsWith('harniqo-run-'));
           assert.equal(directories.length,1);
@@ -288,11 +328,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           return { nativeRunId, replayed: false };
         },
         async inspect(id, nativeSessionId) {
+          assert.equal(writerStopped, false, 'stopped native API is unavailable; use its durable result');
           return { nativeRunId: id, nativeSessionId, status: 'completed', output: fixtureReply };
         },
-        async readReply() { return fixtureReply; },
+        async readReply() { assert.equal(writerStopped, false); return fixtureReply; },
       },
-    });
+    };
+    connector = openHermesConnector(connectorOptions);
     await new Promise<void>((resolve, reject) => {
       connector!.server.once('error', reject);
       connector!.server.listen(10076, host, resolve);
@@ -424,12 +466,69 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await sql`CREATE TRIGGER fail_publication_once BEFORE INSERT ON harniqo.workbench_artifacts
         FOR EACH ROW EXECUTE FUNCTION harniqo.fail_publication_once()`.execute(owner);
     }
-    backgroundWorker = await loadHermesWorker(workerFile, workerDatabase);
+    if (liveCredentials) backgroundWorker = await loadHermesWorker(workerFile, workerDatabase);
+    else {
+      const startWorkerProcess = () => {
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./main-worker.ts', import.meta.url))], {
+          env: { ...process.env, HARNIQO_WORKER_FILE: workerFile,
+            HARNIQO_WORKER_DATABASE_URL_FILE: workerDatabase, HARNIQO_ASSETS_FILE: assetsFile },
+          stdio: 'ignore',
+        });
+        workerProcess = child;
+        return child;
+      };
+      const initialWorker = startWorkerProcess();
+      await Promise.race([
+        artifactPutPending,
+        once(initialWorker, 'exit', { signal: AbortSignal.timeout(10_000) }).then(() => {
+          throw new Error('fixture_worker_exited_before_artifact_write');
+        }),
+      ]);
+      assert.equal(writerStopped, true, 'the exact native writer must stop before any artifact PUT');
+      const beforeCrash = await (await http(runPath(receipt.run_id), bearer)).json() as {
+        run: { id: string; state: string; active_attempt_id: string };
+      };
+      recoveredAttemptId = beforeCrash.run.active_attempt_id;
+      assert.equal(beforeCrash.run.id, receipt.run_id);
+      assert.match(recoveredAttemptId, /^[0-9a-f-]{36}$/u);
+      assert.notEqual(beforeCrash.run.state, 'succeeded');
+      assert.deepEqual(await (await http(runPath(receipt.run_id) + '/artifacts', bearer)).json(), { artifacts: [] });
+      assert.ok((await readdir(workspaceDirectory)).includes('harniqo-run-' + recoveredAttemptId),
+        'no publication ACK means the stopped writer cache is still present');
+      assert.ok((await readdir(stateDirectory)).includes('artifacts-' + recoveredAttemptId));
+      await stopWorkerProcess('SIGKILL');
+      assert.equal(initialWorker.signalCode, 'SIGKILL', 'this is a real process death, not a caught exception');
+      const abandoned = await sql<{ token: string; claimed: boolean }>`SELECT writer_token AS token,
+        claim_until > statement_timestamp() AS claimed FROM harniqo.workbench_objects
+        WHERE run_id=${receipt.run_id}::uuid AND attempt_id=${recoveredAttemptId}::uuid AND purpose='artifact'`.execute(owner);
+      assert.equal(abandoned.rows.length, 1);
+      assert.match(abandoned.rows[0]!.token, /^[0-9a-f-]{36}$/u);
+      assert.equal(abandoned.rows[0]!.claimed, true, 'SIGKILL left its live persistent publication claim');
+      // Restart the connector too: succeeding now must use persisted result and
+      // stop proof, not any surviving in-memory native object.
+      await connector.close();
+      executionExpired = true;
+      connector = openHermesConnector(connectorOptions);
+      await new Promise<void>((resolve, reject) => {
+        connector!.server.once('error', reject);
+        connector!.server.listen(10076, host, resolve);
+      });
+      await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until=NULL`.execute(owner);
+      // Owner-only test clock advance, not a claim about waiting through a real
+      // 60-second outage. Preserve the independent 15-minute object GC grace.
+      await sql`UPDATE harniqo.workbench_objects SET claim_until=statement_timestamp()-interval '1 second'
+        WHERE run_id=${receipt.run_id}::uuid AND attempt_id=${recoveredAttemptId}::uuid AND purpose='artifact'`.execute(owner);
+      startWorkerProcess();
+    }
     const deadline = Date.now() + (liveCredentials ? 90_000 : 10_000);
     for (;;) {
       const response = await http(projectPath + '/runs/' + receipt.run_id, bearer);
       const snapshot = await response.json() as { run: { state: string } };
       if (snapshot.run.state === 'succeeded') break;
+      if (workerProcess) {
+        assert.equal(workerProcess.exitCode, null, 'restarted Worker must remain alive');
+        assert.equal(workerProcess.signalCode, null);
+      }
       assert.ok(Date.now() < deadline, 'background workbench task must finish');
       await new Promise(resolve => setTimeout(resolve, 100));
     }
@@ -449,9 +548,11 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     if (!liveCredentials) {
       const artifactsResponse=await http(runPath(receipt.run_id)+'/artifacts',bearer);assert.equal(artifactsResponse.status,200);
-      const {artifacts}=await artifactsResponse.json() as {artifacts:{id:string;owner:{kind:string;run_id:string};file:{sha256:string}}[]};
+      const {artifacts}=await artifactsResponse.json() as {artifacts:{id:string;owner:{kind:string;run_id:string;attempt_id:string};file:{sha256:string}}[]};
       assert.equal(artifacts.length,1);assert.equal(artifacts[0]!.owner.kind,'agent_attempt');
-      assert.equal(artifactPuts,1,'publication rollback must reuse the existing verified artifact object');
+      assert.equal(artifactPuts,1,'hard exit and publication rollback must reuse the original artifact object');
+      assert.equal(artifacts[0]!.owner.attempt_id,recoveredAttemptId);
+      assert.equal(authorizeCallsAfterExpiry,0,'recovery must not allocate or renew execution authorization');
       assert.equal(artifacts[0]!.owner.run_id,receipt.run_id);
       const path=projectPath+'/artifacts/'+artifacts[0]!.id+'/content';
       assert.equal((await http(path,otherPrincipal)).status,404);
@@ -472,8 +573,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const retainedFiles=(await readdir(workspaceDirectory)).filter(name=>name.startsWith('harniqo-run-'));
       assert.deepEqual(retainedFiles,[], 'published and stopped attempt files have been reclaimed');
     }
-    await backgroundWorker.stop();
+    await backgroundWorker?.stop();
     backgroundWorker = undefined;
+    await stopWorkerProcess();
+    workerProcess = undefined;
     // A late stop is an audited no-op; stale revisions cannot rewrite a terminal result.
     const lateStopKey = randomUUID();
     const lateStop = { reason: 'user_requested', expected_run_revision: 1 };
@@ -583,6 +686,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit = 2`.execute(owner);
       await sql`UPDATE harniqo.workbench_project_budgets SET run_limit = 2`.execute(owner);
       await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() + interval '30 seconds'`.execute(owner);
+      // This separate intake fixture declares an available file-capable target.
+      // The expired Worker correctly removed that capability during recovery.
+      await sql`UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=${sessionId}`.execute(owner);
       const nextRunResponse = await http(history, bearer, submission, randomUUID());
       assert.equal(nextRunResponse.status, 202);
       const nextRun = await nextRunResponse.json() as { run_id: string };
@@ -643,6 +749,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   } finally {
     if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;
     else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
+    await stopWorkerProcess();
     await server?.close();
     await workbench?.close?.();
     await backgroundWorker?.stop();

@@ -6,7 +6,7 @@
 
 传入控制面服务账号拥有的绝对路径 JSON 文件。Unix 文件不得向 group/other 开放任何权限（建议 `0600`）；符号链接、目录、超过 64 KiB 的文件和额外字段均拒绝。Windows 部署还须由部署系统限制配置文件 ACL。
 
-Control API 和 Hermes Worker 均须设置 `HARNIQO_ASSETS_FILE`，分别指向本进程可读的私有配置文件，连接同一 endpoint/region/bucket。由部署管理员先应用 [009 文件迁移](../workbench-store/009-files.sql) 和 [010 对象生命周期迁移](../workbench-store/010-object-lifecycle.sql)，服务进程不会自动执行迁移。API 在已配置 HTTPS Workbench 时启用文件路由，并在启动时检查上传/产物/对象日志表存在；Worker 用该配置加载冻结输入、发布产物和更新目标文件能力。未配置对象存储的 API 返回 `can_upload=false` 且不注册上传/下载路由；未配置的 Worker 不报告文件输入能力。退出或启动失败时关闭本进程的对象存储连接。
+Control API 和 Hermes Worker 均须设置 `HARNIQO_ASSETS_FILE`，分别指向本进程可读的私有配置文件，连接同一 endpoint/region/bucket。由部署管理员先依次应用 [009 文件迁移](../workbench-store/009-files.sql)、[010 对象生命周期迁移](../workbench-store/010-object-lifecycle.sql) 和 [011 产物发布认领迁移](../workbench-store/011-artifact-publication-claims.sql)，服务进程不会自动执行迁移。API 在已配置 HTTPS Workbench 时启用文件路由，并在启动时检查上传/产物/对象日志表及独立 claim 列存在；Worker 用该配置加载冻结输入、发布产物和更新目标文件能力。未配置对象存储的 API 返回 `can_upload=false` 且不注册上传/下载路由；未配置的 Worker 不报告文件输入能力。退出或启动失败时关闭本进程的对象存储连接。
 
 ```json
 {

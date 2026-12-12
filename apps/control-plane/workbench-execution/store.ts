@@ -394,6 +394,7 @@ export function markReconciling(db: Db, job: HermesJob, attemptId: string, reaso
 
 export type ConfirmedResult = {
   nativeRunId: string;
+  writerExited: true;
   state: 'succeeded' | 'failed' | 'cancelled';
   reply?: string;
   servedModel?: string;
@@ -405,7 +406,10 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
     if (isTerminal(run.state)) return true;
     if (run.active_attempt_id !== attemptId || !['running', 'stopping', 'reconciling'].includes(run.state)) return false;
     const attempt = await readAttempt(tx, job, run);
-    if (!(run.stop_requested ? attempt.bindingCurrent : attempt.bindingLive)
+    // Health governs new execution, not publication of the same stopped
+    // writer's durable result. Current identity/fencing and reservation remain
+    // mandatory even when the target is disabled or its grant has expired.
+    if (!attempt.bindingCurrent || result.writerExited !== true
       || attempt.nativeRunId !== result.nativeRunId || (result.state === 'cancelled' && !run.stop_requested)) return false;
     const identity = attempt.assignment;
     const source = {

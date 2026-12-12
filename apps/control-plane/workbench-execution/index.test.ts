@@ -59,7 +59,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -174,17 +174,25 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(attachCalls, 1);
     assert.equal((await readRunSnapshot(control, scope, job.runId) as { run: { state: string } }).run.state, 'running');
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
-    assert.equal(await executeHermesAssignment(worker, job, async () => {
-      assert.fail('a started writer with an unavailable binding must reconcile');
-    }), 'reconciling');
+    assert.equal(await executeHermesAssignment(worker, job, open), 'reconciling');
     assert.equal(startCalls, 1);
-    await sql`UPDATE harniqo.hermes_execution_bindings
-      SET ready_until = statement_timestamp() + interval '3 minutes'`.execute(owner);
     assert.equal(await executeHermesAssignment(worker, job, open), 'reconciling');
     assert.equal((await readRunSnapshot(control, scope, job.runId) as { run: { state: string } }).run.state, 'reconciling');
+    // Once this exact writer is confirmed stopped, an unavailable deployment
+    // must not block recovery of its durable result or require another start.
+    await sql`UPDATE harniqo.hermes_execution_bindings SET enabled = false`.execute(owner);
     allowTerminal = true;
+    await sql`UPDATE harniqo.hermes_execution_bindings SET instance_generation = 2`.execute(owner);
+    assert.equal(await executeHermesAssignment(worker, job, async () => {
+      assert.fail('a different runtime generation must not observe or finalize the old writer');
+    }), 'reconciling');
+    await sql`UPDATE harniqo.hermes_execution_bindings SET instance_generation = 1`.execute(owner);
     assert.equal(await executeHermesAssignment(worker, job, open), 'terminal');
     assert.equal(await executeHermesAssignment(worker, job, open), 'terminal');
+    assert.equal(startCalls, 1);
+    assert.equal(attachCalls, 1);
+    await sql`UPDATE harniqo.hermes_execution_bindings SET enabled = true,
+      ready_until = statement_timestamp() + interval '3 minutes'`.execute(owner);
     const snapshot = await readRunSnapshot(control, scope, job.runId) as {
       last_seq: number; run: { state: string; native_session: { native_id: string } };
     };

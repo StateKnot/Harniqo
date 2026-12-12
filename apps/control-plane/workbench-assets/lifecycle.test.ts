@@ -7,7 +7,9 @@ import { Pool } from 'pg';
 import { getConstructionPlans } from 'pg-boss';
 import { WORKBENCH_QUEUE_SCHEMA } from '../workbench-queue/index.ts';
 import type { ProjectPrincipal } from '../workbench-store/index.ts';
-import { prepareUpload, transferUpload, completeUpload, createInputSnapshot } from './store.ts';
+import { RunStoreError } from '../workbench-store/index.ts';
+import { prepareUpload, transferUpload, completeUpload, createInputSnapshot, createArtifactPublisher, createInputSnapshotLoader } from './store.ts';
+import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 import { ObjectStoreError } from './object-store.ts';
 import type { ObjectStore } from './object-store.ts';
 import { reconcileAssets } from './lifecycle.ts';
@@ -28,10 +30,11 @@ test('File lifecycle recovers uncertain uploads and reclaims only unreferenced e
   assert.equal(url.protocol,'postgresql:'); assert.equal(url.hostname,'127.0.0.1');
   assert.equal(url.pathname,'/harniqo_workbench_assets_test');
   const admin=database(url.href);
-  const ownerUrl=new URL(url),controlUrl=new URL(url);
+  const ownerUrl=new URL(url),controlUrl=new URL(url),workerUrl=new URL(url);
   ownerUrl.username='harniqo_migrator';ownerUrl.password=randomBytes(32).toString('hex');
   controlUrl.username='harniqo_control';controlUrl.password=randomBytes(32).toString('hex');
-  const owner=database(ownerUrl.href), control=database(controlUrl.href);
+  workerUrl.username='harniqo_worker';workerUrl.password=randomBytes(32).toString('hex');
+  const owner=database(ownerUrl.href), control=database(controlUrl.href), worker=database(workerUrl.href);
   const scope:ProjectPrincipal={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID()};
   const foreign={...scope,projectId:randomUUID()};
   const objects=new Map<string,Buffer>();
@@ -67,15 +70,15 @@ test('File lifecycle recovers uncertain uploads and reclaims only unreferenced e
       WHERE upload_id=${id}`.execute(owner);
   };
   try {
-    for(const role of [ownerUrl,controlUrl]) await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
-    await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(admin);
+    for(const role of [ownerUrl,controlUrl,workerUrl]) await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
     await sql`GRANT CREATE ON DATABASE harniqo_workbench_assets_test TO harniqo_migrator`.execute(admin);
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     for(const path of ['../workbench-store/001-first-run.sql','../workbench-access/002-external-identities.sql',
       '../workbench-queue/003-workbench-queue.sql','../workbench-execution/004-hermes-execution.sql',
       '../workbench-execution/005-runtime-readiness.sql','../workbench-store/006-session-run-history.sql',
       '../workbench-store/007-run-stop.sql','../workbench-store/008-event-retention.sql',
-      '../workbench-store/009-files.sql','../workbench-store/010-object-lifecycle.sql']) {
+      '../workbench-store/009-files.sql','../workbench-store/010-object-lifecycle.sql',
+      '../workbench-store/011-artifact-publication-claims.sql']) {
       await owner.transaction().execute(async tx=>sql.raw(await readFile(new URL(path,import.meta.url),'utf8')).execute(tx));
     }
     for(const who of [scope,foreign]) await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -187,5 +190,100 @@ test('File lifecycle recovers uncertain uploads and reclaims only unreferenced e
       assert.equal((await reconcileAssets(owner,store,scope,{apply:true})).deletedObjects,1);
       assert.equal(objects.size,before);
     });
-  } finally {await control.destroy();await owner.destroy();await admin.destroy();}
+    await t.test('an expired artifact claim is adopted without another PUT and fences its former publisher',async()=>{
+      const identity:AssignmentIdentity={...scope,runId:randomUUID(),commandId:randomUUID(),attemptId:randomUUID(),
+        workspaceId:randomUUID(),executionTargetId:randomUUID(),deploymentRevisionId:randomUUID(),
+        configurationRevisionId:randomUUID(),inputSnapshotId:randomUUID(),budgetPolicyId:randomUUID(),
+        runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),
+        instanceGeneration:1,leaseGeneration:1,nativeSessionId:'session_'+randomUUID()};
+      const sessionId=randomUUID();
+      await owner.transaction().execute(async tx=>{
+        await sql`INSERT INTO harniqo.input_snapshots (organization_id,project_id,principal_id,id)
+          VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${identity.inputSnapshotId})`.execute(tx);
+        await sql`INSERT INTO harniqo.run_targets
+          (organization_id,project_id,principal_id,session_id,workspace_id,deployment_id,deployment_name,
+            deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id)
+          VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${sessionId},${identity.workspaceId},
+            ${randomUUID()},'artifact recovery',${identity.deploymentRevisionId},${identity.configurationRevisionId},
+            ${identity.inputSnapshotId},${identity.budgetPolicyId},${identity.executionTargetId})`.execute(tx);
+        await sql`INSERT INTO harniqo.runs
+          (organization_id,project_id,principal_id,id,session_id,workspace_id,deployment_revision_id,
+            configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,required_capabilities,
+            prompt,state,revision,last_seq,active_attempt_id,accepted_at)
+          VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${identity.runId},${sessionId},
+            ${identity.workspaceId},${identity.deploymentRevisionId},${identity.configurationRevisionId},
+            ${identity.inputSnapshotId},${identity.budgetPolicyId},${identity.executionTargetId},ARRAY[]::text[],
+            'collect existing output','reconciling',1,1,${identity.attemptId},now())`.execute(tx);
+        await sql`INSERT INTO harniqo.commands VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},
+          ${identity.commandId},'submit_run',${randomUUID()},${'a'.repeat(64)},'applied',${identity.runId},now())`.execute(tx);
+        await sql`INSERT INTO harniqo.hermes_execution_bindings VALUES
+          (${scope.organizationId},${scope.projectId},${scope.principalId},${identity.executionTargetId},
+            ${identity.deploymentRevisionId},${identity.workspaceId},${identity.runtimeInstanceId},${identity.harnessReleaseId},
+            ${identity.platformEpoch},${identity.instanceGeneration},false,NULL)`.execute(tx);
+        await sql`INSERT INTO harniqo.hermes_attempts
+          (organization_id,project_id,principal_id,run_id,attempt_id,workspace_id,execution_target_id,
+            deployment_revision_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,
+            lease_generation,native_session_id,native_run_id,start_authorized_at)
+          VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${identity.runId},${identity.attemptId},
+            ${identity.workspaceId},${identity.executionTargetId},${identity.deploymentRevisionId},${identity.runtimeInstanceId},
+            ${identity.harnessReleaseId},${identity.platformEpoch},${identity.instanceGeneration},${identity.leaseGeneration},
+            ${identity.nativeSessionId},${'run_'+'a'.repeat(32)},now()-interval '5 minutes')`.execute(tx);
+      });
+      const artifact={uploadId:randomUUID(),filename:'recovered.txt',mediaType:'text/plain',byteSize:bytes.length,
+        sha256:metadata.sha256,async read(){return content();}};
+      await assert.rejects(createInputSnapshotLoader(worker,store)(identity,signal()),{code:'FORBIDDEN'});
+      const oldReached=Promise.withResolvers<void>(),newReached=Promise.withResolvers<void>();
+      const oldResume=Promise.withResolvers<void>(),newResume=Promise.withResolvers<void>();
+      let gets=0;
+      const delayed:ObjectStore={...store,async get(key,abort){
+        const ordinal=++gets;
+        if(ordinal===1){oldReached.resolve();await oldResume.promise;}
+        if(ordinal===2){newReached.resolve();await newResume.promise;}
+        return store.get(key,abort);
+      }};
+      const publish=createArtifactPublisher(worker,delayed);
+      const before=putCount;
+      const oldResult=publish(identity,[artifact],signal()).then(()=>undefined,error=>error as Error);
+      let replacement:Promise<void>|undefined;
+      try {
+        await Promise.race([oldReached.promise,oldResult.then(error=>{if(error)throw error;})]);
+        const first=(await sql<{writer_token:string;claim_until:Date;writer_until:Date}>`
+          SELECT writer_token,claim_until,writer_until FROM harniqo.workbench_objects
+          WHERE attempt_id=${identity.attemptId}`.execute(owner)).rows[0]!;
+        assert.ok(first.claim_until.getTime()>Date.now() && first.claim_until.getTime()<=Date.now()+60_000);
+        assert.ok(first.writer_until.getTime()>Date.now()+10*60_000,'short claim does not shorten object GC protection');
+        await assert.rejects(publish(identity,[artifact],signal()),{code:'UPSTREAM_UNAVAILABLE'});
+        await assert.rejects(publish({...identity,projectId:foreign.projectId},[artifact],signal()),{code:'FORBIDDEN'});
+        assert.equal(putCount,before+1);
+        // Advance only the durable claim deadline: the 15-minute GC grace remains live.
+        await sql`UPDATE harniqo.workbench_objects SET claim_until=now()-interval '1 second'
+          WHERE attempt_id=${identity.attemptId}`.execute(owner);
+        replacement=publish(identity,[artifact],signal());
+        await Promise.race([newReached.promise,replacement]);
+        const adopted=(await sql<{writer_token:string}>`SELECT writer_token FROM harniqo.workbench_objects
+          WHERE attempt_id=${identity.attemptId}`.execute(owner)).rows[0]!.writer_token;
+        assert.notEqual(adopted,first.writer_token);
+        oldResume.resolve();
+        const superseded=await oldResult;
+        assert.ok(superseded instanceof RunStoreError);
+        assert.equal(superseded.code,'ARTIFACT_NOT_READY');
+        const afterOld=(await sql<{writer_token:string;claim_until:Date}>`SELECT writer_token,claim_until
+          FROM harniqo.workbench_objects WHERE attempt_id=${identity.attemptId}`.execute(owner)).rows[0]!;
+        assert.equal(afterOld.writer_token,adopted,'old finally cannot clear the replacement claim');
+        assert.ok(afterOld.claim_until.getTime()>Date.now());
+        assert.equal((await sql`SELECT id FROM harniqo.workbench_artifacts WHERE attempt_id=${identity.attemptId}`.execute(owner)).rows.length,0);
+        newResume.resolve();await replacement;
+        assert.equal(putCount,before+1,'takeover reads the persisted object rather than uploading it again');
+        const published=(await sql<{writer_token:string|null;claim_until:Date|null;sha256:string}>`
+          SELECT o.writer_token,o.claim_until,a.sha256 FROM harniqo.workbench_objects o
+          JOIN harniqo.workbench_artifacts a ON a.object_key=o.object_key
+          WHERE a.attempt_id=${identity.attemptId}`.execute(owner)).rows;
+        assert.equal(published.length,1);assert.equal(published[0]!.sha256,metadata.sha256);
+        assert.equal(published[0]!.writer_token,null);assert.equal(published[0]!.claim_until,null);
+      } finally {
+        oldResume.resolve();newResume.resolve();await oldResult;
+        if(replacement)await replacement.catch(()=>{});
+      }
+    });
+  } finally {await control.destroy();await worker.destroy();await owner.destroy();await admin.destroy();}
 });

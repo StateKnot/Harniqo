@@ -27,11 +27,11 @@ export type ConnectorAuthority = {
   ready?(signal: AbortSignal): Promise<boolean>;
   authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
-  authorizeStop?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
+  authorizeStop(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   hasNativeSession(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   confirmTerminal(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
     Promise<ConnectorTerminalProof | null>;
-  requestStop?(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
+  requestStop(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
     Promise<ConnectorTerminalProof | null>;
 };
 
@@ -84,6 +84,9 @@ function response(response: ServerResponse, status: number, value: unknown): voi
 }
 
 export function openHermesConnector(options: HermesConnectorOptions): HermesConnector {
+  if (typeof options.authority?.authorizeStop !== 'function' || typeof options.authority?.requestStop !== 'function') {
+    throw new HermesConnectorError('invalid_configuration');
+  }
   const pin = fingerprint(options.controllerFingerprint256);
   const binding = Object.freeze({ ...options.binding });
   const knownIds = {
@@ -138,7 +141,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   scheduleReclamation();
   async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
     if (!bound(assignment)) return;
-    const grant = stop ? await options.authority.authorizeStop?.(assignment, signal)
+    const grant = stop ? await options.authority.authorizeStop(assignment, signal)
       : await options.authority.authorize(assignment, signal);
     signal.throwIfAborted();
     if (grant && Number.isSafeInteger(grant.expiresAt)
@@ -203,15 +206,36 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       }
       throw new HermesConnectorError('access_denied');
     }
-    const stopControl = message.operation === 'request_stop' || !!completed?.stopRequested;
+    const naturalResult = completed?.nativeRunId && completed.observedRun?.nativeRunId === completed.nativeRunId
+      && completed.observedRun.nativeSessionId === assignment.nativeSessionId
+      && ['completed', 'failed'].includes(completed.observedRun.status);
+    if (naturalResult) {
+      // These facts were committed before the controller received them. Reading
+      // them after a crash cannot allocate or renew an execution grant.
+      if (message.operation === 'open') return { allowed: true };
+      if (message.operation === 'assert_live') return { live: true };
+      if (message.operation === 'inspect' && completed.nativeRunId === message.payload.nativeRunId) return completed.observedRun;
+      if (message.operation === 'read_reply' && completed.nativeRunId === message.payload.run.nativeRunId
+        && completed.observedRun?.status === 'completed' && completed.observedRun.output === message.payload.run.output
+        && completed.reply !== undefined) return { reply: completed.reply };
+    }
+    const observation = !!completed?.nativeRunId && ['open', 'assert_live', 'inspect', 'read_reply',
+      'confirm_terminal', 'list_artifacts', 'read_artifact'].includes(message.operation);
+    if (completed?.nativeRunId && !observation && message.operation !== 'request_stop') {
+      throw new HermesConnectorError('access_denied');
+    }
+    // Once a native start is durable, observation and stop may use only the
+    // existing exact resource. Never call execution authorize on recovery: an
+    // authority must not create/restart a missing execution grant for this Run.
+    const stopControl = message.operation === 'request_stop' || !!completed?.stopRequested || observation;
     let expiresAt = await grantExpiry(assignment, signal, stopControl);
     // An existing assignment can still be stopped when its native API is down.
     // This control grant never authorizes attach/start or admits a new assignment.
-    if (expiresAt === undefined && completed && (message.operation === 'open' || message.operation === 'assert_live')) {
+    if (!stopControl && expiresAt === undefined && completed && (message.operation === 'open' || message.operation === 'assert_live')) {
       expiresAt = await grantExpiry(assignment, signal, true);
     }
     const allowed = expiresAt !== undefined;
-    if (message.operation === 'open') return { allowed: allowed && journal.admit(assignment) };
+    if (message.operation === 'open') return { allowed: allowed && (!!completed || journal.admit(assignment)) };
     if (message.operation === 'assert_live') return { live: allowed && !!journal.read(assignment) };
     if (expiresAt === undefined) throw new HermesConnectorError('access_denied');
     signal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, expiresAt - Date.now()))]);
@@ -324,7 +348,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
             }
           } catch { /* Preserve the actual outcome and stop the writer even if its reply is unavailable. */ }
         }
-        const proof = await options.authority.requestStop?.(assignment, message.payload.nativeRunId, signal) ?? null;
+        const proof = await options.authority.requestStop(assignment, message.payload.nativeRunId, signal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
@@ -340,12 +364,12 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         if (stored.terminalProof) return { proof: stored.terminalProof };
         if (!stored.observedRun || !['failed', 'completed'].includes(stored.observedRun.status)
           || (stored.observedRun.status === 'completed' && !stored.reply)) return { proof: null };
-        const proof = stored.stopRequested
-          ? await options.authority.requestStop?.(assignment, message.payload.nativeRunId, signal) ?? null
-          : await options.authority.confirmTerminal(assignment, message.payload.nativeRunId, signal);
+        const stopping = { ...stored, stopRequested: true };
+        journal.update(stopping);
+        const proof = await options.authority.requestStop(assignment, message.payload.nativeRunId, signal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
-          journal.update({ ...stored, phase: 'terminal', terminalProof: proof });
+          journal.update({ ...stopping, phase: 'terminal', terminalProof: proof });
           await reclaimFiles(assignment, signal);
         }
         return { proof };

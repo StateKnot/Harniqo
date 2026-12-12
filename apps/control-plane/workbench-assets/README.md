@@ -1,6 +1,6 @@
 # M2-07 文件生命周期
 
-Assets 将上传、冻结输入和产物的数据库归属与真实 S3 字节连接起来。[对象存储配置](OBJECT-STORAGE.md) 和 [010 迁移](../workbench-store/010-object-lifecycle.sql) 是本轮实现的部署前置；迁移须由独立 schema owner 在事务中应用。API/Worker 不自动迁移，也不自动运行生产回收。
+Assets 将上传、冻结输入和产物的数据库归属与真实 S3 字节连接起来。[对象存储配置](OBJECT-STORAGE.md)、[010 生命周期迁移](../workbench-store/010-object-lifecycle.sql) 和 [011 产物认领迁移](../workbench-store/011-artifact-publication-claims.sql) 是部署前置；迁移须由独立 schema owner 按顺序在事务中应用。API/Worker 不自动迁移，也不自动运行生产回收。
 
 ## 登记、发布与恢复
 
@@ -8,7 +8,9 @@ Assets 将上传、冻结输入和产物的数据库归属与真实 S3 字节连
 
 上传中断时保留当前 key 和日志，CAS 释放本次传输认领。原上传重试先读回旧 key：内容正确则复用并校验本次调用者输入；确定不存在或 hash 不符才登记新 key、切换尝试，旧 key 仍可对账。完成接口也能读回恢复没有 `uploaded` 回执的对象；确认不存在/损坏时重置为可重传并返回 `VALIDATION_FAILED`。网络错误不会被解释为对象不存在。
 
-产物按同一组织/项目/主体、Run、Attempt、逻辑文件名定位登记记录，再核对 size/hash。重试先读回，完整对象直接发布；已发布回执直接返回。逻辑身份 advisory lock 与持久 `writer_token` 防止并发重复 PUT；失败只释放自己的 token。进程退出未释放的认领，需要等 writer 窗口失效后再次调用存储发布器才能恢复，不抢占活跃认领。当前执行端授权最多120秒，完整 Worker 硬退出后的调度与授权过期恢复仍属 M2-05 的未完成实现；此处的存储能力不能视为端到端自动恢复已完成。
+产物按同一组织/项目/主体、Run、Attempt、逻辑文件名定位登记记录，再核对 size/hash。重试先读回，完整对象直接发布；已发布回执直接返回。逻辑身份 advisory lock 与持久 `writer_token` 防止并发重复 PUT；独立 `claim_until` 使用数据库时间限定为60秒，配合协调器每轮25秒的操作截止，不续期。失败只释放自己的 token；硬退出遗留的认领到期后可由同一 Attempt 接管。每次 GET/PUT 前、流校验及发布事务都复核当前 token 和期限，旧发布者不能提交或清除新认领。接管期间 `writer_until` 继续提供15分钟的对象回收保护；未知 PUT 的原 key 日志仍保留，确定缺失或损坏才登记新 key。
+
+产物恢复允许已经开始且仍匹配当前精确 Assignment 的 Attempt 收口，即使对应 binding 已停用或不再健康；身份、代次、当前 active Attempt 和未释放检查继续生效。输入读取仍要求 binding 启用。本模块不授予原生执行权限；执行协调器须先取得同一 writer 的真实停止证明，再调用产物发布器。端到端硬退出与执行授权过期恢复的集中验收仍归原 M2-05。
 
 上传的 `uploaded`/`ready` 状态、产物引用和日志 `published_at` 在对应数据库事务内提交。SQL COMMIT 或 S3 回执不明时保留精确记录，不凭本次异常删除对象。日志 `published_at` 是辅助审计，维护以实际上传/快照/产物引用为准。
 

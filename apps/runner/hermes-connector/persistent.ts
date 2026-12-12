@@ -210,12 +210,12 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   return {
     async authorizeStop(actual, signal) {
       const current = stopAuthority(actual);
-      return current ? current.authorizeStop!(actual, signal) : null;
+      return current ? current.authorizeStop(actual, signal) : null;
     },
     async requestStop(actual, nativeRunId, signal) {
       const current = stopAuthority(actual);
       if (!current) return null;
-      const proof = await current.requestStop!(actual, nativeRunId, signal);
+      const proof = await current.requestStop(actual, nativeRunId, signal);
       return proof && await settle(existing(actual)!, signal) ? proof : null;
     },
     async authorize(actual, signal) {

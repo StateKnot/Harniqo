@@ -122,17 +122,21 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     });
   }
 
-  let acceptsInputs = false;
+  // A failed/in-flight capability probe cannot turn a file Attempt into a
+  // text-only Attempt and silently skip publication when its Run is recovered.
+  let acceptsInputs: boolean | undefined = false;
   const openExecution: OpenAuthorizedExecution = async (untrustedIdentity, signal) => {
     const assignment = Object.freeze(parseAssignmentIdentity(untrustedIdentity));
     const invoke = async <O extends ConnectorOperation>(operation: O, payload: unknown, operationSignal: AbortSignal) => {
       const parsed = parseConnectorRequest({ version: 1, assignment, operation, payload });
       return parseConnectorResponse<O>({ ...parsed, operation }, await exchange(parsed, operationSignal));
     };
+    const filesEnabled = acceptsInputs;
+    if (filesEnabled === undefined) throw new HermesConnectorError('unavailable');
     if (!(await invoke('open', {}, signal)).allowed) return null;
     return {
       identity: assignment,
-      ...(acceptsInputs ? { files: {
+      ...(filesEnabled ? { files: {
         prepare: (manifest, opSignal) => invoke('prepare_inputs', manifest, opSignal),
         write: (uploadId, offset, data, opSignal) => invoke('write_input', { uploadId, offset, data }, opSignal),
         seal: opSignal => invoke('seal_inputs', {}, opSignal),
@@ -161,7 +165,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal));
     },
     async ready(signal: AbortSignal) {
-      acceptsInputs = false;
+      acceptsInputs = undefined;
       const result = connectorObject(await exchange(undefined, signal));
       const binding = connectorObject(result?.binding);
       if (!result || result.version !== 1 || typeof result.ready !== 'boolean'

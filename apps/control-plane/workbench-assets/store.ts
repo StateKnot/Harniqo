@@ -116,10 +116,11 @@ function usableUpload(row: Upload) {
 async function registerObject(tx: Tx, scope: ProjectPrincipal, key: string, file: FileMetadata,
   owner: { uploadId: string } | { runId: string; attemptId: string }, writerToken: string | null = null) {
   await sql`INSERT INTO harniqo.workbench_objects
-    (id,organization_id,project_id,principal_id,object_key,purpose,upload_id,run_id,attempt_id,filename,size_bytes,sha256,writer_token)
+    (id,organization_id,project_id,principal_id,object_key,purpose,upload_id,run_id,attempt_id,filename,size_bytes,sha256,writer_token,claim_until)
     VALUES (${randomUUID()},${scope.organizationId},${scope.projectId},${scope.principalId},${key},
       ${'uploadId' in owner ? 'input' : 'artifact'},${'uploadId' in owner ? owner.uploadId : null},
-      ${'runId' in owner ? owner.runId : null},${'attemptId' in owner ? owner.attemptId : null},${file.filename},${file.size_bytes},${file.sha256},${writerToken})`.execute(tx);
+      ${'runId' in owner ? owner.runId : null},${'attemptId' in owner ? owner.attemptId : null},${file.filename},${file.size_bytes},${file.sha256},${writerToken},
+      ${writerToken ? sql`statement_timestamp()+interval '60 seconds'` : sql`NULL`})`.execute(tx);
 }
 async function objectWriter(tx: Tx, key: string, renew = false) {
   const found = renew
@@ -135,6 +136,8 @@ async function publishObject(tx: Tx, key: string) {
   if (!result.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
 }
 async function verifyObject(store: ObjectStore, key: string, file: FileMetadata, signal: AbortSignal, authorize: () => Promise<void>) {
+  signal.throwIfAborted();
+  await authorize();
   for await (const _chunk of checkedBytes(await store.get(key,signal),file,signal,authorize)) { /* Verify actual bytes. */ }
 }
 function recoverableObjectFailure(error: unknown): boolean {
@@ -317,7 +320,7 @@ export async function createInputSnapshot(db: Db, scope: ProjectPrincipal, key: 
   });
 }
 
-async function assigned(tx: Tx, identity: AssignmentIdentity) {
+async function assigned(tx: Tx, identity: AssignmentIdentity, artifact = false) {
   const found=await sql`SELECT 1 FROM harniqo.hermes_attempts a JOIN harniqo.runs r ON
       (r.organization_id,r.project_id,r.principal_id,r.id,r.active_attempt_id)=
       (a.organization_id,a.project_id,a.principal_id,a.run_id,a.attempt_id)
@@ -334,7 +337,8 @@ async function assigned(tx: Tx, identity: AssignmentIdentity) {
       AND a.native_session_id=${identity.nativeSessionId} AND r.budget_policy_id=${identity.budgetPolicyId}
       AND EXISTS (SELECT 1 FROM harniqo.commands c WHERE c.resource_id=r.id AND c.id=${identity.commandId} AND c.operation='submit_run')
       AND r.input_snapshot_id=${identity.inputSnapshotId} AND r.configuration_revision_id=${identity.configurationRevisionId}
-      AND r.state IN ('queued','provisioning','running','stopping','reconciling') AND b.enabled`.execute(tx);
+      AND r.state IN ('queued','provisioning','running','stopping','reconciling')
+      AND (${artifact} OR b.enabled) AND (NOT ${artifact} OR a.start_authorized_at IS NOT NULL)`.execute(tx);
   if(!found.rows.length) throw new RunStoreError('FORBIDDEN');
 }
 export function createInputSnapshotLoader(db:Db,store:ObjectStore):InputSnapshotLoader {
@@ -353,6 +357,7 @@ type ArtifactRow=FileMetadata & {id:string;run_id:string;attempt_id:string;objec
 const artifactFields=sql`id,run_id,attempt_id,filename,media_type,size_bytes::float8 AS size_bytes,sha256,object_key,published_at`;
 export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublisher {
   return async (identity,artifacts,signal)=>{
+    signal.throwIfAborted();
     if(artifacts.length>16 || artifacts.reduce((n,a)=>n+a.byteSize,0)>MAX_TOTAL_BYTES) throw new RunStoreError('QUOTA_EXCEEDED');
     for(const artifact of artifacts) {
       const file={filename:artifact.filename,media_type:artifact.mediaType,size_bytes:artifact.byteSize,sha256:artifact.sha256};
@@ -360,7 +365,7 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
       const token=randomUUID();
       const logical=JSON.stringify([identity.organizationId,identity.projectId,identity.principalId,identity.runId,identity.attemptId,file.filename]);
       const claim=await scoped(db,identity,async tx=>{
-        await assigned(tx,identity);
+        await assigned(tx,identity,true);
         await sql`SELECT pg_advisory_xact_lock(hashtextextended(${logical},209))`.execute(tx);
         const existing=await sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts
           WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx);
@@ -368,16 +373,18 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
           if(existing.rows[0].sha256!==file.sha256 || existing.rows[0].size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
           return null;
         }
-        const pending=await sql<{object_key:string;size_bytes:string;sha256:string;writer_token:string|null;writer_until:Date}>`
-          SELECT object_key,size_bytes,sha256,writer_token,writer_until FROM harniqo.workbench_objects
+        const pending=await sql<{object_key:string;size_bytes:string;sha256:string;claimed:boolean}>`
+          SELECT object_key,size_bytes,sha256,
+            writer_token IS NOT NULL AND claim_until>clock_timestamp() AS claimed FROM harniqo.workbench_objects
           WHERE organization_id=${identity.organizationId} AND project_id=${identity.projectId} AND principal_id=${identity.principalId}
             AND purpose='artifact' AND run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}
             AND state='registered' ORDER BY registered_at DESC,id DESC LIMIT 1 FOR UPDATE`.execute(tx);
         const prior=pending.rows[0];
         if(prior) {
           if(prior.sha256!==file.sha256 || Number(prior.size_bytes)!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
-          if(prior.writer_token && prior.writer_until.getTime()>Date.now()) throw new RunStoreError('UPSTREAM_UNAVAILABLE');
+          if(prior.claimed) throw new RunStoreError('UPSTREAM_UNAVAILABLE');
           await sql`UPDATE harniqo.workbench_objects SET writer_token=${token},
+            claim_until=statement_timestamp()+interval '60 seconds',
             writer_until=GREATEST(writer_until,statement_timestamp()+interval '15 minutes') WHERE object_key=${prior.object_key}`.execute(tx);
           return {key:prior.object_key,recover:true};
         }
@@ -387,9 +394,11 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
       });
       if(!claim) continue;
       const claimActive=async(tx:Tx,lock=false)=>{
-        await assigned(tx,identity);
+        signal.throwIfAborted();
+        await assigned(tx,identity,true);
         const active=await sql`SELECT id FROM harniqo.workbench_objects WHERE object_key=${claim.key}
-          AND state='registered' AND writer_token=${token} AND writer_until>statement_timestamp()
+          AND organization_id=${identity.organizationId} AND project_id=${identity.projectId} AND principal_id=${identity.principalId}
+          AND state='registered' AND writer_token=${token} AND claim_until>clock_timestamp()
           ${lock ? sql`FOR UPDATE` : sql``}`.execute(tx);
         if(!active.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
       };
@@ -404,13 +413,17 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
               await claimActive(tx,true);
               const next=objectKey(identity);
               await registerObject(tx,identity,next,file,{runId:identity.runId,attemptId:identity.attemptId},token);
-              await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
+              await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL,claim_until=NULL
+                WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
               claim.key=next;
             });
           }
         }
         if(!recovered) {
-          await store.put(claim.key,checkedBytes(await artifact.read(signal),file,signal,authorize),file.size_bytes,file.sha256,signal);
+          await authorize();
+          const body=await artifact.read(signal);
+          await authorize();
+          await store.put(claim.key,checkedBytes(body,file,signal,authorize),file.size_bytes,file.sha256,signal);
           await verifyObject(store,claim.key,file,signal,authorize);
         }
         await scoped(db,identity,async tx=>{
@@ -426,12 +439,13 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
               WHERE run_id=${identity.runId} AND attempt_id=${identity.attemptId} AND filename=${file.filename}`.execute(tx);
             if(prior.rows[0]?.sha256!==file.sha256 || prior.rows[0]?.size_bytes!==file.size_bytes) throw new RunStoreError('IDEMPOTENCY_CONFLICT');
           }
-          await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
+          await sql`UPDATE harniqo.workbench_objects SET writer_token=NULL,claim_until=NULL
+            WHERE object_key=${claim.key} AND writer_token=${token}`.execute(tx);
         });
       } finally {
         // A successful publication clears its token in the same transaction. On
         // failure only this claimant is released, retaining every key and any committed reference.
-        await scoped(db,identity,tx=>sql`UPDATE harniqo.workbench_objects SET writer_token=NULL
+        await scoped(db,identity,tx=>sql`UPDATE harniqo.workbench_objects SET writer_token=NULL,claim_until=NULL
           WHERE organization_id=${identity.organizationId} AND project_id=${identity.projectId}
             AND principal_id=${identity.principalId} AND writer_token=${token} AND state='registered'`.execute(tx)).catch(()=>{});
       }

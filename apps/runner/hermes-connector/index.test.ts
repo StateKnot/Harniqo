@@ -51,6 +51,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const authority: ConnectorAuthority = {
       async ready() { return available; },
       async authorize() { authorizations++; return available ? { expiresAt: Date.now() + 30_000 } : null; },
+      async authorizeStop() { return null; },
+      async requestStop() { return null; },
       async hasNativeSession() { return true; },
       async confirmTerminal() { return null; },
     };
@@ -66,6 +68,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       },
     };
     const open = createHermesConnector({ origin: 'https://127.0.0.1:10085', ca: ca!, cert: clientCert!, key: clientKey! });
+    for (const capability of ['authorizeStop', 'requestStop']) {
+      assert.throws(() => openHermesConnector({ ...profile,
+        authority: { ...authority, [capability]: undefined } as unknown as ConnectorAuthority,
+      }), { code: 'invalid_configuration' }, 'missing stop capability must fail before opening the journal or listener');
+    }
     const listen = async () => {
       running = openHermesConnector(profile);
       await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
@@ -272,6 +279,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     let sentText = ''; let fileStarts = 0; let dropFileAck = false;
     const fileProfile: HermesConnectorOptions = { ...profile, stateDirectory: fileState, workspaceDirectory: fileWorkspace,
       authority: { async ready() { return true; }, async authorize() { return { expiresAt: Date.now() + 30_000 }; },
+        async authorizeStop() { return { expiresAt: Date.now() + 30_000 }; },
+        async requestStop() { return { nativeRunId, writerExited: true }; },
         async hasNativeSession() { return true; }, async confirmTerminal() { return { nativeRunId, writerExited: true }; } },
       hermes: { async attach(nativeSessionId) { return { nativeSessionId }; },
         async start(input) { sentText = input.text; fileStarts++; return { nativeRunId, replayed: false }; },

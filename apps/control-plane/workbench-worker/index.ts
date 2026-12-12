@@ -65,6 +65,8 @@ function configuration(options: HermesWorkerOptions) {
 async function verifyRuntime(db: Kysely<unknown>, queue: Queue): Promise<void> {
   const result = await sql<{ permitted: boolean }>`
     SELECT current_user = 'harniqo_worker' AND NOT r.rolsuper AND NOT r.rolbypassrls
+      AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('harniqo.workbench_objects')
+        AND attname='claim_until' AND NOT attisdropped)
       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname IN ('harniqo', 'harniqo_queue') AND c.relkind IN ('r', 'p')
           AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS permitted

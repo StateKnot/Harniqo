@@ -28,7 +28,8 @@ export type AuthorizedExecution = {
   readonly identity: Readonly<AssignmentIdentity>;
   readonly hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
   // Implemented by the authority for the isolated Runner or dedicated external deployment.
-  // Check the current assignment, fenced writer and bounded model/tool grant on every call.
+  // New execution requires a live grant. A persisted terminal handle may instead
+  // authorize only observation/stop; attach/start must still check their own grant.
   assertLive(signal: AbortSignal): Promise<boolean>;
   // Native continuation must exist before calling attach, which can otherwise create a session.
   hasNativeSession(signal: AbortSignal): Promise<boolean>;
@@ -149,7 +150,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     if (expired || run.state === 'reconciling') return reconcile('native_start_unconfirmed');
     return 'pending';
   }
-  if (!(run.stop_requested ? run.bindingCurrent : run.bindingLive)) {
+  if (!(run.nativeRunId || run.stop_requested ? run.bindingCurrent : run.bindingLive)) {
     const waitingForStartup = !run.startAuthorizedAt && !run.nativeRunId
       && (run.state === 'queued' || run.state === 'provisioning');
     return waitingForStartup ? 'pending' : reconcile('execution_binding_unavailable');
@@ -198,7 +199,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
         return reconcile('execution_stop_unconfirmed');
       }
       const persisted = await recordTerminal(db, job, attemptId, {
-        nativeRunId: run.nativeRunId!, state: 'cancelled',
+        nativeRunId: run.nativeRunId!, writerExited: true, state: 'cancelled',
         ...(proof.servedModel ? { servedModel: proof.servedModel } : {}),
       });
       return persisted ? 'terminal' as const : reconcile('execution_binding_unavailable');
@@ -223,10 +224,9 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     if (native.status === 'completed' && (!reply || reply.length > 256 * 1024)) {
       return reconcile('native_reply_unconfirmed');
     }
-    if (execution.files) {
-      if (!open.publishArtifacts) throw new Error('execution_outputs_unavailable');
-      await publishOutputs(identity, execution, open.publishArtifacts, operation);
-    }
+    // Persist the native result and exact stopped-writer proof before publishing
+    // files. A Worker death during S3 transfer must leave a replayable terminal
+    // connector record, independent of the expired execution/health grant.
     const proof = await execution.confirmTerminal(run.nativeRunId, operation);
     if (!proof || proof.writerExited !== true || proof.nativeRunId !== run.nativeRunId) {
       return reconcile('execution_writer_unconfirmed');
@@ -236,8 +236,12 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       || (native.model && servedModel && native.model !== servedModel)) {
       return reconcile('served_model_unconfirmed');
     }
+    if (execution.files) {
+      if (!open.publishArtifacts) throw new Error('execution_outputs_unavailable');
+      await publishOutputs(identity, execution, open.publishArtifacts, operation);
+    }
     const persisted = await recordTerminal(db, job, attemptId, {
-      nativeRunId: run.nativeRunId,
+      nativeRunId: run.nativeRunId, writerExited: true,
       state: native.status === 'completed' ? 'succeeded' : 'failed',
       ...(reply ? { reply } : {}),
       ...(validModel(servedModel) ? { servedModel } : {}),

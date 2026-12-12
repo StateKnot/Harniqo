@@ -208,7 +208,8 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
   for (const unsupported of [{ acceptsInputs: true }, { acceptsInputs: true, fileProtocolVersion: 1 }]) {
     capability = unsupported;
     await assert.rejects(connector.ready(controller.signal), { code: 'invalid_response' });
-    assert.equal((await connector(identity, controller.signal))?.files, undefined, 'failed readiness clears stale file capability');
+    await assert.rejects(connector(identity, controller.signal), { code: 'unavailable' },
+      'an unverified file capability must not finalize a Run as text-only');
   }
 });
 
