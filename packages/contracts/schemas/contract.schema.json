@@ -108,7 +108,9 @@
         "ARTIFACT_NOT_READY",
         "UPLOAD_EXPIRED",
         "UPSTREAM_UNAVAILABLE",
-        "INTERNAL_ERROR"
+        "INTERNAL_ERROR",
+        "REVISION_CONFLICT",
+        "DEPLOYMENT_DRAINING"
       ]
     },
     "Problem": {
@@ -3687,6 +3689,58 @@
         "run_id",
         "records",
         "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "DeploymentAdmission": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "accepting",
+            "draining"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "can_manage": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deployment_id",
+        "mode",
+        "revision",
+        "can_manage"
+      ],
+      "additionalProperties": false
+    },
+    "DeploymentAdmissionChange": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "accepting",
+            "draining"
+          ]
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "mode",
+        "expected_revision"
       ],
       "additionalProperties": false
     }

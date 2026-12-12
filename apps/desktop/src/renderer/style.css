@@ -102,3 +102,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .run-usage-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .65rem; }
 .run-usage-fields dt { font-size: .85rem; color: #475768; }
 .run-usage-fields dd { margin: .2rem 0 0; }
+
+.workbench-admission { padding: .45rem 0; }
+.workbench-admission p { margin: .25rem 0; }
+.workbench-admission button { margin: .35rem .5rem 0 0; }
+
+.admission-facts { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0; }
+.admission-facts div { display: flex; gap: .5rem; }
+.admission-facts dt { color: #475768; }
+.admission-facts dd { margin: 0; }

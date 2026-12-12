@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
+import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 
 const maxInputLength = 16_384;
@@ -28,6 +29,7 @@ const errors: Record<string, string> = {
   invalid_workbench_response: '业务接口返回的数据无法读取。请重试。',
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
+  deployment_draining: '此部署正在排空，无法接收新指令。输入内容已保留。',
   version_incompatible: '客户端和平台的接口版本不兼容。请联系管理员。',
   cursor_expired: '此历史位置已失效。请回到最新记录。',
   history_not_found: '此记录已不可用。请刷新历史。',
@@ -144,6 +146,10 @@ export function Workbench() {
   const stopping = useRef(new Set<string>());
   const sending = useRef(false);
   const deployment = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
+  const admission = useDeploymentAdmission(deployment?.id, fresh => {
+    setCatalog(current => current.status === 'loaded'
+      ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? fresh : item) } : current);
+  });
   const cursor = pages.at(-1) ?? undefined;
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
   const active = useRunDetail(trackedRun);
@@ -152,7 +158,7 @@ export function Workbench() {
   const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed';
-  const canSubmit = !!deployment && deployment.canSubmit !== false && !activeRun && history.status === 'loaded';
+  const canSubmit = !!deployment && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
   const stop = selection ? stops[selection.id] : undefined;
   const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
     && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
@@ -274,6 +280,7 @@ export function Workbench() {
         setExecution({ status: 'unconfirmed', command, error: result.error });
       } else {
         setExecution({ status: 'rejected', error: result.error });
+        if (result.error === 'deployment_draining') admission.refresh();
       }
     } finally {
       sending.current = false;
@@ -340,6 +347,7 @@ export function Workbench() {
           <option value="" disabled>选择部署</option>
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
+        {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
         <label htmlFor="harness-input">文本指令</label>
         <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || deployment.canSubmit === false}
           onChange={event => setDraft(event.currentTarget.value)} />
@@ -362,7 +370,7 @@ export function Workbench() {
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
         <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>
       </div>}
-      {deployment?.canSubmit === false && <p role="status">此部署当前只可查看历史。可刷新部署以检查是否恢复下发。</p>}
+      {deployment?.canSubmit === false && <p role="status">当前账号暂时无法向此部署下发新指令。</p>}
       {activeRun && !selectedIsTracked && <div className="workbench-notice">
         <p>此会话有未结束的运行。</p>
         <button type="button" onClick={() => setSelection(trackedRun)}>查看当前运行</button>

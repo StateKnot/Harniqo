@@ -6,6 +6,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunEvents, readRunSnapshot } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
+import { verifyDeploymentAdmission } from './deployment-admission.integration.ts';
 
 function database(connectionString: string): Kysely<unknown> {
   return new Kysely({ dialect: new PostgresDialect({
@@ -72,6 +73,10 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       await sql`CREATE TABLE harniqo.transaction_probe (run_id uuid PRIMARY KEY)`.execute(tx);
       await sql`GRANT INSERT ON harniqo.transaction_probe TO harniqo_control`.execute(tx);
     });
+    await admin.transaction().execute(async tx => {
+      await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+      await sql.raw(await readFile(new URL('./014-deployment-admission.sql', import.meta.url), 'utf8')).execute(tx);
+    });
 
     url.username = 'harniqo_control';
     url.password = runtimePassword;
@@ -100,6 +105,13 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     const receipt = receipts[0];
     assert.deepEqual(receipts[1], receipt);
     assert.equal(reservations, 1);
+    const admissionClient = runtime;
+    await t.test('project manager drains fresh submissions, preserves accepted work and resumes at a new revision', async () => {
+      await verifyDeploymentAdmission(admin, admissionClient, scope, other, deployment,
+        () => acceptRun(admissionClient, scope, session, randomUUID(), request, reserveAndEnqueue),
+        async () => assert.deepEqual(await acceptRun(admissionClient, scope, session, key, request, reserveAndEnqueue), receipt));
+      assert.equal(reservations, 1);
+    });
     assert.deepEqual(await lookupRunSubmission(runtime, scope, session, key), receipt);
     await assert.rejects(acceptRun(runtime, scope, session, key, { ...request, prompt: '改用了其他输入' }, reserveAndEnqueue),
       { code: 'IDEMPOTENCY_CONFLICT' });

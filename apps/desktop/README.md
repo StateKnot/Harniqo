@@ -76,6 +76,11 @@ successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
 
+选择部署后，工作台显示接单策略和当前账号的实际下发可用性。具备管理权限的
+成员可以排空或恢复新接单。每次写入携带原修订和幂等键；发生并发修改时，
+客户端重读当前策略和部署目录。已受理的运行仍可跟随、访问历史或按权限取消。
+较旧平台未提供该策略接口时，工作台仍按原目录能力处理指令。
+
 Opening a Run reads its authorized snapshot with `include_prompt=true&include_output=true`.
 For an active Run the main process follows its authenticated SSE stream from the
 projection’s exact sequence, or replays from zero while the projection is absent.

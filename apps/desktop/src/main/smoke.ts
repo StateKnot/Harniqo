@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'clearHarnessFiles,followHarnessRun,getRuntimeInfo,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,probePlatform,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveHarnessArtifact,selectHarnessFiles,signIn,signOut,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'clearHarnessFiles,followHarnessRun,getRuntimeInfo,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,probePlatform,readDeploymentAdmission,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
@@ -76,6 +76,12 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   if (deniedRun.error !== 'user_action_required') throw new Error('RUN_ACTIVATION_MISMATCH');
   const anonymous = await window.webContents.executeJavaScript('window.harniqo.listHarnessDeployments()') as { error?: string };
   if (anonymous.error !== 'sign_in_required') throw new Error('WORKBENCH_SIGN_IN_REQUIRED');
+  const deniedAdmissionChange = await window.webContents.executeJavaScript(
+    "window.harniqo.setDeploymentAdmission('deployment', 'draining', 1, crypto.randomUUID())",
+  ) as { error?: string };
+  if (deniedAdmissionChange.error !== 'user_action_required') throw new Error('ADMISSION_ACTIVATION_MISMATCH');
+  const anonymousAdmission = await window.webContents.executeJavaScript("window.harniqo.readDeploymentAdmission('deployment')") as { error?: string };
+  if (anonymousAdmission.error !== 'sign_in_required') throw new Error('ADMISSION_SIGN_IN_REQUIRED');
   const anonymousHistory = await window.webContents.executeJavaScript("window.harniqo.listHarnessRuns('deployment')") as { error?: string };
   if (anonymousHistory.error !== 'sign_in_required') throw new Error('WORKBENCH_HISTORY_SIGN_IN_REQUIRED');
   if (Boolean(origin) !== Boolean(badCertificate)) throw new Error('PROBE_SMOKE_ORIGINS_REQUIRED');

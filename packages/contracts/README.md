@@ -19,6 +19,8 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 桌面用 `POST /v1/handshakes`，已登记的 Runner 用 `POST /runner/v1/handshakes`。平台先核验对应的身份、归属和授权，再检查软件最低版本和双方契约版本的精确交集。仅当选中版本被双方明确列出时返回成功。执行代理和 Adapter 的版本由 Runner 在派发前核对；它们不借用用户或 Runner 的平台凭据。
 
+平台使用 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/admission` 返回当前接单策略、修订和当前成员的管理权限。获准成员使用 `PUT`、`Idempotency-Key` 和 `expected_revision` 变更策略。排空状态下，新命令收到 `DEPLOYMENT_DRAINING`，已受理命令可继续执行、取消及用原键查询。同键重放返回原操作回执；最新策略从 GET 读取。陈旧修订返回 `REVISION_CONFLICT`。恢复接单后仍须通过实际运行端健康和授权检查。
+
 ## 运行验证
 
 锁定与正式验收环境为 Python3.12/Linux x86_64，目前仅此组合经过实测。锁中部分传递依赖要求 Python3.11+，不能根据两个直接工具包的最低版本推导整个环境支持 Python3.10。其他 Python/OS/架构需独立兼容验收。

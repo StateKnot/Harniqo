@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopInterface, IdentityConfirmation, MainRuntimeInfo, RuntimeInfo } from '../shared/interface';
+import type { DesktopInterface, DeploymentAdmission, IdentityConfirmation, MainRuntimeInfo, RuntimeInfo } from '../shared/interface';
 
 // Sandboxed preloads cannot load local CommonJS modules; keep the wire name type checked without a runtime import.
 const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
+const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
+const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
 const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
@@ -34,6 +36,11 @@ const desktop: DesktopInterface = Object.freeze({
   },
   signOut: async () => {
     if (navigator.userActivation.isActive) await ipcRenderer.invoke(signOutChannel);
+  },
+  readDeploymentAdmission: (id: string) => ipcRenderer.invoke(readAdmissionChannel, id),
+  setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),

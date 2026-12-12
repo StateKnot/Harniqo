@@ -108,9 +108,53 @@ async function seedDatabase(client, seed) {
   }, ['organization_id', 'project_id', 'principal_id', 'execution_target_id', 'deployment_revision_id', 'workspace_id']);
 }
 
+async function changeDeploymentPermission(directory, args) {
+  const [action, organizationId, projectId, principalId] = args;
+  const scope = [organizationId, projectId, principalId];
+  if (args.length !== 4 || !['grant', 'revoke'].includes(action)
+    || !scope.every(id => typeof id === 'string' && id.length === 36 && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
+    throw new Error('EXPECTED_GRANT_OR_REVOKE_AND_EXACT_ORG_PROJECT_PRINCIPAL');
+  }
+  stage = 'deployment-permission';
+  const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
+  if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
+    || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
+  const pool = new Pool({ connectionString: url.href, max: 1, connectionTimeoutMillis: 5000, statement_timeout: 10000 });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const member = await client.query(`SELECT can_read, can_manage_deployments FROM harniqo.project_memberships
+      WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 FOR UPDATE`, scope);
+    if (member.rowCount !== 1) throw new Error('PROJECT_MEMBER_NOT_FOUND');
+    const granted = action === 'grant';
+    if (granted) {
+      if (!member.rows[0].can_read) throw new Error('PROJECT_READ_REQUIRED');
+      const identity = await client.query(`SELECT 1 FROM harniqo.external_identities
+        WHERE organization_id=$1 AND principal_id=$2 AND enabled LIMIT 1 FOR SHARE`, [organizationId, principalId]);
+      if (!identity.rowCount) throw new Error('ENABLED_ORGANIZATION_IDENTITY_REQUIRED');
+    }
+    const changed = member.rows[0].can_manage_deployments !== granted;
+    if (changed) {
+      const updated = await client.query(`UPDATE harniqo.project_memberships SET can_manage_deployments=$4
+        WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 RETURNING can_manage_deployments`, [...scope, granted]);
+      if (updated.rowCount !== 1 || updated.rows[0].can_manage_deployments !== granted) throw new Error('MEMBERSHIP_UPDATE_FAILED');
+    }
+    await client.query('COMMIT');
+    console.log(JSON.stringify({ ok: true, changed, organizationId, projectId, principalId, canManageDeployments: granted }));
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
 async function main() {
-  const [directory, seedPath] = process.argv.slice(2);
+  const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'deployment-permission') return changeDeploymentPermission(directory, args);
+  if (args.length) throw new Error('EXPECTED_DIRECTORY_AND_SEED');
   const seed = JSON.parse(await privateText(seedPath));
   validateSeed(seed);
   const passwords = Object.fromEntries(await Promise.all(['migrator', 'control', 'worker'].map(async name => {

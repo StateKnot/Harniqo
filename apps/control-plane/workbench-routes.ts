@@ -11,6 +11,7 @@ import {
   readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
+import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
 import { registerAssets } from './workbench-assets/routes.ts';
@@ -25,6 +26,7 @@ const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
+const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
 const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
@@ -39,6 +41,7 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  DeploymentAdmission: contractValidator('DeploymentAdmission'),
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
   StopReceipt: contractValidator('StopReceipt'),
@@ -83,6 +86,8 @@ const problems = {
   CAPABILITY_UNSUPPORTED: [422, 'The selected deployment does not support the required capabilities.'],
   VERSION_INCOMPATIBLE: [409, 'This desktop and platform do not share a supported version.'],
   IDEMPOTENCY_CONFLICT: [409, 'This command key has been used for another request.'],
+  REVISION_CONFLICT: [409, 'The deployment admission revision has changed.'],
+  DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
   CURSOR_EXPIRED: [410, 'This event cursor has expired. Read the Run snapshot before continuing.'],
@@ -124,7 +129,7 @@ function sendProblem(reply: FastifyReply, code: ProblemCode) {
   const problem = {
     code, request_id: randomUUID(), message,
     retry_class: code === 'UPSTREAM_UNAVAILABLE' ? 'idempotent_transport'
-      : code === 'CURSOR_EXPIRED' ? 'after_reconciliation' : 'never',
+      : (code === 'CURSOR_EXPIRED' || code === 'REVISION_CONFLICT') ? 'after_reconciliation' : 'never',
   };
   if (!validateProblem(problem)) throw new Error('invalid_workbench_problem');
   if (code === 'UNAUTHENTICATED') reply.header('www-authenticate', 'Bearer');
@@ -257,6 +262,20 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory);
     return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(target => ({ ...target,
       can_upload: Boolean(options.assets && target.can_upload) })) });
+  });
+  const admissionRoute = projectRoute + '/deployments/:deploymentId/admission';
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(admissionRoute, async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const view = await readDeploymentAdmission(db, scope, identifier(request.params.deploymentId));
+    return sendContract(reply, 'DeploymentAdmission', view);
+  });
+  server.put<{ Params: RouteParams; Querystring: Record<string, unknown> }>(admissionRoute, { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (Object.keys(request.query).length || !validateAdmissionChange(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const receipt = await setDeploymentAdmission(db, scope, identifier(request.params.deploymentId),
+      idempotencyKey(request), request.body);
+    return sendContract(reply, 'DeploymentAdmission', receipt);
   });
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

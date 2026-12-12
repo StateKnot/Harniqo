@@ -56,14 +56,15 @@ export type ReserveAndEnqueue = (
 export class RunStoreError extends Error {
   readonly code:
     'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_FAILED' | 'IDEMPOTENCY_CONFLICT' | 'CAPABILITY_UNSUPPORTED' | 'QUOTA_EXCEEDED'
-    | 'CURSOR_EXPIRED' | 'ARTIFACT_NOT_READY' | 'UPLOAD_EXPIRED' | 'UPSTREAM_UNAVAILABLE';
+    | 'CURSOR_EXPIRED' | 'ARTIFACT_NOT_READY' | 'UPLOAD_EXPIRED' | 'UPSTREAM_UNAVAILABLE'
+    | 'DEPLOYMENT_DRAINING' | 'REVISION_CONFLICT';
   constructor(code: RunStoreError['code']) {
     super(code);
     this.code = code;
   }
 }
 
-function inScope<T>(db: Db, principal: Principal, work: (tx: Tx) => Promise<T>): Promise<T> {
+export function inScope<T>(db: Db, principal: Principal, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction().execute(async (tx) => {
     await sql`SELECT
       set_config('app.organization_id', ${principal.organizationId}, true),
@@ -84,13 +85,14 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
       SELECT t.deployment_id AS id, t.deployment_name AS name, 'hermes' AS harness,
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
-        ${includeHistory ? sql`, (m.can_submit AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop,
-          (m.can_submit AND t.accepts_files AND ${ready}) AS can_upload` : sql``}
+        ${includeHistory ? sql`, (m.can_submit AND a.mode='accepting' AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop,
+          (m.can_submit AND a.mode='accepting' AND t.accepts_files AND ${ready}) AS can_upload` : sql``}
       FROM harniqo.run_targets t
+      JOIN harniqo.deployment_admissions a USING (organization_id, project_id, deployment_id)
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
       WHERE t.organization_id = ${principal.organizationId}
         AND t.principal_id = ${principal.principalId}
-        AND t.enabled AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND ${ready}`}
+        AND t.enabled AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND a.mode='accepting' AND ${ready}`}
       ORDER BY t.deployment_name, t.deployment_id LIMIT 100`.execute(tx);
     return rows;
   });
@@ -154,6 +156,10 @@ export function acceptRun(
         AND t.budget_policy_id = ${request.budget_policy_id}`.execute(tx);
     const target = rows[0];
     if (!target) throw new RunStoreError('NOT_FOUND');
+    const admission = await sql<{ mode: string | null }>`SELECT harniqo.lock_run_admission(
+      ${scope.projectId}::uuid,${sessionId}::uuid,${target.deployment_id}::uuid) AS mode`.execute(tx);
+    if (admission.rows[0]?.mode === 'draining') throw new RunStoreError('DEPLOYMENT_DRAINING');
+    if (admission.rows[0]?.mode !== 'accepting') throw new RunStoreError('NOT_FOUND');
     if (target.input_snapshot_id === request.input_snapshot_id) {
       await sql`INSERT INTO harniqo.input_snapshots (organization_id,project_id,principal_id,id)
         VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${target.input_snapshot_id}) ON CONFLICT DO NOTHING`.execute(tx);

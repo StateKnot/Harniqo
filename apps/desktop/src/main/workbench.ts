@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { DeploymentAdmission, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -100,6 +100,13 @@ function parseTarget(value: unknown): Target {
   };
 }
 
+function parseAdmission(raw: Record<string, unknown>, deploymentId: string): DeploymentAdmission {
+  const { mode, revision } = raw;
+  if (raw.deployment_id !== deploymentId || (mode !== 'accepting' && mode !== 'draining') || typeof raw.can_manage !== 'boolean'
+    || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) throw new WorkbenchError('invalid_workbench_response');
+  return { id: deploymentId, mode, revision, canManage: raw.can_manage };
+}
+
 function usageRecord(value: unknown): HarnessUsageRecord {
   const raw = object(value);
   const cost = object(raw.cost);
@@ -169,6 +176,8 @@ export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private targets = new Map<string, Target>();
   private readonly follows = new Map<string, Follow>();
+  private readonly managedTargets = new Map<string, string>();
+  private readonly changingAdmission = new Set<string>();
   private readonly runs = new Map<string, RunLocation>();
   private readonly submissions = new Map<string, Submission>();
   private readonly acceptedSubmissions = new Map<string, { command: Submission; run: HarnessRun }>();
@@ -196,6 +205,7 @@ export class DesktopWorkbench {
     this.files.close();
     this.accessToken = '';
     this.targets.clear();
+    this.managedTargets.clear();
     this.runs.clear();
     this.submissions.clear();
     this.acceptedSubmissions.clear();
@@ -227,6 +237,10 @@ export class DesktopWorkbench {
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
       throw new WorkbenchError('business_unavailable');
     }
+    if (response.status === 404 && path.endsWith('/admission')) {
+      await response.body?.cancel();
+      throw new WorkbenchError('admission_unavailable');
+    }
     if (response.status === 404 && path.endsWith('/run-submissions:lookup')) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
@@ -244,6 +258,8 @@ export class DesktopWorkbench {
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
+      if (response.status === 409 && path.endsWith('/admission') && problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('admission_revision_changed');
+      if (response.status === 409 && problem.code === 'DEPLOYMENT_DRAINING') throw new WorkbenchError('deployment_draining');
       if (problem.code === 'VERSION_INCOMPATIBLE') throw new WorkbenchError('version_incompatible');
       if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError('quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
@@ -309,10 +325,61 @@ export class DesktopWorkbench {
       const indexed = new Map(targets.map(target => [target.id, target]));
       if (indexed.size !== targets.length) throw new WorkbenchError('invalid_workbench_response');
       this.targets = indexed;
+      for (const [id, scope] of this.managedTargets) {
+        const current = indexed.get(id);
+        if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
+      }
       return { deployments: targets.map(({ id, name, harness, canSubmit, canStop, canUpload }) => ({
         id, name, harness, ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
+    });
+  }
+
+  readAdmission(deploymentId: unknown) {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
+      const target = this.targets.get(deploymentId);
+      if (!target) throw new WorkbenchError('deployment_changed');
+      const scope = projectPath(target);
+      try {
+        const admission = parseAdmission(await this.request(`${scope}/deployments/${deploymentId}/admission`, 200), deploymentId);
+        const current = this.targets.get(deploymentId);
+        if (!current || scope !== projectPath(current)) throw new WorkbenchError('deployment_changed');
+        if (admission.canManage) this.managedTargets.set(deploymentId, scope);
+        else this.managedTargets.delete(deploymentId);
+        return { admission };
+      } catch (error) {
+        this.managedTargets.delete(deploymentId);
+        throw error;
+      }
+    });
+  }
+
+  setAdmission(deploymentId: unknown, mode: unknown, revision: unknown, key: unknown) {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || (mode !== 'accepting' && mode !== 'draining')
+        || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !uuid.test(key)) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const target = this.targets.get(deploymentId);
+      if (!target) throw new WorkbenchError('deployment_changed');
+      const scope = projectPath(target);
+      if (this.managedTargets.get(deploymentId) !== scope) throw new WorkbenchError('access_denied');
+      if (this.changingAdmission.has(deploymentId)) throw new WorkbenchError('admission_busy');
+      this.changingAdmission.add(deploymentId);
+      try {
+        const raw = await this.request(`${scope}/deployments/${deploymentId}/admission`, 200, {
+          method: 'PUT', headers: { 'content-type': 'application/json', 'idempotency-key': key },
+          body: JSON.stringify({ mode, expected_revision: revision }),
+        });
+        const admission = parseAdmission(raw, deploymentId);
+        if (admission.mode !== mode || admission.revision < revision) throw new WorkbenchError('invalid_workbench_response');
+        if (!admission.canManage) this.managedTargets.delete(deploymentId);
+        return { admission };
+      } finally {
+        this.changingAdmission.delete(deploymentId);
+      }
     });
   }
 
@@ -614,7 +681,7 @@ export class DesktopWorkbench {
       } catch (error) {
         if (error instanceof WorkbenchError && [
           'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
-          'budget_exceeded', 'quota_exceeded', 'upload_expired', 'upload_integrity_failed',
+          'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'upload_expired', 'upload_integrity_failed',
           'files_unavailable', 'file_read_failed', 'file_selection_changed',
         ].includes(error.message)) {
           this.submissions.delete(key);

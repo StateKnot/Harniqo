@@ -70,6 +70,8 @@ test('PostgreSQL 17 commits or rolls back authentic pg-boss jobs with the workbe
     const migrations = await Promise.all([
       readFile(new URL('../workbench-store/001-first-run.sql', import.meta.url), 'utf8'),
       readFile(new URL('./003-workbench-queue.sql', import.meta.url), 'utf8'),
+      readFile(new URL('../workbench-store/009-files.sql', import.meta.url), 'utf8'),
+      readFile(new URL('../workbench-store/014-deployment-admission.sql', import.meta.url), 'utf8'),
     ]);
     await owner.transaction().execute(async (tx) => {
       for (const migration of migrations) await sql.raw(migration).execute(tx);

@@ -34,6 +34,23 @@ Bootstrap creates separate migration, API and worker roles with no superuser or 
 
 The initial execution binding has no readiness deadline. A trusted worker must obtain a current authenticated connector readiness response before renewing that deadline and advertising the target to desktop users.
 
+## Assign a deployment manager
+
+Apply migration 014 with the existing bootstrap command before granting deployment management. The initial value of `project_memberships.can_manage_deployments` is false for existing and newly seeded accounts. A deployment administrator grants this permission to the designated project Maintainer using the private workbench directory on the deployment host. Take the organization and project UUIDs from the installed profile and the principal UUID from the verified identity mapping for the intended member.
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  deployment-permission grant "$ORG_ID" "$PROJECT_ID" "$PRINCIPAL_ID"
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  deployment-permission revoke "$ORG_ID" "$PROJECT_ID" "$PRINCIPAL_ID"
+```
+
+Run the first command to grant access. Run the second to withdraw an existing grant. Each command locks the exact membership and returns its three identifiers, `canManageDeployments` and the `changed` flag after commit. Capture the JSON receipt in the deployment administrator's operations log. A grant requires project read access and an enabled OIDC identity for that principal in the same organization. Revocation also works after the identity has been disabled. Repeating either operation is idempotent.
+
+The operator command reads the private `migrator.database-url` file created by `prepare.py`. Keep that file with the deployment administrator. The authorized Maintainer uses their ordinary Harniqo login to drain or resume a provisioned project deployment. Command submission uses the separate `can_submit` permission. Registering a runner, changing a host, or allocating a new execution target requires platform operations access.
+
+Draining closes admission for new instructions. Already accepted Runs keep their recorded target binding and can still start, continue, or receive an authorized stop. Resuming admission allows new commands once the target satisfies its normal readiness and identity checks.
+
 ## Service configuration
 
 Prepare private `api.env`, `worker.env` and `connector.env` files using the corresponding runtime settings.

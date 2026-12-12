@@ -26,6 +26,7 @@ import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
+import { verifyAdmissionHttp } from './workbench-store/deployment-admission.integration.ts';
 
 const host = '127.0.0.1';
 const issuer = 'https://127.0.0.1:10074';
@@ -129,7 +130,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
       './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
       './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
-      './workbench-store/013-attempt-model-usage.sql',
+      './workbench-store/013-attempt-model-usage.sql', './workbench-store/014-deployment-admission.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -384,7 +385,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const handshake = { component: 'desktop', build_id: 'qualification', software_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
     assert.equal((await http('/v1/handshakes', bearer, { ...handshake, software_version: '0.0.9' })).status, 409);
     assert.equal((await http('/v1/handshakes', bearer, handshake)).status, 200);
-    const deployments = await (await http(list, bearer)).json() as { deployments: { session_id: string }[] };
+    const deployments = await (await http(list, bearer)).json() as { deployments: { id: string; session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
       deployments: deployments.deployments.map(target => ({ ...target, can_submit: true, can_stop: true, can_upload: false })),
@@ -455,6 +456,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const receipt = await accepted.json() as { run_id?: string; code?: string };
     assert.equal(accepted.status, 202, receipt.code);
     assert.ok(receipt.run_id);
+    if (!liveCredentials) await verifyAdmissionHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
+      origin + projectPath + '/deployments/' + deployments.deployments[0]!.id + '/admission', bearer, otherPrincipal,
+      () => http(sessionPath + '/runs', bearer, submission, randomUUID()));
     const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);

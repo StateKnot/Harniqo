@@ -3786,6 +3786,59 @@
         "source": "hermes_admission_usage"
       },
       "expected_keyword": "required"
+    },
+    {
+      "id": "valid-DeploymentAdmission",
+      "schema": "DeploymentAdmission",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000123",
+        "mode": "draining",
+        "revision": 2,
+        "can_manage": true
+      }
+    },
+    {
+      "id": "invalid-deployment-mode",
+      "schema": "DeploymentAdmission",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000123",
+        "mode": "healthy",
+        "revision": 2,
+        "can_manage": true
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-DeploymentAdmissionChange",
+      "schema": "DeploymentAdmissionChange",
+      "valid": true,
+      "instance": {
+        "mode": "draining",
+        "expected_revision": 1
+      }
+    },
+    {
+      "id": "invalid-admission-revision",
+      "schema": "DeploymentAdmissionChange",
+      "valid": false,
+      "instance": {
+        "mode": "draining",
+        "expected_revision": 0
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "invalid-admission-authority",
+      "schema": "DeploymentAdmissionChange",
+      "valid": false,
+      "instance": {
+        "mode": "draining",
+        "expected_revision": 1,
+        "can_manage": true
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

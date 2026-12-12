@@ -44,6 +44,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
   const secondarySession = randomUUID();
   const workspace = randomUUID();
   const target = randomUUID();
+  const deploymentId = randomUUID();
   const runtime = randomUUID();
   const request = {
     deployment_revision_id: randomUUID(), configuration_revision_id: randomUUID(), input_snapshot_id: randomUUID(),
@@ -60,14 +61,14 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
         './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
-        '../workbench-store/013-attempt-model-usage.sql']) {
+        '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true)`.execute(tx);
       for (const id of [session, secondarySession]) {
         await sql`INSERT INTO harniqo.run_targets VALUES (
-          ${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${id}, ${workspace}, ${randomUUID()},
+          ${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${id}, ${workspace}, ${id === session ? deploymentId : randomUUID()},
           'Hermes', ${request.deployment_revision_id}, ${request.configuration_revision_id}, ${request.input_snapshot_id},
           ${request.budget_policy_id}, ${target}, true, false)`.execute(tx);
       }
@@ -90,7 +91,14 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
       assert.deepEqual(job.data, { ...scope, runId: receipt.run_id, commandId: receipt.command_id });
       return job.data;
     };
+    const admission = async (mode: 'accepting' | 'draining') => {
+      const updated = await sql`UPDATE harniqo.deployment_admissions SET mode = ${mode}, revision = revision + 1
+        WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId} AND deployment_id = ${deploymentId}
+        RETURNING deployment_id`.execute(owner);
+      assert.equal(updated.rows.length, 1);
+    };
     const job = await submit(session);
+    await admission('draining'); // A previously accepted instruction keeps its immutable target through dispatch.
     assert.deepEqual(await Promise.all([assignHermesJob(worker, job), assignHermesJob(worker, job)]), ['assigned', 'assigned']);
     await consumer.complete(WORKBENCH_RUN_QUEUE, job.runId);
     assert.deepEqual(await listHermesAssignments(worker, scope), [job]);
@@ -226,6 +234,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
       FROM harniqo.attempt_model_usage WHERE run_id = ${job.runId}`.execute(owner);
     assert.deepEqual(usage.rows, [{ precision: 'actual', source: 'hermes_admission_usage',
       input_tokens: '11', output_tokens: '7', total_tokens: '18' }]);
+    await admission('accepting');
     assert.equal(snapshot.run.state, 'succeeded');
     assert.equal(snapshot.run.native_session.native_id, 'harniqo_' + session);
     const history = await readRunEvents(control, scope, job.runId) as {
@@ -304,6 +313,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
 
     const concurrent = await submit(session);
     await assignHermesJob(worker, concurrent);
+    await admission('draining'); // Stop is still allowed while the accepted writer is starting.
     nativeStatus = 'running';
     cancelDuringStart = concurrent;
     await executeHermesAssignment(worker, concurrent, open);
@@ -312,6 +322,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(await executeHermesAssignment(worker, concurrent, open), 'terminal');
     assert.equal((await readRunSnapshot(control, scope, concurrent.runId) as { run: { state: string } }).run.state, 'cancelled');
     assert.equal(stopCalls, 3, 'a late start receipt remains recoverable without overwriting stopping');
+    await admission('accepting');
 
     const next = await submit(session);
     assert.equal(await assignHermesJob(worker, next), 'assigned');
