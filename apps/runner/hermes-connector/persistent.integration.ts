@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { createPersistentDockerAuthority, initializePersistentDockerState } from './persistent.ts';
 
 const execute = promisify(execFile);
-test('one dedicated runtime starts two sequential immutable grants and preserves unknown attempts across restart', { timeout: 30_000 }, async () => {
+test('one dedicated runtime accepts two new grants after 128 stored terminal grants and preserves unknown attempts across restart', { timeout: 30_000 }, async () => {
   assert.equal(process.platform, 'linux');
   const image = process.env.HARNIQO_PERSISTENT_TEST_IMAGE;
   assert.match(image ?? '', /^sha256:[0-9a-f]{64}$/u);
@@ -53,8 +54,28 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
       nativeToken: 'synthetic-native-token-with-no-model-access', stateDirectory: directory, runDeadlineMs: 5000 };
     authority = createPersistentDockerAuthority(options);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
-    const first = identity(1);
-    const second = identity(2);
+    authority.close();
+    const db = new DatabaseSync(join(directory, 'persistent-runtime.sqlite'));
+    const expiredAt = Date.now() - 30_000;
+    const history = Array.from({ length: 128 }, (_, index) => identity(index + 1));
+    try {
+      db.exec('BEGIN');
+      const insert = db.prepare("INSERT INTO grants VALUES (?, ?, ?, 'terminal')");
+      for (const previous of history) insert.run(previous.attemptId, JSON.stringify(previous), expiredAt);
+      db.exec('COMMIT');
+    } finally { db.close(); }
+    const previous = history.at(-1)!;
+    authority = createPersistentDockerAuthority(options);
+    assert.equal(await authority.ready(AbortSignal.timeout(3000)), false, 'a full history without its previous writer receipt stays fenced');
+    const previousDirectory = join(directory, 'grant-' + previous.attemptId);
+    await mkdir(previousDirectory, { mode: 0o700 });
+    await writeFile(join(previousDirectory, 'deadline-' + container + '.json.receipt.json'), JSON.stringify({
+      containerId: container, imageId: image, expiresAt: expiredAt, state: 'stopped', pid: 0, running: false,
+    }), { mode: 0o600 });
+    assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
+    assert.equal(await authority.authorize(previous, AbortSignal.timeout(3000)), null);
+    const first = identity(129);
+    const second = identity(130);
     const admit = async (assignment: ReturnType<typeof identity>) => {
       for (let i = 0; i < 25; i++) {
         const grant = await authority!.authorize(assignment, AbortSignal.timeout(5000));
@@ -93,13 +114,13 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
     // An unexpected already-running writer cannot become a new authorized start.
     await docker(['container', 'start', container]);
-    const uncertain = identity(3);
+    const uncertain = identity(131);
     assert.equal(await authority.authorize(uncertain, AbortSignal.timeout(3000)), null);
     await docker(['container', 'stop', '--time', '1', container]);
     authority.close();
     authority = createPersistentDockerAuthority(options);
     assert.equal(await authority.authorize(uncertain, AbortSignal.timeout(3000)), null);
-    assert.equal(await authority.authorize(identity(4), AbortSignal.timeout(3000)), null);
+    assert.equal(await authority.authorize(identity(132), AbortSignal.timeout(3000)), null);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), false);
     const stopped = (await docker(['container', 'inspect', '--format', '{{.State.Running}} {{.State.Pid}}', container])).stdout.trim();
     assert.equal(stopped, 'false 0');

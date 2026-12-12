@@ -83,7 +83,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT;');
     if (db.prepare('PRAGMA synchronous').get()?.synchronous !== 2) throw new HermesConnectorError('invalid_configuration');
   } catch (error) { db.close(); throw error; }
-  const authorities = new Map<string, Promise<DockerAuthority>>();
+  let loadingAuthority: { assignment: AssignmentIdentity; promise: Promise<DockerAuthority> } | undefined;
   let closed = false;
 
   function bound(identity: AssignmentIdentity): boolean {
@@ -132,8 +132,10 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   }
 
   async function authority(identity: AssignmentIdentity): Promise<DockerAuthority> {
-    const found = authorities.get(identity.attemptId);
-    if (found) return found;
+    if (loadingAuthority) {
+      if (!sameAssignment(loadingAuthority.assignment, identity)) throw new HermesConnectorError('access_denied');
+      return loadingAuthority.promise;
+    }
     const loading = (async () => {
       let grant = existing(identity);
       let created = false;
@@ -145,9 +147,6 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
           if (previous.assignment.leaseGeneration >= identity.leaseGeneration || !await stoppedReceipt(previous)) {
             throw new HermesConnectorError('access_denied');
           }
-        }
-        if (Number(db.prepare('SELECT count(*) AS count FROM grants').get()?.count) >= 128) {
-          throw new HermesConnectorError('unavailable');
         }
         grant = { assignment: identity, expiresAt: Date.now() + options.runDeadlineMs, phase: 'prepared' };
         db.prepare("INSERT INTO grants VALUES (?, ?, ?, 'prepared')")
@@ -181,9 +180,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       db.prepare("UPDATE grants SET phase = 'running' WHERE attempt_id = ?").run(identity.attemptId);
       return current;
     })();
-    authorities.set(identity.attemptId, loading);
+    loadingAuthority = { assignment: identity, promise: loading };
     try { return await loading; }
-    catch (error) { authorities.delete(identity.attemptId); throw error; }
+    catch (error) { if (loadingAuthority?.promise === loading) loadingAuthority = undefined; throw error; }
   }
 
   function stopAuthority(identity: AssignmentIdentity): DockerAuthority | undefined {
@@ -203,7 +202,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       if (Date.now() >= deadline) return false;
       await sleep(100, undefined, { signal });
     }
+    if (closed) return false;
     db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(grant.assignment.attemptId);
+    if (loadingAuthority?.assignment.attemptId === grant.assignment.attemptId) loadingAuthority = undefined;
     return true;
   }
 
@@ -242,8 +243,11 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       try {
         const state = await inspector.inspectRuntime(signal);
         const grant = active();
-        if (!grant) return !state.running && state.pid === 0
-          && Number(db.prepare('SELECT count(*) AS count FROM grants').get()?.count) < 128;
+        if (!grant) {
+          if (state.running || state.pid !== 0) return false;
+          const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+          return !latest || await stoppedReceipt(parseGrant(latest));
+        }
         if (grant.expiresAt <= Date.now()) return false;
         return state.running && await healthy(signal);
       } catch { return false; }

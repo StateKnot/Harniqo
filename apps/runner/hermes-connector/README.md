@@ -2,7 +2,7 @@
 
 This connector accepts the control worker's mTLS requests for one administrator-provisioned native Hermes runtime. The server checks the controller certificate's SHA-256 fingerprint, the exact full assignment, a finite live grant and the fixed runtime binding before invoking its private native Adapter. Requests cannot select a native origin, credential or filesystem path.
 
-`initializeConnectorState(directory)` creates the durable ledger in a new, empty, caller-owned `0700` directory. Normal startup opens this existing ledger with an exclusive SQLite connection, WAL and FULL synchronization. Retain it with the runtime's private state. Do not reset it after a failed request. A persisted `attaching` or `starting` intent without its receipt prevents another native mutation. Reopening the connector preserves that decision. Up to 128 assignments are retained, and a full ledger rejects new admissions until an administrator archives and reconciles it.
+`initializeConnectorState(directory)` creates the durable ledger in a new, empty, caller-owned `0700` directory. Normal startup opens this existing ledger with an exclusive SQLite connection, WAL and FULL synchronization. Retain it with the runtime's private state. Do not reset it after a failed request. A persisted `attaching` or `starting` intent without its receipt prevents another native mutation. Reopening the connector preserves that decision. Terminal assignments remain on disk in the same indexed ledger, available by exact Attempt identity after restart. Admission checks the single active writer and the latest persisted lease generation. Historical row count does not constrain the next admission.
 
 `lookup_start` is a read-only exception to live execution authorization. It uses the same pinned mTLS controller, fixed runtime binding and exact persisted Assignment. The request supplies only `{requestSha256}`, the lowercase SHA-256 of `JSON.stringify([nativeSessionId, text, attemptId])`. A matching persisted start receipt returns `{nativeRunId}` even after execution grant expiry or a connector restart. Unknown assignments, pre-start records and uncertain starts without a durable native ID return `{nativeRunId:null}`; they never authorize, admit, attach, start, renew a grant or allocate a runtime. A digest differing from the recorded start, or an assignment differing from the recorded identity, fails with `identity_mismatch`. A null receipt does not prove the writer is stopped, so the platform retains reconciling state and workspace exclusion. No new ledger schema is needed.
 
@@ -41,7 +41,7 @@ This dedicated-container profile requires an administrator-controlled trust doma
 
 The persistent entry configuration uses the same TLS, container, native credential, state and listener fields. Replace `assignment` and `expiresAt` with the administrator's fixed `binding` and `runDeadlineMs` (1000–120000, normally 90000). The pinned mTLS control worker supplies each complete Assignment. The runtime accepts a strictly newer lease only after the preceding native writer is confirmed stopped and its independent deadline receipt is durable.
 
-Initialize the new empty state directory by calling `initializeConnectorState(directory)` first, then `initializePersistentDockerState(directory)` from `persistent.ts`. Normal startup requires both existing ledgers. The supervisor preserves the immutable grant expiry for each Attempt, prepares an independent deadline before starting the stopped container, and reuses the same native HOME and workspace between confirmed runs. A prepared start whose outcome is uncertain remains blocked until explicit reconciliation. Each ledger retains up to 128 attempts.
+Initialize the new empty state directory by calling `initializeConnectorState(directory)` first, then `initializePersistentDockerState(directory)` from `persistent.ts`. Normal startup requires both existing ledgers. The supervisor preserves the immutable grant expiry for each Attempt, prepares an independent deadline before starting the stopped container, and reuses the same native HOME and workspace between confirmed runs. A prepared start whose outcome is uncertain remains blocked until explicit reconciliation. The supervisor retains grants and deadline receipts on disk. It holds one authority in memory and checks the previous writer’s stopped receipt before reusing the runtime. Include both private ledgers, deadline receipts and file receipts in storage capacity planning and consistent backups.
 
 `GET /connector/v1/ready` uses the same client-certificate pin. It returns the fixed binding and readiness without allocating a grant. The controller can extend its database readiness heartbeat while the exact runtime is ready. Native execution grants retain their original per-Attempt deadline. Cached terminal replies and writer proofs remain available to the exact trusted Assignment after grant expiry, while terminal mutations remain denied.
 
@@ -120,8 +120,11 @@ Worker 必须等 `ArtifactPublisher` 确认数据库发布完成后，才发送 
 ACK 回执丢失可按原清单重试。停止确认、ACK、connector 重开与健康探测都会
 推进符合条件的回收；后台每批最多检查 8 条记录、限时 2 秒，单条回收失败
 不会覆盖已确认终态或阻止服务启动。未发布或未 ACK 的取消输出、未知 writer
-状态，以及发现目录异常的文件均不自动丢弃。现有最多 128 条 ledger 墓碑的
-容量限制保持不变，不自动归档或解除旧 Assignment 的重试保护。
+状态，以及发现目录异常的文件均保留。connector 启动时在事务内将 v1/v2
+日志升级至 v3。待回收记录使用部分索引，后台按 Attempt ID 分页，每处理一条
+保存进度，重启后继续。回收失败的记录保留到后续轮次；确认回收完成的记录
+退出候选索引，原命令和停止证据仍能按 Attempt 查询。连续健康探测之间的后台
+回收至少间隔一秒。磁盘空间耗尽等持久化失败会中止操作，须恢复可写空间后重试。
 
 本实现适用于现有可信专用容器 profile；不是通用不可信宿主目录入口。现有
 容器独立 deadline 上限仍为 120 秒，输入暂存与执行共享该期限；已停止 Attempt

@@ -125,20 +125,22 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     catch { return false; } // Cleanup failure must not replace durable stop/result evidence.
   }
   let reclamationQueued = false;
-  let reclamationCursor = 0;
+  let nextReclamationAt = 0;
   function scheduleReclamation(): void {
-    if (!files || closed || reclamationQueued) return;
+    if (!files || closed || reclamationQueued || performance.now() < nextReclamationAt) return;
     reclamationQueued = true;
     chain = chain.then(async () => {
-      const candidates = journal.stoppedAssignments();
+      const candidates = journal.reclamationCandidates();
       if (!candidates.length) return;
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(2000)]);
-      for (let count = 0; count < Math.min(8, candidates.length) && !signal.aborted; count++) {
-        const assignment = candidates[reclamationCursor % candidates.length]!;
-        reclamationCursor = (reclamationCursor + 1) % candidates.length;
-        await reclaimFiles(assignment, signal);
+      for (const assignment of candidates) {
+        if (signal.aborted) break;
+        journal.recordReclamation(assignment, await reclaimFiles(assignment, signal));
       }
-    }).catch(() => {}).finally(() => { reclamationQueued = false; });
+    }).catch(() => {}).finally(() => {
+      nextReclamationAt = performance.now() + 1000;
+      reclamationQueued = false;
+    });
   }
   scheduleReclamation();
   async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
