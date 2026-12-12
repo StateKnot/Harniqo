@@ -3743,6 +3743,106 @@
         "expected_revision"
       ],
       "additionalProperties": false
+    },
+    "DeploymentProjectPage": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "organization_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "project_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "can_manage": {
+                "const": true
+              }
+            },
+            "required": [
+              "organization_id",
+              "project_id",
+              "can_manage"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "projects",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectDeploymentPage": {
+      "type": "object",
+      "properties": {
+        "deployments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "deployment_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "accepting",
+                  "draining"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "deployment_id",
+              "name",
+              "mode",
+              "revision"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "deployments",
+        "next_cursor"
+      ],
+      "additionalProperties": false
     }
   }
 }

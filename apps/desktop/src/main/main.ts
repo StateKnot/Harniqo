@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
-  READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
+  LIST_MANAGEMENT_PROJECTS_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
   LIST_HARNESS_ARTIFACTS_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
@@ -171,15 +171,25 @@ async function configureAssets(): Promise<void> {
     login?.abort();
     closeWorkbench();
   });
-  ipcMain.handle(READ_DEPLOYMENT_ADMISSION_CHANNEL, (event, ...args: unknown[]) => {
+  ipcMain.handle(LIST_MANAGEMENT_PROJECTS_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
-    return workbench?.readAdmission(args[0]) ?? { ok: false, error: 'sign_in_required' };
+    return workbench?.managementProjects(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(LIST_PROJECT_DEPLOYMENTS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.projectDeployments(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(READ_DEPLOYMENT_ADMISSION_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.readAdmission(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(SET_DEPLOYMENT_ADMISSION_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 4);
-    return workbench?.setAdmission(args[0], args[1], args[2], args[3]) ?? { ok: false, error: 'sign_in_required' };
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 5);
+    return workbench?.setAdmission(args[0], args[1], args[2], args[3], args[4]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(LIST_HARNESS_DEPLOYMENTS_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

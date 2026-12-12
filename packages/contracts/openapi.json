@@ -1764,6 +1764,132 @@
           }
         ]
       }
+    },
+    "/v1/workbench/deployment-projects": {
+      "get": {
+        "operationId": "listDeploymentProjects",
+        "responses": {
+          "200": {
+            "description": "Readable projects this authenticated organization member may currently manage, including projects without active sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentProjectPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments": {
+      "get": {
+        "operationId": "listProjectDeployments",
+        "responses": {
+          "200": {
+            "description": "Shared deployment names and admission state visible to the project manager.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeploymentPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -5517,6 +5643,106 @@
         "required": [
           "mode",
           "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "DeploymentProjectPage": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "organization_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "project_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "can_manage": {
+                  "const": true
+                }
+              },
+              "required": [
+                "organization_id",
+                "project_id",
+                "can_manage"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "projects",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ProjectDeploymentPage": {
+        "type": "object",
+        "properties": {
+          "deployments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "deployment_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "accepting",
+                    "draining"
+                  ]
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "deployment_id",
+                "name",
+                "mode",
+                "revision"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "deployments",
+          "next_cursor"
         ],
         "additionalProperties": false
       }

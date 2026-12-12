@@ -1,0 +1,51 @@
+import { sql } from 'kysely';
+import type { Kysely } from 'kysely';
+import { inScope, RunStoreError } from './index.ts';
+import type { Principal, ProjectPrincipal } from './index.ts';
+import type { DeploymentAdmission } from './deployment-admission.ts';
+
+type Project = { organization_id: string; project_id: string; can_manage: true };
+type Deployment = Pick<DeploymentAdmission, 'deployment_id' | 'mode' | 'revision'> & { name: string };
+
+function checkLimit(limit: number) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
+}
+
+export function listDeploymentProjects(db: Kysely<unknown>, principal: Principal, after: string | null, limit: number) {
+  checkLimit(limit);
+  return inScope(db, principal, async tx => {
+    const { rows } = await sql<Project>`
+      SELECT organization_id, project_id, can_manage_deployments AS can_manage
+      FROM harniqo.project_memberships
+      WHERE organization_id=${principal.organizationId} AND principal_id=${principal.principalId}
+        AND can_read AND can_manage_deployments ${after ? sql`AND project_id>${after}::uuid` : sql``}
+      ORDER BY project_id LIMIT ${limit + 1}`.execute(tx);
+    const projects = rows.slice(0, limit);
+    return { projects, next_cursor: rows.length > limit ? projects.at(-1)!.project_id : null };
+  });
+}
+
+export function listProjectDeployments(db: Kysely<unknown>, scope: ProjectPrincipal, after: string | null, limit: number) {
+  checkLimit(limit);
+  return inScope(db, scope, async tx => {
+    // The same statement distinguishes an empty project from a lost grant.
+    const { rows } = await sql<{ deployments: Deployment[] }>`
+      SELECT COALESCE((
+        SELECT jsonb_agg(to_jsonb(item) ORDER BY item.deployment_id) FROM (
+          SELECT n.deployment_id, n.display_name AS name, a.mode, a.revision
+          FROM harniqo.deployment_directory_names n
+          JOIN harniqo.deployment_admissions a USING (organization_id,project_id,deployment_id)
+          WHERE (n.organization_id,n.project_id)=(m.organization_id,m.project_id)
+            ${after ? sql`AND n.deployment_id>${after}::uuid` : sql``}
+          ORDER BY n.deployment_id LIMIT ${limit + 1}
+        ) item
+      ), '[]'::jsonb) AS deployments
+      FROM harniqo.project_memberships m
+      WHERE (m.organization_id,m.project_id,m.principal_id)=(${scope.organizationId},${scope.projectId},${scope.principalId})
+        AND m.can_read AND m.can_manage_deployments`.execute(tx);
+    if (!rows[0]) throw new RunStoreError('FORBIDDEN');
+    const page = rows[0].deployments;
+    const deployments = page.slice(0, limit);
+    return { deployments, next_cursor: page.length > limit ? deployments.at(-1)!.deployment_id : null };
+  });
+}

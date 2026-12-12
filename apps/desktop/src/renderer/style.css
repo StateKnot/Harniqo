@@ -111,3 +111,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .admission-facts div { display: flex; gap: .5rem; }
 .admission-facts dt { color: #475768; }
 .admission-facts dd { margin: 0; }
+.project-deployments { margin: .75rem 0; padding: .75rem 0; border-block: 1px solid #dfe3e8; }
+.project-deployments summary { cursor: pointer; }
+.project-deployments > button, .project-deployments select { margin: .5rem .75rem .5rem 0; }
+.project-deployments label { display: block; }
+.project-deployments select { max-width: 100%; }
+.project-deployment-list { list-style: none; padding: 0; }
+.project-deployment-list button { width: 100%; text-align: left; margin-bottom: .35rem; }
+.project-deployment-list button[aria-pressed="true"] { border-color: #476b63; }
+.project-deployment-list small { display: block; overflow-wrap: anywhere; }

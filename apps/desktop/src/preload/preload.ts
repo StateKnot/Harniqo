@@ -6,6 +6,8 @@ const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harn
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
+const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
+const projectDeploymentsChannel: typeof import('../shared/interface').LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
@@ -37,10 +39,12 @@ const desktop: DesktopInterface = Object.freeze({
   signOut: async () => {
     if (navigator.userActivation.isActive) await ipcRenderer.invoke(signOutChannel);
   },
-  readDeploymentAdmission: (id: string) => ipcRenderer.invoke(readAdmissionChannel, id),
-  setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string) => {
+  listManagementProjects: (cursor?: string) => ipcRenderer.invoke(managementProjectsChannel, cursor),
+  listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),
+  readDeploymentAdmission: (id: string, projectId?: string) => ipcRenderer.invoke(readAdmissionChannel, id, projectId),
+  setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key);
+    return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),

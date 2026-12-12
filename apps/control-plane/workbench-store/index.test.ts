@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import { RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunEvents, readRunSnapshot } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
 import { verifyDeploymentAdmission } from './deployment-admission.integration.ts';
+import { verifyDeploymentDirectory } from './deployment-directory.integration.ts';
 
 function database(connectionString: string): Kysely<unknown> {
   return new Kysely({ dialect: new PostgresDialect({
@@ -81,6 +82,8 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     url.username = 'harniqo_control';
     url.password = runtimePassword;
     runtime = database(url.href);
+    await t.test('management directory migrates legacy target names and pages current project permissions', async () =>
+      verifyDeploymentDirectory(admin, runtime!));
     const expected = {
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: scope.organizationId,
       project_id: scope.projectId, session_id: session, deployment_revision_id: request.deployment_revision_id,

@@ -16,7 +16,9 @@ const issueText: Record<string, string> = {
   user_action_required: '请点击接单管理按钮进行变更。',
 };
 
-export function useDeploymentAdmission(id: string | undefined, onEligibility: (deployment: HarnessDeployment) => void) {
+type ManagementSelection = { projectId: string; updated: (admission: DeploymentAdmission) => void; lost: () => void; changed: () => void };
+export function useDeploymentAdmission(id: string | undefined, onEligibility?: (deployment: HarnessDeployment) => void, management?: ManagementSelection) {
+  const projectId = management?.projectId;
   const [state, setState] = useState<State>();
   const sequence = useRef(0);
   const writing = useRef(false);
@@ -25,14 +27,19 @@ export function useDeploymentAdmission(id: string | undefined, onEligibility: (d
     writing.current = false;
     if (id) {
       setState({ id, busy: true, blockSubmit: false });
-      void window.harniqo.readDeploymentAdmission(id).catch(unavailable).then(result => {
+      void window.harniqo.readDeploymentAdmission(id, projectId).catch(unavailable).then(result => {
         if (sequence.current !== ticket) return;
+        if (result.ok) management?.updated(result.admission);
+        else if (management && (result.error === 'access_denied' || result.error === 'admission_unavailable')) {
+          management.lost();
+          return;
+        }
         setState(result.ok ? { id, busy: false, admission: result.admission, blockSubmit: result.admission.mode === 'draining' }
           : { id, busy: false, issue: result.error, blockSubmit: false });
       });
     }
     return () => { sequence.current++; };
-  }, [id]);
+  }, [id, projectId]);
   const selected = id && state?.id === id ? state : undefined;
 
   async function synchronize(command?: Change) {
@@ -40,25 +47,31 @@ export function useDeploymentAdmission(id: string | undefined, onEligibility: (d
     writing.current = true;
     const ticket = ++sequence.current;
     setState({ ...selected, busy: true, blockSubmit: !!command || selected.blockSubmit });
-    const result = command ? await window.harniqo.setDeploymentAdmission(id, command.mode, command.revision, command.key)
+    const result = command ? await window.harniqo.setDeploymentAdmission(id, command.mode, command.revision, command.key, projectId)
       .catch(unavailable) : undefined;
     if (sequence.current !== ticket) return;
     // The PUT receipt can be replayed after another operator has changed the policy.
     // Fetch current mode and effective catalog eligibility before offering a new action.
     const [policy, catalog] = await Promise.all([
-      window.harniqo.readDeploymentAdmission(id).catch(unavailable),
-      window.harniqo.listHarnessDeployments().catch(unavailable),
+      window.harniqo.readDeploymentAdmission(id, projectId).catch(unavailable),
+      management ? undefined : window.harniqo.listHarnessDeployments().catch(unavailable),
     ]);
     if (sequence.current !== ticket) return;
     writing.current = false;
-    const target = catalog.ok ? catalog.deployments.find(item => item.id === id) : undefined;
-    if (target) onEligibility(target);
+    if (command) management?.changed();
+    if (policy.ok) management?.updated(policy.admission);
+    else if (management && (policy.error === 'access_denied' || policy.error === 'admission_unavailable')) {
+      management.lost();
+      return;
+    }
+    const target = catalog?.ok ? catalog.deployments.find(item => item.id === id) : undefined;
+    if (target) onEligibility?.(target);
     const mode = policy.ok ? policy.admission.mode : undefined;
     const next: State = { id, busy: false, eligibilityUnknown: target?.canSubmit === undefined,
       blockSubmit: mode === 'draining' || target?.canSubmit === false
         || (target?.canSubmit === undefined && (!!command || selected.blockSubmit)),
       ...(policy.ok ? { admission: policy.admission } : { issue: policy.error }) };
-    if (!target && catalog.ok) {
+    if (!target && catalog?.ok) {
       next.blockSubmit = true;
       next.issue = 'deployment_changed';
       delete next.admission;
@@ -96,17 +109,17 @@ export function useDeploymentAdmission(id: string | undefined, onEligibility: (d
 }
 
 export function AdmissionControls({ deployment, control, disabled }: {
-  deployment: HarnessDeployment; control: ReturnType<typeof useDeploymentAdmission>; disabled: boolean;
+  deployment?: HarnessDeployment; control: ReturnType<typeof useDeploymentAdmission>; disabled: boolean;
 }) {
   const { selected } = control;
   const policy = selected?.admission;
-  const eligible = selected?.eligibilityUnknown ? undefined : deployment.canSubmit;
+  const eligible = selected?.eligibilityUnknown ? undefined : deployment?.canSubmit;
   const effective = selected?.busy && selected.blockSubmit ? '正在确认' : policy?.mode === 'draining' || eligible === false
     ? '暂不可下发' : eligible === true ? '可以下发' : '未知';
   return <div className="workbench-admission">
     <dl className="admission-facts">
       {policy && <div><dt>接单策略</dt><dd>{policy.mode === 'draining' ? '排空中' : '允许接单'}</dd></div>}
-      <div><dt>当前账号下发状态</dt><dd>{effective}</dd></div>
+      {deployment && <div><dt>当前账号下发状态</dt><dd>{effective}</dd></div>}
     </dl>
     {selected?.notice && <p role="status">{selected.notice}</p>}
     {selected?.issue && <p role="status">{issueText[selected.issue] ?? '无法确认部署的接单状态。'}</p>}

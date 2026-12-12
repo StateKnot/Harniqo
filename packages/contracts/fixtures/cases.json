@@ -3839,6 +3839,70 @@
         "can_manage": true
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-DeploymentProjectPage",
+      "schema": "DeploymentProjectPage",
+      "valid": true,
+      "instance": {
+        "projects": [
+          {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002",
+            "can_manage": true
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-DeploymentProjectPage",
+      "schema": "DeploymentProjectPage",
+      "valid": false,
+      "instance": {
+        "projects": [
+          {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002",
+            "can_manage": false
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "valid-ProjectDeploymentPage",
+      "schema": "ProjectDeploymentPage",
+      "valid": true,
+      "instance": {
+        "deployments": [
+          {
+            "deployment_id": "00000000-0000-4000-8000-000000000002",
+            "name": "Hermes",
+            "mode": "draining",
+            "revision": 2
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-ProjectDeploymentPage",
+      "schema": "ProjectDeploymentPage",
+      "valid": false,
+      "instance": {
+        "deployments": [
+          {
+            "deployment_id": "00000000-0000-4000-8000-000000000002",
+            "name": "Hermes",
+            "mode": "running",
+            "revision": 2
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

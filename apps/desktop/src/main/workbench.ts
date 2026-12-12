@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { DeploymentAdmission, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -100,6 +100,29 @@ function parseTarget(value: unknown): Target {
   };
 }
 
+const directoryLimit = 20;
+
+function directoryQuery(cursor: unknown): URLSearchParams {
+  const query = new URLSearchParams({ limit: String(directoryLimit) });
+  if (cursor !== undefined) {
+    if (typeof cursor !== 'string' || !uuid.test(cursor)) throw new WorkbenchError('invalid_workbench_input');
+    query.set('cursor', cursor);
+  }
+  return query;
+}
+
+function directoryCursor(after: unknown, ids: string[], value: unknown): string | null {
+  const next = value === null ? null : identifier(value);
+  if (next !== null && next !== ids.at(-1)) throw new WorkbenchError('invalid_workbench_response');
+  let previous = typeof after === 'string' ? after.toLowerCase() : '';
+  for (const id of ids) {
+    const normalized = id.toLowerCase();
+    if (normalized <= previous) throw new WorkbenchError('invalid_workbench_response');
+    previous = normalized;
+  }
+  return next;
+}
+
 function parseAdmission(raw: Record<string, unknown>, deploymentId: string): DeploymentAdmission {
   const { mode, revision } = raw;
   if (raw.deployment_id !== deploymentId || (mode !== 'accepting' && mode !== 'draining') || typeof raw.can_manage !== 'boolean'
@@ -184,6 +207,11 @@ export class DesktopWorkbench {
   private readonly stops = new Map<string, StopCommand>();
   private readonly origin: string | undefined;
   private negotiated = false;
+  private negotiating: Promise<void> | undefined;
+  private projectRead = 0;
+  private deploymentRead = 0;
+  private projectScopes = new Map<string, string>();
+  private managementPage: { projectId: string; scope: string; ids: Set<string>; grants: Map<string, string> } | undefined;
   private readonly files = new FrozenFileStore();
   private picking = false;
   private selectionScope: string | undefined;
@@ -206,6 +234,8 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.targets.clear();
     this.managedTargets.clear();
+    this.projectScopes.clear();
+    this.managementPage = undefined;
     this.runs.clear();
     this.submissions.clear();
     this.acceptedSubmissions.clear();
@@ -236,6 +266,10 @@ export class DesktopWorkbench {
       const problem = await jsonResponse(response);
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
       throw new WorkbenchError('business_unavailable');
+    }
+    if (response.status === 404 && (path.startsWith('/v1/workbench/deployment-projects?') || /^\/v1\/organizations\/[^/]+\/projects\/[^/]+\/deployments\?/u.test(path))) {
+      await response.body?.cancel();
+      throw new WorkbenchError('management_unavailable');
     }
     if (response.status === 404 && path.endsWith('/admission')) {
       await response.body?.cancel();
@@ -297,25 +331,31 @@ export class DesktopWorkbench {
     }
   }
 
+  private async negotiate() {
+    if (this.negotiated) return;
+    this.negotiating ??= (async () => {
+      const platform = await this.request('/v1/handshakes', 200, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          component: 'desktop', build_id: this.build.sourceCommit, software_version: this.build.appVersion,
+          supported_contract_versions: [contractVersion],
+        }),
+      });
+      identifier(platform.platform_id);
+      identifier(platform.platform_epoch);
+      if (platform.selected_contract_version !== contractVersion || !Array.isArray(platform.supported_contract_versions)
+        || !platform.supported_contract_versions.includes(contractVersion)) {
+        throw new WorkbenchError('version_incompatible');
+      }
+      this.negotiated = true;
+    })().finally(() => { this.negotiating = undefined; });
+    await this.negotiating;
+  }
+
   list() {
     return this.result(async () => {
-      if (!this.negotiated) {
-        const platform = await this.request('/v1/handshakes', 200, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            component: 'desktop', build_id: this.build.sourceCommit, software_version: this.build.appVersion,
-            supported_contract_versions: [contractVersion],
-          }),
-        });
-        identifier(platform.platform_id);
-        identifier(platform.platform_epoch);
-        if (platform.selected_contract_version !== contractVersion || !Array.isArray(platform.supported_contract_versions)
-          || !platform.supported_contract_versions.includes(contractVersion)) {
-          throw new WorkbenchError('version_incompatible');
-        }
-        this.negotiated = true;
-      }
+      await this.negotiate();
       const body = await this.request('/v1/workbench/deployments?include_history=true', 200);
       if (!Array.isArray(body.deployments) || body.deployments.length > maxDeployments) {
         throw new WorkbenchError('invalid_workbench_response');
@@ -336,36 +376,117 @@ export class DesktopWorkbench {
     });
   }
 
-  readAdmission(deploymentId: unknown) {
+  managementProjects(cursor: unknown) {
     return this.result(async () => {
-      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
-      const target = this.targets.get(deploymentId);
-      if (!target) throw new WorkbenchError('deployment_changed');
-      const scope = projectPath(target);
+      const query = directoryQuery(cursor);
+      const ticket = ++this.projectRead;
+      this.deploymentRead++;
+      this.projectScopes.clear();
+      this.managementPage = undefined;
+      await this.negotiate();
+      const raw = await this.request(`/v1/workbench/deployment-projects?${query}`, 200);
+      if (!Array.isArray(raw.projects) || raw.projects.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+      const scopes = new Map<string, string>();
+      let organization: string | undefined;
+      const projects = raw.projects.map(value => {
+        const row = object(value);
+        const project = identifier(row.project_id);
+        const org = identifier(row.organization_id);
+        if (row.can_manage !== true || (organization !== undefined && organization !== org)) throw new WorkbenchError('invalid_workbench_response');
+        organization = org;
+        scopes.set(project, `/v1/organizations/${org}/projects/${project}`);
+        return project;
+      });
+      const nextCursor = directoryCursor(cursor, projects, raw.next_cursor);
+      if (ticket !== this.projectRead) throw new WorkbenchError('deployment_changed');
+      this.signal.signal.throwIfAborted();
+      this.projectScopes = scopes;
+      return { projects, nextCursor };
+    });
+  }
+
+  projectDeployments(projectId: unknown, cursor: unknown) {
+    return this.result(async () => {
+      const query = directoryQuery(cursor);
+      if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new WorkbenchError('invalid_workbench_input');
+      const scope = this.projectScopes.get(projectId);
+      if (!scope) throw new WorkbenchError('access_denied');
+      const ticket = ++this.deploymentRead;
+      this.managementPage = undefined;
       try {
-        const admission = parseAdmission(await this.request(`${scope}/deployments/${deploymentId}/admission`, 200), deploymentId);
-        const current = this.targets.get(deploymentId);
-        if (!current || scope !== projectPath(current)) throw new WorkbenchError('deployment_changed');
-        if (admission.canManage) this.managedTargets.set(deploymentId, scope);
-        else this.managedTargets.delete(deploymentId);
-        return { admission };
+        const raw = await this.request(`${scope}/deployments?${query}`, 200);
+        if (!Array.isArray(raw.deployments) || raw.deployments.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+        const deployments: ManagedDeployment[] = raw.deployments.map(value => {
+          const row = object(value);
+          if (typeof row.name !== 'string' || !row.name.trim() || [...row.name].length > 128 || /[\p{Cc}\p{Cf}]/u.test(row.name)
+            || (row.mode !== 'accepting' && row.mode !== 'draining') || typeof row.revision !== 'number'
+            || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new WorkbenchError('invalid_workbench_response');
+          return { id: identifier(row.deployment_id), name: row.name, mode: row.mode, revision: row.revision };
+        });
+        const ids = deployments.map(row => row.id);
+        const nextCursor = directoryCursor(cursor, ids, raw.next_cursor);
+        if (ticket !== this.deploymentRead || this.projectScopes.get(projectId) !== scope) throw new WorkbenchError('deployment_changed');
+        this.signal.signal.throwIfAborted();
+        this.managementPage = { projectId, scope, ids: new Set(ids), grants: new Map() };
+        return { deployments, nextCursor };
       } catch (error) {
-        this.managedTargets.delete(deploymentId);
+        if (ticket === this.deploymentRead && error instanceof WorkbenchError && error.message === 'access_denied') this.projectScopes.delete(projectId);
         throw error;
       }
     });
   }
 
-  setAdmission(deploymentId: unknown, mode: unknown, revision: unknown, key: unknown) {
+  private admissionContext(id: string, projectId: unknown) {
+    if (projectId !== undefined) {
+      if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new WorkbenchError('invalid_workbench_input');
+      const page = this.managementPage;
+      if (page?.projectId !== projectId || !page.ids.has(id) || page.scope !== this.projectScopes.get(projectId)) {
+        throw new WorkbenchError('access_denied');
+      }
+      return { scope: page.scope, grants: page.grants };
+    }
+    const target = this.targets.get(id);
+    if (!target) throw new WorkbenchError('deployment_changed');
+    return { scope: projectPath(target), grants: this.managedTargets };
+  }
+
+  private revokeAdmission(deploymentId: string, grants: Map<string, string>, projectId: unknown) {
+    grants.delete(deploymentId);
+    if (typeof projectId === 'string' && this.managementPage?.grants === grants) {
+      this.deploymentRead++;
+      this.managementPage = undefined;
+      this.projectScopes.delete(projectId);
+    }
+  }
+
+  readAdmission(deploymentId: unknown, projectId?: unknown) {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
+      const { scope, grants } = this.admissionContext(deploymentId, projectId);
+      try {
+        const admission = parseAdmission(await this.request(`${scope}/deployments/${deploymentId}/admission`, 200), deploymentId);
+        const current = this.admissionContext(deploymentId, projectId);
+        if (current.scope !== scope || current.grants !== grants) throw new WorkbenchError('deployment_changed');
+        if (projectId !== undefined && !admission.canManage) throw new WorkbenchError('access_denied');
+        if (admission.canManage) grants.set(deploymentId, scope);
+        else grants.delete(deploymentId);
+        return { admission };
+      } catch (error) {
+        if (error instanceof WorkbenchError && error.message === 'access_denied') this.revokeAdmission(deploymentId, grants, projectId);
+        else grants.delete(deploymentId);
+        throw error;
+      }
+    });
+  }
+
+  setAdmission(deploymentId: unknown, mode: unknown, revision: unknown, key: unknown, projectId?: unknown) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || (mode !== 'accepting' && mode !== 'draining')
         || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !uuid.test(key)) {
         throw new WorkbenchError('invalid_workbench_input');
       }
-      const target = this.targets.get(deploymentId);
-      if (!target) throw new WorkbenchError('deployment_changed');
-      const scope = projectPath(target);
-      if (this.managedTargets.get(deploymentId) !== scope) throw new WorkbenchError('access_denied');
+      const { scope, grants } = this.admissionContext(deploymentId, projectId);
+      if (grants.get(deploymentId) !== scope) throw new WorkbenchError('access_denied');
       if (this.changingAdmission.has(deploymentId)) throw new WorkbenchError('admission_busy');
       this.changingAdmission.add(deploymentId);
       try {
@@ -375,8 +496,13 @@ export class DesktopWorkbench {
         });
         const admission = parseAdmission(raw, deploymentId);
         if (admission.mode !== mode || admission.revision < revision) throw new WorkbenchError('invalid_workbench_response');
-        if (!admission.canManage) this.managedTargets.delete(deploymentId);
+        const current = this.admissionContext(deploymentId, projectId);
+        if (current.scope !== scope || current.grants !== grants) throw new WorkbenchError('deployment_changed');
+        if (!admission.canManage) this.revokeAdmission(deploymentId, grants, projectId);
         return { admission };
+      } catch (error) {
+        if (error instanceof WorkbenchError && error.message === 'access_denied') this.revokeAdmission(deploymentId, grants, projectId);
+        throw error;
       } finally {
         this.changingAdmission.delete(deploymentId);
       }

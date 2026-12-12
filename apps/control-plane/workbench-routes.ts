@@ -11,6 +11,7 @@ import {
   readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
+import { listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
@@ -41,6 +42,8 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
+  ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
@@ -161,6 +164,14 @@ function queryInteger(value: unknown, fallback: number, min: number, max: number
   return number;
 }
 
+function idPage(query: Record<string, unknown>) {
+  if (Object.keys(query).some(key => key !== 'cursor' && key !== 'limit')) throw new WorkbenchProblem('VALIDATION_FAILED');
+  return {
+    cursor: query.cursor === undefined ? null : identifier(query.cursor),
+    limit: queryInteger(query.limit, 20, 1, 50),
+  };
+}
+
 function streamPosition(query: Record<string, unknown>, header: string | string[] | undefined): number {
   if (Object.keys(query).some(key => key !== 'after')
     || (header !== undefined && (typeof header !== 'string' || !/^(0|[1-9]\d*)$/u.test(header)))) {
@@ -263,6 +274,15 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(target => ({ ...target,
       can_upload: Boolean(options.assets && target.can_upload) })) });
   });
+  server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployment-projects', async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit));
+  });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/deployments', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'ProjectDeploymentPage', await listProjectDeployments(db, scope, cursor, limit));
+  });
   const admissionRoute = projectRoute + '/deployments/:deploymentId/admission';
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(admissionRoute, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
@@ -337,9 +357,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/usage', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
-    if (Object.keys(request.query).some(key => key !== 'cursor' && key !== 'limit')) throw new WorkbenchProblem('VALIDATION_FAILED');
-    const cursor = request.query.cursor === undefined ? null : identifier(request.query.cursor);
-    const limit = queryInteger(request.query.limit, 20, 1, 50);
+    const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'RunUsagePage', await readRunUsage(db, scope, identifier(request.params.runId), cursor, limit));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/stream', async (request, reply) => {

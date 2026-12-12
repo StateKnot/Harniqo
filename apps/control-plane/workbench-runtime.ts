@@ -90,6 +90,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.workbench_budget_reservations') IS NOT NULL
         AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
         AND to_regclass('harniqo.deployment_admissions') IS NOT NULL
+        AND to_regclass('harniqo.deployment_directory_names') IS NOT NULL
         AND to_regclass('harniqo.input_snapshots') IS NOT NULL
         AND to_regclass('harniqo.workbench_uploads') IS NOT NULL
         AND to_regclass('harniqo.workbench_artifacts') IS NOT NULL

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
+import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 
@@ -338,9 +339,10 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <ProjectDeploymentManagement onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
-      {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可用的 Hermes 部署。请联系项目管理员。</p>}
+      {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <form className="workbench-form" onSubmit={submit}>
         <label htmlFor="harness-deployment">Harness 部署</label>
         <select id="harness-deployment" value={deploymentId} disabled={submitting || fileBusy} required onChange={event => changeDeployment(event.currentTarget.value)}>

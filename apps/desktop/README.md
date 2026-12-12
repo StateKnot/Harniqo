@@ -76,6 +76,11 @@ successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
 
+登录后展开「项目部署管理」可分页查看当前账号获准管理的项目。选择项目后，
+从项目目录选择真实部署即可排空或恢复接单。此入口可独立于个人会话使用。
+项目和部署归属来自控制面授权目录，管理列表不会成为可执行目标。切换页面会
+丢弃上一页的授权缓存；平台返回权限变化时客户端重新读取目录。
+
 选择部署后，工作台显示接单策略和当前账号的实际下发可用性。具备管理权限的
 成员可以排空或恢复新接单。每次写入携带原修订和幂等键；发生并发修改时，
 客户端重读当前策略和部署目录。已受理的运行仍可跟随、访问历史或按权限取消。
