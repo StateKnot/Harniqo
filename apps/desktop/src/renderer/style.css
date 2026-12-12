@@ -93,3 +93,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workbench-files p, .workbench-artifacts p { font-size: 0.85rem; overflow-wrap: anywhere; }
 .workbench-files ul, .workbench-artifacts ul { padding-left: 1.25rem; }
 .workbench-files li, .workbench-artifacts li { margin: 0.5rem 0; overflow-wrap: anywhere; }
+
+.run-usage { border-top: 1px solid #dfe3e8; margin-block: 1rem; padding-top: .75rem; overflow-wrap: anywhere; }
+.run-usage summary { cursor: pointer; }
+.run-usage button { margin: .5rem .5rem 0 0; }
+.run-usage-records { padding: 0; list-style: none; }
+.run-usage-records > li { margin: .65rem 0; border-bottom: 1px solid #dfe3e8; padding-bottom: .65rem; }
+.run-usage-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .65rem; }
+.run-usage-fields dt { font-size: .85rem; color: #475768; }
+.run-usage-fields dd { margin: .2rem 0 0; }

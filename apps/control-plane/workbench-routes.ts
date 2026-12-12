@@ -7,7 +7,8 @@ import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot, requestRunStop,
+  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
+  readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
@@ -44,6 +45,7 @@ const responseValidators = {
   RunSnapshot: contractValidator('RunSnapshot'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
+  RunUsagePage: contractValidator('RunUsagePage'),
 };
 
 type DesktopHandshake = {
@@ -313,6 +315,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const limit = queryInteger(request.query.limit, 100, 1, 256);
     const result = await readRunEvents(db, scope, identifier(request.params.runId), after, Math.min(limit, 32));
     return sendContract(reply, 'EventPage', result);
+  });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/usage', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (Object.keys(request.query).some(key => key !== 'cursor' && key !== 'limit')) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const cursor = request.query.cursor === undefined ? null : identifier(request.query.cursor);
+    const limit = queryInteger(request.query.limit, 20, 1, 50);
+    return sendContract(reply, 'RunUsagePage', await readRunUsage(db, scope, identifier(request.params.runId), cursor, limit));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/stream', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

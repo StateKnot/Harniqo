@@ -1,4 +1,5 @@
 import type { NativeEventPage } from '../workbench-connector/event-protocol.ts';
+import { recordAttemptModelUsage, type ModelTokens } from '../workbench-usage/index.ts';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
@@ -473,6 +474,8 @@ export type ConfirmedResult = {
   state: 'succeeded' | 'failed' | 'cancelled';
   reply?: string;
   servedModel?: string;
+  usageModel?: string;
+  tokens?: ModelTokens;
 };
 
 export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result: ConfirmedResult): Promise<boolean> {
@@ -502,6 +505,9 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
       ...source, source_seq: attempt.nativeSourceSeq + count, type: 'attempt.result_observed',
       payload: { outcome: result.state === 'succeeded' ? 'completed' : result.state === 'cancelled' ? 'aborted' : 'failed' },
     });
+    const usageModel = result.usageModel ?? result.servedModel;
+    await recordAttemptModelUsage(tx, { ...job, attemptId }, { nativeRunId: result.nativeRunId,
+      ...(usageModel ? { servedModel: usageModel } : {}), ...(result.tokens ? { tokens: result.tokens } : {}) });
     await transition(tx, job, run, result.state, { writtenEvents: count, output: result.reply ?? '' });
     await sql`UPDATE harniqo.hermes_attempts SET released_at = statement_timestamp(),
       served_model = ${result.servedModel ?? null} WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);

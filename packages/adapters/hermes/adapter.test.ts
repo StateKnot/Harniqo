@@ -94,6 +94,37 @@ test('does not substitute requested model, an earlier answer, or the payload of 
   assert.equal(await adapter.readReply(completed), undefined);
 });
 
+test('attributes terminal tokens to individual authority admissions and recovers the recorded served model', async () => {
+  const first = { object: 'hermes.run', run_id: nativeRunId, session_id: nativeSessionId, status: 'completed', output: 'ok',
+    admission_id: 'a'.repeat(32), execution_generation: 2, model: 'requested-only', usage: {
+      input_tokens: 80, output_tokens: 7, total_tokens: 87, runtime: { model: 'served-A', requested: { model: 'requested-only' } },
+    } };
+  const second = { ...first, run_id: 'run_' + 'a'.repeat(32), admission_id: 'b'.repeat(32), execution_generation: 3,
+    status: 'failed', usage: { input_tokens: 17, output_tokens: 3, total_tokens: 20 }, session_usage: first.usage };
+  const { adapter } = harness({ status: 200, data: first }, { status: 200, data: second },
+    { status: 200, data: { ...second, status: 'cancelled', usage: { input_tokens: 5, output_tokens: 0, total_tokens: 5 } } });
+  assert.deepEqual(await adapter.inspect(nativeRunId, nativeSessionId), { nativeRunId, nativeSessionId, status: 'completed',
+    output: 'ok', model: 'served-A', tokens: { input: 80, output: 7, total: 87 } });
+  assert.deepEqual(await adapter.inspect(second.run_id, nativeSessionId), { nativeRunId: second.run_id, nativeSessionId,
+    status: 'failed', tokens: { input: 17, output: 3, total: 20 } });
+  assert.deepEqual((await adapter.inspect(second.run_id, nativeSessionId)).tokens, { input: 5 });
+});
+
+test('keeps legacy session counters, unreported usage, malformed receipts and requested models unknown', async () => {
+  const scoped = { object: 'hermes.run', run_id: nativeRunId, session_id: nativeSessionId, status: 'completed',
+    output: 'ok', model: 'request', admission_id: 'c'.repeat(32), execution_generation: 1 };
+  const usage = { input_tokens: 9, output_tokens: 2, total_tokens: 11 };
+  for (const overrides of [{ usage, admission_id: undefined }, { usage, execution_generation: 0 },
+    { usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 } }, { usage: {} }, { usage: { ...usage, total_tokens: 12 } },
+    { usage: { ...usage, input_tokens: -1 } }, { usage: { ...usage, output_tokens: '2' } },
+    { session_usage: usage }, { usage, status: 'running' }]) {
+    const { adapter } = harness({ status: 200, data: { ...scoped, ...overrides } });
+    const inspected = await adapter.inspect(nativeRunId, nativeSessionId);
+    assert.equal(inspected.tokens, undefined);
+    assert.equal(inspected.model, undefined);
+  }
+});
+
 test('rejects deleted IDs, conflicting run identities, plaintext remote origins and redirects', async () => {
   const { requests, adapter } = harness(
     { status: 409, data: { error: { code: 'session_deleted', message: 'private diagnostics' } } },

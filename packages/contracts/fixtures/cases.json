@@ -3675,6 +3675,117 @@
         "message": "The upload has expired.",
         "retry_class": "never"
       }
+    },
+    {
+      "id": "valid-run-usage-page",
+      "schema": "RunUsagePage",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000003",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "category": "model",
+            "precision": "actual",
+            "recorded_at": "2026-12-12T01:01:01Z",
+            "model": "fixture-model",
+            "tokens": {
+              "input": 7,
+              "output": 0
+            },
+            "cost": {
+              "precision": "unknown"
+            },
+            "source": "hermes_admission_usage"
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "valid-unknown-attempt-usage",
+      "schema": "AttemptModelUsage",
+      "valid": true,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "unknown",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "cost": {
+          "precision": "unknown"
+        },
+        "source": "unavailable"
+      }
+    },
+    {
+      "id": "invalid-unknown-attempt-usage-zero-tokens",
+      "schema": "AttemptModelUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "unknown",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "cost": {
+          "precision": "unknown"
+        },
+        "tokens": {
+          "total": 0
+        },
+        "source": "unavailable"
+      },
+      "expected_keyword": "not"
+    },
+    {
+      "id": "invalid-unknown-attempt-cost-zero-amount",
+      "schema": "AttemptModelUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "actual",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "tokens": {
+          "input": 7,
+          "output": 0
+        },
+        "cost": {
+          "precision": "unknown",
+          "amount": "0"
+        },
+        "source": "hermes_admission_usage"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "invalid-actual-attempt-without-counters",
+      "schema": "AttemptModelUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "actual",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "cost": {
+          "precision": "unknown"
+        },
+        "source": "hermes_admission_usage"
+      },
+      "expected_keyword": "required"
     }
   ]
 }

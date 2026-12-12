@@ -88,6 +88,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.external_identities') IS NOT NULL
         AND to_regclass('harniqo.runs') IS NOT NULL
         AND to_regclass('harniqo.workbench_budget_reservations') IS NOT NULL
+        AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
         AND to_regclass('harniqo.input_snapshots') IS NOT NULL
         AND to_regclass('harniqo.workbench_uploads') IS NOT NULL
         AND to_regclass('harniqo.workbench_artifacts') IS NOT NULL

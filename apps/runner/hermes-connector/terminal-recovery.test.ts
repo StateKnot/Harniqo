@@ -11,6 +11,8 @@ import { initializeConnectorState, openHermesConnector } from './index.ts';
 import type { HermesConnectorOptions } from './index.ts';
 import { ConnectorJournal } from './journal.ts';
 
+const port = Number(process.env.HARNIQO_TERMINAL_RECOVERY_TEST_PORT ?? 10086);
+assert.ok(Number.isInteger(port) && port >= 10000 && port <= 10100);
 let directory: string;
 let ca: Buffer, cert: Buffer, key: Buffer, clientCert: Buffer, clientKey: Buffer;
 before(async () => {
@@ -77,10 +79,10 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
   let running: ReturnType<typeof openHermesConnector> | undefined;
   const listen = async () => {
     running = openHermesConnector(profile);
-    await new Promise<void>((resolve, reject) => { running!.server.once('error', reject); running!.server.listen(10086, '127.0.0.1', resolve); });
+    await new Promise<void>((resolve, reject) => { running!.server.once('error', reject); running!.server.listen(port, '127.0.0.1', resolve); });
   };
   await listen();
-  const open = createHermesConnector({ origin: 'https://127.0.0.1:10086', ca, cert: clientCert, key: clientKey });
+  const open = createHermesConnector({ origin: 'https://127.0.0.1:' + port, ca, cert: clientCert, key: clientKey });
   const signal = AbortSignal.timeout(10_000);
   await open.ready(signal);
   const execution = await open(identity, signal); assert.ok(execution);

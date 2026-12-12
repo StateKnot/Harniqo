@@ -381,3 +381,34 @@ export async function readRunEvents(
     return { run_id: runId.toLowerCase(), events, next_after: page.at(-1)?.seq ?? after, has_more: row.events.length > limit };
   });
 }
+
+export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: string, after: string | null, limit: number) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
+  return inScope(db, scope, async tx => {
+    await checkMembership(tx, scope, false);
+    const result = await sql<{ records: { attempt_id: string }[] }>`
+      SELECT COALESCE((
+        SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+          'usage_id', u.usage_id, 'attempt_id', u.attempt_id, 'source_id', u.native_run_id,
+          'category', 'model', 'precision', u.precision, 'source', u.source, 'model', u.served_model,
+          'tokens', CASE WHEN u.precision = 'actual' THEN jsonb_build_object(
+            'input', u.input_tokens, 'output', u.output_tokens, 'total', u.total_tokens) END,
+          'cost', jsonb_build_object('precision', 'unknown'),
+          'recorded_at', to_char(u.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        )) ORDER BY u.attempt_id) FROM (
+          SELECT DISTINCT ON (a.attempt_id) a.* FROM harniqo.attempt_model_usage a
+          WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id) =
+                (r.organization_id, r.project_id, r.principal_id, r.id)
+            ${after ? sql`AND a.attempt_id > ${after}::uuid` : sql``}
+          ORDER BY a.attempt_id, (a.precision = 'actual') DESC LIMIT ${limit + 1}
+        ) u
+      ), '[]'::jsonb) AS records
+      FROM harniqo.runs r
+      WHERE (r.organization_id, r.project_id, r.principal_id, r.id) =
+        (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${runId})`.execute(tx);
+    const page = result.rows[0];
+    if (!page) throw new RunStoreError('NOT_FOUND');
+    const records = page.records.slice(0, limit);
+    return { run_id: runId.toLowerCase(), records, next_cursor: page.records.length > limit ? records.at(-1)!.attempt_id : null };
+  });
+}

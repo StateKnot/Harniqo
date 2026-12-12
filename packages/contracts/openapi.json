@@ -1572,6 +1572,86 @@
           }
         }
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/usage": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "run_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readRunUsage",
+        "responses": {
+          "200": {
+            "description": "One effective native model usage observation per Attempt. Unreported usage and unpriced cost remain unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunUsagePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive Attempt ID returned as next_cursor by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5126,6 +5206,151 @@
         },
         "required": [
           "artifacts"
+        ],
+        "additionalProperties": false
+      },
+      "AttemptModelUsage": {
+        "type": "object",
+        "properties": {
+          "usage_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "source_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^run_[0-9a-f]{32}$"
+          },
+          "category": {
+            "const": "model"
+          },
+          "precision": {
+            "enum": [
+              "actual",
+              "unknown"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "tokens": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "output": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "minProperties": 1,
+            "additionalProperties": false
+          },
+          "cost": {
+            "type": "object",
+            "properties": {
+              "precision": {
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "precision"
+            ],
+            "additionalProperties": false
+          },
+          "recorded_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "source": {
+            "enum": [
+              "hermes_admission_usage",
+              "unavailable"
+            ]
+          }
+        },
+        "required": [
+          "usage_id",
+          "attempt_id",
+          "source_id",
+          "category",
+          "precision",
+          "cost",
+          "recorded_at",
+          "source"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "precision": {
+              "const": "actual"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "tokens"
+          ],
+          "properties": {
+            "source": {
+              "const": "hermes_admission_usage"
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "tokens"
+            ]
+          },
+          "properties": {
+            "source": {
+              "const": "unavailable"
+            }
+          }
+        }
+      },
+      "RunUsagePage": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "records": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/AttemptModelUsage"
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "records",
+          "next_cursor"
         ],
         "additionalProperties": false
       }

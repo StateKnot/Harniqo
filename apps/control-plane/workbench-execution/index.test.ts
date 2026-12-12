@@ -59,7 +59,8 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
     await owner.transaction().execute(async tx => {
       for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql']) {
+        './004-hermes-execution.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
+        '../workbench-store/013-attempt-model-usage.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
@@ -132,7 +133,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
         async inspect(id, nativeSessionId) {
           assert.equal(id, nativeRunId);
           assert.equal(nativeSessionId, identity.nativeSessionId);
-          return nativeStatus === 'completed' ? { nativeRunId, nativeSessionId, status: 'completed', output: nativeOutput }
+          return nativeStatus === 'completed' ? { nativeRunId, nativeSessionId, status: 'completed', output: nativeOutput, tokens: { input: 11, output: 7, total: 18 } }
             : { nativeRunId, nativeSessionId, status: 'running' };
         },
         async readReply() { return nativeOutput; },
@@ -221,6 +222,10 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     const snapshot = await readRunSnapshot(control, scope, job.runId) as {
       last_seq: number; run: { state: string; native_session: { native_id: string } };
     };
+    const usage = await sql`SELECT precision, source, input_tokens, output_tokens, total_tokens
+      FROM harniqo.attempt_model_usage WHERE run_id = ${job.runId}`.execute(owner);
+    assert.deepEqual(usage.rows, [{ precision: 'actual', source: 'hermes_admission_usage',
+      input_tokens: '11', output_tokens: '7', total_tokens: '18' }]);
     assert.equal(snapshot.run.state, 'succeeded');
     assert.equal(snapshot.run.native_session.native_id, 'harniqo_' + session);
     const history = await readRunEvents(control, scope, job.runId) as {

@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES } from '../shared/interface';
-import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, WorkspaceResult } from '../shared/interface';
+import type { HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -98,6 +98,34 @@ function parseTarget(value: unknown): Target {
     input_snapshot_id: identifier(target.input_snapshot_id),
     budget_policy_id: identifier(target.budget_policy_id),
   };
+}
+
+function usageRecord(value: unknown): HarnessUsageRecord {
+  const raw = object(value);
+  const cost = object(raw.cost);
+  if (raw.category !== 'model' || cost.precision !== 'unknown' || Object.keys(cost).length !== 1
+    || typeof raw.source_id !== 'string' || !/^run_[0-9a-f]{32}$/u.test(raw.source_id)
+    || typeof raw.recorded_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(raw.recorded_at)
+    || !Number.isFinite(Date.parse(raw.recorded_at))
+    || (raw.model !== undefined && (typeof raw.model !== 'string' || !raw.model.trim() || [...raw.model].length > 200))) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  let measurement: HarnessUsageRecord['measurement'];
+  if (raw.source === 'unavailable' && raw.precision === 'unknown' && raw.tokens === undefined) {
+    measurement = { source: raw.source };
+  } else if (raw.source === 'hermes_admission_usage' && raw.precision === 'actual') {
+    const fields = Object.entries(object(raw.tokens));
+    if (!fields.length) throw new WorkbenchError('invalid_workbench_response');
+    const tokens: { input?: number; output?: number; total?: number } = {};
+    for (const [field, count] of fields) {
+      if ((field !== 'input' && field !== 'output' && field !== 'total') || typeof count !== 'number'
+        || !Number.isSafeInteger(count) || count < 0) throw new WorkbenchError('invalid_workbench_response');
+      tokens[field] = count;
+    }
+    measurement = { source: raw.source, tokens };
+  } else throw new WorkbenchError('invalid_workbench_response');
+  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), nativeRunId: raw.source_id, cost: 'unknown',
+    recordedAt: raw.recorded_at, ...(typeof raw.model === 'string' ? { model: raw.model.replace(/[\p{Cc}\p{Cf}]/gu, '�') } : {}), measurement };
 }
 
 async function jsonResponse(response: Response): Promise<Record<string, unknown>> {
@@ -432,6 +460,35 @@ export class DesktopWorkbench {
       seen.add(id);
     }
     command.snapshotId = identifier(snapshot.id);
+  }
+
+  usage(runId: unknown, cursor: unknown): Promise<WorkspaceResult<HarnessUsagePage>> {
+    return this.result(async () => {
+      if (typeof runId !== 'string' || !uuid.test(runId)
+        || (cursor !== undefined && (typeof cursor !== 'string' || !uuid.test(cursor)))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const location = this.runs.get(runId);
+      if (!location) throw new WorkbenchError('invalid_workbench_input');
+      const query = new URLSearchParams({ limit: '20' });
+      if (cursor !== undefined) query.set('cursor', cursor);
+      const response = await this.request(`${projectPath(location.target)}/runs/${runId}/usage?${query}`, 200);
+      if (response.run_id !== runId || !Array.isArray(response.records) || response.records.length > 20) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      const records = response.records.map(usageRecord);
+      const nextCursor = response.next_cursor === null ? null : identifier(response.next_cursor);
+      if (nextCursor !== null && nextCursor !== records.at(-1)?.attemptId) throw new WorkbenchError('invalid_workbench_response');
+      const seen = new Set<string>();
+      let previous = cursor?.toLowerCase() ?? '';
+      for (const record of records) {
+        const attempt = record.attemptId.toLowerCase();
+        if (attempt <= previous || seen.has(record.id.toLowerCase())) throw new WorkbenchError('invalid_workbench_response');
+        seen.add(record.id.toLowerCase());
+        previous = attempt;
+      }
+      return { records, nextCursor };
+    });
   }
 
   artifacts(runId: unknown) {

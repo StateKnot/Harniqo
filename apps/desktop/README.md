@@ -92,6 +92,11 @@ entry’s reader. A submitted Run keeps its own reader while you inspect history
 Signing out closes both. All credentials, event envelopes and cursors stay in the
 main process.
 
+展开运行详情中的「本次用量」可按执行尝试查看原生模型、上报来源、输入、
+输出和总 token 数。每页最多 20 条。单项未上报时显示未知，原生上报的 0
+保持为 0。费用在取得可归属的价格记录前显示未知。正在执行的 Run 进入终态时，
+已打开的用量页会重新读取，也可以手动刷新。
+
 ### M2-07 文件输入与产物（已实现，待集中验收）
 
 实际执行目标声明 `can_upload: true` 后，工作台可用原生文件选择器添加文件。

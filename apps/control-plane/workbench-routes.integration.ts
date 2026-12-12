@@ -25,6 +25,7 @@ import { WORKBENCH_QUEUE_SCHEMA } from './workbench-queue/index.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
+import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
 
 const host = '127.0.0.1';
 const issuer = 'https://127.0.0.1:10074';
@@ -128,6 +129,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
       './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
       './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
+      './workbench-store/013-attempt-model-usage.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -456,6 +458,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);
+    const usagePath = runPath(receipt.run_id) + '/usage';
+    assert.deepEqual(await (await http(usagePath, bearer)).json(), { run_id: receipt.run_id, records: [], next_cursor: null });
+    assert.equal((await http(usagePath)).status, 401);
+    assert.equal((await http(usagePath, otherPrincipal)).status, 404);
+    assert.equal((await http(usagePath, denied)).status, 403);
+    assert.equal((await http(usagePath + '?limit=51', bearer)).status, 400);
+    assert.equal((await http(usagePath + '?cursor=bad-cursor', bearer)).status, 400);
     assert.equal((await http(projectPath + '/runs/' + receipt.run_id, bearer)).status, 200);
     assert.equal((await http(projectPath + '/runs/' + receipt.run_id, denied)).status, 403);
     const events = await (await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=4', bearer)).json() as { next_after: number };
@@ -543,6 +552,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (!liveCredentials) assert.equal(starts, 1);
+    if (!liveCredentials) {
+      const usageWriter = database(workerUrl);
+      try {
+        await verifyRunUsage(usageWriter, { organizationId, projectId, principalId, runId: receipt.run_id, attemptId: recoveredAttemptId! },
+          nativeRunId, () => http(usagePath, bearer));
+        assert.deepEqual(await (await http(usagePath + '?cursor=' + recoveredAttemptId, bearer)).json(),
+          { run_id: receipt.run_id, records: [], next_cursor: null });
+      } finally { await usageWriter.destroy(); }
+    }
     const finished = await http(projectPath + '/runs/' + receipt.run_id, bearer);
     assert.equal(finished.status, 200);
     assert.equal((await finished.json() as { run: { state: string } }).run.state, 'succeeded');
@@ -717,6 +735,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await revocableStream.expectClosed();
     assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
     assert.equal((await http(streamPath, bearer)).status, 403);
+    assert.equal((await http(usagePath, bearer)).status, 403);
     assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
     assert.equal((await http(outputPath, bearer)).status, 403);

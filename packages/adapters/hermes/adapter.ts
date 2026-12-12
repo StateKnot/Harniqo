@@ -50,7 +50,8 @@ const nonCompletedStatuses = [
 type NonCompletedStatus = typeof nonCompletedStatuses[number];
 const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses);
 
-type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string }>;
+export type HermesTokens = Readonly<{ input?: number; output?: number; total?: number }>;
+type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string; tokens?: HermesTokens }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
 export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus }>);
 export type HermesNativeEvent = Readonly<Record<string, unknown> & { run_id: string; seq: number; event: string }>;
@@ -58,6 +59,31 @@ export type HermesNativeEvent = Readonly<Record<string, unknown> & { run_id: str
 function object(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
+}
+
+function servedModelId(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(value)
+    && !value.includes('://') ? value : undefined;
+}
+
+// The canonical projection reads the settled admission's own usage. The legacy Run
+// projection at the same URL reads session counters and supplies zeros for missing data.
+function admissionUsage(body: Record<string, unknown>): { tokens?: HermesTokens; model?: string } {
+  if (body.object !== 'hermes.run' || typeof body.status !== 'string' || !['completed', 'failed', 'cancelled', 'interrupted'].includes(body.status)
+    || typeof body.admission_id !== 'string' || body.admission_id.length !== 32 || !/^[0-9a-f]{32}$/u.test(body.admission_id)
+    || !Number.isSafeInteger(body.execution_generation) || Number(body.execution_generation) < 1) return {};
+  const usage = object(body.usage);
+  if (!usage) return {};
+  const model = servedModelId(object(usage.runtime)?.model);
+  const metering: { model?: string; tokens?: HermesTokens } = model ? { model } : {};
+  const { input_tokens: input, output_tokens: output, total_tokens: total } = usage;
+  if (typeof input !== 'number' || typeof output !== 'number' || typeof total !== 'number'
+    || ![input, output, total].every(value => Number.isSafeInteger(value) && value >= 0)
+    || !total || input + output !== total) return metering;
+  // A provider may omit usage fields entirely. Hermes then leaves counters at zero.
+  if (input && output) metering.tokens = { input, output, total };
+  else metering.tokens = input ? { input } : { output };
+  return metering;
 }
 
 function parseOrigin(value: string): URL {
@@ -235,10 +261,10 @@ export class HermesAdapter {
     if (body.run_id !== nativeRunId || body.session_id !== nativeSessionId) {
       throw new HermesAdapterError('identity_mismatch', 200);
     }
-    const servedModel = object(body.runtime)?.model;
-    const model = typeof servedModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(servedModel)
-      && !servedModel.includes('://') ? servedModel : undefined;
-    const identity = { nativeRunId, nativeSessionId, ...(model ? { model } : {}) };
+    const usage = admissionUsage(body);
+    const retainedModel = servedModelId(object(body.runtime)?.model);
+    const model = retainedModel && usage.model && retainedModel !== usage.model ? undefined : retainedModel ?? usage.model;
+    const identity = { nativeRunId, nativeSessionId, ...(model ? { model } : {}), ...(usage.tokens ? { tokens: usage.tokens } : {}) };
     if (body.status === 'completed') {
       if (typeof body.output !== 'string' || (Object.hasOwn(body, 'completed') && body.completed !== true)
         || (Object.hasOwn(body, 'partial') && body.partial !== false)

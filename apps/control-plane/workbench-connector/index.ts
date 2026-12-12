@@ -83,7 +83,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       if (effective.aborted) { reject(new HermesConnectorError(transportCode())); return; }
       const outgoing = httpsRequest(new URL(data ? HERMES_CONNECTOR_PATH : '/connector/v1/ready', origin), {
         ...tls, rejectUnauthorized: true, method: data ? 'POST' : 'GET', agent: false, maxHeaderSize: 8192, signal: effective,
-        headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length }
+        headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length, 'x-harniqo-run-tokens': '1' }
           : { 'x-harniqo-event-protocol': String(HERMES_EVENT_PROTOCOL_VERSION) }),
           'cache-control': 'no-store', connection: 'close' },
       }, async response => {
@@ -158,7 +158,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
         }, operationSignal),
         start: (input, operationSignal = signal) => invoke('start', input, operationSignal),
         inspect: (nativeRunId, nativeSessionId, operationSignal = signal) => invoke('inspect', { nativeRunId, nativeSessionId }, operationSignal),
-        readReply: async (run, operationSignal = signal) => (await invoke('read_reply', { run }, operationSignal)).reply ?? undefined,
+        readReply: async ({ tokens: _tokens, ...run }, operationSignal = signal) => (await invoke('read_reply', { run }, operationSignal)).reply ?? undefined,
       },
     };
   };

@@ -2,7 +2,7 @@ import { validNativeEventPage, type NativeEventPage } from '../workbench-connect
 import { FILE_CHUNK_BYTES } from '../workbench-connector/file-protocol.ts';
 import type { ExecutionFile, InputManifest, FileProgress } from '../workbench-connector/file-protocol.ts';
 import { createHash } from 'node:crypto';
-import type { HermesAdapter } from '@harniqo/hermes-adapter';
+import type { HermesAdapter, HermesRun } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
   recordStarted, recordTerminal, recordNativeEvents,
@@ -194,14 +194,25 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
         ? 'pending' : reconcile('execution_binding_unavailable');
     }
 
-    const stop = async () => {
+    const stop = async (observed?: HermesRun) => {
       const proof = await execution.requestStop(run.nativeRunId!, operation);
       if (!proof || proof.writerExited !== true || proof.nativeRunId !== run.nativeRunId
         || (proof.servedModel !== undefined && !validModel(proof.servedModel))) {
         return reconcile('execution_stop_unconfirmed');
       }
+      // A stop can race a last usage report. Read the connector's stopped
+      // observation; a missing measurement cannot undo a proven writer exit.
+      try {
+        const frozen = await hermes.inspect(run.nativeRunId!, identity.nativeSessionId,
+          AbortSignal.any([operation, AbortSignal.timeout(1000)]));
+        if (frozen.nativeRunId === run.nativeRunId && frozen.nativeSessionId === identity.nativeSessionId
+          && frozen.status === 'cancelled') observed = frozen;
+      } catch { /* Keep the last attributed observation if the runtime is offline. */ }
       const persisted = await recordTerminal(db, job, attemptId, {
         nativeRunId: run.nativeRunId!, writerExited: true, state: 'cancelled',
+        ...(observed?.tokens ? { tokens: observed.tokens } : {}),
+        ...(validModel(observed?.model) && (!proof.servedModel || proof.servedModel === observed.model)
+          ? { usageModel: observed.model } : {}),
         ...(proof.servedModel ? { servedModel: proof.servedModel } : {}),
       });
       return persisted ? 'terminal' as const : reconcile('execution_binding_unavailable');
@@ -217,7 +228,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     if (native.nativeRunId !== run.nativeRunId || native.nativeSessionId !== identity.nativeSessionId) {
       return reconcile('native_run_identity_mismatch');
     }
-    if (run.stop_requested && native.status !== 'completed' && native.status !== 'failed') return await stop();
+    if (run.stop_requested && native.status !== 'completed' && native.status !== 'failed') return await stop(native);
     if (execution.readNativeEvents && !run.stop_requested
       && !['closed', 'truncated', 'limited'].includes(run.nativeEventState)) {
       let page: NativeEventPage;
@@ -261,6 +272,8 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       nativeRunId: run.nativeRunId, writerExited: true,
       state: native.status === 'completed' ? 'succeeded' : 'failed',
       ...(reply ? { reply } : {}),
+      ...(native.tokens ? { tokens: native.tokens } : {}),
+      ...(validModel(native.model) ? { usageModel: native.model } : {}),
       ...(validModel(servedModel) ? { servedModel } : {}),
     });
     return persisted ? 'terminal' : await reconcile('execution_binding_unavailable');

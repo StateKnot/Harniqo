@@ -69,6 +69,7 @@ async function verifyRuntime(db: Kysely<unknown>, queue: Queue): Promise<void> {
         AND attname='claim_until' AND NOT attisdropped)
       AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('harniqo.hermes_attempts')
         AND attname='native_event_cursor' AND NOT attisdropped)
+      AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname IN ('harniqo', 'harniqo_queue') AND c.relkind IN ('r', 'p')
           AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS permitted

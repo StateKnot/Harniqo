@@ -4,7 +4,7 @@ import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import type { HermesAdapter } from '../../../packages/adapters/hermes/adapter.ts';
+import type { HermesAdapter, HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
 import {
   HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, HermesConnectorError,
   parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
@@ -48,6 +48,19 @@ export type HermesConnectorOptions = {
 };
 
 export type HermesConnector = { server: Server; close(): Promise<void> };
+
+function retainTerminalMetering(previous: HermesRun | undefined, next: HermesRun): HermesRun {
+  const terminal = ['completed', 'failed', 'cancelled', 'interrupted'];
+  if (!previous || !terminal.includes(previous.status) || !terminal.includes(next.status)
+    || previous.nativeRunId !== next.nativeRunId || previous.nativeSessionId !== next.nativeSessionId) return next;
+  const tokens = previous.tokens || next.tokens ? { ...previous.tokens, ...next.tokens } : undefined;
+  for (const key of ['input', 'output', 'total'] as const) {
+    if (previous.tokens?.[key] !== undefined && next.tokens?.[key] !== undefined && previous.tokens[key] !== next.tokens[key]) {
+      throw new HermesConnectorError('invalid_response');
+    }
+  }
+  return { ...next, ...(!next.model && previous.model ? { model: previous.model } : {}), ...(tokens ? { tokens } : {}) };
+}
 
 async function jsonRequest(request: IncomingMessage): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/iu.test(String(request.headers['content-type'] ?? ''))
@@ -315,7 +328,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       case 'inspect': {
         if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
         if (stored.observedRun?.status === 'completed' || stored.phase === 'terminal') return stored.observedRun;
-        const native = await options.hermes.inspect(message.payload.nativeRunId, message.payload.nativeSessionId, signal);
+        const native = retainTerminalMetering(stored.observedRun,
+          await options.hermes.inspect(message.payload.nativeRunId, message.payload.nativeSessionId, signal));
         parseConnectorResponse(message, { version: 1, assignment, result: native });
         journal.update({ ...stored, observedRun: native });
         return native;
@@ -341,14 +355,14 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           try {
             // Stop control must not wait indefinitely behind an unhealthy native
             // API; the host independently checks the writer's actual resources.
-            observed = await options.hermes.inspect(message.payload.nativeRunId, assignment.nativeSessionId,
-              AbortSignal.any([signal, AbortSignal.timeout(1000)]));
+            observed = retainTerminalMetering(stored.observedRun, await options.hermes.inspect(message.payload.nativeRunId, assignment.nativeSessionId,
+              AbortSignal.any([signal, AbortSignal.timeout(1000)])));
             parseConnectorResponse({ ...message, operation: 'inspect' }, { version: 1, assignment, result: observed });
           } catch (error) {
             // A missing native API is not evidence of completion. The independent
             // host authority may still prove this exact writer stopped.
             if (error instanceof HermesConnectorError) throw error;
-            observed = undefined;
+            observed = stored.observedRun;
           }
         }
         const naturalTerminal = observed?.status === 'completed' || observed?.status === 'failed';
@@ -372,9 +386,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
-            observedRun: naturalTerminal ? observed! : {
+            observedRun: naturalTerminal ? observed! : retainTerminalMetering(observed, {
               nativeRunId: message.payload.nativeRunId, nativeSessionId: assignment.nativeSessionId, status: 'cancelled',
-            } });
+            }) });
           await reclaimFiles(assignment, signal);
         }
         return { proof: naturalTerminal ? null : proof };
@@ -436,10 +450,14 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     const operation = chain.then(async () => {
       signal.throwIfAborted();
       const message = parseConnectorRequest(await body);
-      const result = await execute(message, signal);
-      const envelope = { version: 1, assignment: message.assignment, result };
-      parseConnectorResponse(message, envelope);
-      response(reply, 200, envelope);
+      const envelope = { version: 1, assignment: message.assignment, result: await execute(message, signal) };
+      const result = parseConnectorResponse(message, envelope);
+      if (message.operation === 'inspect' && 'tokens' in result && request.headers['x-harniqo-run-tokens'] !== '1') {
+        const { tokens: _tokens, ...legacy } = result;
+        response(reply, 200, { ...envelope, result: legacy });
+      } else {
+        response(reply, 200, envelope);
+      }
     });
     chain = operation.catch(() => {});
     void operation.catch(error => {

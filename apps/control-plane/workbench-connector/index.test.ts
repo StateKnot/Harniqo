@@ -263,3 +263,17 @@ test('start receipt lookup validates the exact digest request and native identit
       { code: 'invalid_response' });
   }
 });
+
+test('metered inspect accepts terminal scoped counts and excludes raw model usage data', () => {
+  const request = { version: 1, operation: 'inspect' as const, assignment: identity, payload: { nativeRunId, nativeSessionId: identity.nativeSessionId } };
+  const run = { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'failed', model: 'measured-v1' };
+  for (const tokens of [{ input: 1 }, { input: 5, output: 7, total: 12 }]) {
+    const result = { ...run, tokens };
+    assert.deepEqual(parseConnectorResponse(request, { version: 1, assignment: identity, result }), result);
+  }
+  for (const result of [{ ...run, tokens: { total: 0 } }, { ...run, tokens: { input: 1, output: 2, total: 4 } },
+    { ...run, tokens: { input: 3, total: 2 } }, { ...run, tokens: { output: 0.2 } }, { ...run, tokens: {} },
+    { ...run, status: 'running', tokens: { input: 1 } }, { ...run, runtime: { private: 'unpublished' } }]) {
+    assert.throws(() => parseConnectorResponse(request, { version: 1, assignment: identity, result }), { code: 'invalid_response' });
+  }
+});

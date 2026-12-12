@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'clearHarnessFiles,followHarnessRun,getRuntimeInfo,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,probePlatform,readHarnessRun,removeHarnessFile,saveHarnessArtifact,selectHarnessFiles,signIn,signOut,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'clearHarnessFiles,followHarnessRun,getRuntimeInfo,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,probePlatform,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveHarnessArtifact,selectHarnessFiles,signIn,signOut,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;

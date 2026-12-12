@@ -101,10 +101,19 @@ export function sameAssignment(expected: AssignmentIdentity, received: Assignmen
 
 function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | undefined {
   const run = connectorObject(value);
-  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model'])
+  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens'])
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
   if (run.model !== undefined && (typeof run.model !== 'string' || !modelId.test(run.model) || run.model.includes('://'))) return;
+  if (run.tokens !== undefined) {
+    const tokens = connectorObject(run.tokens);
+    if (!tokens || !['completed', 'failed', 'cancelled', 'interrupted'].includes(String(run.status))
+      || !Object.keys(tokens).length || !exactKeys(tokens, [], ['input', 'output', 'total'])
+      || !Object.values(tokens).every(count => typeof count === 'number' && Number.isSafeInteger(count) && count > 0)
+      || typeof tokens.total === 'number' && (Number(tokens.input ?? 0) > tokens.total || Number(tokens.output ?? 0) > tokens.total)
+      || typeof tokens.input === 'number' && typeof tokens.output === 'number' && typeof tokens.total === 'number'
+        && tokens.input + tokens.output !== tokens.total) return;
+  }
   if (run.status === 'completed' ? typeof run.output !== 'string' || run.output.length > HERMES_CONNECTOR_REPLY_LIMIT
     : run.output !== undefined) return;
   return { ...run } as HermesRun;

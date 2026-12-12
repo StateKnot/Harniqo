@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react';
+import type { HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+
+const counts = new Intl.NumberFormat('zh-CN');
+const recordedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
+
+function Observation({ record }: { record: HarnessUsageRecord }) {
+  const { measurement } = record;
+  const tokens = measurement.source === 'hermes_admission_usage' ? measurement.tokens : undefined;
+  const format = (value?: number) => value === undefined ? '未知' : counts.format(value);
+  return <li>
+    <dl className="run-usage-fields">
+      <div><dt>模型</dt><dd><bdi>{record.model ?? '未上报'}</bdi></dd></div>
+      <div><dt>用量来源</dt><dd>{measurement.source === 'hermes_admission_usage' ? 'Hermes 原生上报' : '未取得原生计数'}</dd></div>
+      <div><dt>输入 tokens</dt><dd>{format(tokens?.input)}</dd></div>
+      <div><dt>输出 tokens</dt><dd>{format(tokens?.output)}</dd></div>
+      <div><dt>总 tokens</dt><dd>{format(tokens?.total)}</dd></div>
+      <div><dt>费用</dt><dd>未知</dd></div>
+    </dl>
+    <details><summary>计量记录</summary>
+      <p>记录时间 <time dateTime={record.recordedAt}>{recordedTime.format(new Date(record.recordedAt))}</time></p>
+      <p>执行尝试 <bdi>{record.attemptId}</bdi></p>
+      <p>原生运行 <bdi>{record.nativeRunId}</bdi></p>
+    </details>
+  </li>;
+}
+
+const issues: Record<string, string> = {
+  access_denied: '当前账号无权查看这次运行的用量。',
+  sign_in_required: '登录已过期，请重新登录后查看用量。',
+  history_not_found: '当前平台无法提供这次运行的用量记录。',
+  business_unavailable: '用量接口暂时无法连接。',
+  invalid_workbench_response: '平台返回的用量记录无法读取。',
+};
+
+function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: string | null; terminal: boolean; next: (cursor: string) => void }) {
+  const [page, setPage] = useState<WorkspaceResult<HarnessUsagePage>>();
+  useEffect(() => {
+    let current = true;
+    void window.harniqo.readHarnessRunUsage(runId, cursor ?? undefined)
+      .catch(() => ({ ok: false, error: 'business_unavailable' }) as const)
+      .then(result => { if (current) setPage(result); });
+    return () => { current = false; };
+  }, [runId, cursor]);
+  if (!page) return <p role="status">正在读取用量…</p>;
+  if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
+  if (!page.records.length) return <p>{cursor ? '后续没有用量记录。' : terminal
+    ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
+  return <>
+    <ul className="run-usage-records">{page.records.map(record => <Observation key={record.id} record={record} />)}</ul>
+    {page.nextCursor && <button type="button" onClick={() => next(page.nextCursor!)}>下一页用量</button>}
+  </>;
+}
+
+export function RunUsage({ runId, terminal }: { runId: string; terminal: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const cursor = cursors.at(-1) ?? null;
+  return <details className="run-usage" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>本次用量</summary>
+    {open && <>
+      <button type="button" onClick={() => setRefresh(value => value + 1)}>刷新用量</button>
+      {cursor && <button type="button" onClick={() => setCursors([null])}>用量首页</button>}
+      {cursors.length > 1 && <button type="button" onClick={() => setCursors(previous => previous.slice(0, -1))}>上一页用量</button>}
+      <UsagePage key={String(cursor) + '/' + refresh + '/' + terminal} runId={runId} cursor={cursor} terminal={terminal}
+        next={value => setCursors(previous => [...previous.slice(-31), value])} />
+    </>}
+  </details>;
+}

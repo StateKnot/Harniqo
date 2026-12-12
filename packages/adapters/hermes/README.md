@@ -11,3 +11,18 @@
 Runner 持久化事件时，应让源事件与已消费原生序号的推进保持一致，按已授权事件投影生成客户端可见的内容。工具输出、推理内容和上游诊断可能出现在原生字段中。平台持久事件使用平台自己的序号，供客户端断线恢复。`: stream closed` 只表示订阅结束，Run 的执行结果仍由其状态和会话结果决定。
 
 以上行为对应固定 Hermes 提交 `a382af23f4c067d23463b5781958684c2cda82bc` 的 `gateway/platforms/api_server_runs.py`（`_RunStream`、`_handle_run_events`）和 `gateway/platforms/api_server.py`（`_sse_frame`）。仓库内的准入探针覆盖断开后携带原生游标再次订阅的路径。[Hermes 准入探针](../../../scripts/qualification/probe_hermes.py)
+
+## 单次 Run 的模型用量
+
+`inspect` 从固定版本的 `GET /v1/runs/{id}` 读取已结算 admission 的用量。Adapter 核对 Run 和会话，再根据 `object=hermes.run`、32 位十六进制 `admission_id`、正整数 `execution_generation` 和终态识别这类回执。成功、失败、取消或中断的 Run 均可带有原生已报告的 token 数量。
+
+| 固定版本中的来源 | 数据含义 |
+|---|---|
+| `gateway/run_turn_runner.py` 的 `_run_conversation_with_approval` | Hermes 在执行本次对话前后记录输入和输出计数，将该次执行的增量写入 `captured.usage`。 |
+| `agent/managed_worker.py` 的 `accept_result` 及 worker 的执行回执 | 固定 worker 上报本次执行的 `_turn_input_tokens` 和 `_turn_output_tokens`。owner 把它们投影为本次回执的 `usage`。 |
+| `gateway/platforms/api_server_authority_runs.py` 的 `run_projection` | 用本次 admission ID 取回已保存的 `usage`。`api_server_runs.py` 的 `_durable_run_status` 将该投影与可用的实际运行模型一同返回。 |
+| `gateway/platforms/api_server_runs.py` 的 `_run_usage` | 旧分支直接读取 `session_*` 计数并可能填零。该分支及会话概要中的计数不参与单 Run 记账。 |
+
+Adapter 仅接受相加一致的非负安全整数。Hermes 在供应商未报告用量时也可能保留零值。两项均正时返回 `tokens.input`、`tokens.output` 和 `tokens.total`，只有一项为正时仅返回该项。全零、缺失或矛盾时省略 `tokens`。这些数量描述 Hermes 已记录的用量。供应商账单、折扣和币种需要各自的计费凭据，Run 回执缺少这些信息时金额为未知。
+
+模型取自原生 `runtime.model` 或已结算 admission 的 `usage.runtime.model`。两者冲突时省略模型。顶层 `model`、`requested.model` 和默认配置都不能证明实际服务模型。

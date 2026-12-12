@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
-import { get as httpsGet } from 'node:https';
+import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -198,6 +198,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     let completes = false;
     let loseStopReceipt = true;
     let nativeStalled = false;
+    let nativeCancelled = false;
+    const metering = { input: 17, output: 3, total: 20 };
     const stopProfile: HermesConnectorOptions = {
       ...profile, stateDirectory: stopState,
       authority: {
@@ -222,6 +224,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
             operationSignal!.throwIfAborted();
             operationSignal!.addEventListener('abort', () => reject(new Error('native API stalled')), { once: true });
           });
+          if (nativeCancelled) return { nativeRunId: id, nativeSessionId, status: 'cancelled', tokens: metering, model: 'served' };
           return completes ? { nativeRunId: id, nativeSessionId, status: 'completed', output: 'finished before stop' }
             : { nativeRunId: id, nativeSessionId, status: 'running' };
         },
@@ -240,9 +243,10 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       await new Promise<void>(resolve => running!.server.listen(10085, '127.0.0.1', resolve));
     };
     await listenStop();
-    const legacyReady = await new Promise<unknown>((resolve, reject) => {
-      const request = httpsGet('https://127.0.0.1:10085/connector/v1/ready',
-        { ca: ca!, cert: clientCert!, key: clientKey!, signal, agent: false }, async res => {
+    const legacyCall = (path: string, body?: unknown) => new Promise<unknown>((resolve, reject) => {
+      const request = httpsRequest('https://127.0.0.1:10085' + path,
+        { ca: ca!, cert: clientCert!, key: clientKey!, signal, agent: false, method: body ? 'POST' : 'GET',
+          headers: { 'content-type': 'application/json' } }, async res => {
           try {
             const chunks: Buffer[] = [];
             for await (const chunk of res) chunks.push(chunk as Buffer);
@@ -250,7 +254,9 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
           } catch (error) { reject(error); }
         });
       request.once('error', reject);
+      request.end(body ? JSON.stringify(body) : undefined);
     });
+    const legacyReady = await legacyCall('/connector/v1/ready');
     assert.deepEqual(legacyReady, { version: 1, binding, ready: false, acceptsInputs: false });
     assert.equal((await open.ready(signal)).supportsNativeEvents, true);
     const stopping = await open(identity, signal);
@@ -292,6 +298,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await assert.rejects(stopping.requestStop(nativeRunId, signal), { code: 'access_denied' });
     assert.equal(stopCalls, 0);
     stopAllowed = true;
+    nativeCancelled = true;
+    assert.deepEqual((await stopping.hermes.inspect(nativeRunId, identity.nativeSessionId, signal)).tokens, metering);
     nativeStalled = true;
     await assert.rejects(stopping.requestStop(nativeRunId, signal));
     assert.equal(stopCalls, 1);
@@ -303,7 +311,10 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await assert.rejects(stopRecovery.hermes.start(payload, signal));
     assert.deepEqual(await stopRecovery.requestStop(nativeRunId, signal), { nativeRunId, writerExited: true });
     assert.equal(nativeStarts, 1);
-    assert.equal((await stopRecovery.hermes.inspect(nativeRunId, identity.nativeSessionId, signal)).status, 'cancelled');
+    const cancelledRun = { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'cancelled', model: 'served' };
+    assert.deepEqual(await stopRecovery.hermes.inspect(nativeRunId, identity.nativeSessionId, signal), { ...cancelledRun, tokens: metering });
+    assert.deepEqual(await legacyCall('/connector/v1/hermes', { version: 1, operation: 'inspect', assignment: identity,
+      payload: { nativeRunId, nativeSessionId: identity.nativeSessionId } }), { version: 1, assignment: identity, result: cancelledRun });
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'unavailable', events: [] });
     assert.deepEqual(eventCursors, [undefined, '2'], 'stopped execution never contacts the native API');
     stopAllowed = false;
@@ -316,6 +327,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     // A native completion discovered by the stop request wins over cancellation.
     nativeRunning = true;
     nativeStalled = false;
+    nativeCancelled = false;
     stopAllowed = true;
     completes = true;
     const finishing = await open(other, signal);

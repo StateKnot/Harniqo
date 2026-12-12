@@ -3544,6 +3544,151 @@
         "artifacts"
       ],
       "additionalProperties": false
+    },
+    "AttemptModelUsage": {
+      "type": "object",
+      "properties": {
+        "usage_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^run_[0-9a-f]{32}$"
+        },
+        "category": {
+          "const": "model"
+        },
+        "precision": {
+          "enum": [
+            "actual",
+            "unknown"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "tokens": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "output": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "minProperties": 1,
+          "additionalProperties": false
+        },
+        "cost": {
+          "type": "object",
+          "properties": {
+            "precision": {
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "precision"
+          ],
+          "additionalProperties": false
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "source": {
+          "enum": [
+            "hermes_admission_usage",
+            "unavailable"
+          ]
+        }
+      },
+      "required": [
+        "usage_id",
+        "attempt_id",
+        "source_id",
+        "category",
+        "precision",
+        "cost",
+        "recorded_at",
+        "source"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "precision": {
+            "const": "actual"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "tokens"
+        ],
+        "properties": {
+          "source": {
+            "const": "hermes_admission_usage"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "tokens"
+          ]
+        },
+        "properties": {
+          "source": {
+            "const": "unavailable"
+          }
+        }
+      }
+    },
+    "RunUsagePage": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "records": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/AttemptModelUsage"
+          }
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "records",
+        "next_cursor"
+      ],
+      "additionalProperties": false
     }
   }
 }
