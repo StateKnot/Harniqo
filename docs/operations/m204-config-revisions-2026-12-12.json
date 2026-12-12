@@ -1,0 +1,61 @@
+{
+  "task": "M2-04",
+  "code_commit": "ad3160d3ecf9474bfa7e954916ff7eb3e263ce35",
+  "status": "IMPLEMENTED (configuration and revision slice); parent IN_PROGRESS",
+  "user_flow": "A project manager selects a scoped Hermes option and publishes a revision. New instructions require the matching target and proof. Personal deployment history opens earlier Runs using their original Session and frozen revision.",
+  "checks": [
+    {
+      "scope": "Canonical Draft 2020-12 and generated OpenAPI, 177 fixtures and 15 lifecycle cases.",
+      "private_log": "m204-config-revisions-2026-12-12/contracts.json",
+      "sha256": "9936e8fc2cedf60483a3b6b46ea93f5673341b991916b0c2cb479547e5e7f869"
+    },
+    {
+      "scope": "PostgreSQL 17.11, scoped options and budget preflight, immutable publication, retries, revocation and bootstrap after a revision switch.",
+      "private_log": "m204-config-store-2026-12-12/store-upgrade.log",
+      "sha256": "bcebe547a0e3fbe7307f17a486169309c1470c2ec49666c5eabdf6de3a5adf06"
+    },
+    {
+      "scope": "HTTPS/JWT/real PostgreSQL. Publish via the manager API, run the operator binding command implementation, reject an unconfirmed command and open the previous personal session from deployment history.",
+      "private_log": "m204-config-revisions-2026-12-12/route-revision-final.log",
+      "sha256": "4d74ec86f9e7d1ef33bdd150c82cbdfcbc70724b4bbbf36f8352427c119267f1"
+    },
+    {
+      "scope": "PostgreSQL 17.11 with a controlled runtime heartbeat. A mismatch blocks admission, a matching proof pins the digest, old accepted work retains its revision.",
+      "private_log": "m204-configured-runtime/execution-final.log",
+      "sha256": "8a0cb93663f691e3f1a3513816b5b3e2ecaab5d58d904b1f9aa422b500c97176"
+    },
+    {
+      "scope": "PostgreSQL worker recovery and assignment regression with migrations 016 and 017.",
+      "private_log": "m204-configured-runtime/worker-final.log",
+      "sha256": "f8819e8f451e5cd83cd8b3058c2ca793332fa8d740a3c37e750eb96dafa669ad"
+    },
+    {
+      "scope": "Loopback mTLS, local private files, file limits and controlled container inspection facts.",
+      "private_log": "m204-configured-runtime/connector.log",
+      "sha256": "1dc316a1d477c642571a0884891667da1d16abaabfa586957c5ac3849ffaf675"
+    },
+    {
+      "scope": "Isolated Electron window with a controlled API. Select, save, publish, retry a lost receipt and refresh on withdrawn configuration and membership.",
+      "private_log": "m204-configuration-2026-12-12/desktop-configuration-editor.log",
+      "sha256": "727c3a7259dca008a625b9a6b3bb3b83d82f0907222a64fa7ccdf6b86162d4be"
+    },
+    {
+      "scope": "Desktop management permission, retry and directory regression.",
+      "private_log": "m204-configuration-2026-12-12/desktop-management-regression.log",
+      "sha256": "50fcf2cb5e0173a915c5d0b37243dd1a142d921bdaa09fddb8984b7cc8af3e7a"
+    },
+    {
+      "scope": "Desktop opens the prior session and displays its immutable configuration identity after changing revisions.",
+      "private_log": "m204-config-revisions-2026-12-12/desktop-history.log",
+      "sha256": "09f2e5f82581411e6ef359845bba29362e3d3061eedbdb6dcc4fa1b36a7bb170"
+    }
+  ],
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, loopback HTTPS/JWT/mTLS and an isolated Electron window. No model call or production migration during this development check.",
+  "remaining_implementation": [
+    "Provisioning a managed instance from the desktop, reporting preparation failures and retrying or cleaning up that instance.",
+    "Production Runner registration, VM allocation and isolation belong to M2-01/02. The dedicated Hermes connector currently requires an operator-provisioned container, bounded backing filesystem and private endpoint/credential references."
+  ],
+  "consolidated_acceptance": [
+    "Designated-server migration, Linux container mount and enforcement checks, live model instruction, installed-client revision switching and cross-platform recovery."
+  ]
+}
