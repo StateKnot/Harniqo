@@ -35,6 +35,11 @@ export interface DesktopInterface {
   readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
   readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
+  readonly listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ members: string[]; nextCursor: string | null }>>;
+  readonly listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ preparations: DeploymentPreparation[]; nextCursor: string | null }>>;
+  readonly readDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
+  readonly startDeploymentPreparation: (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
+  readonly changeDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string, action: 'retry' | 'cleanup', revision: number, key: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
@@ -79,6 +84,23 @@ export interface DeploymentConfiguration {
     option: DeploymentConfigurationOption;
   } | null;
   binding_status: 'unpublished' | 'awaiting_binding' | 'ready';
+}
+
+export const PREPARATION_STATES = [
+  'queued', 'preparing', 'awaiting_binding', 'ready', 'failed', 'cleanup_queued', 'cleaning', 'cleaned', 'cleanup_failed',
+] as const;
+export const PREPARATION_DIAGNOSTICS = [
+  'capacity_unavailable', 'target_offline', 'configuration_changed', 'permission_revoked',
+  'preparation_failed', 'binding_timeout', 'active_runs', 'cleanup_failed',
+] as const;
+export interface DeploymentPreparation {
+  preparation_id: string;
+  principal_id: string;
+  deployment_revision_id: string;
+  runtime_instance_id: string;
+  state: typeof PREPARATION_STATES[number];
+  revision: number;
+  diagnostic_code: typeof PREPARATION_DIAGNOSTICS[number] | null;
 }
 
 export interface DeploymentAdmission {
@@ -190,6 +212,11 @@ export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-co
 export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
 export const SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
 export const PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
+export const LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';
+export const LIST_DEPLOYMENT_PREPARATIONS_CHANNEL = 'harniqo:list-deployment-preparations';
+export const READ_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:read-deployment-preparation';
+export const START_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:start-deployment-preparation';
+export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-preparation';
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';

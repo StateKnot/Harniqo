@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import type { DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
 
 const projectId = crypto.randomUUID();
@@ -19,7 +19,45 @@ let publishCalls = 0;
 const denied = { ok: false, error: 'access_denied' } as const;
 const writes: string[] = [];
 const root = document.getElementById('root')!;
-const api: Pick<DesktopInterface, 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+const member = crypto.randomUUID();
+const runtimeId = crypto.randomUUID();
+const preparationId = crypto.randomUUID();
+let preparation: DeploymentPreparation | undefined;
+let startKey = '';
+let starts = 0;
+let readyOnRead = false;
+let cleanupCalls = 0;
+const api: Pick<DesktopInterface, 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+  | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listPreparationMembers: async () => ({ ok: true, members: [member], nextCursor: null }),
+  listDeploymentPreparations: async () => ({ ok: true, preparations: [], nextCursor: null }), // Newly allocated UUID is outside this page.
+  readDeploymentPreparation: async (_project, _deployment, id) => {
+    if (!preparation || preparation.preparation_id !== id) throw new Error('unknown preparation');
+    if (readyOnRead && preparation.state === 'preparing') preparation = { ...preparation, state: 'ready', revision: 4 };
+    return { ok: true, preparation: { ...preparation } };
+  },
+  startDeploymentPreparation: async (project, deployment, principal, revision, key) => {
+    if (project !== projectId || deployment !== deploymentId || member !== principal || revision !== head.published?.deployment_revision_id) throw new Error('wrong target');
+    starts++;
+    if (!startKey) {
+      startKey = key;
+      preparation = { preparation_id: preparationId, principal_id: principal, deployment_revision_id: revision,
+        runtime_instance_id: runtimeId, revision: 2, state: 'failed', diagnostic_code: 'capacity_unavailable' };
+      return { ok: false, error: 'business_unavailable' };
+    }
+    if (startKey !== key || !preparation) throw new Error('duplicate preparation');
+    return { ok: true, preparation: { ...preparation, revision: 1, state: 'queued', diagnostic_code: null } };
+  },
+  changeDeploymentPreparation: async (_project, _deployment, id, action, revision) => {
+    if (!preparation || preparation.preparation_id !== id || preparation.revision !== revision) throw new Error('wrong revision');
+    if (action === 'retry') preparation = { ...preparation, revision: 3, state: 'preparing', diagnostic_code: null };
+    else {
+      cleanupCalls++;
+      preparation = { ...preparation, revision: revision + 1, state: cleanupCalls === 1 ? 'cleanup_failed' : 'cleaned',
+        diagnostic_code: cleanupCalls === 1 ? 'active_runs' : null };
+    }
+    return { ok: true, preparation: { ...preparation } };
+  },
   readDeploymentConfiguration: async () => authorized ? { ok: true, configuration: { ...head } } : denied,
   listDeploymentConfigurationOptions: async () => authorized ? { ok: true, options: approved ? [option] : [], nextCursor: null } : denied,
   saveDeploymentDraft: async (project, deployment, id, revision) => {
@@ -77,6 +115,29 @@ async function run() {
   await until('current GET supersedes replay receipt', () => textIncludes('当前版本已绑定执行目标') && !textIncludes('重试上次操作'));
   if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
 
+  Array.from(root.querySelectorAll('summary')).find(node => node.textContent === '托管实例')!.click();
+  await until('member options', () => !!root.querySelector('option[value="' + member + '"]'));
+  const memberSelect = root.querySelector('option[value="' + member + '"]')!.parentElement as HTMLSelectElement;
+  memberSelect.value = member;
+  memberSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  await until('member eligible', () => Array.from(root.querySelectorAll('button')).some(node => node.textContent === '准备当前版本的实例' && !node.disabled));
+  click('准备当前版本的实例');
+  await until('ambiguous operation recoverable', () => textIncludes('重试未确认的请求'));
+  click('重试未确认的请求');
+  await until('directly reads record outside current page', () => textIncludes(preparationId) && textIncludes('执行节点容量不足。'));
+  click('重试准备');
+  await until('fresh retry status', () => textIncludes('正在准备资源'));
+  readyOnRead = true;
+  await until('pending record reaches ready through polling', () => textIncludes('实例准备完成'));
+  click('清理实例');
+  await until('cleanup confirmation', () => textIncludes('确认清理实例'));
+  click('确认清理实例');
+  await until('active runs protected', () => textIncludes('此实例仍有任务'));
+  click('清理实例');
+  await until('cleanup confirmation after runs finish', () => textIncludes('确认清理实例'));
+  click('确认清理实例');
+  await until('managed cleanup finished', () => textIncludes('清理完成'));
+  if (cleanupCalls !== 2 || starts !== 2) throw new Error('unexpected preparation side effects');
   const beforeWithdrawal = catalogRefreshes;
   head = { ...head, binding_status: 'awaiting_binding' };
   approved = false;
@@ -87,6 +148,6 @@ async function run() {
   authorized = false;
   click('刷新配置与绑定状态');
   await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
-  return { writes, publishCalls, catalogRefreshes };
+  return { writes, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });

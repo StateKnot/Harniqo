@@ -20,13 +20,14 @@ export type HermesWorkerOptions = {
   db: Kysely<unknown>;
   queue: Queue;
   scopes: readonly WorkerScope[];
+  managedScopes?: boolean;
   open: OpenAuthorizedExecution;
   concurrency?: number;
   pollIntervalMs?: number;
   onIssue?: (issue: WorkerIssue) => void;
 };
 
-export type HermesWorker = { stop: () => Promise<void> };
+export type HermesWorker = { stop: () => Promise<void>; replaceScopes: (scopes: readonly WorkerScope[]) => void };
 
 export class HermesWorkerError extends Error {
   readonly code: 'invalid_worker_configuration' | 'worker_unavailable';
@@ -49,7 +50,7 @@ function configuration(options: HermesWorkerOptions) {
   const pollIntervalMs = options.pollIntervalMs ?? 1000;
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8
     || !Number.isInteger(pollIntervalMs) || pollIntervalMs < 100 || pollIntervalMs > 60_000
-    || !Array.isArray(options.scopes) || options.scopes.length < 1 || options.scopes.length > 64) {
+    || !Array.isArray(options.scopes) || (!options.managedScopes && (options.scopes.length < 1 || options.scopes.length > 64))) {
     throw new HermesWorkerError('invalid_worker_configuration');
   }
   const scopes = options.scopes.map(scope => {
@@ -110,12 +111,13 @@ async function recoverable(db: Kysely<unknown>, scope: WorkerScope, after: strin
 }
 
 export async function startHermesWorker(options: HermesWorkerOptions): Promise<HermesWorker> {
-  const { concurrency, pollIntervalMs, scopes } = configuration(options);
+  const { concurrency, pollIntervalMs, scopes: initialScopes } = configuration(options);
+  let scopes = initialScopes;
   const { db, queue, open, onIssue } = options;
   try { await verifyRuntime(db, queue); }
   catch { throw new HermesWorkerError('worker_unavailable'); }
   const stopping = new AbortController();
-  const served = new Set(scopes.map(scopeKey));
+  let served = new Set(scopes.map(scopeKey));
   const cursors = new Map<string, string>();
   let scopeIndex = 0;
 
@@ -137,6 +139,7 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
   }
 
   async function cycle(): Promise<void> {
+    if (!scopes.length) return;
     const pending = new Map<string, HermesJob>();
     try {
       const messages = await queue.fetch<unknown>(WORKBENCH_RUN_QUEUE, { batchSize: concurrency });
@@ -156,8 +159,8 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
         } catch { issue('assignment_unavailable', job); }
       }));
     } catch { issue('queue_unavailable'); }
-    if (stopping.signal.aborted) return;
-    const scope = scopes[scopeIndex]!;
+    if (stopping.signal.aborted || !scopes.length) return;
+    const scope = scopes[scopeIndex % scopes.length]!;
     scopeIndex = (scopeIndex + 1) % scopes.length;
     const key = scopeKey(scope);
     try {
@@ -182,6 +185,12 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
     }
   })();
   return Object.freeze({
+    replaceScopes(next: readonly WorkerScope[]) {
+      const checked = configuration({ ...options, scopes: next }).scopes;
+      served = new Set(checked.map(scopeKey));
+      scopes = checked;
+      for (const key of cursors.keys()) if (!served.has(key)) cursors.delete(key);
+    },
     async stop() {
       stopping.abort();
       await running;

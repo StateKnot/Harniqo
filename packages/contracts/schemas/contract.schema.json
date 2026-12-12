@@ -4064,6 +4064,157 @@
         "expected_revision"
       ],
       "additionalProperties": false
+    },
+    "ManagedPreparation": {
+      "type": "object",
+      "properties": {
+        "preparation_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "runtime_instance_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "preparing",
+            "awaiting_binding",
+            "ready",
+            "failed",
+            "cleanup_queued",
+            "cleaning",
+            "cleaned",
+            "cleanup_failed"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "diagnostic_code": {
+          "enum": [
+            null,
+            "capacity_unavailable",
+            "target_offline",
+            "configuration_changed",
+            "permission_revoked",
+            "preparation_failed",
+            "binding_timeout",
+            "active_runs",
+            "cleanup_failed"
+          ]
+        }
+      },
+      "required": [
+        "preparation_id",
+        "principal_id",
+        "deployment_revision_id",
+        "runtime_instance_id",
+        "state",
+        "revision",
+        "diagnostic_code"
+      ],
+      "additionalProperties": false
+    },
+    "ManagedPreparationPage": {
+      "type": "object",
+      "properties": {
+        "preparations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManagedPreparation"
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "preparations",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "PreparationMemberPage": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "principal_id": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "required": [
+              "principal_id"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "members",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "CreateManagedPreparation": {
+      "type": "object",
+      "properties": {
+        "principal_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "principal_id",
+        "deployment_revision_id"
+      ],
+      "additionalProperties": false
+    },
+    "ChangeManagedPreparation": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "expected_revision"
+      ],
+      "additionalProperties": false
     }
   }
 }

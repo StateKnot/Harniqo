@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PreparationPanel } from './deployment-preparations';
 import type { DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
 type Props = { projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
@@ -117,6 +118,9 @@ function ConfigurationEditor({ projectId, deploymentId, onLost, onPublished }: P
         </dl>
         <details><summary>已发布配置 · {published.option.model}</summary><OptionFacts option={published.option} /></details>
       </>}
+      <PreparationPanel projectId={projectId} deploymentId={deploymentId}
+        publishedRevision={published?.deployment_revision_id} onLost={onLost}
+        onAvailability={() => { onPublished(); void synchronize(cursors); }} />
       <h5>配置草稿</h5>
       <p>当前编辑版本 {current.revision}</p>
       {draft ? <details><summary>已保存草稿 · {draft.model}</summary><OptionFacts option={draft} /></details> : <p>尚未保存草稿。</p>}

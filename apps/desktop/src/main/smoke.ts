@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'clearHarnessFiles,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'changeDeploymentPreparation,clearHarnessFiles,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
@@ -77,6 +77,8 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const anonymous = await window.webContents.executeJavaScript('window.harniqo.listHarnessDeployments()') as { error?: string };
   if (anonymous.error !== 'sign_in_required') throw new Error('WORKBENCH_SIGN_IN_REQUIRED');
   for (const write of [
+    "window.harniqo.startDeploymentPreparation('project', 'deployment', 'member', 'revision', crypto.randomUUID())",
+    "window.harniqo.changeDeploymentPreparation('project', 'deployment', 'operation', 'cleanup', 1, crypto.randomUUID())",
     "window.harniqo.saveDeploymentDraft('project', 'deployment', 'option', 0, crypto.randomUUID())",
     "window.harniqo.publishDeploymentRevision('project', 'deployment', 1, crypto.randomUUID())",
     "window.harniqo.setDeploymentAdmission('deployment', 'draining', 1, crypto.randomUUID())",

@@ -9,6 +9,7 @@ import { RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunE
 import type { ProjectPrincipal } from './index.ts';
 import { verifyDeploymentAdmission } from './deployment-admission.integration.ts';
 import { verifyDeploymentConfiguration } from './deployment-configuration.integration.ts';
+import { verifyManagedPreparations } from './managed-preparations.integration.ts';
 import { verifyDeploymentDirectory } from './deployment-directory.integration.ts';
 
 function database(connectionString: string): Kysely<unknown> {
@@ -51,6 +52,7 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     await admin.transaction().execute(async (tx) => {
       await sql`CREATE ROLE harniqo_migrator NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`CREATE ROLE harniqo_control LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(runtimePassword)}`.execute(tx);
+      await sql`CREATE ROLE harniqo_provisioner LOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
       await sql`GRANT CREATE ON DATABASE harniqo_workbench_test TO harniqo_migrator`.execute(tx);
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
@@ -94,12 +96,14 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       verifyDeploymentDirectory(admin, runtime!));
     await admin.transaction().execute(async tx => {
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
-      for (const file of ['./016-deployment-configuration.sql','./017-configured-execution.sql']) {
+      for (const file of ['./016-deployment-configuration.sql','./017-configured-execution.sql','./018-managed-preparations.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
     });
     await t.test('managers publish operator-approved revisions and bootstrap preserves bound successor Sessions', async () =>
       verifyDeploymentConfiguration(admin, runtime!));
+    await t.test('managed preparation binds and drains the exact member runtime across retries', async () =>
+      verifyManagedPreparations(admin,runtime!));
     const expected = {
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: scope.organizationId,
       project_id: scope.projectId, session_id: session, deployment_revision_id: request.deployment_revision_id,

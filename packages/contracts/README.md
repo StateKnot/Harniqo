@@ -27,6 +27,8 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 个人部署目录返回 `has_previous_sessions: true` 时，客户端可在会话运行列表传 `include_deployment_history=true` 读取该成员在同一项目部署下的历次运行。每条记录提供原 `session_id`，分页游标只适用于签发它的会话与查询范围。
 
+项目部署管理员使用 `GET …/deployments/{id}/preparation-members` 选择已获准下发的成员，向同一部署的 `POST …/preparations` 提交成员和已发布修订 ID。列表、单条读取、重试与清理均在同一部署范围内。写操作携带 `Idempotency-Key`，重试和清理还需提供看到的准备记录版本。回执标识同一操作，随后从单条 GET 读取当前状态和诊断码。主机的文件路径、服务凭据和控制租约仅在运维端流转。
+
 ## 运行验证
 
 锁定与正式验收环境为 Python3.12/Linux x86_64，目前仅此组合经过实测。锁中部分传递依赖要求 Python3.11+，不能根据两个直接工具包的最低版本推导整个环境支持 Python3.10。其他 Python/OS/架构需独立兼容验收。

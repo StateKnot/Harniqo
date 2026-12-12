@@ -203,3 +203,58 @@ test('configuration rejects cross-scope requests, malformed choices and inconsis
   assert.equal(calls, afterRevocation);
   client.close();
 });
+
+test('preparation commands use scoped management, explicit revisions and safe identities', async () => {
+  const memberId = randomUUID();
+  const preparationId = randomUUID();
+  const revisionId = randomUUID();
+  const receipt = { principal_id: memberId, preparation_id: preparationId, deployment_revision_id: revisionId,
+    runtime_instance_id: randomUUID(), revision: 1, state: 'queued', diagnostic_code: null };
+  const key = randomUUID();
+  const base = projectPath(first) + '/' + firstDeployment;
+  let denied = false;
+  let missing = false;
+  let calls = 0;
+  let invalid = false;
+  const manager = fixture((url, init) => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname === projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    calls++;
+    if (denied) return new Response(null, { status: 403 });
+    if (missing) return new Response(null, { status: 404 });
+    if (url.pathname === base + '/preparation-members') {
+      assert.equal(url.searchParams.get('limit'), '20');
+      return Response.json({ members: [{ principal_id: memberId }], next_cursor: null });
+    }
+    if (init.method === 'POST') {
+      assert.equal(new Headers(init.headers).get('idempotency-key'), key);
+      if (url.pathname === base + '/preparations') assert.deepEqual(JSON.parse(String(init.body)), { principal_id: memberId, deployment_revision_id: revisionId });
+      else {
+        assert.equal(url.pathname, base + '/preparations/' + preparationId + '/cleanup');
+        assert.deepEqual(JSON.parse(String(init.body)), { expected_revision: 1 });
+        return Response.json({code:'REVISION_CONFLICT'}, {status:409});
+      }
+    }
+    if (url.pathname === base + '/preparations' && !init.method) return Response.json({preparations:[receipt], next_cursor:null});
+    return Response.json(invalid ? { ...receipt, diagnostic_code: 'private server message' } : { ...receipt, operator_path: 'private' });
+  });
+  assert.deepEqual(await manager.preparationMembers(first,firstDeployment), {ok:false,error:'access_denied'});
+  await selectManagementPage(manager);
+  assert.deepEqual(await manager.preparationMembers(first,firstDeployment), {ok:true,members:[memberId],nextCursor:null});
+  assert.deepEqual(await manager.preparations(first,firstDeployment), {ok:true,preparations:[receipt],nextCursor:null});
+  assert.deepEqual(await manager.startPreparation(first,firstDeployment,memberId,revisionId,key), {ok:true,preparation:receipt});
+  assert.deepEqual(await manager.readPreparation(first,firstDeployment,preparationId), {ok:true,preparation:receipt});
+  assert.deepEqual(await manager.readPreparation(first,firstDeployment,randomUUID()), {ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await manager.changePreparation(first,firstDeployment,preparationId,'cleanup',1,key), {ok:false,error:'preparation_conflict'});
+  assert.deepEqual(await manager.changePreparation(first,firstDeployment,preparationId,'unsafe',1,key), {ok:false,error:'invalid_workbench_input'});
+  invalid = true;
+  assert.deepEqual(await manager.readPreparation(first,firstDeployment,preparationId), {ok:false,error:'invalid_workbench_response'});
+  missing = true;
+  assert.deepEqual(await manager.preparations(first,firstDeployment), {ok:false,error:'preparation_unavailable'});
+  denied = true;
+  assert.deepEqual(await manager.preparations(first,firstDeployment), {ok:false,error:'access_denied'});
+  const before = calls;
+  assert.deepEqual(await manager.startPreparation(first,firstDeployment,memberId,revisionId,key), {ok:false,error:'access_denied'});
+  assert.equal(calls,before);
+  manager.close();
+});

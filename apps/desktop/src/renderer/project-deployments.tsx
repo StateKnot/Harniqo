@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ManagedDeployment, WorkspaceResult } from '../shared/interface';
+import { PageButtons, usePages, type Pages } from './directory-pages';
 import { DeploymentConfigurationPanel } from './deployment-configuration';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 
@@ -7,26 +8,6 @@ type ChangeListener = { onChange: (deploymentId: string) => void; onPublished: (
 
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 
-function usePages() {
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [refresh, setRefresh] = useState(0);
-  const cursor = cursors.at(-1) ?? null;
-  return {
-    cursor, key: String(cursor) + '/' + refresh, hasPrevious: cursors.length > 1,
-    next: (value: string) => setCursors(past => past.at(-1) === value ? past : [...past.slice(-31), value]),
-    previous: () => setCursors(past => past.length > 1 ? past.slice(0, -1) : past),
-    first: () => setCursors([null]), reload: () => setRefresh(value => value + 1),
-  };
-}
-type Pages = ReturnType<typeof usePages>;
-
-function PageButtons({ pages, next }: { pages: Pages; next: string | null }) {
-  return <div className="workbench-history-pages">
-    {pages.cursor && <button type="button" onClick={pages.first}>首页</button>}
-    {pages.hasPrevious && <button type="button" onClick={pages.previous}>上一页</button>}
-    {next && <button type="button" onClick={() => pages.next(next)}>下一页</button>}
-  </div>;
-}
 function DirectoryError({ error }: { error: string }) {
   const text = error === 'management_unavailable' ? '当前平台未提供项目部署目录。'
     : error === 'access_denied' ? '当前账号没有此项目的部署管理权限。'

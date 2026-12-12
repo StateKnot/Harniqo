@@ -12,6 +12,11 @@ const readDeploymentConfigurationChannel: typeof import('../shared/interface').R
 const listDeploymentConfigurationOptionsChannel: typeof import('../shared/interface').LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
 const saveDeploymentDraftChannel: typeof import('../shared/interface').SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
 const publishDeploymentRevisionChannel: typeof import('../shared/interface').PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
+const listPreparationMembersChannel: typeof import('../shared/interface').LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';
+const listDeploymentPreparationsChannel: typeof import('../shared/interface').LIST_DEPLOYMENT_PREPARATIONS_CHANNEL = 'harniqo:list-deployment-preparations';
+const readDeploymentPreparationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:read-deployment-preparation';
+const startDeploymentPreparationChannel: typeof import('../shared/interface').START_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:start-deployment-preparation';
+const changeDeploymentPreparationChannel: typeof import('../shared/interface').CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-preparation';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
@@ -45,6 +50,17 @@ const desktop: DesktopInterface = Object.freeze({
   },
   listManagementProjects: (cursor?: string) => ipcRenderer.invoke(managementProjectsChannel, cursor),
   listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),
+  listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listPreparationMembersChannel, projectId, deploymentId, cursor),
+  listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listDeploymentPreparationsChannel, projectId, deploymentId, cursor),
+  readDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string) => ipcRenderer.invoke(readDeploymentPreparationChannel, projectId, deploymentId, preparationId),
+  startDeploymentPreparation: async (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(startDeploymentPreparationChannel, projectId, deploymentId, principalId, revisionId, key);
+  },
+  changeDeploymentPreparation: async (projectId: string, deploymentId: string, preparationId: string, action: 'retry' | 'cleanup', revision: number, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(changeDeploymentPreparationChannel, projectId, deploymentId, preparationId, action, revision, key);
+  },
   readDeploymentConfiguration: (projectId: string, deploymentId: string) => ipcRenderer.invoke(readDeploymentConfigurationChannel, projectId, deploymentId),
   listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listDeploymentConfigurationOptionsChannel, projectId, deploymentId, cursor),
   saveDeploymentDraft: async (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => {

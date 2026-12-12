@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bindConfiguration } from './configuration-binding.mjs';
 import { manageConfigurationOption } from './configuration-option.mjs';
 import { constants } from 'node:fs';
-import { open, readFile, readdir, realpath } from 'node:fs/promises';
+import { lstat, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,60 @@ async function privateText(path, maximum = 32768) {
       || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) throw new Error('UNSAFE_PRIVATE_FILE');
     return await file.readFile('utf8');
   } finally { await file.close(); }
+}
+
+// Existing deployments gain a separate host-service credential on their next bootstrap.
+async function provisionerPassword(directory, adminUrl, client) {
+  const file = join(directory, 'provisioner.database-url');
+  const expected = new URL(adminUrl.href);
+  expected.username = 'harniqo_provisioner';
+  let stored;
+  try { stored = new URL((await privateText(file)).trim()); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    if ((await client.query("SELECT 1 FROM pg_roles WHERE rolname='harniqo_provisioner'")).rowCount) {
+      throw new Error('RESTORE_PROVISIONER_DATABASE_URL');
+    }
+    const root = await lstat(directory);
+    if (!root.isDirectory() || (root.mode & 0o077) || root.uid !== process.getuid?.()) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+    // The caller holds the database-wide bootstrap lock. Persist before CREATE ROLE so a retry reuses it.
+    expected.password = randomBytes(32).toString('hex');
+    const temp = join(directory, '.provisioner-' + randomUUID());
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+      try { await handle.writeFile(expected.href + '\n'); await handle.sync(); } finally { await handle.close(); }
+      await rename(temp, file);
+      const parent = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY);
+      try { await parent.sync(); } finally { await parent.close(); }
+    } finally { await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+    return expected.password;
+  }
+  expected.password = stored.password;
+  if (expected.href !== stored.href || !/^[0-9a-f]{64}$/u.test(stored.password)) throw new Error('INVALID_PROVISIONER_DATABASE_URL');
+  return stored.password;
+}
+
+async function registerPreparationHost(client, args) {
+  const [action, org, project, target, epoch] = args;
+  if (args.length !== 5 || !['grant','revoke'].includes(action)
+    || ![org, project, target, epoch].every(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
+    throw new Error('EXPECTED_ACTION_AND_HOST_SCOPE');
+  }
+  if (action === 'grant') {
+    const eligible = await client.query(`SELECT 1 FROM harniqo.deployment_configuration_options
+      WHERE organization_id=$1 AND project_id=$2 AND execution_target_id=$3 AND enabled LIMIT 1 FOR SHARE`, [org,project,target]);
+    if (!eligible.rowCount) throw new Error('APPROVED_EXECUTION_TARGET_REQUIRED');
+    await client.query(`INSERT INTO harniqo.deployment_preparation_hosts AS hosts
+      (login_role,organization_id,project_id,execution_target_id,platform_epoch)
+      VALUES ('harniqo_provisioner',$1,$2,$3,$4)
+      ON CONFLICT (login_role,organization_id,project_id,execution_target_id) DO UPDATE
+        SET platform_epoch=excluded.platform_epoch,grant_id=gen_random_uuid()
+        WHERE hosts.platform_epoch<>excluded.platform_epoch`, [org, project, target, epoch]);
+  } else {
+    await client.query(`DELETE FROM harniqo.deployment_preparation_hosts WHERE login_role='harniqo_provisioner'
+      AND (organization_id,project_id,execution_target_id,platform_epoch)=($1,$2,$3,$4)`, [org, project, target, epoch]);
+  }
+  return { action, organizationId: org, projectId: project, executionTargetId: target, platformEpoch: epoch };
 }
 
 function fields(value, required) {
@@ -178,6 +232,10 @@ async function changeDeploymentPermission(client, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'preparation-host') {
+    stage = seedPath;
+    return withMigrator(directory, client => registerPreparationHost(client, args));
+  }
   if (seedPath === 'configuration-binding') {
     if (args.length !== 1) throw new Error('PRIVATE_BINDING_SPEC_REQUIRED');
     stage = seedPath;
@@ -209,17 +267,19 @@ async function main() {
     stage = 'roles';
     const version = await client.query("SELECT current_setting('server_version_num')::integer AS version");
     if (version.rows[0].version < 170000 || version.rows[0].version >= 180000) throw new Error('POSTGRES_17_REQUIRED');
+    passwords.provisioner = await provisionerPassword(directory, url, client);
     for (const [name, password] of Object.entries(passwords)) {
       const role = 'harniqo_' + name;
-      const result = await client.query('SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1', [role]);
+      const result = await client.query('SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname=$1', [role]);
       if (result.rows.length) {
         const row = result.rows[0];
-        if (!row.rolcanlogin || row.rolsuper || row.rolbypassrls) throw new Error('UNSAFE_EXISTING_ROLE');
+        if (!row.rolcanlogin || row.rolsuper || row.rolbypassrls
+          || (name === 'provisioner' && (row.rolcreaterole || row.rolcreatedb))) throw new Error('UNSAFE_EXISTING_ROLE');
       } else {
         await client.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}'`);
       }
     }
-    for (const role of ['harniqo_control', 'harniqo_worker']) {
+    for (const role of ['harniqo_control', 'harniqo_worker', 'harniqo_provisioner']) {
       const member = await client.query("SELECT pg_has_role($1, 'harniqo_migrator', 'MEMBER') AS member", [role]);
       if (member.rows[0].member) throw new Error('RUNTIME_INHERITS_MIGRATION_ROLE');
     }

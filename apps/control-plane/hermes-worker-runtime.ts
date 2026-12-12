@@ -1,27 +1,18 @@
+import { isAbsolute } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { loadHermesConnector } from './workbench-connector/index.ts';
-import type { AssignmentIdentity, OpenAuthorizedExecution } from './workbench-execution/index.ts';
+import type { OpenAuthorizedExecution } from './workbench-execution/index.ts';
 import { startWorkbenchProducer } from './workbench-queue/index.ts';
 import { databaseConnectionString } from './workbench-runtime.ts';
+import { bindingKeys, parseWorkerTarget, readManagedTargets } from './workbench-worker/managed-targets.ts';
+import type { WorkerTarget as Target } from './workbench-worker/managed-targets.ts';
 import { startHermesWorker } from './workbench-worker/index.ts';
 
-const bindingKeys = [
-  'organizationId', 'projectId', 'principalId', 'workspaceId', 'executionTargetId',
-  'deploymentRevisionId', 'configurationRevisionId', 'budgetPolicyId',
-  'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch', 'instanceGeneration',
-] as const;
-type BindingKey = typeof bindingKeys[number];
-type Target = {
-  binding: Pick<AssignmentIdentity, BindingKey>;
-  origin: string;
-  caFile: string;
-  certFile: string;
-  keyFile: string;
-};
-type WorkerConfig = { targets: Target[]; concurrency: number; pollIntervalMs: number };
+type WorkerConfig = { targets: Target[]; managedTargetsDirectory?: string; concurrency: number; pollIntervalMs: number };
 
 function record(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -29,26 +20,15 @@ function record(value: unknown, keys: readonly string[]): value is Record<string
 }
 
 function parseConfiguration(value: unknown): WorkerConfig {
-  if (!record(value, ['targets', 'concurrency', 'pollIntervalMs']) || !Array.isArray(value.targets)
-    || value.targets.length < 1 || value.targets.length > 64
+  const keys = ['targets', 'concurrency', 'pollIntervalMs'];
+  if (!(record(value, keys) || record(value, [...keys, 'managedTargetsDirectory']))
+    || ('managedTargetsDirectory' in value && (typeof value.managedTargetsDirectory !== 'string' || !isAbsolute(value.managedTargetsDirectory))) || !Array.isArray(value.targets)
+    || (!value.managedTargetsDirectory && value.targets.length < 1) || value.targets.length > 64
     || typeof value.concurrency !== 'number' || !Number.isInteger(value.concurrency) || value.concurrency < 1 || value.concurrency > 8
     || typeof value.pollIntervalMs !== 'number' || !Number.isInteger(value.pollIntervalMs)
     || value.pollIntervalMs < 100 || value.pollIntervalMs > 60000) throw new Error('invalid_hermes_worker_config');
-  const seen = new Set<string>();
-  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
-  for (const target of value.targets) {
-    if (!record(target, ['binding', 'origin', 'caFile', 'certFile', 'keyFile']) || !(record(target.binding, bindingKeys) || record(target.binding, [...bindingKeys, 'inputSnapshotId']))
-      || !['origin', 'caFile', 'certFile', 'keyFile'].every(name => typeof target[name] === 'string')) {
-      throw new Error('invalid_hermes_worker_target');
-    }
-    const binding = target.binding;
-    if (bindingKeys.some(name => name === 'instanceGeneration'
-      ? typeof binding[name] !== 'number' || !Number.isSafeInteger(binding[name]) || binding[name] < 1
-      : typeof binding[name] !== 'string' || !uuid.test(binding[name]))) throw new Error('invalid_hermes_worker_binding');
-    const identity = JSON.stringify(bindingKeys.map(name => binding[name]));
-    if (seen.has(identity)) throw new Error('duplicate_hermes_worker_target');
-    seen.add(identity);
-  }
+  const ids = value.targets.map(target => parseWorkerTarget(target).binding.runtimeInstanceId);
+  if (new Set(ids).size !== ids.length) throw new Error('duplicate_hermes_worker_target');
   return value as WorkerConfig;
 }
 
@@ -83,15 +63,38 @@ export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding
 
 export async function loadHermesWorker(configPath: string, databasePath: string): Promise<{ stop(): Promise<void> }> {
   const config = parseConfiguration(JSON.parse(await readFile(configPath, 'utf8')));
-  const targets = await Promise.all(config.targets.map(async target => ({
-    binding: target.binding,
-    open: await loadHermesConnector({ origin: target.origin, caFile: target.caFile,
-      certFile: target.certFile, keyFile: target.keyFile }),
-  })));
-  const scopes = [...new Map(targets.map(({ binding }) => [
+  const loadTarget = async (spec: Target) => ({
+    spec, binding: spec.binding,
+    open: await loadHermesConnector({ origin: spec.origin, caFile: spec.caFile, certFile: spec.certFile, keyFile: spec.keyFile }),
+  });
+  const fixed = await Promise.all(config.targets.map(loadTarget));
+  let targets = fixed;
+  const scopes = () => [...new Map(targets.map(({ binding }) => [
     JSON.stringify([binding.organizationId, binding.projectId, binding.principalId]),
     { organizationId: binding.organizationId, projectId: binding.projectId, principalId: binding.principalId },
   ])).values()];
+  let reportedRegistryIssue = false;
+  const refreshManagedTargets = async () => {
+    if (!config.managedTargetsDirectory) return;
+    let hasIssue = false;
+    let entries: Target[] = [];
+    try { entries = await readManagedTargets(config.managedTargetsDirectory, () => { hasIssue = true; }); }
+    catch { hasIssue = true; }
+    const updated = [...fixed];
+    for (const spec of entries) {
+      const same = fixed.find(t => t.binding.runtimeInstanceId === spec.binding.runtimeInstanceId);
+      if (same) {
+        if (!isDeepStrictEqual(same.spec, spec)) hasIssue = true;
+        continue;
+      }
+      const cached = targets.find(t => isDeepStrictEqual(t.spec, spec));
+      try { updated.push(cached ?? await loadTarget(spec)); }
+      catch { hasIssue = true; }
+    }
+    if (hasIssue && !reportedRegistryIssue) console.error('Harniqo could not load one or more managed worker targets.');
+    reportedRegistryIssue = hasIssue;
+    targets = updated;
+  };
   const open: OpenAuthorizedExecution = async (assignment, signal) => {
     const target = targets.find(candidate => bindingKeys.every(key => assignment[key] === candidate.binding[key]));
     return target ? target.open(assignment, signal) : null;
@@ -134,8 +137,9 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
         await renewHermesBinding(db, b, healthStopping.signal.aborted ? undefined : status, !!assets);
       }));
     };
+    await refreshManagedTargets();
     await renewReadiness();
-    worker = await startHermesWorker({ db, queue, scopes, open, concurrency: config.concurrency,
+    worker = await startHermesWorker({ db, queue, scopes: scopes(), managedScopes: Boolean(config.managedTargetsDirectory), open, concurrency: config.concurrency,
       pollIntervalMs: config.pollIntervalMs, onIssue: issue => {
         console.error(JSON.stringify({ event: 'hermes_worker_issue', code: issue.code,
           ...(issue.runId ? { runId: issue.runId } : {}) }));
@@ -144,6 +148,10 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
       while (!healthStopping.signal.aborted) {
         try {
           await sleep(3000, undefined, { signal: healthStopping.signal });
+          if (config.managedTargetsDirectory) {
+            await refreshManagedTargets();
+            worker?.replaceScopes(scopes());
+          }
           await renewReadiness();
         } catch {
           if (!healthStopping.signal.aborted) console.error('Harniqo Hermes runtime readiness could not be renewed.');

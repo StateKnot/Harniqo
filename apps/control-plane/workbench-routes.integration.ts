@@ -26,6 +26,7 @@ import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
+import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
 import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
 import { verifyAdmissionHttp } from './workbench-store/deployment-admission.integration.ts';
 
@@ -61,13 +62,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   assert.equal(adminUrl.pathname, '/harniqo_workbench_route_test');
   assert.equal(adminUrl.search, '');
   const temp = await realpath(await mkdtemp(join(tmpdir(), 'harniqo-workbench-routes-')));
-  const roles = ['harniqo_migrator', 'harniqo_control', 'harniqo_worker'].map(name => {
+  const roles = ['harniqo_migrator', 'harniqo_control', 'harniqo_worker', 'harniqo_provisioner'].map(name => {
     const url = new URL(adminUrl.href);
     url.username = name;
     url.password = randomBytes(32).toString('hex');
     return url;
   });
-  const [ownerUrl, runtimeUrl, workerUrl] = roles as [URL, URL, URL];
+  const [ownerUrl, runtimeUrl, workerUrl, provisionerUrl] = roles as [URL, URL, URL, URL];
   const admin = database(adminUrl);
   const owner = database(ownerUrl);
   const organizationId = randomUUID();
@@ -133,7 +134,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
       './workbench-store/013-attempt-model-usage.sql', './workbench-store/014-deployment-admission.sql',
       './workbench-store/015-deployment-directory.sql', './workbench-store/016-deployment-configuration.sql',
-      './workbench-store/017-configured-execution.sql',
+      './workbench-store/017-configured-execution.sql', './workbench-store/018-managed-preparations.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -821,6 +822,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await verifyConfigurationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
         origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
         bearer, otherPrincipal, principalId, epoch, ownerUrl);
+      await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
+        platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
+        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl });
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
       server = undefined;
     }

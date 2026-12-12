@@ -4092,6 +4092,139 @@
         "model": "override"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-ManagedPreparation",
+      "schema": "ManagedPreparation",
+      "valid": true,
+      "instance": {
+        "preparation_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000003",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000004",
+        "state": "preparing",
+        "revision": 2,
+        "diagnostic_code": null
+      }
+    },
+    {
+      "id": "deny-ManagedPreparation",
+      "schema": "ManagedPreparation",
+      "valid": false,
+      "instance": {
+        "preparation_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000003",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000004",
+        "state": "preparing",
+        "revision": 2,
+        "diagnostic_code": "secret-data"
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-ManagedPreparationPage",
+      "schema": "ManagedPreparationPage",
+      "valid": true,
+      "instance": {
+        "preparations": [
+          {
+            "preparation_id": "00000000-0000-4000-8000-000000000001",
+            "principal_id": "00000000-0000-4000-8000-000000000002",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000003",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000004",
+            "state": "preparing",
+            "revision": 2,
+            "diagnostic_code": null
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-ManagedPreparationPage",
+      "schema": "ManagedPreparationPage",
+      "valid": false,
+      "instance": {
+        "preparations": [
+          {
+            "preparation_id": "00000000-0000-4000-8000-000000000001",
+            "principal_id": "00000000-0000-4000-8000-000000000002",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000003",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000004",
+            "state": "healthy",
+            "revision": 2,
+            "diagnostic_code": null
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-PreparationMemberPage",
+      "schema": "PreparationMemberPage",
+      "valid": true,
+      "instance": {
+        "members": [
+          {
+            "principal_id": "00000000-0000-4000-8000-000000000002"
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-PreparationMemberPage",
+      "schema": "PreparationMemberPage",
+      "valid": false,
+      "instance": {
+        "members": [
+          {
+            "principal_id": "00000000-0000-4000-8000-000000000002",
+            "email": "private"
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-CreateManagedPreparation",
+      "schema": "CreateManagedPreparation",
+      "valid": true,
+      "instance": {
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "deny-CreateManagedPreparation",
+      "schema": "CreateManagedPreparation",
+      "valid": false,
+      "instance": {
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000003",
+        "image": "other"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-ChangeManagedPreparation",
+      "schema": "ChangeManagedPreparation",
+      "valid": true,
+      "instance": {
+        "expected_revision": 1
+      }
+    },
+    {
+      "id": "deny-ChangeManagedPreparation",
+      "schema": "ChangeManagedPreparation",
+      "valid": false,
+      "instance": {
+        "expected_revision": 0
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }

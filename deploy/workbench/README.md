@@ -65,6 +65,39 @@ node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
 
 A project Maintainer selects an approved option, saves the shared draft, then publishes it from the desktop client. Each publication records immutable deployment and configuration revision IDs and a digest. The current publication awaits its matching execution binding. Once the successor Session is bound, later bootstrap runs recognize the superseded seed Session and preserve both records. Withdrawing an option removes it from the catalog and prevents new submissions against that configuration. Previously published revisions keep their snapshots. Reapprove the same option file to restore its approval. If any value changes, allocate a fresh option ID.
 
+## Prepare a managed Hermes instance from the desktop
+
+Apply migration 018 with the existing bootstrap. It adds a separate `harniqo_provisioner` login and retains its owner-only connection file at `provisioner.database-url`. The host service uses that credential to claim and update preparations for its registered targets. Give the shared worker its existing worker credential.
+
+Configure the private [Linux execution host and slots](managed-host.md). From the pinned checkout, register the execution target that owns those slots. Use the organization, project and execution target IDs from the approved option and the control plane's current platform epoch.
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  preparation-host grant "$ORG_ID" "$PROJECT_ID" "$EXECUTION_TARGET_ID" "$HARNIQO_PLATFORM_EPOCH"
+install -d -m 700 /absolute/private/workbench/managed-targets
+```
+
+Set `managedTargetsDirectory` in the shared worker's JSON configuration to that directory. Keep existing static `targets` for earlier sessions. A worker serving exclusively managed instances can start with `"targets": []`. After the worker starts with this configuration, it picks up new targets and releases retired targets without restarting. Use an owner-only `preparer.env` next to the other service environment files.
+
+```ini
+HARNIQO_PREPARATION_HOST_FILE=/absolute/private/workbench/managed-host.json
+HARNIQO_PREPARATION_DATABASE_URL_FILE=/absolute/private/workbench/provisioner.database-url
+HARNIQO_MANAGED_TARGETS_DIRECTORY=/absolute/private/workbench/managed-targets
+HARNIQO_PLATFORM_EPOCH=<current platform_epoch from this control plane>
+```
+
+Install the rendered `harniqo-workbench-preparer.service` alongside the shared worker and start it with the same dedicated Linux user. For an installation with existing units, render just the new unit with the command below. Use the same pinned Node and source paths as the installed connector.
+
+```sh
+python3 deploy/workbench/render-units.py --repository "$REPOSITORY" --node "$NODE" \
+  --directory "$PRIVATE_DIRECTORY" --unit harniqo-workbench-preparer.service
+systemctl --user enable --now "$PRIVATE_DIRECTORY/systemd/harniqo-workbench-preparer.service"
+```
+
+In the desktop project deployment manager, publish a configuration, open **托管实例**, select an eligible member, and start preparation. Keep the preparation ID for diagnosis. The host creates member-specific resources and checks the connector's identity over mTLS. The shared worker independently probes the target before the service reports it ready. The selected member can then send instructions through the Harness workbench. Retry uses the same identities. Cleanup closes admission and reports any active Run. After the Run settles, retry cleanup to release the instance. Past Run records and published artifacts remain queryable.
+
+To withdraw a host, finish or transfer its authorized cleanup first, then run the same registration command with `revoke` and its registered epoch. Revocation invalidates outstanding leases. To rotate the epoch, register the new epoch and update the service environment. Repeating an identical grant preserves its leases.
+
 ## Bind a published Hermes configuration to a private Session
 
 Run this operation from the pinned checkout on the deployment host after migrations 016 and 017. A project manager first publishes an approved option in the desktop client. An operator provisions a dedicated stopped Linux Hermes container, private Workspace and connector for the member who will send instructions. The current implementation requires operator provisioning of the container, bounded backing filesystem, reference files, connector ledger, certificates and worker target entry.

@@ -16,6 +16,9 @@ import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-sto
 import {
   listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
 } from './workbench-store/deployment-configuration.ts';
+import {
+  listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
+} from './workbench-store/managed-preparations.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
 import { registerAssets } from './workbench-assets/routes.ts';
@@ -33,6 +36,8 @@ const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
+const validatePreparationCreate = contractValidator<{ principal_id: string; deployment_revision_id: string }>('CreateManagedPreparation');
+const validatePreparationChange = contractValidator<{ expected_revision: number }>('ChangeManagedPreparation');
 const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
@@ -47,6 +52,9 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  PreparationMemberPage: contractValidator('PreparationMemberPage'),
+  ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
+  ManagedPreparation: contractValidator('ManagedPreparation'),
   DeploymentConfiguration: contractValidator('DeploymentConfiguration'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
@@ -332,6 +340,39 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply, 'DeploymentConfiguration', await publishDeploymentRevision(db, scope,
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
+  const deploymentRoute = projectRoute + '/deployments/:deploymentId';
+  const preparationsRoute = deploymentRoute + '/preparations';
+  const preparationRoute = preparationsRoute + '/:preparationId';
+  const preparationScope = (request: FastifyRequest<ConfigurationRequest>) => ({
+    ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch,
+  });
+  server.get<ConfigurationRequest>(deploymentRoute + '/preparation-members', async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'PreparationMemberPage', await listPreparationMembers(db, preparationScope(request),
+      identifier(request.params.deploymentId), cursor, limit));
+  });
+  server.get<ConfigurationRequest>(preparationsRoute, async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'ManagedPreparationPage', await listPreparations(db, preparationScope(request),
+      identifier(request.params.deploymentId), cursor, limit));
+  });
+  server.get<ConfigurationRequest>(preparationRoute, async (request, reply) => {
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'ManagedPreparation', await readPreparation(db, preparationScope(request),
+      identifier(request.params.deploymentId), identifier(request.params.preparationId)));
+  });
+  server.post<ConfigurationRequest>(preparationsRoute, { bodyLimit: 4096 }, async (request, reply) => {
+    if (Object.keys(request.query).length || !validatePreparationCreate(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'ManagedPreparation', await createPreparation(db, preparationScope(request),
+      identifier(request.params.deploymentId), idempotencyKey(request), request.body));
+  });
+  for (const action of ['retry', 'cleanup'] as const) {
+    server.post<ConfigurationRequest>(preparationRoute + '/' + action, { bodyLimit: 4096 }, async (request, reply) => {
+      if (Object.keys(request.query).length || !validatePreparationChange(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+      return sendContract(reply, 'ManagedPreparation', await changePreparation(db, preparationScope(request),
+        identifier(request.params.deploymentId), identifier(request.params.preparationId), idempotencyKey(request), action, request.body));
+    });
+  }
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const session = identifier(request.params.sessionId);
