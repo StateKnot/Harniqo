@@ -1,0 +1,63 @@
+{
+  "task": "M2-06 (Hermes event transport contributes to M2-03)",
+  "code_commit": "b85e5f52a8559b6c9c47884f0a287ddabfbb0bb2",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "checks": [
+    {
+      "scope": "Two concurrent PostgreSQL pollers publish a filtered native page once, including a preview and a completed tool. Truncated native replay keeps the last known cursor. Verified terminal reply and source order survive pruning/restart paths.",
+      "private_log": "execution-follow.log",
+      "sha256": "9ef6f83478cceb85da6566be21fa84f8df0aa5d3a5d7c44cc0ca2056d04e5474"
+    },
+    {
+      "scope": "Normal worker, real PostgreSQL 17.11, HTTPS/JWT and mTLS with controlled native/S3. A submitted Run publishes native preview and tool completion through the connector; authenticated SSE replay agrees with the event store. Stop delivery, stream revocation/expiry, capacity and preClose are covered.",
+      "private_log": "route-preview.log",
+      "sha256": "1444134b6350b5aabd4db1ba7f394029b624add8023504dadc2b89e46c284d00"
+    },
+    {
+      "scope": "Loopback mTLS, real SQLite journal and HTTP SSE fixture. Native Run/assignment identity, bounded batches and readiness negotiation.",
+      "private_log": "native-connector-mtls.log",
+      "sha256": "b7ad13ed34b1abe651c9dc2fa3ba00dc206e61e5cfac4315a2bef0494fec7e0e"
+    },
+    {
+      "scope": "Actual adapter reads pinned-format SSE fixture with split UTF-8, replay, wrong identity, gap, truncation and closure checks.",
+      "private_log": "hermes-events.log",
+      "sha256": "89a2ec7593141c646f8be0e7805f3c41e5831429444b0b580823efd8986198f9"
+    },
+    {
+      "scope": "Desktop development regression suite (52 cases).",
+      "private_log": "desktop-tests-loopback.log",
+      "sha256": "c28ca607c7b5ab48360aa536544dc4d0f74e6ddd5aedea9e27816f20eefd8e88"
+    },
+    {
+      "scope": "Affected desktop follow and workbench regressions (30 cases).",
+      "private_log": "desktop-follow-regression.log",
+      "sha256": "cba1feabf8e91cac8b6e96b028c329658d9ea3293cf41291b5bbd9b9a1af6c8b"
+    },
+    {
+      "scope": "Canonical schemas, generated OpenAPI, 153 fixture cases and 15 lifecycle cases.",
+      "private_log": "contracts-preview.json",
+      "sha256": "ea509a75560d8a09ffb68f720c44ff9287d0d7263f1951c235b8ed95cc539e6f"
+    },
+    {
+      "scope": "Control-plane and connector TypeScript development check.",
+      "private_log": "native-connector-tsc.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "scope": "Desktop TypeScript development check.",
+      "private_log": "desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    }
+  ],
+  "environment": "macOS arm64, Node 24.22.1, PostgreSQL 17.11 in a temporary local container, pinned Hermes source reviewed; native events and object store controlled. No hosted model, designated server deployment or installed-client change.",
+  "limits": [
+    "Native Hermes retains a finite process-local replay window. The cursor advances only with a committed contiguous prefix. A missing source window can leave incomplete preview/tool detail; the final verified reply is independent.",
+    "Per-Attempt progress bounded to 32768 native frames, 4096 published progress events and 256 KiB of preview. Desktop displays a bounded preview and recent tool results. Full raw event archival and the wider tool, approval and interaction timeline remain assigned to their original tasks.",
+    "No new standalone Runner spool/ACK deployment or claim of recovering unavailable upstream bytes. Generic Runner ingestion/ACK under isolated VM, installed three-platform reconnect, real native/model and load acceptance still outstanding."
+  ],
+  "prior_failures_preserved": [
+    "hermes-events-red.log",
+    "desktop-tests.log"
+  ],
+  "next": "M2-05 ongoing admission after 128 completed writers; M2-08 per-Attempt usage provenance and display."
+}
