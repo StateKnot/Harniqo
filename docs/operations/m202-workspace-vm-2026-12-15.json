@@ -1,0 +1,44 @@
+{
+  "task": "M2-02",
+  "code_commit": "da65ffa6fe22aeb5b3f8a6c57a5a1fd32aefa5b7",
+  "status": "IN_PROGRESS",
+  "environment": "Development on macOS arm64 with Node 24.22.1 and disposable Linux containers. No actual KVM launch, cloud-localds image generation, installed desktop or provider call.",
+  "user_flow": "A text Run can target an operator-provisioned workspace VM. The Runner checks a live scoped connector before submitting, and requires signed physical stop evidence before publishing a result. Guest HOME and workspace share a bounded persistent mount.",
+  "checks": [
+    {
+      "scope": "PostgreSQL 17.11, authenticated workbench, claim and signed VM lease, model authority, mismatched and valid stop receipts, result visibility and pre-start abandonment. TS fixture supplies Broker receipts. Native response is controlled.",
+      "private_log": "m201-supervisor-http/route-vm-initial.json",
+      "sha256": "6b96dbf5678c817ddba207e2dc950bd19b0f21da0271e350a7de27fc8815c94c"
+    },
+    {
+      "scope": "Draft 2020-12, OpenAPI, 219 fixtures and 15 lifecycle transitions.",
+      "private_log": "m202-workspace-contracts.json",
+      "sha256": "dafcde57c64a41c643a18b26b963681a1d18645a94c1f71d391106fedc5d3082"
+    },
+    {
+      "scope": "Broker, service, IPC, workspace VM and recovery. Linux amd64 Python container on macOS, controlled libvirt and limits.",
+      "passed": 123,
+      "skipped": 2
+    },
+    {
+      "scope": "Supervisor and managed host tests on Node with OpenSSL 3.",
+      "passed": 6
+    },
+    {
+      "scope": "Node transport and guest tests. Generated NoCloud inputs, repeated service start and simulated fresh /run with real filesystem, SQLite and controlled Docker operations.",
+      "passed": 20
+    },
+    {
+      "scope": "Control plane and model egress TypeScript builds.",
+      "result": "passed"
+    }
+  ],
+  "remaining_implementation": [
+    "Repeatable sealed guest base build, managed slot provisioning and retained disk retirement.",
+    "M2-05 uncertain stop and native recovery, M2-07 transfers, and independent candidate/Trial allocations."
+  ],
+  "consolidated_acceptance": [
+    "On the designated Linux server verify actual base and seed provenance, disk persistence, isolation, limits, physical stop, restart and lost receipts.",
+    "Exercise the installed desktop, real Hermes/model, VM network and concurrent organization, workspace and Trial boundaries."
+  ]
+}
