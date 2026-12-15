@@ -274,6 +274,8 @@ async function interruptedUpload() {
 
 async function environmentUsage() {
   const runId = crypto.randomUUID();
+  const price = { precision: 'estimated' as const, source: 'operator_rate_card' as const, priceVersion: crypto.randomUUID(),
+    currency: 'CNY', amount: '0.000000000973', environmentPerSecond: '0.000000001' };
   const claim = { id: crypto.randomUUID(), attemptId: crypto.randomUUID(), source: 'platform_allocation' as const,
     allocatedAt: '2026-12-12T01:01:01.000Z', cost: 'unknown' as const, limits: option.limits };
   let reads = 0;
@@ -282,7 +284,7 @@ async function environmentUsage() {
       if (id !== runId) throw Error('wrong usage scope');
       reads++;
       return { ok: true, records: [], nextCursor: null, environments: [reads === 1 ? claim :
-        { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973 }] };
+        { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973, cost: price }] };
     },
   };
   Object.assign(api, extra);
@@ -291,9 +293,10 @@ async function environmentUsage() {
   await until('usage entry', () => textIncludes('本次用量'));
   root.querySelector<HTMLElement>('.run-usage > summary')!.click();
   await until('allocation before model receipt', () => textIncludes('等待释放') && textIncludes('尚无模型用量记录')
-    && textIncludes('2 vCPU') && !textIncludes('0 毫秒'));
+    && textIncludes('2 vCPU') && textIncludes('环境费用未知') && !textIncludes('0 毫秒'));
   click('刷新用量');
-  await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放') && textIncludes('环境费用未知'));
+  await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
+    && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
   tree.unmount();
   return true;
 }

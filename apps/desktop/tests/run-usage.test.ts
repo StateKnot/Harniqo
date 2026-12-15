@@ -153,3 +153,36 @@ test('rejects inconsistent allocation times, charges, identities and attempt cur
   }
   workspace.close();
 });
+
+test('estimates preserve fractional charges and require matching measured quantities and one Run price version', async () => {
+  const basis = { precision: 'estimated', source: 'operator_rate_card', price_version: randomUUID(), currency: 'CNY' };
+  const model = { ...observation(first, { input: 19, output: 4, total: 23 }),
+    cost: { ...basis, input_per_million: '1.000001', output_per_million: '3.5', amount: '0.000033000019' } };
+  const env = { usage_id: randomUUID(), attempt_id: first, category: 'environment', source: 'platform_allocation',
+    precision: 'actual', allocated_at: at, released_at: '2026-12-12T00:00:00.006Z', duration_ms: 6,
+    cost: { ...basis, environment_per_second: '0.000000001', amount: '0.000000000006' } };
+  const good = { run_id: run, records: [model], environments: [env], next_cursor: null };
+  let body: object = good;
+  const workspace = await fixture(() => Response.json(body));
+  const result = await workspace.usage(run, undefined);
+  assert.ok(result.ok);
+  assert.deepEqual(result.records[0]?.cost, { precision: 'estimated', source: basis.source, priceVersion: basis.price_version,
+    currency: basis.currency, amount: model.cost.amount, inputPerMillion: '1.000001', outputPerMillion: '3.5' });
+  assert.deepEqual(result.environments?.[0]?.cost, { precision: 'estimated', source: basis.source, priceVersion: basis.price_version,
+    currency: basis.currency, amount: env.cost.amount, environmentPerSecond: '0.000000001' });
+  for (const invalid of [
+    ...[{ amount: 0 }, { amount: '0.000033000018' }, { precision: 'actual' }, { currency: 'USD' },
+      { price_version: randomUUID() }, { source: 'bill' }, { input_per_million: '1.0000010' },
+    ].map(patch => ({ ...good, records: [{ ...model, cost: { ...model.cost, ...patch } }] })),
+    ...[{ model: undefined }, { tokens: { input: 19 } }, { tokens: { input: 19, output: 4, total: 24 } }]
+      .map(patch => ({ ...good, records: [{ ...model, ...patch }] })),
+    { ...good, environments: [{ ...env, cost: { ...env.cost, amount: '0' } }] },
+    { ...good, environments: [{ ...env, precision: 'unknown', duration_ms: undefined }] },
+  ]) {
+    body = invalid;
+    assert.deepEqual(await workspace.usage(run, undefined), { ok: false, error: 'invalid_workbench_response' });
+  }
+  body = { ...good, records: [{ ...model, tokens: { input: 0, output: 0 }, cost: { ...model.cost, amount: '0' } }] };
+  assert.ok((await workspace.usage(run, undefined)).ok, 'a measured zero is distinct from unknown');
+  workspace.close();
+});

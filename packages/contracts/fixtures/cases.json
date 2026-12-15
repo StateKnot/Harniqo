@@ -5293,6 +5293,176 @@
         "duration_ms": 1019
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-estimated-model",
+      "schema": "AttemptModelUsage",
+      "valid": true,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "actual",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "tokens": {
+          "input": 7,
+          "output": 0
+        },
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "input_per_million": "1.101001",
+          "output_per_million": "2",
+          "amount": "0.000007707007"
+        },
+        "source": "hermes_admission_usage"
+      }
+    },
+    {
+      "id": "valid-estimated-environment",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": true,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "actual",
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "environment_per_second": "0.000000001",
+          "amount": "0.000000001019"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "released_at": "2026-12-12T01:01:02.020Z",
+        "duration_ms": 1019
+      }
+    },
+    {
+      "id": "invalid-priced-without-output",
+      "schema": "AttemptModelUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "actual",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "tokens": {
+          "input": 7
+        },
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "input_per_million": "1.101001",
+          "output_per_million": "2",
+          "amount": "0.000007707007"
+        },
+        "source": "hermes_admission_usage"
+      },
+      "expected_keyword": "required"
+    },
+    {
+      "id": "invalid-numeric-charge",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "actual",
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "environment_per_second": "0.000000001",
+          "amount": 0.1
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "released_at": "2026-12-12T01:01:02.020Z",
+        "duration_ms": 1019
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "invalid-unmeasured-estimate",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "unknown",
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "environment_per_second": "0.000000001",
+          "amount": "0.000000001019"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "released_at": "2026-12-12T01:01:02.020Z"
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "invalid-rate-precision",
+      "schema": "AttemptModelUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000003",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "category": "model",
+        "precision": "actual",
+        "recorded_at": "2026-12-12T01:01:01Z",
+        "model": "fixture-model",
+        "tokens": {
+          "input": 7,
+          "output": 0
+        },
+        "cost": {
+          "precision": "estimated",
+          "source": "operator_rate_card",
+          "price_version": "00000000-0000-4000-8000-000000000222",
+          "currency": "CNY",
+          "input_per_million": "0.0000001",
+          "output_per_million": "2",
+          "amount": "0.000007707007"
+        },
+        "source": "hermes_admission_usage"
+      },
+      "expected_keyword": "pattern"
     }
   ]
 }

@@ -103,7 +103,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const cancellableId='run_'+randomBytes(16).toString('hex');
     let starts=0,stops=0,cancelProofRequests=0;
     let confirmCancelledWriter=false,allowCompletion=false,stopRequested=false;
-    const measured={model:'fixture/served',tokens:{input:19,output:4,total:23}};
+    const measured={model:published.option.model,tokens:{input:19,output:4,total:23}};
     const cursors:(number|null)[]=[];
     native=openHermesConnector({binding,stateDirectory:nativeState,workspaceDirectory:workspace,maxOutputBytes:published.option.limits.max_output_bytes,
       tls:{cert,key,ca:cert},controllerFingerprint256:new X509Certificate(cert).fingerprint256,
@@ -172,7 +172,39 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       {sha256:metadata.sha256,size_bytes:metadata.size_bytes});
     uploadedId=uploaded.file.file_object_id;
     frozenId=(await client(env.projectUrl+'/input-snapshots',{upload_ids:[uploadedId]},201)).id;
+    const {publishRateCard}=await import(new URL('../../../deploy/workbench/rate-card.mjs',import.meta.url).href);
+    const publish=async (spec:object,action='publish',projectId=scope.projectId)=>{
+      const db=await owner.connect();
+      try {
+        await db.query('BEGIN');
+        const result=await publishRateCard(db,[action,scope.organizationId,projectId,scope.deploymentId,
+          published.deployment_revision_id,'price.json'],async()=>JSON.stringify(spec));
+        await db.query('COMMIT');
+        return result;
+      } catch (error) {
+        await db.query('ROLLBACK');
+        throw error;
+      } finally { db.release(); }
+    };
+    const prices={price_version:randomUUID(),previous_version:null,currency:'CNY',
+      input_per_million:'1.000001',output_per_million:'3.5',environment_per_second:'0.000000001'};
+    await assert.rejects(publish(prices,'publish',randomUUID()),/DEPLOYMENT_REVISION_NOT_FOUND/);
+    await assert.rejects(publish({...prices,input_per_million:1}),/INVALID_RATE_CARD/);
+    await assert.rejects(publish({...prices,output_per_million:null}),/INVALID_RATE_CARD/);
+    const [publishedPrice,replayed]=await Promise.all([publish(prices),publish(prices)]);
+    assert.deepEqual(replayed,publishedPrice);
+    await assert.rejects(publish({...prices,output_per_million:'4'}),/RATE_CARD_VERSION_CONFLICT/);
     const {run_id}=await client(submitUrl,{...submit,input_snapshot_id:frozenId},202);
+    const later={...prices,price_version:randomUUID(),previous_version:prices.price_version,
+      output_per_million:'5',environment_per_second:'0.000000003'};
+    await publish(later);
+    await assert.rejects(publish(prices),/RATE_CARD_HEAD_CHANGED/);
+    await assert.rejects(owner.query('DELETE FROM harniqo.run_rate_snapshots WHERE run_id=$1',[run_id]),/immutable configuration/);
+    const allocationCost=(durationMs:number,card:typeof prices|typeof later,units:number)=>{
+      const decimal=String(durationMs*units).padStart(12,'0').replace(/0+$/u,'');
+      return {precision:'estimated',source:'operator_rate_card',price_version:card.price_version,currency:card.currency,
+        environment_per_second:card.environment_per_second,amount:decimal ? '0.'+decimal : '0'};
+    };
     const runUrl=env.projectUrl+'/runs/'+run_id+'?include_output=true';
     await progress('in-progress tool and text before native completion',async()=>{
       const events=(await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100')).events;
@@ -221,12 +253,15 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const firstUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
     assert.equal(firstUsage.environments.length,1);
     const released=firstUsage.environments[0];
-    assert.partialDeepStrictEqual(released,{...allocation,attempt_id:claimed.rows[0].attempt_id,precision:'actual'});
+    assert.deepEqual(released,{...allocation,attempt_id:claimed.rows[0].attempt_id,precision:'actual',
+      released_at:released.released_at,duration_ms:released.duration_ms,cost:allocationCost(released.duration_ms,prices,1)});
     assert.equal(released.duration_ms,Date.parse(released.released_at)-Date.parse(allocation.allocated_at));
     assert.ok(released.duration_ms>0);
     assert.equal(firstUsage.records.length,1);
     assert.partialDeepStrictEqual(firstUsage.records[0],{attempt_id:claimed.rows[0].attempt_id,source_id:nativeId,
-      precision:'actual',source:'hermes_admission_usage',...measured,cost:{precision:'unknown'}});
+      precision:'actual',source:'hermes_admission_usage',...measured,cost:{precision:'estimated',source:'operator_rate_card',
+        price_version:prices.price_version,currency:'CNY',input_per_million:prices.input_per_million,
+        output_per_million:prices.output_per_million,amount:'0.000033000019'}});
     assert.equal(writes,1);
     assert.ok(issues.filter(code=>code.startsWith('platform_request_503')).length>=2);
     assert.equal(artifacts.length,1);
@@ -264,7 +299,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const cancelledUsage=await client(secondUrl+'/usage');
     assert.equal(cancelledUsage.environments.length,1);
     const stopped=cancelledUsage.environments[0];
-    assert.partialDeepStrictEqual(stopped,{...pending,precision:'actual',attempt_id:cancelledUsage.records[0].attempt_id});
+    assert.deepEqual(stopped,{...pending,precision:'actual',attempt_id:cancelledUsage.records[0].attempt_id,
+      released_at:stopped.released_at,duration_ms:stopped.duration_ms,cost:allocationCost(stopped.duration_ms,later,3)});
     assert.equal(stopped.duration_ms,Date.parse(stopped.released_at)-Date.parse(pending.allocated_at));
     assert.notEqual(stopped.usage_id,released.usage_id);
     assert.equal(cancelledUsage.records.length,1);
@@ -272,6 +308,11 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(cancelledUsage.records[0].precision,'actual');
     assert.equal(cancelledUsage.records[0].model,undefined);
     assert.deepEqual(cancelledUsage.records[0].tokens,{input:7});
+    assert.deepEqual(cancelledUsage.records[0].cost,{precision:'unknown'});
+    await publish({price_version:randomUUID(),previous_version:later.price_version,
+      currency:null,input_per_million:null,output_per_million:null,environment_per_second:null},'withdraw');
+    assert.deepEqual(await client(env.projectUrl+'/runs/'+run_id+'/usage'),firstUsage);
+    assert.deepEqual(await client(secondUrl+'/usage'),cancelledUsage);
     assert.ok(cancelProofRequests>=2);
     assert.equal(starts,2);
     const certRow=await owner.query('SELECT fingerprint FROM harniqo.runner_registrations WHERE runner_id=$1',[bootstrap.runnerId]);

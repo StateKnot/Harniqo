@@ -255,6 +255,11 @@ async function main() {
     const { manageRunner } = await import('./runner-registration.mjs');
     return withMigrator(directory, client => manageRunner(client, seedPath, args));
   }
+  if (seedPath === 'rate-card') {
+    stage = seedPath;
+    const { publishRateCard } = await import('./rate-card.mjs');
+    return withMigrator(directory, client => publishRateCard(client, args, privateText));
+  }
   if (seedPath === 'preparation-host') {
     stage = seedPath;
     return withMigrator(directory, client => registerPreparationHost(client, args));

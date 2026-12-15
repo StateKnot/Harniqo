@@ -84,6 +84,32 @@ node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
 
 A project Maintainer selects an approved option, saves the shared draft, then publishes it from the desktop client. Each publication records immutable deployment and configuration revision IDs and a digest. The current publication awaits its matching execution binding. Once the successor Session is bound, later bootstrap runs recognize the superseded seed Session and preserve both records. Withdrawing an option removes it from the catalog and prevents new submissions against that configuration. Previously published revisions keep their snapshots. Reapprove the same option file to restore its approval. If any value changes, allocate a fresh option ID.
 
+## Publish a versioned price estimate
+
+After migration 029 and the desktop update, a deployment operator can price an exact published deployment revision. Existing Runs retain the pricing selected in their admission transaction. Legacy or unpriced Runs remain unpriced. Each new deployment revision needs its own price approval. The rates below are synthetic examples only.
+
+Store a private JSON file with these six fields. Each publication gets a fresh UUID in `price_version`. Set `previous_version` to the last receipt's price version, or use `null` for the first publication. Concurrent operators cannot silently replace a newer version. Retrying the same current file returns the original receipt.
+
+```json
+{
+  "price_version": "00000000-0000-4000-8000-000000000222",
+  "previous_version": null,
+  "currency": "CNY",
+  "input_per_million": "1.000001",
+  "output_per_million": "3.5",
+  "environment_per_second": "0.001"
+}
+```
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  rate-card publish "$ORG_ID" "$PROJECT_ID" "$DEPLOYMENT_ID" "$DEPLOYMENT_REVISION_ID" /absolute/private/workbench/prices.json
+```
+
+Use a three-letter uppercase currency and decimal strings with up to nine integer digits. Model prices allow six fractional digits per million input or output tokens. Environment prices allow nine fractional digits per second of exclusive workspace allocation. Set either the model pair or the environment rate to JSON `null` if unknown. For withdrawal, use `rate-card withdraw` with the same arguments, a new version, the current previous version, and null currency and rates. Keep the withdrawal receipt for the next publication.
+
+The desktop marks these amounts as estimates. It uses the actual served model only when it matches the published model and both counters are available. An inconsistent reported total leaves the model cost unknown. Environment estimates require confirmed release and a measured interval. Provider discounts, delayed adjustments and actual invoices are outside this estimate. Publishing rates does not enforce a monetary limit.
+
 ## Outbound Linux Runner
 
 Register a remote execution host, assign a dedicated Hermes Session to its authorized pool and send instructions through the workbench. [Runner API and operator commands](runner-api.md)

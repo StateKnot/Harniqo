@@ -420,7 +420,13 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
           'source', 'platform_allocation', 'precision', CASE WHEN e.duration_ms IS NULL THEN 'unknown' ELSE 'actual' END,
           'allocated_at', to_char(e.allocated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'released_at', to_char(e.released_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'duration_ms', e.duration_ms, 'cost', jsonb_build_object('precision', 'unknown'),
+          'duration_ms', e.duration_ms,
+          'cost', CASE WHEN p.environment_per_second IS NOT NULL AND e.duration_ms IS NOT NULL
+            THEN jsonb_build_object('precision','estimated','source','operator_rate_card',
+              'price_version',p.price_version,'currency',p.currency,
+              'environment_per_second',p.environment_per_second::text,
+              'amount',trim_scale(e.duration_ms * p.environment_per_second * 0.001)::text)
+            ELSE jsonb_build_object('precision','unknown') END,
           'limits', CASE WHEN e.vcpus IS NOT NULL THEN jsonb_build_object(
             'vcpus', e.vcpus, 'memory_mib', e.memory_mib, 'disk_mib', e.disk_mib) END
         )) END AS environment,
@@ -429,13 +435,21 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
           'category', 'model', 'precision', u.precision, 'source', u.source, 'model', u.served_model,
           'tokens', CASE WHEN u.precision = 'actual' THEN jsonb_build_object(
             'input', u.input_tokens, 'output', u.output_tokens, 'total', u.total_tokens) END,
-          'cost', jsonb_build_object('precision', 'unknown'),
+          'cost', CASE WHEN p.model = u.served_model AND p.input_per_million IS NOT NULL
+              AND u.input_tokens IS NOT NULL AND u.output_tokens IS NOT NULL
+              AND (u.total_tokens IS NULL OR u.total_tokens = u.input_tokens + u.output_tokens)
+            THEN jsonb_build_object('precision','estimated','source','operator_rate_card',
+              'price_version',p.price_version,'currency',p.currency,
+              'input_per_million',p.input_per_million::text,'output_per_million',p.output_per_million::text,
+              'amount',trim_scale((u.input_tokens * p.input_per_million + u.output_tokens * p.output_per_million) * 0.000001)::text)
+            ELSE jsonb_build_object('precision','unknown') END,
           'recorded_at', to_char(u.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         )) END AS model
       FROM harniqo.runs r LEFT JOIN harniqo.attempt_environment_usage e
         ON (e.organization_id, e.project_id, e.principal_id, e.run_id) =
            (r.organization_id, r.project_id, r.principal_id, r.id)
         ${after ? sql`AND e.attempt_id > ${after}::uuid` : sql``}
+      LEFT JOIN harniqo.run_rate_snapshots p ON p.run_id = r.id
       LEFT JOIN LATERAL (
         SELECT a.* FROM harniqo.attempt_model_usage a
         WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =

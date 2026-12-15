@@ -132,13 +132,20 @@ export const HARNESS_RUN_STATES = [
   'reconciling', 'succeeded', 'failed', 'cancelled',
 ] as const;
 
+export interface RateEstimate {
+  precision: 'estimated';
+  source: 'operator_rate_card';
+  priceVersion: string;
+  currency: string;
+  amount: string;
+}
 export interface HarnessUsageRecord {
   id: string;
   attemptId: string;
   nativeRunId: string;
   recordedAt: string;
   model?: string;
-  cost: 'unknown';
+  cost: 'unknown' | (RateEstimate & { inputPerMillion: string; outputPerMillion: string });
   measurement:
     | { source: 'hermes_admission_usage'; tokens: { input?: number; output?: number; total?: number } }
     | { source: 'unavailable' };
@@ -151,7 +158,7 @@ export interface HarnessEnvironmentUsage {
   releasedAt?: string;
   durationMs?: number;
   limits?: Pick<DeploymentConfigurationOption['limits'], 'vcpus' | 'memory_mib' | 'disk_mib'>;
-  cost: 'unknown';
+  cost: 'unknown' | (RateEstimate & { environmentPerSecond: string });
 }
 export interface HarnessUsagePage { records: HarnessUsageRecord[]; environments?: HarnessEnvironmentUsage[]; nextCursor: string | null }
 

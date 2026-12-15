@@ -4,6 +4,23 @@ import type { HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, Wor
 const counts = new Intl.NumberFormat('zh-CN');
 const recordedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
 
+type Cost = HarnessUsageRecord['cost'] | HarnessEnvironmentUsage['cost'];
+
+function Charge({ cost, label }: { cost: Cost; label: string }) {
+  return <div><dt>{label}</dt><dd>{cost === 'unknown' ? '未知' : <>估算 <bdi>{cost.amount} {cost.currency}</bdi></>}</dd></div>;
+}
+
+function Rates({ cost }: { cost: Cost }) {
+  if (cost === 'unknown') return null;
+  return <>
+    <p>按平台配置的单价估算，最终金额以结算为准。</p>
+    <p>{'inputPerMillion' in cost
+      ? `每百万 token 输入 ${cost.inputPerMillion} ${cost.currency}，输出 ${cost.outputPerMillion} ${cost.currency}`
+      : `每秒占用 ${cost.environmentPerSecond} ${cost.currency}`}</p>
+    <p>价格版本 <bdi>{cost.priceVersion}</bdi></p>
+  </>;
+}
+
 function Observation({ record }: { record: HarnessUsageRecord }) {
   const { measurement } = record;
   const tokens = measurement.source === 'hermes_admission_usage' ? measurement.tokens : undefined;
@@ -15,10 +32,11 @@ function Observation({ record }: { record: HarnessUsageRecord }) {
       <div><dt>输入 tokens</dt><dd>{format(tokens?.input)}</dd></div>
       <div><dt>输出 tokens</dt><dd>{format(tokens?.output)}</dd></div>
       <div><dt>总 tokens</dt><dd>{format(tokens?.total)}</dd></div>
-      <div><dt>费用</dt><dd>未知</dd></div>
+      <Charge cost={record.cost} label="模型费用" />
     </dl>
     <details><summary>计量记录</summary>
       <p>记录时间 <time dateTime={record.recordedAt}>{recordedTime.format(new Date(record.recordedAt))}</time></p>
+      <Rates cost={record.cost} />
       <p>执行尝试 <bdi>{record.attemptId}</bdi></p>
       <p>原生运行 <bdi>{record.nativeRunId}</bdi></p>
     </details>
@@ -33,12 +51,13 @@ function Allocation({ record }: { record: HarnessEnvironmentUsage }) {
       <div><dt>环境占用时长</dt><dd>{durationMs === undefined ? '未知' : counts.format(durationMs) + ' 毫秒'}</dd></div>
       <div><dt>分配时间</dt><dd>{allocatedAt ? time(allocatedAt) : '未知'}</dd></div>
       <div><dt>释放时间</dt><dd>{releasedAt ? time(releasedAt) : '等待释放'}</dd></div>
-      <div><dt>环境费用</dt><dd>未知</dd></div>
+      <Charge cost={record.cost} label="环境费用" />
       <div><dt>资源上限</dt><dd>{limits ? `${limits.vcpus} vCPU · 内存 ${counts.format(limits.memory_mib)} MiB · 磁盘 ${counts.format(limits.disk_mib)} MiB` : '未知'}</dd></div>
       <div><dt>计量来源</dt><dd>平台工作区分配记录</dd></div>
     </dl>
     <details><summary>环境计量口径</summary>
       <p>从平台独占工作区到确认释放，按毫秒记录。资源上限来自部署配置，实际 CPU 用量与云账单另计。</p>
+      <Rates cost={record.cost} />
       <p>执行尝试 <bdi>{record.attemptId}</bdi></p>
     </details>
   </li>;
@@ -66,7 +85,7 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   if (!page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
     ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
   return <>
-    {!page.records.length && <p>尚无模型用量记录，token 数和费用均未知。</p>}
+    {!page.records.length && <p>尚无模型用量记录，token 数和模型费用均未知。</p>}
     <ul className="run-usage-records">
       {page.records.map(record => <Observation key={record.id} record={record} />)}
       {page.environments?.map(record => <Allocation key={record.id} record={record} />)}

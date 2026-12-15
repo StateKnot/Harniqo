@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -208,20 +208,59 @@ function allocationTime(value: unknown): string | undefined {
   return value;
 }
 
+// Exact scaled integers only. Per-million prices with six decimals and
+// per-second prices with nine decimals both produce 12-place currency units.
+function scaled(value: string, places: number): bigint {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(places, '0'));
+}
+
+function estimate(cost: Record<string, unknown>, units: bigint): RateEstimate {
+  const amount = configurationText(cost.amount, /^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,12})?$/u);
+  if (cost.precision !== 'estimated' || cost.source !== 'operator_rate_card' || scaled(amount, 12) !== units) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return { precision: cost.precision, source: cost.source, priceVersion: identifier(cost.price_version),
+    currency: configurationText(cost.currency, /^[A-Z]{3}$/u), amount };
+}
+
+function environmentCost(value: unknown, durationMs?: number): HarnessEnvironmentUsage['cost'] {
+  const cost = object(value);
+  if (cost.precision === 'unknown' && Object.keys(cost).length === 1) return 'unknown';
+  if (durationMs === undefined || Object.keys(cost).length !== 6) throw new WorkbenchError('invalid_workbench_response');
+  const environmentPerSecond = configurationText(cost.environment_per_second, /^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,9})?$/u);
+  return { ...estimate(cost, BigInt(durationMs) * scaled(environmentPerSecond, 9)), environmentPerSecond };
+}
+
+function modelCost(value: unknown, measurement: HarnessUsageRecord['measurement'], model: unknown): HarnessUsageRecord['cost'] {
+  const cost = object(value);
+  if (cost.precision === 'unknown' && Object.keys(cost).length === 1) return 'unknown';
+  if (!model || measurement.source !== 'hermes_admission_usage' || Object.keys(cost).length !== 7) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const { input, output, total } = measurement.tokens;
+  if (input === undefined || output === undefined || (total !== undefined && total !== input + output)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const format = /^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,6})?$/u;
+  const inputPerMillion = configurationText(cost.input_per_million, format);
+  const outputPerMillion = configurationText(cost.output_per_million, format);
+  const units = BigInt(input) * scaled(inputPerMillion, 6) + BigInt(output) * scaled(outputPerMillion, 6);
+  return { ...estimate(cost, units), inputPerMillion, outputPerMillion };
+}
+
 function environmentUsage(value: unknown): HarnessEnvironmentUsage {
   const raw = object(value);
-  const cost = object(raw.cost);
   const allocatedAt = allocationTime(raw.allocated_at);
   const releasedAt = allocationTime(raw.released_at);
   const limits = raw.limits === undefined ? undefined : object(raw.limits);
   const durationMs = raw.duration_ms === undefined ? undefined : configurationNumber(raw.duration_ms, 0);
   if (raw.category !== 'environment' || raw.source !== 'platform_allocation'
-    || cost.precision !== 'unknown' || Object.keys(cost).length !== 1
     || (durationMs === undefined ? raw.precision !== 'unknown' :
       raw.precision !== 'actual' || !allocatedAt || !releasedAt || Date.parse(releasedAt) - Date.parse(allocatedAt) !== durationMs)) {
     throw new WorkbenchError('invalid_workbench_response');
   }
-  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), source: raw.source, cost: 'unknown',
+  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), source: raw.source, cost: environmentCost(raw.cost, durationMs),
     ...(allocatedAt && { allocatedAt }), ...(releasedAt && { releasedAt }), ...(durationMs !== undefined && { durationMs }),
     ...(limits && { limits: {
       vcpus: configurationNumber(limits.vcpus, 1, 128),
@@ -232,8 +271,7 @@ function environmentUsage(value: unknown): HarnessEnvironmentUsage {
 
 function usageRecord(value: unknown): HarnessUsageRecord {
   const raw = object(value);
-  const cost = object(raw.cost);
-  if (raw.category !== 'model' || cost.precision !== 'unknown' || Object.keys(cost).length !== 1
+  if (raw.category !== 'model'
     || typeof raw.source_id !== 'string' || !/^run_[0-9a-f]{32}$/u.test(raw.source_id)
     || typeof raw.recorded_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(raw.recorded_at)
     || !Number.isFinite(Date.parse(raw.recorded_at))
@@ -254,7 +292,8 @@ function usageRecord(value: unknown): HarnessUsageRecord {
     }
     measurement = { source: raw.source, tokens };
   } else throw new WorkbenchError('invalid_workbench_response');
-  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), nativeRunId: raw.source_id, cost: 'unknown',
+  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), nativeRunId: raw.source_id,
+    cost: modelCost(raw.cost, measurement, raw.model),
     recordedAt: raw.recorded_at, ...(typeof raw.model === 'string' ? { model: raw.model.replace(/[\p{Cc}\p{Cf}]/gu, '�') } : {}), measurement };
 }
 
@@ -966,11 +1005,18 @@ export class DesktopWorkbench {
       const nextCursor = response.next_cursor === null ? null : identifier(response.next_cursor);
       const seen = new Set<string>();
       const attempts = new Set<string>();
+      let price: RateEstimate | undefined;
       for (const group of [records, environments ?? []]) {
         let previous = cursor?.toLowerCase() ?? '';
         for (const record of group) {
           const attempt = record.attemptId.toLowerCase();
           if (attempt <= previous || seen.has(record.id.toLowerCase())) throw new WorkbenchError('invalid_workbench_response');
+          if (record.cost !== 'unknown') {
+            if (price && (price.currency !== record.cost.currency || price.priceVersion !== record.cost.priceVersion)) {
+              throw new WorkbenchError('invalid_workbench_response');
+            }
+            price = record.cost;
+          }
           seen.add(record.id.toLowerCase());
           attempts.add(attempt);
           previous = attempt;
