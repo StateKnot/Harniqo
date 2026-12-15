@@ -29,7 +29,7 @@ from types import MappingProxyType
 import uuid
 
 from . import BrokerError, ResourceBroker, Template, resources
-from .workspace_network import WorkspaceNetwork
+from .workspace_network import SlotNetwork, WorkspaceNetwork
 from .ipc import BrokerServer, PeerPolicy, ResourceAccess
 
 MAX_CONFIGURATION_BYTES = 64 * 1024
@@ -196,9 +196,11 @@ def parse_configuration(data: bytes) -> ServiceConfig:
         template_ids.add(entry['template_id']); resource_ids.add(entry['resource_id']); names.add(entry['name'])
         fields = dict(entry)
         if workspace:
-            _object(entry['network'], frozenset(WorkspaceNetwork.__dataclass_fields__))
+            network = entry['network']
+            network_type = SlotNetwork if type(network) is dict and 'network_id' in network else WorkspaceNetwork
+            _object(network, frozenset(network_type.__dataclass_fields__))
             try:
-                fields['network'] = WorkspaceNetwork(**entry['network'])
+                fields['network'] = network_type(**network)
             except (TypeError, ValueError):
                 _reject('service_catalog_invalid')
             if fields['channel'] is not None or fields['console'] is not None:

@@ -54,6 +54,12 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   await assert.rejects(seedInputs(source),/invalid_seed_identity/);
   await put('gateway-ca.pem',await readFile(join(source,'controller.pem')));
   const seed=await seedInputs(source);
+  const networkId=randomUUID();
+  const managed=await seedInputs(source,networkId);
+  const mac=sha(Buffer.from(networkId.replaceAll('-',''),'hex')).slice(0,10).match(/../gu);
+  assert.equal(JSON.parse(managed['network-config']).ethernets.workspace.match.macaddress,['52',...mac].join(':'));
+  assert.equal(JSON.parse(managed['meta-data'])['instance-id'],spec.resourceId);
+  assert.equal(managed['user-data'],seed['user-data']);
   const files=JSON.parse(seed['user-data'].split('\n')[1]).write_files;
   assert.deepEqual(files.map(f=>f.path.split('/').pop()).sort(),['controller-ca.pem','controller.pem','gateway-ca.pem','guest.json','guest.key','guest.pem','model.key']);
   assert.ok(files.every(f=>f.permissions==='0600'));

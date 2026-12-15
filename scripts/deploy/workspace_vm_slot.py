@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from apps.runner import resource_broker as broker
-from apps.runner.resource_broker.workspace_network import WorkspaceNetwork
+from apps.runner.resource_broker.workspace_network import SlotNetwork, WorkspaceNetwork
 from scripts.deploy.workspace_vm_base import resolve
 
 
@@ -61,6 +61,18 @@ def write_file(path, data):
         os.fsync(stream.fileno())
 
 
+def slot_spec(args):
+    address = (args.guest_ip, args.gateway_ip, args.connector_port, args.model_port)
+    net = SlotNetwork(*address, args.network_id) if getattr(args, 'network_id', None) else WorkspaceNetwork(*address)
+    spec = {'organization_id': args.organization_id, 'workspace_id': args.workspace_id,
+            'resource_id': args.resource_id, 'template_id': args.template_id,
+            'base_manifest_sha256': args.base_manifest_sha256, 'image_id': args.image_id,
+            'adapter_sha256': args.adapter_sha256,
+            'base_sha256': args.base_sha256, 'seed_sha256': args.seed_sha256,
+            'network': asdict(net), 'profile': broker.resources.WORKSPACE_PROFILE}
+    return net, spec
+
+
 def provision(args):
     images = args.images_root
     disk = resolve(images, args.base_sha256, args.base_manifest_sha256, args.image_id, args.adapter_sha256)
@@ -68,19 +80,13 @@ def provision(args):
         broker._uuid(value)
     if not broker._identifier(args.template_id):
         raise ValueError('invalid_template_id')
-    net = WorkspaceNetwork(args.guest_ip, args.gateway_ip, args.connector_port, args.model_port)
+    net, spec = slot_spec(args)
     instances = images / 'vm' / 'instances'
     qemu = pwd.getpwnam('libvirt-qemu').pw_uid
     if qemu <= 0 or qemu == os.geteuid():
         raise ValueError('invalid_qemu_uid')
     ensure_directory(instances, qemu)
     slot = instances / args.workspace_id
-    spec = {'organization_id': args.organization_id, 'workspace_id': args.workspace_id,
-            'resource_id': args.resource_id, 'template_id': args.template_id,
-            'base_manifest_sha256': args.base_manifest_sha256, 'image_id': args.image_id,
-            'adapter_sha256': args.adapter_sha256,
-            'base_sha256': args.base_sha256, 'seed_sha256': args.seed_sha256,
-            'network': asdict(net), 'profile': broker.resources.WORKSPACE_PROFILE}
     spec_bytes = broker._json(spec)
     dirfd = os.open(instances, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:

@@ -9,12 +9,15 @@ async function serve() {
   const registry = process.env.HARNIQO_MANAGED_TARGETS_DIRECTORY;
   const credentials = process.env.HARNIQO_PREPARATION_DATABASE_URL_FILE;
   const platformEpoch = process.env.HARNIQO_PLATFORM_EPOCH;
-  if (!file || !registry || !credentials || !platformEpoch
+  if (!file || !credentials || !platformEpoch
     || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(platformEpoch)) throw new Error('invalid_preparer_configuration');
   const host = await import(new URL('../../deploy/workbench/managed-host.mjs', import.meta.url).href);
-  const profile = await host.privateJson(file);
-  host.validateProfile(profile);
-  await checkManagedDirectory(registry);
+  const profile = await host.loadProfile(file);
+  if (profile.kind==='workspace-vm' && profile.platformEpoch!==platformEpoch) throw new Error('invalid_preparer_epoch');
+  if (profile.kind!=='workspace-vm') {
+    if (!registry) throw new Error('invalid_preparer_configuration');
+    await checkManagedDirectory(registry);
+  }
   const scope = { organizationId: profile.organizationId, projectId: profile.projectId,
     executionTargetId: profile.executionTargetId, platformEpoch };
   const db = new Pool({ connectionString: await databaseConnectionString(credentials), max: 10,
@@ -31,7 +34,7 @@ async function serve() {
     const loop = async () => {
       while (!stopping.signal.aborted) {
         try {
-          if (await reconcileOnePreparation(db, scope, host, file, registry, stopping.signal)) continue;
+          if (await reconcileOnePreparation(db, scope, host, file, registry ?? '', stopping.signal)) continue;
         } catch {
           if (!stopping.signal.aborted) console.error('Harniqo could not reconcile a managed preparation.');
         }

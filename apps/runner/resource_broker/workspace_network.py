@@ -125,3 +125,23 @@ class WorkspaceNetwork:
             return (node.tag, sorted(attrs.items()), (node.text or '').strip(), children)
         if canonical(live) != canonical(self.network(resource_id)) or canonical(policy) != canonical(self.filter(resource_id)):
             raise ValueError('workspace_network_changed')
+
+
+@dataclass(frozen=True)
+class SlotNetwork(WorkspaceNetwork):
+    """A preinstalled, single-occupant network. Domain and lease UUIDs stay per workspace."""
+    network_id: str
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not isinstance(self.network_id, str) or str(uuid.UUID(self.network_id)) != self.network_id:
+            raise ValueError('invalid_network_id')
+
+    def names(self, resource_id):
+        return super().names(self.network_id)
+
+    def network(self, resource_id):
+        return super().network(self.network_id)
+
+    def filter(self, resource_id):
+        return super().filter(self.network_id)

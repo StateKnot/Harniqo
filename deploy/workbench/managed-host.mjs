@@ -45,14 +45,21 @@ export function validateProfile(p) {
   return p;
 }
 
+export async function loadProfile(file) {
+  const p=await privateJson(file);
+  if (p?.kind==='workspace-vm') return (await import('./managed-vm.mjs')).validateVmHost(p);
+  return validateProfile(p);
+}
+
 async function locked(action, profilePath, claim, signal) {
   signal?.throwIfAborted();
   if (process.platform !== 'linux' || !process.getuid()) throw hostError('host_unavailable');
-  const profile = validateProfile(await privateJson(profilePath));
+  const profile = await loadProfile(profilePath);
+  if ((profile.kind==='workspace-vm')!==!!claim.vm) throw hostError('configuration_unavailable');
   await privateDirectory(profile.stateRoot);
   // Only pass the projection the materializer consumes. Lease tokens stay in the daemon.
   const {preparation_id,option,configuration_revision_id,configuration_sha256,binding} = claim;
-  const input = JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding});
+  const input = JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm:claim.vm});
   if (input.length > 20000) throw hostError('configuration_unavailable');
   const run = spawn('/usr/bin/flock',['--exclusive','--no-fork',profile.stateRoot,process.execPath,self,
     action,profilePath,profile.stateRoot],{stdio:['pipe','pipe','ignore']});
@@ -84,3 +91,5 @@ async function locked(action, profilePath, claim, signal) {
 
 export const prepareManagedHost = (profilePath,claim,signal) => locked('prepare',profilePath,claim,signal);
 export const cleanupManagedHost = (profilePath,claim,signal) => locked('cleanup',profilePath,claim,signal);
+export const prepareManagedVm=prepareManagedHost;
+export const cleanupManagedVm=cleanupManagedHost;

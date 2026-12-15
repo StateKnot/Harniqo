@@ -7,6 +7,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
+import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
 const validateMetadata = contractValidator('PlatformMetadata');
@@ -41,7 +42,8 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
   if (!signal) throw Error('shutdown_signal_required');
   const pin = publicConfig(config);
   const post = transport(config.platformOrigin,await privateFile(config.platformCaFile,262144,false));
-  const broker= openBroker(config.workspaceBroker);
+  const fixedBroker=openBroker(config.workspaceBroker);
+  const managed=await managedReader(config);
   const connectors = await openTargets(config);
   const state = await openState(config.stateDirectory,pin);
   const jobs = new Map();
@@ -65,6 +67,8 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     let stopping = !!local.stop || authFailure || Date.parse(a.lease_expires_at)<=Date.now();
     const target=connectors.get(a.runtime_instance_id);
     const {vmLaunch,vmSlot}=local;
+    const broker=target?.broker??fixedBroker;
+    if (managed && vmLaunch && !target && !local.vmStopProof) throw Error('restore_vm_broker');
     const targetChanged=vmLaunch && (!equal(target?.offer?.vm_slot,vmSlot)
       || target.workspaceId!==a.workspace_id || target.offer.configuration_sha256!==a.configuration_sha256);
     if (targetChanged) stopping=true;
@@ -125,7 +129,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     };
     const ackFiles=()=>acknowledgePublishedArtifacts(config,a,local,target.connector,op);
     if (vmLaunch) {
-      if (!broker) throw Error('restore_vm_broker');
+      if (!broker && !local.vmStopProof) throw Error('restore_vm_broker');
       await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackFiles,
         lookupStart:targetChanged ? undefined : target.connector.lookupStart});
       if (!local.vmStopProof || !handshaken) return;
@@ -164,7 +168,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const replay=!!pending;
     if (!pending) {
       const busy = new Set(state.assignments().map(({assignment})=>assignment.runtime_instance_id));
-      const proofs = await Promise.all([...connectors].filter(([id])=>!busy.has(id)).map(async ([id,{offer,connector}]) => {
+      const proofs = await Promise.all([...connectors].filter(([id,item])=>!busy.has(id) && !item.unavailable).map(async ([id,{offer,connector}]) => {
         if (offer) return {...offer,file_protocol_version:2};
         try {
           const observation=await observeTarget(config,id,connector,short(signal,4000));
@@ -205,12 +209,14 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       software_version:'0.1.0',supported_contract_versions:[contractVersion]});
     if (!validateMetadata(metadata) || metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch
       || metadata.selected_contract_version!==contractVersion) { authFailure=true; throw Error('unexpected_platform'); }
-    await call('/runner/v1/heartbeats',{capacity:connectors.size,build_id:config.buildId});
+    const capacity=managed ? await managed(identity.runner_id,connectors,state,scheduled) : connectors.size;
+    await call('/runner/v1/heartbeats',{capacity,build_id:config.buildId});
     handshaken=true;
     authFailure=false;
   }
   let refreshAfter=0, refreshing;
   try {
+    if (managed && state.value('identity')) await managed(state.value('identity').runner_id,connectors,state,scheduled);
     while (!signal.aborted) {
       if (!refreshing && Date.now()>=refreshAfter) {
         refreshing=refresh().catch(error=>{ handshaken=false; authFailure ||= authDenied(error); scheduled(error); })
@@ -220,7 +226,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
         if (!jobs.has(assignment.id)) jobs.set(assignment.id,advance(assignment,local)
           .catch(scheduled).finally(()=>jobs.delete(assignment.id)));
       }
-      if (handshaken && !claiming && (state.value('claim') || state.assignments().length<connectors.size))
+      if (handshaken && !claiming && (state.value('claim') || state.assignments().length<Math.min(config.managedWorkspaces?.capacity??128,connectors.size)))
         claiming=claim().catch(scheduled).finally(()=>{claiming=undefined;});
       await delay(850,undefined,{signal}).catch(()=>{});
     }

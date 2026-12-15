@@ -29,7 +29,7 @@ from typing import Sequence
 import uuid
 import xml.etree.ElementTree as ET
 from . import resources
-from .workspace_network import WorkspaceNetwork
+from .workspace_network import SlotNetwork, WorkspaceNetwork
 
 CHANNEL = 'org.harniqo.m0'
 NAMESPACE = 'urn:harniqo:resource-broker:1'
@@ -343,7 +343,7 @@ def _template_description(template: Template) -> dict:
         raise BrokerError('resource_profile_invalid')
     workspace = template.resource_profile == resources.WORKSPACE_PROFILE
     if workspace:
-        if type(template.network) is not WorkspaceNetwork or template.channel is not None or template.console is not None:
+        if type(template.network) not in (WorkspaceNetwork, SlotNetwork) or template.channel is not None or template.console is not None:
             raise BrokerError('template_invalid')
     elif template.network is not None:
         raise BrokerError('template_invalid')

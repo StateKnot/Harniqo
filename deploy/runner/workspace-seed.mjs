@@ -12,7 +12,7 @@ const sha = data => createHash('sha256').update(data).digest('hex');
 
 // Seed only a slot's server identity and restricted model capability. Never
 // serialize an operator profile, host paths, controller keys or provider tokens.
-export async function seedInputs(source) {
+export async function seedInputs(source,networkId) {
   await privateDirectory(source);
   const spec=await privateJson(join(source,'guest.json'));
   guestPlan(spec,'/run/harniqo-guest/references');
@@ -39,7 +39,8 @@ export async function seedInputs(source) {
     path:'/etc/harniqo-guest/'+name,owner:'harniqo-guest:harniqo-guest',permissions:'0600',
     encoding:'b64',content:Buffer.from(bytes).toString('base64')
   }));
-  const suffix=sha(Buffer.from(resourceId.replaceAll('-',''),'hex')).slice(0,10).match(/../gu);
+  if (networkId!==undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(networkId)) throw Error('invalid_network_id');
+  const suffix=sha(Buffer.from((networkId??resourceId).replaceAll('-',''),'hex')).slice(0,10).match(/../gu);
   return {
     'user-data':'#cloud-config\n'+JSON.stringify({write_files,ssh_pwauth:false,disable_root:true})+'\n',
     'meta-data':JSON.stringify({'instance-id':resourceId,'local-hostname':'hqo-'+resourceId}),
@@ -50,8 +51,8 @@ export async function seedInputs(source) {
   };
 }
 
-async function createSeed(source) {
-  const inputs=await seedInputs(source);
+async function createSeed(source,networkId) {
+  const inputs=await seedInputs(source,networkId);
   const tmp=await mkdtemp(join(source,'.seed-'));
   try {
     for (const [name,content] of Object.entries(inputs)) {
@@ -72,7 +73,7 @@ async function createSeed(source) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   try {
     process.umask(0o077);
-    console.log(await createSeed(process.argv[2]));
+    console.log(await createSeed(process.argv[2],process.argv[3]));
   } catch {
     console.error('Workspace seed creation failed. Check private inputs and cloud-localds. Existing seeds are never overwritten.');
     process.exitCode=1;

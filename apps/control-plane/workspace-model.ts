@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, X509Certificate } from 'node:crypto';
+import { acknowledgeSlot, readManagedSlot } from './managed-workspace.ts';
 import { isIPv4 } from 'node:net';
 import { Pool } from 'pg';
 import { completionCeiling, listenGuestEgress } from '../model-egress/guest-ingress.ts';
@@ -72,7 +73,19 @@ export function authorizeModel(route: Route, key: Buffer, budget: ReturnType<typ
 }
 
 export async function startWorkspaceModel(path: string) {
-  const config = JSON.parse((await readServiceFile(path,true)).toString('utf8')) as Config;
+  const config = JSON.parse((await readServiceFile(path,true)).toString('utf8'));
+  if (config.kind!=='workspace-vm') return startModel(config);
+  const gateway=managedGateway(config);
+  let stopped=false, pending:Promise<void>, timer:NodeJS.Timeout;
+  function run() {
+    pending=gateway.refresh().catch(()=>console.error('Workspace gateway waiting for matching slot and local route.'))
+      .finally(()=>{ if (!stopped) timer=setTimeout(run,2000); });
+  }
+  run();
+  return async () => { stopped=true; clearTimeout(timer); await pending; await gateway.close(); };
+}
+
+async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:string; hash:string}) {
   const { host, guest, port, resourceId, endpointRef, secretRef } = config;
   const base = new URL(config.providerBase);
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
@@ -85,7 +98,17 @@ export async function startWorkspaceModel(path: string) {
     || !/^\/(?:[a-zA-Z0-9._-]+\/)*v1$/u.test(base.pathname)) throw Error('invalid_workspace_gateway');
   const [cert,key,modelKey,connectionString] = await Promise.all([
     readServiceFile(config.certFile,false),readServiceFile(config.keyFile,true),
-    readServiceFile(config.modelKeyFile,true),databaseConnectionString(config.databaseFile)]);
+    derivedKey ?? readServiceFile(config.modelKeyFile,true),databaseConnectionString(config.databaseFile)]);
+  if (derivedKey) {
+    const leaf=new X509Certificate(cert);
+    if (!trust) throw Error('missing_gateway_certificate');
+    const ca=new X509Certificate(await readServiceFile(trust.caFile,false));
+    if (!ca.ca || createHash('sha256').update(ca.raw).digest('hex')!==trust.hash || !leaf.verify(ca.publicKey)
+      || leaf.ca || !leaf.checkIP(host) || [leaf,ca].some(c=>Date.parse(c.validFrom)>Date.now() || Date.parse(c.validTo)<=Date.now()))
+      throw Error('invalid_gateway_certificate');
+    const token=(await readServiceFile(config.providerTokenFile,true)).toString('utf8').trim();
+    if (!/^[!-~]{1,8192}$/u.test(token)) throw Error('invalid_provider_token');
+  }
   if (modelKey.length !== 32 || new URL(connectionString).username !== 'harniqo_model_gateway') throw Error('invalid_gateway_identity');
   const operation = base.pathname + '/chat/completions';
   const transport = new UpstreamTransport({
@@ -106,4 +129,42 @@ export async function startWorkspaceModel(path: string) {
       authorize:authorizeModel({guest,path:operation,endpointRef,secretRef},modelKey,budget)});
     return async () => { await gateway.close(); await pool.end(); };
   } catch (error) { await pool.end(); throw error; }
+}
+
+type Provider=Pick<Config,'endpointRef'|'secretRef'|'providerBase'|'providerTokenFile'>;
+type ManagedGateway=Omit<Config,keyof Provider|'resourceId'> & {
+  networkId:string; runnerId:string; directory:string; statusFile:string; brokerUid:number; caFile:string; routes:Provider[];
+};
+
+export function managedGateway(config:ManagedGateway, start=startModel) {
+  let active:{hash:string; stop:()=>Promise<void>}|undefined;
+  async function close() {
+    try { await acknowledgeSlot(config.statusFile); }
+    finally {
+      if (active) { await active.stop(); active=undefined; }
+    }
+  }
+  async function refresh() {
+    try {
+      const slot=await readManagedSlot(config.directory,config.brokerUid);
+      if (active?.hash!==slot?.hash || !slot) await close();
+      if (!slot) return;
+      if (!active) {
+        const {record:r}=slot;
+        const matches=config.routes.filter(route=>route.endpointRef===r.endpointRef && route.secretRef===r.secretRef);
+        const route=matches[0];
+        if (r.networkId!==config.networkId || r.runnerId!==config.runnerId || r.network.gateway_ip!==config.host
+          || r.network.guest_ip!==config.guest || r.network.model_port!==config.port || matches.length!==1 || !route
+          || new URL(route.providerBase).pathname!==r.modelPath) throw Error('unexpected_slot_route');
+        const master=await readServiceFile(config.modelKeyFile,true);
+        if (master.length!==32) throw Error('invalid_slot_key');
+        const key=createHmac('sha256',master).update('harniqo-workspace-v1\0'+r.resourceId).digest();
+        if (createHash('sha256').update(key).digest('hex')!==r.modelKeySha256) throw Error('unexpected_slot_key');
+        const stop=await start({...config,...route,resourceId:r.resourceId},key,{caFile:config.caFile,hash:r.gatewayCaSha256});
+        active={hash:slot.hash,stop};
+      }
+      await acknowledgeSlot(config.statusFile,slot.hash);
+    } catch (error) { await close(); throw error; }
+  }
+  return {refresh,close};
 }

@@ -1,5 +1,7 @@
 # Outbound Runner
 
+For desktop-managed VM workspaces see [managed host configuration](../workbench/managed-host.md#configure-the-linux-host). Enroll with an empty targets array first. Add managedWorkspaces after registration, using the same persistent identity.
+
 Run the supervisor under a dedicated unprivileged Linux account using Node 24.22.1, the installed workspace dependencies and OpenSSL at `/usr/bin/openssl`. The Runner makes outbound HTTPS requests to the control plane’s Runner listener. The Harniqo desktop uses its existing HTTP or HTTPS workbench address. Provision the Runner with the control plane’s TLS root and expected platform, epoch, organization, project and target IDs. The control plane binds the one-time ticket to the target and pool.
 
 Install the source checkout at `/opt/harniqo` and the pinned Node at `/opt/harniqo/node/bin/node`, or adjust the supplied [systemd unit](supervisor.service). The account needs read access to the config, ticket and connector credentials, and exclusive write access to its local state directory. Keep the config and token as private regular files owned by this account (0600). Use an owner-only physical directory for the SQLite ledger, on local durable storage. The service unit creates `/var/lib/harniqo-runner` with these permissions. Use a distinct directory and enrolled identity per Runner.

@@ -48,6 +48,7 @@ TESTS = (
     'test_broker_peer.py',
     'test_broker_vm_fixture.py',
     'test_workspace_vm_base.py',
+    'test_workspace_pool.py',
 )
 
 
