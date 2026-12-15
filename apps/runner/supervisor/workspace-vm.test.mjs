@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openState } from './state.mjs';
-import { coldOffer, stepWorkspaceVm, verifyVmLease } from './workspace-vm.mjs';
+import { coldOffer, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
 function fixture() {
   const now=Math.floor(Date.now()/1000);
@@ -106,4 +106,52 @@ test('expired unstarted lease requires a matching signed stop, and stale renewab
   assert.equal(invoked,false);
   await stepWorkspaceVm({...ctx,broker:async()=>stopped});
   assert.deepEqual(local.vmStopProof,proof);
+});
+
+test('interrupted VM preserves the exact native receipt across shutdown and does not reissue start', async t=>{
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-vm-stop-')));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let db=await openState(dir,'vm-stop');
+  const {a,launch,stopped,proof}=fixture();
+  const identity={attemptId:a.owner.attempt_id,nativeSessionId:'harniqo_'+randomUUID()};
+  const requestHash='9'.repeat(64);
+  const native='run_'+'7'.repeat(32);
+  const calls=[];
+  const ctx={a,stopping:true,authorized:false,signal:AbortSignal.timeout(3000),
+    run:async()=>assert.fail('guest execution was fenced'),
+    lookupStart:async(id,hash,signal)=>{
+      calls.push('lookup');assert.deepEqual(id,identity);assert.equal(hash,requestHash);signal.throwIfAborted();
+      return {nativeRunId:native};
+    },
+    broker:async op=>{calls.push(op); if(calls.length===2) throw Error('lost_revoke_reply'); return stopped;}};
+  const step=()=>stepWorkspaceVm({...ctx,local:db.assignments()[0].local,save:local=>db.update(a,local)});
+  try {
+    db.accept(a,{vmLaunch:launch,vmRunning:true,startIntent:true,identity,requestHash});
+    await assert.rejects(step(),/lost_revoke_reply/);
+    db.close();
+    db=await openState(dir,'vm-stop');
+    await step();
+    await step();
+    const {local}=db.assignments()[0];
+    assert.deepEqual(local.vmStopProof,proof);
+    assert.deepEqual(vmStopReport(local),{proof,abandon:true,
+      interruption:{native_session_id:identity.nativeSessionId,native_run_id:native}});
+    assert.deepEqual(calls,['lookup','revoke','revoke']);
+  } finally {db.close();}
+});
+
+test('a missing start receipt cannot delay host revocation, invent an ID or overwrite a confirmed result',async()=>{
+  const {a,launch,stopped,proof,renewal}=fixture();
+  a.broker_lease={purpose:'renewal',claims:renewal};
+  for (const lookupStart of [undefined,async()=>({nativeRunId:null}),async()=>{throw Error('guest_unavailable');}]) {
+    const local={vmLaunch:launch,vmRunning:true,startIntent:true,identity:{},requestHash:'1'.repeat(64)};
+    await stepWorkspaceVm({a,local,lookupStart,broker:async op=>{assert.equal(op,'revoke');return stopped;},
+      save:()=>{},signal:AbortSignal.timeout(1000),stopping:true,authorized:false});
+    assert.deepEqual(vmStopReport(local),{proof,abandon:true,interruption:{unconfirmed:true}});
+    assert.deepEqual(vmStopReport({...local,result:{state:'succeeded'}}),{proof,abandon:false});
+  }
+  const local={vmLaunch:launch,vmRunning:true};
+  await stepWorkspaceVm({a,local,authorized:true,stopping:false,broker:async op=>{assert.equal(op,'renew');return stopped;},
+    signal:AbortSignal.timeout(1000),save:()=>{},run:async()=>assert.fail('stopped guest')});
+  assert.deepEqual(vmStopReport(local),{proof,abandon:true});
 });

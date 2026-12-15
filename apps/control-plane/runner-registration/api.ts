@@ -16,7 +16,7 @@ import type { PlatformMetadata } from '../workbench-routes.ts';
 import { InvalidRunnerCsr } from './authority.ts';
 import type { loadRunnerAuthority } from './authority.ts';
 import { credential, handshake, heartbeat, revokeRunner } from './store.ts';
-import { recordVmStop, type VmKeys, type VmStop } from './vm-authority.ts';
+import { recordVmStop, type VmInterruption, type VmKeys, type VmStop } from './vm-authority.ts';
 import { type Proof, commitRunnerEvents, acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, renewAssignment } from './dispatch.ts';
 
 type CertificateRequest = { request_id: string; csr_pem: string };
@@ -35,7 +35,7 @@ const runnerComplete = contractValidator<LeaseRequest & { result: Parameters<typ
 const runnerStarted = contractValidator<LeaseRequest & { native_run_id: string; native_session_id: string }>('RunnerStartedRequest');
 const startedReceipt = contractValidator('RunnerStartedReceipt');
 const terminalReceipt = contractValidator('RunnerTerminalReceipt');
-const vmStopped = contractValidator<LeaseRequest & { proof: VmStop; abandon: boolean }>('RunnerVmStoppedRequest');
+const vmStopped = contractValidator<LeaseRequest & { proof: VmStop; abandon: boolean; interruption?: VmInterruption }>('RunnerVmStoppedRequest');
 const vmStoppedReceipt = contractValidator('RunnerVmStoppedReceipt');
 type ProgressEvent = {type:string;payload:{text?:string;tool_call_id?:string;result_file_id?:string}};
 const eventBatch = contractValidator<{events:ProgressEvent[]}>('EventBatch');
@@ -240,7 +240,7 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
   app.post(path + 'vm-stopped', async req => {
     const b = req.body;
     if (!vmStopped(b)) fail('VALIDATION_FAILED');
-    const receipt = await recordVmStop(db, peer(req), epoch, b.build_id, policy, id(req.params), b.binding, b.proof, b.abandon, vmKeys);
+    const receipt = await recordVmStop(db, peer(req), epoch, b.build_id, policy, id(req.params), b.binding, b.proof, b.abandon, vmKeys, b.interruption);
     return vmStoppedReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
   });
   app.post(path + 'complete', { bodyLimit: 262144 * 6 + 8192 }, async req => {

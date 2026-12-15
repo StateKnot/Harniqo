@@ -4,7 +4,7 @@ Use this service when the execution host connects outbound to the control plane.
 
 ## Control plane
 
-1. Apply the workbench bootstrap from this checkout to install migrations through 027. The bootstrap provisions independent `runner_api.database-url` and `runner_operator.database-url` credentials. The latter grants scoped revocation to the optional operator endpoint.
+1. Apply the workbench bootstrap from this checkout to install migrations through 033. The bootstrap provisions independent `runner_api.database-url` and `runner_operator.database-url` credentials. The latter grants scoped revocation to the optional operator endpoint.
 2. Install a TLS server certificate that covers the name Runners use. Supply a dedicated Runner client CA and matching protected signing key. Ensure its validity covers the full next 24 hours. The service verifies a P-256 signing request and assigns the registered Runner ID as the leaf subject. The one-day leaf permits client authentication. The operator's enrollment ticket expires after five minutes. The [OpenSSL x509 manual](https://docs.openssl.org/3.0/man1/openssl-x509/) describes the underlying CSR signature check.
 3. Configure an owner-only `runner-api.env` alongside the usual workbench files. Use the same `platform` metadata file as the desktop-facing API. Private key files and database URL files must be owned by the service account with mode 0600. Use physical absolute paths for certificate inputs. The OpenSSL executable must implement the OpenSSL 3 x509 options.
 
@@ -89,6 +89,8 @@ The gateway permits one completion per request. It adds a missing `max_tokens` o
 For migration 031, drain VM Runs and stop old workspace gateways first. The migration refuses active VM Runs. It assigns the documented defaults to pre-existing slots and retires the old scope read function. Start the matching gateway binary before resuming intake. Previously finished Runs keep their existing usage without retroactive gateway counters.
 
 The route becomes available after the authorized Supervisor offers that exact slot and deployment hash. A launch allocates a physical generation in PostgreSQL. Renewals and later Runs advance it, including across Supervisor restarts. Lease expiry keeps the writer reserved. Native completion also requires the Broker's signed observation of physical absence.
+
+Apply migration 033 and upgrade the Runner API before the Supervisor. Follow the drain procedure for migration 031 above when upgrading from an earlier release. The existing signed stop request remains valid. When a VM stops without a terminal result, the upgraded Supervisor reports a known native Session and Run together, or an unconfirmed start intent. PostgreSQL commits the matching start observation, signed host stop and final interruption state together. A replay has to agree with the first observation. An observed cancellation requires a stop command. Unexpected loss of the guest ends the Run as failed after proof. No new Attempt is scheduled automatically.
 
 If the original Runner identity is revoked or unavailable, obtain its original assignment identity, binding and Broker-signed stop proof from the trusted host. Place them under `assignment_id`, `binding` and `proof` in a mode-0600 JSON file. On the trusted API host, verify the receipt and resolve the original Run using the operator command. The CLI uses the same issuer manifest and exact resource checks as the Runner API. A missing or mismatched proof keeps the reservation.
 

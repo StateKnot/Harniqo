@@ -64,9 +64,21 @@ function inspect(observation, launch) {
   return observation;
 }
 
+// Retry this report from the durable journal. A native start is evidence of an
+// attempted instruction only. It never substitutes for a result or host proof.
+export function vmStopReport(local) {
+  const report={proof:local.vmStopProof,abandon:!local.result};
+  if (!local.result && local.startIntent) {
+    report.interruption=local.nativeRunId
+      ? {native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId}
+      : {unconfirmed:true};
+  }
+  return report;
+}
+
 // One durable launch per Assignment. The original signed ticket must outlive each renewed
 // assignment: observe/revoke use it to fence exactly the old writer, even after its deadline.
-export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,stopping,run,ackFiles}) {
+export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,stopping,run,ackFiles,lookupStart}) {
   const launch=local.vmLaunch;
   const call=async(op,ticket,why)=>inspect(await broker(op,ticket,signal,why),launch);
   function stopped(observation) {
@@ -84,6 +96,17 @@ export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,sto
   if (local.result || stopping || (!local.vmRunning && launch.expires_at*1000<=Date.now())) {
     local.stop=true;
     save(local);
+    if (lookupStart && local.vmRunning && !local.result && local.startIntent && !local.nativeRunId && !local.vmLookupDone) {
+      // Read the exact per-Attempt receipt before teardown destroys the boot
+      // journal. Never open a new grant, wait on platform I/O or retry a start.
+      const lookupSignal=AbortSignal.any([signal,AbortSignal.timeout(750)]);
+      let receipt;
+      try { receipt=await lookupStart(local.identity,local.requestHash,lookupSignal); }
+      catch { /* Missing guest evidence cannot prevent a host stop. */ }
+      if (/^run_[0-9a-f]{32}$/u.test(receipt?.nativeRunId)) local.nativeRunId=receipt.nativeRunId;
+      local.vmLookupDone=true;
+      save(local);
+    }
     const observation=await call('revoke',launch,local.result ? 'stop_intent' : 'cancelled');
     if (observation.state!=='stopped') throw Error('vm_stop_unconfirmed');
     stopped(observation);

@@ -13,13 +13,14 @@ type Setup = {
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string}};
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
-  usage(run:string):Promise<{gateway:object}>;
-  history(run:string):Promise<{run:{state:string};output?:{text:string}}>;
+  stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
+  usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
+  history(run:string):Promise<{run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
 };
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -157,6 +158,56 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     const item=await history(run_id);
     assert.equal(item.run.state,abandon?'failed':'succeeded');
     if (!abandon) assert.equal(item.output?.text,terminal.output_text);
+    assert.equal(await offer(),null);
+  }
+
+  // A stop issued between native dispatch and the platform ACK must retain
+  // the original Attempt. Exercise late, replayed and missing start receipts.
+  for (const mode of ['late','known','unknown','crash'] as const) {
+    const {run_id}=await submit(session,snapshot);
+    const a=await offer();
+    assert.ok(a?.broker_lease);
+    const target=[a.id,a.binding] as const;
+    const {assignment}=await readAssignmentInput(...args,...target);
+    const native={native_session_id:assignment.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex')};
+    if (mode==='known') {
+      await acknowledgeRunnerStart(...args,...target,native);
+      await commitRunnerEvents(runner,fp,epoch,policy,{batch_id:randomUUID(),events:[{
+        contract_version:'0.1.0',scope:{organization_id:organizationId,project_id:projectId},run_id,
+        attempt_id:assignment.attemptId,runtime_instance_id:runtimeInstanceId,binding:a.binding,stream_id:a.id,
+        source_seq:1,observed_at:new Date().toISOString(),type:'text.preview_delta',payload:{block_id:assignment.attemptId,text:'partial'}}]});
+    }
+    const before=await history(run_id);
+    if (mode!=='crash') {
+      assert.equal((await stop(run_id,before.run.revision)).stop_confirmed,false);
+      await assert.rejects(renewAssignment(...args,...target,keys),{code:'HQ409'});
+    }
+    const {issued_at,expires_at,signature,...claims}=a.broker_lease.claims;
+    const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),
+      method:mode==='crash'?'libvirt_absent_after_confirmed_start':'libvirt_destroy_then_absent'};
+    const signed={...stopped,signature:createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+      .update(JSON.stringify(stopped,Object.keys(stopped).sort())).digest('hex')};
+    const report=(detail:typeof native|{unconfirmed:true})=>recordVmStop(...args,...target,signed,true,keys,detail);
+    await assert.rejects(report({...native,native_session_id:'harniqo_'+randomUUID()}),{code:'HQ409'});
+    if (mode==='known') await assert.rejects(report({unconfirmed:true}),{code:'HQ409'});
+    const held=await history(run_id);
+    if (mode==='crash') assert.equal(held.run.state,before.run.state);
+    else assert.ok(['stopping','reconciling'].includes(held.run.state));
+    const detail=mode==='unknown'?{unconfirmed:true as const}:native;
+    const ack={run_id,attempt_id:assignment.attemptId};
+    assert.deepEqual(await Promise.all([report(detail),report(detail)]),[ack,ack]);
+    await assert.rejects(report({...native,native_run_id:'run_'+randomBytes(16).toString('hex')}),{code:'HQ409'});
+    await assert.rejects(recordVmStop(...args,...target,signed,false,keys),{code:'HQ409'});
+    const after=await history(run_id);
+    assert.equal(after.run.state,mode==='crash'?'failed':'cancelled');
+    assert.equal((await owner.query('SELECT count(*)::int AS total FROM harniqo.hermes_attempts WHERE run_id=$1',[run_id])).rows[0].total,1);
+    assert.equal(after.activity?.state,mode==='known'?'truncated':'unavailable');
+    const {records}=await readUsage(run_id);
+    assert.equal(records.length,mode==='unknown'?0:1);
+    if (mode!=='unknown') {
+      assert.equal(records[0]?.source_id,native.native_run_id);
+      assert.equal(records[0]?.precision,'unknown');
+    }
     assert.equal(await offer(),null);
   }
 }

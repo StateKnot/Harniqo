@@ -8745,6 +8745,41 @@
           },
           "abandon": {
             "type": "boolean"
+          },
+          "interruption": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "unconfirmed": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "unconfirmed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "native_session_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "native_run_id": {
+                    "type": "string",
+                    "pattern": "^run_[0-9a-f]{32}$"
+                  }
+                },
+                "required": [
+                  "native_session_id",
+                  "native_run_id"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [
@@ -8753,7 +8788,28 @@
           "proof",
           "abandon"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "interruption"
+          ]
+        },
+        "then": {
+          "properties": {
+            "abandon": {
+              "const": true
+            },
+            "proof": {
+              "properties": {
+                "method": {
+                  "not": {
+                    "const": "libvirt_absent_without_dispatch"
+                  }
+                }
+              }
+            }
+          }
+        }
       },
       "RunnerVmStoppedReceipt": {
         "type": "object",

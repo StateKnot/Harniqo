@@ -5824,6 +5824,189 @@
         "activity_state": "limited"
       },
       "expected_keyword": "enum"
+    },
+    {
+      "id": "vm-interruption-known",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": true,
+        "interruption": {
+          "native_session_id": "harniqo_00000000-0000-4000-8000-000000000010",
+          "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "id": "vm-interruption-unknown",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": true,
+        "interruption": {
+          "unconfirmed": true
+        }
+      }
+    },
+    {
+      "id": "vm-interruption-partial",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": true,
+        "interruption": {
+          "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "vm-interruption-ambiguous",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": true,
+        "interruption": {
+          "native_session_id": "harniqo_00000000-0000-4000-8000-000000000010",
+          "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "unconfirmed": true
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "vm-interruption-with-result",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": false,
+        "interruption": {
+          "native_session_id": "harniqo_00000000-0000-4000-8000-000000000010",
+          "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "vm-interruption-without-dispatch",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_absent_without_dispatch",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": true,
+        "interruption": {
+          "native_session_id": "harniqo_00000000-0000-4000-8000-000000000010",
+          "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected_keyword": "not"
     }
   ]
 }

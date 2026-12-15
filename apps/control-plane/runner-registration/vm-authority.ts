@@ -7,6 +7,7 @@ type Scalars = Record<string, string | number>;
 type LeasePurpose = 'assignment' | 'renewal';
 export type VmKeys = ReadonlyMap<string, Buffer>;
 export type VmStop = Scalars & { signature: string };
+export type VmInterruption = { unconfirmed: true } | { native_session_id: string; native_run_id: string };
 export type InternalBrokerLease = { issuer: string; purpose: LeasePurpose; claims: Scalars };
 
 export async function loadVmKeys(manifest?: string): Promise<VmKeys> {
@@ -50,9 +51,9 @@ export function verifyBrokerStop(proof: VmStop, keys: VmKeys) {
 }
 
 export async function recordVmStop(db: Pool, fp: string, epoch: string, build: string, policy: string,
-  id: string, binding: LeaseBinding, proof: VmStop, abandon: boolean, keys: VmKeys) {
+  id: string, binding: LeaseBinding, proof: VmStop, abandon: boolean, keys: VmKeys, interruption?: VmInterruption) {
   const issuer = verifyBrokerStop(proof, keys);
-  const { rows } = await db.query('SELECT harniqo.runner_vm_stopped($1,$2,$3,$4,$5,$6,$7,$8,$9) AS receipt',
-    [fp,epoch,build,policy,id,JSON.stringify(binding),issuer,JSON.stringify(proof),abandon]);
+  const { rows } = await db.query('SELECT harniqo.runner_vm_stopped($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS receipt',
+    [fp,epoch,build,policy,id,JSON.stringify(binding),issuer,JSON.stringify(proof),abandon,JSON.stringify(interruption) ?? null]);
   return rows[0].receipt;
 }

@@ -334,6 +334,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
       await verifyVmDispatch({owner,runner,gateway,assets,scope,published,
+        stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
         submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot},202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});

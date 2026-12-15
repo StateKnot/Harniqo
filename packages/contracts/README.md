@@ -74,6 +74,7 @@ python3 scripts/contracts/validate.py --write-openapi
 - Trial 是计划单位，准入前可没有 Run；准入后关联一个逻辑 Run，重试增加其 Attempt。取消未获准 Trial 可以没有 Run。Attempt 不同时持有 trial_id/run_id 两个执行归属。
 - 排队时 Run 可以还没有原生会话；进入 running/waiting 状态时必须已有原生绑定和活动 Attempt。终态必须有 ended_at；终态不再向运行态迁移。重跑创建新的逻辑执行或按明确可重试规则创建新 Attempt，不改写历史成功/失败。
 - `Run.succeeded` 表示 Agent 执行生命周期完成，业务成功由独立 VerificationResult 决定。Verifier 错误不能同时给业务成功分数。
+- 工作区 VM 缺少终态结果时，`RunnerVmStoppedRequest` 的 `abandon=true` 随宿主签名停机证明提交。若已写入启动意图，`interruption` 提供原生 `native_session_id` 与 `native_run_id`，或仅提供 `unconfirmed=true`。未尝试启动或旧版 Runner 可以省略该字段。未派发 VM 和已有结果的回执都不能附加中断信息。重传须保持相同的任务、证明与中断事实。缺少原生用量时保持未知。
 - Runner 上报的 `SourceEvent` 绑定 Attempt、流和租约。`attempt.result_observed` 报告原生结果，平台结合受信的执行核对决定终态。平台在业务事务内提交权威状态事件，首次受理在没有 Attempt 时写入 `accepted`、revision 1 和 seq 1。客户端收到的 `EventEnvelope` 携带平台分配的 event_id/seq，且只有 `platform` 或 `source` 一种内容。原生未知事件通过受限原始对象引用保留。
 - `text.preview_delta` 和 `text.delta` 都用 `block_id` 和 `text` 传递增量。前者呈现 Harness 实际发出的临时消息，按持久游标去重后展示。最终已确认的回复由 `text.delta` 独立构成，正文和快照只拼接这一类事件。已按 `text.delta` 读取终态回复的客户端可以沿用原有逻辑。新客户端在显示最终回复时用已确认正文替换预览。
 - Run 的 `GET /stream` 使用 Bearer 认证的 SSE。每条消息的 `data` 是一个完整的已提交 `EventEnvelope`，`id` 等于该 Run 的 `seq`。心跳是无游标的注释。客户端应用事件后保存游标，用 `Last-Event-ID` 或 `after` 恢复订阅，同时发送两者时数值须一致。订阅中断保留已应用的游标，下一次连接可按 HTTP 状态处理授权和历史恢复。

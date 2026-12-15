@@ -7,7 +7,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
-import { openBroker, stepWorkspaceVm, verifyVmLease } from './workspace-vm.mjs';
+import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
 const validateMetadata = contractValidator('PlatformMetadata');
 const validateAssignment = contractValidator('Assignment');
@@ -126,10 +126,11 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const ackFiles=()=>acknowledgePublishedArtifacts(config,a,local,target.connector,op);
     if (vmLaunch) {
       if (!broker) throw Error('restore_vm_broker');
-      await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackFiles});
+      await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackFiles,
+        lookupStart:targetChanged ? undefined : target.connector.lookupStart});
       if (!local.vmStopProof || !handshaken) return;
       if (!local.vmStopAcknowledged) {
-        const receipt=await call(base+'vm-stopped',{...leaseRequest,proof:local.vmStopProof,abandon:!local.result});
+        const receipt=await call(base+'vm-stopped',{...leaseRequest,...vmStopReport(local)});
         if (receipt?.run_id!==a.owner.run_id || receipt.attempt_id!==a.owner.attempt_id) throw Error('vm_stop_unconfirmed');
         local.vmStopAcknowledged=true;
         update(a,local);
