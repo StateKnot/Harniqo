@@ -62,7 +62,7 @@ flowchart TB
 - **控制面**拥有租户、命令、状态、审批、配额和实验；不启动用户 shell、加载不可信插件或挂载 Agent 可写磁盘。
 - **Supervisor**主动领取任务、维护资源映射、缓冲事件和对账；不需要直接访问数据库，也不向 guest 提供通用宿主命令接口。
 - **Resource Broker**通过 libvirt 管 VM，只接受固定镜像模板、已授权实例 ID 和受限资源参数；拒绝用户提供的 XML、QEMU 参数及宿主路径。用本地 ACL/polkit 缩小权限，不把完整管理 socket 交给 guest。[libvirt ACL](https://libvirt.org/acl.html)
-- **Execution Agent**在 VM 内运行 Adapter，连接该 VM 内的 stdio/HTTP/WS Harness。平台控制消息通过专用 virtio-serial；消息有长度限制和 Schema，不提供“执行任意宿主命令”。Guest 的状态报告是待核对事实，不能证明宿主已停机。
+- **Execution Agent**在 VM 内运行 Adapter，连接该 VM 内的 stdio/HTTP/WS Harness。资格验证模板保留专用 virtio-serial。[M2-02 工作区 VM](../../deploy/runner/workspace-vm.md) 使用独占 /30 和固定双向端口策略，复用已有 mTLS Connector 的身份、回执和恢复协议，避免另建一套串口执行协议。宿主连接 Guest 的 Connector，Guest 仅可向宿主模型网关发起 HTTPS 请求。Broker 仍在宿主上独立执行租约和停机核对。Guest 的状态报告是待核对事实，不能证明宿主已停机。
 - **外部服务连接**的 Adapter 在独立、无虚拟机管理权限的 Connector 执行身份中运行，限定组织、项目、目标地址和 Secret。外部服务是否可共享，依据实际信任域和上游授权验证。
 
 Linux 上的 [Supervisor 本地 IPC Module](../../apps/runner/resource_broker/IPC.md) 已实现四操作 `ensure/renew/observe/revoke`，用连接及逐 packet 内核凭据核对 PID/UID/GID，并在进入原 Broker 前检查资源 UUID、组织、工作区与操作策略。固定 SEQPACKET 帧、剩余预算、有限 backlog、独立 listener 锁及精确 socket 身份负责本地传输；不传宿主路径、XML、密钥或原始限额诊断。断线与进入 Broker 后的错误保持结果未知，不自动重放。指定 Linux 的 14 项真实 IPC 进程门槛及 116 项回归已分别记录，原生进程资格使用持久后端夹具；后续[严格服务入口](../../apps/runner/resource_broker/SERVICE.md)、独立watch及开发UID下真实VM经IPC的生命周期已通过限定验收，见[E66/E67](../planning/M0-RESULTS.md)。[离线部署包](../../deploy/runner/README.md)仍保持BLOCKED；专用稳定账号与实际跨UID服务上下文另已通过[E69/E70](../planning/M0-RESULTS.md)，[身份工具](../../deploy/runner/IDENTITIES.md)不激活libvirt；专用UID真实VM/有效最小委派、生产Supervisor集成及完整控制面准入继续单独验收。

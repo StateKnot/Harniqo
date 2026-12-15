@@ -4659,6 +4659,165 @@
         "unexpected_authority": true
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-runner-workspace-vm-offer",
+      "schema": "RunnerClaimRequest",
+      "valid": true,
+      "instance": {
+        "request_id": "00000000-0000-4000-8000-000000000001",
+        "build_id": "runner-0.1.0",
+        "runtime_proofs": [
+          {
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "vm_slot": {
+              "resource_id": "00000000-0000-4000-8000-000000000013",
+              "template_id": "hermes-slot-a",
+              "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-workspace-vm-assignment",
+      "schema": "Assignment",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000022",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "owner": {
+          "kind": "agent_attempt",
+          "run_id": "00000000-0000-4000-8000-000000000004",
+          "attempt_id": "00000000-0000-4000-8000-000000000005"
+        },
+        "workspace_id": "00000000-0000-4000-8000-000000000008",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "resource_identity": "00000000-0000-4000-8000-000000000013",
+        "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+        "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "lease_expires_at": "2026-10-29T01:00:00Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 4096,
+          "disk_mib": 10240,
+          "wall_time_seconds": 300,
+          "max_output_bytes": 1048576
+        },
+        "network_policy": {
+          "policy_revision_id": "00000000-0000-4000-8000-000000000010",
+          "default_egress": "deny",
+          "allowed_service_ids": [
+            "00000000-0000-4000-8000-000000000011"
+          ],
+          "allow_guest_management_network": false
+        },
+        "execution_grants": [
+          {
+            "credential_id": "00000000-0000-4000-8000-000000000007",
+            "scope": {
+              "organization_id": "00000000-0000-4000-8000-000000000001",
+              "project_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "owner": {
+              "kind": "agent_attempt",
+              "run_id": "00000000-0000-4000-8000-000000000004",
+              "attempt_id": "00000000-0000-4000-8000-000000000005"
+            },
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "binding": {
+              "platform_epoch": "00000000-0000-4000-8000-000000000003",
+              "lease_generation": 1
+            },
+            "audience": "harniqo-model-egress",
+            "permissions": [
+              "model:invoke"
+            ],
+            "issued_at": "2026-10-29T00:00:00Z",
+            "expires_at": "2026-10-29T01:00:00Z"
+          }
+        ],
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+        "broker_lease": {
+          "purpose": "assignment",
+          "claims": {
+            "resource_id": "00000000-0000-4000-8000-000000000013",
+            "template_id": "hermes-slot-a",
+            "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "generation": 1,
+            "recovery_generation": 1,
+            "issued_at": 1800000000,
+            "expires_at": 1800000020,
+            "signature": "3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        }
+      }
+    },
+    {
+      "id": "valid-workspace-vm-stopped",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "abandon": false
+      }
+    },
+    {
+      "id": "reject-unsigned-vm-stop",
+      "schema": "RunnerVmStoppedRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000005",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent"
+        },
+        "abandon": false
+      },
+      "expected_keyword": "required"
     }
   ]
 }

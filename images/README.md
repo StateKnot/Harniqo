@@ -22,7 +22,7 @@ Octop Harness实际image ID为`sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7
 - 容器归档：`containers/<component>/<version>/<image-digest>.oci.tar`，登记 registry 引用、不可变 digest、平台、源码提交与归档 SHA-256。使用 Docker archive 时显式标明格式。
 - 工具链归档：`toolchains/<component>/<version>/<upstream-filename>`，登记原始HTTPS来源、平台、精确版本、归档大小/SHA、官方manifest来源及实际核验方式；不是VM或容器镜像。发布签名未验证时明确记为`false`，不得以同站点checksum代替签名声明。解包运行目录属于项目`.state/`，不覆盖系统运行时。
 - VM 基础镜像：`vm/base/<distribution>/<version>/<architecture>/<sha256>.qcow2`，登记原始发行来源、系统/内核/依赖、构建脚本版本、磁盘格式和校验值。使用 raw 等格式时按真实格式命名。
-- 交互工作区写入层：`vm/instances/<workspace-id>/active.qcow2`，绑定稳定工作区身份，同一获准工作区的连续 Run 可保留状态且仅允许单写者。批量试验写入层：`vm/instances/<trial-id>/<attempt-id>.qcow2`，每个 Trial 独立；Attempt 记录复用、快照或分叉关系，旧执行确认终止后才可继续写。不得跨组织、未授权工作区、不同 Trial 或并行候选复用。清单记录 backing image digest、所属资源和生命周期。
+- 交互工作区写入层：M2-02 的 [workspace-raw16g-q35-v1](../deploy/runner/workspace-vm.md) 使用 `vm/instances/<workspace-id>/active.raw`，按 SHA-256 验证源盘后完整复制，预分配 16 GiB，不引用可变 backing 文件。只读启动盘和作用域清单分别为同目录 `seed.iso` 和 `manifest.json`。其他使用 qcow2 的配置按实际格式登记为 `active.qcow2`，绑定稳定工作区身份，同一获准工作区的连续 Run 可保留状态且仅允许单写者。批量试验写入层：`vm/instances/<trial-id>/<attempt-id>.qcow2`，每个 Trial 独立；Attempt 记录复用、快照或分叉关系，旧执行确认终止后才可继续写。不得跨组织、未授权工作区、不同 Trial 或并行候选复用。清单记录 backing image digest、所属资源和生命周期。
 - 移动或导入前验证 SHA-256，加载后另查实际容器 image ID 及可用的 manifest descriptor。Docker image ID 的含义随镜像存储后端而异，不能直接当作 config digest 或已发布 registry digest。归档校验值、镜像存储身份和 registry 内容摘要分别记录，不互相替代。
 
 ## 存储与权限

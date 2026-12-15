@@ -51,12 +51,12 @@ export async function openState(directory, deploymentIdentity) {
       directory, value, save, tx, close: () => db.close(),
       assignments: () => db.prepare('SELECT assignment,local FROM assigned ORDER BY id').all()
         .map(row => ({ assignment: JSON.parse(row.assignment), local: JSON.parse(row.local) })),
-      accept(assignment) {
+      accept(assignment, local={}) {
         tx(() => {
           const prior = db.prepare('SELECT assignment FROM assigned WHERE id=?').get(assignment.id);
           if (prior) throw Error('unexpected_duplicate_assignment');
           db.prepare('INSERT INTO assigned VALUES(?,?,?)').run(assignment.id,JSON.stringify(assignment),
-            JSON.stringify({claimRequestId:value('claim')?.request_id}));
+            JSON.stringify({...local,claimRequestId:value('claim')?.request_id}));
           save('claim',null);
         });
       },

@@ -58,4 +58,32 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-route \
   "$ORG_ID" "$PROJECT_ID" "$SESSION_ID" "$POOL_ID" "$EPOCH"
 ```
 
-The Supervisor authenticates, negotiates the contract, reports capacity and offers the exact runtime and observed configuration digest. Once the target is available, the member selects the deployment and submits a text instruction from the existing workbench. The Runner retrieves the frozen input over mTLS, calls the scoped connector, and reports the terminal result with its writer-exit evidence. The client reads the Run through its usual history API. A running assignment whose writer cannot be confirmed stays in reconciliation. Existing legacy worker Sessions keep their original dispatch path. Managed VM allocation and file-bearing assignments on that backend belong to M2-02/07.
+The Supervisor authenticates, negotiates the contract, reports capacity and offers the exact runtime and observed configuration digest. Once the target is available, the member selects the deployment and submits a text instruction from the existing workbench. The Runner retrieves the frozen input over mTLS, calls the scoped connector, and reports the terminal result with its writer-exit evidence. The client reads the Run through its usual history API. A running assignment whose writer cannot be confirmed stays in reconciliation. Existing legacy worker Sessions keep their original dispatch path. For pre-provisioned workspace VMs follow the next section. File transfer is pending M2-07.
+
+### Bind a sealed workspace VM
+
+Enroll the Supervisor, publish the inner Hermes image as the deployment option and use a fresh personal Session. The inner runtime has 1 vCPU, 1024 MiB RAM and 8192 MiB for HOME and workspace. The [outer workspace VM](../runner/workspace-vm.md) has 2 vCPUs, 4096 MiB RAM and a 16 GiB raw disk. Keep the Broker issuer key (32 raw bytes) accessible only to that Broker and the trusted Runner API. The Broker uses a separate local journal key. The Supervisor forwards signed leases to the Broker. The guest receives only its execution scope and slot-specific model capability.
+
+Set `HARNIQO_VM_BROKER_KEYS_FILE` on the Runner API to a private JSON file containing an array of absolute private issuer key file paths. Protect each file with mode 0600 and make the API service user its owner. The route's `issuer_id` is the lowercase SHA-256 digest of the corresponding 32 bytes. After changing this manifest, restart the Runner API. Retain the keys of unresolved assignments so their physical stop receipts can be verified.
+
+Create a mode-0600 route descriptor with the following fields and run the operator command.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-route "$VM_ROUTE_JSON"
+```
+
+| Descriptor fields | Value |
+|---|---|
+| organization_id, project_id, session_id, pool_id, platform_epoch, runner_id | IDs from the published binding and enrollment |
+| resource_id, template_id, configuration_sha256 | Physical Broker resource UUID, template identifier, and hash of the sealed Broker descriptor |
+| image_digest | Published Hermes container image ID including the `sha256:` prefix. The separate VM base digest is bound by the Broker descriptor. |
+| issuer_id | Broker issuer key fingerprint |
+| recovery_generation | Positive integer for this Broker state epoch. Start at 1 for a fresh workspace. |
+
+The route becomes available after the authorized Supervisor offers that exact slot and deployment hash. A launch allocates a physical generation in PostgreSQL. Renewals and later Runs advance it, including across Supervisor restarts. Lease expiry keeps the writer reserved. Native completion also requires the Broker's signed observation of physical absence.
+
+If the original Runner identity is revoked or unavailable, obtain its original assignment identity, binding and Broker-signed stop proof from the trusted host. Place them under `assignment_id`, `binding` and `proof` in a mode-0600 JSON file. On the trusted API host, verify the receipt and resolve the original Run using the operator command. The CLI uses the same issuer manifest and exact resource checks as the Runner API. A missing or mismatched proof keeps the reservation.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-recover "$VM_STOP_JSON"
+```

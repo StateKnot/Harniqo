@@ -40,6 +40,7 @@ async function start(): Promise<HermesConnector> {
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
+    ...(persistent && Object.hasOwn(input, 'workspaceModelKeyFile') ? ['workspaceModelKeyFile'] : []),
     ...(Object.hasOwn(input, 'workspaceDirectory') ? ['workspaceDirectory'] : []),
   ]);
   const tlsConfig = record(config.tls, ['keyFile', 'certFile', 'caFile']);
@@ -67,8 +68,10 @@ async function start(): Promise<HermesConnector> {
     containerId: config.containerId, imageId: config.imageId,
     nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
   };
+  const workspaceModelKey = config.workspaceModelKeyFile === undefined ? undefined
+    : await configFile(config.workspaceModelKeyFile, true, 32);
   const authority = persistent ? createPersistentDockerAuthority({
-    ...common, ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
+    ...common, ...(workspaceModelKey ? {workspaceModelKey} : {}), ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
     stateDirectory: config.stateDirectory,
   }) : createDockerHermesAuthority({ ...common, assignment: assignment!, expiresAt: config.expiresAt as number });
   let binding: ConnectorBinding;

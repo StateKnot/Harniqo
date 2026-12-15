@@ -232,6 +232,13 @@ async function changeDeploymentPermission(client, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (['runner-vm-route','runner-vm-recover'].includes(seedPath)) {
+    stage = seedPath;
+    if (args.length !== 1) throw new Error('PRIVATE_VM_SPEC_REQUIRED');
+    const { manageVmRoute } = await import('./vm-route.mjs');
+    const spec = JSON.parse(await privateText(args[0]));
+    return withMigrator(directory, client => manageVmRoute(client, seedPath, spec, process.env.HARNIQO_VM_BROKER_KEYS_FILE));
+  }
   if (['runner-enroll', 'runner-revoke', 'runner-route'].includes(seedPath)) {
     stage = seedPath;
     const { manageRunner } = await import('./runner-registration.mjs');
@@ -272,19 +279,19 @@ async function main() {
     stage = 'roles';
     const version = await client.query("SELECT current_setting('server_version_num')::integer AS version");
     if (version.rows[0].version < 170000 || version.rows[0].version >= 180000) throw new Error('POSTGRES_17_REQUIRED');
-    for (const name of ['provisioner', 'runner_api', 'runner_operator']) passwords[name] = await servicePassword(directory, url, client, name);
+    for (const name of ['provisioner', 'runner_api', 'runner_operator', 'model_gateway']) passwords[name] = await servicePassword(directory, url, client, name);
     for (const [name, password] of Object.entries(passwords)) {
       const role = 'harniqo_' + name;
       const result = await client.query('SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname=$1', [role]);
       if (result.rows.length) {
         const row = result.rows[0];
         if (!row.rolcanlogin || row.rolsuper || row.rolbypassrls
-          || (['provisioner','runner_api','runner_operator'].includes(name) && (row.rolcreaterole || row.rolcreatedb))) throw new Error('UNSAFE_EXISTING_ROLE');
+          || (['provisioner','runner_api','runner_operator','model_gateway'].includes(name) && (row.rolcreaterole || row.rolcreatedb))) throw new Error('UNSAFE_EXISTING_ROLE');
       } else {
         await client.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}'`);
       }
     }
-    for (const role of ['harniqo_control', 'harniqo_worker', 'harniqo_provisioner', 'harniqo_runner_api', 'harniqo_runner_operator']) {
+    for (const role of ['harniqo_control', 'harniqo_worker', 'harniqo_provisioner', 'harniqo_runner_api', 'harniqo_runner_operator', 'harniqo_model_gateway']) {
       const member = await client.query("SELECT pg_has_role($1, 'harniqo_migrator', 'MEMBER') AS member", [role]);
       if (member.rows[0].member) throw new Error('RUNTIME_INHERITS_MIGRATION_ROLE');
     }

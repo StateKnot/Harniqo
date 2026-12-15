@@ -1,9 +1,16 @@
 import type { Pool } from 'pg';
+import { signBrokerLease, type InternalBrokerLease, type VmKeys } from './vm-authority.ts';
 import type { AssignmentIdentity } from '../workbench-execution/store.ts';
 
 export type LeaseBinding = { platform_epoch: string; lease_generation: number };
-type Proof = { runtime_instance_id: string; configuration_sha256: string };
-type Assignment = { id: string; binding: LeaseBinding; lease_expires_at: string };
+export type Proof = { runtime_instance_id: string; configuration_sha256: string; vm_slot?: { resource_id: string; template_id: string; configuration_sha256: string } };
+type Assignment = { id: string; binding: LeaseBinding; lease_expires_at: string; broker_lease?: ReturnType<typeof signBrokerLease> };
+type StoredAssignment = Assignment & { _broker?: InternalBrokerLease };
+
+function signedAssignment(value: StoredAssignment, keys: VmKeys): Assignment {
+  const { _broker, ...assignment } = value;
+  return _broker ? { ...assignment, broker_lease: signBrokerLease(_broker,keys) } : assignment;
+}
 type Terminal = {
   state: 'succeeded' | 'cancelled' | 'failed'; output_text: string; native_session_id: string; native_run_id: string;
   stop_proof: { resource_identity: string; runtime_instance_id: string; attempt_id: string; writer_exited: true };
@@ -11,11 +18,12 @@ type Terminal = {
 type AssignmentInput = { prompt: string; session_id: string; input_snapshot_id: string; native_resume: boolean; assignment: AssignmentIdentity };
 
 export async function claimAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string,
-  requestId: string, proofs: Proof[] = []): Promise<Assignment | null> {
-  const { rows } = await db.query<{ assignment: Assignment | null }>(
-    'SELECT harniqo.claim_runner_assignment($1,$2,$3,$4,$5,$6) AS assignment',
-    [fingerprint, epoch, build, policy, requestId, JSON.stringify(proofs)]);
-  return rows[0]!.assignment;
+  requestId: string, proofs: Proof[] = [], keys: VmKeys = new Map()): Promise<Assignment | null> {
+  const { rows } = await db.query<{ assignment: StoredAssignment | null }>(
+    'SELECT harniqo.claim_runner_assignment($1,$2,$3,$4,$5,$6,$7) AS assignment',
+    [fingerprint, epoch, build, policy, requestId, JSON.stringify(proofs), Array.from(keys.keys())]);
+  const assignment = rows[0]!.assignment;
+  return assignment && signedAssignment(assignment,keys);
 }
 
 async function access<T>(db: Pool, fingerprint: string, epoch: string, build: string, policy: string,
@@ -28,8 +36,8 @@ async function access<T>(db: Pool, fingerprint: string, epoch: string, build: st
 export function readAssignmentInput(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding) {
   return access<AssignmentInput>(db, fingerprint, epoch, build, policy, id, binding, 'input');
 }
-export function renewAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding) {
-  return access<Assignment>(db, fingerprint, epoch, build, policy, id, binding, 'renew');
+export async function renewAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, keys: VmKeys = new Map()) {
+  return signedAssignment(await access<StoredAssignment>(db, fingerprint, epoch, build, policy, id, binding, 'renew'),keys);
 }
 type NativeStart = { native_run_id: string; native_session_id: string };
 export function acknowledgeRunnerStart(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, native: NativeStart) {

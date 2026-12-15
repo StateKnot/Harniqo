@@ -1,0 +1,44 @@
+# One Hermes workspace per VM
+
+This M2-02 execution path uses an operator-provisioned Linux KVM slot for a single authorized workspace. A member submits text to the published deployment through the ordinary HTTP or HTTPS workbench. A cold offer reserves the slot. The Supervisor verifies the live connector and the exact published configuration before delivering input. Both the writer exit and a separately signed host stop receipt are required for a successful result. Native VM, model, file transfer and recovery acceptance remain open.
+
+## Prepare a clean build
+
+Use the approved x86-64 Linux base, cloud-init NoCloud, systemd, GNU coreutils, Docker Engine, Node 24.22.1 under /opt/node and the locked Harniqo release with dependencies under /opt/harniqo. Boot q35 from a raw disk with no dependency on a writable backing chain. Limit the whole disk to 16 GiB. Use a separate mounted filesystem at /var/lib/harniqo-data of at most 8192 MiB for both HOME and workspace. The outer VM has two vCPUs, 4096 MiB RAM and a 5120 MiB host memory ceiling without swap. The Hermes container uses one vCPU and 1024 MiB. Preload its exact image ID, including trust for the gateway's issuing CA in its HTTPS client. Do not bake in slot identities, user data or private keys.
+
+Create the non-login user and group harniqo-guest. Make /etc/harniqo-guest and the mounted data directory private to that user (0700). Install and enable [workspace-guest.service](workspace-guest.service). Only the guest service has access to the guest Docker daemon. No host Docker socket, controller key, platform database, provider credential or Broker authority may be mounted into the VM. Clear build-time cloud-init state and machine identity before sealing the clean base. Record provenance, the locked source, image ID and base SHA-256 per [image policy](../../images/README.md). Keep the sealed raw base below images/vm/base on the authorized host.
+
+## Bind and provision
+
+1. Apply workbench migrations through 022. Use the [configuration binding command](../workbench/README.md#bind-a-published-hermes-configuration-to-a-private-session) for a fresh personal Session. Publish the actual inner image ID and matching resource limits. Reserve a unique resource UUID, private /30 and two permitted ports in 10000–10100 excluding 10023. Do not add an external route, DNS or NAT to that bridge.
+2. In a fresh, owner-only directory under images/vm, prepare mode-0600 files guest.pem and guest.key (server certificate with guest IP SAN), controller.pem and controller-ca.pem (the Supervisor's public leaf and direct issuer), model.key (unique 32 random bytes shared with this slot's host gateway) and guest.json. Set the JSON fields as follows.
+
+| Field | Source |
+|---|---|
+| resourceId | Broker resource UUID |
+| profile | Only binding, imageId, runDeadlineMs and configurationProfile from the successful receipt, excluding the CLI ok field |
+| adapterSha256 | Lowercase SHA-256 of packages/adapters/hermes/adapter.ts from the sealed release |
+| network | guest_ip, gateway_ip, connector_port and model_port using both usable addresses in that /30 |
+| model, modelPath | Published model and the provider base path, e.g. /compatible-mode/v1 |
+
+3. As the dedicated Broker account, use absolute paths and a private umask. The host needs cloud-localds, setfacl, getfacl and a libvirt-qemu user. Confirm the existing trusted ancestors of the slot permit QEMU traversal. The preparer grants named traversal on newly created directories only. Keep the seed and slot private, including cloud-init data and backups.
+
+```sh
+umask 077
+SEED_SHA=$(node deploy/runner/workspace-seed.mjs "$SOURCE") || exit 1
+python3 -B scripts/deploy/workspace_vm_slot.py \
+  --images-root "$IMAGES" --base "$BASE" --base-sha256 "$BASE_SHA" \
+  --seed "$SOURCE/seed.iso" --seed-sha256 "$SEED_SHA" \
+  --organization-id "$ORG" --workspace-id "$WORKSPACE" \
+  --resource-id "$RESOURCE" --template-id "$TEMPLATE" \
+  --guest-ip "$GUEST" --gateway-ip "$HOST" \
+  --connector-port "$CONNECTOR_PORT" --model-port "$MODEL_PORT" > "$PRIVATE_SLOT_RECEIPT"
+```
+
+The seed command refuses replacement. On restart use the original verified seed and digest. The slot command checks the existing manifest and never overwrites mutable workspace data. Provision the generated network.xml and nwfilter.xml from images/vm/instances/<workspace-id> using the authorized libvirt administrator. Define and start only the dedicated isolated network and enable it at boot. The Broker verifies its live definition and filter. The Supervisor has no authority to change them.
+
+4. Install the receipt's template in the [Broker catalog](README.md) with an exact resource/organization/workspace peer grant to the Supervisor. Supply distinct issuer_key_file and journal_key_file paths, each Broker-owned 0600 with 32 independent bytes. Retain the local journal key on this host only. Enroll the Supervisor and [register the VM route](../workbench/runner-api.md#bind-a-sealed-workspace-vm) with the receipt's configuration_sha256. This is distinct from the published runtime configuration digest.
+5. Set workspaceBroker in the [Supervisor configuration](supervisor.md) to the Broker socket directory (directory), numeric Broker uid and gid. Use the guest HTTPS origin and its mTLS files for the runtime target. Add workspaceVm to that target with workspaceId, configurationSha256 (published runtime), resourceId, templateId and brokerConfigurationSha256 (slot receipt).
+6. Run one host gateway per slot under its own restricted service identity. Set HARNIQO_WORKSPACE_MODEL_FILE to an owner-only JSON file and execute Node on apps/control-plane/main-workspace-model.ts after the bridge is active. Use host, guest and port from gateway_ip, guest_ip and model_port. Set resourceId, endpointRef, secretRef and providerBase from that route. Supply certFile and keyFile for the gateway IP, modelKeyFile for the slot key, providerTokenFile for the approved upstream, and databaseFile for the private model_gateway.database-url created by bootstrap. The gateway authorizes only the current Attempt, model and chat completion path and rechecks authority while streaming. Do not place these host files in the guest directory.
+
+Keep the same disk for consecutive Runs in the same workspace. On uncertain stop or missing receipt retain the disk, service ledgers, keys and reservation. Use the original scoped recovery procedure. A new tenant, Trial or candidate requires a separate slot. A VM reboot destroys that physical execution. Guest startup creates fresh per-boot authority while keeping the workspace filesystem. Automated base image assembly, retirement of retained disks and VM file delivery remain open.

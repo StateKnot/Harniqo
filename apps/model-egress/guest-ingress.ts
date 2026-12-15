@@ -12,7 +12,10 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 120_000;
 const READER_TIMEOUT_MS = 10_000;
 const FORWARDED_HEADERS = new Set(['accept', 'content-type', 'anthropic-version', 'anthropic-beta', 'openai-beta']);
-const LOCAL_HEADERS = new Set(['host', 'authorization', 'connection', 'content-length', 'transfer-encoding', 'user-agent', 'accept-encoding']);
+// SDK metadata terminates at this hop. Never relay it or use it as identity.
+const LOCAL_HEADERS = new Set(['x-stainless-lang','x-stainless-package-version','x-stainless-os','x-stainless-arch',
+  'x-stainless-runtime','x-stainless-runtime-version','x-stainless-async','x-stainless-retry-count','x-stainless-read-timeout',
+  'host', 'authorization', 'connection', 'content-length', 'transfer-encoding', 'user-agent', 'accept-encoding']);
 
 export type GuestInvocation = Readonly<{
   credential: string;
@@ -37,6 +40,7 @@ export type GuestIngressOptions = Readonly<{
   key: Buffer;
   cert: Buffer;
   transport: UpstreamTransport;
+  normalizeJson?: boolean;
   /** Returns a fresh decision for this exact invocation or null if it is denied. */
   authorize: (invocation: GuestInvocation, signal: AbortSignal) => Promise<ExecutionPermit | null>;
 }>;
@@ -161,7 +165,18 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       const peerAddress = request.socket.remoteAddress;
       if (!peerAddress || !isIPv4(peerAddress)) throw new RequestError(400);
       const { credential, forwarded } = readHeaders(request);
-      const body = await readBody(request);
+      let body = await readBody(request);
+      if (options.normalizeJson) {
+        // Use one JSON interpretation for authorization and upstream delivery, including duplicate keys.
+        try {
+          const parsed: unknown = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(body));
+          body = Buffer.from(JSON.stringify(parsed));
+          if (body.length > MAX_BODY_BYTES) throw new RequestError(413);
+        } catch (error) {
+          if (error instanceof RequestError) throw error;
+          throw new RequestError(400);
+        }
+      }
       abort.signal.throwIfAborted();
       phase = 'authority';
       // A trusted authority can inspect bytes but cannot change what goes upstream.
@@ -208,6 +223,7 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       clearTimeout(timedOut);
       clearTimeout(expires);
       revoked?.removeEventListener('abort', deny);
+      abort.abort();
       downstream?.destroy();
       active--;
     }

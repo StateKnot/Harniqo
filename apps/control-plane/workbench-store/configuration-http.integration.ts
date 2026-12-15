@@ -30,7 +30,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
      image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
     SELECT organization_id,project_id,deployment_id,${optionId},execution_target_id,gen_random_uuid(),gen_random_uuid(),
-      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,512,1024,60,2048
+      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,2048
     FROM harniqo.run_targets WHERE session_id=${originalSession}`.execute(owner);
   const options = await get(await request(url + '/options?limit=1', managerToken));
   assert.equal(options.options[0].option_id, optionId);

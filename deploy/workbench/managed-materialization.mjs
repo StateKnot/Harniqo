@@ -19,7 +19,7 @@ const checksum = value => createHash('sha256').update(value).digest('hex');
 const absent = async path => { try { await lstat(path); return false; } catch (e) { if(e.code==='ENOENT') return true; throw e; } };
 const syncDirectory = async dir => { const file=await open(dir,'r'); try { await file.sync(); } finally { await file.close(); } };
 
-async function writeAtomic(path, data) {
+export async function writeAtomic(path, data) {
   const tmp=path+'.writing-'+randomBytes(10).toString('hex');
   const file=await open(tmp,'wx',0o600);
   try { await file.writeFile(data); await file.sync(); } finally { await file.close(); }
@@ -55,7 +55,7 @@ async function command(binary,args) {
   // No shell and no daemon/child stdout or stderr enters a diagnostic.
   return (await execute(binary,args,{timeout:20000,maxBuffer:65536,encoding:'utf8'})).stdout.trim();
 }
-const docker=(...args)=>command('/usr/bin/docker',['--host','unix:///var/run/docker.sock',...args]);
+export const docker=(...args)=>command('/usr/bin/docker',['--host','unix:///var/run/docker.sock',...args]);
 const systemctl=(...args)=>command('/usr/bin/systemctl',['--user',...args]);
 const quoteUnit=v=>'"'+v.replaceAll('\\','\\\\').replaceAll('"','\\"').replaceAll('%','%%')+'"';
 
@@ -111,7 +111,7 @@ export function dockerCreateArgs({claim:c,p,slot,root,folder,nonce}) {
     '--mount',mountArg(join(p.referenceDirectory,'endpoints',o.endpoint_ref,o.option_id+'.json'),'/run/config/model.json',true),
     '--mount',mountArg(join(folder,'native.token'),'/run/secrets/api-token',true),o.image_digest];
 }
-async function container(c,record,docker) {
+export async function findOwnedContainer(c,record,docker) {
   const name='harniqo-'+c.binding.runtimeInstanceId;
   const id=await docker('container','ls','-a','--no-trunc','--filter','name=^/'+name+'$','--format','{{.ID}}');
   if (!id) return;
@@ -171,7 +171,7 @@ async function modelFile(p,c) {
   return path;
 }
 
-async function initialize(folder,root,installed) {
+export async function initializeHermesWorkspace(folder,root,installed) {
   const token=join(folder,'native.token'), ledger=join(folder,'ledger');
   for (const path of [folder,root,join(root,'home'),join(root,'workspace')]) {
     if (installed) await privateDirectory(path);
@@ -262,7 +262,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   const unit='harniqo-managed-'+r.nonce+'.service', unitFile=join(folder,unit);
   const unitSource=await unitPath(unit,systemctl);
   if (unitSource && unitSource!==unitFile) throw conflict();
-  let found=await container(c,r,docker);
+  let found=await findOwnedContainer(c,r,docker);
   if (action==='cleanup') {
     if (found?.running) throw hostError('instance_busy');
     r.phase='cleaning'; await persist();
@@ -272,7 +272,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
     }
     // Re-read after stopping the only connector. A writer which started during
     // the preceding checks must finish under its original deadline authority.
-    found=await container(c,r,docker);
+    found=await findOwnedContainer(c,r,docker);
     if (found?.running) throw hostError('instance_busy');
     if (found) await docker('container','rm',found.id);
     await removeOwnedTree(root,mounts);
@@ -284,7 +284,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   if (p.networkId!==r.networkId) throw conflict();
   const installed=r.phase==='installed';
   if (r.containerId && !found) throw conflict();
-  await initialize(folder,root,installed);
+  await initializeHermesWorkspace(folder,root,installed);
   const opt=c.option,limits=opt.limits;
   try {
     await privateDirectory(p.referenceDirectory);
@@ -300,7 +300,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   } catch { throw hostError('configuration_unavailable'); }
   if (!found) {
     await docker(...dockerCreateArgs({claim:c,p,slot,root,folder,nonce:r.nonce}));
-    found=await container(c,r,docker);
+    found=await findOwnedContainer(c,r,docker);
     if (!found || found.running) throw conflict();
   }
   if (found.networkMode!==r.networkId || found.networks.length>1 ||

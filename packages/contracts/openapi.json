@@ -3049,6 +3049,58 @@
           }
         ]
       }
+    },
+    "/runner/v1/assignments/{assignment_id}/vm-stopped": {
+      "post": {
+        "operationId": "recordRunnerWorkspaceVmStopped",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerVmStoppedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerVmStoppedReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5033,6 +5085,9 @@
           },
           "deployment_revision_id": {
             "$ref": "#/components/schemas/Identifier"
+          },
+          "broker_lease": {
+            "$ref": "#/components/schemas/WorkspaceVmLease"
           }
         },
         "required": [
@@ -7369,6 +7424,9 @@
                 },
                 "configuration_sha256": {
                   "$ref": "#/components/schemas/Sha256"
+                },
+                "vm_slot": {
+                  "$ref": "#/components/schemas/WorkspaceVmSlot"
                 }
               },
               "required": [
@@ -7704,6 +7762,216 @@
         "required": [
           "run_id",
           "native_run_id"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceVmSlot": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "template_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "configuration_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        },
+        "required": [
+          "resource_id",
+          "template_id",
+          "configuration_sha256"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceVmLease": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "enum": [
+              "assignment",
+              "renewal"
+            ]
+          },
+          "claims": {
+            "type": "object",
+            "properties": {
+              "resource_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "template_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+              },
+              "configuration_sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              },
+              "organization_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "workspace_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "attempt_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "recovery_generation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "issued_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expires_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "signature": {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            },
+            "required": [
+              "resource_id",
+              "template_id",
+              "configuration_sha256",
+              "organization_id",
+              "workspace_id",
+              "attempt_id",
+              "generation",
+              "recovery_generation",
+              "issued_at",
+              "expires_at",
+              "signature"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "purpose",
+          "claims"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceVmStoppedProof": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "template_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "configuration_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "recovery_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "confirmed_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "method": {
+            "enum": [
+              "libvirt_absent_after_confirmed_start",
+              "libvirt_absent_without_dispatch",
+              "libvirt_destroy_then_absent"
+            ]
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        },
+        "required": [
+          "resource_id",
+          "template_id",
+          "configuration_sha256",
+          "organization_id",
+          "workspace_id",
+          "attempt_id",
+          "generation",
+          "recovery_generation",
+          "confirmed_at",
+          "method",
+          "signature"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVmStoppedRequest": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          },
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/WorkspaceVmStoppedProof"
+          },
+          "abandon": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "binding",
+          "build_id",
+          "proof",
+          "abandon"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVmStoppedReceipt": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "run_id",
+          "attempt_id"
         ],
         "additionalProperties": false
       }

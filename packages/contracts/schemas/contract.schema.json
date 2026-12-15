@@ -1963,6 +1963,9 @@
         },
         "deployment_revision_id": {
           "$ref": "#/$defs/Identifier"
+        },
+        "broker_lease": {
+          "$ref": "#/$defs/WorkspaceVmLease"
         }
       },
       "required": [
@@ -4299,6 +4302,9 @@
               },
               "configuration_sha256": {
                 "$ref": "#/$defs/Sha256"
+              },
+              "vm_slot": {
+                "$ref": "#/$defs/WorkspaceVmSlot"
               }
             },
             "required": [
@@ -4634,6 +4640,216 @@
       "required": [
         "run_id",
         "native_run_id"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceVmSlot": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "template_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "resource_id",
+        "template_id",
+        "configuration_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceVmLease": {
+      "type": "object",
+      "properties": {
+        "purpose": {
+          "enum": [
+            "assignment",
+            "renewal"
+          ]
+        },
+        "claims": {
+          "type": "object",
+          "properties": {
+            "resource_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "template_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "configuration_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "organization_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "attempt_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "recovery_generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "issued_at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "expires_at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "signature": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "resource_id",
+            "template_id",
+            "configuration_sha256",
+            "organization_id",
+            "workspace_id",
+            "attempt_id",
+            "generation",
+            "recovery_generation",
+            "issued_at",
+            "expires_at",
+            "signature"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "purpose",
+        "claims"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceVmStoppedProof": {
+      "type": "object",
+      "properties": {
+        "resource_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "template_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "recovery_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "confirmed_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "method": {
+          "enum": [
+            "libvirt_absent_after_confirmed_start",
+            "libvirt_absent_without_dispatch",
+            "libvirt_destroy_then_absent"
+          ]
+        },
+        "signature": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "resource_id",
+        "template_id",
+        "configuration_sha256",
+        "organization_id",
+        "workspace_id",
+        "attempt_id",
+        "generation",
+        "recovery_generation",
+        "confirmed_at",
+        "method",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVmStoppedRequest": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "proof": {
+          "$ref": "#/$defs/WorkspaceVmStoppedProof"
+        },
+        "abandon": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "build_id",
+        "proof",
+        "abandon"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVmStoppedReceipt": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "run_id",
+        "attempt_id"
       ],
       "additionalProperties": false
     }

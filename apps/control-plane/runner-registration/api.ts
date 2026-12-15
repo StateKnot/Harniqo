@@ -10,7 +10,8 @@ import type { PlatformMetadata } from '../workbench-routes.ts';
 import { InvalidRunnerCsr } from './authority.ts';
 import type { loadRunnerAuthority } from './authority.ts';
 import { credential, handshake, heartbeat, revokeRunner } from './store.ts';
-import { acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, renewAssignment } from './dispatch.ts';
+import { recordVmStop, type VmKeys, type VmStop } from './vm-authority.ts';
+import { type Proof, acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, renewAssignment } from './dispatch.ts';
 
 type CertificateRequest = { request_id: string; csr_pem: string };
 type Lease = { platform_epoch: string; lease_generation: number };
@@ -20,12 +21,14 @@ const certificateRequest = contractValidator<CertificateRequest>('RunnerCertific
 const certificateReceipt = contractValidator('RunnerCertificateReceipt');
 const runnerHandshake = contractValidator<{ build_id: string; software_version: string; supported_contract_versions: string[] }>('RunnerHandshakeRequest');
 const runnerHeartbeat = contractValidator<{ build_id: string; capacity: number }>('RunnerHeartbeat');
-const runnerClaim = contractValidator<{ build_id: string; request_id: string; runtime_proofs?: { runtime_instance_id: string; configuration_sha256: string }[] }>('RunnerClaimRequest');
+const runnerClaim = contractValidator<{ build_id: string; request_id: string; runtime_proofs?: Proof[] }>('RunnerClaimRequest');
 const runnerLease = contractValidator<LeaseRequest>('RunnerLeaseRequest');
 const runnerComplete = contractValidator<LeaseRequest & { result: Parameters<typeof completeAssignment>[7] }>('RunnerCompleteRequest');
 const runnerStarted = contractValidator<LeaseRequest & { native_run_id: string; native_session_id: string }>('RunnerStartedRequest');
 const startedReceipt = contractValidator('RunnerStartedReceipt');
 const terminalReceipt = contractValidator('RunnerTerminalReceipt');
+const vmStopped = contractValidator<LeaseRequest & { proof: VmStop; abandon: boolean }>('RunnerVmStoppedRequest');
+const vmStoppedReceipt = contractValidator('RunnerVmStoppedReceipt');
 const validId = contractValidator<string>('Identifier');
 const validAssignment = contractValidator('Assignment');
 const validInput = contractValidator('RunnerAssignmentInput');
@@ -55,6 +58,7 @@ function classify(error: unknown): Code {
   if (code === 'HQ409' || code === 'HQ410' || code === 'STALE_LEASE') return 'STALE_LEASE';
   if (code === 'IDEMPOTENCY_CONFLICT') return 'IDEMPOTENCY_CONFLICT';
   if (code === '22023' || code === 'INVALID_CAPACITY' || code?.startsWith('FST_ERR_CTP_')) return 'VALIDATION_FAILED';
+  if (code === 'VM_ISSUER_UNAVAILABLE') return 'UPSTREAM_UNAVAILABLE';
   if (['55P03', '57014', '57P01', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(code ?? '') || code?.startsWith('08')) return 'UPSTREAM_UNAVAILABLE';
   return 'INTERNAL_ERROR';
 }
@@ -71,9 +75,9 @@ export function runnerPolicyId(platform: PlatformMetadata) {
 }
 type Options = {
   tls: { key: Buffer; cert: Buffer }; authority: Awaited<ReturnType<typeof loadRunnerAuthority>>; platform: PlatformMetadata; db: Pool;
-  operator?: { ca: Buffer; cert: X509Certificate; db: Pool }; pollMs?: number;
+  vmKeys?: VmKeys; operator?: { ca: Buffer; cert: X509Certificate; db: Pool }; pollMs?: number;
 };
-export function createRunnerApi({ tls, authority, platform, db, operator, pollMs = 10000 }: Options) {
+export function createRunnerApi({ tls, authority, platform, db, operator, vmKeys = new Map(), pollMs = 10000 }: Options) {
   if (!validPlatform(platform) || platform.selected_contract_version !== '0.1.0'
     || !semver.valid(platform.minimum_component_versions.runner)) throw new Error('invalid_runner_platform');
   const epoch = platform.platform_epoch, policy = runnerPolicyId(platform);
@@ -139,7 +143,7 @@ export function createRunnerApi({ tls, authority, platform, db, operator, pollMs
     polling++;
     try {
       for (; ;) {
-        const assignment = await claimAssignment(db, peer(req), epoch, body.build_id, policy, body.request_id, body.runtime_proofs);
+        const assignment = await claimAssignment(db, peer(req), epoch, body.build_id, policy, body.request_id, body.runtime_proofs, vmKeys);
         if (assignment !== null) return validAssignment(assignment) ? assignment : fail('INTERNAL_ERROR');
         const left = end - Date.now();
         if (!body.runtime_proofs?.length || left <= 0 || reply.raw.destroyed) return reply.code(204).send();
@@ -150,7 +154,7 @@ export function createRunnerApi({ tls, authority, platform, db, operator, pollMs
   const path = '/runner/v1/assignments/:assignment_id/';
   app.post(path + 'renew', async req => {
     if (!runnerLease(req.body)) fail('VALIDATION_FAILED');
-    const assignment = await renewAssignment(db, peer(req), epoch, req.body.build_id, policy, id(req.params), req.body.binding);
+    const assignment = await renewAssignment(db, peer(req), epoch, req.body.build_id, policy, id(req.params), req.body.binding, vmKeys);
     return validAssignment(assignment) ? assignment : fail('INTERNAL_ERROR');
   });
   app.post(path + 'input', async req => {
@@ -164,6 +168,12 @@ export function createRunnerApi({ tls, authority, platform, db, operator, pollMs
     const receipt = await acknowledgeRunnerStart(db, peer(req), epoch, b.build_id, policy, id(req.params), b.binding,
       { native_run_id: b.native_run_id, native_session_id: b.native_session_id });
     return startedReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
+  });
+  app.post(path + 'vm-stopped', async req => {
+    const b = req.body;
+    if (!vmStopped(b)) fail('VALIDATION_FAILED');
+    const receipt = await recordVmStop(db, peer(req), epoch, b.build_id, policy, id(req.params), b.binding, b.proof, b.abandon, vmKeys);
+    return vmStoppedReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
   });
   app.post(path + 'complete', { bodyLimit: 262144 * 6 + 8192 }, async req => {
     if (!runnerComplete(req.body)) fail('VALIDATION_FAILED');

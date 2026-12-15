@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { databaseConnectionString } from './workbench-runtime.ts';
 import { createRunnerApi } from './runner-registration/api.ts';
 import { loadRunnerAuthority, readServiceFile } from './runner-registration/authority.ts';
+import { loadVmKeys } from './runner-registration/vm-authority.ts';
 import { reconcileRunnerAssignments } from './runner-registration/dispatch.ts';
 
 async function connect(path: string, role: string) {
@@ -16,7 +17,7 @@ async function connect(path: string, role: string) {
       OR pg_has_role(current_user,'harniqo_migrator','MEMBER')) AS ok FROM pg_roles WHERE rolname=current_user`, [role]);
     if (!rows[0]?.ok) throw new Error('invalid_runner_role');
     const requiredRoutine = role === 'harniqo_runner_api'
-      ? 'harniqo.claim_runner_assignment(text,uuid,text,text,uuid,jsonb)'
+      ? 'harniqo.claim_runner_assignment(text,uuid,text,text,uuid,jsonb,text[])'
       : 'harniqo.revoke_runner(uuid,uuid,uuid,uuid,uuid,uuid)';
     const readiness = await db.query("SELECT has_function_privilege(current_user,to_regprocedure($1),'EXECUTE') AS ok", [requiredRoutine]);
     if (!readiness.rows[0]?.ok) throw new Error('runner_migration_or_grants_missing');
@@ -31,10 +32,11 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
   }
   const port = Number(env.HARNIQO_RUNNER_API_PORT ?? 10068);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_runner_port');
-  const [config, tlsCert, tlsKey, authority] = await Promise.all([
+  const [config, tlsCert, tlsKey, authority, vmKeys] = await Promise.all([
     readServiceFile(required('HARNIQO_WORKBENCH_FILE'), false),
     readServiceFile(required('HARNIQO_TLS_CERT_FILE'), false), readServiceFile(required('HARNIQO_TLS_KEY_FILE'), true),
     loadRunnerAuthority(env.HARNIQO_OPENSSL ?? '/usr/bin/openssl', required('HARNIQO_RUNNER_CA_FILE'), required('HARNIQO_RUNNER_CA_KEY_FILE')),
+    loadVmKeys(env.HARNIQO_VM_BROKER_KEYS_FILE),
   ]);
   const { platform } = JSON.parse(config.toString('utf8'));
   const opFields = ['HARNIQO_RUNNER_OPERATOR_CERT_FILE', 'HARNIQO_RUNNER_OPERATOR_CA_FILE', 'HARNIQO_RUNNER_OPERATOR_DB_FILE'];
@@ -49,7 +51,7 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
       operatorDb = await connect(required(opFields[2]!), 'harniqo_runner_operator');
       operator = { cert, ca, db: operatorDb };
     }
-    const app = createRunnerApi({ tls: { key: tlsKey, cert: tlsCert }, authority, platform, db, ...(operator ? { operator } : {}) });
+    const app = createRunnerApi({ tls: { key: tlsKey, cert: tlsCert }, authority, platform, db, vmKeys, ...(operator ? { operator } : {}) });
     await app.listen({ host: env.HARNIQO_RUNNER_API_HOST ?? '127.0.0.1', port });
     let active: Promise<unknown> | undefined;
     const reconcile = () => {

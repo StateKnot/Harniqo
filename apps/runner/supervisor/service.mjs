@@ -7,6 +7,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
 import { acknowledgeEmptyArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
+import { openBroker, stepWorkspaceVm, verifyVmLease } from './workspace-vm.mjs';
 
 const validateMetadata = contractValidator('PlatformMetadata');
 const validateAssignment = contractValidator('Assignment');
@@ -29,7 +30,7 @@ function trustedAssignment(a, config, offered, recovery=false) {
 }
 
 function immutable(a) {
-  const {lease_expires_at, execution_grants, ...fixed}=a;
+  const {lease_expires_at, execution_grants, broker_lease, ...fixed}=a;
   return fixed;
 }
 function fenced(error) { return [401,403,404,409,410,412,426].includes(error?.status); }
@@ -40,6 +41,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
   if (!signal) throw Error('shutdown_signal_required');
   const pin = publicConfig(config);
   const post = transport(config.platformOrigin,await privateFile(config.platformCaFile,262144,false));
+  const broker= openBroker(config.workspaceBroker);
   const connectors = await openTargets(config);
   const state = await openState(config.stateDirectory,pin);
   const jobs = new Map();
@@ -61,24 +63,31 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const base = '/runner/v1/assignments/'+a.id+'/';
     const leaseRequest = {binding:a.binding,build_id:config.buildId};
     let stopping = !!local.stop || authFailure || Date.parse(a.lease_expires_at)<=Date.now();
+    const target=connectors.get(a.runtime_instance_id);
+    const {vmLaunch,vmSlot}=local;
+    const targetChanged=vmLaunch && (!equal(target?.offer?.vm_slot,vmSlot)
+      || target.workspaceId!==a.workspace_id || target.offer.configuration_sha256!==a.configuration_sha256);
+    if (targetChanged) stopping=true;
     let authorized=false;
-    if (handshaken && !local.result && !local.stop) {
+    if (handshaken && !local.result && !local.stop && !targetChanged) {
       try {
         const renewed=await call(base+'renew',leaseRequest);
         trustedAssignment(renewed,config,[a.runtime_instance_id]);
         if (!equal(immutable(a),immutable(renewed))) throw Error('assignment_changed');
+        if (vmLaunch) verifyVmLease(renewed,'renewal',vmSlot,vmLaunch);
+        else if (renewed.broker_lease) throw Error('vm_lease_mismatch');
         a=renewed;
         update(a,local);
         stopping=false;
         authorized=true;
       } catch (error) {
-        if (error.status===410 && !local.startIntent && !local.nativeRunId) { state.release(a.id); return; }
+        if (error.status===410 && !vmLaunch && !local.startIntent && !local.nativeRunId) { state.release(a.id); return; }
         stopping ||= fenced(error) || Date.parse(a.lease_expires_at)<=Date.now();
         if (!stopping) throw error;
       }
     }
     if (stopping && !local.stop) { local.stop=true; update(a,local); }
-    if (stopping && !local.startIntent && !local.nativeRunId && local.claimRequestId) {
+    if (!vmLaunch && stopping && !local.startIntent && !local.nativeRunId && local.claimRequestId) {
       // A read-only claim lookup can confirm that the control plane reconciled an unstarted Run.
       // Renewing a stopped operation here could indefinitely extend a lease we will never use.
       if (handshaken) {
@@ -87,14 +96,29 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       }
       return;
     }
-    if (!local.result && (authorized || stopping)) {
-      const connector=connectors.get(a.runtime_instance_id);
-      if (!connector) throw Error('restore_assigned_connector');
-      const op = stopping ? short(signal,10000) : short(signal, Math.max(1, Math.min(15000,Date.parse(a.lease_expires_at)-Date.now())));
-      await stepHermes({config,a,local,connector,signal:op,stopping,save:item=>update(a,item),
+    const remaining= Math.min(Date.parse(a.lease_expires_at), vmLaunch ? a.broker_lease.claims.expires_at*1000 : Infinity)-Date.now();
+    const op = stopping ? short(signal,10000) : short(signal, Math.max(1,Math.min(15000,remaining)));
+    const run=async()=>{
+      if (!target?.connector) throw Error('restore_assigned_connector');
+      await stepHermes({config,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
         input:()=>call(base+'input',leaseRequest,{signal:op}),
         started:(nativeRunId,nativeSessionId)=>call(base+'started',
           {...leaseRequest,native_run_id:nativeRunId,native_session_id:nativeSessionId},{signal:op})});
+    };
+    const ackEmpty=()=>acknowledgeEmptyArtifacts(config,a,local,target.connector,op);
+    if (vmLaunch) {
+      if (!broker) throw Error('restore_vm_broker');
+      await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackEmpty});
+      if (!local.vmStopProof || !handshaken) return;
+      if (!local.vmStopAcknowledged) {
+        const receipt=await call(base+'vm-stopped',{...leaseRequest,proof:local.vmStopProof,abandon:!local.result});
+        if (receipt?.run_id!==a.owner.run_id || receipt.attempt_id!==a.owner.attempt_id) throw Error('vm_stop_unconfirmed');
+        local.vmStopAcknowledged=true;
+        update(a,local);
+      }
+      if (!local.result) { state.release(a.id); return; }
+    } else if (!local.result && (authorized || stopping)) {
+      await run();
     }
     if (local.result && handshaken && !local.committed) {
       const receipt=await call(base+'complete',{...leaseRequest,result:local.result});
@@ -103,13 +127,14 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       update(a,local);
     }
     if (local.committed) {
-      if (local.ackEmptyArtifacts) await acknowledgeEmptyArtifacts(config,a,local,connectors.get(a.runtime_instance_id),short(signal,10000));
+      if (local.ackEmptyArtifacts && !vmLaunch) await acknowledgeEmptyArtifacts(config,a,local,target.connector,short(signal,10000));
       state.release(a.id);
     }
   }
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
     'input_binding_mismatch','artifact_transfer_required','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
-    'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment']);
+    'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment',
+    'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {
     if (!signal.aborted) onIssue(err?.status ? 'platform_request_'+err.status
       : diagnostics.has(err?.message) ? err.message : 'operation_unconfirmed',err);
@@ -120,7 +145,8 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const replay=!!pending;
     if (!pending) {
       const busy = new Set(state.assignments().map(({assignment})=>assignment.runtime_instance_id));
-      const proofs = await Promise.all([...connectors].filter(([id])=>!busy.has(id)).map(async ([id,connector]) => {
+      const proofs = await Promise.all([...connectors].filter(([id])=>!busy.has(id)).map(async ([id,{offer,connector}]) => {
+        if (offer) return offer;
         try {
           const observation=await observeTarget(config,id,connector,short(signal,4000));
           if (observation.ready && /^[0-9a-f]{64}$/u.test(observation.configurationSha256))
@@ -144,7 +170,13 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const offered=pending.runtime_proofs.find(i=>i.runtime_instance_id===a.runtime_instance_id && i.configuration_sha256===a.configuration_sha256);
     if (!offered) throw Error('unoffered_assignment');
     trustedAssignment(a,config,[offered.runtime_instance_id],true);
-    state.accept(a);
+    if (offered.vm_slot) {
+      const vmLaunch=verifyVmLease(a,'assignment',offered.vm_slot);
+      state.accept(a,{vmLaunch,vmSlot:offered.vm_slot});
+    } else {
+      if (a.broker_lease) throw Error('vm_lease_mismatch');
+      state.accept(a);
+    }
   }
   async function refresh() {
     rotation=ensureIdentity(state,post,config.tokenFile,signal).then(next=>{identity=next;});

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
+import { authorizeModel } from '../workspace-model.ts';
+import { claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
+import { recordVmStop } from './vm-authority.ts';
+
+type Setup = {
+  owner:Pool; runner:Pool; gateway:Pool;
+  scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
+  published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string}};
+  submit(session:string,snapshot:string):Promise<{run_id:string}>;
+  history(run:string):Promise<{run:{state:string};output?:{text:string}}>;
+};
+
+// Exercise the actual database roles and workbench routes. Only the broker signature
+// and native start/result are fixture inputs. Physical KVM tests run on Linux.
+export async function verifyVmDispatch({owner,runner,gateway,scope,published,submit,history}:Setup) {
+  const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
+  const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
+  const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
+  const runtimeInstanceId=randomUUID(), pool=randomUUID(), session=randomUUID(), snapshot=randomUUID(), workspace=randomUUID();
+  const build='vm-integration', fp=randomBytes(32).toString('hex'), policy=randomBytes(32).toString('hex');
+  const key=randomBytes(32), issuer=createHash('sha256').update(key).digest('hex'), keys=new Map([[issuer,key]]);
+  const slot={resource_id:randomUUID(),template_id:'workspace-vm',configuration_sha256:'c'.repeat(64)};
+  const proof={runtime_instance_id:runtimeInstanceId,configuration_sha256:published.configuration_sha256,vm_slot:slot};
+  const {rows:[reg]}=await owner.query(`INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,pool_id,platform_epoch,
+    max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
+    VALUES($1,$2,$3,$4,$5,1,$6,$7,'fixture',clock_timestamp()+interval '1 hour',gen_random_uuid(),$6,$8,$9,1,clock_timestamp()+interval '30 seconds')
+    RETURNING runner_id`,[organizationId,projectId,executionTargetId,pool,epoch,randomBytes(32).toString('hex'),fp,build,policy]);
+  const admin = await owner.connect();
+  try {
+    await admin.query('BEGIN');
+    await bindConfiguration(admin,{organizationId,projectId,deploymentId,principalId,deploymentRevisionId:published.deployment_revision_id,
+      runtimeInstanceId,sessionId:session,workspaceId:workspace,inputSnapshotId:snapshot,platformEpoch:epoch});
+    await manageVmRoute(admin,'runner-vm-route',{organization_id:organizationId,project_id:projectId,session_id:session,
+      pool_id:pool,platform_epoch:epoch,runner_id:reg.runner_id,...slot,image_digest:published.option.image_digest,
+      issuer_id:issuer,recovery_generation:1});
+    await admin.query('COMMIT');
+  } catch(error) { await admin.query('ROLLBACK'); throw error; } finally { admin.release(); }
+  const current=async()=> (await gateway.query('SELECT harniqo.current_workspace_model($1) AS scope',[slot.resource_id])).rows[0].scope;
+  assert.equal(await current(),null);
+  await assert.rejects(gateway.query('SELECT * FROM harniqo.runner_assignments'),{code:'42501'});
+  const args=[runner,fp,epoch,build,policy] as const;
+  const offer=()=>claimAssignment(...args,randomUUID(),[proof],keys);
+  assert.equal(await offer(),null);
+  let lastGeneration=0;
+  for (const abandon of [false,true]) {
+    const {run_id}=await submit(session,snapshot);
+    assert.equal(await claimAssignment(...args,randomUUID(),[proof]),null);
+    const requestId=randomUUID();
+    const a=await claimAssignment(...args,requestId,[proof],keys);
+    assert.ok(a?.broker_lease);
+    assert.deepEqual(await claimAssignment(...args,requestId,[],keys),a);
+    assert.equal(a.broker_lease.purpose,'assignment');
+    const launch=a.broker_lease.claims;
+    assert.ok(Number(launch.generation)>lastGeneration);
+    assert.equal(launch.workspace_id,workspace);
+    const target=[a.id,a.binding] as const;
+    const renewed=await renewAssignment(...args,...target,keys);
+    assert.equal(renewed.broker_lease?.purpose,'renewal');
+    const {issued_at,expires_at,signature,...claims}=renewed.broker_lease!.claims;
+    lastGeneration=Number(claims.generation);
+    assert.ok(lastGeneration>Number(launch.generation));
+    const {assignment}=await readAssignmentInput(...args,...target);
+    const modelKey=randomBytes(32);
+    const credential=workspaceModelCredential(modelKey,assignment);
+    const guest='10.11.12.2', path='/v1/chat/completions';
+    const authorize=authorizeModel({guest,path,endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref},modelKey,current);
+    const controller=new AbortController();
+    const request={peerAddress:guest,credential,method:'POST' as const,path,headers:{'content-type':'application/json'},
+      body:Buffer.from(JSON.stringify({model:published.option.model}))};
+    assert.equal(await authorize({...request,peerAddress:'10.11.12.6'},controller.signal),null);
+    assert.equal(await authorize({...request,credential:'0'.repeat(64)},controller.signal),null);
+    const permit=await authorize(request,controller.signal);
+    assert.ok(permit);
+    assert.equal(await permit.confirmCurrent(controller.signal),true);
+    const terminal={native_session_id:assignment.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex'),
+      state:'succeeded' as const,output_text:'workspace reply',stop_proof:{resource_identity:slot.resource_id,
+        runtime_instance_id:runtimeInstanceId,attempt_id:assignment.attemptId,writer_exited:true as const}};
+    if (!abandon) await acknowledgeRunnerStart(...args,...target,terminal);
+    await assert.rejects(completeAssignment(...args,...target,terminal),{code:'HQ409'});
+    const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),method:abandon?'libvirt_absent_without_dispatch':'libvirt_destroy_then_absent'};
+    const signed={...stopped,signature:createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+      .update(JSON.stringify(stopped,Object.keys(stopped).sort())).digest('hex')};
+    await assert.rejects(recordVmStop(...args,...target,{...signed,signature:'1'.repeat(64)},abandon,keys),{code:'42501'});
+    assert.deepEqual(await recordVmStop(...args,...target,signed,abandon,keys),{run_id,attempt_id:assignment.attemptId});
+    assert.equal(await permit.confirmCurrent(controller.signal),false);
+    controller.abort();
+    assert.equal(await current(),null);
+    if (!abandon) await completeAssignment(...args,...target,terminal);
+    const item=await history(run_id);
+    assert.equal(item.run.state,abandon?'failed':'succeeded');
+    if (!abandon) assert.equal(item.output?.text,terminal.output_text);
+    assert.equal(await offer(),null);
+  }
+}

@@ -2,12 +2,21 @@ import { createHash } from 'node:crypto';
 import { loadHermesConnector } from '../../control-plane/workbench-connector/index.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { uuid } from './identity.mjs';
+import { coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
   const targets = new Map();
-  for (const {runtimeInstanceId, ...tls} of config.targets) {
+  const resources=new Set(), workspaces=new Set();
+  for (const {runtimeInstanceId, workspaceVm, ...tls} of config.targets) {
     if (!uuid.test(runtimeInstanceId) || targets.has(runtimeInstanceId)) throw Error('invalid_target');
-    targets.set(runtimeInstanceId,await loadHermesConnector(tls));
+    const offer=workspaceVm===undefined ? undefined : coldOffer(runtimeInstanceId,workspaceVm);
+    if (offer) {
+      if (!config.workspaceBroker || resources.has(workspaceVm.resourceId) || workspaces.has(workspaceVm.workspaceId))
+        throw Error('invalid_vm_target');
+      resources.add(workspaceVm.resourceId);
+      workspaces.add(workspaceVm.workspaceId);
+    }
+    targets.set(runtimeInstanceId,{connector:await loadHermesConnector(tls),offer,workspaceId:workspaceVm?.workspaceId});
   }
   return targets;
 }
@@ -57,7 +66,13 @@ async function naturalResult(a, local, execution, run, signal) {
   const result=stoppedResult(a,local,proof,succeeded && representable ? 'succeeded' : 'failed',message);
   if (execution.files) {
     const {files}=await execution.files.listArtifacts(signal);
-    if (files.length) throw Error('artifact_transfer_required');
+    if (files.length) {
+      if (!local.vmLaunch) throw Error('artifact_transfer_required');
+      // The physical lease must end even if this Runner version cannot transfer artifacts.
+      // The guest keeps the immutable, Attempt-scoped spool on the workspace disk.
+      const diagnostic='artifact_transfer_required';
+      return {...result,state:'failed',output_text:a.limits.max_output_bytes>=diagnostic.length ? diagnostic : '!'};
+    }
     local.ackEmptyArtifacts=true;
   }
   return result;

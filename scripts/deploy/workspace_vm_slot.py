@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Prepare one dedicated workspace VM disk and frozen libvirt network inputs on Linux."""
+import argparse
+from dataclasses import asdict
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from apps.runner import resource_broker as broker
+from apps.runner.resource_broker.workspace_network import WorkspaceNetwork
+
+
+def ensure_directory(path, qemu):
+    if not path.exists():
+        path.mkdir(mode=0o700)
+        broker._invoke_local(['/usr/bin/setfacl', '-m', f'u:{qemu}:--x', '--', str(path)])
+    broker._directory(path)
+
+
+def copy_verified(source, target, digest, *, capacity, preallocate=False):
+    broker._no_links(source)
+    if not re.fullmatch('[a-f0-9]{64}', digest):
+        raise ValueError('invalid_source_digest')
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as src:
+        info = os.fstat(src.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid())
+                or info.st_mode & 0o022 or not 512 <= info.st_size <= capacity):
+            raise ValueError('untrusted_source')
+        out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(out, 'wb') as dst:
+            if preallocate:
+                os.posix_fallocate(dst.fileno(), 0, capacity)
+            checksum = hashlib.sha256()
+            while chunk := src.read(1024 * 1024):
+                if dst.tell() + len(chunk) > info.st_size:
+                    raise ValueError('source_changed')
+                dst.write(chunk)
+                checksum.update(chunk)
+            if dst.tell() != info.st_size or checksum.hexdigest() != digest:
+                raise ValueError('source_digest_mismatch')
+            dst.flush()
+            os.fsync(dst.fileno())
+
+
+def write_file(path, data):
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def provision(args):
+    images = args.images_root
+    broker._directory(images)
+    if images.name != 'images' or images / 'vm' / 'base' not in args.base.parents:
+        raise ValueError('base_outside_images')
+    for value in (args.organization_id, args.workspace_id, args.resource_id):
+        broker._uuid(value)
+    if not broker._identifier(args.template_id):
+        raise ValueError('invalid_template_id')
+    net = WorkspaceNetwork(args.guest_ip, args.gateway_ip, args.connector_port, args.model_port)
+    instances = images / 'vm' / 'instances'
+    qemu = pwd.getpwnam('libvirt-qemu').pw_uid
+    if qemu <= 0 or qemu == os.geteuid():
+        raise ValueError('invalid_qemu_uid')
+    for directory in (images / 'vm', instances):
+        ensure_directory(directory, qemu)
+    slot = instances / args.workspace_id
+    spec = {'organization_id': args.organization_id, 'workspace_id': args.workspace_id,
+            'resource_id': args.resource_id, 'template_id': args.template_id,
+            'base_sha256': args.base_sha256, 'seed_sha256': args.seed_sha256,
+            'network': asdict(net), 'profile': broker.resources.WORKSPACE_PROFILE}
+    spec_bytes = broker._json(spec)
+    dirfd = os.open(instances, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(dirfd, fcntl.LOCK_EX)
+        if slot.exists():
+            broker._directory(slot)
+            if broker._read_private(slot / 'manifest.json', limit=16384) != spec_bytes:
+                raise ValueError('workspace_already_bound')
+        else:
+            stage = Path(tempfile.mkdtemp(prefix='.prepare-', dir=instances))
+            try:
+                copy_verified(args.base, stage / 'active.raw', args.base_sha256,
+                              capacity=broker.WORKSPACE_DISK_BYTES, preallocate=True)
+                copy_verified(args.seed, stage / 'seed.iso', args.seed_sha256, capacity=16 * 1024**2)
+                for filename, rights in [('active.raw', 'rw-'), ('seed.iso', 'r--')]:
+                    broker._invoke_local(['/usr/bin/setfacl', '-m', f'u:{qemu}:{rights}', '--', str(stage / filename)])
+                broker.prepare_seed_access(stage / 'seed.iso', images_root=images)
+                write_file(stage / 'manifest.json', spec_bytes)
+                for filename, xml in [('network.xml', net.network(args.resource_id)), ('nwfilter.xml', net.filter(args.resource_id))]:
+                    write_file(stage / filename, ET.tostring(xml, encoding='utf-8'))
+                broker._invoke_local(['/usr/bin/setfacl', '-m', f'u:{qemu}:--x', '--', str(stage)])
+                broker._fsync_directory(stage)
+                os.rename(stage, slot)
+                os.fsync(dirfd)
+            finally:
+                if stage.exists():
+                    shutil.rmtree(stage)
+    finally:
+        os.close(dirfd)
+    template = broker.Template(args.template_id, args.resource_id, 'harniqo-' + args.resource_id,
+                               slot / 'active.raw', slot / 'seed.iso', None, None, args.base_sha256,
+                               broker.resources.WORKSPACE_PROFILE, net)
+    description = broker._template_description(template)
+    seed = next(file for file in description['files'] if file['role'] == 'seed')
+    if seed['sha256'] != args.seed_sha256:
+        raise ValueError('seed_digest_mismatch')
+    return {'configuration_sha256': hashlib.sha256(broker._json(description)).hexdigest(),
+            'template': {key: str(val) if isinstance(val, Path) else val for key, val in asdict(template).items()},
+            'scope': {'organization_id': args.organization_id, 'workspace_id': args.workspace_id}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for field in ('images-root', 'base', 'seed'):
+        parser.add_argument('--' + field, required=True, type=Path)
+    for field in ('organization-id', 'workspace-id', 'resource-id', 'template-id', 'base-sha256',
+                  'seed-sha256', 'guest-ip', 'gateway-ip'):
+        parser.add_argument('--' + field, required=True)
+    for field in ('connector-port', 'model-port'):
+        parser.add_argument('--' + field, type=int, required=True)
+    args = parser.parse_args()
+    if sys.platform != 'linux' or os.geteuid() == 0:
+        parser.error('requires the dedicated Linux Broker account')
+    os.umask(0o077)
+    try:
+        print(json.dumps(provision(args), separators=(',', ':')))
+    except (ValueError, OSError, KeyError, broker.BrokerError) as error:
+        parser.exit(1, f'workspace provisioning failed ({type(error).__name__})\n')
+
+
+if __name__ == '__main__':
+    main()

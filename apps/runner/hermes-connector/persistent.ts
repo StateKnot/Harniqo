@@ -9,6 +9,7 @@ import { HermesConnectorError, parseAssignmentIdentity, sameAssignment } from '.
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import type { ConnectorAuthority, ConnectorBinding } from './index.ts';
 import { createDockerHermesAuthority } from './docker-authority.ts';
+import { installModelCredential, workspaceModelCredential } from './workspace-credential.ts';
 import { readDeadline } from './deadline.ts';
 
 const execute = promisify(execFile);
@@ -27,6 +28,7 @@ export type PersistentDockerOptions = {
   nativeToken: string;
   stateDirectory: string;
   workspaceDirectory?: string;
+  workspaceModelKey?: Buffer;
 };
 
 function stateDirectory(input: string): string {
@@ -65,6 +67,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   close(): void;
 } {
   const directory = stateDirectory(options.stateDirectory);
+  if (options.workspaceModelKey && (options.workspaceModelKey.length !== 32 || !options.configurationProfile || !options.workspaceDirectory)) {
+    throw new HermesConnectorError('invalid_configuration');
+  }
   if (!Number.isInteger(options.runDeadlineMs) || options.runDeadlineMs < 1000 || options.runDeadlineMs > 120_000) {
     throw new HermesConnectorError('invalid_configuration');
   }
@@ -169,6 +174,11 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
           throw new HermesConnectorError('access_denied');
         }
       }
+      if (created && options.workspaceModelKey && options.configurationProfile) {
+        const profile = options.configurationProfile;
+        await installModelCredential(join(profile.referenceDirectory, 'secrets', profile.secretRef),
+          workspaceModelCredential(options.workspaceModelKey, identity));
+      }
       const guard = await current.prepareDeadline();
       if (created) {
         if (!guard.alive() || grant.expiresAt <= Date.now()) throw new HermesConnectorError('access_denied');
@@ -202,6 +212,11 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     while (!await stoppedReceipt(grant)) {
       if (Date.now() >= deadline) return false;
       await sleep(100, undefined, { signal });
+    }
+    // A workspace VM is powered off by the host after terminal acknowledgement.
+    // HOME and workspace share the same mounted data filesystem.
+    if (options.workspaceModelKey && options.workspaceDirectory) {
+      await execute('/usr/bin/sync', ['-f', '--', options.workspaceDirectory], { signal, timeout: 5000 });
     }
     if (closed) return false;
     db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(grant.assignment.attemptId);

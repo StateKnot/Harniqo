@@ -7,13 +7,14 @@ import { delimiter, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
+import { verifyVmDispatch } from './vm-dispatch.integration.ts';
 import { verifyDispatchRecovery } from './dispatch.integration.ts';
 import { createRunnerApi, runnerPolicyId } from './api.ts';
 import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
 import { mintEnrollment, revokeRunner } from './store.ts';
 type Scope = { organizationId:string; projectId:string; principalId:string; deploymentId:string; executionTargetId:string; platformEpoch:string };
-type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;
+type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;
   platform:Parameters<typeof createRunnerApi>[0]['platform']};
 
 export async function verifySupervisorHttp(scope:Scope,env:Env) {
@@ -169,6 +170,12 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
     await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+    const gateway = new Pool({connectionString:env.gatewayUrl.href,max:1});
+    try {
+      await verifyVmDispatch({owner,runner,gateway,scope,published,
+        submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot},202),
+        history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+    } finally { await gateway.end(); }
   } finally {
     shutdown.abort(); await running;
     await Promise.all([server?.close(),native?.close()]);

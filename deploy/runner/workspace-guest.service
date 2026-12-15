@@ -1,0 +1,29 @@
+[Unit]
+Description=Harniqo workspace execution agent
+After=cloud-final.service network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+RequiresMountsFor=/var/lib/harniqo-data
+ConditionPathExists=/etc/harniqo-guest/guest.json
+
+[Service]
+User=harniqo-guest
+Group=harniqo-guest
+SupplementaryGroups=docker
+WorkingDirectory=/opt/harniqo
+StateDirectory=harniqo-guest
+StateDirectoryMode=0700
+RuntimeDirectory=harniqo-guest
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Environment=HARNIQO_CONNECTOR_FILE=/run/harniqo-guest/connector.json
+ExecStartPre=/opt/node/bin/node deploy/runner/workspace-guest.mjs
+ExecStart=/opt/node/bin/node apps/runner/hermes-connector/main.ts
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=2
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
