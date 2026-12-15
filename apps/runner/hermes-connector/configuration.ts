@@ -37,8 +37,10 @@ async function privateFile(path: string, read: boolean) {
   } finally { await f.close(); }
 }
 
+export const gatewayEnvironment = ['SSL_CERT_FILE=/run/config/gateway-ca.pem','REQUESTS_CA_BUNDLE=/run/config/gateway-ca.pem'] as const;
+
 export async function verifyMaterialization(p: MaterializedConfiguration, b: ConnectorBinding,
-  facts: Record<string, unknown>, runDeadlineMs: number): Promise<string> {
+  facts: Record<string, unknown>, runDeadlineMs: number, workspaceGateway = false): Promise<string> {
   const mounts = facts.mounts as { Source?: string; Destination?: string; Type?: string; RW?: boolean }[];
   const cpu = Number(facts.nanoCpus) / 1e9;
   const memory = Number(facts.memory) / MiB;
@@ -52,7 +54,13 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
   const modelFile = join(endpoint, p.optionId + '.json');
   const keyFile = join(reference, 'secrets', p.secretRef);
   const sealed = (dst: string, src: string) => mounts.some(m => m.Type === 'bind' && m.RW === false && m.Destination === dst && m.Source === src);
-  if (!sealed('/run/config/model.json', modelFile) || !sealed('/run/secrets/model-api-key', keyFile)) throw denied();
+  const files = new Map([['/run/config/model.json',modelFile],['/run/secrets/model-api-key',keyFile]]);
+  if (workspaceGateway) {
+    const ca = join(reference,'gateway-ca.pem');
+    await privateFile(ca,false);
+    files.set('/run/config/gateway-ca.pem',ca);
+  }
+  for (const [destination,source] of files) if (!sealed(destination,source)) throw denied();
   if (facts.running === true) {
     // A running native process may retain an older inode or have loaded config
     // before an in-place edit. Verify the mounts inside its namespace and require
@@ -60,7 +68,7 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     if (!Number.isSafeInteger(facts.pid) || Number(facts.pid) <= 0 || typeof facts.startedAt !== 'string') throw denied();
     const startMs = Date.parse(facts.startedAt);
     if (!Number.isFinite(startMs)) throw denied();
-    for (const [path, destination] of [[modelFile, '/run/config/model.json'], [keyFile, '/run/secrets/model-api-key']] as const) {
+    for (const [destination,path] of files) {
       const [host, mounted] = await Promise.all([lstat(path, { bigint: true }), stat('/proc/' + facts.pid + '/root' + destination, { bigint: true })]);
       if (host.dev !== mounted.dev || host.ino !== mounted.ino || host.ctimeNs >= BigInt(startMs) * 1000000n) throw denied();
     }
@@ -87,7 +95,7 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     if (mount.Type === 'tmpfs' && mount.Destination === '/tmp') continue;
     if (mount.Type !== 'bind' || typeof mount.RW !== 'boolean' || !mount.Source) throw denied();
     if (!mount.RW) {
-      if (!['/run/config/model.json','/run/secrets/model-api-key','/run/secrets/api-token'].includes(mount.Destination ?? '')) throw denied();
+      if (mount.Destination !== '/run/secrets/api-token' && files.get(mount.Destination ?? '') !== mount.Source) throw denied();
       continue;
     }
     if (mount.Destination !== '/data/workspace' && mount.Destination !== '/data/hermes') throw denied();

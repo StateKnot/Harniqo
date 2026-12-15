@@ -45,13 +45,17 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   const openssl=(...args)=>execFileSync(process.env.HARNIQO_OPENSSL || 'openssl',args,{cwd:source,stdio:'pipe'});
   for (const name of ['controller','guest']) {
     openssl('req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1',
-      '-subj','/CN='+name,'-keyout',name+'.key','-out',name+'.pem','-addext',name==='guest'?'subjectAltName=IP:10.10.1.2':'basicConstraints=critical,CA:TRUE');
+      '-subj','/CN='+name,'-keyout',name+'.key','-out',name+'.pem','-addext',name==='guest'?'basicConstraints=critical,CA:FALSE':'basicConstraints=critical,CA:TRUE',
+      ...(name==='guest'?['-addext','subjectAltName=IP:10.10.1.2']:[]));
     await chmod(join(source,name+'.pem'),0o600);
   }
   await put('controller-ca.pem',await readFile(join(source,'controller.pem')));
+  await put('gateway-ca.pem',await readFile(join(source,'guest.pem')));
+  await assert.rejects(seedInputs(source),/invalid_seed_identity/);
+  await put('gateway-ca.pem',await readFile(join(source,'controller.pem')));
   const seed=await seedInputs(source);
   const files=JSON.parse(seed['user-data'].split('\n')[1]).write_files;
-  assert.deepEqual(files.map(f=>f.path.split('/').pop()).sort(),['controller-ca.pem','controller.pem','guest.json','guest.key','guest.pem','model.key']);
+  assert.deepEqual(files.map(f=>f.path.split('/').pop()).sort(),['controller-ca.pem','controller.pem','gateway-ca.pem','guest.json','guest.key','guest.pem','model.key']);
   assert.ok(files.every(f=>f.permissions==='0600'));
   assert.deepEqual(JSON.parse(seed['network-config']).ethernets.workspace.addresses,['10.10.1.2/30']);
   const network=sha('bridge'), id=sha('container');
@@ -70,6 +74,11 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   };
   await prepareGuest(dirs,engine);
   assert.ok(!args.join(' ').includes(source));
+  assert.ok(args.includes('SSL_CERT_FILE=/run/config/gateway-ca.pem'));
+  assert.ok(args.includes('REQUESTS_CA_BUNDLE=/run/config/gateway-ca.pem'));
+  assert.ok(args.some(arg=>arg.endsWith('gateway-ca.pem",dst=/run/config/gateway-ca.pem,readonly')));
+  assert.equal((await readFile(join(boot,'references','gateway-ca.pem'),'utf8')).trim(),
+    (await readFile(join(source,'gateway-ca.pem'),'utf8')).trim());
   const token=await readFile(join(boot,'native.token'),'utf8');
   const path=join(boot,'references','secrets',spec.profile.configurationProfile.secretRef);
   const attempt={...spec.profile.binding,leaseGeneration:1,runId:randomUUID(),attemptId:randomUUID(),

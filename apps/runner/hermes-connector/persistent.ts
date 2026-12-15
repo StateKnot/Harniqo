@@ -80,7 +80,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     attemptId: '00000000-0000-4000-8000-000000000003', leaseGeneration: 1, nativeSessionId: 'configuration-validation',
   });
   const inspector = createDockerHermesAuthority({
-    ...options, assignment: seed, expiresAt: Date.now() + options.runDeadlineMs, deadlineDirectory: directory,
+    ...options, workspaceGateway:!!options.workspaceModelKey, assignment: seed, expiresAt: Date.now() + options.runDeadlineMs, deadlineDirectory: directory,
   });
   const db = openLedger(directory);
   try {
@@ -162,7 +162,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       if (grant.phase === 'terminal' || grant.expiresAt <= Date.now()) throw new HermesConnectorError('access_denied');
       const privateDirectory = grantDirectory(identity);
       if (created) await mkdir(privateDirectory, { mode: 0o700 });
-      const current = createDockerHermesAuthority({ ...options, assignment: identity,
+      const current = createDockerHermesAuthority({ ...options, workspaceGateway:!!options.workspaceModelKey, assignment: identity,
         expiresAt: grant.expiresAt, deadlineDirectory: privateDirectory, awaitStart: true });
       const operation = AbortSignal.timeout(12_000);
       const state = await current.inspectRuntime(operation);

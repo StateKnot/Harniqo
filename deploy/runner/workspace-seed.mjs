@@ -18,19 +18,21 @@ export async function seedInputs(source) {
   guestPlan(spec,'/run/harniqo-guest/references');
   const { resourceId,network }=spec;
   const inputs={'guest.json':Buffer.from(JSON.stringify(spec))};
-  for (const file of ['controller.pem','controller-ca.pem','guest.pem','guest.key','model.key']) {
+  for (const file of ['controller.pem','controller-ca.pem','gateway-ca.pem','guest.pem','guest.key','model.key']) {
     inputs[file]=await readServiceFile(join(source,file),true);
   }
   const server=new X509Certificate(inputs['guest.pem']);
   const controller=new X509Certificate(inputs['controller.pem']);
   const ca=new X509Certificate(inputs['controller-ca.pem']);
-  if (inputs['model.key'].length!==32 || !server.checkIP(network.guest_ip)
+  const gateway=new X509Certificate(inputs['gateway-ca.pem']);
+  if (!gateway.ca || inputs['model.key'].length!==32 || !server.checkIP(network.guest_ip)
     || !server.checkPrivateKey(createPrivateKey(inputs['guest.key'])) || !ca.ca || !controller.verify(ca.publicKey)) {
     throw Error('invalid_seed_identity');
   }
   // Re-encode PEM inputs so appended unrelated key material cannot enter the guest.
   inputs['controller.pem']=Buffer.from(controller.toString());
   inputs['controller-ca.pem']=Buffer.from(ca.toString());
+  inputs['gateway-ca.pem']=Buffer.from(gateway.toString());
   inputs['guest.pem']=Buffer.from(server.toString());
   inputs['guest.key']=createPrivateKey(inputs['guest.key']).export({type:'pkcs8',format:'pem'});
   const write_files=Object.entries(inputs).map(([name,bytes])=>({

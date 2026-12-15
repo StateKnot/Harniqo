@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadHermesConnector } from '../../apps/control-plane/workbench-connector/index.ts';
 import { hostError, privateDirectory, privateJson, uuid } from './managed-host.mjs';
 import { validateConfigurationOption } from './configuration-option.mjs';
-import { verifyMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
+import { gatewayEnvironment, verifyMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
 import { initializeConnectorState } from '../../apps/runner/hermes-connector/journal.ts';
 import { initializePersistentDockerState } from '../../apps/runner/hermes-connector/persistent.ts';
 
@@ -95,7 +95,7 @@ const mountArg=(src,dst,ro=false)=>{
   const field=('src='+src).replaceAll('"','""');
   return 'type=bind,"'+field+'",dst='+dst+(ro?',readonly':'');
 };
-export function dockerCreateArgs({claim:c,p,slot,root,folder,nonce}) {
+export function dockerCreateArgs({claim:c,p,slot,root,folder,nonce,workspaceGateway=false}) {
   const o=c.option,b=c.binding,lim=o.limits;
   return ['container','create','--pull','never','--name','harniqo-'+b.runtimeInstanceId,'--restart','no',
     '--network',p.networkId,'--user',process.getuid()+':'+process.getgid(),'--read-only','--init','--cap-drop','ALL',
@@ -109,6 +109,8 @@ export function dockerCreateArgs({claim:c,p,slot,root,folder,nonce}) {
     '--mount',mountArg(join(root,'workspace'),'/data/workspace'),'--mount',mountArg(join(root,'home'),'/data/hermes'),
     '--mount',mountArg(join(p.referenceDirectory,'secrets',o.secret_ref),'/run/secrets/model-api-key',true),
     '--mount',mountArg(join(p.referenceDirectory,'endpoints',o.endpoint_ref,o.option_id+'.json'),'/run/config/model.json',true),
+    ...(workspaceGateway ? ['--mount',mountArg(join(p.referenceDirectory,'gateway-ca.pem'),'/run/config/gateway-ca.pem',true),
+      ...gatewayEnvironment.flatMap(value=>['--env',value])] : []),
     '--mount',mountArg(join(folder,'native.token'),'/run/secrets/api-token',true),o.image_digest];
 }
 export async function findOwnedContainer(c,record,docker) {

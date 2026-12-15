@@ -32,6 +32,16 @@ test('configured proof is reconstructed from private model, mounted identities, 
     b.harnessReleaseId,p.adapterReleaseId,facts.image,'test',p.endpointRef,p.secretRef,b.budgetPolicyId,2,256,p.diskMiB,60,p.maxOutputBytes].join('\n')).digest('hex');
   const profile = parseMaterialization(p);
   assert.equal(await verifyMaterialization(profile,b,facts,60000),p.configurationSha256);
+  const ca = join(root,'gateway-ca.pem');
+  await write(ca,'fixture trust root');
+  const certMount = {Type:'bind',Source:ca,Destination:'/run/config/gateway-ca.pem',RW:false};
+  const vm = {...facts,mounts:[...mounts,certMount]};
+  await assert.rejects(verifyMaterialization(profile,b,vm,60000));
+  await assert.rejects(verifyMaterialization(profile,b,facts,60000,true));
+  assert.equal(await verifyMaterialization(profile,b,vm,60000,true),p.configurationSha256);
+  for (const changed of [{Source:model},{RW:true}]) {
+    await assert.rejects(verifyMaterialization(profile,b,{...vm,mounts:[...mounts,{...certMount,...changed}]},60000,true));
+  }
   for (const invalid of [{nanoCpus:1e9},{swap:-1},{image:'sha256:'+'2'.repeat(64)},{running:true,pid:0},{mounts:[...mounts,{Type:'bind',Source:root,Destination:'/opt',RW:false}]}]) {
     await assert.rejects(verifyMaterialization(profile,b,{...facts,...invalid},60000));
   }

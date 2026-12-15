@@ -54,7 +54,9 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
   const ref=join(boot,'references');
   const {claim,configurationProfile:p,baseUrl}=guestPlan(spec,ref);
   const {profile,resourceId,network}=spec;
-  const identity={resourceId,profile,network,baseUrl,model:spec.model};
+  const gateway=new X509Certificate(await readServiceFile(join(source,'gateway-ca.pem'),true));
+  if (!gateway.ca) throw conflict();
+  const identity={resourceId,profile,network,baseUrl,model:spec.model,gatewayCa:gateway.fingerprint256};
   const recordFile=join(state,'identity.json');
   let record;
   try { record=await privateJson(recordFile); }
@@ -85,13 +87,15 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
     await writeAtomic(join(endpoint,'base-url'),baseUrl);
     await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model}));
     await writeAtomic(join(ref,'adapters',p.adapterReleaseId),spec.adapterSha256);
+    await writeAtomic(join(ref,'gateway-ca.pem'),gateway.toString());
     // This sentinel can never authenticate. The connector replaces it before start.
     await writeAtomic(join(ref,'secrets',p.secretRef),'unassigned');
   }
+  if ((await readServiceFile(join(ref,'gateway-ca.pem'),true)).toString()!==gateway.toString()) throw conflict();
   await initializeHermesWorkspace(boot,data,!!installed);
   const slot={nativePort:10099};
   if (!found) {
-    await engine(...dockerCreateArgs({claim,p:{referenceDirectory:ref,networkId:id},slot,root:data,folder:boot,nonce}));
+    await engine(...dockerCreateArgs({claim,p:{referenceDirectory:ref,networkId:id},slot,root:data,folder:boot,nonce,workspaceGateway:true}));
   }
   const current=await findOwnedContainer(claim,{nonce,containerId:record.containerId},engine);
   if (!current || current.networkMode!==id || current.networks.some(net=>net.NetworkID && net.NetworkID!==id)

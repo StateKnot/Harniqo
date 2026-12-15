@@ -21,7 +21,7 @@ const labelKeys = {
   runtimeInstanceId: 'org.harniqo.runtime-instance-id',
 } as const;
 
-import { verifyMaterialization } from './configuration.ts';
+import { gatewayEnvironment, verifyMaterialization } from './configuration.ts';
 import type { MaterializedConfiguration } from './configuration.ts';
 
 export type DockerHermesAuthorityOptions = {
@@ -37,6 +37,7 @@ export type DockerHermesAuthorityOptions = {
   // Reconstruct stop control from a persisted grant without renewing execution.
   stopOnly?: boolean;
   configurationProfile?: MaterializedConfiguration;
+  workspaceGateway?: boolean;
   runDeadlineMs?: number;
   dockerBinary?: string;
   servedModelReceipt?: (assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal) => Promise<string | undefined>;
@@ -137,6 +138,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       const image = await execute(docker, ['--host','unix:///var/run/docker.sock','image','inspect','--format',
         '{{json .Config.Env}}', expectedImage], { timeout:3000, maxBuffer:32768, encoding:'utf8', signal });
       const env = JSON.parse(image.stdout) as unknown;
+      if (options.workspaceGateway && Array.isArray(env)) env.push(...gatewayEnvironment);
       if (!Array.isArray(env) || !Array.isArray(value.environment)
           || JSON.stringify(env.sort()) !== JSON.stringify(value.environment.sort())
           || JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
@@ -147,7 +149,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       }
     }
     const digest = options.configurationProfile && !options.stopOnly
-      ? await verifyMaterialization(options.configurationProfile, assignment, value, options.runDeadlineMs ?? 0) : undefined;
+      ? await verifyMaterialization(options.configurationProfile, assignment, value, options.runDeadlineMs ?? 0, options.workspaceGateway) : undefined;
     return { id: containerId, image: expectedImage, running: value.running, pid: Number(value.pid), ...(digest ? { configurationSha256: digest } : {}) };
   }
 
