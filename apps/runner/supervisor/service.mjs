@@ -102,6 +102,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       if (!target?.connector) throw Error('restore_assigned_connector');
       await stepHermes({config,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
         readInputFile:(file,signal)=>call(base+'input/'+file.uploadId,leaseRequest,{signal,binary:true,timeout:30000}),
+        sendEvents:batch=>call('/runner/v1/events:batch',batch,{signal:op}),
         publish:async(files,artifacts)=>{
           const missing=async()=>{
             const receipt=await call(base+'artifacts',{...leaseRequest,files},{signal:op});
@@ -149,7 +150,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     }
   }
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
-    'input_binding_mismatch','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
+    'input_binding_mismatch','progress_ack_unconfirmed','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
     'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment',
     'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {

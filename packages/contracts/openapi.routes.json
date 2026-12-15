@@ -1009,7 +1009,8 @@
               }
             }
           }
-        }
+        },
+        "description": "One contiguous progress batch per active assignment. Use the assignment ID as stream_id. Only text.preview_delta and tool.completed without attachments are accepted. Resend an unacknowledged batch with the same ID and content. A committed receipt covers only the named stream and binding."
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/stream": {

@@ -4937,6 +4937,118 @@
         ]
       },
       "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "valid-progress-EventBatch",
+      "schema": "EventBatch",
+      "instance": {
+        "batch_id": "00000000-0000-4000-8000-000000000037",
+        "events": [
+          {
+            "contract_version": "0.1.0",
+            "scope": {
+              "organization_id": "00000000-0000-4000-8000-000000000001",
+              "project_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "run_id": "00000000-0000-4000-8000-000000000004",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "binding": {
+              "platform_epoch": "00000000-0000-4000-8000-000000000003",
+              "lease_generation": 1
+            },
+            "stream_id": "00000000-0000-4000-8000-000000000028",
+            "source_seq": 1,
+            "observed_at": "2026-10-29T00:00:00Z",
+            "type": "text.delta",
+            "payload": {
+              "block_id": "00000000-0000-4000-8000-000000000029",
+              "text": "Synthetic delta"
+            }
+          }
+        ],
+        "native_cursor": 0
+      },
+      "valid": true
+    },
+    {
+      "id": "deny-progress-EventBatch",
+      "schema": "EventBatch",
+      "instance": {
+        "batch_id": "00000000-0000-4000-8000-000000000037",
+        "events": [
+          {
+            "contract_version": "0.1.0",
+            "scope": {
+              "organization_id": "00000000-0000-4000-8000-000000000001",
+              "project_id": "00000000-0000-4000-8000-000000000002"
+            },
+            "run_id": "00000000-0000-4000-8000-000000000004",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "binding": {
+              "platform_epoch": "00000000-0000-4000-8000-000000000003",
+              "lease_generation": 1
+            },
+            "stream_id": "00000000-0000-4000-8000-000000000028",
+            "source_seq": 1,
+            "observed_at": "2026-10-29T00:00:00Z",
+            "type": "text.delta",
+            "payload": {
+              "block_id": "00000000-0000-4000-8000-000000000029",
+              "text": "Synthetic delta"
+            }
+          }
+        ],
+        "native_cursor": 32768
+      },
+      "valid": false,
+      "expected_keyword": "maximum"
+    },
+    {
+      "id": "valid-progress-RunnerTerminalResult",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "event_follow": {
+          "cursor": 3,
+          "source_seq": 2,
+          "state": "truncated"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "deny-progress-RunnerTerminalResult",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "event_follow": {
+          "cursor": -1,
+          "source_seq": 0,
+          "state": "made-up"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "enum"
     }
   ]
 }

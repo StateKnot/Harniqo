@@ -12,7 +12,7 @@ export function transport(origin, trustedPlatformCa) {
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) throw Error('invalid_runner_origin');
   return async function post(path, body, { identity, token, signal, timeout=12000, binary=false, upload }={}) {
     const bytes = Buffer.from(JSON.stringify(body));
-    const limit = path.endsWith('/complete') ? 12*1024*1024+8192 : 65536;
+    const limit = path.endsWith('/complete') ? 12*1024*1024+8192 : path==='/runner/v1/events:batch' ? 512*1024 : 65536;
     if (!path.startsWith('/runner/v1/') || bytes.length > limit) throw Error('invalid_request');
     const options = { method:'POST', ca:trustedPlatformCa, cert:identity?.certificate_pem, key:identity?.key,
       minVersion:'TLSv1.2', rejectUnauthorized:true, agent:false, maxHeaderSize:8192,

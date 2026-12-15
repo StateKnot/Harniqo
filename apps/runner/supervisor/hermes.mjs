@@ -5,6 +5,7 @@ import { uuid } from './identity.mjs';
 import { prepareInputs } from '../../control-plane/workbench-execution/prepare-inputs.ts';
 import { readableArtifacts } from '../../control-plane/workbench-execution/read-artifacts.ts';
 import { validManifest, validArtifacts, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
+import { flushProgress, followProgress, followSummary } from './events.mjs';
 import { coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
@@ -52,7 +53,7 @@ function identityFor(config, a, input, info) {
 
 function stoppedResult(a, local, proof, state, output) {
   if (proof?.writerExited !== true || proof.nativeRunId !== local.nativeRunId) throw Error('unconfirmed_writer');
-  return {state,output_text:output,native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId,
+  return {...followSummary(local),state,output_text:output,native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId,
     stop_proof:{resource_identity:a.resource_identity, runtime_instance_id:a.runtime_instance_id,
       attempt_id:a.owner.attempt_id,writer_exited:true}};
 }
@@ -97,7 +98,9 @@ export async function acknowledgePublishedArtifacts(config, a, local, connector,
 
 // Perform at most one durable native transition. Native start is preceded by a durable intent;
 // a lost response is recovered read-only from the existing connector's per-Attempt journal.
-export async function stepHermes({config, a, local, save, input, readInputFile, publish, started, connector, signal, stopping=false}) {
+export async function stepHermes({config, a, local, save, input, readInputFile, publish, sendEvents, started, connector, signal, stopping=false}) {
+  const progress={a,local,send:sendEvents,save};
+  if (!stopping && local.pendingEvents) await flushProgress(progress);
   const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
   if (!local.identity) {
     if (stopping) return;
@@ -163,6 +166,7 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
     return;
   }
   const run=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,signal);
+  if (await followProgress(progress,execution,signal)) return;
   if (run.status !== 'completed' && run.status !== 'failed') return;
   local.result=await naturalResult(a,local,execution,run,signal,publish);
   save(local);

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
 import { authorizeModel } from '../workspace-model.ts';
-import { claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
+import { commitRunnerEvents, claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { assignmentArtifacts } from './artifacts.ts';
 import { recordVmStop } from './vm-authority.ts';
@@ -91,6 +91,18 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     await assert.rejects(publisher.declare([output]),{code:'HQ409'});
     if (!abandon) {
       await acknowledgeRunnerStart(...args,...target,terminal);
+      const preview={contract_version:'0.1.0',scope:{organization_id:organizationId,project_id:projectId},run_id,
+        attempt_id:assignment.attemptId,runtime_instance_id:runtimeInstanceId,binding:a.binding,stream_id:a.id,
+        source_seq:1,observed_at:new Date().toISOString(),type:'text.preview_delta',payload:{block_id:assignment.attemptId,text:'start'}};
+      const batch={batch_id:randomUUID(),events:[preview]};
+      const commit=(body:unknown)=>commitRunnerEvents(runner,fp,epoch,policy,body);
+      await assert.rejects(commit({...batch,events:[preview,{...preview,source_seq:3}]}),{code:'HQ409'});
+      await assert.rejects(commit({...batch,events:[{...preview,run_id:randomUUID()}]}),{code:'42501'});
+      const receipt=await commit(batch);
+      assert.deepEqual(receipt,{batch_id:batch.batch_id,rejected_event_ids:[],acks:[{
+        attempt_id:assignment.attemptId,stream_id:a.id,binding:a.binding,level:'committed',committed_through:1}]});
+      assert.deepEqual(await commit(batch),receipt);
+      await assert.rejects(commit({...batch,events:[{...preview,observed_at:'updated'}]}),{code:'HQ409'});
       await assert.rejects(publisher.declare([{...output,byteSize:268435457}]),{code:'22023'});
       assert.deepEqual(await publisher.declare([output]),{missing:[output.uploadId]});
       await assert.rejects(publisher.declare([{...output,filename:'changed.bin'}]),{code:'HQ409'});

@@ -89,12 +89,21 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       if (++writes===1) throw new ObjectStoreError('unavailable');
     }};
     server=createRunnerApi({db:runner,assets:unreliable,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    const receipts:string[]=[];
+    server.addHook('onSend',async (req,reply,payload)=>{
+      if (req.url==='/runner/v1/events:batch' && reply.statusCode===200) {
+        receipts.push(String(payload));
+        if (receipts.length===1) {reply.code(503);return '{}';}
+      }
+      return payload;
+    });
     await server.listen({host:'127.0.0.1',port:10069});
     const answer='Hermes reply through the enrolled Runner';
     const nativeId='run_'+randomBytes(16).toString('hex');
     const cancellableId='run_'+randomBytes(16).toString('hex');
     let starts=0,stops=0,cancelProofRequests=0;
-    let confirmCancelledWriter=false;
+    let confirmCancelledWriter=false,allowCompletion=false;
+    const cursors:(number|null)[]=[];
     native=openHermesConnector({binding,stateDirectory:nativeState,workspaceDirectory:workspace,maxOutputBytes:published.option.limits.max_output_bytes,
       tls:{cert,key,ca:cert},controllerFingerprint256:new X509Certificate(cert).fingerprint256,
       authority:{ready:async()=>true,configurationDigest:async()=>published.configuration_sha256,
@@ -122,7 +131,17 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
           await writeFile(dest+'.json',JSON.stringify(output),{mode:0o600});
         }
         starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
-        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId
+        async *followEvents(id,after) {
+          if (id===cancellableId) return;
+          cursors.push(after);
+          if (after===null) {
+            yield {run_id:id,seq:0,event:'message.delta',delta:'Reading attachment'};
+            yield {run_id:id,seq:1,event:'private',data:'unprojected'};
+            yield {run_id:id,seq:2,event:'tool.completed',tool_call_id:'read_attachment',error:false,duration:0.015};
+            for (let seq=3;seq<32;seq++) yield {run_id:id,seq,event:'private'};
+          } else if (after===31) yield {run_id:id,seq:32,event:'message.delta',delta:' done'};
+        },
+        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId || !allowCompletion
           ? {nativeRunId,nativeSessionId,status:'running'} : {nativeRunId,nativeSessionId,status:'completed',output:answer},
         readReply:async()=>answer}});
     await new Promise<void>((resolve,reject)=>{native!.server.once('error',reject);native!.server.listen(10079,'127.0.0.1',resolve);});
@@ -152,6 +171,13 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     frozenId=(await client(env.projectUrl+'/input-snapshots',{upload_ids:[uploadedId]},201)).id;
     const {run_id}=await client(submitUrl,{...submit,input_snapshot_id:frozenId},202);
     const runUrl=env.projectUrl+'/runs/'+run_id+'?include_output=true';
+    await progress('in-progress tool and text before native completion',async()=>{
+      const events=(await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100')).events;
+      return events.some((e:{source?:{type:string}})=>e.source?.type==='tool.completed');
+    });
+    assert.equal((await client(runUrl)).run.state,'running');
+    assert.equal(stops,0);
+    allowCompletion=true;
     await progress('Runner claim → native reply → confirmed writer exit',async()=>{
       const item=await client(runUrl);
       observed=item.run.state+' / native starts '+starts+' / exit proofs '+stops;
@@ -169,10 +195,18 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.ok(feed.slice(closed).every(e=>e.source?.type!=='text.delta'));
     const claimed=await owner.query('SELECT runner_id,attempt_id,terminal_result FROM harniqo.runner_assignments WHERE run_id=$1',[run_id]);
     assert.equal(claimed.rows[0]?.runner_id,bootstrap.runnerId);
+    assert.deepEqual(cursors,[null,31]);
+    assert.equal(receipts.length,3);
+    assert.equal(receipts[0],receipts[1]);
+    assert.deepEqual(claimed.rows[0].terminal_result.event_follow,{cursor:32,source_seq:3,state:'closed'});
+    assert.deepEqual(feed.filter(e=>e.source?.type==='text.preview_delta').map(e=>e.source!.payload.text),['Reading attachment',' done']);
+    assert.deepEqual(feed.filter(e=>e.source?.type==='tool.completed').map(e=>e.source!.payload),
+      [{tool_call_id:'read_attachment',elapsed_ms:15,outcome:'succeeded'}]);
+    assert.ok(!JSON.stringify(feed).includes('unprojected'));
     assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
     const {artifacts}=await client(env.projectUrl+'/runs/'+run_id+'/artifacts');
     assert.equal(writes,1);
-    assert.ok(issues.some(code=>code.startsWith('platform_request_503')));
+    assert.ok(issues.filter(code=>code.startsWith('platform_request_503')).length>=2);
     assert.equal(artifacts.length,1);
     assert.equal(artifacts[0].owner.run_id,run_id);
     assert.equal(artifacts[0].owner.attempt_id,claimed.rows[0].attempt_id);

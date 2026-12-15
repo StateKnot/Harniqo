@@ -55,3 +55,11 @@ export async function reconcileRunnerAssignments(db: Pool, epoch: string): Promi
   const { rows } = await db.query<{ count: number }>('SELECT harniqo.reconcile_runner_assignments($1) AS count', [epoch]);
   return rows[0]!.count;
 }
+
+// Pool.query resolves only after PostgreSQL has committed this single statement.
+// Do not send a receipt from inside an uncommitted transaction.
+export async function commitRunnerEvents(db: Pool, fingerprint: string, epoch: string, policy: string, batch: unknown) {
+  const { rows } = await db.query<{receipt:unknown}>('SELECT harniqo.commit_runner_events($1,$2,$3,$4) AS receipt',
+    [fingerprint,epoch,policy,JSON.stringify(batch)]);
+  return rows[0]!.receipt;
+}

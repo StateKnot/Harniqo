@@ -117,3 +117,45 @@ test('recover lost native start receipt without a duplicate start and publish on
     assert.equal(db.assignments()[0].local.result.output_text,'!');
   } finally {db.close();}
 });
+
+test('one outstanding page survives restart, a foreign or overreaching ACK cannot advance it',async t=>{
+  const {followProgress,flushProgress,followSummary}=await import('./events.mjs');
+  const dir=await directory(t);
+  const a={id:randomUUID(),owner:{run_id:randomUUID(),attempt_id:randomUUID()},
+    scope:{organization_id:randomUUID(),project_id:randomUUID()},runtime_instance_id:randomUUID(),
+    binding:{platform_epoch:randomUUID(),lease_generation:3},limits:{max_output_bytes:32}};
+  let db=await openState(dir,'progress');
+  let batch;
+  const signal=AbortSignal.timeout(5000);
+  const save=local=>db.update(a,local);
+  try {
+    db.accept(a,{nativeRunId:'run_'+randomBytes(16).toString('hex')});
+    const page={events:[{seq:0},{seq:1,text:'partial'}],state:'more'};
+    await assert.rejects(followProgress({a,local:db.assignments()[0].local,save,
+      send:async value=>{batch=value;throw Error('response_lost');}},
+      {readNativeEvents:async()=>page},signal),/response_lost/);
+    db.close();
+    db=await openState(dir,'progress');
+    const {local}=db.assignments()[0];
+    assert.deepEqual(local.pendingEvents.batch,batch);
+    assert.equal(local.follow,undefined);
+    assert.equal(followSummary(local).event_follow.state,'truncated');
+    const ack={attempt_id:a.owner.attempt_id,stream_id:a.id,level:'committed',committed_through:1,binding:a.binding};
+    const replay=fields=>flushProgress({a,local,save,send:async body=>{
+      assert.deepEqual(body,batch);
+      return {batch_id:body.batch_id,acks:[{...ack,...fields}],rejected_event_ids:[]};
+    }});
+    for (const bad of [{committed_through:2},{stream_id:randomUUID()},{binding:{...a.binding,lease_generation:4}}]) {
+      await assert.rejects(replay(bad),/progress_ack_unconfirmed/);
+      assert.ok(db.assignments()[0].local.pendingEvents);
+    }
+    await replay({});
+    assert.equal(db.assignments()[0].local.pendingEvents,undefined);
+    assert.equal(local.follow.cursor,1);
+    await followProgress({a,local,save},{readNativeEvents:async(_id,after)=>{
+      assert.equal(after,1);
+      return {events:[{seq:2,text:'exceeds budget'}],state:'closed'};
+    }},signal);
+    assert.deepEqual(followSummary(local),{event_follow:{cursor:1,source_seq:1,state:'limited'}});
+  } finally {db.close();}
+});

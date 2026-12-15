@@ -2964,6 +2964,11 @@
           },
           "minItems": 1,
           "maxItems": 256
+        },
+        "native_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
         }
       },
       "required": [
@@ -4552,6 +4557,36 @@
         },
         "stop_proof": {
           "$ref": "#/$defs/RunnerStopProof"
+        },
+        "event_follow": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 32767
+            },
+            "source_seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "closed",
+                "limited",
+                "truncated",
+                "unavailable"
+              ]
+            }
+          },
+          "required": [
+            "cursor",
+            "source_seq",
+            "state"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
