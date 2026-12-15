@@ -1,0 +1,23 @@
+{
+  "task": "M2-02",
+  "source": "a3c26d4ec671a8a04eee7e8f7d71386e29bf71e9",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "离线构建器核对签名、运行时和来宾安装回执，按摘要发布只读基础盘及清单。创建工作区时绑定盘、清单、镜像与适配器，模型网关公有证书按工作区单独注入。",
+  "checks": [
+    "macOS arm64 的 9 项基础盘与 4 项来宾配置回归通过。指定 Linux 服务器上已导出并复核离线工具链，未启动 VM。",
+    "Python 3.12 和 Node 24.22.1，临时 16 GiB 稀疏盘用于尺寸、摘要和清单检查，来宾命令使用夹具。控制面类型检查通过。",
+    "Linux amd64 的 Noble 签名、独立盘元数据、Node、Hermes 和 Docker 归档及 8 个程序的摘要已核对。原私有清单 12 项保持不变。"
+  ],
+  "private_report_sha256": {
+    "m202-gateway-ca.log": "11f3cb7d6ecd70381775f5ce6587c621df70b865c8a16c88c486c43c3528c91c",
+    "m202-docker-toolchain.json": "0f3ac6858f5c288c788d43f30579b9bdb9b0228259da3eb8e5025361f4616e49",
+    "m202-base-final.log": "d5c1922b52e0ea9eaf1a565847a5780bde918f09a908789f0b91805e783a2f2c",
+    "m202-linux-inputs.json": "d315ff19687fa9f761e60869a677fd9161a84ffc52f1d6901c9cf3e73b05fba7"
+  },
+  "remaining": [
+    "集中验收执行真实 KVM 构建、封盘、冷启动、隔离、恢复和实际模型文件链路。旧版种子需新建独立工作区后切换。",
+    "M2-04 对接托管分配与回收。不同 Trial 和候选独立作用域仍需实现。",
+    "Docker 本地重组归档仅供内部构建。对外发行签名、第三方许可和 SBOM 在 M8 验收。"
+  ]
+}
