@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -197,6 +197,37 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   if (raw.deployment_id !== deploymentId || (mode !== 'accepting' && mode !== 'draining') || typeof raw.can_manage !== 'boolean'
     || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) throw new WorkbenchError('invalid_workbench_response');
   return { id: deploymentId, mode, revision, canManage: raw.can_manage };
+}
+
+function allocationTime(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(value)
+    || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 19) !== value.slice(0, 19)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return value;
+}
+
+function environmentUsage(value: unknown): HarnessEnvironmentUsage {
+  const raw = object(value);
+  const cost = object(raw.cost);
+  const allocatedAt = allocationTime(raw.allocated_at);
+  const releasedAt = allocationTime(raw.released_at);
+  const limits = raw.limits === undefined ? undefined : object(raw.limits);
+  const durationMs = raw.duration_ms === undefined ? undefined : configurationNumber(raw.duration_ms, 0);
+  if (raw.category !== 'environment' || raw.source !== 'platform_allocation'
+    || cost.precision !== 'unknown' || Object.keys(cost).length !== 1
+    || (durationMs === undefined ? raw.precision !== 'unknown' :
+      raw.precision !== 'actual' || !allocatedAt || !releasedAt || Date.parse(releasedAt) - Date.parse(allocatedAt) !== durationMs)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), source: raw.source, cost: 'unknown',
+    ...(allocatedAt && { allocatedAt }), ...(releasedAt && { releasedAt }), ...(durationMs !== undefined && { durationMs }),
+    ...(limits && { limits: {
+      vcpus: configurationNumber(limits.vcpus, 1, 128),
+      memory_mib: configurationNumber(limits.memory_mib, 256, 1_048_576),
+      disk_mib: configurationNumber(limits.disk_mib, 1024, 10_485_760),
+    } }) };
 }
 
 function usageRecord(value: unknown): HarnessUsageRecord {
@@ -927,17 +958,28 @@ export class DesktopWorkbench {
         throw new WorkbenchError('invalid_workbench_response');
       }
       const records = response.records.map(usageRecord);
-      const nextCursor = response.next_cursor === null ? null : identifier(response.next_cursor);
-      if (nextCursor !== null && nextCursor !== records.at(-1)?.attemptId) throw new WorkbenchError('invalid_workbench_response');
-      const seen = new Set<string>();
-      let previous = cursor?.toLowerCase() ?? '';
-      for (const record of records) {
-        const attempt = record.attemptId.toLowerCase();
-        if (attempt <= previous || seen.has(record.id.toLowerCase())) throw new WorkbenchError('invalid_workbench_response');
-        seen.add(record.id.toLowerCase());
-        previous = attempt;
+      if (response.environments !== undefined && (!Array.isArray(response.environments)
+        || !response.environments.length || response.environments.length > 20)) {
+        throw new WorkbenchError('invalid_workbench_response');
       }
-      return { records, nextCursor };
+      const environments = response.environments?.map(environmentUsage);
+      const nextCursor = response.next_cursor === null ? null : identifier(response.next_cursor);
+      const seen = new Set<string>();
+      const attempts = new Set<string>();
+      for (const group of [records, environments ?? []]) {
+        let previous = cursor?.toLowerCase() ?? '';
+        for (const record of group) {
+          const attempt = record.attemptId.toLowerCase();
+          if (attempt <= previous || seen.has(record.id.toLowerCase())) throw new WorkbenchError('invalid_workbench_response');
+          seen.add(record.id.toLowerCase());
+          attempts.add(attempt);
+          previous = attempt;
+        }
+      }
+      if (attempts.size > 20 || (nextCursor !== null && nextCursor.toLowerCase() !== [...attempts].sort().at(-1))) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      return { records, ...(environments && { environments }), nextCursor };
     });
   }
 

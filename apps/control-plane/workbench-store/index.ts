@@ -411,29 +411,45 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
   return inScope(db, scope, async tx => {
     await checkMembership(tx, scope, false);
-    const result = await sql<{ records: { attempt_id: string }[] }>`
-      SELECT COALESCE((
-        SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+    // Every Attempt has one allocation, including those with no native model
+    // receipt. Page claims first so later token reports never split an Attempt.
+    type Usage = { attempt_id: string };
+    const result = await sql<{ environment: Usage | null; model: Usage | null }>`
+      SELECT CASE WHEN e.attempt_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+          'usage_id', e.usage_id, 'attempt_id', e.attempt_id, 'category', 'environment',
+          'source', 'platform_allocation', 'precision', CASE WHEN e.duration_ms IS NULL THEN 'unknown' ELSE 'actual' END,
+          'allocated_at', to_char(e.allocated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'released_at', to_char(e.released_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'duration_ms', e.duration_ms, 'cost', jsonb_build_object('precision', 'unknown'),
+          'limits', CASE WHEN e.vcpus IS NOT NULL THEN jsonb_build_object(
+            'vcpus', e.vcpus, 'memory_mib', e.memory_mib, 'disk_mib', e.disk_mib) END
+        )) END AS environment,
+        CASE WHEN u.usage_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
           'usage_id', u.usage_id, 'attempt_id', u.attempt_id, 'source_id', u.native_run_id,
           'category', 'model', 'precision', u.precision, 'source', u.source, 'model', u.served_model,
           'tokens', CASE WHEN u.precision = 'actual' THEN jsonb_build_object(
             'input', u.input_tokens, 'output', u.output_tokens, 'total', u.total_tokens) END,
           'cost', jsonb_build_object('precision', 'unknown'),
           'recorded_at', to_char(u.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        )) ORDER BY u.attempt_id) FROM (
-          SELECT DISTINCT ON (a.attempt_id) a.* FROM harniqo.attempt_model_usage a
-          WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id) =
-                (r.organization_id, r.project_id, r.principal_id, r.id)
-            ${after ? sql`AND a.attempt_id > ${after}::uuid` : sql``}
-          ORDER BY a.attempt_id, (a.precision = 'actual') DESC LIMIT ${limit + 1}
-        ) u
-      ), '[]'::jsonb) AS records
-      FROM harniqo.runs r
+        )) END AS model
+      FROM harniqo.runs r LEFT JOIN harniqo.attempt_environment_usage e
+        ON (e.organization_id, e.project_id, e.principal_id, e.run_id) =
+           (r.organization_id, r.project_id, r.principal_id, r.id)
+        ${after ? sql`AND e.attempt_id > ${after}::uuid` : sql``}
+      LEFT JOIN LATERAL (
+        SELECT a.* FROM harniqo.attempt_model_usage a
+        WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
+              (e.organization_id, e.project_id, e.principal_id, e.run_id, e.attempt_id)
+        ORDER BY (a.precision = 'actual') DESC LIMIT 1
+      ) u ON true
       WHERE (r.organization_id, r.project_id, r.principal_id, r.id) =
-        (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${runId})`.execute(tx);
-    const page = result.rows[0];
-    if (!page) throw new RunStoreError('NOT_FOUND');
-    const records = page.records.slice(0, limit);
-    return { run_id: runId.toLowerCase(), records, next_cursor: page.records.length > limit ? records.at(-1)!.attempt_id : null };
+        (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${runId})
+      ORDER BY e.attempt_id LIMIT ${limit + 1}`.execute(tx);
+    if (!result.rows.length) throw new RunStoreError('NOT_FOUND');
+    const page = result.rows.slice(0, limit);
+    const environments = page.flatMap(row => row.environment ?? []);
+    const records = page.flatMap(row => row.model ?? []);
+    return { run_id: runId.toLowerCase(), records, ...(environments.length && { environments }),
+      next_cursor: result.rows.length > limit ? environments.at(-1)!.attempt_id : null };
   });
 }

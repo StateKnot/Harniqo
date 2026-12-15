@@ -143,7 +143,17 @@ export interface HarnessUsageRecord {
     | { source: 'hermes_admission_usage'; tokens: { input?: number; output?: number; total?: number } }
     | { source: 'unavailable' };
 }
-export interface HarnessUsagePage { records: HarnessUsageRecord[]; nextCursor: string | null }
+export interface HarnessEnvironmentUsage {
+  id: string;
+  attemptId: string;
+  source: 'platform_allocation';
+  allocatedAt?: string;
+  releasedAt?: string;
+  durationMs?: number;
+  limits?: Pick<DeploymentConfigurationOption['limits'], 'vcpus' | 'memory_mib' | 'disk_mib'>;
+  cost: 'unknown';
+}
+export interface HarnessUsagePage { records: HarnessUsageRecord[]; environments?: HarnessEnvironmentUsage[]; nextCursor: string | null }
 
 export interface HarnessToolResult {
   callId: string;

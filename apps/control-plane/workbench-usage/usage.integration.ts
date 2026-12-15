@@ -11,9 +11,12 @@ export async function verifyRunUsage(worker: Kysely<unknown>, scope: ProjectPrin
   const get = async () => {
     const response = await read();
     assert.equal(response.status, 200);
-    return response.json() as Promise<{ run_id: string; records: { usage_id: string; model?: string }[]; next_cursor: null }>;
+    return response.json() as Promise<{ run_id: string; environments: { attempt_id: string; duration_ms: number }[]; records: { usage_id: string; model?: string }[]; next_cursor: null }>;
   };
   const initial = await get();
+  assert.equal(initial.environments.length, 1);
+  assert.equal(initial.environments[0]!.attempt_id, scope.attemptId);
+  assert.ok(initial.environments[0]!.duration_ms >= 0);
   assert.equal(initial.records.length, 1);
   assert.equal(initial.next_cursor, null);
   assert.partialDeepStrictEqual(initial, { run_id: scope.runId, records: [{
@@ -32,6 +35,7 @@ export async function verifyRunUsage(worker: Kysely<unknown>, scope: ProjectPrin
   await assert.rejects(write({ ...observation, nativeRunId: 'run_' + randomBytes(16).toString('hex'), tokens }), { code: '23503' });
   await Promise.all([write({ ...observation, tokens }), write({ ...observation, tokens })]);
   const reported = await get();
+  assert.deepEqual(reported.environments, initial.environments, 'late model reports preserve the allocation');
   assert.equal(reported.records.length, 1);
   assert.partialDeepStrictEqual(reported.records[0], {
     attempt_id: scope.attemptId, source_id: nativeRunId, source: 'hermes_admission_usage', precision: 'actual',

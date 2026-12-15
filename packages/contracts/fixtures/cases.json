@@ -3701,7 +3701,27 @@
             "source": "hermes_admission_usage"
           }
         ],
-        "next_cursor": null
+        "next_cursor": null,
+        "environments": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000009",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "category": "environment",
+            "source": "platform_allocation",
+            "precision": "actual",
+            "cost": {
+              "precision": "unknown"
+            },
+            "allocated_at": "2026-12-12T01:01:01.001Z",
+            "limits": {
+              "vcpus": 2,
+              "memory_mib": 2048,
+              "disk_mib": 4096
+            },
+            "released_at": "2026-12-12T01:01:02.020Z",
+            "duration_ms": 1019
+          }
+        ]
       }
     },
     {
@@ -5158,6 +5178,120 @@
         }
       },
       "valid": false,
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-attempt-allocation-open",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": true,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "unknown",
+        "cost": {
+          "precision": "unknown"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        }
+      }
+    },
+    {
+      "id": "valid-attempt-allocation-released",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": true,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "actual",
+        "cost": {
+          "precision": "unknown"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "released_at": "2026-12-12T01:01:02.020Z",
+        "duration_ms": 1019
+      }
+    },
+    {
+      "id": "invalid-attempt-allocation-incomplete",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "actual",
+        "cost": {
+          "precision": "unknown"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        }
+      },
+      "expected_keyword": "required"
+    },
+    {
+      "id": "invalid-attempt-allocation-unknown-zero",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "unknown",
+        "cost": {
+          "precision": "unknown"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "duration_ms": 0
+      },
+      "expected_keyword": "not"
+    },
+    {
+      "id": "invalid-attempt-allocation-invented-cost",
+      "schema": "AttemptEnvironmentUsage",
+      "valid": false,
+      "instance": {
+        "usage_id": "00000000-0000-4000-8000-000000000009",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "category": "environment",
+        "source": "platform_allocation",
+        "precision": "actual",
+        "cost": {
+          "precision": "unknown",
+          "amount": "0"
+        },
+        "allocated_at": "2026-12-12T01:01:01.001Z",
+        "limits": {
+          "vcpus": 2,
+          "memory_mib": 2048,
+          "disk_mib": 4096
+        },
+        "released_at": "2026-12-12T01:01:02.020Z",
+        "duration_ms": 1019
+      },
       "expected_keyword": "additionalProperties"
     }
   ]

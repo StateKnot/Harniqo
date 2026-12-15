@@ -111,3 +111,45 @@ test('rejects scope mismatch, repeated or oversized pages and invented measureme
   assert.deepEqual(await workspace.usage(run, second), { ok: false, error: 'invalid_workbench_response' });
   workspace.close();
 });
+
+test('environment-only attempts paginate with model receipts and preserve unknown and measured zero', async () => {
+  const held = { usage_id: randomUUID(), attempt_id: second, category: 'environment', source: 'platform_allocation',
+    precision: 'unknown', allocated_at: at, cost: { precision: 'unknown' }, limits: { vcpus: 1, memory_mib: 512, disk_mib: 2048 } };
+  const closed = { ...held, usage_id: randomUUID(), attempt_id: first, precision: 'actual', released_at: at, duration_ms: 0 };
+  const legacy = { ...held, usage_id: randomUUID(), attempt_id: third, allocated_at: undefined, released_at: at, limits: undefined };
+  const workspace = await fixture(url => Response.json(url.searchParams.has('cursor')
+    ? { run_id: run, records: [], environments: [legacy], next_cursor: null }
+    : { run_id: run, records: [observation(first)], environments: [closed, held], next_cursor: second }));
+  const page = await workspace.usage(run, undefined);
+  assert.ok(page.ok);
+  assert.equal(page.nextCursor, second);
+  assert.equal(page.environments?.[0]?.durationMs, 0);
+  assert.deepEqual(page.environments?.[1], { id: held.usage_id, attemptId: second, source: held.source, allocatedAt: at,
+    limits: held.limits, cost: 'unknown' });
+  const next = await workspace.usage(run, second);
+  assert.ok(next.ok);
+  assert.deepEqual(next.environments, [{ id: legacy.usage_id, attemptId: third, source: held.source, releasedAt: at, cost: 'unknown' }]);
+  workspace.close();
+});
+
+test('rejects inconsistent allocation times, charges, identities and attempt cursors', async () => {
+  const closed = { usage_id: randomUUID(), attempt_id: second, category: 'environment', source: 'platform_allocation',
+    precision: 'actual', allocated_at: at, released_at: '2026-12-12T00:00:00.006Z', duration_ms: 6, cost: { precision: 'unknown' } };
+  const model = observation(first);
+  const good = { run_id: run, records: [model], environments: [closed], next_cursor: second };
+  const cases = [
+    { ...good, next_cursor: first }, { ...good, environments: [closed, closed] }, { ...good, environments: [] },
+    ...[{ duration_ms: 5 }, { duration_ms: -1 }, { allocated_at: undefined }, { precision: 'unknown' },
+      { released_at: '2026-02-31T00:00:00.000Z' }, { usage_id: model.usage_id }, { source: 'other' },
+      { cost: { precision: 'unknown', amount: '0' } }, { limits: { vcpus: 1 } },
+    ].map(patch => ({ ...good, environments: [{ ...closed, ...patch }] })),
+  ];
+  let body: object = good;
+  const workspace = await fixture(() => Response.json(body));
+  assert.ok((await workspace.usage(run, undefined)).ok);
+  for (const invalid of cases) {
+    body = invalid;
+    assert.deepEqual(await workspace.usage(run, undefined), { ok: false, error: 'invalid_workbench_response' });
+  }
+  workspace.close();
+});

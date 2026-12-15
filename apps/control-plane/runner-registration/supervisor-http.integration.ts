@@ -180,6 +180,16 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     });
     assert.equal((await client(runUrl)).run.state,'running');
     assert.equal(stops,0);
+    const activeUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
+    assert.deepEqual(activeUsage.records,[]);
+    assert.equal(activeUsage.environments.length,1);
+    const allocation=activeUsage.environments[0];
+    const {vcpus,memory_mib,disk_mib}=published.option.limits;
+    assert.partialDeepStrictEqual(allocation,{category:'environment',source:'platform_allocation',precision:'unknown',
+      limits:{vcpus,memory_mib,disk_mib},cost:{precision:'unknown'}});
+    assert.ok(Number.isFinite(Date.parse(allocation.allocated_at)));
+    assert.equal(allocation.released_at,undefined);
+    assert.equal(allocation.duration_ms,undefined);
     allowCompletion=true;
     await progress('Runner claim → native reply → confirmed writer exit',async()=>{
       const item=await client(runUrl);
@@ -209,6 +219,11 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
     const {artifacts}=await client(env.projectUrl+'/runs/'+run_id+'/artifacts');
     const firstUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
+    assert.equal(firstUsage.environments.length,1);
+    const released=firstUsage.environments[0];
+    assert.partialDeepStrictEqual(released,{...allocation,attempt_id:claimed.rows[0].attempt_id,precision:'actual'});
+    assert.equal(released.duration_ms,Date.parse(released.released_at)-Date.parse(allocation.allocated_at));
+    assert.ok(released.duration_ms>0);
     assert.equal(firstUsage.records.length,1);
     assert.partialDeepStrictEqual(firstUsage.records[0],{attempt_id:claimed.rows[0].attempt_id,source_id:nativeId,
       precision:'actual',source:'hermes_admission_usage',...measured,cost:{precision:'unknown'}});
@@ -240,9 +255,18 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const stopping=await client(secondUrl);
     assert.ok(['stopping','reconciling'].includes(stopping.run.state),'no cancelled state before the writer exit proof');
     assert.equal(stopping.run.ended_at,undefined);
+    const pending=(await client(secondUrl+'/usage')).environments[0];
+    assert.equal(pending.precision,'unknown');
+    assert.equal(pending.released_at,undefined);
+    assert.equal(pending.duration_ms,undefined);
     confirmCancelledWriter=true;
     await progress('confirmed exit changes the second Run to cancelled',async()=>(await client(secondUrl)).run.state==='cancelled');
     const cancelledUsage=await client(secondUrl+'/usage');
+    assert.equal(cancelledUsage.environments.length,1);
+    const stopped=cancelledUsage.environments[0];
+    assert.partialDeepStrictEqual(stopped,{...pending,precision:'actual',attempt_id:cancelledUsage.records[0].attempt_id});
+    assert.equal(stopped.duration_ms,Date.parse(stopped.released_at)-Date.parse(pending.allocated_at));
+    assert.notEqual(stopped.usage_id,released.usage_id);
     assert.equal(cancelledUsage.records.length,1);
     assert.equal(cancelledUsage.records[0].source_id,cancellableId);
     assert.equal(cancelledUsage.records[0].precision,'actual');

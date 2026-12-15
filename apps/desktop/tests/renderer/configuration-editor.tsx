@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { RunUsage } from '../../src/renderer/run-usage';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -154,7 +155,8 @@ async function run() {
   const previousWrites=[...writes];
   const firstGrant=await emptyProject();
   const uploadRecovery=await interruptedUpload();
-  return { uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const allocation=await environmentUsage();
+  return { allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -267,5 +269,31 @@ async function interruptedUpload() {
   await until('uncertain submission is locked',()=>enabled('重新确认提交') && !enabled('返回编辑') && input.disabled);
   if (keys.length!==3 || keys[0]===keys[1] || keys[1]!==keys[2]) throw Error('incorrect submission key reuse');
   workbench.unmount();
+  return true;
+}
+
+async function environmentUsage() {
+  const runId = crypto.randomUUID();
+  const claim = { id: crypto.randomUUID(), attemptId: crypto.randomUUID(), source: 'platform_allocation' as const,
+    allocatedAt: '2026-12-12T01:01:01.000Z', cost: 'unknown' as const, limits: option.limits };
+  let reads = 0;
+  const extra: Partial<DesktopInterface> = {
+    readHarnessRunUsage: async id => {
+      if (id !== runId) throw Error('wrong usage scope');
+      reads++;
+      return { ok: true, records: [], nextCursor: null, environments: [reads === 1 ? claim :
+        { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973 }] };
+    },
+  };
+  Object.assign(api, extra);
+  const tree = createRoot(root);
+  tree.render(<RunUsage runId={runId} terminal={false} />);
+  await until('usage entry', () => textIncludes('本次用量'));
+  root.querySelector<HTMLElement>('.run-usage > summary')!.click();
+  await until('allocation before model receipt', () => textIncludes('等待释放') && textIncludes('尚无模型用量记录')
+    && textIncludes('2 vCPU') && !textIncludes('0 毫秒'));
+  click('刷新用量');
+  await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放') && textIncludes('环境费用未知'));
+  tree.unmount();
   return true;
 }

@@ -1625,7 +1625,7 @@
         "operationId": "readRunUsage",
         "responses": {
           "200": {
-            "description": "One effective native model usage observation per Attempt. Unreported usage and unpriced cost remain unknown.",
+            "description": "Page by Attempt, including platform environment allocations without native model receipts. Missing measurements and unpriced cost remain unknown.",
             "content": {
               "application/json": {
                 "schema": {

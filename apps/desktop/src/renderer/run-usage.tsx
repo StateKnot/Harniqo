@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const counts = new Intl.NumberFormat('zh-CN');
 const recordedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -25,6 +25,25 @@ function Observation({ record }: { record: HarnessUsageRecord }) {
   </li>;
 }
 
+function Allocation({ record }: { record: HarnessEnvironmentUsage }) {
+  const { allocatedAt, releasedAt, durationMs, limits } = record;
+  const time = (value: string) => <time dateTime={value}>{recordedTime.format(new Date(value))}</time>;
+  return <li>
+    <dl className="run-usage-fields">
+      <div><dt>环境占用时长</dt><dd>{durationMs === undefined ? '未知' : counts.format(durationMs) + ' 毫秒'}</dd></div>
+      <div><dt>分配时间</dt><dd>{allocatedAt ? time(allocatedAt) : '未知'}</dd></div>
+      <div><dt>释放时间</dt><dd>{releasedAt ? time(releasedAt) : '等待释放'}</dd></div>
+      <div><dt>环境费用</dt><dd>未知</dd></div>
+      <div><dt>资源上限</dt><dd>{limits ? `${limits.vcpus} vCPU · 内存 ${counts.format(limits.memory_mib)} MiB · 磁盘 ${counts.format(limits.disk_mib)} MiB` : '未知'}</dd></div>
+      <div><dt>计量来源</dt><dd>平台工作区分配记录</dd></div>
+    </dl>
+    <details><summary>环境计量口径</summary>
+      <p>从平台独占工作区到确认释放，按毫秒记录。资源上限来自部署配置，实际 CPU 用量与云账单另计。</p>
+      <p>执行尝试 <bdi>{record.attemptId}</bdi></p>
+    </details>
+  </li>;
+}
+
 const issues: Record<string, string> = {
   access_denied: '当前账号无权查看这次运行的用量。',
   sign_in_required: '登录已过期，请重新登录后查看用量。',
@@ -44,10 +63,14 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   }, [runId, cursor]);
   if (!page) return <p role="status">正在读取用量…</p>;
   if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
-  if (!page.records.length) return <p>{cursor ? '后续没有用量记录。' : terminal
+  if (!page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
     ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
   return <>
-    <ul className="run-usage-records">{page.records.map(record => <Observation key={record.id} record={record} />)}</ul>
+    {!page.records.length && <p>尚无模型用量记录，token 数和费用均未知。</p>}
+    <ul className="run-usage-records">
+      {page.records.map(record => <Observation key={record.id} record={record} />)}
+      {page.environments?.map(record => <Allocation key={record.id} record={record} />)}
+    </ul>
     {page.nextCursor && <button type="button" onClick={() => next(page.nextCursor!)}>下一页用量</button>}
   </>;
 }
