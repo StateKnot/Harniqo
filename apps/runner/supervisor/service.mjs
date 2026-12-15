@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
-import { acknowledgeEmptyArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
+import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease } from './workspace-vm.mjs';
 
 const validateMetadata = contractValidator('PlatformMetadata');
@@ -102,14 +102,30 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       if (!target?.connector) throw Error('restore_assigned_connector');
       await stepHermes({config,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
         readInputFile:(file,signal)=>call(base+'input/'+file.uploadId,leaseRequest,{signal,binary:true,timeout:30000}),
+        publish:async(files,artifacts)=>{
+          const missing=async()=>{
+            const receipt=await call(base+'artifacts',{...leaseRequest,files},{signal:op});
+            const ids=receipt?.missing;
+            if (!Array.isArray(ids) || ids.length>files.length || new Set(ids).size!==ids.length ||
+                ids.some(id=>!files.some(file=>file.uploadId===id))) throw Error('artifact_ack_unconfirmed');
+            return ids;
+          };
+          const pending=await missing();
+          for (const file of artifacts) {
+            if (!pending.includes(file.uploadId)) continue;
+            const receipt=await call(base+'artifacts/'+file.uploadId,leaseRequest,{signal:op,upload:file,timeout:25000});
+            if (receipt!==null) throw Error('artifact_ack_unconfirmed');
+          }
+          if (pending.length && (await missing()).length) throw Error('artifact_ack_unconfirmed');
+        },
         input:()=>call(base+'input',leaseRequest,{signal:op}),
         started:(nativeRunId,nativeSessionId)=>call(base+'started',
           {...leaseRequest,native_run_id:nativeRunId,native_session_id:nativeSessionId},{signal:op})});
     };
-    const ackEmpty=()=>acknowledgeEmptyArtifacts(config,a,local,target.connector,op);
+    const ackFiles=()=>acknowledgePublishedArtifacts(config,a,local,target.connector,op);
     if (vmLaunch) {
       if (!broker) throw Error('restore_vm_broker');
-      await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackEmpty});
+      await stepWorkspaceVm({a,local,authorized,stopping,broker,signal:op,save:item=>update(a,item),run,ackFiles});
       if (!local.vmStopProof || !handshaken) return;
       if (!local.vmStopAcknowledged) {
         const receipt=await call(base+'vm-stopped',{...leaseRequest,proof:local.vmStopProof,abandon:!local.result});
@@ -128,12 +144,12 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       update(a,local);
     }
     if (local.committed) {
-      if (local.ackEmptyArtifacts && !vmLaunch) await acknowledgeEmptyArtifacts(config,a,local,target.connector,short(signal,10000));
+      if ((local.publishedFiles || local.ackEmptyArtifacts) && !vmLaunch) await acknowledgePublishedArtifacts(config,a,local,target.connector,short(signal,10000));
       state.release(a.id);
     }
   }
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
-    'input_binding_mismatch','artifact_transfer_required','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
+    'input_binding_mismatch','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
     'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment',
     'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {

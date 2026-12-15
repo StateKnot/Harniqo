@@ -4,10 +4,12 @@ import type { Pool } from 'pg';
 import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
 import { authorizeModel } from '../workspace-model.ts';
 import { claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
+import type { ObjectStore } from '../workbench-assets/object-store.ts';
+import { assignmentArtifacts } from './artifacts.ts';
 import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
-  owner:Pool; runner:Pool; gateway:Pool;
+  owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string}};
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
@@ -16,7 +18,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({owner,runner,gateway,scope,published,submit,history}:Setup) {
+export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -82,7 +84,22 @@ export async function verifyVmDispatch({owner,runner,gateway,scope,published,sub
     const terminal={native_session_id:assignment.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex'),
       state:'succeeded' as const,output_text:'workspace reply',stop_proof:{resource_identity:slot.resource_id,
         runtime_instance_id:runtimeInstanceId,attempt_id:assignment.attemptId,writer_exited:true as const}};
-    if (!abandon) await acknowledgeRunnerStart(...args,...target,terminal);
+    const publisher=assignmentArtifacts(...args,...target);
+    const buffer=Buffer.from([0,128,254,255]);
+    const output={uploadId:randomUUID(),filename:'vm.bin',byteSize:buffer.length,mediaType:'application/octet-stream',
+      sha256:createHash('sha256').update(buffer).digest('hex')};
+    await assert.rejects(publisher.declare([output]),{code:'HQ409'});
+    if (!abandon) {
+      await acknowledgeRunnerStart(...args,...target,terminal);
+      await assert.rejects(publisher.declare([{...output,byteSize:268435457}]),{code:'22023'});
+      assert.deepEqual(await publisher.declare([output]),{missing:[output.uploadId]});
+      await assert.rejects(publisher.declare([{...output,filename:'changed.bin'}]),{code:'HQ409'});
+      const send=(fileId:string)=>publisher.upload(assets,fileId,(async function*(){yield buffer;})(),buffer.length,controller.signal);
+      await assert.rejects(send(randomUUID()),{code:'42501'});
+      await send(output.uploadId);
+      await send(output.uploadId);
+      assert.deepEqual(await publisher.declare([output]),{missing:[]});
+    }
     await assert.rejects(completeAssignment(...args,...target,terminal),{code:'HQ409'});
     const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),method:abandon?'libvirt_absent_without_dispatch':'libvirt_destroy_then_absent'};
     const signed={...stopped,signature:createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
@@ -90,6 +107,7 @@ export async function verifyVmDispatch({owner,runner,gateway,scope,published,sub
     await assert.rejects(recordVmStop(...args,...target,{...signed,signature:'1'.repeat(64)},abandon,keys),{code:'42501'});
     assert.deepEqual(await recordVmStop(...args,...target,signed,abandon,keys),{run_id,attempt_id:assignment.attemptId});
     assert.equal(await permit.confirmCurrent(controller.signal),false);
+    await assert.rejects(publisher.declare([output]),{code:'HQ409'});
     controller.abort();
     assert.equal(await current(),null);
     if (!abandon) await completeAssignment(...args,...target,terminal);

@@ -66,7 +66,7 @@ function inspect(observation, launch) {
 
 // One durable launch per Assignment. The original signed ticket must outlive each renewed
 // assignment: observe/revoke use it to fence exactly the old writer, even after its deadline.
-export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,stopping,run,ackEmpty}) {
+export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,stopping,run,ackFiles}) {
   const launch=local.vmLaunch;
   const call=async(op,ticket,why)=>inspect(await broker(op,ticket,signal,why),launch);
   function stopped(observation) {
@@ -75,8 +75,9 @@ export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,sto
     save(local);
   }
   if (local.vmStopProof) return;
-  if (local.result && local.ackEmptyArtifacts && !stopping) {
-    await ackEmpty();
+  if (local.result && (local.publishedFiles || local.ackEmptyArtifacts) && !stopping) {
+    await ackFiles();
+    delete local.publishedFiles;
     local.ackEmptyArtifacts=false;
     save(local);
   }

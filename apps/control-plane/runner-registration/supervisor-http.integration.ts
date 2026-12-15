@@ -9,7 +9,7 @@ import { Pool } from 'pg';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
 import { verifyVmDispatch } from './vm-dispatch.integration.ts';
 import { verifyDispatchRecovery } from './dispatch.integration.ts';
-import { loadS3ObjectStore } from '../workbench-assets/object-store.ts';
+import { loadS3ObjectStore, ObjectStoreError } from '../workbench-assets/object-store.ts';
 import { createRunnerApi, runnerPolicyId } from './api.ts';
 import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
@@ -41,6 +41,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
   const nativeState=join(env.temp,'supervisor-connector-ledger'), workspace=join(env.temp,'supervisor-workspace');
   const assets=await loadS3ObjectStore(process.env.HARNIQO_ASSETS_FILE!);
   const inputBytes=randomBytes(300123);
+  const outputBytes=Buffer.from('verified artifact from the selected Hermes Attempt');
+  const output={uploadId:randomUUID(),filename:'result.txt',mediaType:'text/plain',byteSize:outputBytes.length,
+    sha256:createHash('sha256').update(outputBytes).digest('hex')};
   let uploadedId='', frozenId='';
   let server:ReturnType<typeof createRunnerApi>|undefined, native:ReturnType<typeof openHermesConnector>|undefined;
   let running:Promise<void>|undefined;
@@ -78,7 +81,14 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       '-subj','/CN=Harniqo fixture Runner CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign',
       '-keyout',issuerKey,'-out',leafIssuer],{stdio:'ignore',timeout:5000});
     const authority=await loadRunnerAuthority(openssl,leafIssuer,issuerKey);
-    server=createRunnerApi({db:runner,assets,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    // Lose the first PUT receipt after the backing store has persisted it.
+    // The next delivery must verify and publish the old key, without restarting Hermes.
+    let writes=0;
+    const unreliable={...assets,put:async(...args:Parameters<typeof assets.put>)=>{
+      await assets.put(...args);
+      if (++writes===1) throw new ObjectStoreError('unavailable');
+    }};
+    server=createRunnerApi({db:runner,assets:unreliable,authority,tls:{cert,key},platform:env.platform,pollMs:300});
     await server.listen({host:'127.0.0.1',port:10069});
     const answer='Hermes reply through the enrolled Runner';
     const nativeId='run_'+randomBytes(16).toString('hex');
@@ -107,6 +117,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         if (!starts) {
           const staged=join(workspace,'harniqo-run-'+input.idempotencyKey,'inputs',uploadedId);
           assert.deepEqual(await readFile(staged),inputBytes);
+          const dest=join(workspace,'harniqo-run-'+input.idempotencyKey,'outputs',output.uploadId);
+          await writeFile(dest+'.data',outputBytes,{mode:0o600});
+          await writeFile(dest+'.json',JSON.stringify(output),{mode:0o600});
         }
         starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
         inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId
@@ -154,9 +167,20 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(feed.slice(0,closed).filter(e=>e.source?.type==='text.delta').map(e=>e.source!.payload.text).join(''),answer);
     assert.ok(feed.slice(0,closed).some(e=>e.source?.type==='attempt.result_observed'));
     assert.ok(feed.slice(closed).every(e=>e.source?.type!=='text.delta'));
-    const claimed=await owner.query('SELECT runner_id,terminal_result FROM harniqo.runner_assignments WHERE run_id=$1',[run_id]);
+    const claimed=await owner.query('SELECT runner_id,attempt_id,terminal_result FROM harniqo.runner_assignments WHERE run_id=$1',[run_id]);
     assert.equal(claimed.rows[0]?.runner_id,bootstrap.runnerId);
     assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
+    const {artifacts}=await client(env.projectUrl+'/runs/'+run_id+'/artifacts');
+    assert.equal(writes,1);
+    assert.ok(issues.some(code=>code.startsWith('platform_request_503')));
+    assert.equal(artifacts.length,1);
+    assert.equal(artifacts[0].owner.run_id,run_id);
+    assert.equal(artifacts[0].owner.attempt_id,claimed.rows[0].attempt_id);
+    assert.equal(artifacts[0].file.sha256,output.sha256);
+    const download=await fetch(env.projectUrl+'/artifacts/'+artifacts[0].id+'/content',
+      {redirect:'error',headers:{authorization:'Bearer '+env.token}});
+    assert.equal(download.status,200);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()),outputBytes);
     await progress('Runner offers the freed slot',async()=>(await client(catalog)).deployments.some((d:{session_id:string})=>d.session_id===sessionId));
     const second = await client(submitUrl,{...submit,prompt:'Cancel this running instruction'},202);
     const secondUrl=env.projectUrl+'/runs/'+second.run_id;
@@ -193,7 +217,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:1});
     try {
-      await verifyVmDispatch({owner,runner,gateway,scope,published,
+      await verifyVmDispatch({owner,runner,gateway,assets,scope,published,
         submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot},202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     } finally { await gateway.end(); }

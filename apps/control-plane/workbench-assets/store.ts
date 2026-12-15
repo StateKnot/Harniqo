@@ -135,12 +135,12 @@ async function publishObject(tx: Tx, key: string) {
     WHERE object_key=${key} AND state='registered' RETURNING id`.execute(tx);
   if (!result.rows.length) throw new RunStoreError('ARTIFACT_NOT_READY');
 }
-async function verifyObject(store: ObjectStore, key: string, file: FileMetadata, signal: AbortSignal, authorize: () => Promise<void>) {
+export async function verifyObject(store: ObjectStore, key: string, file: FileMetadata, signal: AbortSignal, authorize: () => Promise<void>) {
   signal.throwIfAborted();
   await authorize();
   for await (const _chunk of checkedBytes(await store.get(key,signal),file,signal,authorize)) { /* Verify actual bytes. */ }
 }
-function recoverableObjectFailure(error: unknown): boolean {
+export function recoverableObjectFailure(error: unknown): boolean {
   return error instanceof ObjectStoreError && error.code === 'not_found'
     || error instanceof RunStoreError && error.code === 'VALIDATION_FAILED';
 }

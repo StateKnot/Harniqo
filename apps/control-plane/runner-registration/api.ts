@@ -1,8 +1,9 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { Readable } from 'node:stream';
-import type { ObjectStore } from '../workbench-assets/object-store.ts';
+import { type ObjectStore, ObjectStoreError } from '../workbench-assets/object-store.ts';
 import { checkedBytes } from '../workbench-assets/store.ts';
-import { validManifest } from '../workbench-connector/file-protocol.ts';
+import { assignmentArtifacts } from './artifacts.ts';
+import { validArtifacts, validManifest, type ExecutionFile, FILE_MAX_BYTES } from '../workbench-connector/file-protocol.ts';
 import { TLSSocket } from 'node:tls';
 import type { Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,6 +28,8 @@ const runnerHandshake = contractValidator<{ build_id: string; software_version: 
 const runnerHeartbeat = contractValidator<{ build_id: string; capacity: number }>('RunnerHeartbeat');
 const runnerClaim = contractValidator<{ build_id: string; request_id: string; runtime_proofs?: Proof[] }>('RunnerClaimRequest');
 const runnerLease = contractValidator<LeaseRequest>('RunnerLeaseRequest');
+const artifactDeclaration=contractValidator<LeaseRequest & {files:ExecutionFile[]}>('RunnerArtifactDeclaration');
+const artifactReceipt=contractValidator('RunnerArtifactReceipt');
 const runnerComplete = contractValidator<LeaseRequest & { result: Parameters<typeof completeAssignment>[7] }>('RunnerCompleteRequest');
 const runnerStarted = contractValidator<LeaseRequest & { native_run_id: string; native_session_id: string }>('RunnerStartedRequest');
 const startedReceipt = contractValidator('RunnerStartedReceipt');
@@ -54,6 +57,7 @@ class ApiError extends Error {
 function fail(code: Code): never { throw new ApiError(code); }
 function classify(error: unknown): Code {
   if (error instanceof ApiError) return error.code;
+  if (error instanceof ObjectStoreError) return error.code==='invalid_object' ? 'VALIDATION_FAILED' : 'UPSTREAM_UNAVAILABLE';
   if (error instanceof InvalidRunnerCsr) return 'VALIDATION_FAILED';
   const code = (error as { code?: string })?.code;
   if (code === '42501' || code === '28000' || code === 'RUNNER_UNAUTHORIZED') return 'FORBIDDEN';
@@ -61,7 +65,7 @@ function classify(error: unknown): Code {
   if (code === 'HQ409' && error instanceof Error && error.message === 'request_id_conflict') return 'IDEMPOTENCY_CONFLICT';
   if (code === 'HQ409' || code === 'HQ410' || code === 'STALE_LEASE') return 'STALE_LEASE';
   if (code === 'IDEMPOTENCY_CONFLICT') return 'IDEMPOTENCY_CONFLICT';
-  if (code === '22023' || code === 'INVALID_CAPACITY' || code?.startsWith('FST_ERR_CTP_')) return 'VALIDATION_FAILED';
+  if (code === 'VALIDATION_FAILED' || code === '22023' || code === 'INVALID_CAPACITY' || code?.startsWith('FST_ERR_CTP_')) return 'VALIDATION_FAILED';
   if (code === 'VM_ISSUER_UNAVAILABLE') return 'UPSTREAM_UNAVAILABLE';
   if (['55P03', '57014', '57P01', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(code ?? '') || code?.startsWith('08')) return 'UPSTREAM_UNAVAILABLE';
   return 'INTERNAL_ERROR';
@@ -185,6 +189,34 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
     // Chunked framing withholds the final HTTP terminator until checksum and
     // current assignment authority have both been rechecked.
     return reply.type('application/octet-stream').send(Readable.from(stream,{objectMode:false,signal}));
+  });
+  app.post(path + 'artifacts', {bodyLimit:65536}, async req => {
+    const b=req.body;
+    if (!artifactDeclaration(b) || !validArtifacts(b.files) ||
+        new Set(b.files.map(file=>file.filename)).size!==b.files.length) fail('VALIDATION_FAILED');
+    if (!assets) fail('UPSTREAM_UNAVAILABLE');
+    const receipt=await assignmentArtifacts(db,peer(req),epoch,b.build_id,policy,id(req.params),b.binding).declare(b.files);
+    return artifactReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
+  });
+  app.register(async uploads=>{
+    uploads.addContentTypeParser('application/octet-stream',(_req,payload,done)=>done(null,payload));
+    uploads.post(path + 'artifacts/:file_id',{bodyLimit:FILE_MAX_BYTES},async(req,reply)=>{
+      const headers=req.headers;
+      const generation=headers['x-harniqo-lease-generation'];
+      const lease={build_id:headers['x-harniqo-build-id'],binding:{
+        platform_epoch:headers['x-harniqo-platform-epoch'],lease_generation:Number(generation)}};
+      const size=Number(headers['content-length']);
+      if (!runnerLease(lease) || String(lease.binding.lease_generation)!==generation ||
+          headers['content-type']!=='application/octet-stream' || headers['content-encoding'] || headers['transfer-encoding'] ||
+          !Number.isSafeInteger(size) || size<0 || size>FILE_MAX_BYTES) fail('VALIDATION_FAILED');
+      if (!assets) fail('UPSTREAM_UNAVAILABLE');
+      const controller=new AbortController();
+      reply.raw.once('close',()=>controller.abort());
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(25000)]);
+      await assignmentArtifacts(db,peer(req),epoch,lease.build_id,policy,id(req.params),lease.binding)
+        .upload(assets,id(req.params,'file_id'),req.body as AsyncIterable<Uint8Array>,size,signal);
+      return reply.code(204).send();
+    });
   });
   app.post(path + 'started', async req => {
     const b = req.body;

@@ -4931,6 +4931,51 @@
         "sha256"
       ],
       "additionalProperties": false
+    },
+    "RunnerArtifactDeclaration": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/RunnerFile"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "binding",
+        "build_id",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerArtifactReceipt": {
+      "type": "object",
+      "properties": {
+        "missing": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        }
+      },
+      "required": [
+        "missing"
+      ],
+      "additionalProperties": false
     }
   }
 }

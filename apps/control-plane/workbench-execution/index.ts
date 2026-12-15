@@ -1,3 +1,4 @@
+import { readableArtifacts } from './read-artifacts.ts';
 import { validNativeEventPage, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { prepareInputs } from './prepare-inputs.ts';
 import type { ExecutionFile, InputManifest, FileProgress } from '../workbench-connector/file-protocol.ts';
@@ -70,18 +71,7 @@ async function publishOutputs(identity: AssignmentIdentity, execution: Authorize
   if (!execution.files) throw new Error('execution_outputs_unavailable');
   const remote = execution.files;
   const { files } = await remote.listArtifacts(signal);
-  const artifacts = files.map(file => ({ ...file, async read(readSignal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
-    return (async function* () {
-      let offset = 0;
-      while (offset < file.byteSize) {
-        readSignal.throwIfAborted();
-        const chunk = Buffer.from((await remote.readArtifact(file.uploadId, offset, readSignal)).data, 'base64');
-        if (!chunk.length || offset + chunk.length > file.byteSize) throw new Error('execution_output_size_mismatch');
-        offset += chunk.length; yield chunk;
-      }
-    })();
-  } }));
-  await publish(identity, artifacts, signal);
+  await publish(identity, readableArtifacts(remote,files), signal);
   // Only a completed authoritative publication can acknowledge these exact
   // frozen bytes. A transfer response alone never authorizes spool deletion.
   await remote.acknowledgeArtifacts(files, signal);

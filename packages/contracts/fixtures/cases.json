@@ -4880,6 +4880,63 @@
         "object_key": "not-public"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunnerArtifactDeclaration",
+      "schema": "RunnerArtifactDeclaration",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "files": [
+          {
+            "uploadId": "00000000-0000-4000-8000-000000000003",
+            "filename": "source.txt",
+            "mediaType": "text/plain",
+            "byteSize": 3,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "deny-RunnerArtifactDeclaration",
+      "schema": "RunnerArtifactDeclaration",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "files": []
+      },
+      "expected_keyword": "minItems"
+    },
+    {
+      "id": "valid-RunnerArtifactReceipt",
+      "schema": "RunnerArtifactReceipt",
+      "valid": true,
+      "instance": {
+        "missing": [
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      }
+    },
+    {
+      "id": "deny-RunnerArtifactReceipt",
+      "schema": "RunnerArtifactReceipt",
+      "valid": false,
+      "instance": {
+        "missing": [
+          "00000000-0000-4000-8000-000000000003",
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "expected_keyword": "uniqueItems"
     }
   ]
 }

@@ -3,7 +3,8 @@ import { loadHermesConnector } from '../../control-plane/workbench-connector/ind
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { uuid } from './identity.mjs';
 import { prepareInputs } from '../../control-plane/workbench-execution/prepare-inputs.ts';
-import { validManifest, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
+import { readableArtifacts } from '../../control-plane/workbench-execution/read-artifacts.ts';
+import { validManifest, validArtifacts, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
@@ -56,7 +57,7 @@ function stoppedResult(a, local, proof, state, output) {
       attempt_id:a.owner.attempt_id,writer_exited:true}};
 }
 
-async function naturalResult(a, local, execution, run, signal) {
+async function naturalResult(a, local, execution, run, signal, publish) {
   const succeeded=run.status==='completed';
   const text=succeeded ? await execution.hermes.readReply(run,signal) : '';
   // Request physical exit even when the returned text cannot be represented by the RunOutput contract.
@@ -69,29 +70,34 @@ async function naturalResult(a, local, execution, run, signal) {
   const result=stoppedResult(a,local,proof,succeeded && representable ? 'succeeded' : 'failed',message);
   if (execution.files) {
     const {files}=await execution.files.listArtifacts(signal);
-    if (files.length) {
-      if (!local.vmLaunch) throw Error('artifact_transfer_required');
-      // The physical lease must end even if this Runner version cannot transfer artifacts.
-      // The guest keeps the immutable, Attempt-scoped spool on the workspace disk.
-      const diagnostic='artifact_transfer_required';
-      return {...result,state:'failed',output_text:a.limits.max_output_bytes>=diagnostic.length ? diagnostic : '!'};
+    if (!validArtifacts(files) || new Set(files.map(f=>f.filename)).size!==files.length ||
+        files.reduce((n,f)=>n+f.byteSize,Buffer.byteLength(message))>a.limits.max_output_bytes) {
+      return {...result,state:'failed',output_text:a.limits.max_output_bytes>=23 ? 'invalid_output_manifest' : '!'};
     }
-    local.ackEmptyArtifacts=true;
+    if (files.length) {
+      if (!publish) {
+        // Authority was withdrawn while the native writer completed. Never
+        // upload under a stale lease or acknowledge unpublished bytes.
+        return {...result,state:'failed',output_text:a.limits.max_output_bytes>=24 ? 'artifact_transfer_fenced' : '!'};
+      }
+      await publish(files,readableArtifacts(execution.files,files));
+    }
+    local.publishedFiles=files;
   }
   return result;
 }
 
-export async function acknowledgeEmptyArtifacts(config, a, local, connector, signal) {
+export async function acknowledgePublishedArtifacts(config, a, local, connector, signal) {
   await observeTarget(config,a.runtime_instance_id,connector,signal);
   const execution=await connector(local.identity,signal);
   if (!execution?.files) throw Error('artifact_ack_unconfirmed');
-  const receipt=await execution.files.acknowledgeArtifacts([],signal);
+  const receipt=await execution.files.acknowledgeArtifacts(local.publishedFiles ?? [],signal);
   if (!receipt.acknowledged) throw Error('artifact_ack_unconfirmed');
 }
 
 // Perform at most one durable native transition. Native start is preceded by a durable intent;
 // a lost response is recovered read-only from the existing connector's per-Attempt journal.
-export async function stepHermes({config, a, local, save, input, readInputFile, started, connector, signal, stopping=false}) {
+export async function stepHermes({config, a, local, save, input, readInputFile, publish, started, connector, signal, stopping=false}) {
   const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
   if (!local.identity) {
     if (stopping) return;
@@ -158,6 +164,6 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
   }
   const run=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,signal);
   if (run.status !== 'completed' && run.status !== 'failed') return;
-  local.result=await naturalResult(a,local,execution,run,signal);
+  local.result=await naturalResult(a,local,execution,run,signal,publish);
   save(local);
 }

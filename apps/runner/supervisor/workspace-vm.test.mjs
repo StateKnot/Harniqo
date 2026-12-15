@@ -38,7 +38,7 @@ test('cold offer pins both template and deployment; renewed ticket cannot change
   }
 });
 
-test('restart after an ambiguous launch or renewal receipt recovers the same VM then fences it after verified empty cleanup',async t=>{
+test('restart after an ambiguous launch or renewal receipt recovers the same VM then fences it after verified output publication',async t=>{
   const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-workspace-vm-')));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   let ledger=await openState(dir,'vm-test');
@@ -62,10 +62,13 @@ test('restart after an ambiguous launch or renewal receipt recovers the same VM 
         operations.push('guest');
         if (!attempts++) throw Error('guest_booting');
         local.result={state:'succeeded'};
-        local.ackEmptyArtifacts=true;
+        local.publishedFiles=[{uploadId:a.id,filename:'result.txt'}];
         save();
       },
-      ackEmpty:async()=>{operations.push('ack_empty');}});
+      ackFiles:async()=>{
+        assert.deepEqual(local.publishedFiles,[{uploadId:a.id,filename:'result.txt'}]);
+        operations.push('ack_files');
+      }});
   };
   try {
     ledger.accept(a,{vmLaunch:launch,vmSlot:slot});
@@ -78,7 +81,7 @@ test('restart after an ambiguous launch or renewal receipt recovers the same VM 
     await step();
     await step();
     assert.deepEqual(ledger.assignments()[0].local.vmStopProof,proof);
-    assert.deepEqual(operations,['ensure','observe','renew','observe','guest','renew','observe','guest','ack_empty','revoke']);
+    assert.deepEqual(operations,['ensure','observe','renew','observe','guest','renew','observe','guest','ack_files','revoke']);
   } finally {ledger.close();}
 });
 
@@ -88,7 +91,7 @@ test('expired unstarted lease requires a matching signed stop, and stale renewab
   const local={vmLaunch:launch};
   let invoked=false;
   const ctx={a,local,save:()=>{},signal:AbortSignal.timeout(1000),authorized:true,stopping:false,
-    run:async()=>{invoked=true;},ackEmpty:async()=>{throw Error('unexpected');}};
+    run:async()=>{invoked=true;},ackFiles:async()=>{throw Error('unexpected');}};
   await assert.rejects(stepWorkspaceVm({...ctx,broker:async()=>({...running,generation:launch.generation})}),/vm_renew_unconfirmed/);
   assert.equal(invoked,false);
   delete local.vmRunning;

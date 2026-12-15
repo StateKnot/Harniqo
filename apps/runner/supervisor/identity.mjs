@@ -1,5 +1,6 @@
 import { createPrivateKey, generateKeyPairSync, randomUUID, X509Certificate } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { request } from 'node:https';
 import { open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,14 +10,16 @@ export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 export function transport(origin, trustedPlatformCa) {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) throw Error('invalid_runner_origin');
-  return async function post(path, body, { identity, token, signal, timeout=12000, binary=false }={}) {
+  return async function post(path, body, { identity, token, signal, timeout=12000, binary=false, upload }={}) {
     const bytes = Buffer.from(JSON.stringify(body));
     const limit = path.endsWith('/complete') ? 12*1024*1024+8192 : 65536;
     if (!path.startsWith('/runner/v1/') || bytes.length > limit) throw Error('invalid_request');
     const options = { method:'POST', ca:trustedPlatformCa, cert:identity?.certificate_pem, key:identity?.key,
       minVersion:'TLSv1.2', rejectUnauthorized:true, agent:false, maxHeaderSize:8192,
       signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal ? [signal] : [])]),
-      headers:{'content-type':'application/json', accept:binary?'application/octet-stream':'application/json','content-length':bytes.length,
+      headers:upload ? {'content-type':'application/octet-stream','content-length':upload.byteSize,accept:'application/json',
+        'x-harniqo-build-id':body.build_id,'x-harniqo-platform-epoch':body.binding.platform_epoch,
+        'x-harniqo-lease-generation':String(body.binding.lease_generation)} : {'content-type':'application/json', accept:binary?'application/octet-stream':'application/json','content-length':bytes.length,
         ...(token ? {authorization:'Bearer '+token} : {})} };
     return await new Promise((resolve,reject) => {
       const req = request(new URL(path,url),options,async res => {
@@ -43,7 +46,10 @@ export function transport(origin, trustedPlatformCa) {
         } catch (error) { res.destroy(); reject(error); }
       });
       req.once('error',reject);
-      req.end(bytes);
+      if (upload) {
+        upload.read(options.signal).then(source=>pipeline(source,req,{signal:options.signal}))
+          .catch(error=>{req.destroy();reject(error);});
+      } else req.end(bytes);
     });
   };
 }
