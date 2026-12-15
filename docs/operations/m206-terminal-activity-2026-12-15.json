@@ -1,0 +1,20 @@
+{
+  "task": "M2-06",
+  "source": "451ff4f1da497bcb8b3e6fb1e898a70eb721d5cc",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台重开任务时按事件顺序显示最近 12 条留存工具结果，区分采集缺口、达限、未确认完整及记录过期，独立保留最终回复。",
+  "checks": [
+    "本地 PostgreSQL 17.11、HTTPS/JWT、mTLS Runner 及受控 Hermes 验证了原生事件、终态快照和保留期，未调用模型。",
+    "260 条契约样例、服务端及桌面类型检查、32 项工作台与重连测试、Electron 受控界面回归通过。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-terminal-activity.json": "d520156ae0e1a7c2418e6cac07469ce95b7a9ecdf64a8f7f086bb70ffb233e4a",
+    "m206-activity-contracts.json": "e8ac35ddf3c7c8eb24196d0051efe1b0deab957d296fedf3dcf80d8163b50926",
+    "m206-activity-desktop.log": "afa204acc55ea7f79eebf0396299c05adf7dd47e7f7692fb7b4fbec7a8cfa7c7",
+    "m206-activity-renderer.log": "8b9d5129879f27aa8731073bcdf71903bac706a118ccd6a7b1da8c4325999e34"
+  },
+  "remaining": [
+    "集中验收时使用指定环境、实际安装版与真实 Hermes 核对退出后继续运行、API/客户端重启、长事件与断线恢复、留存期及权限边界。"
+  ]
+}
