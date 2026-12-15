@@ -1,0 +1,34 @@
+{
+  "task": "M2-07",
+  "source": "7443587ae0bbf996f2abb25a018d4316841d51cb",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "Runner 在写入进程退出后提交文件，平台校验对象并登记到原 Run 和 Attempt。用户可在运行产物列表下载已发布文件。",
+  "regression": {
+    "scope": "Local PostgreSQL/HTTPS/JWT/mTLS/S3 HTTP with controlled native Hermes fixture",
+    "databaseVersion": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+    "imageId": "sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+    "modelCalls": 0,
+    "testExitCode": 0,
+    "testLogSha256": "f809a04b3dc2aa858e12e5edbe4b1a2538cb51491b914363c7f66164a095b20b"
+  },
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/mTLS 与受控 S3、执行替身验证下载字节、来源和丢失写入回执后的恢复。",
+    "同一产物只写入一次、原生执行只启动一次。模拟 VM 证明下，拒绝变更声明、未启动和停机后的上传，重复上传不增加副本。",
+    "控制面类型检查、5 个 Supervisor 用例及契约通过。"
+  ],
+  "contracts": {
+    "definitions": 112,
+    "paths": 49,
+    "operations": 54,
+    "fixture_count": 229,
+    "status": "passed"
+  },
+  "supervisor_log_sha256": "3d9c9fbde3e027e58151294e2b16e8a53bbfc91a432ea1eeb93d2e1cc3d37192",
+  "remaining": [
+    "客户端上传中断状态与恢复操作",
+    "Hermes 工具单产物 2 MiB 限制",
+    "物理停机中断后的恢复归 M2-05"
+  ],
+  "consolidated_acceptance": "指定环境安装版、真实模型与存储、Linux 工作区 VM、故障恢复、跨项目隔离、容量和大文件。"
+}
