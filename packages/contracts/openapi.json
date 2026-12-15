@@ -3503,6 +3503,56 @@
           }
         }
       ]
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/budget": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readProjectRunBudget",
+        "responses": {
+          "200": {
+            "description": "Project Run admission and concurrency snapshot. Organization-wide constraints are reported as flags only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRunBudget"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -8835,6 +8885,62 @@
             }
           }
         }
+      },
+      "ProjectRunBudget": {
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "budget_policy_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "run_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "admitted_runs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "concurrent_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "active_reservations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "organization_run_exhausted": {
+            "type": "boolean"
+          },
+          "organization_concurrency_exhausted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "organization_id",
+          "project_id",
+          "budget_policy_id",
+          "observed_at",
+          "run_limit",
+          "admitted_runs",
+          "concurrent_limit",
+          "active_reservations",
+          "organization_run_exhausted",
+          "organization_concurrency_exhausted"
+        ],
+        "additionalProperties": false
       }
     }
   },

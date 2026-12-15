@@ -9,6 +9,7 @@ import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import {
   LIST_PREPARATION_MEMBERS_CHANNEL, LIST_DEPLOYMENT_PREPARATIONS_CHANNEL, READ_DEPLOYMENT_PREPARATION_CHANNEL,
   START_DEPLOYMENT_PREPARATION_CHANNEL, CHANGE_DEPLOYMENT_PREPARATION_CHANNEL,
+  READ_PROJECT_RUN_BUDGET_CHANNEL,
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
@@ -288,6 +289,11 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return workbench?.clearFiles() ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(READ_PROJECT_RUN_BUDGET_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    return workbench?.projectBudget(args[0]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_RUN_USAGE_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

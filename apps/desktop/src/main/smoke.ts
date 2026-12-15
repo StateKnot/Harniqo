@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'changeDeploymentPreparation,clearHarnessFiles,createProjectDeployment,editHarnessUpload,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunUsage,readHarnessUpload,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'changeDeploymentPreparation,clearHarnessFiles,createProjectDeployment,editHarnessUpload,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
@@ -89,6 +89,8 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   }
   const anonymousAdmission = await window.webContents.executeJavaScript("window.harniqo.readDeploymentAdmission('deployment')") as { error?: string };
   if (anonymousAdmission.error !== 'sign_in_required') throw new Error('ADMISSION_SIGN_IN_REQUIRED');
+  const anonymousBudget = await window.webContents.executeJavaScript("window.harniqo.readProjectRunBudget('deployment')") as { error?: string };
+  if (anonymousBudget.error !== 'sign_in_required') throw new Error('BUDGET_SIGN_IN_REQUIRED');
   const anonymousHistory = await window.webContents.executeJavaScript("window.harniqo.listHarnessRuns('deployment')") as { error?: string };
   if (anonymousHistory.error !== 'sign_in_required') throw new Error('WORKBENCH_HISTORY_SIGN_IN_REQUIRED');
   if (Boolean(origin) !== Boolean(badCertificate)) throw new Error('PROBE_SMOKE_ORIGINS_REQUIRED');

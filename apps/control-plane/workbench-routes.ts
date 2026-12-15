@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
   RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
-  readRunUsage, requestRunStop,
+  readProjectBudget, readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
@@ -68,6 +68,7 @@ const responseValidators = {
   RunSnapshot: contractValidator('RunSnapshot'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
+  ProjectRunBudget: contractValidator('ProjectRunBudget'),
   RunUsagePage: contractValidator('RunUsagePage'),
 };
 
@@ -296,6 +297,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployment-projects', async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit));
+  });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/budget', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'ProjectRunBudget', await readProjectBudget(db, scope));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/deployments', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

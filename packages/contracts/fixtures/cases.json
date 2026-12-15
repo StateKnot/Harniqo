@@ -5463,6 +5463,60 @@
         "source": "hermes_admission_usage"
       },
       "expected_keyword": "pattern"
+    },
+    {
+      "id": "valid-project-run-budget",
+      "schema": "ProjectRunBudget",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true
+      }
+    },
+    {
+      "id": "invalid-budget-discloses-organization-count",
+      "schema": "ProjectRunBudget",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true,
+        "organization_admitted_runs": 88
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "invalid-budget-negative-holds",
+      "schema": "ProjectRunBudget",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": -1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }

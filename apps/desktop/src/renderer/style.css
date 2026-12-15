@@ -129,3 +129,9 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .project-deployment-list button { width: 100%; text-align: left; margin-bottom: .35rem; }
 .project-deployment-list button[aria-pressed="true"] { border-color: #476b63; }
 .project-deployment-list small { display: block; overflow-wrap: anywhere; }
+
+.project-budget { margin: .5rem 0 1.1rem; padding: .65rem .85rem; border: 1px solid #dfe3e8; border-radius: .6rem; }
+.project-budget .workbench-heading { margin-bottom: .4rem; }
+.project-budget button { padding: .35rem .65rem; }
+.project-budget p { margin: .35rem 0; }
+.project-budget summary { cursor: pointer; color: #475768; margin-top: .45rem; font-size: .9rem; }

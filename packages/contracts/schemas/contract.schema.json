@@ -5311,6 +5311,62 @@
           }
         }
       }
+    },
+    "ProjectRunBudget": {
+      "type": "object",
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "budget_policy_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "observed_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "run_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "admitted_runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "concurrent_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "active_reservations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "organization_run_exhausted": {
+          "type": "boolean"
+        },
+        "organization_concurrency_exhausted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "organization_id",
+        "project_id",
+        "budget_policy_id",
+        "observed_at",
+        "run_limit",
+        "admitted_runs",
+        "concurrent_limit",
+        "active_reservations",
+        "organization_run_exhausted",
+        "organization_concurrency_exhausted"
+      ],
+      "additionalProperties": false
     }
   }
 }

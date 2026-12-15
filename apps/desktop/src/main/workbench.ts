@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -199,7 +199,7 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage };
 }
 
-function allocationTime(value: unknown): string | undefined {
+function usageTime(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(value)
     || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 19) !== value.slice(0, 19)) {
@@ -251,8 +251,8 @@ function modelCost(value: unknown, measurement: HarnessUsageRecord['measurement'
 
 function environmentUsage(value: unknown): HarnessEnvironmentUsage {
   const raw = object(value);
-  const allocatedAt = allocationTime(raw.allocated_at);
-  const releasedAt = allocationTime(raw.released_at);
+  const allocatedAt = usageTime(raw.allocated_at);
+  const releasedAt = usageTime(raw.released_at);
   const limits = raw.limits === undefined ? undefined : object(raw.limits);
   const durationMs = raw.duration_ms === undefined ? undefined : configurationNumber(raw.duration_ms, 0);
   if (raw.category !== 'environment' || raw.source !== 'platform_allocation'
@@ -980,6 +980,30 @@ export class DesktopWorkbench {
       seen.add(id);
     }
     command.snapshotId = identifier(snapshot.id);
+  }
+
+  projectBudget(deploymentId: unknown): Promise<WorkspaceResult<ProjectRunBudget>> {
+    return this.result(async () => {
+      if (typeof deploymentId !== 'string' || !uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
+      const target = this.targets.get(deploymentId);
+      if (!target) throw new WorkbenchError('deployment_changed');
+      const raw = await this.request(`${projectPath(target)}/budget`, 200);
+      const current = this.targets.get(deploymentId);
+      if (!current || projectPath(current) !== projectPath(target) || current.budget_policy_id !== target.budget_policy_id) {
+        throw new WorkbenchError('deployment_changed');
+      }
+      const observedAt = usageTime(raw.observed_at);
+      if (!observedAt || raw.organization_id !== target.organization_id || raw.project_id !== target.project_id
+        || raw.budget_policy_id !== target.budget_policy_id || typeof raw.organization_run_exhausted !== 'boolean'
+        || typeof raw.organization_concurrency_exhausted !== 'boolean') throw new WorkbenchError('invalid_workbench_response');
+      const runLimit = configurationNumber(raw.run_limit, 1, 2_147_483_647);
+      const admittedRuns = configurationNumber(raw.admitted_runs, 0, runLimit);
+      return { observedAt, runLimit, admittedRuns,
+        concurrentLimit: configurationNumber(raw.concurrent_limit, 1, runLimit),
+        activeReservations: configurationNumber(raw.active_reservations, 0, admittedRuns),
+        organizationRunExhausted: raw.organization_run_exhausted,
+        organizationConcurrencyExhausted: raw.organization_concurrency_exhausted };
+    });
   }
 
   usage(runId: unknown, cursor: unknown): Promise<WorkspaceResult<HarnessUsagePage>> {

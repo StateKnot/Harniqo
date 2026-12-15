@@ -4,6 +4,7 @@ import type { HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeplo
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
+import { ProjectBudget } from './project-budget';
 
 const maxInputLength = 16_384;
 const initialReconnectInterval = 1_000;
@@ -34,8 +35,8 @@ const errors: Record<string, string> = {
   version_incompatible: '客户端和平台的接口版本不兼容。请联系管理员。',
   cursor_expired: '此历史位置已失效。请回到最新记录。',
   history_not_found: '此记录已不可用。请刷新历史。',
-  quota_exceeded: '当前会话已有任务，或项目已达到运行配额。指令已保留。',
-  budget_exceeded: '项目运行预算不足。指令已保留。',
+  quota_exceeded: '当前会话已有任务，或项目、组织的并发额度已用完。指令已保留。',
+  budget_exceeded: '项目或组织的运行预算不足。指令已保留。',
   stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
   run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
@@ -396,6 +397,8 @@ export function Workbench() {
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
+        {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
+          rejected={execution.status === 'rejected'} />}
         <label htmlFor="harness-input">文本指令</label>
         <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || deployment.canSubmit === false}
           onChange={event => setDraft(event.currentTarget.value)} />

@@ -141,6 +141,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/024-runner-inputs.sql', './workbench-store/025-runner-artifacts.sql',
       './workbench-store/026-runner-events.sql', './workbench-store/027-runner-model-usage.sql',
       './workbench-store/028-attempt-environment-usage.sql', './workbench-store/029-run-rate-cards.sql',
+      './workbench-store/030-project-run-budget.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -384,6 +385,21 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       ...(input !== undefined && { body: JSON.stringify(input) }),
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });
+    const budgetPath = projectPath + '/budget';
+    const checkBudget = async (token: string, admitted: number, active: number) => {
+      const response = await http(budgetPath, token);
+      assert.equal(response.status, 200);
+      const { observed_at, ...view } = await response.json();
+      assert.ok(Number.isFinite(Date.parse(observed_at)));
+      assert.deepEqual(view, { organization_id: organizationId, project_id: projectId, budget_policy_id: submission.budget_policy_id,
+        run_limit: 1, admitted_runs: admitted, concurrent_limit: 1, active_reservations: active,
+        organization_run_exhausted: admitted >= 1, organization_concurrency_exhausted: active >= 1 });
+    };
+    assert.equal((await http(budgetPath)).status, 401);
+    assert.equal((await http(budgetPath, denied)).status, 403);
+    assert.equal((await http(budgetPath.replace(projectId, randomUUID()), bearer)).status, 403);
+    assert.equal((await http(budgetPath + '?principal_id=other', bearer)).status, 400);
+    await checkBudget(otherPrincipal, 0, 0);
     const list = '/v1/workbench/deployments';
     const readableList = list + '?include_history=true';
     const history = sessionPath + '/runs';
@@ -472,6 +488,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);
+    await checkBudget(otherPrincipal, 1, 1);
     const usagePath = runPath(receipt.run_id) + '/usage';
     assert.deepEqual(await (await http(usagePath, bearer)).json(), { run_id: receipt.run_id, records: [], next_cursor: null });
     assert.equal((await http(usagePath)).status, 401);
@@ -575,6 +592,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           { run_id: receipt.run_id, records: [], next_cursor: null });
       } finally { await usageWriter.destroy(); }
     }
+    await checkBudget(bearer, 1, 0);
     const finished = await http(projectPath + '/runs/' + receipt.run_id, bearer);
     assert.equal(finished.status, 200);
     assert.equal((await finished.json() as { run: { state: string } }).run.state, 'succeeded');
@@ -750,6 +768,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
     assert.equal((await http(streamPath, bearer)).status, 403);
     assert.equal((await http(usagePath, bearer)).status, 403);
+    assert.equal((await http(budgetPath, bearer)).status, 403);
     assert.equal((await http(`${history}?cursor=${historyPage.next_cursor}`, bearer)).status, 403);
     assert.equal((await http(runPath(sameTimeLowId) + '?include_prompt=true', bearer)).status, 403);
     assert.equal((await http(outputPath, bearer)).status, 403);

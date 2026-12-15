@@ -33,7 +33,7 @@ async function fixture(usage: (url: URL, init: RequestInit) => Response | Promis
       if (url.pathname === `${path}/sessions/${session}/runs`) return Response.json({ next_cursor: null,
         runs: [run, anotherRun].map(id => ({ id, state: 'succeeded', accepted_at: at, deployment_revision_id: revision, prompt_preview: '任务' })) });
       assert.equal(init.method, undefined, 'reading usage never submits a command');
-      assert.equal(url.searchParams.get('limit'), '20');
+      if (url.pathname !== path + '/budget') assert.equal(url.searchParams.get('limit'), '20');
       return usage(url, init);
     }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });
   assert.ok((await workspace.list()).ok);
@@ -185,4 +185,33 @@ test('estimates preserve fractional charges and require matching measured quanti
   body = { ...good, records: [{ ...model, tokens: { input: 0, output: 0 }, cost: { ...model.cost, amount: '0' } }] };
   assert.ok((await workspace.usage(run, undefined)).ok, 'a measured zero is distinct from unknown');
   workspace.close();
+});
+
+test('project budget is read only through a known deployment, validates its policy, and never claims organization headroom', async () => {
+  const valid = { organization_id: org, project_id: project, budget_policy_id: revision, observed_at: at,
+    run_limit: 8, admitted_runs: 6, concurrent_limit: 3, active_reservations: 2,
+    organization_run_exhausted: false, organization_concurrency_exhausted: true };
+  let response = Response.json(valid);
+  let calls = 0;
+  const workspace = await fixture(url => {
+    assert.equal(url.pathname, path + '/budget');
+    assert.equal(url.search, '');
+    calls++;
+    return response;
+  });
+  assert.deepEqual(await workspace.projectBudget('../budget'), { ok: false, error: 'invalid_workbench_input' });
+  assert.deepEqual(await workspace.projectBudget(randomUUID()), { ok: false, error: 'deployment_changed' });
+  assert.equal(calls, 0);
+  assert.deepEqual(await workspace.projectBudget(deployment), { ok: true, observedAt: at, admittedRuns: 6,
+    runLimit: 8, concurrentLimit: 3, activeReservations: 2, organizationRunExhausted: false, organizationConcurrencyExhausted: true });
+  for (const patch of [{ project_id: randomUUID() }, { organization_id: randomUUID() }, { budget_policy_id: randomUUID() },
+    { admitted_runs: 9 }, { active_reservations: 7 }, { run_limit: '8' }, { concurrent_limit: 0 }, { observed_at: undefined },
+    { organization_run_exhausted: 1 }, { organization_concurrency_exhausted: undefined }]) {
+    response = Response.json({ ...valid, ...patch });
+    assert.deepEqual(await workspace.projectBudget(deployment), { ok: false, error: 'invalid_workbench_response' });
+  }
+  response = new Response(null, { status: 403 });
+  assert.deepEqual(await workspace.projectBudget(deployment), { ok: false, error: 'access_denied' });
+  workspace.close();
+  assert.deepEqual(await workspace.projectBudget(deployment), { ok: false, error: 'sign_in_required' });
 });

@@ -407,6 +407,17 @@ export async function readRunEvents(
   });
 }
 
+export function readProjectBudget(db: Db, scope: ProjectPrincipal) {
+  return inScope(db, scope, async tx => {
+    await checkMembership(tx, scope, false);
+    const { rows } = await sql<{ budget: object | null }>`
+      SELECT harniqo.project_run_budget(${scope.projectId}::uuid) AS budget`.execute(tx);
+    const budget = rows[0]?.budget;
+    if (!budget) throw new RunStoreError('NOT_FOUND');
+    return budget;
+  });
+}
+
 export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: string, after: string | null, limit: number) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
   return inScope(db, scope, async tx => {

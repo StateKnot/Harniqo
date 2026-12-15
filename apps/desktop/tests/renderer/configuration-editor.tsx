@@ -229,7 +229,15 @@ async function interruptedUpload() {
   const handle = crypto.randomUUID();
   const files = [{handle,name:'sample.txt',sizeBytes:12}];
   const keys:string[]=[];
+  let budgetReads=0;
   const extra:Partial<DesktopInterface>={
+    readProjectRunBudget: async id => {
+      if (id!==deploymentId) throw Error('wrong budget scope');
+      budgetReads++;
+      if (budgetReads===3) return denied;
+      return {ok:true,observedAt:'2026-12-12T01:01:01.000Z',admittedRuns:2,runLimit:10,concurrentLimit:1,
+        activeReservations:budgetReads===1?1:0,organizationRunExhausted:false,organizationConcurrencyExhausted:budgetReads===1};
+    },
     listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
     listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',canUpload:true}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
@@ -253,6 +261,13 @@ async function interruptedUpload() {
   workbench.render(<Workbench />);
   const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
   await until('target supports attachments',()=>enabled('添加文件'));
+  await until('project budget before submission',()=>textIncludes('项目剩余次数8 / 10') && textIncludes('组织并发已满')
+    && textIncludes('项目并发已满') && enabled('刷新额度'));
+  click('刷新额度');
+  await until('released capacity',()=>textIncludes('可用并发位1 / 1') && !textIncludes('组织并发已满'));
+  click('刷新额度');
+  await until('budget revoked',()=>textIncludes('当前账号无权查看项目额度') && !textIncludes('项目剩余次数'));
+  if (keys.at(0)!==undefined) throw Error('reading a budget submitted a command');
   click('添加文件');
   await until('selected file',()=>textIncludes('sample.txt'));
   const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
