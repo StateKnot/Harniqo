@@ -1,0 +1,21 @@
+{
+  "task": "M2-08",
+  "source": "0691fd8076d366700547b3fc0198df6ee120e84b",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "指令框上方展示本项目运行次数、并发余量、在途预留和组织是否达到限制，说明取消与延迟账单的处理。额度读取不产生预留，服务端提交事务保留最终检查。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、mTLS 受控回归通过，覆盖只读用户、跨项目、撤权、受理与终态。",
+    "控制面、主进程、渲染和测试类型检查、252 个契约样例和 7 项用量测试通过。测试夹具的数组长度类型收窄已修正。隐藏 Electron 回归确认提交前可见、刷新后并发释放、撤权不再显示旧值。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-project-budget.json": "9a6ac4b63aca6528809abc701b7dfbad77922695a4b3fa78fae1b94430ea3667",
+    "m208-project-budget-contracts.json": "30e50ae443f56c72f4fed0f69b1a9fc7a9601bd67eab598f8f907c96cfa4b8a2",
+    "m208-budget-desktop-fixed.log": "7a6ad86e83e7e1b69adfa6d555310d0f87d5f72af026a16fd1035e8096f6fe78",
+    "m208-budget-renderer.log": "c1c4eb0f4489d65b4bc6a112026fb9153001a05ae7b26da234898b7c5aad8cd1"
+  },
+  "remaining": [
+    "该视图是次数及并发快照，金额预留、延迟结算、强制执行限额仍有开发工作。",
+    "实际安装版、真实执行、跨平台及并发故障留待集中验收。"
+  ]
+}
