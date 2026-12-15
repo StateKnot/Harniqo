@@ -20,8 +20,8 @@ The prepare command writes private role password and connection-URL files, a sta
 
 Read the actual user subject from the configured identity provider. Write a private `seed.json` with the following fields.
 
-- `profile` is the complete object from the generated `profile.json`.
-- `identities` contains exact `issuer`, `subject`, `principalId`, `canRead` and `canSubmit` values. The primary principal in the profile requires submit access. A second denied identity can explicitly have both permissions set to false.
+- For a pre-bound Session, `profile` is the complete object from the generated `profile.json`. To start with an empty project use [project-only initialization](#start-with-an-empty-project).
+- `identities` contains exact `issuer`, `subject`, `principalId`, `canRead` and `canSubmit` values. A pre-bound primary principal requires submit access. A second denied identity can explicitly have both permissions set to false.
 - `budget` contains positive integer `organizationRunLimit`, `projectRunLimit` and `concurrentLimit` values. These limits apply to admitted Runs and outstanding reservations. Monetary accounting retains its own integration requirements.
 
 ```sh
@@ -33,6 +33,25 @@ node deploy/workbench/bootstrap.mjs \
 Bootstrap creates separate migration, API and worker roles with no superuser or RLS-bypass privileges. It checks PostgreSQL 17, installs the locked pg-boss schema and applies all numbered store/access/queue/execution migrations in one transaction. A checksum ledger and advisory lock preserve the applied migration identity. The explicit seed inserts frozen bindings and project access. A rerun accepts the same records and rejects drift, preserving existing grant and budget state.
 
 The initial execution binding has no readiness deadline. A trusted worker must obtain a current authenticated connector readiness response before renewing that deadline and advertising the target to desktop users.
+
+## Start with an empty project
+
+Use migration 023 and the same bootstrap command above. Set the seed's `profile` object to exactly `organizationId`, `projectId` and `budgetPolicyId`, all UUIDs. Keep the identity and budget lists. Include a readable Maintainer and a member with submission access. Both can be the same account. Project-only initialization never inserts a deployment, Session or execution binding. Reapplying it checks the same memberships and budget without overwriting later deployment permissions.
+
+1. [Grant deployment management](#assign-a-deployment-manager) to a readable Maintainer. This does not grant personal submission rights.
+2. Prepare the approved [configuration option](#approve-deployment-configuration-options) with this project's budget policy. Use the literal scope `project` in place of the deployment UUID to share it with deployments created from the desktop in this project. A deployment-specific approval stays local. Project withdrawal removes the inherited option from new submissions while retaining existing revisions and history.
+3. Register the target's [managed execution host and slots](managed-host.md), start the provisioner and shared worker, and confirm the execution target, image and epoch agree with the option. An approved project template permits host registration before the first deployment exists.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" \
+  configuration-option approve "$ORG_ID" "$PROJECT_ID" project "$OPTION_FILE"
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" \
+  preparation-host grant "$ORG_ID" "$PROJECT_ID" "$EXECUTION_TARGET_ID" "$HARNIQO_PLATFORM_EPOCH"
+```
+
+In the desktop, open **项目部署管理**, select the project, give the Hermes deployment a unique name and choose **创建部署**. Select an approved configuration, save the draft and publish it. The new deployment opens **为新成员授权**. Select a project member and choose **授权并准备实例**. On reopening an existing deployment the same control is under **部署运行配置 → 托管实例**. Only enabled identities with project submission rights and no prior Session for this deployment qualify for first access. Existing authorized members use **准备当前版本的实例**. Reuse a pending request on a missing receipt. A queued preparation appears in the member's catalog but remains unavailable until the matching host and runtime prove readiness.
+
+To withdraw a project template use `configuration-option withdraw "$ORG_ID" "$PROJECT_ID" project "$OPTION_ID"` with the same bootstrap prefix. Once withdrawn, only a new project approval can restore that template. The deployment-specific command cannot enable it.
 
 ## Assign a deployment manager
 

@@ -30,15 +30,16 @@ export interface DesktopInterface {
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;
   readonly signOut: () => Promise<void>;
   readonly listManagementProjects: (cursor?: string) => Promise<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>;
+  readonly createProjectDeployment: (projectId: string, name: string, key: string) => Promise<WorkspaceResult<{ deployment: { id: string; name: string } }>>;
   readonly listProjectDeployments: (projectId: string, cursor?: string) => Promise<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>;
   readonly readDeploymentConfiguration: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
   readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
-  readonly listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ members: string[]; nextCursor: string | null }>>;
+  readonly listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string, first?: boolean) => Promise<WorkspaceResult<{ members: string[]; nextCursor: string | null }>>;
   readonly listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ preparations: DeploymentPreparation[]; nextCursor: string | null }>>;
   readonly readDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
-  readonly startDeploymentPreparation: (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
+  readonly startDeploymentPreparation: (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string, first?: boolean) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
   readonly changeDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string, action: 'retry' | 'cleanup', revision: number, key: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
@@ -207,6 +208,7 @@ export const PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
+export const CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
 export const LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
 export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';

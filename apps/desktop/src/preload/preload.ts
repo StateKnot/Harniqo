@@ -7,6 +7,7 @@ const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL 
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
+const createProjectDeploymentChannel: typeof import('../shared/interface').CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
 const projectDeploymentsChannel: typeof import('../shared/interface').LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 const readDeploymentConfigurationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
 const listDeploymentConfigurationOptionsChannel: typeof import('../shared/interface').LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
@@ -49,13 +50,17 @@ const desktop: DesktopInterface = Object.freeze({
     if (navigator.userActivation.isActive) await ipcRenderer.invoke(signOutChannel);
   },
   listManagementProjects: (cursor?: string) => ipcRenderer.invoke(managementProjectsChannel, cursor),
+  createProjectDeployment: async (projectId: string, name: string, key: string) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(createProjectDeploymentChannel, projectId, name, key);
+  },
   listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),
-  listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listPreparationMembersChannel, projectId, deploymentId, cursor),
+  listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string, first = false) => ipcRenderer.invoke(listPreparationMembersChannel, projectId, deploymentId, cursor, first),
   listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listDeploymentPreparationsChannel, projectId, deploymentId, cursor),
   readDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string) => ipcRenderer.invoke(readDeploymentPreparationChannel, projectId, deploymentId, preparationId),
-  startDeploymentPreparation: async (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string) => {
+  startDeploymentPreparation: async (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string, first = false) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startDeploymentPreparationChannel, projectId, deploymentId, principalId, revisionId, key);
+    return ipcRenderer.invoke(startDeploymentPreparationChannel, projectId, deploymentId, principalId, revisionId, key, first);
   },
   changeDeploymentPreparation: async (projectId: string, deploymentId: string, preparationId: string, action: 'retry' | 'cleanup', revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;

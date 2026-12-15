@@ -8,7 +8,7 @@ import type { ProjectPrincipal } from './index.ts';
 // Exercise the public routes against the same authenticated service used to submit real commands.
 export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: ProjectPrincipal,
   projectUrl: string, deployment: string, originalSession: string, previousRun: string,
-  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL) {
+  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL) {
   const url = projectUrl + '/deployments/' + deployment + '/configuration';
   const request = (url: string, token: string, method = 'GET', body?: object, key?: string) => fetch(url, {
     method, headers: { authorization: 'Bearer ' + token, ...(key && { 'idempotency-key': key }),
@@ -91,4 +91,99 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.equal(old.run.session_id, originalSession);
   assert.notEqual(old.run.configuration_revision_id, published.published.configuration_revision_id);
   assert.equal(Object.hasOwn(old.run, 'configuration_sha256'), false);
+
+  // A project with memberships and a budget, but no Sessions, targets or deployments.
+  const project=randomUUID(), org=manager.organizationId, budget=randomUUID();
+  const empty=projectUrl.slice(0,projectUrl.lastIndexOf('/')+1)+project+'/deployments';
+  const readOnly=randomUUID();
+  const ops=await import(new URL('../../../deploy/workbench/bootstrap.mjs',import.meta.url).href);
+  const seed={
+    profile:{organizationId:org,projectId:project,budgetPolicyId:budget},
+    budget:{organizationRunLimit:2,projectRunLimit:5,concurrentLimit:1},
+    identities:[manager.principalId,readerId,readOnly].map(principalId=>({
+      issuer:'https://test.invalid',subject:randomUUID(),principalId,canRead:true,canSubmit:principalId===readerId,
+    })),
+  };
+  ops.validateSeed(seed);
+  const bootstrap=new Client({connectionString:ownerUrl.href});
+  await bootstrap.connect();
+  try {
+    await bootstrap.query('BEGIN');
+    await ops.seedDatabase(bootstrap,seed);
+    await ops.changeDeploymentPermission(bootstrap,['grant',org,project,manager.principalId]);
+    await ops.seedDatabase(bootstrap,seed);
+    await bootstrap.query('COMMIT');
+  } finally {await bootstrap.end();}
+  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget};
+  const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
+  const configure=async (action:string)=>{
+    const db=new Client({connectionString:ownerUrl.href});
+    await db.connect();
+    try {
+      await db.query('BEGIN');
+      await manageConfigurationOption(db,[action,org,project,'project',template.option_id],async ()=>JSON.stringify(template));
+      if (action==='approve') await ops.registerPreparationHost(db,['grant',org,project,template.execution_target_id,platformEpoch]);
+      await db.query('COMMIT');
+    } finally {await db.end();}
+  };
+  await configure('approve');
+  assert.deepEqual(await get(await request(empty,managerToken)),{deployments:[],next_cursor:null});
+  const label={name:'研发助手'},createKey=randomUUID();
+  await get(await request(empty,readerToken,'POST',label,createKey),403);
+  await get(await request(empty,managerToken,'POST',{...label,secret:'forbidden'},createKey),400);
+  const create=()=>getRequest(empty,label,createKey);
+  function getRequest(path:string,data:object,key:string,status=200) {
+    return request(path,managerToken,'POST',data,key).then(res=>get(res,status));
+  }
+  const [created,replay]=await Promise.all([create(),create()]);
+  assert.deepEqual(created,replay);
+  assert.equal(created.name,label.name);
+  assert.equal((await getRequest(empty,{name:'other'},createKey,409)).code,'IDEMPOTENCY_CONFLICT');
+  assert.equal((await getRequest(empty,label,randomUUID(),409)).code,'REVISION_CONFLICT');
+  const path=empty+'/'+created.deployment_id;
+  const firstPath=path+'/first-preparations';
+  const available=await get(await request(path+'/configuration/options',managerToken));
+  assert.deepEqual(available.options,[template]);
+  await get(await request(path+'/configuration/draft',managerToken,'PUT',{option_id:template.option_id,expected_revision:0},randomUUID()));
+  const revision=await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID());
+  const grant={principal_id:readerId,deployment_revision_id:revision.published.deployment_revision_id};
+  assert.deepEqual((await get(await request(firstPath,managerToken))).members,[{principal_id:readerId}]);
+  await get(await request(firstPath,readerToken),403);
+  await getRequest(firstPath,{...grant,principal_id:readOnly},randomUUID(),403);
+  await getRequest(firstPath,{...grant,deployment_revision_id:published.published.deployment_revision_id},randomUUID(),409);
+  await getRequest(path+'/preparations',grant,randomUUID(),403);
+  const grantKey=randomUUID();
+  const [queued,retried]=await Promise.all([getRequest(firstPath,grant,grantKey),getRequest(firstPath,grant,grantKey)]);
+  assert.deepEqual(queued,retried);
+  assert.equal(queued.state,'queued');
+  await getRequest(firstPath,grant,randomUUID(),409);
+  assert.deepEqual((await get(await request(firstPath,managerToken))).members,[]);
+  assert.deepEqual((await get(await request(path+'/preparation-members',managerToken))).members,[{principal_id:readerId}]);
+  const visible=(await get(await request(catalog,readerToken))).deployments.filter((x:{id:string})=>x.id===created.deployment_id);
+  assert.equal(visible.length,1);
+  assert.equal(visible[0].can_submit,false);
+  assert.equal(visible[0].has_previous_sessions,undefined);
+  const registry=await sql`SELECT 1 FROM harniqo.deployment_preparations p JOIN harniqo.run_targets t USING(session_id)
+    WHERE p.preparation_id=${queued.preparation_id} AND harniqo.preparation_denial(p) IS NULL`.execute(owner);
+  assert.equal(registry.rows.length,1);
+  const host=new Client({connectionString:provisionerUrl.href});
+  await host.connect();
+  try {
+    const claim=(await host.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS item',
+      [org,project,template.execution_target_id,platformEpoch])).rows[0].item;
+    assert.equal(claim.preparation_id,queued.preparation_id);
+    assert.equal(claim.binding.runtimeInstanceId,queued.runtime_instance_id);
+    const advance=async (action:string)=>(await host.query('SELECT harniqo.advance_preparation($1,$2,$3,NULL) AS ok',
+      [queued.preparation_id,claim.lease_token,action])).rows[0].ok;
+    assert.equal(await advance('bind'),true);
+    assert.equal(await advance('ready'),false,'binding alone cannot establish readiness');
+  } finally {await host.end();}
+  await configure('withdraw');
+  assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[]);
+  await configure('approve');
+  assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[template]);
+  await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=false
+    WHERE (organization_id,project_id,principal_id)=(${org},${project},${manager.principalId})`.execute(owner);
+  await getRequest(firstPath,grant,grantKey,403);
+  await getRequest(empty,label,createKey,403);
 }

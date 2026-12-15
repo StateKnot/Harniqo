@@ -11,13 +11,13 @@ import {
   readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
-import { listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
+import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
   listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
 } from './workbench-store/deployment-configuration.ts';
 import {
-  listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
+  grantFirstPreparation, listFirstPreparationMembers, listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
 } from './workbench-store/managed-preparations.ts';
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
@@ -33,6 +33,7 @@ const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
+const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
@@ -52,6 +53,7 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  CreatedProjectDeployment: contractValidator('CreatedProjectDeployment'),
   PreparationMemberPage: contractValidator('PreparationMemberPage'),
   ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
   ManagedPreparation: contractValidator('ManagedPreparation'),
@@ -300,6 +302,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'ProjectDeploymentPage', await listProjectDeployments(db, scope, cursor, limit));
   });
+  server.post<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/deployments', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (Object.keys(request.query).length || !validateDeploymentCreate(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'CreatedProjectDeployment', await createProjectDeployment(db, scope, idempotencyKey(request), request.body.name));
+  });
   const admissionRoute = projectRoute + '/deployments/:deploymentId/admission';
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(admissionRoute, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
@@ -345,6 +352,16 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   const preparationRoute = preparationsRoute + '/:preparationId';
   const preparationScope = (request: FastifyRequest<ConfigurationRequest>) => ({
     ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch,
+  });
+  server.get<ConfigurationRequest>(deploymentRoute + '/first-preparations', async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'PreparationMemberPage', await listFirstPreparationMembers(db, preparationScope(request),
+      identifier(request.params.deploymentId), cursor, limit));
+  });
+  server.post<ConfigurationRequest>(deploymentRoute + '/first-preparations', { bodyLimit: 4096 }, async (request, reply) => {
+    if (Object.keys(request.query).length || !validatePreparationCreate(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'ManagedPreparation', await grantFirstPreparation(db, preparationScope(request),
+      identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
   server.get<ConfigurationRequest>(deploymentRoute + '/preparation-members', async (request, reply) => {
     const { cursor, limit } = idPage(request.query);

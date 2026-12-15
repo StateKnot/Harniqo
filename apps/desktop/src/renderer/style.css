@@ -121,6 +121,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .project-deployments > button, .project-deployments select { margin: .5rem .75rem .5rem 0; }
 .project-deployments label { display: block; }
 .project-deployments select { max-width: 100%; }
+.create-deployment { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin-block: .75rem; }
+.create-deployment label { flex: 1 1 15rem; min-width: 0; }
+.create-deployment input { display: block; width: 100%; min-width: 0; margin-top: .35rem; }
+.create-deployment p { flex-basis: 100%; margin: 0; }
 .project-deployment-list { list-style: none; padding: 0; }
 .project-deployment-list button { width: 100%; text-align: left; margin-bottom: .35rem; }
 .project-deployment-list button[aria-pressed="true"] { border-color: #476b63; }

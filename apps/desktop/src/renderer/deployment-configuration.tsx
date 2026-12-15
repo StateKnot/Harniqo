@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PreparationPanel } from './deployment-preparations';
 import type { DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
-type Props = { projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
+type Props = { newlyCreated?: boolean; projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
 type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: string | null };
 type Command = { option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
@@ -35,7 +35,7 @@ function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   </dl>;
 }
 
-function ConfigurationEditor({ projectId, deploymentId, onLost, onPublished }: Props) {
+function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, onPublished }: Props) {
   const [head, setHead] = useState<WorkspaceResult<{ configuration: DeploymentConfiguration }>>();
   const [page, setPage] = useState<WorkspaceResult<OptionsPage>>();
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
@@ -118,14 +118,15 @@ function ConfigurationEditor({ projectId, deploymentId, onLost, onPublished }: P
         </dl>
         <details><summary>已发布配置 · {published.option.model}</summary><OptionFacts option={published.option} /></details>
       </>}
-      <PreparationPanel projectId={projectId} deploymentId={deploymentId}
+      {(!newlyCreated || published) && <PreparationPanel firstGrant={newlyCreated===true} projectId={projectId} deploymentId={deploymentId}
         publishedRevision={published?.deployment_revision_id} onLost={onLost}
-        onAvailability={() => { onPublished(); void synchronize(cursors); }} />
+        onAvailability={() => { onPublished(); void synchronize(cursors); }} />}
       <h5>配置草稿</h5>
       <p>当前编辑版本 {current.revision}</p>
       {draft ? <details><summary>已保存草稿 · {draft.model}</summary><OptionFacts option={draft} /></details> : <p>尚未保存草稿。</p>}
       {page && !page.ok && <p role="alert">{message(page.error)}</p>}
       {page?.ok && <>
+        {!page.options.length && cursors.length===1 && <p role="status">此项目暂无可用配置。请管理员为项目批准 Hermes 模型、执行目标和预算，再刷新配置。</p>}
         <label>已批准的配置组合
           <select value={selection} disabled={busy || !!pending || !page.options.length} onChange={event => setSelection(event.currentTarget.value)}>
             <option value="">{page.options.length ? '选择配置组合' : '此页没有可用组合'}</option>
@@ -152,8 +153,8 @@ function ConfigurationEditor({ projectId, deploymentId, onLost, onPublished }: P
 }
 
 export function DeploymentConfigurationPanel(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+  const [open, setOpen] = useState(props.newlyCreated===true);
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>部署运行配置</summary>
     {open && <ConfigurationEditor {...props} />}
   </details>;

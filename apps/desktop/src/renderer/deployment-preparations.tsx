@@ -3,10 +3,11 @@ import type { DeploymentPreparation, WorkspaceResult } from '../shared/interface
 import { PageButtons, usePages } from './directory-pages';
 
 type Props = {
+  firstGrant?: boolean;
   projectId: string; deploymentId: string; publishedRevision: string | undefined;
   onLost: () => void; onAvailability: () => void;
 };
-type Command = { kind: 'start'; principal: string; revision: string; key: string }
+type Command = { kind: 'start'; first: boolean; principal: string; revision: string; key: string }
   | { kind: 'retry' | 'cleanup'; id: string; revision: number; key: string };
 type Page<T> = { items: T[]; nextCursor: string | null };
 const labels: Record<DeploymentPreparation['state'], string> = {
@@ -50,7 +51,7 @@ function useDirectory<T>(read: (cursor?: string) => Promise<WorkspaceResult<Page
   return { pages, result: page?.key === pages.key ? page.result : undefined };
 }
 
-function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost, onAvailability }: Props) {
+function PreparationEditor({ firstGrant, projectId, deploymentId, publishedRevision, onLost, onAvailability }: Props) {
   const lostReported = useRef(false);
   const lost = () => {
     if (lostReported.current) return;
@@ -58,8 +59,9 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
     onAvailability();
     onLost();
   };
+  const [first,setFirst]=useState(firstGrant===true);
   const members = useDirectory<string>(async cursor => {
-    const result = await window.harniqo.listPreparationMembers(projectId, deploymentId, cursor);
+    const result = await window.harniqo.listPreparationMembers(projectId, deploymentId, cursor, first);
     return result.ok ? { ok: true, items: result.members, nextCursor: result.nextCursor } : result;
   }, lost);
   const records = useDirectory<DeploymentPreparation>(async cursor => {
@@ -115,7 +117,7 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
     setNotice('');
     setCleanupRevision(undefined);
     const result = await (command.kind === 'start'
-      ? window.harniqo.startDeploymentPreparation(projectId, deploymentId, command.principal, command.revision, command.key)
+      ? window.harniqo.startDeploymentPreparation(projectId, deploymentId, command.principal, command.revision, command.key, command.first)
       : window.harniqo.changeDeploymentPreparation(projectId, deploymentId, command.id, command.kind, command.revision, command.key)
     ).catch(unavailable);
     writing.current = false;
@@ -126,6 +128,13 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
     setPending(unknown ? command : undefined);
     setNotice(unknown ? '回执尚未确认，可用原操作编号重试。' : result.ok ? '操作请求已受理。' : message(result.error));
     if (result.ok) {
+      if (command.kind==='start' && command.first) {
+        setFirst(false);
+        setPrincipal('');
+        members.pages.first();
+        members.pages.reload();
+        setNotice('已为成员授权，正在准备实例。运行端确认就绪后，成员即可从工作台下发指令。');
+      }
       setId(result.preparation.preparation_id);
       if (command.kind === 'cleanup') onAvailability();
     }
@@ -144,9 +153,16 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
     {pending && <button type="button" disabled={busy} onClick={() => void send(pending)}>重试未确认的请求</button>}
     <h5>为成员准备实例</h5>
     {!publishedRevision && <p>发布配置后可准备实例。</p>}
+    <label><input type="checkbox" checked={first} disabled={blocked || !publishedRevision} onChange={event=>{
+      setFirst(event.currentTarget.checked);
+      setPrincipal('');
+      members.pages.first();
+      members.pages.reload();
+    }} /> 为新成员授权</label>
+    {first && <p>仅显示有项目下发权限且尚无此部署会话的成员。授权后将为所选成员创建独立工作区。</p>}
     {!members.result ? <p role="status">正在读取获准成员…</p> : !members.result.ok
       ? <p role="alert">{message(members.result.error)}</p> : <>
-        <label>获准下发指令的成员
+        <label>{first ? '首次使用此部署的成员' : '已授权的成员'}
           <select value={member} disabled={blocked || !publishedRevision || !members.result.items.length}
             onChange={e => setPrincipal(e.currentTarget.value)}>
             <option value="">{members.result.items.length ? '选择成员' : '此页没有获准成员'}</option>
@@ -155,8 +171,8 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
         </label>
         <PageButtons pages={members.pages} next={members.result.nextCursor} />
         <button type="button" disabled={blocked || !member || !publishedRevision}
-          onClick={() => member && publishedRevision && void send({ kind: 'start', principal: member, revision: publishedRevision, key: crypto.randomUUID() })}>
-          准备当前版本的实例
+          onClick={() => member && publishedRevision && void send({ kind: 'start', first, principal: member, revision: publishedRevision, key: crypto.randomUUID() })}>
+          {first ? '授权并准备实例' : '准备当前版本的实例'}
         </button>
       </>}
     <h5>实例准备记录</h5>
@@ -190,8 +206,8 @@ function PreparationEditor({ projectId, deploymentId, publishedRevision, onLost,
 }
 
 export function PreparationPanel(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+  const [open, setOpen] = useState(props.firstGrant===true);
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>托管实例</summary>
     {open && <PreparationEditor {...props} />}
   </details>;

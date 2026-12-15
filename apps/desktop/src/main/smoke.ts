@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'changeDeploymentPreparation,clearHarnessFiles,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'changeDeploymentPreparation,clearHarnessFiles,createProjectDeployment,followHarnessRun,getRuntimeInfo,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,probePlatform,publishDeploymentRevision,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunUsage,removeHarnessFile,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;

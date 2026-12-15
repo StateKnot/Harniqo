@@ -49,3 +49,16 @@ export function listProjectDeployments(db: Kysely<unknown>, scope: ProjectPrinci
     return { deployments, next_cursor: page.length > limit ? deployments.at(-1)!.deployment_id : null };
   });
 }
+
+export function createProjectDeployment(db: Kysely<unknown>, scope: ProjectPrincipal, key: string, name: string) {
+  if (!name || name.trim()!==name || [...name].length>128 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(name))
+    throw new RunStoreError('VALIDATION_FAILED');
+  return inScope(db,scope,async tx => {
+    type Receipt = {deployment_id: string; name: string} | {error: RunStoreError['code']};
+    const {rows} = await sql<{result: Receipt}>`SELECT harniqo.create_project_deployment(
+      ${scope.projectId}::uuid,${name}::text,${key}::text) AS result`.execute(tx);
+    const result=rows[0]!.result;
+    if ('error' in result) throw new RunStoreError(result.error);
+    return result;
+  });
+}

@@ -55,7 +55,7 @@ async function servicePassword(directory, adminUrl, client, name) {
   return stored.password;
 }
 
-async function registerPreparationHost(client, args) {
+export async function registerPreparationHost(client, args) {
   const [action, org, project, target, epoch] = args;
   if (args.length !== 5 || !['grant','revoke'].includes(action)
     || ![org, project, target, epoch].every(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
@@ -64,7 +64,14 @@ async function registerPreparationHost(client, args) {
   if (action === 'grant') {
     const eligible = await client.query(`SELECT 1 FROM harniqo.deployment_configuration_options
       WHERE organization_id=$1 AND project_id=$2 AND execution_target_id=$3 AND enabled LIMIT 1 FOR SHARE`, [org,project,target]);
-    if (!eligible.rowCount) throw new Error('APPROVED_EXECUTION_TARGET_REQUIRED');
+    if (!eligible.rowCount) {
+      const template=await client.query(`SELECT 1 FROM harniqo.project_configuration_templates t
+        JOIN harniqo.workbench_project_budgets b ON (b.organization_id,b.project_id,b.budget_policy_id)=
+          (t.organization_id,t.project_id,(t.snapshot->>'budget_policy_id')::uuid)
+        WHERE t.organization_id=$1 AND t.project_id=$2 AND t.snapshot->>'execution_target_id'=$3 AND t.enabled
+        LIMIT 1 FOR SHARE OF t,b`,[org,project,target]);
+      if (!template.rowCount) throw new Error('APPROVED_EXECUTION_TARGET_REQUIRED');
+    }
     await client.query(`INSERT INTO harniqo.deployment_preparation_hosts AS hosts
       (login_role,organization_id,project_id,execution_target_id,platform_epoch)
       VALUES ('harniqo_provisioner',$1,$2,$3,$4)
@@ -83,8 +90,10 @@ function fields(value, required) {
     && Object.keys(value).length === required.length && required.every(key => Object.hasOwn(value, key));
 }
 
-function validateSeed(seed) {
-  const profileFields = [
+const emptyProfile=['organizationId','projectId','budgetPolicyId'];
+export function validateSeed(seed) {
+  const projectOnly=fields(seed?.profile,emptyProfile);
+  const profileFields = projectOnly ? emptyProfile : [
     'organizationId', 'projectId', 'principalId', 'sessionId', 'workspaceId', 'deploymentId',
     'executionTargetId', 'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch',
     'deploymentRevisionId', 'configurationRevisionId', 'inputSnapshotId', 'budgetPolicyId', 'name',
@@ -92,7 +101,7 @@ function validateSeed(seed) {
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
   if (!fields(seed, ['profile', 'identities', 'budget']) || !fields(seed.profile, profileFields)
     || !profileFields.filter(key => key !== 'name').every(key => uuid.test(seed.profile[key]))
-    || typeof seed.profile.name !== 'string' || !seed.profile.name.trim() || seed.profile.name.length > 128
+    || (!projectOnly && (typeof seed.profile.name !== 'string' || !seed.profile.name.trim() || seed.profile.name.length > 128))
     || !Array.isArray(seed.identities) || seed.identities.length < 1 || seed.identities.length > 32
     || !fields(seed.budget, ['organizationRunLimit', 'projectRunLimit', 'concurrentLimit'])
     || !Object.values(seed.budget).every(value => Number.isSafeInteger(value) && value > 0)
@@ -108,7 +117,8 @@ function validateSeed(seed) {
       throw new Error('INVALID_SEED_IDENTITY');
     }
   }
-  if (!seed.identities.some(identity => identity.principalId === seed.profile.principalId && identity.canSubmit)) {
+  if (projectOnly && !seed.identities.some(identity=>identity.canRead)) throw new Error('READABLE_MEMBER_REQUIRED');
+  if (!projectOnly && !seed.identities.some(identity => identity.principalId === seed.profile.principalId && identity.canSubmit)) {
     throw new Error('PRIMARY_PRINCIPAL_NOT_GRANTED');
   }
 }
@@ -167,6 +177,7 @@ export async function seedDatabase(client, seed) {
     organization_id: p.organizationId, project_id: p.projectId, budget_policy_id: p.budgetPolicyId,
     run_limit: seed.budget.projectRunLimit, concurrent_limit: seed.budget.concurrentLimit,
   }, ['organization_id', 'project_id']);
+  if (fields(p,emptyProfile)) return;
   await insertExact(client, 'run_targets', {
     organization_id: p.organizationId, project_id: p.projectId, principal_id: p.principalId,
     session_id: p.sessionId, workspace_id: p.workspaceId, deployment_id: p.deploymentId,
@@ -203,7 +214,7 @@ async function withMigrator(directory, operation) {
   }
 }
 
-async function changeDeploymentPermission(client, args) {
+export async function changeDeploymentPermission(client, args) {
   const [action, organizationId, projectId, principalId] = args;
   const scope = [organizationId, projectId, principalId];
   if (args.length !== 4 || !['grant', 'revoke'].includes(action)
@@ -335,7 +346,7 @@ async function main() {
     await seedDatabase(client, seed);
     await client.query('COMMIT');
     committed = true;
-    console.log(JSON.stringify({ ok: true, migrations: migrations.map(item => item.name), profile: 'profile.json', nativeReadiness: 'requires_current_heartbeat' }));
+    console.log(JSON.stringify({ ok: true, migrations: migrations.map(item => item.name), profile: fields(seed.profile,emptyProfile) ? 'project_only' : 'profile.json', nativeReadiness: 'requires_current_heartbeat' }));
   } finally {
     if (!committed) await client.query('ROLLBACK').catch(() => {});
     client.release();

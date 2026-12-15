@@ -340,7 +340,7 @@ export class DesktopWorkbench {
       await response.body?.cancel();
       throw new WorkbenchError('management_unavailable');
     }
-    const preparationRoute = /\/deployments\/[^/]+\/(?:preparations|preparation-members)(?:[/?]|$)/u.test(path);
+    const preparationRoute = /\/deployments\/[^/]+\/(?:preparations|preparation-members|first-preparations)(?:[/?]|$)/u.test(path);
     if (response.status === 404 && preparationRoute) {
       await response.body?.cancel();
       throw new WorkbenchError('preparation_unavailable');
@@ -369,6 +369,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
       if (response.status === 409 && preparationRoute) {
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('preparation_conflict');
@@ -522,6 +523,26 @@ export class DesktopWorkbench {
     });
   }
 
+  createProjectDeployment(projectId: unknown, name: unknown, key: unknown) {
+    return this.result(async () => {
+      if (typeof projectId!=='string' || !uuid.test(projectId) || typeof key!=='string' || !uuid.test(key)
+        || typeof name!=='string' || !name || name.trim()!==name || [...name].length>128 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(name))
+        throw new WorkbenchError('invalid_workbench_input');
+      const page=this.managementPage;
+      if (!page || page.projectId!==projectId || page.scope!==this.projectScopes.get(projectId))
+        throw new WorkbenchError('access_denied');
+      const raw=await this.request(page.scope+'/deployments',200,{
+        method:'POST',headers:{'idempotency-key':key,'content-type':'application/json'},body:JSON.stringify({name}),
+      });
+      const id=identifier(raw.deployment_id);
+      if (raw.name!==name) throw new WorkbenchError('invalid_workbench_response');
+      this.signal.signal.throwIfAborted();
+      if (this.managementPage!==page || page.scope!==this.projectScopes.get(projectId)) throw new WorkbenchError('deployment_changed');
+      page.ids.add(id);
+      return {deployment:{id,name}};
+    });
+  }
+
   private admissionContext(id: string, projectId: unknown) {
     if (projectId !== undefined) {
       if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new WorkbenchError('invalid_workbench_input');
@@ -606,9 +627,10 @@ export class DesktopWorkbench {
     return this.withManagedDeployment(projectId, deploymentId, (path, id) => this.writeConfiguration(path + '/configuration/revisions', id, revision, key));
   }
 
-  preparationMembers(projectId: unknown, deploymentId: unknown, cursor?: unknown) {
+  preparationMembers(projectId: unknown, deploymentId: unknown, cursor?: unknown, first: unknown=false) {
     return this.withManagedDeployment(projectId, deploymentId, async path => {
-      const raw = await this.request(`${path}/preparation-members?${directoryQuery(cursor)}`, 200);
+      if (typeof first !== 'boolean') throw new WorkbenchError('invalid_workbench_input');
+      const raw = await this.request(`${path}/${first ? 'first-preparations' : 'preparation-members'}?${directoryQuery(cursor)}`, 200);
       if (!Array.isArray(raw.members) || raw.members.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const members = raw.members.map(value => identifier(object(value).principal_id));
       return { members, nextCursor: directoryCursor(cursor, members, raw.next_cursor) };
@@ -633,11 +655,12 @@ export class DesktopWorkbench {
     });
   }
 
-  startPreparation(projectId: unknown, deploymentId: unknown, principalId: unknown, revisionId: unknown, key: unknown) {
+  startPreparation(projectId: unknown, deploymentId: unknown, principalId: unknown, revisionId: unknown, key: unknown, first: unknown=false) {
     return this.withManagedDeployment(projectId, deploymentId, async path => {
       if (typeof principalId !== 'string' || !uuid.test(principalId) || typeof revisionId !== 'string' || !uuid.test(revisionId)
         || typeof key !== 'string' || !uuid.test(key)) throw new WorkbenchError('invalid_workbench_input');
-      const preparation = parsePreparation(await this.request(path + '/preparations', 200, {
+      if (typeof first !== 'boolean') throw new WorkbenchError('invalid_workbench_input');
+      const preparation = parsePreparation(await this.request(path + (first ? '/first-preparations' : '/preparations'), 200, {
         method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ principal_id: principalId, deployment_revision_id: revisionId }),
       }));

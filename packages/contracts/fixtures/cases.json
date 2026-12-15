@@ -4818,6 +4818,42 @@
         "abandon": false
       },
       "expected_keyword": "required"
+    },
+    {
+      "id": "valid-CreateProjectDeployment",
+      "schema": "CreateProjectDeployment",
+      "valid": true,
+      "instance": {
+        "name": "Hermes 工作区"
+      }
+    },
+    {
+      "id": "deny-CreateProjectDeployment",
+      "schema": "CreateProjectDeployment",
+      "valid": false,
+      "instance": {
+        "name": "bad\nname"
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "valid-CreatedProjectDeployment",
+      "schema": "CreatedProjectDeployment",
+      "valid": true,
+      "instance": {
+        "name": "Hermes 工作区",
+        "deployment_id": "00000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "deny-CreatedProjectDeployment",
+      "schema": "CreatedProjectDeployment",
+      "valid": false,
+      "instance": {
+        "name": "bad\nname",
+        "deployment_id": "00000000-0000-4000-8000-000000000003"
+      },
+      "expected_keyword": "pattern"
     }
   ]
 }

@@ -21,7 +21,7 @@ function fixture(serve: (url: URL, init: RequestInit) => Response | Promise<Resp
     assert.equal(init.redirect, 'error');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: first,
       selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
-    if (url.pathname === projectsPath || url.pathname.endsWith('/deployments')) assert.equal(url.searchParams.get('limit'), '20');
+    if (url.pathname === projectsPath || (url.pathname.endsWith('/deployments') && init.method!=='POST')) assert.equal(url.searchParams.get('limit'), '20');
     return serve(url, init);
   }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });
 }
@@ -257,4 +257,41 @@ test('preparation commands use scoped management, explicit revisions and safe id
   assert.deepEqual(await manager.startPreparation(first,firstDeployment,memberId,revisionId,key), {ok:false,error:'access_denied'});
   assert.equal(calls,before);
   manager.close();
+});
+
+test('empty project creation checks current page, validates the receipt and explicitly grants first access',async()=>{
+  const key=randomUUID(), grantKey=randomUUID(), member=randomUUID(), revision=randomUUID();
+  const path=projectPath(first);
+  let posts=0;
+  const client=fixture((url,init)=>{
+    if (url.pathname===projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname===path) {
+      if (init.method!=='POST') return deployments([]);
+      posts++;
+      assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+      assert.deepEqual(JSON.parse(String(init.body)),{name:'研发助手'});
+      return Response.json({name:posts===1?'wrong':'研发助手',deployment_id:firstDeployment});
+    }
+    assert.equal(url.pathname,path+'/'+firstDeployment+'/first-preparations');
+    if (init.method!=='POST') return Response.json({members:[{principal_id:member}],next_cursor:null});
+    assert.equal(new Headers(init.headers).get('idempotency-key'),grantKey);
+    assert.deepEqual(JSON.parse(String(init.body)),{principal_id:member,deployment_revision_id:revision});
+    return Response.json({principal_id:member,deployment_revision_id:revision,preparation_id:randomUUID(),
+      runtime_instance_id:randomUUID(),revision:1,state:'queued',diagnostic_code:null});
+  });
+  const create=()=>client.createProjectDeployment(first,'研发助手',key);
+  assert.deepEqual(await create(),{ok:false,error:'access_denied'});
+  await selectManagementPage(client);
+  assert.deepEqual(await client.createProjectDeployment(second,'研发助手',key),{ok:false,error:'access_denied'});
+  for (const name of [' ','a\nb','\u200fteam','x'.repeat(129)])
+    assert.deepEqual(await client.createProjectDeployment(first,name,key),{ok:false,error:'invalid_workbench_input'});
+  assert.deepEqual(await create(),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await client.preparationMembers(first,firstDeployment,undefined,true),{ok:false,error:'access_denied'});
+  assert.deepEqual(await create(),{ok:true,deployment:{id:firstDeployment,name:'研发助手'}});
+  assert.deepEqual(await client.preparationMembers(first,firstDeployment,undefined,true),{ok:true,members:[member],nextCursor:null});
+  assert.deepEqual(await client.startPreparation(first,firstDeployment,member,revision,grantKey,'true'),{ok:false,error:'invalid_workbench_input'});
+  const result=await client.startPreparation(first,firstDeployment,member,revision,grantKey,true);
+  assert.ok(result.ok);
+  assert.equal(result.preparation.state,'queued');
+  assert.equal(posts,2);
 });

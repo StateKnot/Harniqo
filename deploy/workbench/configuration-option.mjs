@@ -16,6 +16,9 @@ export function validateConfigurationOption(option) {
     throw new Error('INVALID_CONFIGURATION_OPTION');
   }
   if (option.limits.wall_time_seconds < 1 || option.limits.wall_time_seconds > 120) throw new Error('HERMES_DEADLINE_OUT_OF_RANGE');
+  const {vcpus,memory_mib,disk_mib,max_output_bytes}=option.limits;
+  if (vcpus<1 || vcpus>128 || memory_mib<256 || memory_mib>1048576 || disk_mib<1024 || disk_mib>10485760
+      || max_output_bytes<1 || max_output_bytes>1099511627776) throw new Error('INVALID_CONFIGURATION_LIMITS');
   return option;
 }
 
@@ -23,6 +26,9 @@ export function validateConfigurationOption(option) {
 // concurrent imports, and even a disabled key can only name its original content.
 export async function manageConfigurationOption(client, args, privateText) {
   const [action, organizationId, projectId, deploymentId, source] = args;
+  if (deploymentId==='project' && args.length===5 && [organizationId,projectId].every(id=>uuid.test(id))) {
+    return manageProjectTemplate(client,action,organizationId,projectId,source,privateText);
+  }
   const scope = [organizationId, projectId, deploymentId];
   if (args.length !== 5 || !['approve', 'withdraw'].includes(action) || !scope.every(id => uuid.test(id))) {
     throw new Error('EXPECTED_ACTION_AND_EXACT_ORG_PROJECT_DEPLOYMENT_OPTION');
@@ -43,9 +49,39 @@ export async function manageConfigurationOption(client, args, privateText) {
     endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
     ON CONFLICT (organization_id,project_id,deployment_id,option_id) DO UPDATE SET enabled=true
-      WHERE harniqo.configuration_option_snapshot(existing)=$18::jsonb`,
+      WHERE (to_jsonb(existing)->>'project_template_id') IS NULL AND harniqo.configuration_option_snapshot(existing)=$18::jsonb`,
   [...scope, ...idFields.map(key => option[key]), option.model, option.image_digest,
     ...limitFields.map(key => option.limits[key]), JSON.stringify(option)]);
   if (rowCount !== 1) throw new Error('EXISTING_OPTION_DIFFERS');
   return { organizationId, projectId, deploymentId, optionId: option.option_id, enabled: true };
+}
+
+// Project-wide sharing is explicit. Individual deployment approvals remain local.
+async function manageProjectTemplate(client,action,org,proj,source,privateText) {
+  if (!['approve','withdraw'].includes(action)) throw Error('EXPECTED_TEMPLATE_ACTION');
+  const option=action==='approve' ? validateConfigurationOption(JSON.parse(await privateText(source))) : undefined;
+  const id=option?.option_id ?? source;
+  if (!uuid.test(id)) throw Error('EXPECTED_OPTION_ID');
+  const args=[org,proj,id];
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('managed_deployment:'||$1::text||':'||$2::text,0))",[org,proj]);
+  if (option) {
+    const allowed=await client.query(`SELECT 1 FROM harniqo.workbench_project_budgets
+      WHERE (organization_id,project_id,budget_policy_id)=($1,$2,$3) FOR SHARE`,[org,proj,option.budget_policy_id]);
+    if (!allowed.rowCount) throw Error('CONFIGURATION_UNAVAILABLE');
+    const approved=await client.query(`INSERT INTO harniqo.project_configuration_templates AS t
+      (organization_id,project_id,option_id,snapshot) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (organization_id,project_id,option_id) DO UPDATE SET enabled=true WHERE t.snapshot=excluded.snapshot`,
+      [...args,JSON.stringify(option)]);
+    if (!approved.rowCount) throw Error('EXISTING_OPTION_DIFFERS');
+    await client.query(`SELECT harniqo.import_deployment_template(t,d.deployment_id)
+      FROM harniqo.project_configuration_templates t JOIN harniqo.deployment_creation_commands d USING(organization_id,project_id)
+      WHERE (t.organization_id,t.project_id,t.option_id)=($1,$2,$3) ORDER BY d.deployment_id`,args);
+  } else {
+    const withdrawn=await client.query(`UPDATE harniqo.project_configuration_templates SET enabled=false
+      WHERE (organization_id,project_id,option_id)=($1,$2,$3)`,args);
+    if (!withdrawn.rowCount) throw Error('CONFIGURATION_OPTION_NOT_FOUND');
+    await client.query(`UPDATE harniqo.deployment_configuration_options SET enabled=false
+      WHERE (organization_id,project_id,project_template_id)=($1,$2,$3)`,args);
+  }
+  return {organizationId:org,projectId:proj,optionId:id,enabled:!!option,scope:'project'};
 }

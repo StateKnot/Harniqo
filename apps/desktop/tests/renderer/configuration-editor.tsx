@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
 
 const projectId = crypto.randomUUID();
@@ -83,7 +84,8 @@ const api: Pick<DesktopInterface, 'listPreparationMembers' | 'listDeploymentPrep
   },
 };
 Object.defineProperty(window, 'harniqo', { value: api });
-createRoot(root).render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
+const tree=createRoot(root);
+tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
   onPublished={() => { catalogRefreshes++; }} onLost={() => { root.dataset.lost = 'true'; }} />);
 
 async function until(description: string, check: () => boolean) {
@@ -148,6 +150,73 @@ async function run() {
   authorized = false;
   click('刷新配置与绑定状态');
   await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
-  return { writes, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls };
+  const previousWrites=[...writes];
+  const firstGrant=await emptyProject();
+  return { writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
+
+async function emptyProject() {
+  authorized=true;
+  approved=true;
+  readyOnRead=false;
+  head={deployment_id:deploymentId,revision:0,draft:null,published:null,binding_status:'unpublished'};
+  let createKey='',firstGrants=0;
+  const extra:Partial<DesktopInterface>={
+    listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
+    listProjectDeployments:async()=>({ok:true,deployments:[],nextCursor:null}),
+    readDeploymentAdmission:async()=>({ok:true,admission:{id:deploymentId,mode:'accepting',revision:1,canManage:true}}),
+    createProjectDeployment:async(project,name,key)=>{
+      if (project!==projectId || name!=='研发助手') throw Error('wrong creation scope');
+      if (!createKey) {createKey=key;return {ok:false,error:'business_unavailable'};}
+      if (createKey!==key) throw Error('creation key changed');
+      return {ok:true,deployment:{id:deploymentId,name}};
+    },
+    publishDeploymentRevision:async()=>{
+      head={...head,revision:2,binding_status:'awaiting_binding',published:{option,
+        deployment_revision_id:crypto.randomUUID(),configuration_revision_id:crypto.randomUUID(),configuration_sha256:'b'.repeat(64)}};
+      return {ok:true,configuration:head};
+    },
+    listPreparationMembers:async(_p,_d,_c,first)=>({ok:true,members:first?[member]:[],nextCursor:null}),
+    startDeploymentPreparation:async(p,d,m,r,_key,first)=>{
+      if (!first || p!==projectId || d!==deploymentId || m!==member || r!==head.published?.deployment_revision_id)
+        throw Error('wrong first grant');
+      firstGrants++;
+      preparation={principal_id:m,preparation_id:preparationId,deployment_revision_id:r,runtime_instance_id:runtimeId,
+        revision:1,state:'queued',diagnostic_code:null};
+      return {ok:true,preparation};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<ProjectDeploymentManagement onPublished={()=>{}} onChange={()=>{}} />);
+  await until('management entry',()=>textIncludes('项目部署管理'));
+  root.querySelector<HTMLElement>('summary')!.click();
+  async function choose(value:string) {
+    const query='option[value="'+value+'"]';
+    await until('choice '+value,()=>!!root.querySelector(query));
+    const select=root.querySelector(query)!.parentElement as HTMLSelectElement;
+    select.value=value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  await choose(projectId);
+  await until('create form',()=>!!root.querySelector('.create-deployment input'));
+  const input=root.querySelector<HTMLInputElement>('.create-deployment input')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'研发助手');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('name accepted',()=>!root.querySelector<HTMLButtonElement>('.create-deployment button')!.disabled);
+  click('创建部署');
+  await until('creation replay',()=>textIncludes('重试创建'));
+  click('重试创建');
+  await choose(option.option_id);
+  await until('option selected',()=>textIncludes(option.execution_target_id));
+  click('保存草稿');
+  await until('new draft saved',()=>textIncludes('草稿保存已确认。'));
+  click('发布已保存草稿');
+  await choose(member);
+  await until('first grant enabled',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='授权并准备实例' && !b.disabled));
+  click('授权并准备实例');
+  await until('new preparation visible',()=>textIncludes('等待准备') && textIncludes(preparationId));
+  if (firstGrants!==1) throw Error('expected exactly one grant');
+  tree.unmount();
+  return true;
+}

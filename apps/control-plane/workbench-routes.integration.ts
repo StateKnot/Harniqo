@@ -137,7 +137,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/015-deployment-directory.sql', './workbench-store/016-deployment-configuration.sql',
       './workbench-store/017-configured-execution.sql', './workbench-store/018-managed-preparations.sql',
       './workbench-store/019-runner-registration.sql','./workbench-store/020-runner-dispatch.sql','./workbench-store/021-vm-runner-leases.sql',
-      './workbench-store/022-workspace-model-authority.sql',
+      './workbench-store/022-workspace-model-authority.sql', './workbench-store/023-project-deployments.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -824,7 +824,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
       await verifyConfigurationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
         origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
-        bearer, otherPrincipal, principalId, epoch, ownerUrl);
+        bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl);
       await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
         platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
         { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl });

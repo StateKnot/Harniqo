@@ -49,3 +49,21 @@ export function createPreparation(db:Db,scope:Scope,deployment:string,key:string
 export function changePreparation(db:Db,scope:Scope,deployment:string,id:string,key:string,action:'retry'|'cleanup',input:{expected_revision:number}) {
   return command(db,scope,deployment,key,action,id,null,input.expected_revision);
 }
+
+export function listFirstPreparationMembers(db:Db,scope:Scope,deployment:string,after:string|null,limit:number) {
+  return inScope(db,scope,async tx => {
+    type Members={members:{principal_id:string}[];next_cursor:string|null};
+    const {rows}=await sql<{result:Result<Members>}>`SELECT harniqo.first_preparation_members(
+      ${scope.projectId}::uuid,${deployment}::uuid,${after}::uuid,${limit}::int) AS result`.execute(tx);
+    return unwrap(rows[0]!.result);
+  });
+}
+
+export function grantFirstPreparation(db:Db,scope:Scope,deployment:string,key:string,input:{principal_id:string;deployment_revision_id:string}) {
+  return inScope(db,scope,async tx => {
+    const {rows}=await sql<{result:Result<ManagedPreparation>}>`SELECT harniqo.grant_first_preparation(
+      ${scope.projectId}::uuid,${deployment}::uuid,${input.principal_id}::uuid,${input.deployment_revision_id}::uuid,
+      ${key}::text,${scope.platformEpoch}::uuid) AS result`.execute(tx);
+    return unwrap(rows[0]!.result);
+  });
+}
