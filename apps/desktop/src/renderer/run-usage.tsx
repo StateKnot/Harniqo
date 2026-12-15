@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { GatewayBudget, HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const counts = new Intl.NumberFormat('zh-CN');
 const recordedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -63,6 +63,23 @@ function Allocation({ record }: { record: HarnessEnvironmentUsage }) {
   </li>;
 }
 
+function Gateway({ budget }: { budget: GatewayBudget }) {
+  const pending = budget.authorizedRequests - budget.confirmedResponses;
+  return <section aria-label="受管模型网关">
+    <h4>受管模型网关</h4>
+    <dl className="run-usage-fields">
+      <div><dt>已授权请求</dt><dd>{counts.format(budget.authorizedRequests)} / {counts.format(budget.maxRequests)}</dd></div>
+      <div><dt>响应未确认</dt><dd>{counts.format(pending)}</dd></div>
+      <div><dt>已预留输出 tokens</dt><dd>{counts.format(budget.reservedOutputTokens)} / {counts.format(budget.maxOutputTokens)}</dd></div>
+      <div><dt>单次输出上限</dt><dd>{counts.format(budget.maxRequestTokens)} tokens</dd></div>
+    </dl>
+    {budget.lastDenial && <p role="status">{budget.lastDenial === 'request_limit' ?
+      '最近一次请求被拒绝，已达调用次数上限。' : '最近一次请求被拒绝，剩余输出额度不足。'}</p>}
+    <p>每次按请求允许的最大输出预留。预留数与模型实际生成量分开记录，输入 token 和费用另计。</p>
+    {pending > 0 && <p>未确认的请求可能仍在处理或缺少完整回执，继续占用本次额度。</p>}
+  </section>;
+}
+
 const issues: Record<string, string> = {
   access_denied: '当前账号无权查看这次运行的用量。',
   sign_in_required: '登录已过期，请重新登录后查看用量。',
@@ -82,9 +99,10 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   }, [runId, cursor]);
   if (!page) return <p role="status">正在读取用量…</p>;
   if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
-  if (!page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
+  if (!page.gateway && !page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
     ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
   return <>
+    {page.gateway ? <Gateway budget={page.gateway} /> : <p>没有受管模型网关记录，无法确认调用次数和输出限制。</p>}
     {!page.records.length && <p>尚无模型用量记录，token 数和模型费用均未知。</p>}
     <ul className="run-usage-records">
       {page.records.map(record => <Observation key={record.id} record={record} />)}

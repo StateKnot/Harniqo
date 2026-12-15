@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
-import { authorizeModel } from '../workspace-model.ts';
+import { authorizeModel, modelDispatch } from '../workspace-model.ts';
 import { commitRunnerEvents, claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { assignmentArtifacts } from './artifacts.ts';
@@ -13,12 +13,13 @@ type Setup = {
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string}};
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
+  usage(run:string):Promise<{gateway:object}>;
   history(run:string):Promise<{run:{state:string};output?:{text:string}}>;
 };
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history}:Setup) {
+export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -31,6 +32,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
     VALUES($1,$2,$3,$4,$5,1,$6,$7,'fixture',clock_timestamp()+interval '1 hour',gen_random_uuid(),$6,$8,$9,1,clock_timestamp()+interval '30 seconds')
     RETURNING runner_id`,[organizationId,projectId,executionTargetId,pool,epoch,randomBytes(32).toString('hex'),fp,build,policy]);
+  const limits={max_requests:2,max_request_tokens:4,max_output_tokens:4};
   const admin = await owner.connect();
   try {
     await admin.query('BEGIN');
@@ -38,10 +40,12 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
       runtimeInstanceId,sessionId:session,workspaceId:workspace,inputSnapshotId:snapshot,platformEpoch:epoch});
     await manageVmRoute(admin,'runner-vm-route',{organization_id:organizationId,project_id:projectId,session_id:session,
       pool_id:pool,platform_epoch:epoch,runner_id:reg.runner_id,...slot,image_digest:published.option.image_digest,
-      issuer_id:issuer,recovery_generation:1});
+      issuer_id:issuer,recovery_generation:1,model_limits:limits});
     await admin.query('COMMIT');
   } catch(error) { await admin.query('ROLLBACK'); throw error; } finally { admin.release(); }
-  const current=async()=> (await gateway.query('SELECT harniqo.current_workspace_model($1) AS scope',[slot.resource_id])).rows[0].scope;
+  const current=modelDispatch(gateway,slot.resource_id).current;
+  await assert.rejects(gateway.query('SELECT harniqo.current_workspace_model($1::uuid)',[slot.resource_id]),{code:'42883'});
+  await assert.rejects(gateway.query('SELECT harniqo.workspace_model_authority($1)',[slot.resource_id]),{code:'42501'});
   assert.equal(await current(),null);
   await assert.rejects(gateway.query('SELECT * FROM harniqo.runner_assignments'),{code:'42501'});
   const args=[runner,fp,epoch,build,policy] as const;
@@ -50,6 +54,8 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
   let lastGeneration=0;
   for (const abandon of [false,true]) {
     const {run_id}=await submit(session,snapshot);
+    const empty={...limits,authorized_requests:0,confirmed_responses:0,reserved_output_tokens:0};
+    assert.deepEqual((await readUsage(run_id)).gateway,empty);
     assert.equal(await claimAssignment(...args,randomUUID(),[proof]),null);
     const requestId=randomUUID();
     const a=await claimAssignment(...args,requestId,[proof],keys);
@@ -72,15 +78,31 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     const modelKey=randomBytes(32);
     const credential=workspaceModelCredential(modelKey,assignment);
     const guest='10.11.12.2', path='/v1/chat/completions';
-    const authorize=authorizeModel({guest,path,endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref},modelKey,current);
+    const authorize=authorizeModel({guest,path,endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref},modelKey,modelDispatch(gateway,slot.resource_id));
     const controller=new AbortController();
     const request={peerAddress:guest,credential,method:'POST' as const,path,headers:{'content-type':'application/json'},
       body:Buffer.from(JSON.stringify({model:published.option.model}))};
     assert.equal(await authorize({...request,peerAddress:'10.11.12.6'},controller.signal),null);
     assert.equal(await authorize({...request,credential:'0'.repeat(64)},controller.signal),null);
-    const permit=await authorize(request,controller.signal);
+    const invoke=(options:object)=>authorize({...request,body:Buffer.from(JSON.stringify({model:published.option.model,...options}))},controller.signal);
+    for (const invalid of [{n:2},{best_of:2},{max_completion_tokens:1,max_tokens:2},{max_tokens:0}]) {
+      assert.equal(await invoke(invalid),null);
+    }
+    const permit=await invoke(abandon ? {} : {max_tokens:1});
     assert.ok(permit);
+    assert.equal(permit.completionTokens,abandon?4:1);
     assert.equal(await permit.confirmCurrent(controller.signal),true);
+    assert.equal(await permit.confirmCurrent(controller.signal),false,'cannot dispatch twice with one permit');
+    await permit.responseReceived!();
+    await permit.responseReceived!();
+    const more=await Promise.all([invoke({max_completion_tokens:20}),invoke({max_completion_tokens:20})]);
+    const confirmations=await Promise.all(more.map(next=>next!.confirmCurrent(controller.signal)));
+    assert.equal(confirmations.filter(Boolean).length,abandon?0:1);
+    if (!abandon) assert.equal(more[0]?.completionTokens,3);
+    const budget={...limits,authorized_requests:abandon?1:2,confirmed_responses:1,reserved_output_tokens:4,
+      last_denial:abandon?'output_limit':'request_limit'};
+    assert.deepEqual((await readUsage(run_id)).gateway,budget);
+    assert.equal(await modelDispatch(gateway,slot.resource_id).reserve(randomUUID(),randomUUID(),1),false);
     const terminal={native_session_id:assignment.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex'),
       state:'succeeded' as const,output_text:'workspace reply',stop_proof:{resource_identity:slot.resource_id,
         runtime_instance_id:runtimeInstanceId,attempt_id:assignment.attemptId,writer_exited:true as const}};
@@ -131,6 +153,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
       const usage=await owner.query('SELECT precision,served_model,input_tokens FROM harniqo.attempt_model_usage WHERE run_id=$1',[run_id]);
       assert.deepEqual(usage.rows,[{precision:'unknown',served_model:'fixture/unknown-counts',input_tokens:null}]);
     }
+    assert.deepEqual((await readUsage(run_id)).gateway,budget);
     const item=await history(run_id);
     assert.equal(item.run.state,abandon?'failed':'succeeded');
     if (!abandon) assert.equal(item.output?.text,terminal.output_text);

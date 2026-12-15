@@ -5517,6 +5517,65 @@
         "organization_concurrency_exhausted": true
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "run-usage-pending-gateway",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "request_limit"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "run-usage-invalid-denial",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "other"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "run-usage-no-request-ceiling",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 0,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "request_limit"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "minimum"
     }
   ]
 }

@@ -9,7 +9,7 @@ import { Writable } from 'node:stream';
 import type { Duplex } from 'node:stream';
 import type { IncomingHttpHeaders } from 'node:http';
 import { UpstreamTransport, EgressTransportError } from './transport.ts';
-import { listenGuestEgress } from './guest-ingress.ts';
+import { completionCeiling, listenGuestEgress } from './guest-ingress.ts';
 import type { GuestIngressOptions } from './guest-ingress.ts';
 import { AddressPolicy, canonicalAddress, PolicyError } from './policy.ts';
 import type { Destination, Limits, Route, ExchangeRequest, TransportOptions } from './types.ts';
@@ -318,6 +318,27 @@ test('guest ingress authenticates each native TLS request and forwards only the 
   assert.equal(secretReads, 1);
   assert.equal(seen.at(-1)?.headers.authorization, 'Bearer fixture-only-value');
   assert.equal(admissions, 3);
+});
+
+test('chat caps reach the TLS upstream and denied requests never produce a transport receipt', async t => {
+  let authorized = 0, received = 0;
+  const ingress = await listenGuestEgress({ host: '127.0.0.1', port: guestPort, key: keyBytes, cert: ca,
+    transport: transport(), normalizeJson: true, authorize: async invocation => {
+      const completionTokens = completionCeiling(JSON.parse(invocation.body.toString()), 7);
+      return completionTokens ? { routeId: 'fixture', expiresAtMs: Date.now() + 5000, revoked: new AbortController().signal,
+        completionTokens, confirmCurrent: async () => ++authorized <= 3, responseReceived: async () => { received++; } } : null;
+    } });
+  t.after(() => ingress.close());
+  const start = seen.length;
+  const invoke = (fields: object) => guestRequest('/ok', { authorization: 'Bearer ' + guestToken },
+    Buffer.from(JSON.stringify({ model: 'test', ...fields })));
+  assert.equal((await invoke({n:2})).status,403);
+  assert.deepEqual(JSON.parse((await invoke({})).body.toString()),{model:'test',max_tokens:7});
+  assert.deepEqual(JSON.parse((await invoke({max_tokens:2})).body.toString()),{model:'test',max_tokens:2});
+  assert.deepEqual(JSON.parse((await invoke({max_completion_tokens:90})).body.toString()),{model:'test',max_completion_tokens:7});
+  assert.equal((await invoke({})).status,403);
+  assert.equal(seen.length-start,3);
+  assert.equal(received,3);
 });
 
 test('guest ingress fails closed on expired permits and current authority failures', async t => {

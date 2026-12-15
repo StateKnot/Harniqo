@@ -298,7 +298,10 @@ async function environmentUsage() {
     readHarnessRunUsage: async id => {
       if (id !== runId) throw Error('wrong usage scope');
       reads++;
-      return { ok: true, records: [], nextCursor: null, environments: [reads === 1 ? claim :
+      return { ok: true, records: [], nextCursor: null, gateway: {
+        maxRequests: 2, maxRequestTokens: 4, maxOutputTokens: 6, authorizedRequests: 2, reservedOutputTokens: 5,
+        confirmedResponses: reads === 1 ? 1 : 2, lastDenial: 'request_limit',
+      }, environments: [reads === 1 ? claim :
         { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973, cost: price }] };
     },
   };
@@ -308,9 +311,11 @@ async function environmentUsage() {
   await until('usage entry', () => textIncludes('本次用量'));
   root.querySelector<HTMLElement>('.run-usage > summary')!.click();
   await until('allocation before model receipt', () => textIncludes('等待释放') && textIncludes('尚无模型用量记录')
+    && textIncludes('响应未确认1') && textIncludes('已预留输出 tokens5 / 6') && textIncludes('已达调用次数上限')
     && textIncludes('2 vCPU') && textIncludes('环境费用未知') && !textIncludes('0 毫秒'));
   click('刷新用量');
   await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
+    && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
     && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
   tree.unmount();
   return true;

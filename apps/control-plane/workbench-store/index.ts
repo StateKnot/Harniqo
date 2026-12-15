@@ -425,8 +425,13 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
     // Every Attempt has one allocation, including those with no native model
     // receipt. Page claims first so later token reports never split an Attempt.
     type Usage = { attempt_id: string };
-    const result = await sql<{ environment: Usage | null; model: Usage | null }>`
-      SELECT CASE WHEN e.attempt_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+    const result = await sql<{ environment: Usage | null; model: Usage | null; gateway: object | null }>`
+      SELECT CASE WHEN b.run_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+          'max_requests', b.max_requests, 'max_request_tokens', b.max_request_tokens, 'max_output_tokens', b.max_output_tokens,
+          'authorized_requests', b.authorized_requests, 'confirmed_responses', b.confirmed_responses,
+          'reserved_output_tokens', b.reserved_output_tokens, 'last_denial', b.last_denial
+        )) END AS gateway,
+        CASE WHEN e.attempt_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
           'usage_id', e.usage_id, 'attempt_id', e.attempt_id, 'category', 'environment',
           'source', 'platform_allocation', 'precision', CASE WHEN e.duration_ms IS NULL THEN 'unknown' ELSE 'actual' END,
           'allocated_at', to_char(e.allocated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -461,6 +466,7 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
            (r.organization_id, r.project_id, r.principal_id, r.id)
         ${after ? sql`AND e.attempt_id > ${after}::uuid` : sql``}
       LEFT JOIN harniqo.run_rate_snapshots p ON p.run_id = r.id
+      LEFT JOIN harniqo.run_model_budgets b ON b.run_id = r.id
       LEFT JOIN LATERAL (
         SELECT a.* FROM harniqo.attempt_model_usage a
         WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
@@ -474,7 +480,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
     const page = result.rows.slice(0, limit);
     const environments = page.flatMap(row => row.environment ?? []);
     const records = page.flatMap(row => row.model ?? []);
-    return { run_id: runId.toLowerCase(), records, ...(environments.length && { environments }),
+    const gateway = result.rows[0]!.gateway;
+    return { run_id: runId.toLowerCase(), records, ...(environments.length && { environments }), ...(gateway && { gateway }),
       next_cursor: result.rows.length > limit ? environments.at(-1)!.attempt_id : null };
   });
 }

@@ -80,6 +80,13 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-route "$VM_RO
 | image_digest | Published Hermes container image ID including the `sha256:` prefix. The separate VM base digest is bound by the Broker descriptor. |
 | issuer_id | Broker issuer key fingerprint |
 | recovery_generation | Positive integer for this Broker state epoch. Start at 1 for a fresh workspace. |
+| model_limits | Optional object with all three positive integers `max_requests`, `max_request_tokens` and `max_output_tokens`. The defaults are 32, 4096 and 65536 respectively. |
+
+Each accepted VM Run freezes these gateway limits for its full lifetime. The operator can configure 1–10000 requests, 1–1048576 output tokens per request and a total output reservation up to 1000000000 tokens, at least as large as the per-request ceiling. Reusing a route with different limits fails. Use a new route to change policy. The platform counts gateway calls separately from Harness tool steps.
+
+The gateway permits one completion per request. It adds a missing `max_tokens` or tightens the supplied `max_tokens` or `max_completion_tokens` to the per-request and remaining Run allowance. It refuses conflicting caps and multiple candidates. Each dispatch consumes the maximum output reserved, even when the response is shorter, interrupted or lost. The receipt counts transport completion, including upstream error responses. Native usage and price estimates are tracked separately. These limits apply to managed workspace chat completions only. They do not bound input tokens, direct BYOK traffic or the provider bill.
+
+For migration 031, drain VM Runs and stop old workspace gateways first. The migration refuses active VM Runs. It assigns the documented defaults to pre-existing slots and retires the old scope read function. Start the matching gateway binary before resuming intake. Previously finished Runs keep their existing usage without retroactive gateway counters.
 
 The route becomes available after the authorized Supervisor offers that exact slot and deployment hash. A launch allocates a physical generation in PostgreSQL. Renewals and later Runs advance it, including across Supervisor restarts. Lease expiry keeps the writer reserved. Native completion also requires the Broker's signed observation of physical absence.
 

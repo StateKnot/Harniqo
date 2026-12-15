@@ -30,6 +30,9 @@ export type ExecutionPermit = Readonly<{
   routeId: string;
   expiresAtMs: number;
   revoked: AbortSignal;
+  /** Chat completions only. The listener may only add or tighten this ceiling. */
+  completionTokens?: number;
+  responseReceived?: () => Promise<void>;
   /** Checks the same decision against current authority before sending bytes. */
   confirmCurrent: (signal: AbortSignal) => Promise<boolean>;
 }>;
@@ -44,6 +47,25 @@ export type GuestIngressOptions = Readonly<{
   /** Returns a fresh decision for this exact invocation or null if it is denied. */
   authorize: (invocation: GuestInvocation, signal: AbortSignal) => Promise<ExecutionPermit | null>;
 }>;
+
+export function completionCeiling(payload: Record<string, unknown>, ceiling: number): number | null {
+  if (!Number.isSafeInteger(ceiling) || ceiling < 1 || (payload.n !== undefined && payload.n !== 1)
+    || payload.best_of !== undefined || (payload.max_tokens !== undefined && payload.max_completion_tokens !== undefined)) return null;
+  const requested = payload.max_tokens !== undefined ? payload.max_tokens : payload.max_completion_tokens;
+  if (requested === undefined || requested === null) return ceiling;
+  return typeof requested === 'number' && Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, ceiling) : null;
+}
+
+function cappedCompletion(body: Buffer, ceiling: number) {
+  const payload = JSON.parse(body.toString('utf8'));
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || completionCeiling(payload, ceiling) !== ceiling) {
+    throw new RequestError(400);
+  }
+  payload[payload.max_completion_tokens !== undefined ? 'max_completion_tokens' : 'max_tokens'] = ceiling;
+  const bounded = Buffer.from(JSON.stringify(payload));
+  if (bounded.length > MAX_BODY_BYTES) throw new RequestError(413);
+  return bounded;
+}
 
 class RequestError extends Error {
   readonly status: number;
@@ -179,7 +201,7 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       }
       abort.signal.throwIfAborted();
       phase = 'authority';
-      // A trusted authority can inspect bytes but cannot change what goes upstream.
+      // The authority sees a copy. Only the bounded chat completion cap can change.
       const permit = await authorize({ credential, peerAddress, method, path,
         headers: Object.freeze(forwarded), body: Buffer.from(body) }, abort.signal);
       abort.signal.throwIfAborted();
@@ -195,6 +217,10 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       revoked = signal;
       revoked.addEventListener('abort', deny, { once: true });
       expires = setTimeout(deny, Math.min(remaining, REQUEST_TIMEOUT_MS));
+      if (permit.completionTokens !== undefined) {
+        if (!options.normalizeJson) throw new RequestError(503);
+        body = cappedCompletion(body, permit.completionTokens);
+      }
       phase = 'upstream';
       downstream = new PassThrough();
       const sink = downstream;
@@ -211,6 +237,12 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
         return confirmed === true && !abort.signal.aborted && Date.now() < expiresAtMs;
       });
       await delivery;
+      if (permit.responseReceived) {
+        // A failed receipt write leaves the request unresolved. The HTTP
+        // response has already been delivered and must not be replayed.
+        try { await permit.responseReceived(); }
+        catch { console.error('Model response receipt unavailable'); }
+      }
     } catch (error) {
       if (!abort.signal.aborted) {
         let status = phase === 'authority' ? 503 : phase === 'request' ? 400 : 502;

@@ -3803,6 +3803,56 @@
           "items": {
             "$ref": "#/$defs/AttemptEnvironmentUsage"
           }
+        },
+        "gateway": {
+          "type": "object",
+          "properties": {
+            "max_requests": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "max_request_tokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            },
+            "max_output_tokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "authorized_requests": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "confirmed_responses": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "reserved_output_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "last_denial": {
+              "enum": [
+                "request_limit",
+                "output_limit"
+              ]
+            }
+          },
+          "required": [
+            "max_requests",
+            "max_request_tokens",
+            "max_output_tokens",
+            "authorized_requests",
+            "confirmed_responses",
+            "reserved_output_tokens"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

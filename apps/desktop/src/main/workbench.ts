@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -247,6 +247,23 @@ function modelCost(value: unknown, measurement: HarnessUsageRecord['measurement'
   const outputPerMillion = configurationText(cost.output_per_million, format);
   const units = BigInt(input) * scaled(inputPerMillion, 6) + BigInt(output) * scaled(outputPerMillion, 6);
   return { ...estimate(cost, units), inputPerMillion, outputPerMillion };
+}
+
+function gatewayBudget(value: unknown): GatewayBudget {
+  const raw = object(value);
+  const maxRequests = configurationNumber(raw.max_requests, 1, 10_000);
+  const maxOutputTokens = configurationNumber(raw.max_output_tokens, 1, 1_000_000_000);
+  const maxRequestTokens = configurationNumber(raw.max_request_tokens, 1, Math.min(1_048_576, maxOutputTokens));
+  const authorizedRequests = configurationNumber(raw.authorized_requests, 0, maxRequests);
+  const reservedOutputTokens = configurationNumber(raw.reserved_output_tokens, authorizedRequests,
+    Math.min(maxOutputTokens, authorizedRequests * maxRequestTokens));
+  const confirmedResponses = configurationNumber(raw.confirmed_responses, 0, authorizedRequests);
+  const lastDenial = raw.last_denial;
+  if (lastDenial !== undefined && lastDenial !== 'request_limit' && lastDenial !== 'output_limit') {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return { maxRequests, maxRequestTokens, maxOutputTokens, authorizedRequests, reservedOutputTokens, confirmedResponses,
+    ...(lastDenial && { lastDenial }) };
 }
 
 function environmentUsage(value: unknown): HarnessEnvironmentUsage {
@@ -1049,7 +1066,8 @@ export class DesktopWorkbench {
       if (attempts.size > 20 || (nextCursor !== null && nextCursor.toLowerCase() !== [...attempts].sort().at(-1))) {
         throw new WorkbenchError('invalid_workbench_response');
       }
-      return { records, ...(environments && { environments }), nextCursor };
+      const gateway = response.gateway === undefined ? undefined : gatewayBudget(response.gateway);
+      return { records, ...(environments && { environments }), ...(gateway && { gateway }), nextCursor };
     });
   }
 

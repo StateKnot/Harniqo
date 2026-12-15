@@ -328,9 +328,10 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
     await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
-    const gateway = new Pool({connectionString:env.gatewayUrl.href,max:1});
+    const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
       await verifyVmDispatch({owner,runner,gateway,assets,scope,published,
+        usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
         submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot},202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     } finally { await gateway.end(); }

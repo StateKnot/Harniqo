@@ -215,3 +215,18 @@ test('project budget is read only through a known deployment, validates its poli
   workspace.close();
   assert.deepEqual(await workspace.projectBudget(deployment), { ok: false, error: 'sign_in_required' });
 });
+
+test('gateway reservations remain distinct from measured tokens and reject impossible counters', async () => {
+  const gateway = { max_requests: 2, max_output_tokens: 6, max_request_tokens: 4,
+    authorized_requests: 2, confirmed_responses: 1, reserved_output_tokens: 5, last_denial: 'request_limit' };
+  let patch = {};
+  const workspace = await fixture(() => Response.json({ run_id: run, records: [], next_cursor: null, gateway: { ...gateway, ...patch } }));
+  assert.deepEqual(await workspace.usage(run, undefined), { ok: true, records: [], nextCursor: null, gateway: {
+    maxRequests: 2, maxOutputTokens: 6, maxRequestTokens: 4, authorizedRequests: 2, confirmedResponses: 1,
+    reservedOutputTokens: 5, lastDenial: 'request_limit' } });
+  for (patch of [{ authorized_requests: 3 }, { authorized_requests: 1 }, { confirmed_responses: 3 }, { max_request_tokens: 9 },
+    { reserved_output_tokens: 0 }, { reserved_output_tokens: 7 }, { last_denial: 'unexpected' }]) {
+    assert.deepEqual(await workspace.usage(run, undefined), { ok: false, error: 'invalid_workbench_response' });
+  }
+  workspace.close();
+});

@@ -171,7 +171,21 @@ export interface HarnessEnvironmentUsage {
   limits?: Pick<DeploymentConfigurationOption['limits'], 'vcpus' | 'memory_mib' | 'disk_mib'>;
   cost: 'unknown' | (RateEstimate & { environmentPerSecond: string });
 }
-export interface HarnessUsagePage { records: HarnessUsageRecord[]; environments?: HarnessEnvironmentUsage[]; nextCursor: string | null }
+export interface GatewayBudget {
+  maxRequests: number;
+  maxRequestTokens: number;
+  maxOutputTokens: number;
+  authorizedRequests: number;
+  reservedOutputTokens: number;
+  confirmedResponses: number;
+  lastDenial?: 'request_limit' | 'output_limit';
+}
+export interface HarnessUsagePage {
+  records: HarnessUsageRecord[];
+  environments?: HarnessEnvironmentUsage[];
+  gateway?: GatewayBudget;
+  nextCursor: string | null;
+}
 
 export interface HarnessToolResult {
   callId: string;
