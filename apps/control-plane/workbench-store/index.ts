@@ -343,6 +343,23 @@ export function listSessionRuns(
   });
 }
 
+// The last 12 retained summaries match the live desktop window. The extra
+// row distinguishes a longer history without scanning or counting all events.
+const terminalActivity = sql`CASE WHEN r.ended_at IS NOT NULL THEN (
+  SELECT jsonb_build_object('activity', jsonb_strip_nulls(jsonb_build_object(
+    'state', harniqo.terminal_activity_state(r.id), 'pruned', r.events_pruned_through > 0,
+    'has_earlier', count(*) > 12, 'tools', COALESCE(jsonb_agg(jsonb_build_object(
+      'tool_call_id', t.payload->'tool_call_id', 'outcome', t.payload->'outcome', 'elapsed_ms', t.payload->'elapsed_ms'
+    ) ORDER BY t.seq) FILTER (WHERE t.position <= 12), '[]'::jsonb)
+  ))) FROM (
+    SELECT e.seq, e.source->'payload' AS payload, row_number() OVER (ORDER BY e.seq DESC) AS position
+    FROM harniqo.run_events e
+    WHERE (e.organization_id,e.project_id,e.principal_id,e.run_id) = (r.organization_id,r.project_id,r.principal_id,r.id)
+      AND e.source->>'type'='tool.completed' AND e.seq > r.events_pruned_through
+    ORDER BY e.seq DESC LIMIT 13
+  ) t
+) ELSE '{}'::jsonb END`;
+
 export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
   includePrompt = false, includeOutput = false): Promise<object> {
   return inScope(db, scope, async (tx) => {
@@ -364,7 +381,8 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
       ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}
       ${includeOutput ? sql`|| CASE WHEN r.output_text IS NOT NULL THEN
         jsonb_build_object('output', jsonb_build_object('text', r.output_text, 'through_seq', r.last_seq))
-        ELSE '{}'::jsonb END` : sql``} AS snapshot
+        ELSE '{}'::jsonb END` : sql``}
+      ${includePrompt || includeOutput ? sql`|| ${terminalActivity}` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);
@@ -387,7 +405,10 @@ export async function readRunEvents(
         SELECT jsonb_agg(to_jsonb(e) ORDER BY e.seq) FROM (
           SELECT v.event_id, v.run_id, v.seq,
             to_char(v.persisted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS persisted_at,
-            v.platform, v.source
+            CASE WHEN v.platform->'payload'->>'state' IN ('succeeded','failed','cancelled') THEN
+              jsonb_set(v.platform, '{payload}', (v.platform->'payload') ||
+                jsonb_strip_nulls(jsonb_build_object('activity_state', harniqo.terminal_activity_state(r.id))))
+              ELSE v.platform END AS platform, v.source
           FROM harniqo.run_events v
           WHERE (v.organization_id, v.project_id, v.principal_id, v.run_id) =
             (r.organization_id, r.project_id, r.principal_id, r.id) AND v.seq > ${after}

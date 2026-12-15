@@ -5576,6 +5576,254 @@
       },
       "valid": false,
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "snapshot-activity-terminal",
+      "schema": "RunSnapshot",
+      "valid": true,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "succeeded",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": null,
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+          "ended_at": "2026-10-29T00:00:00Z"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "Persisted reply.",
+          "through_seq": 4
+        },
+        "activity": {
+          "state": "truncated",
+          "pruned": false,
+          "has_earlier": false,
+          "tools": [
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "snapshot-activity-tool-limit",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "succeeded",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": null,
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+          "ended_at": "2026-10-29T00:00:00Z"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "Persisted reply.",
+          "through_seq": 4
+        },
+        "activity": {
+          "state": "truncated",
+          "pruned": false,
+          "has_earlier": false,
+          "tools": [
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            },
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded"
+            }
+          ]
+        }
+      },
+      "expected_keyword": "maxItems"
+    },
+    {
+      "id": "snapshot-activity-raw-payload",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "succeeded",
+          "revision": 4,
+          "native_session": {
+            "harness_release_id": "00000000-0000-4000-8000-000000000014",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+            "instance_generation": 1,
+            "native_id": "synthetic-session-1",
+            "recovery_kind": "new"
+          },
+          "active_attempt_id": null,
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "started_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+          "ended_at": "2026-10-29T00:00:00Z"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "Persisted reply.",
+          "through_seq": 4
+        },
+        "activity": {
+          "state": "truncated",
+          "pruned": false,
+          "has_earlier": false,
+          "tools": [
+            {
+              "tool_call_id": "call-1",
+              "elapsed_ms": 12,
+              "outcome": "succeeded",
+              "result": "sensitive"
+            }
+          ]
+        }
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "status-activity-terminal",
+      "schema": "RunStatusPayload",
+      "valid": true,
+      "instance": {
+        "state": "failed",
+        "previous_state": "provisioning",
+        "run_revision": 3,
+        "activity_state": "limited"
+      }
+    },
+    {
+      "id": "status-activity-running",
+      "schema": "RunStatusPayload",
+      "valid": false,
+      "instance": {
+        "state": "running",
+        "previous_state": "provisioning",
+        "run_revision": 3,
+        "activity_state": "limited"
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

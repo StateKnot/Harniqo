@@ -5,6 +5,7 @@ import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
+import { RunActivity } from './run-activity';
 
 const maxInputLength = 16_384;
 const initialReconnectInterval = 1_000;
@@ -41,7 +42,6 @@ const errors: Record<string, string> = {
   run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
 
-const toolOutcomes = { succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消' } as const;
 
 const statusLabels: Record<HarnessRun['state'], string> = {
   accepted: '已受理',
@@ -489,12 +489,7 @@ export function Workbench() {
               <h4>执行中的回复</h4>
               <p>{run.preview}</p>
             </div>}
-            {run?.tools?.length ? <div className="workbench-turn">
-              <h4>最近的工具调用</h4>
-              <ul>{run.tools.map((tool, index) => <li key={index}>
-                <bdi>{tool.callId}</bdi> · {toolOutcomes[tool.outcome]} · {tool.elapsedMs} 毫秒
-              </li>)}</ul>
-            </div> : null}
+            {run && <RunActivity run={run} />}
             {run?.reply && <div className="workbench-turn workbench-reply">
               <h4>Hermes 回复</h4>
               <p>{run.reply}</p>

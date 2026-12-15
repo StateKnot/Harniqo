@@ -199,6 +199,33 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage };
 }
 
+function toolSummary(value: unknown): HarnessToolResult {
+  const item = object(value);
+  const outcomes = ['succeeded', 'failed', 'denied', 'cancelled'] as const;
+  const outcome = outcomes.find(value => value === item.outcome);
+  if (typeof item.tool_call_id !== 'string' || !item.tool_call_id.length || [...item.tool_call_id].length > 256 || !outcome
+    || typeof item.elapsed_ms !== 'number' || !Number.isSafeInteger(item.elapsed_ms) || item.elapsed_ms < 0 || item.elapsed_ms > 604800000) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return { callId: item.tool_call_id.replace(/[\p{Cc}\p{Cf}]/gu, '�'), outcome, elapsedMs: item.elapsed_ms };
+}
+
+function activityState(value: unknown): NonNullable<HarnessRun['activityState']> {
+  if (value === 'closed' || value === 'limited' || value === 'truncated' || value === 'unavailable') return value;
+  throw new WorkbenchError('invalid_workbench_response');
+}
+
+function restoreActivity(run: HarnessRun, value: unknown) {
+  const item = object(value);
+  if (!['succeeded','failed','cancelled'].includes(run.state) || !Array.isArray(item.tools) || item.tools.length > maxVisibleTools
+    || typeof item.pruned !== 'boolean' || typeof item.has_earlier !== 'boolean'
+    || (item.has_earlier && item.tools.length !== maxVisibleTools)) throw new WorkbenchError('invalid_workbench_response');
+  if (item.state !== undefined) run.activityState = activityState(item.state);
+  if (item.pruned) run.eventsPruned = true;
+  if (item.has_earlier) run.hasEarlierTools = true;
+  if (item.tools.length) run.tools = item.tools.map(toolSummary);
+}
+
 function usageTime(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(value)
@@ -1226,6 +1253,7 @@ export class DesktopWorkbench {
       run.configuration = { revisionId: identifier(raw.configuration_revision_id),
         deploymentRevisionId: location.deploymentRevisionId, sha256: raw.configuration_sha256 };
     }
+    if (snapshot.activity !== undefined) restoreActivity(run, snapshot.activity);
     // Concurrent detail readers must not replace a newer revision with an older response.
     if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
     if (['succeeded', 'failed', 'cancelled'].includes(state)) {
@@ -1399,6 +1427,10 @@ export class DesktopWorkbench {
       || revision < 1 || (revision === run.revision && state !== run.state)) {
       throw new WorkbenchError('invalid_workbench_response');
     }
+    if (payload.activity_state !== undefined) {
+      if (!['succeeded', 'failed', 'cancelled'].includes(state)) throw new WorkbenchError('invalid_workbench_response');
+      if (revision >= run.revision!) run.activityState = activityState(payload.activity_state);
+    }
     if (revision > run.revision!) {
       Object.assign(run, { revision, state });
       if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
@@ -1418,14 +1450,8 @@ export class DesktopWorkbench {
       throw new WorkbenchError('invalid_workbench_response');
     }
     if (source.type === 'tool.completed') {
-      const item = object(source.payload);
-      const outcomes = ['succeeded', 'failed', 'denied', 'cancelled'] as const;
-      const outcome = outcomes.find(value => value === item.outcome);
-      if (typeof item.tool_call_id !== 'string' || !item.tool_call_id.length || [...item.tool_call_id].length > 256 || !outcome
-        || typeof item.elapsed_ms !== 'number' || !Number.isSafeInteger(item.elapsed_ms) || item.elapsed_ms < 0 || item.elapsed_ms > 604800000) {
-        throw new WorkbenchError('invalid_workbench_response');
-      }
-      const tool: HarnessToolResult = { callId: item.tool_call_id.replace(/[\p{Cc}\p{Cf}]/gu, '�'), outcome, elapsedMs: item.elapsed_ms };
+      const tool = toolSummary(source.payload);
+      if ((run.tools?.length ?? 0) >= maxVisibleTools) run.hasEarlierTools = true;
       run.tools = [...(run.tools ?? []).slice(1 - maxVisibleTools), tool];
       return true;
     }

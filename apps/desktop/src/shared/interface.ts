@@ -203,6 +203,9 @@ export interface HarnessRun {
   reply?: string;
   preview?: string;
   tools?: HarnessToolResult[];
+  activityState?: 'closed' | 'limited' | 'truncated' | 'unavailable';
+  eventsPruned?: boolean;
+  hasEarlierTools?: boolean;
   message?: string;
 }
 

@@ -93,6 +93,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.run_rate_snapshots') IS NOT NULL
         AND to_regprocedure('harniqo.project_run_budget(uuid)') IS NOT NULL
         AND to_regclass('harniqo.run_model_budgets') IS NOT NULL
+        AND to_regprocedure('harniqo.terminal_activity_state(uuid)') IS NOT NULL
         AND to_regclass('harniqo.deployment_admissions') IS NOT NULL
         AND to_regclass('harniqo.deployment_directory_names') IS NOT NULL
         AND to_regprocedure('harniqo.read_deployment_configuration(uuid,uuid)') IS NOT NULL

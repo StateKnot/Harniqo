@@ -188,7 +188,9 @@ test('bounds live previews, exposes only tool summaries, and replaces preview wi
   assert.equal(live.preview?.length, 65_536);
   assert.ok(live.preview?.startsWith('…') && live.preview.endsWith('还在检查'));
   assert.equal(live.reply, '');
-  const tools = (await read()).tools!;
+  const progress = await read();
+  assert.equal(progress.hasEarlierTools, true);
+  const tools = progress.tools!;
   assert.equal(tools.length, 12);
   assert.deepEqual(tools[0], { callId: 'call-6', outcome: 'succeeded', elapsedMs: 21 });
   const final = await read();
@@ -210,6 +212,40 @@ test('rejects a foreign source scope, a conflicting reused sequence or event ide
       : new Response(original + invalid, { headers }));
     assert.ok((await workbench.follow(runId, reader)).ok);
     assert.deepEqual(await workbench.follow(runId, reader), { ok: false, error: 'invalid_workbench_response' });
+    workbench.close();
+  }
+});
+
+test('reopening a terminal snapshot restores retained tool summaries and reports lost capture independently of final text', async () => {
+  const tool = { tool_call_id: 'call-1', elapsed_ms: 35, outcome: 'failed', raw_output: 'never forward to the renderer' };
+  const activity = { state: 'truncated', tools: [tool], has_earlier: false, pruned: true };
+  let page = { ...snapshot('succeeded', 3, 8, '独立回复'), activity };
+  const workspace = await fixture(() => Response.json(page));
+  const read = () => workspace.follow(runId, reader);
+  const result = await read();
+  assert.ok(result.ok);
+  assert.equal(result.run.reply, '独立回复');
+  assert.equal(result.run.eventsPruned, true);
+  assert.equal(result.run.activityState, 'truncated');
+  assert.deepEqual(result.run.tools, [{ callId: 'call-1', elapsedMs: 35, outcome: 'failed' }]);
+  for (const patch of [{ state: 'fabricated' }, { tools: Array(13).fill(tool) }, { has_earlier: true },
+    { tools: [{ ...tool, elapsed_ms: -1 }] }]) {
+    page = { ...page, activity: { ...activity, ...patch } };
+    assert.deepEqual(await read(), { ok: false, error: 'invalid_workbench_response' });
+  }
+  workspace.close();
+});
+
+test('terminal events carry capture limitations without replacing the final text', async () => {
+  for (const activity_state of ['limited', 'unavailable', 'truncated']) {
+    const workbench = await fixture(url => url.pathname === path ? Response.json(snapshot('running', 2, 2, '')) :
+      new Response(delta(3, '终态') + frame(4, { platform: { type: 'run.status_changed',
+        payload: { state: 'succeeded', run_revision: 3, activity_state } } }), { headers }));
+    assert.ok((await workbench.follow(runId, reader)).ok);
+    const terminal = await workbench.follow(runId, reader);
+    assert.ok(terminal.ok);
+    assert.equal(terminal.run.activityState, activity_state);
+    assert.equal(terminal.run.reply, '终态');
     workbench.close();
   }
 });

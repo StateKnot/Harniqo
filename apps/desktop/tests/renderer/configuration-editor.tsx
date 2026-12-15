@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { RunActivity } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
@@ -156,7 +157,8 @@ async function run() {
   const firstGrant=await emptyProject();
   const uploadRecovery=await interruptedUpload();
   const allocation=await environmentUsage();
-  return { allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const activity = await retainedActivity();
+  return { activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -317,6 +319,23 @@ async function environmentUsage() {
   await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
     && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
     && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
+  tree.unmount();
+  return true;
+}
+
+async function retainedActivity() {
+  const tree = createRoot(root);
+  const run = { id: crypto.randomUUID(), deploymentId, state: 'succeeded' as const, reply: '独立回复' };
+  tree.render(<RunActivity run={{ ...run, activityState: 'truncated', eventsPruned: true,
+    tools: [{ callId: 'read_attachment', outcome: 'succeeded', elapsedMs: 15 }] }} />);
+  await until('history gap and retained tools', () => textIncludes('记录有缺口') && textIncludes('已过保留期')
+    && textIncludes('read_attachment') && textIncludes('成功') && textIncludes('单独保存的最终回复'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'limited' }} />);
+  await until('capture limit replaces previous tools', () => !textIncludes('read_attachment') && textIncludes('已达到采集上限'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'unavailable' }} />);
+  await until('unknown capture', () => textIncludes('无法确认全部工具调用'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'closed' }} />);
+  await until('no warning for a complete empty record', () => root.textContent === '');
   tree.unmount();
   return true;
 }

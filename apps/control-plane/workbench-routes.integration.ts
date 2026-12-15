@@ -142,6 +142,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/026-runner-events.sql', './workbench-store/027-runner-model-usage.sql',
       './workbench-store/028-attempt-environment-usage.sql', './workbench-store/029-run-rate-cards.sql',
       './workbench-store/030-project-run-budget.sql', './workbench-store/031-workspace-model-budgets.sql',
+      './workbench-store/032-run-activity.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -750,6 +751,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.partialDeepStrictEqual(await expiredStream.json(), { code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' });
     const resynced = await (await http(outputPath, bearer)).json();
     assert.partialDeepStrictEqual(resynced, {
+      activity: { pruned: true, tools: [], has_earlier: false },
       run: outputSnapshot.run, prompt: submission.prompt, last_seq: outputSnapshot.last_seq, output: outputSnapshot.output,
     });
     const tail = await http(runPath(receipt.run_id) + '/events?after=' + outputSnapshot.last_seq, bearer);

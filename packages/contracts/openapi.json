@@ -5580,6 +5580,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 512
+          },
+          "activity_state": {
+            "enum": [
+              "closed",
+              "truncated",
+              "limited",
+              "unavailable"
+            ]
           }
         },
         "required": [
@@ -5615,6 +5623,24 @@
               "properties": {
                 "run_revision": {
                   "minimum": 2
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "activity_state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ]
                 }
               }
             }
@@ -6483,6 +6509,65 @@
               "through_seq"
             ],
             "additionalProperties": false
+          },
+          "activity": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "enum": [
+                  "closed",
+                  "truncated",
+                  "limited",
+                  "unavailable"
+                ]
+              },
+              "pruned": {
+                "type": "boolean"
+              },
+              "has_earlier": {
+                "type": "boolean"
+              },
+              "tools": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool_call_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        "denied",
+                        "cancelled"
+                      ]
+                    },
+                    "elapsed_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800000
+                    }
+                  },
+                  "required": [
+                    "tool_call_id",
+                    "outcome",
+                    "elapsed_ms"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "pruned",
+              "has_earlier",
+              "tools"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -6492,7 +6577,31 @@
           "pending_approvals",
           "pending_inputs"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "activity"
+              ]
+            },
+            "then": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "EventPage": {
         "type": "object",

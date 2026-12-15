@@ -232,7 +232,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(starts,1);
     assert.ok(stops>=1);
     const {events:feed}=await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100') as {events:{
-      source?:{type:string;payload:{text?:string}};platform?:{type:string;payload:{state?:string}}}[]};
+      source?:{type:string;payload:{text?:string}};platform?:{type:string;payload:{state?:string;activity_state?:string}}}[]};
     const closed=feed.findIndex(e=>e.platform?.payload.state==='succeeded');
     assert.ok(closed>0);
     assert.equal(feed.slice(0,closed).filter(e=>e.source?.type==='text.delta').map(e=>e.source!.payload.text).join(''),answer);
@@ -249,6 +249,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       [{tool_call_id:'read_attachment',elapsed_ms:15,outcome:'succeeded'}]);
     assert.ok(!JSON.stringify(feed).includes('unprojected'));
     assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
+    assert.deepEqual((await client(runUrl)).activity,{state:'closed',has_earlier:false,pruned:false,
+      tools:[{tool_call_id:'read_attachment',elapsed_ms:15,outcome:'succeeded'}]});
+    assert.equal(feed[closed]?.platform?.payload.activity_state,'closed');
     const {artifacts}=await client(env.projectUrl+'/runs/'+run_id+'/artifacts');
     const firstUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
     assert.equal(firstUsage.environments.length,1);
