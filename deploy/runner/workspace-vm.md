@@ -35,7 +35,7 @@ The outer VM has two vCPUs, 4096 MiB RAM and a 5120 MiB host memory ceiling with
 
 For workspaces requested from the desktop, follow the [managed Linux host procedure](../workbench/managed-host.md#configure-the-linux-host) after verifying the base. The steps below describe an individually pinned static route.
 
-1. Apply workbench migrations through 034. Use the [configuration binding command](../workbench/README.md#bind-a-published-hermes-configuration-to-a-private-session) for a fresh personal Session. Publish the actual inner image ID and matching resource limits. Reserve a unique resource UUID, private /30 and two permitted ports in 10000–10100 excluding 10023. Do not add an external route, DNS or NAT to that bridge.
+1. Apply all workbench migrations from the same checkout, including 034 for managed placement and 035 for spending controls. Use the [configuration binding command](../workbench/README.md#bind-a-published-hermes-configuration-to-a-private-session) for a fresh personal Session. Publish the actual inner image ID and matching resource limits. Reserve a unique resource UUID, private /30 and two permitted ports in 10000–10100 excluding 10023. Do not add an external route, DNS or NAT to that bridge.
 2. In a fresh, owner-only directory under images/vm, prepare mode-0600 files guest.pem and guest.key (server certificate with guest IP SAN), controller.pem and controller-ca.pem (the Supervisor's public leaf and direct issuer), gateway-ca.pem (the public trust root for the model gateway), model.key (unique 32 random bytes shared with this slot's host gateway) and guest.json. Set the JSON fields as follows.
 
 | Field | Source |
