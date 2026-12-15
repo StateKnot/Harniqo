@@ -1,0 +1,32 @@
+{
+  "task": "M2-07",
+  "source": "c6b7eb04b4727c9751031cbb661a32a3d8ef7bd9",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "客户端可向具备文件能力的 Runner 下发冻结附件。控制面逐文件核对租约和快照，连接器在启动前校验完整性。",
+  "regression": {
+    "scope": "Local PostgreSQL/HTTPS/JWT/mTLS/S3 HTTP with controlled native Hermes fixture",
+    "databaseVersion": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+    "imageId": "sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+    "modelCalls": 0,
+    "testExitCode": 0,
+    "testLogSha256": "f68f6ac01568e4b3bed3f737a09c7daf21f605a31f13835d77c2799af098b372"
+  },
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/mTLS 与受控 S3、原生执行替身验证 300123 字节分块输入一致。",
+    "拒绝快照外文件和错误租约世代，控制面类型检查和 5 项 Supervisor 回归通过。"
+  ],
+  "contracts": {
+    "definitions": 110,
+    "paths": 47,
+    "operations": 52,
+    "fixture_count": 225,
+    "status": "passed"
+  },
+  "supervisor_log_sha256": "5c37ed80d074e2037138c476024a7ee2869fa24831cbad9cd6d0ccca5bb1111d",
+  "remaining": [
+    "Runner 产物回传",
+    "原生写产物工具容量及类型限制"
+  ],
+  "consolidated_acceptance": "指定环境安装版、真实模型与存储、Linux 工作区 VM、故障恢复、跨项目隔离、容量和大文件。"
+}
