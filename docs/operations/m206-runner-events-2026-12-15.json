@@ -1,0 +1,21 @@
+{
+  "task": "M2-06",
+  "source": "65f6e2e9931a51a2512e276cc6ba6188fbe5ed34",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台在执行中可读文本预览和工具结果。单次指派只保留一批待确认事件，重启后先重传，再从已确认的原生游标继续。最终回复独立核实。",
+  "checks": [
+    "PostgreSQL 17.11、HTTPS/mTLS 和受控原生端验证了任务仍在运行时查询工具结果、提交回执丢失后无重复、私有帧过滤和终态正文。",
+    "数据库拒绝序号缺口、跨 Run 和同批改写。SQLite 重开后拒绝跨流、跨租约和越界确认，3 个定向 Supervisor 用例通过。",
+    "控制面类型与 233 个契约用例通过。本轮未部署或调用模型。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-runner-events.json": "20ea4c7065bbb59f6f5e685e59c14f3dafc269dd19a573a5e610f8f609d0ffc7",
+    "m206-batch-contracts.json": "7ff774896bfd31191112210781b1a767f4c35ecc8cb4ca3dd2271ae26e72f291",
+    "m206-supervisor-events.log": "4d00dc6d1aa1bb716b6480f4e8a6742fb9501ce8ae827cc406e77e10a4bd06c9"
+  },
+  "remaining": [
+    "本次覆盖 Hermes 预览和工具结果，审批、交互和完整轨迹展示按 M3 开发。",
+    "集中验收包括指定环境断网重启、原生事件窗口截断、三端安装版和高事件量恢复。"
+  ]
+}
