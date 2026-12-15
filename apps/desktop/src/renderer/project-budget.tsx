@@ -5,6 +5,7 @@ const count = new Intl.NumberFormat('zh-CN');
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
 
 function BudgetSummary({ budget }: { budget: ProjectRunBudget }) {
+  const { spend } = budget;
   const left = budget.runLimit - budget.admittedRuns;
   const available = Math.max(0, budget.concurrentLimit - budget.activeReservations);
   return <>
@@ -13,6 +14,15 @@ function BudgetSummary({ budget }: { budget: ProjectRunBudget }) {
       <div><dt>可用并发位</dt><dd>{count.format(available)} / {count.format(budget.concurrentLimit)}</dd></div>
       <div><dt>已占用</dt><dd>{count.format(budget.activeReservations)}</dd></div>
     </dl>
+    {spend && <>
+      <dl className="admission-facts">
+        <div><dt>可用金额</dt><dd>{spend.remaining} {spend.currency}</dd></div>
+        <div><dt>已预留</dt><dd>{spend.held} {spend.currency}</dd></div>
+        <div><dt>已结算</dt><dd>{spend.settled} {spend.currency}</dd></div>
+      </dl>
+      <p>项目上限 {spend.amountLimit} {spend.currency}，每次预留 {spend.perRunHold} {spend.currency}。待结算 {count.format(spend.awaitingBills)} 次。</p>
+      {spend.exhausted && <p role="status">可用金额不足以预留下次运行费用。</p>}
+    </>}
     {!left && <p role="status">项目运行次数已用完。</p>}
     {!available && <p role="status">项目并发已满，请等待在途任务释放。</p>}
     {budget.organizationRunExhausted && <p role="status">组织运行次数已用完。</p>}
@@ -21,7 +31,9 @@ function BudgetSummary({ budget }: { budget: ProjectRunBudget }) {
       <summary>额度说明 · <time dateTime={budget.observedAt}>{time.format(new Date(budget.observedAt))}</time></summary>
       <p>本项目已受理 {count.format(budget.admittedRuns)} 次。每次受理扣一次，失败或取消仍计入。重复确认同一指令不会重复扣减。</p>
       <p>排队、执行和等待停止确认都会占用并发位。平台确认结束后释放并发位。其他项目可能占用组织额度，下发时平台会重新检查。</p>
-      <p>这里仅统计次数和并发。实际费用可能包含在途请求和延迟账单，单次估算见运行详情的「本次用量」。</p>
+      {spend
+        ? <p>任务未开始执行就结束时释放预留。执行后即使失败或取消，预留也会保留到对账完成。实际账单可能超过预留金额。单次估算见「本次用量」。</p>
+        : <p>这里仅统计次数和并发。实际费用可能包含在途请求和延迟账单，单次估算见运行详情的「本次用量」。</p>}
     </details>
   </>;
 }

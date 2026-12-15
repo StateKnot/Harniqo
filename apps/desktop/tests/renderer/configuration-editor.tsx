@@ -238,6 +238,7 @@ async function interruptedUpload() {
       budgetReads++;
       if (budgetReads===3) return denied;
       return {ok:true,observedAt:'2026-12-12T01:01:01.000Z',admittedRuns:2,runLimit:10,concurrentLimit:1,
+        spend:{currency:'CNY',amountLimit:'20',perRunHold:'5',held:'5',settled:'12',remaining:'3',awaitingBills:1,exhausted:true},
         activeReservations:budgetReads===1?1:0,organizationRunExhausted:false,organizationConcurrencyExhausted:budgetReads===1};
     },
     listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
@@ -264,7 +265,7 @@ async function interruptedUpload() {
   const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
   await until('target supports attachments',()=>enabled('添加文件'));
   await until('project budget before submission',()=>textIncludes('项目剩余次数8 / 10') && textIncludes('组织并发已满')
-    && textIncludes('项目并发已满') && enabled('刷新额度'));
+    && textIncludes('项目并发已满') && textIncludes('可用金额3 CNY') && textIncludes('待结算 1 次') && enabled('刷新额度'));
   click('刷新额度');
   await until('released capacity',()=>textIncludes('可用并发位1 / 1') && !textIncludes('组织并发已满'));
   click('刷新额度');
@@ -300,7 +301,10 @@ async function environmentUsage() {
     readHarnessRunUsage: async id => {
       if (id !== runId) throw Error('wrong usage scope');
       reads++;
-      return { ok: true, records: [], nextCursor: null, gateway: {
+      return { ok: true, records: [], nextCursor: null,
+        spend: reads === 1 ? { state:'awaiting_bill',currency:'CNY',originalHold:'5' }
+          : { state:'settled',currency:'CNY',originalHold:'5',totalAmount:'3.5',modelAmount:'3',environmentAmount:'0.5',settledAt:'2026-12-12T01:01:02.000Z' },
+        gateway: {
         maxRequests: 2, maxRequestTokens: 4, maxOutputTokens: 6, authorizedRequests: 2, reservedOutputTokens: 5,
         confirmedResponses: reads === 1 ? 1 : 2, lastDenial: 'request_limit',
       }, environments: [reads === 1 ? claim :
@@ -314,10 +318,11 @@ async function environmentUsage() {
   root.querySelector<HTMLElement>('.run-usage > summary')!.click();
   await until('allocation before model receipt', () => textIncludes('等待释放') && textIncludes('尚无模型用量记录')
     && textIncludes('响应未确认1') && textIncludes('已预留输出 tokens5 / 6') && textIncludes('已达调用次数上限')
-    && textIncludes('2 vCPU') && textIncludes('环境费用未知') && !textIncludes('0 毫秒'));
+    && textIncludes('2 vCPU') && textIncludes('环境费用未知') && textIncludes('待结算，仍预留 5 CNY') && !textIncludes('0 毫秒'));
   click('刷新用量');
   await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
     && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
+    && textIncludes('本次已结算 3.5 CNY') && !textIncludes('待结算，仍预留')
     && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
   tree.unmount();
   return true;

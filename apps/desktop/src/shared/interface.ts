@@ -134,6 +134,16 @@ export const HARNESS_RUN_STATES = [
 ] as const;
 
 export interface ProjectRunBudget {
+  spend?: {
+    currency: string;
+    amountLimit: string;
+    perRunHold: string;
+    held: string;
+    settled: string;
+    awaitingBills: number;
+    remaining: string;
+    exhausted: boolean;
+  };
   observedAt: string;
   admittedRuns: number;
   runLimit: number;
@@ -180,7 +190,12 @@ export interface GatewayBudget {
   confirmedResponses: number;
   lastDenial?: 'request_limit' | 'output_limit';
 }
+export type RunSpend = { currency: string; originalHold: string } & (
+  | { state: 'reserved' | 'awaiting_bill' | 'released' }
+  | { state: 'settled'; modelAmount: string; environmentAmount: string; totalAmount: string; settledAt: string }
+);
 export interface HarnessUsagePage {
+  spend?: RunSpend;
   records: HarnessUsageRecord[];
   environments?: HarnessEnvironmentUsage[];
   gateway?: GatewayBudget;

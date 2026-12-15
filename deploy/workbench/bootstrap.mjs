@@ -255,6 +255,13 @@ async function main() {
     const { manageRunner } = await import('./runner-registration.mjs');
     return withMigrator(directory, client => manageRunner(client, seedPath, args));
   }
+  if (seedPath === 'spend-budget') {
+    stage = seedPath;
+    if (args.length !== 2) throw new Error('EXPECTED_ACTION_AND_SPEND_FILE');
+    const { manageSpend } = await import('./spend.mjs');
+    const spec = JSON.parse(await privateText(args[1]));
+    return withMigrator(directory, client => manageSpend(client, args[0], spec));
+  }
   if (seedPath === 'rate-card') {
     stage = seedPath;
     const { publishRateCard } = await import('./rate-card.mjs');

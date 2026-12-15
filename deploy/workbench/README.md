@@ -110,6 +110,64 @@ Use a three-letter uppercase currency and decimal strings with up to nine intege
 
 The desktop marks these amounts as estimates. It uses the actual served model only when it matches the published model and both counters are available. An inconsistent reported total leaves the model cost unknown. Environment estimates require confirmed release and a measured interval. Provider discounts, delayed adjustments and actual invoices are outside this estimate. Publishing rates does not enforce a monetary limit.
 
+## Project spending and reconciliation
+
+Apply migration 035 before starting this version. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
+
+Use the existing migrator account through bootstrap. Keep each input in an owner-only file. These commands write Harniqo accounting records only. They do not initiate payment or retrieve invoices.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget publish "$PRIVATE/limit.json"
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget settle "$PRIVATE/statement.json"
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget adjust "$PRIVATE/correction.json"
+```
+
+The publish input contains the following fields. Substitute actual UUIDs for the illustrative identifiers. Keep the returned revisionId. To change the policy use a fresh revision_id and supply the current revision as previous_revision_id. Currency is fixed for the project's ledger.
+
+```json
+{
+  "organization_id": "<organization UUID>",
+  "project_id": "<project UUID>",
+  "budget_policy_id": "<existing project budget policy UUID>",
+  "revision_id": "<new revision UUID>",
+  "previous_revision_id": null,
+  "currency": "CNY",
+  "amount_limit": "1000",
+  "per_run_hold": "10"
+}
+```
+
+Use unsigned decimal strings with at most 24 integer and 12 fractional digits. Both limits must be positive. Choose the per-Run hold to cover the expected model and execution exposure including outstanding requests. Admission fails when the new hold plus existing holds and confirmed charges exceed the project limit. Every accepted Run retains its original terms. Rates on the usage page are estimates and never release funds. A confirmed bill may exceed a hold. That excess reduces subsequent availability. This controls admission and cannot bound actual provider charges.
+
+A Run ending without an Attempt releases the hold immediately. Once an Attempt exists, cancellation, a lost receipt and a terminal status all leave that amount held until the final charges are known. To locate pending Runs under the migration owner, bind organization and project UUIDs to $1 and $2 in this query. Keep the result private.
+
+```sql
+SELECT h.run_id, v.currency, v.per_run_hold, a.attempt_id, a.released_at
+FROM harniqo.run_spend_holds h
+JOIN harniqo.project_spend_revisions v USING (revision_id)
+JOIN harniqo.hermes_attempts a USING (run_id)
+WHERE v.organization_id=$1 AND v.project_id=$2 AND h.state='awaiting_bill'
+ORDER BY h.run_id, a.attempt_id
+```
+
+Reconcile each Attempt against the final upstream statement and the confirmed execution allocation. Provide every Attempt exactly once in the project's currency. Retain the actual evidence under access control and pass its SHA-256. The operator is responsible for verifying that evidence. The command validates the binding, released Attempt set, amounts and duplicate identity. Leave unknown charges pending. Use zero only for a confirmed zero.
+
+```json
+{
+  "organization_id": "<organization UUID>",
+  "project_id": "<project UUID>",
+  "run_id": "<Run UUID>",
+  "settlement_id": "<new statement UUID>",
+  "currency": "CNY",
+  "evidence_sha256": "<64 lowercase hex digits>",
+  "attempts": [
+    {"attempt_id": "<Attempt UUID>", "model": "2.2", "environment": "0.04"}
+  ]
+}
+```
+
+Replay the same file after a lost response. For a correction, use **adjust** with a new settlement_id, the previous_settlement_id from the latest receipt, the new evidence digest and the entire corrected list of charges. The ledger retains earlier statements and applies only the difference. A repeated historical receipt cannot roll the account back. The desktop displays the current settlement under 本次用量 and project balances under 项目运行额度. No operator evidence identifier or external statement is exposed there.
+
 ## Outbound Linux Runner
 
 Register a remote execution host, assign a dedicated Hermes Session to its authorized pool and send instructions through the workbench. [Runner API and operator commands](runner-api.md)

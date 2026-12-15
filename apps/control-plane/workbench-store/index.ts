@@ -446,8 +446,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
     // Every Attempt has one allocation, including those with no native model
     // receipt. Page claims first so later token reports never split an Attempt.
     type Usage = { attempt_id: string };
-    const result = await sql<{ environment: Usage | null; model: Usage | null; gateway: object | null }>`
-      SELECT CASE WHEN b.run_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+    const result = await sql<{ environment: Usage | null; model: Usage | null; gateway: object | null; spend: object | null }>`
+      SELECT harniqo.run_spend_summary(r.id) AS spend, CASE WHEN b.run_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
           'max_requests', b.max_requests, 'max_request_tokens', b.max_request_tokens, 'max_output_tokens', b.max_output_tokens,
           'authorized_requests', b.authorized_requests, 'confirmed_responses', b.confirmed_responses,
           'reserved_output_tokens', b.reserved_output_tokens, 'last_denial', b.last_denial
@@ -501,8 +501,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
     const page = result.rows.slice(0, limit);
     const environments = page.flatMap(row => row.environment ?? []);
     const records = page.flatMap(row => row.model ?? []);
-    const gateway = result.rows[0]!.gateway;
+    const {gateway, spend} = result.rows[0]!;
     return { run_id: runId.toLowerCase(), records, ...(environments.length && { environments }), ...(gateway && { gateway }),
-      next_cursor: result.rows.length > limit ? environments.at(-1)!.attempt_id : null };
+      ...(spend && { spend }), next_cursor: result.rows.length > limit ? environments.at(-1)!.attempt_id : null };
   });
 }

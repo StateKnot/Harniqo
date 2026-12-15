@@ -3725,6 +3725,58 @@
       }
     },
     {
+      "id": "valid-delayed-run-bill",
+      "schema": "RunUsagePage",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "spend": {
+          "currency": "CNY",
+          "original_hold": "5",
+          "state": "awaiting_bill"
+        }
+      }
+    },
+    {
+      "id": "valid-reconciled-run-bill",
+      "schema": "RunUsagePage",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "spend": {
+          "currency": "CNY",
+          "original_hold": "5",
+          "state": "settled",
+          "model_amount": "4.4",
+          "environment_amount": "0.12",
+          "total_amount": "4.52",
+          "source": "operator_reconciliation",
+          "settled_at": "2026-12-15T01:30:00.000Z"
+        }
+      }
+    },
+    {
+      "id": "invalid-premature-run-bill",
+      "schema": "RunUsagePage",
+      "valid": false,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "spend": {
+          "currency": "CNY",
+          "original_hold": "5",
+          "state": "awaiting_bill",
+          "total_amount": "0"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
       "id": "valid-unknown-attempt-usage",
       "schema": "AttemptModelUsage",
       "valid": true,
@@ -5480,6 +5532,110 @@
         "organization_run_exhausted": false,
         "organization_concurrency_exhausted": true
       }
+    },
+    {
+      "id": "valid-project-reserved-amount",
+      "schema": "ProjectRunBudget",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true,
+        "spend": {
+          "currency": "CNY",
+          "amount_limit": "100",
+          "per_run_hold": "5",
+          "held": "10",
+          "settled": "0.100000000001",
+          "awaiting_bills": 1
+        }
+      }
+    },
+    {
+      "id": "invalid-project-floating-charge",
+      "schema": "ProjectRunBudget",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true,
+        "spend": {
+          "currency": "CNY",
+          "amount_limit": "100",
+          "per_run_hold": "5",
+          "held": "10",
+          "settled": 0.1,
+          "awaiting_bills": 1
+        }
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "invalid-project-free-hold",
+      "schema": "ProjectRunBudget",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true,
+        "spend": {
+          "currency": "CNY",
+          "amount_limit": "100",
+          "per_run_hold": "0.00",
+          "held": "10",
+          "settled": "0.100000000001",
+          "awaiting_bills": 1
+        }
+      },
+      "expected_keyword": "not"
+    },
+    {
+      "id": "invalid-project-bill-disclosure",
+      "schema": "ProjectRunBudget",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000004",
+        "observed_at": "2026-12-12T01:01:00.000Z",
+        "run_limit": 300,
+        "admitted_runs": 14,
+        "concurrent_limit": 3,
+        "active_reservations": 1,
+        "organization_run_exhausted": false,
+        "organization_concurrency_exhausted": true,
+        "spend": {
+          "currency": "CNY",
+          "amount_limit": "100",
+          "per_run_hold": "5",
+          "held": "10",
+          "settled": "0.100000000001",
+          "awaiting_bills": 1,
+          "evidence_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "expected_keyword": "additionalProperties"
     },
     {
       "id": "invalid-budget-discloses-organization-count",

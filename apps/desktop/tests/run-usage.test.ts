@@ -204,7 +204,16 @@ test('project budget is read only through a known deployment, validates its poli
   assert.equal(calls, 0);
   assert.deepEqual(await workspace.projectBudget(deployment), { ok: true, observedAt: at, admittedRuns: 6,
     runLimit: 8, concurrentLimit: 3, activeReservations: 2, organizationRunExhausted: false, organizationConcurrencyExhausted: true });
-  for (const patch of [{ project_id: randomUUID() }, { organization_id: randomUUID() }, { budget_policy_id: randomUUID() },
+  const spend = {currency:'CNY', amount_limit:'10', per_run_hold:'0.1', held:'1.000000000001',
+    settled:'8.9', awaiting_bills:1};
+  response = Response.json({...valid,spend});
+  const paid=await workspace.projectBudget(deployment);
+  assert.ok(paid.ok);
+  assert.deepEqual(paid.spend,{currency:'CNY',amountLimit:'10',perRunHold:'0.1',held:'1.000000000001',
+    settled:'8.9',awaitingBills:1,remaining:'0.099999999999',exhausted:true});
+  for (const patch of [{spend:{...spend,held:0}},{spend:{...spend,settled:'-1'}},{spend:{...spend,currency:'cny'}},
+    {spend:{...spend,per_run_hold:'0'}},{spend:{...spend,awaiting_bills:7}},
+    { project_id: randomUUID() }, { organization_id: randomUUID() }, { budget_policy_id: randomUUID() },
     { admitted_runs: 9 }, { active_reservations: 7 }, { run_limit: '8' }, { concurrent_limit: 0 }, { observed_at: undefined },
     { organization_run_exhausted: 1 }, { organization_concurrency_exhausted: undefined }]) {
     response = Response.json({ ...valid, ...patch });
@@ -227,6 +236,24 @@ test('gateway reservations remain distinct from measured tokens and reject impos
   for (patch of [{ authorized_requests: 3 }, { authorized_requests: 1 }, { confirmed_responses: 3 }, { max_request_tokens: 9 },
     { reserved_output_tokens: 0 }, { reserved_output_tokens: 7 }, { last_denial: 'unexpected' }]) {
     assert.deepEqual(await workspace.usage(run, undefined), { ok: false, error: 'invalid_workbench_response' });
+  }
+  workspace.close();
+});
+
+test('a final bill requires a matching category total, source and timestamp, an unknown bill has no amount',async()=>{
+  const pending={state:'awaiting_bill',original_hold:'5',currency:'CNY'};
+  const bill={...pending,state:'settled',source:'operator_reconciliation',model_amount:'3',environment_amount:'0.000000000001',
+    total_amount:'3.000000000001',settled_at:at};
+  let spend:unknown=pending;
+  const workspace=await fixture(()=>Response.json({run_id:run,records:[],next_cursor:null,spend}));
+  const read=()=>workspace.usage(run,undefined);
+  assert.deepEqual(await read(),{ok:true,records:[],nextCursor:null,spend:{state:'awaiting_bill',originalHold:'5',currency:'CNY'}});
+  spend=bill;
+  assert.deepEqual(await read(),{ok:true,records:[],nextCursor:null,spend:{state:'settled',originalHold:'5',currency:'CNY',
+    modelAmount:'3',environmentAmount:'0.000000000001',totalAmount:'3.000000000001',settledAt:at}});
+  for (spend of [{...pending,total_amount:'0'},{...bill,total_amount:'3'},{...bill,settled_at:undefined},
+    {...bill,source:'estimate'},{...bill,model_amount:3},{...bill,state:'released'}]) {
+    assert.deepEqual(await read(),{ok:false,error:'invalid_workbench_response'});
   }
   workspace.close();
 });

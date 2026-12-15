@@ -63,6 +63,18 @@ function Allocation({ record }: { record: HarnessEnvironmentUsage }) {
   </li>;
 }
 
+function Settlement({ spend }: { spend: NonNullable<HarnessUsagePage['spend']> }) {
+  const hold = spend.originalHold + ' ' + spend.currency;
+  if (spend.state === 'settled') return <section aria-label="本次费用结算">
+    <strong>本次已结算 {spend.totalAmount} {spend.currency}</strong>
+    <p>模型 {spend.modelAmount} {spend.currency}，环境 {spend.environmentAmount} {spend.currency}。原预留 {hold}。</p>
+    <p>运维已对账 · <time dateTime={spend.settledAt}>{recordedTime.format(new Date(spend.settledAt))}</time></p>
+  </section>;
+  if (spend.state === 'released') return <p>本次未进入执行，已释放 {hold}。</p>;
+  if (spend.state === 'awaiting_bill') return <p>本次待结算，仍预留 {hold}。最终费用未知。</p>;
+  return <p>本次已预留 {hold}，最终费用待结算。</p>;
+}
+
 function Gateway({ budget }: { budget: GatewayBudget }) {
   const pending = budget.authorizedRequests - budget.confirmedResponses;
   return <section aria-label="受管模型网关">
@@ -99,11 +111,12 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   }, [runId, cursor]);
   if (!page) return <p role="status">正在读取用量…</p>;
   if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
-  if (!page.gateway && !page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
+  if (!page.spend && !page.gateway && !page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
     ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
   return <>
+    {page.spend && <Settlement spend={page.spend} />}
     {page.gateway ? <Gateway budget={page.gateway} /> : <p>没有受管模型网关记录，无法确认调用次数和输出限制。</p>}
-    {!page.records.length && <p>尚无模型用量记录，token 数和模型费用均未知。</p>}
+    {!page.records.length && <p>{page.spend?.state === 'settled' ? '尚无模型用量记录，token 数未知。' : '尚无模型用量记录，token 数和模型费用均未知。'}</p>}
     <ul className="run-usage-records">
       {page.records.map(record => <Observation key={record.id} record={record} />)}
       {page.environments?.map(record => <Allocation key={record.id} record={record} />)}

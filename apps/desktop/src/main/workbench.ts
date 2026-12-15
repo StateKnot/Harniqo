@@ -276,6 +276,44 @@ function modelCost(value: unknown, measurement: HarnessUsageRecord['measurement'
   return { ...estimate(cost, units), inputPerMillion, outputPerMillion };
 }
 
+const money = (v: unknown) => configurationText(v, /^(?:0|[1-9][0-9]{0,44})(?:\.[0-9]{1,12})?$/u);
+
+function runSpend(value: unknown): NonNullable<HarnessUsagePage['spend']> {
+  const raw = object(value);
+  const currency = configurationText(raw.currency, /^[A-Z]{3}$/u);
+  const originalHold = money(raw.original_hold);
+  if (!scaled(originalHold, 12)) throw new WorkbenchError('invalid_workbench_response');
+  const { state } = raw;
+  if (state === 'reserved' || state === 'awaiting_bill' || state === 'released') {
+    if (Object.keys(raw).length !== 3) throw new WorkbenchError('invalid_workbench_response');
+    return { state, originalHold, currency };
+  }
+  const settledAt = usageTime(raw.settled_at);
+  const totalAmount = money(raw.total_amount), modelAmount = money(raw.model_amount), environmentAmount = money(raw.environment_amount);
+  if (state !== 'settled' || raw.source !== 'operator_reconciliation' || !settledAt || Object.keys(raw).length !== 8 ||
+    scaled(totalAmount, 12) !== scaled(modelAmount, 12) + scaled(environmentAmount, 12)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return { state, originalHold, currency, totalAmount, modelAmount, environmentAmount, settledAt };
+}
+
+function projectSpend(value: unknown, admittedRuns: number): NonNullable<ProjectRunBudget['spend']> {
+  const raw = object(value);
+  const currency = configurationText(raw.currency, /^[A-Z]{3}$/u);
+  const amountLimit = money(raw.amount_limit), perRunHold = money(raw.per_run_hold);
+  const held = money(raw.held), settled = money(raw.settled);
+  const awaitingBills = configurationNumber(raw.awaiting_bills, 0, admittedRuns);
+  const single = scaled(perRunHold, 12);
+  if (single === 0n || single > scaled(amountLimit, 12) || (awaitingBills && scaled(held, 12) === 0n)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const free = scaled(amountLimit, 12) - scaled(held, 12) - scaled(settled, 12);
+  const digits = (free > 0n ? free : 0n).toString().padStart(13, '0');
+  const fraction = digits.slice(-12).replace(/0+$/u, '');
+  const remaining = digits.slice(0, -12) + (fraction ? '.' + fraction : '');
+  return { currency, amountLimit, perRunHold, held, settled, awaitingBills, remaining, exhausted: free < single };
+}
+
 function gatewayBudget(value: unknown): GatewayBudget {
   const raw = object(value);
   const maxRequests = configurationNumber(raw.max_requests, 1, 10_000);
@@ -1043,6 +1081,7 @@ export class DesktopWorkbench {
       const runLimit = configurationNumber(raw.run_limit, 1, 2_147_483_647);
       const admittedRuns = configurationNumber(raw.admitted_runs, 0, runLimit);
       return { observedAt, runLimit, admittedRuns,
+        ...(raw.spend !== undefined && { spend: projectSpend(raw.spend, admittedRuns) }),
         concurrentLimit: configurationNumber(raw.concurrent_limit, 1, runLimit),
         activeReservations: configurationNumber(raw.active_reservations, 0, admittedRuns),
         organizationRunExhausted: raw.organization_run_exhausted,
@@ -1094,7 +1133,8 @@ export class DesktopWorkbench {
         throw new WorkbenchError('invalid_workbench_response');
       }
       const gateway = response.gateway === undefined ? undefined : gatewayBudget(response.gateway);
-      return { records, ...(environments && { environments }), ...(gateway && { gateway }), nextCursor };
+      const spend = response.spend === undefined ? undefined : runSpend(response.spend);
+      return { records, ...(environments && { environments }), ...(gateway && { gateway }), ...(spend && { spend }), nextCursor };
     });
   }
 

@@ -63,6 +63,7 @@ export function createWorkbenchQueue(boss: PgBoss): Parameters<typeof acceptRun>
       if (jobId !== runId) throw new WorkbenchQueueError('UPSTREAM_UNAVAILABLE');
     } catch (error) {
       if (error instanceof WorkbenchQueueError) throw error;
+      if ((error as {code?:string})?.code === 'HQ402') throw new WorkbenchQueueError('BUDGET_EXCEEDED');
       throw new WorkbenchQueueError('UPSTREAM_UNAVAILABLE');
     }
   };
