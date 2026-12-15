@@ -47,6 +47,8 @@ export interface DesktopInterface {
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
   readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles?: string[]) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
+  readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly removeHarnessFile: (handle: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -231,6 +233,14 @@ export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 
 /** Opaque native-dialog selection; renderer never sees a filesystem path. */
+export const READ_HARNESS_UPLOAD_CHANNEL = 'harniqo:read-harness-upload';
+export const EDIT_HARNESS_UPLOAD_CHANNEL = 'harniqo:edit-harness-upload';
+export interface HarnessUploadProgress {
+  stage: 'prepare' | 'transfer' | 'verify' | 'snapshot' | 'submit';
+  verified: number;
+  total: number;
+  canEdit: boolean;
+}
 export interface SelectedFile { handle: string; name: string; sizeBytes: number }
 export interface HarnessArtifact {
   id: string; name: string; sizeBytes: number; sha256: string; mediaType: string;

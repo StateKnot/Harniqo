@@ -93,6 +93,11 @@ for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
       const handles = selected.files.map(file => file.handle);
       await writeFile(source, 'source changed after selection');
       assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), { ok: false, error: 'business_unavailable' });
+      const stage = lostStage === 'put' ? 'transfer' : lostStage === 'complete' ? 'verify' : lostStage;
+      assert.deepEqual(await workspace.readUpload(key), { ok: true, progress: {
+        stage, total: 1, verified: ['snapshot','submit'].includes(lostStage) ? 1 : 0, canEdit: lostStage !== 'submit',
+      } });
+      if (accepted) assert.deepEqual(await workspace.editUpload(key), { ok: false, error: 'file_selection_busy' });
       assert.deepEqual(await workspace.start(deployment, 'different text', key, handles), { ok: false, error: 'idempotency_conflict' });
       assert.deepEqual(await workspace.removeFile(handles[0]), { ok: false, error: 'file_selection_busy' });
       assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), {
@@ -248,3 +253,37 @@ for (const stage of ['prepare', 'transfer']) {
     } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
   });
 }
+
+test('returning to an interrupted draft preserves frozen bytes and is blocked while a request is in flight', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-draft-'));
+  const source = path.join(directory, 'input.txt');
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60000, async (url, init) => {
+    if (String(url).endsWith('/v1/handshakes')) return Response.json(handshake);
+    if (new URL(String(url)).pathname === '/v1/workbench/deployments') return Response.json({ deployments: [target] });
+    assert.ok(String(url).endsWith('/uploads'));
+    assert.equal(JSON.parse(String(init?.body)).sha256, digest);
+    attempts++;
+    await pending;
+    throw new TypeError('connection lost');
+  }, build);
+  try {
+    await writeFile(source, bytes);
+    assert.ok((await workspace.list()).ok);
+    const selected = await workspace.chooseFiles(deployment, async () => [source]);
+    assert.ok(selected.ok);
+    const handles = selected.files.map(file => file.handle);
+    const first = workspace.start(deployment, 'original', key, handles);
+    assert.deepEqual(await workspace.editUpload(key), {ok:false,error:'file_selection_busy'});
+    release();
+    assert.deepEqual(await first, {ok:false,error:'business_unavailable'});
+    assert.deepEqual(await workspace.editUpload(key), selected);
+    await writeFile(source, 'changed on disk');
+    assert.deepEqual(await workspace.start(deployment, 'edited', key+'2', handles), {ok:false,error:'business_unavailable'});
+    assert.equal(attempts, 2);
+    assert.deepEqual(await workspace.editUpload(key+'2'), selected);
+    assert.deepEqual(await workspace.clearFiles(), {ok:true,files:[]});
+  } finally { release(); workspace.close(); await rm(directory,{recursive:true,force:true}); }
+});

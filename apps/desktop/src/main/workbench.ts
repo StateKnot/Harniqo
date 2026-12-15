@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -824,6 +824,32 @@ export class DesktopWorkbench {
     return this.result(async () => {
       if (this.picking || [...this.submissions.values()].some(command => command.uploads.length)) throw new WorkbenchError('file_selection_busy');
       this.files.clear();
+      return { files: this.files.list() };
+    });
+  }
+
+  // Keep frozen paths and server upload tokens inside the main process.
+  readUpload(key: unknown): Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>> {
+    return this.result(async () => {
+      const command = typeof key === 'string' && idempotencyKey.test(key) ? this.submissions.get(key) : undefined;
+      if (!command?.uploads.length) throw new WorkbenchError('file_selection_changed');
+      const pending = command.uploads.find(upload => !upload.fileId);
+      const stage = command.attempted ? 'submit' : !pending ? 'snapshot' : !pending.prepared ? 'prepare'
+        : pending.transferred ? 'verify' : 'transfer';
+      return { progress: { stage, verified: command.uploads.filter(item => item.fileId).length,
+        total: command.uploads.length, canEdit: !command.sending && !command.attempted } };
+    });
+  }
+
+  editUpload(key: unknown) {
+    return this.result(async () => {
+      if (typeof key !== 'string' || !idempotencyKey.test(key)) throw new WorkbenchError('invalid_workbench_input');
+      const command = this.submissions.get(key);
+      // Never free a key once the Run POST might have reached the service.
+      if (!command?.uploads.length || command.sending || command.attempted || this.acceptedSubmissions.has(key)) {
+        throw new WorkbenchError('file_selection_busy');
+      }
+      this.submissions.delete(key);
       return { files: this.files.list() };
     });
   }

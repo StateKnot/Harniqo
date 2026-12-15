@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
 
@@ -152,7 +153,8 @@ async function run() {
   await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
   const previousWrites=[...writes];
   const firstGrant=await emptyProject();
-  return { writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const uploadRecovery=await interruptedUpload();
+  return { uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -218,5 +220,52 @@ async function emptyProject() {
   await until('new preparation visible',()=>textIncludes('等待准备') && textIncludes(preparationId));
   if (firstGrants!==1) throw Error('expected exactly one grant');
   tree.unmount();
+  return true;
+}
+
+async function interruptedUpload() {
+  const handle = crypto.randomUUID();
+  const files = [{handle,name:'sample.txt',sizeBytes:12}];
+  const keys:string[]=[];
+  const extra:Partial<DesktopInterface>={
+    listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',canUpload:true}]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    readDeploymentAdmission:async()=>denied,
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    selectHarnessFiles:async()=>({ok:true,files}),
+    startHarnessRun:async(id,text,key,handles)=>{
+      if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
+      keys.push(key);
+      return {ok:false,error:'business_unavailable'};
+    },
+    readHarnessUpload:async key=>{
+      if (key!==keys.at(-1)) throw Error('wrong upload');
+      const posted=keys.length>=3;
+      return {ok:true,progress:{stage:posted?'submit':'transfer',verified:posted?1:0,total:1,canEdit:!posted}};
+    },
+    editHarnessUpload:async key=>key===keys[0]?{ok:true,files}:denied,
+  };
+  Object.assign(api,extra);
+  const workbench = createRoot(root);
+  workbench.render(<Workbench />);
+  const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
+  await until('target supports attachments',()=>enabled('添加文件'));
+  click('添加文件');
+  await until('selected file',()=>textIncludes('sample.txt'));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'分析附件');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('input ready',()=>enabled('下发指令'));
+  click('下发指令');
+  await until('not sent',()=>textIncludes('指令尚未下发') && enabled('返回编辑'));
+  click('返回编辑');
+  await until('edit keeps draft and attachment',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  click('下发指令');
+  await until('upload can resume',()=>enabled('继续上传并下发'));
+  click('继续上传并下发');
+  await until('uncertain submission is locked',()=>enabled('重新确认提交') && !enabled('返回编辑') && input.disabled);
+  if (keys.length!==3 || keys[0]===keys[1] || keys[1]!==keys[2]) throw Error('incorrect submission key reuse');
+  workbench.unmount();
   return true;
 }

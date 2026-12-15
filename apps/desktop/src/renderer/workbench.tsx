@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+import type { HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
@@ -67,7 +67,9 @@ type StopOperation = { command: StopCommand } & (
   | { status: 'accepted'; receipt: HarnessStopReceipt }
 );
 
-type Execution = { status: 'idle' | 'sending' }
+type Execution = { status: 'idle' }
+  | { status: 'sending'; command: Command }
+  | { status: 'interrupted'; command: Command; error: string; progress: HarnessUploadProgress }
   | { status: 'rejected'; error: string }
   | { status: 'unconfirmed'; command: Command; error: string };
 
@@ -129,6 +131,28 @@ function useRunDetail(selection: RunSelection | undefined) {
   return { detail: detail?.selection === selection ? detail : undefined, retry: () => setAttempt(value => value + 1) };
 }
 
+function UploadStatus({ command, files }: { command: Command; files: SelectedFile[] }) {
+  const [progress, setProgress] = useState<HarnessUploadProgress>();
+  useEffect(() => {
+    if (!command.handles.length) return;
+    let current = true;
+    let timer: number | undefined;
+    async function refresh() {
+      const result = await window.harniqo.readHarnessUpload(command.key).catch(() => null);
+      if (!current) return;
+      if (result?.ok) setProgress(result.progress);
+      if (!result?.ok || result.progress.stage !== 'submit') timer = window.setTimeout(refresh, 500);
+    }
+    void refresh();
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [command]);
+  if (!progress) return <p role="status">{files.length ? '正在处理附件…' : '正在提交指令…'}</p>;
+  const prompts = { prepare: '正在准备上传', transfer: '正在上传', verify: '正在校验', snapshot: '正在确认输入快照', submit: '正在确认指令提交' };
+  const file = files[progress.verified];
+  return <p role="status">已校验 {progress.verified}/{progress.total} 个附件。{prompts[progress.stage]}
+    {file && <> <bdi>{file.name}</bdi></>}…</p>;
+}
+
 export function Workbench() {
   const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -158,7 +182,7 @@ export function Workbench() {
   const { detail, retry } = selectedIsTracked ? active : historical;
   const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
-  const submitting = execution.status === 'sending' || execution.status === 'unconfirmed';
+  const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
   const canSubmit = !!deployment && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
   const stop = selection ? stops[selection.id] : undefined;
   const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
@@ -260,7 +284,7 @@ export function Workbench() {
   async function send(command: Command, confirming = false) {
     if (sending.current) return;
     sending.current = true;
-    setExecution({ status: 'sending' });
+    setExecution({ status: 'sending', command });
     try {
       const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
@@ -278,12 +302,34 @@ export function Workbench() {
         selectPage([null]);
       } else if (result.error === 'business_unavailable' || result.error === 'invalid_workbench_response'
         || (confirming && result.error === 'sign_in_required')) {
-        setExecution({ status: 'unconfirmed', command, error: result.error });
+        const status = command.handles.length ? await window.harniqo.readHarnessUpload(command.key).catch(() => null) : null;
+        if (status?.ok && status.progress.canEdit) {
+          setExecution({ status: 'interrupted', command, error: result.error, progress: status.progress });
+        } else {
+          setExecution({ status: 'unconfirmed', command, error: result.error });
+        }
       } else {
         setExecution({ status: 'rejected', error: result.error });
         if (result.error === 'deployment_draining') admission.refresh();
       }
     } finally {
+      sending.current = false;
+    }
+  }
+
+  async function editInterrupted(command: Command) {
+    if (sending.current || fileBusy) return;
+    sending.current = true;
+    setFileBusy(true);
+    try {
+      const result = await window.harniqo.editHarnessUpload(command.key)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!result.ok) { setFileError(result.error); return; }
+      setFiles(result.files);
+      setFileError(undefined);
+      setExecution({ status: 'idle' });
+    } finally {
+      setFileBusy(false);
       sending.current = false;
     }
   }
@@ -366,7 +412,15 @@ export function Workbench() {
         </div>
         <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim()}>下发指令</button>
       </form>}
-      {execution.status === 'sending' && <p role="status">{files.length ? '正在上传、校验文件并提交指令…' : '正在提交指令…'}</p>}
+      {execution.status === 'sending' && <UploadStatus command={execution.command} files={files} />}
+      {execution.status === 'interrupted' && <div className="workbench-notice">
+        <p role="alert">附件处理已中断，指令尚未下发。{errorMessage(execution.error)}</p>
+        <p>已校验 {execution.progress.verified}/{execution.progress.total} 个附件。
+          {execution.progress.stage === 'snapshot' ? '待确认输入快照。' : <>待处理 <bdi>{files[execution.progress.verified]?.name}</bdi>。</>}
+          继续将使用选取时的文件内容。</p>
+        <button type="button" disabled={fileBusy} onClick={() => void send(execution.command, true)}>继续上传并下发</button>
+        <button type="button" disabled={fileBusy} onClick={() => void editInterrupted(execution.command)}>返回编辑</button>
+      </div>}
       {execution.status === 'rejected' && <p className="probe-error" role="alert">{errorMessage(execution.error)}</p>}
       {execution.status === 'unconfirmed' && <div className="workbench-notice">
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
@@ -503,6 +557,8 @@ function ArtifactList({ run }: { run: HarnessRun }) {
     {artifacts?.length === 0 && <p>当前没有已发布的产物。</p>}
     {artifacts && artifacts.length > 0 && <ul>{artifacts.map(artifact => <li key={artifact.id}>
       <bdi>{artifact.name}</bdi> · {artifact.sizeBytes.toLocaleString()} 字节
+      <p><bdi>{artifact.mediaType}</bdi> · {runDate.format(new Date(artifact.publishedAt))}</p>
+      <p>来源任务 <bdi>{artifact.runId}</bdi></p>
       <p>执行尝试 <bdi>{artifact.attemptId}</bdi></p>
       <p>SHA-256 <code>{artifact.sha256}</code></p>
       <button type="button" disabled={!!saving} onClick={() => void save(artifact)}>保存文件</button>
