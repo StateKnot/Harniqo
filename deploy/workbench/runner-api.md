@@ -4,7 +4,7 @@ Use this service when the execution host connects outbound to the control plane.
 
 ## Control plane
 
-1. Apply the workbench bootstrap from this checkout to install migrations through 033. The bootstrap provisions independent `runner_api.database-url` and `runner_operator.database-url` credentials. The latter grants scoped revocation to the optional operator endpoint.
+1. Apply the workbench bootstrap from this checkout to install migrations through 034. The bootstrap provisions independent `runner_api.database-url` and `runner_operator.database-url` credentials. The latter grants scoped revocation to the optional operator endpoint.
 2. Install a TLS server certificate that covers the name Runners use. Supply a dedicated Runner client CA and matching protected signing key. Ensure its validity covers the full next 24 hours. The service verifies a P-256 signing request and assigns the registered Runner ID as the leaf subject. The one-day leaf permits client authentication. The operator's enrollment ticket expires after five minutes. The [OpenSSL x509 manual](https://docs.openssl.org/3.0/man1/openssl-x509/) describes the underlying CSR signature check.
 3. Configure an owner-only `runner-api.env` alongside the usual workbench files. Use the same `platform` metadata file as the desktop-facing API. Private key files and database URL files must be owned by the service account with mode 0600. Use physical absolute paths for certificate inputs. The OpenSSL executable must implement the OpenSSL 3 x509 options.
 

@@ -48,3 +48,25 @@ Retry from the desktop with the existing preparation. A lost create acknowledgem
 ## Cleanup
 
 The daemon authorizes cleanup against active Runs and removes the relevant worker target. The driver checks the pinned container and requires a stopped writer, stops the owning connector, checks the container a second time, and removes it by full ID without forced termination. It removes only the operation's private directories and unit, then atomically moves the ownership receipt into retained `cleaned/` history. The slot can accept another preparation. A late prepare for the cleaned ID is rejected. Platform Run history, published files and snapshots remain under their own retention policies; the instance's local HOME, native session files and writable Workspace are released by this cleanup.
+
+## Workspace VM placement (control plane, migration 034)
+
+This is the control-plane portion of M2-04. Apply 034 before starting the updated workbench. Keep this mode disabled on live targets until the Linux VM preparation and cleanup driver, Supervisor catalog updates and native acceptance are in place. A missing driver produces a host diagnostic. VM claims are excluded from the dedicated Docker path.
+
+For a new, dedicated execution target, grant its preparation host and enroll a Runner first. The migration owner registers a private, immutable host profile with the existing bootstrap. The command derives organization, project, execution target, pool and platform epoch from the registered Runner. Registration affects new preparations for that target and epoch. Use a new target to change the approved base or Runner within an epoch. Drain existing placements through their original host.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-preparer "$PRIVATE_HOST_SPEC"
+```
+
+| JSON field | Operator source |
+| --- | --- |
+| runner_id | Enrolled Runner with a current certificate |
+| slots | Number of private, separately provisionable workspaces on this host, 1 to 50 |
+| image_digest, base_sha256, base_manifest_sha256, adapter_sha256 | Approved image_id, sha256, manifest_sha256 and adapter_sha256 from the [verified build](../runner/workspace-vm.md#prepare-a-clean-build) |
+| issuer_id, recovery_generation | Broker issuer fingerprint and the host recovery generation |
+| model_limits | Optional max_requests, max_request_tokens and max_output_tokens, defaulting to 32, 4096 and 65536 |
+
+The desktop's existing member preparation operation requests capacity. The database reserves a 1-based slot on first claim. A new preparation receives a separate resource, template and workspace identity. Lease recovery reuses them. Slot reservations survive preparation errors, cleanup errors and missing receipts. If capacity is full, the member sees capacity_unavailable and can retry the original preparation after a slot is released.
+
+The host returns only the slot command's managed_receipt projection. The provisioner binds that receipt, the private Session, the Runner route and the model budget atomically. A matching, live cold offer from the designated Runner is required before the lease holder can commit ready. Guest identity and the immutable runtime configuration are checked again at dispatch. Cleanup closes admission first. The slot becomes assignable again only after the host confirms cleanup. Retain Run history and published artifacts independently.

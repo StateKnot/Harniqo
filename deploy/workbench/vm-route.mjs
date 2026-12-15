@@ -9,6 +9,10 @@ const fields = (record,names) => record && typeof record === 'object' && !Array.
   && Object.keys(record).length === names.length && names.every(name => Object.hasOwn(record,name));
 
 export async function manageVmRoute(client, action, spec, keysPath) {
+  if (action === 'runner-vm-preparer') {
+    const { rows } = await client.query('SELECT harniqo.register_vm_preparer($1::jsonb) AS id',[JSON.stringify(spec)]);
+    return { runnerId: rows[0].id, slots: spec.slots };
+  }
   if (action === 'runner-vm-recover') {
     if (!fields(spec,['assignment_id','binding','proof']) || !uuid(spec.assignment_id) || !leaseBinding(spec.binding) || !vmStop(spec.proof)
       || !keysPath) throw new Error('SCOPED_BROKER_STOP_PROOF_REQUIRED');

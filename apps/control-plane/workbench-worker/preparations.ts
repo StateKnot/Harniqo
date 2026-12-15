@@ -5,7 +5,17 @@ import { bindingKeys, parseWorkerTarget, publishWorkerTarget, retireWorkerTarget
 import type { WorkerTarget } from './managed-targets.ts';
 
 type Scope = { organizationId: string; projectId: string; executionTargetId: string; platformEpoch: string };
+type VmReservation = {
+  runner_id: string; slot: number | null; slots: number; resource_id: string; template_id: string;
+  base_sha256: string; base_manifest_sha256: string; adapter_sha256: string; image_digest: string;
+  issuer_id: string; recovery_generation: number;
+};
+type VmReceipt = {
+  workspace_id: string; resource_id: string; template_id: string; configuration_sha256: string;
+  base_sha256: string; base_manifest_sha256: string; adapter_sha256: string; image_id: string;
+};
 type Claim = {
+  vm?: VmReservation;
   preparation_id: string; lease_token: string; state: 'preparing' | 'awaiting_binding' | 'cleaning';
   option: ConfigurationOption; configuration_sha256: string; configuration_revision_id: string;
   binding: { organizationId: string; projectId: string; deploymentId: string; principalId: string;
@@ -13,7 +23,10 @@ type Claim = {
     inputSnapshotId: string; platformEpoch: string };
 };
 type Action = 'renew' | 'bind' | 'ready' | 'failed' | 'cleaned';
+type VmClaim = Omit<Claim,'lease_token' | 'vm'> & { vm: VmReservation };
 export type PreparationHost = {
+  prepareManagedVm?(profile: string, claim: VmClaim, signal: AbortSignal): Promise<VmReceipt>;
+  cleanupManagedVm?(profile: string, claim: VmClaim, signal: AbortSignal): Promise<void>;
   prepareManagedHost(profile: string, claim: Claim, signal: AbortSignal): Promise<WorkerTarget>;
   cleanupManagedHost(profile: string, claim: Claim, signal: AbortSignal): Promise<void>;
 };
@@ -57,8 +70,51 @@ export async function reconcileOnePreparation(db: Pool, scope: Scope, host: Prep
     } catch { /* Connection loss requires a fresh fenced reconciliation. */ }
     lease.abort();
   })();
+  const waitForReady = async (): Promise<boolean> => {
+    while (!operation.aborted) {
+      if (await advance('ready') || !await advance('renew')) break;
+      await delay(pollMs, undefined, { signal: operation });
+    }
+    return true;
+  };
   try {
     if (!await advance('renew')) return true;
+    if (claim.vm) {
+      // VM dispatch belongs to the Supervisor. Never publish to the shared
+      // worker or let a VM-only target fall back to a dedicated container.
+      const {lease_token: _private,vm,...fields} = claim;
+      const vmClaim = {...fields,vm};
+      const unavailable = {code:'host_unavailable'};
+      if (claim.state === 'cleaning') {
+        try {
+          if (vm.slot !== null) {
+            if (!host.cleanupManagedVm) throw unavailable;
+            await host.cleanupManagedVm(profile,vmClaim,operation);
+          }
+        } catch (error) {
+          if (!operation.aborted) await advance('failed',diagnostic(error,true));
+          return true;
+        }
+        if (!operation.aborted) await advance('cleaned');
+        return true;
+      }
+      if (claim.state === 'awaiting_binding' && await advance('ready')) return true;
+      try {
+        if (!vm.slot || !host.prepareManagedVm) throw unavailable;
+        const receipt = await host.prepareManagedVm(profile,vmClaim,operation);
+        if (operation.aborted) return true;
+        const result = await db.query<{applied:boolean}>('SELECT harniqo.bind_prepared_vm($1,$2,$3) AS applied',
+          [id,token,receipt]);
+        if (!result.rows[0]?.applied) {
+          await advance('failed','configuration_changed');
+          return true;
+        }
+      } catch (error) {
+        if (!operation.aborted) await advance('failed', diagnostic(error,false));
+        return true;
+      }
+      return await waitForReady();
+    }
     const expected = bindingFor(claim);
     if (claim.state === 'cleaning') {
       // The DB fences intake and checks accepted work before assigning cleanup.
@@ -88,12 +144,7 @@ export async function reconcileOnePreparation(db: Pool, scope: Scope, host: Prep
       if (!operation.aborted) await advance('failed', 'preparation_failed');
       return true;
     }
-    while (!operation.aborted) {
-      if (await advance('ready')) break;
-      if (!await advance('renew')) break;
-      await delay(pollMs, undefined, { signal: operation });
-    }
-    return true;
+    return await waitForReady();
   } finally {
     lease.abort();
     await heartbeat;

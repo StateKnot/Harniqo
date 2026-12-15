@@ -243,7 +243,7 @@ export async function changeDeploymentPermission(client, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
-  if (['runner-vm-route','runner-vm-recover'].includes(seedPath)) {
+  if (['runner-vm-route','runner-vm-recover','runner-vm-preparer'].includes(seedPath)) {
     stage = seedPath;
     if (args.length !== 1) throw new Error('PRIVATE_VM_SPEC_REQUIRED');
     const { manageVmRoute } = await import('./vm-route.mjs');

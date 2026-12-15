@@ -117,7 +117,11 @@ def provision(args):
     seed = next(file for file in description['files'] if file['role'] == 'seed')
     if seed['sha256'] != args.seed_sha256:
         raise ValueError('seed_digest_mismatch')
-    return {'configuration_sha256': hashlib.sha256(broker._json(description)).hexdigest(),
+    configuration = hashlib.sha256(broker._json(description)).hexdigest()
+    receipt = {field: spec[field] for field in ('workspace_id', 'resource_id', 'template_id', 'image_id',
+                                                'base_sha256', 'base_manifest_sha256', 'adapter_sha256')}
+    receipt['configuration_sha256'] = configuration
+    return {'configuration_sha256': configuration, 'managed_receipt': receipt,
             'template': {key: str(val) if isinstance(val, Path) else val for key, val in asdict(template).items()},
             'scope': {'organization_id': args.organization_id, 'workspace_id': args.workspace_id}}
 

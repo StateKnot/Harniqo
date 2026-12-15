@@ -137,9 +137,126 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.deepEqual(await readdir(join(registry, 'retired')), [queued.runtime_instance_id]);
     assert.deepEqual(await request(catalogUrl), { deployments: [] });
     assert.equal((await request(runUrl)).output.text, answer);
+    await verifyManagedVm(owner,scope,pool,registry,request,base,catalogUrl);
   } finally {
     await worker?.stop();
     await connector?.close();
     await pool.end();
   }
+}
+
+// Exercise the desktop's existing management endpoints with the VM transport.
+// Host disk operations are controlled here. Placement, offers, permissions,
+// lease fencing, catalog visibility and cleanup are real PostgreSQL operations.
+async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool, registry: string,
+  request: (url:string,body?:object,expected?:number)=>Promise<any>, base: string, catalog: string) {
+  const {organizationId:org, projectId:project, executionTargetId:target, platformEpoch:epoch}=scope;
+  const {published}=await request(base+'/configuration');
+  const runner=randomUUID(), issuer='4'.repeat(64), policy='e'.repeat(64), fp=randomBytes(32).toString('hex');
+  await sql`INSERT INTO harniqo.runner_registrations(runner_id,organization_id,project_id,execution_target_id,pool_id,
+    platform_epoch,max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,last_csr_hash,
+    build_id,policy_hash,capacity,heartbeat_until)
+    VALUES(${runner},${org},${project},${target},gen_random_uuid(),${epoch},1,${randomBytes(32).toString('hex')},${fp},
+    'controlled',now()+interval '1 hour',gen_random_uuid(),${policy},'fixture',${policy},1,now()+interval '2 minutes')`.execute(owner);
+  const pins={runner_id:runner,slots:1,base_sha256:'a'.repeat(64),base_manifest_sha256:'b'.repeat(64),
+    adapter_sha256:'c'.repeat(64),image_digest:published.option.image_digest,issuer_id:issuer,recovery_generation:1};
+  await sql`SELECT harniqo.register_vm_preparer(${JSON.stringify(pins)}::jsonb)`.execute(owner);
+  await assert.rejects(pool.query('SELECT harniqo.register_vm_preparer($1)',[pins]),{code:'42501'});
+  const create=()=>request(base+'/preparations',{principal_id:scope.principalId,deployment_revision_id:published.deployment_revision_id});
+  const item=await create(), url=base+'/preparations/'+item.preparation_id;
+  const claim=async ()=>(await pool.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS value',[org,project,target,epoch])).rows[0].value;
+  const advance=async (token:string,action:string)=>(await pool.query('SELECT harniqo.advance_preparation($1,$2,$3,NULL) AS value',
+    [item.preparation_id,token,action])).rows[0].value;
+  const first=await claim();
+  assert.equal(first.vm.slot,1);
+  assert.equal(first.vm.base_sha256,pins.base_sha256);
+  assert.equal(first.vm.resource_id,item.preparation_id);
+  assert.equal(await advance(first.lease_token,'bind'),false,'no dedicated worker fallback');
+  await sql`UPDATE harniqo.deployment_preparations SET lease_until=now()-interval '1 second' WHERE preparation_id=${item.preparation_id}`.execute(owner);
+  const next=await claim();
+  assert.deepEqual(next.vm,first.vm);
+  const seal='5'.repeat(64);
+  const receipt={resource_id:first.vm.resource_id,workspace_id:first.binding.workspaceId,configuration_sha256:seal,
+    base_sha256:pins.base_sha256,base_manifest_sha256:pins.base_manifest_sha256,adapter_sha256:pins.adapter_sha256,
+    image_id:pins.image_digest,template_id:first.vm.template_id};
+  const bind=async (token:string,value:object)=>(await pool.query('SELECT harniqo.bind_prepared_vm($1,$2,$3) AS value',
+    [item.preparation_id,token,value])).rows[0].value;
+  assert.equal(await bind(first.lease_token,receipt),false);
+  for (const drift of [{resource_id:randomUUID()},{base_sha256:'0'.repeat(64)},{workspace_id:randomUUID()}])
+    assert.equal(await bind(next.lease_token,{...receipt,...drift}),false);
+  assert.equal(await bind(next.lease_token,receipt),true);
+  assert.equal(await bind(next.lease_token,receipt),true);
+  assert.equal((await request(url)).state,'awaiting_binding');
+  assert.equal(await advance(next.lease_token,'ready'),false);
+  const offer=async (digest:string, runtime=item.runtime_instance_id, vm=first.vm)=>sql`SELECT harniqo.claim_runner_assignment(${fp},${epoch},'fixture',${policy},gen_random_uuid(),
+    ${JSON.stringify([{runtime_instance_id:runtime,configuration_sha256:published.configuration_sha256,
+      vm_slot:{resource_id:vm.resource_id,template_id:vm.template_id,configuration_sha256:digest}}])}::jsonb,
+      ARRAY[${issuer}])`.execute(owner);
+  await offer('6'.repeat(64));
+  assert.equal(await advance(next.lease_token,'ready'),false);
+  await offer(seal);
+  assert.deepEqual(await request(catalog),{deployments:[]},'the lease holder must commit ready first');
+  assert.equal(await advance(next.lease_token,'ready'),true);
+  const prepared=await request(url);
+  assert.equal(prepared.state,'ready');
+  assert.equal((await request(catalog)).deployments[0].session_id,first.binding.sessionId);
+  assert.deepEqual(await readManagedTargets(registry),[]);
+  assert.equal((await request(url+'/cleanup',{expected_revision:prepared.revision})).state,'cleanup_queued');
+  assert.deepEqual(await request(catalog),{deployments:[]});
+  // While the first host cleanup is still outstanding another member cannot
+  // receive its slot. A retried request gets a fresh identity after the ACK.
+  const member=randomUUID();
+  await sql`INSERT INTO harniqo.project_memberships VALUES (${org},${project},${member},true,true,false)`.execute(owner);
+  await sql`INSERT INTO harniqo.run_targets(organization_id,project_id,principal_id,session_id,workspace_id,
+    deployment_id,deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id)
+    VALUES(${org},${project},${member},gen_random_uuid(),gen_random_uuid(),${scope.deploymentId},'VM fixture',
+      gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),${published.option.budget_policy_id},${target})`.execute(owner);
+  const second=await request(base+'/preparations',{principal_id:member,deployment_revision_id:published.deployment_revision_id});
+  const again=base+'/preparations/'+second.preparation_id;
+  let cleaned=0;
+  const host: PreparationHost={
+    async prepareManagedHost(){ throw Error('unexpected dedicated preparation'); },
+    async cleanupManagedHost(){ throw Error('unexpected dedicated cleanup'); },
+    async cleanupManagedVm(_file,job) {
+      if (cleaned===0) {
+        assert.deepEqual(job.vm,first.vm);
+        assert.equal(await claim(),null);
+      }
+      assert.ok(!('lease_token' in job));
+      cleaned++;
+    },
+  };
+  const reconcile=()=>reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(4000),50);
+  assert.equal(await reconcile(),true);
+  assert.equal(cleaned,1);
+  assert.equal((await request(url)).state,'cleaned');
+  const full=await request(again);
+  assert.equal(full.state,'failed');
+  assert.equal(full.diagnostic_code,'capacity_unavailable');
+  await request(again+'/retry',{expected_revision:full.revision});
+  let preparedTwice=false;
+  host.prepareManagedVm=async (_file,job)=>{
+    assert.ok(!('lease_token' in job));
+    assert.equal(job.vm.slot,first.vm.slot);
+    assert.notEqual(job.vm.resource_id,first.vm.resource_id);
+    assert.notEqual(job.binding.workspaceId,first.binding.workspaceId);
+    preparedTwice=true;
+    return {...receipt,workspace_id:job.binding.workspaceId,resource_id:job.vm.resource_id,template_id:job.vm.template_id};
+  };
+  const pending=reconcile();
+  try {
+    const until=Date.now()+3500;
+    while ((await request(again)).state!=='awaiting_binding') {
+      assert.ok(Date.now()<until,'VM preparation should reach binding');
+      await delay(40);
+    }
+    await offer(seal,second.runtime_instance_id,{resource_id:second.preparation_id,template_id:'managed-'+second.preparation_id});
+  } finally { await pending; }
+  assert.ok(preparedTwice);
+  const nextReady=await request(again);
+  assert.equal(nextReady.state,'ready');
+  await request(again+'/cleanup',{expected_revision:nextReady.revision});
+  assert.equal(await reconcile(),true);
+  assert.equal(cleaned,2);
+  assert.equal((await request(again)).state,'cleaned');
 }
