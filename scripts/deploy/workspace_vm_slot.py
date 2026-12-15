@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from apps.runner import resource_broker as broker
 from apps.runner.resource_broker.workspace_network import WorkspaceNetwork
+from scripts.deploy.workspace_vm_base import resolve
 
 
 def ensure_directory(path, qemu):
@@ -62,9 +63,7 @@ def write_file(path, data):
 
 def provision(args):
     images = args.images_root
-    broker._directory(images)
-    if images.name != 'images' or images / 'vm' / 'base' not in args.base.parents:
-        raise ValueError('base_outside_images')
+    disk = resolve(images, args.base_sha256, args.base_manifest_sha256, args.image_id, args.adapter_sha256)
     for value in (args.organization_id, args.workspace_id, args.resource_id):
         broker._uuid(value)
     if not broker._identifier(args.template_id):
@@ -74,11 +73,12 @@ def provision(args):
     qemu = pwd.getpwnam('libvirt-qemu').pw_uid
     if qemu <= 0 or qemu == os.geteuid():
         raise ValueError('invalid_qemu_uid')
-    for directory in (images / 'vm', instances):
-        ensure_directory(directory, qemu)
+    ensure_directory(instances, qemu)
     slot = instances / args.workspace_id
     spec = {'organization_id': args.organization_id, 'workspace_id': args.workspace_id,
             'resource_id': args.resource_id, 'template_id': args.template_id,
+            'base_manifest_sha256': args.base_manifest_sha256, 'image_id': args.image_id,
+            'adapter_sha256': args.adapter_sha256,
             'base_sha256': args.base_sha256, 'seed_sha256': args.seed_sha256,
             'network': asdict(net), 'profile': broker.resources.WORKSPACE_PROFILE}
     spec_bytes = broker._json(spec)
@@ -92,12 +92,12 @@ def provision(args):
         else:
             stage = Path(tempfile.mkdtemp(prefix='.prepare-', dir=instances))
             try:
-                copy_verified(args.base, stage / 'active.raw', args.base_sha256,
+                copy_verified(disk, stage / 'active.raw', args.base_sha256,
                               capacity=broker.WORKSPACE_DISK_BYTES, preallocate=True)
                 copy_verified(args.seed, stage / 'seed.iso', args.seed_sha256, capacity=16 * 1024**2)
                 for filename, rights in [('active.raw', 'rw-'), ('seed.iso', 'r--')]:
                     broker._invoke_local(['/usr/bin/setfacl', '-m', f'u:{qemu}:{rights}', '--', str(stage / filename)])
-                broker.prepare_seed_access(stage / 'seed.iso', images_root=images)
+                broker.prepare_seed_access(stage / 'seed.iso', images_root=instances)
                 write_file(stage / 'manifest.json', spec_bytes)
                 for filename, xml in [('network.xml', net.network(args.resource_id)), ('nwfilter.xml', net.filter(args.resource_id))]:
                     write_file(stage / filename, ET.tostring(xml, encoding='utf-8'))
@@ -124,10 +124,10 @@ def provision(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ('images-root', 'base', 'seed'):
+    for field in ('images-root', 'seed'):
         parser.add_argument('--' + field, required=True, type=Path)
     for field in ('organization-id', 'workspace-id', 'resource-id', 'template-id', 'base-sha256',
-                  'seed-sha256', 'guest-ip', 'gateway-ip'):
+                  'base-manifest-sha256', 'image-id', 'adapter-sha256', 'seed-sha256', 'guest-ip', 'gateway-ip'):
         parser.add_argument('--' + field, required=True)
     for field in ('connector-port', 'model-port'):
         parser.add_argument('--' + field, type=int, required=True)
@@ -137,7 +137,7 @@ def main():
     os.umask(0o077)
     try:
         print(json.dumps(provision(args), separators=(',', ':')))
-    except (ValueError, OSError, KeyError, broker.BrokerError) as error:
+    except (ValueError, TypeError, AttributeError, OSError, KeyError, broker.BrokerError) as error:
         parser.exit(1, f'workspace provisioning failed ({type(error).__name__})\n')
 
 

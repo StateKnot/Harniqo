@@ -286,3 +286,7 @@ workspace 默认严格引擎、peer 与 store 完整性，安装脚本权限限�
 | [tslib](https://registry.npmjs.org/tslib/2.9.1) | 2.9.1 | 0BSD |
 
 合计 24 个 AWS/Smithy 包声明 Apache-2.0、`bowser` 声明 MIT、`tslib` 声明 0BSD。SDK 携带 credential-provider 等传递包，不代表平台启用了环境变量、共享 profile、实例元数据或默认凭据链；生产实现只接受部署私有配置中的显式凭据。此登记不代表逐文件 NOTICE、实际发行 SBOM、供应链发布签名或 SeaweedFS/S3 生产兼容验收已通过。M8 仍须按实际发行内容收集完整第三方许可和适用 NOTICE；存储部署、协议子集和当前限制见 [对象存储说明](../../apps/control-plane/workbench-assets/OBJECT-STORAGE.md)。
+
+### M2-02 离线工作区运行时
+
+在 Ubuntu 24.04 amd64 上使用 docker-ce 与 docker-ce-cli `5:29.9.0-1~ubuntu.24.04~noble`、containerd.io `2.4.1-2~ubuntu.24.04~noble`。本地导出程序按[固定清单](../../scripts/deploy/workspace_engine.py)逐个校验版本与文件摘要，包含 Docker、containerd、runc、docker-init 等可执行文件。[工具链归档](../../images/README.md#m2-02-工作区基础盘)限内部构建，未验证上游发行签名。基础盘使用已核对 Canonical 签名的 Noble 输入和固定 Node v24.22.1 归档。对外分发前须核对完整的系统包、动态库、容器内容和第三方许可，补齐发行签名、通知、源码提供义务与 SBOM。

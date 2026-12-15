@@ -4,9 +4,32 @@ This M2-02 execution path uses an operator-provisioned Linux KVM slot for a sing
 
 ## Prepare a clean build
 
-Use the approved x86-64 Linux base, cloud-init NoCloud, systemd, GNU coreutils, Docker Engine, Node 24.22.1 under /opt/node and the locked Harniqo release with dependencies under /opt/harniqo. Boot q35 from a raw disk with no dependency on a writable backing chain. Limit the whole disk to 16 GiB. Use a separate mounted filesystem at /var/lib/harniqo-data of at most 8192 MiB for both HOME and workspace. The outer VM has two vCPUs, 4096 MiB RAM and a 5120 MiB host memory ceiling without swap. The Hermes container uses one vCPU and 1024 MiB. Preload its exact image ID. The workspace-specific seed supplies the model gateway trust root. Do not bake in slot identities, user data or private keys.
+Use an approved, clean Git checkout on Ubuntu Noble amd64 with Python 3.12, KVM, cloud-localds, qemu-img, qemu-system-x86_64, gpgv and Canonical's cloud image keyring. Run as the non-root image owner. Set IMAGES to the absolute project images directory. Use a dedicated owner with private directories for bases and toolchains. The two parent directories images and images/vm can use Ubuntu's single-user primary group. Retain at least 50 GiB free beyond the installation workspace. Serialize image catalog changes during import.
 
-Create the non-login user and group harniqo-guest. Make /etc/harniqo-guest and the mounted data directory private to that user (0700). Install and enable [workspace-guest.service](workspace-guest.service). Only the guest service has access to the guest Docker daemon. No host Docker socket, controller key, platform database, provider credential or Broker authority may be mounted into the VM. Clear build-time cloud-init state and machine identity before sealing the clean base. Record provenance, the locked source, image ID and base SHA-256 per [image policy](../../images/README.md). Keep the sealed raw base below images/vm/base on the authorized host.
+The [offline exporter](../../scripts/deploy/workspace_engine.py) uses the eight executable hashes and three installed package versions pinned in source. Keep its archive and provenance private. Check its returned sha256 against the approved toolchain digest in [image policy](../../images/README.md). Select the approved Hermes archive under images/containers/hermes, its independent file digest and the matching Docker image ID. The default Ubuntu digest selects the signed Noble inputs under images/vm/base/ubuntu/noble/amd64. The builder verifies those inputs again before conversion. Node v24.22.1 uses the pinned Linux x64 archive.
+
+```sh
+set -eu
+umask 077
+df -h "$IMAGES"
+python3 -B scripts/deploy/workspace_engine.py --images-root "$IMAGES"
+python3 -B scripts/deploy/workspace_vm_base.py build \
+  --images-root "$IMAGES" --docker-version 29.9.0 --docker-sha256 "$ENGINE_SHA" \
+  --hermes-archive "$HERMES_TAR" --hermes-sha256 "$HERMES_SHA" \
+  --image-id "$IMAGE_ID" > "$PRIVATE_BUILD_RECEIPT"
+```
+
+The builder copies only committed runtime modules, starts a temporary q35 VM without a network adapter and runs the [guest installer](workspace-base-guest.sh). The disk has no backing chain. The 16 GiB system disk includes an 8 GiB preallocated ext4 filesystem for HOME and workspace data. A dedicated non-login guest user runs [workspace-guest.service](workspace-guest.service). The guest loads the pinned image and records its identity, kernel, package inventory digest and payload digest before shutdown. Slot identities, signing keys and provider credentials stay outside this build.
+
+Successful publication adds the toolchain and base to the private inventory and returns sha256, manifest_sha256, image_id and adapter_sha256. Retain these four values as trusted release pins separate from the disk. Verify each imported release before provisioning. A build receipt leaves qualification_passed false. Keep production rollout gated on real boot, execution, stop and isolation acceptance.
+
+```sh
+python3 -B scripts/deploy/workspace_vm_base.py verify \
+  --images-root "$IMAGES" --base-sha256 "$BASE_SHA" --base-manifest-sha256 "$MANIFEST_SHA" \
+  --image-id "$IMAGE_ID" --adapter-sha256 "$ADAPTER_SHA"
+```
+
+The outer VM has two vCPUs, 4096 MiB RAM and a 5120 MiB host memory ceiling without swap. The Hermes container uses one vCPU and 1024 MiB. No host Docker socket, controller key, platform database, provider credential or Broker authority may be mounted into the VM.
 
 ## Bind and provision
 
@@ -27,7 +50,8 @@ Create the non-login user and group harniqo-guest. Make /etc/harniqo-guest and t
 umask 077
 SEED_SHA=$(node deploy/runner/workspace-seed.mjs "$SOURCE") || exit 1
 python3 -B scripts/deploy/workspace_vm_slot.py \
-  --images-root "$IMAGES" --base "$BASE" --base-sha256 "$BASE_SHA" \
+  --images-root "$IMAGES" --base-sha256 "$BASE_SHA" --base-manifest-sha256 "$MANIFEST_SHA" \
+  --image-id "$IMAGE_ID" --adapter-sha256 "$ADAPTER_SHA" \
   --seed "$SOURCE/seed.iso" --seed-sha256 "$SEED_SHA" \
   --organization-id "$ORG" --workspace-id "$WORKSPACE" \
   --resource-id "$RESOURCE" --template-id "$TEMPLATE" \
@@ -35,10 +59,10 @@ python3 -B scripts/deploy/workspace_vm_slot.py \
   --connector-port "$CONNECTOR_PORT" --model-port "$MODEL_PORT" > "$PRIVATE_SLOT_RECEIPT"
 ```
 
-The seed contains the public gateway CA only. The guest mounts it read-only at /run/config/gateway-ca.pem for Hermes. Both SSL_CERT_FILE and REQUESTS_CA_BUNDLE must reference that file. An existing slot that predates this trust binding needs a separate freshly provisioned slot. The seed command refuses replacement. On restart use the original verified seed and digest. The slot command checks the existing manifest and never overwrites mutable workspace data. Provision the generated network.xml and nwfilter.xml from images/vm/instances/<workspace-id> using the authorized libvirt administrator. Define and start only the dedicated isolated network and enable it at boot. The Broker verifies its live definition and filter. The Supervisor has no authority to change them.
+For gateway trust the seed carries only the public CA certificate. The guest mounts it read-only at /run/config/gateway-ca.pem for Hermes. Both SSL_CERT_FILE and REQUESTS_CA_BUNDLE must reference that file. An existing slot that predates this trust binding needs a separate freshly provisioned slot. The seed command refuses replacement. On restart use the original verified seed and digest. The slot command checks the existing manifest and never overwrites mutable workspace data. Provision the generated network.xml and nwfilter.xml from images/vm/instances/<workspace-id> using the authorized libvirt administrator. Define and start only the dedicated isolated network and enable it at boot. The Broker verifies its live definition and filter. The Supervisor has no authority to change them.
 
-4. Install the receipt's template in the [Broker catalog](README.md) with an exact resource/organization/workspace peer grant to the Supervisor. Supply distinct issuer_key_file and journal_key_file paths, each Broker-owned 0600 with 32 independent bytes. Retain the local journal key on this host only. Enroll the Supervisor and [register the VM route](../workbench/runner-api.md#bind-a-sealed-workspace-vm) with the receipt's configuration_sha256. This is distinct from the published runtime configuration digest.
+4. Set the dedicated workspace Broker images root to the absolute images/vm/instances directory. Install the receipt's template in the [Broker catalog](README.md) with an exact resource/organization/workspace peer grant to the Supervisor. Supply distinct issuer_key_file and journal_key_file paths, each Broker-owned 0600 with 32 independent bytes. Retain the local journal key on this host only. Enroll the Supervisor and [register the VM route](../workbench/runner-api.md#bind-a-sealed-workspace-vm) with the receipt's configuration_sha256. This is distinct from the published runtime configuration digest.
 5. Set workspaceBroker in the [Supervisor configuration](supervisor.md) to the Broker socket directory (directory), numeric Broker uid and gid. Use the guest HTTPS origin and its mTLS files for the runtime target. Add workspaceVm to that target with workspaceId, configurationSha256 (published runtime), resourceId, templateId and brokerConfigurationSha256 (slot receipt).
 6. Run one host gateway per slot under its own restricted service identity. Set HARNIQO_WORKSPACE_MODEL_FILE to an owner-only JSON file and execute Node on apps/control-plane/main-workspace-model.ts after the bridge is active. Use host, guest and port from gateway_ip, guest_ip and model_port. Set resourceId, endpointRef, secretRef and providerBase from that route. Supply certFile and keyFile for the gateway IP, modelKeyFile for the slot key, providerTokenFile for the approved upstream, and databaseFile for the private model_gateway.database-url created by bootstrap. The gateway authorizes only the current Attempt, model and chat completion path and rechecks authority while streaming. Do not place these host files in the guest directory.
 
-Keep the same disk for consecutive Runs in the same workspace. On uncertain stop or missing receipt retain the disk, service ledgers, keys and reservation. Use the original scoped recovery procedure. A new tenant, Trial or candidate requires a separate slot. A VM reboot destroys that physical execution. Guest startup creates fresh per-boot authority while keeping the workspace filesystem. After native writer exit the Supervisor transfers and verifies declared artifacts before requesting a normal VM stop. Preserve the slot for reconciliation if the lease expires during transfer. Automated base image assembly and retirement of retained disks remain open.
+Keep the same disk for consecutive Runs in the same workspace. On uncertain stop or missing receipt retain the disk, service ledgers, keys and reservation. Use the original scoped recovery procedure. A new tenant, Trial or candidate requires a separate slot. A VM reboot destroys that physical execution. Guest startup creates fresh per-boot authority while keeping the workspace filesystem. After native writer exit the Supervisor transfers and verifies declared artifacts before requesting a normal VM stop. Preserve the slot for reconciliation if the lease expires during transfer. Automatic allocation and retirement of retained disks remain open.
