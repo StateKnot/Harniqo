@@ -21,6 +21,8 @@ async function connect(path: string, role: string) {
       : 'harniqo.revoke_runner(uuid,uuid,uuid,uuid,uuid,uuid)';
     const readiness = await db.query("SELECT has_function_privilege(current_user,to_regprocedure($1),'EXECUTE') AS ok", [requiredRoutine]);
     if (role==='harniqo_runner_api') {
+      const usage=await db.query("SELECT to_regprocedure('harniqo.runner_model_usage()') IS NOT NULL AS ok");
+      if (!usage.rows[0]?.ok) throw Error('runner_migration_or_grants_missing');
       for (const routine of [
         'harniqo.runner_input_snapshot(text,uuid,text,text,uuid,jsonb,uuid)',
         'harniqo.runner_artifact_access(text,uuid,text,text,uuid,jsonb,text,jsonb,uuid,uuid)',

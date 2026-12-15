@@ -5049,6 +5049,116 @@
       },
       "valid": false,
       "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-runner-metering-full",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "model_usage": {
+          "model": "hermes-fixture",
+          "tokens": {
+            "input": 19,
+            "output": 4,
+            "total": 23
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "valid-runner-metering-partial",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "model_usage": {
+          "tokens": {
+            "input": 7
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "deny-runner-metering-empty",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "model_usage": {}
+      },
+      "valid": false,
+      "expected_keyword": "minProperties"
+    },
+    {
+      "id": "deny-runner-metering-invalid",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "model_usage": {
+          "tokens": {
+            "total": -1
+          }
+        }
+      },
+      "valid": false,
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "deny-runner-metering-untrusted",
+      "schema": "RunnerTerminalResult",
+      "instance": {
+        "state": "succeeded",
+        "output_text": "reply",
+        "native_run_id": "run_fixture",
+        "native_session_id": "fixture",
+        "stop_proof": {
+          "resource_identity": "00000000-0000-4000-8000-000000000001",
+          "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+          "attempt_id": "00000000-0000-4000-8000-000000000001",
+          "writer_exited": true
+        },
+        "model_usage": {
+          "source": "session"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

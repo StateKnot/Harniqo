@@ -51,9 +51,14 @@ function identityFor(config, a, input, info) {
   return i;
 }
 
-function stoppedResult(a, local, proof, state, output) {
+function stoppedResult(a, local, proof, state, output, observed) {
   if (proof?.writerExited !== true || proof.nativeRunId !== local.nativeRunId) throw Error('unconfirmed_writer');
-  return {...followSummary(local),state,output_text:output,native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId,
+  if (observed && (observed.nativeRunId!==local.nativeRunId || observed.nativeSessionId!==local.identity.nativeSessionId))
+    throw Error('native_binding_changed');
+  const model=observed?.model && proof.servedModel && observed.model!==proof.servedModel
+    ? undefined : observed?.model ?? proof.servedModel;
+  const usage={...(model ? {model} : {}),...(observed?.tokens ? {tokens:observed.tokens} : {})};
+  return {...followSummary(local),...(model || observed?.tokens ? {model_usage:usage} : {}),state,output_text:output,native_session_id:local.identity.nativeSessionId,native_run_id:local.nativeRunId,
     stop_proof:{resource_identity:a.resource_identity, runtime_instance_id:a.runtime_instance_id,
       attempt_id:a.owner.attempt_id,writer_exited:true}};
 }
@@ -68,7 +73,7 @@ async function naturalResult(a, local, execution, run, signal, publish) {
     && (text.length<=262144 || Array.from(text).length<=262144);
   const diagnostic='native_reply_unrepresentable';
   const message=representable ? text : a.limits.max_output_bytes>=diagnostic.length ? diagnostic : '!';
-  const result=stoppedResult(a,local,proof,succeeded && representable ? 'succeeded' : 'failed',message);
+  const result=stoppedResult(a,local,proof,succeeded && representable ? 'succeeded' : 'failed',message,run);
   if (execution.files) {
     const {files}=await execution.files.listArtifacts(signal);
     if (!validArtifacts(files) || new Set(files.map(f=>f.filename)).size!==files.length ||
@@ -161,7 +166,16 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
       save(local);
       return;
     }
-    local.result=stoppedResult(a,local,proof,'cancelled','');
+    // The stop proof is independent of usage. Read only the journaled
+    // cancelled observation for the same native Run, never a Session total.
+    let frozen;
+    try {
+      const observed=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,
+        AbortSignal.any([signal,AbortSignal.timeout(1000)]));
+      if (observed.status==='cancelled' && observed.nativeRunId===local.nativeRunId &&
+          observed.nativeSessionId===id.nativeSessionId) frozen=observed;
+    } catch { /* Keep unknown counters when no attributable reading is available. */ }
+    local.result=stoppedResult(a,local,proof,'cancelled','',frozen);
     save(local);
     return;
   }

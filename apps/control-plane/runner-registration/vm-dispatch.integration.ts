@@ -122,7 +122,15 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     await assert.rejects(publisher.declare([output]),{code:'HQ409'});
     controller.abort();
     assert.equal(await current(),null);
-    if (!abandon) await completeAssignment(...args,...target,terminal);
+    if (!abandon) {
+      await assert.rejects(completeAssignment(...args,...target,{...terminal,
+        model_usage:{tokens:{input:1,output:2,total:4}}}),{code:'22023'});
+      const observed={...terminal,model_usage:{model:'fixture/unknown-counts'}};
+      const result=await completeAssignment(...args,...target,observed);
+      assert.deepEqual(await completeAssignment(...args,...target,observed),result);
+      const usage=await owner.query('SELECT precision,served_model,input_tokens FROM harniqo.attempt_model_usage WHERE run_id=$1',[run_id]);
+      assert.deepEqual(usage.rows,[{precision:'unknown',served_model:'fixture/unknown-counts',input_tokens:null}]);
+    }
     const item=await history(run_id);
     assert.equal(item.run.state,abandon?'failed':'succeeded');
     if (!abandon) assert.equal(item.output?.text,terminal.output_text);

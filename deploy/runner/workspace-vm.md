@@ -10,7 +10,7 @@ Create the non-login user and group harniqo-guest. Make /etc/harniqo-guest and t
 
 ## Bind and provision
 
-1. Apply workbench migrations through 026. Use the [configuration binding command](../workbench/README.md#bind-a-published-hermes-configuration-to-a-private-session) for a fresh personal Session. Publish the actual inner image ID and matching resource limits. Reserve a unique resource UUID, private /30 and two permitted ports in 10000–10100 excluding 10023. Do not add an external route, DNS or NAT to that bridge.
+1. Apply workbench migrations through 027. Use the [configuration binding command](../workbench/README.md#bind-a-published-hermes-configuration-to-a-private-session) for a fresh personal Session. Publish the actual inner image ID and matching resource limits. Reserve a unique resource UUID, private /30 and two permitted ports in 10000–10100 excluding 10023. Do not add an external route, DNS or NAT to that bridge.
 2. In a fresh, owner-only directory under images/vm, prepare mode-0600 files guest.pem and guest.key (server certificate with guest IP SAN), controller.pem and controller-ca.pem (the Supervisor's public leaf and direct issuer), model.key (unique 32 random bytes shared with this slot's host gateway) and guest.json. Set the JSON fields as follows.
 
 | Field | Source |

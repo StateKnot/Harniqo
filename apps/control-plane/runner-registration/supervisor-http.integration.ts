@@ -102,7 +102,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const nativeId='run_'+randomBytes(16).toString('hex');
     const cancellableId='run_'+randomBytes(16).toString('hex');
     let starts=0,stops=0,cancelProofRequests=0;
-    let confirmCancelledWriter=false,allowCompletion=false;
+    let confirmCancelledWriter=false,allowCompletion=false,stopRequested=false;
+    const measured={model:'fixture/served',tokens:{input:19,output:4,total:23}};
     const cursors:(number|null)[]=[];
     native=openHermesConnector({binding,stateDirectory:nativeState,workspaceDirectory:workspace,maxOutputBytes:published.option.limits.max_output_bytes,
       tls:{cert,key,ca:cert},controllerFingerprint256:new X509Certificate(cert).fingerprint256,
@@ -141,8 +142,10 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
             for (let seq=3;seq<32;seq++) yield {run_id:id,seq,event:'private'};
           } else if (after===31) yield {run_id:id,seq:32,event:'message.delta',delta:' done'};
         },
-        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId || !allowCompletion
-          ? {nativeRunId,nativeSessionId,status:'running'} : {nativeRunId,nativeSessionId,status:'completed',output:answer},
+        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId && stopRequested
+          ? {nativeRunId,nativeSessionId,status:'cancelled',tokens:{input:7}}
+          : nativeRunId===cancellableId || !allowCompletion ? {nativeRunId,nativeSessionId,status:'running'}
+          : {nativeRunId,nativeSessionId,status:'completed',output:answer,...measured},
         readReply:async()=>answer}});
     await new Promise<void>((resolve,reject)=>{native!.server.once('error',reject);native!.server.listen(10079,'127.0.0.1',resolve);});
     assert.deepEqual(await client(catalog),{deployments:[]},'no Runner heartbeat or runtime has been advertised');
@@ -205,6 +208,10 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.ok(!JSON.stringify(feed).includes('unprojected'));
     assert.equal(claimed.rows[0].terminal_result.state,'succeeded');
     const {artifacts}=await client(env.projectUrl+'/runs/'+run_id+'/artifacts');
+    const firstUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
+    assert.equal(firstUsage.records.length,1);
+    assert.partialDeepStrictEqual(firstUsage.records[0],{attempt_id:claimed.rows[0].attempt_id,source_id:nativeId,
+      precision:'actual',source:'hermes_admission_usage',...measured,cost:{precision:'unknown'}});
     assert.equal(writes,1);
     assert.ok(issues.filter(code=>code.startsWith('platform_request_503')).length>=2);
     assert.equal(artifacts.length,1);
@@ -226,6 +233,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       return true;
     });
     assert.equal(starts,2);
+    stopRequested=true;
     const stopReceipt=await client(secondUrl+'/stop',{reason:'user_requested',expected_run_revision:observedRevision},202);
     assert.equal(stopReceipt.stop_confirmed,false);
     await progress('mTLS connector receives the scoped stop',async()=>cancelProofRequests>0);
@@ -234,6 +242,12 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(stopping.run.ended_at,undefined);
     confirmCancelledWriter=true;
     await progress('confirmed exit changes the second Run to cancelled',async()=>(await client(secondUrl)).run.state==='cancelled');
+    const cancelledUsage=await client(secondUrl+'/usage');
+    assert.equal(cancelledUsage.records.length,1);
+    assert.equal(cancelledUsage.records[0].source_id,cancellableId);
+    assert.equal(cancelledUsage.records[0].precision,'actual');
+    assert.equal(cancelledUsage.records[0].model,undefined);
+    assert.deepEqual(cancelledUsage.records[0].tokens,{input:7});
     assert.ok(cancelProofRequests>=2);
     assert.equal(starts,2);
     const certRow=await owner.query('SELECT fingerprint FROM harniqo.runner_registrations WHERE runner_id=$1',[bootstrap.runnerId]);

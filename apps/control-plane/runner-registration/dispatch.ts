@@ -13,6 +13,8 @@ function signedAssignment(value: StoredAssignment, keys: VmKeys): Assignment {
   return _broker ? { ...assignment, broker_lease: signBrokerLease(_broker,keys) } : assignment;
 }
 type Terminal = {
+  model_usage?: { model?: string; tokens?: {input?:number;output?:number;total?:number} };
+  event_follow?: {cursor:number;source_seq:number;state:'closed'|'truncated'|'unavailable'|'limited'};
   state: 'succeeded' | 'cancelled' | 'failed'; output_text: string; native_session_id: string; native_run_id: string;
   stop_proof: { resource_identity: string; runtime_instance_id: string; attempt_id: string; writer_exited: true };
 };

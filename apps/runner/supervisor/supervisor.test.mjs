@@ -83,7 +83,7 @@ test('recover lost native start receipt without a duplicate start and publish on
   let starts=0,acks=0,proven=false;
   const native='run_'+randomBytes(16).toString('hex');
   const exec={assertLive:async()=>true,hermes:{attach:async id=>({nativeSessionId:id}),start:async()=>{starts++;throw Error('lost_native_receipt');},
-    inspect:async()=>({status:'completed'}),readReply:async()=>'verified reply'},confirmTerminal:async()=>proven ? {nativeRunId:native,writerExited:true} : null};
+    inspect:async()=>({nativeRunId:native,nativeSessionId:i.nativeSessionId,status:'completed'}),readReply:async()=>'verified reply'},confirmTerminal:async()=>proven ? {nativeRunId:native,writerExited:true} : null};
   const connector=Object.assign(async()=>exec,{ready:async()=>({binding,ready:true,configurationSha256:i.configurationSha256}),lookupStart:async()=>({nativeRunId:native})});
   const input=async()=>({assignment:i,prompt:'task',input_snapshot_id:i.inputSnapshotId,native_resume:false,session_id:session});
   const step=()=>stepHermes({config,a,local:db.assignments()[0].local,connector,signal:new AbortController().signal,input,
