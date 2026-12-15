@@ -64,6 +64,9 @@ export async function verifyVmDispatch({owner,runner,gateway,scope,published,sub
     lastGeneration=Number(claims.generation);
     assert.ok(lastGeneration>Number(launch.generation));
     const {assignment}=await readAssignmentInput(...args,...target);
+    const foreignFile=await owner.query("SELECT id FROM harniqo.workbench_uploads WHERE state='ready' LIMIT 1");
+    await assert.rejects(readAssignmentInput(...args,...target,foreignFile.rows[0]?.id??randomUUID()),{code:'42501'});
+    await assert.rejects(readAssignmentInput(...args,a.id,{...a.binding,lease_generation:a.binding.lease_generation+1}),{code:'HQ409'});
     const modelKey=randomBytes(32);
     const credential=workspaceModelCredential(modelKey,assignment);
     const guest='10.11.12.2', path='/v1/chat/completions';

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { loadHermesConnector } from '../../control-plane/workbench-connector/index.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { uuid } from './identity.mjs';
+import { prepareInputs } from '../../control-plane/workbench-execution/prepare-inputs.ts';
+import { validManifest, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
@@ -31,7 +33,8 @@ export async function observeTarget(config, id, connector, signal) {
 
 function identityFor(config, a, input, info) {
   const i = parseAssignmentIdentity(input.assignment);
-  if (!uuid.test(input.session_id) || i.nativeSessionId !== 'harniqo_'+input.session_id
+  if (!validManifest({snapshotId:a.input_snapshot_id,files:input.files ?? []})
+    || (input.files?.length && !info.acceptsInputs) || !uuid.test(input.session_id) || i.nativeSessionId !== 'harniqo_'+input.session_id
     || typeof input.native_resume !== 'boolean' || typeof input.prompt !== 'string' || !input.prompt.trim()
     || Buffer.byteLength(JSON.stringify({session_id:i.nativeSessionId,input:input.prompt})) > 65536
     || i.runId !== a.owner.run_id || i.attemptId !== a.owner.attempt_id
@@ -88,12 +91,13 @@ export async function acknowledgeEmptyArtifacts(config, a, local, connector, sig
 
 // Perform at most one durable native transition. Native start is preceded by a durable intent;
 // a lost response is recovered read-only from the existing connector's per-Attempt journal.
-export async function stepHermes({config, a, local, save, input, started, connector, signal, stopping=false}) {
+export async function stepHermes({config, a, local, save, input, readInputFile, started, connector, signal, stopping=false}) {
   const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
   if (!local.identity) {
     if (stopping) return;
     const value = await input();
     local.identity = identityFor(config,a,value,info);
+    local.inputDigest=createHash('sha256').update(artifactManifest(value.files ?? [])).digest('hex');
     local.requestHash = createHash('sha256').update(JSON.stringify([local.identity.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
     save(local);
   }
@@ -120,10 +124,13 @@ export async function stepHermes({config, a, local, save, input, started, connec
     const digest=createHash('sha256').update(JSON.stringify([id.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
     if (digest !== local.requestHash || !await execution.assertLive(signal)) throw Error('native_input_changed');
     if (value.native_resume && !await execution.hasNativeSession(signal)) throw Error('native_history_missing');
-    if (execution.files) {
-      await execution.files.prepare({snapshotId:a.input_snapshot_id,files:[]},signal);
-      await execution.files.seal(signal);
-    }
+    const files=value.files ?? [];
+    const manifestDigest=createHash('sha256').update(artifactManifest(files)).digest('hex');
+    if (local.inputDigest ? local.inputDigest!==manifestDigest : files.length>0) throw Error('native_input_changed');
+    await prepareInputs(id,execution,async()=>({
+      snapshotId:value.input_snapshot_id,
+      files:files.map(file=>({...file,read:requestSignal=>readInputFile(file,requestSignal)})),
+    }),signal);
     const attached = await execution.hermes.attach(id.nativeSessionId,undefined,signal);
     if (attached.nativeSessionId !== id.nativeSessionId || !await execution.assertLive(signal)) throw Error('native_binding_changed');
     signal.throwIfAborted();

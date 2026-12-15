@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
 import { verifyVmDispatch } from './vm-dispatch.integration.ts';
 import { verifyDispatchRecovery } from './dispatch.integration.ts';
+import { loadS3ObjectStore } from '../workbench-assets/object-store.ts';
 import { createRunnerApi, runnerPolicyId } from './api.ts';
 import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
@@ -38,6 +39,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
   const poolId=randomUUID(), sessionId=randomUUID(), runtimeInstanceId=randomUUID(), inputSnapshotId=randomUUID();
   const tokenFile=join(env.temp,'supervisor-enrollment'), state=join(env.temp,'supervisor-state');
   const nativeState=join(env.temp,'supervisor-connector-ledger'), workspace=join(env.temp,'supervisor-workspace');
+  const assets=await loadS3ObjectStore(process.env.HARNIQO_ASSETS_FILE!);
+  const inputBytes=randomBytes(300123);
+  let uploadedId='', frozenId='';
   let server:ReturnType<typeof createRunnerApi>|undefined, native:ReturnType<typeof openHermesConnector>|undefined;
   let running:Promise<void>|undefined;
   const issues:string[]=[];
@@ -74,7 +78,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       '-subj','/CN=Harniqo fixture Runner CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign',
       '-keyout',issuerKey,'-out',leafIssuer],{stdio:'ignore',timeout:5000});
     const authority=await loadRunnerAuthority(openssl,leafIssuer,issuerKey);
-    server=createRunnerApi({db:runner,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    server=createRunnerApi({db:runner,assets,authority,tls:{cert,key},platform:env.platform,pollMs:300});
     await server.listen({host:'127.0.0.1',port:10069});
     const answer='Hermes reply through the enrolled Runner';
     const nativeId='run_'+randomBytes(16).toString('hex');
@@ -98,7 +102,12 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       hermes:{attach:async nativeSessionId=>({nativeSessionId}),start:async input=>{
         const prompt=input.text.split('\n\n')[0];
         assert.equal(prompt,starts===0?'Runner integration instruction':'Cancel this running instruction');
-        assert.ok(input.text.includes('attempt_id='+input.idempotencyKey+'; input_snapshot_id='+inputSnapshotId+'.'));
+        const expectedSnapshot=starts===0 ? frozenId : inputSnapshotId;
+        assert.ok(input.text.includes('attempt_id='+input.idempotencyKey+'; input_snapshot_id='+expectedSnapshot+'.'));
+        if (!starts) {
+          const staged=join(workspace,'harniqo-run-'+input.idempotencyKey,'inputs',uploadedId);
+          assert.deepEqual(await readFile(staged),inputBytes);
+        }
         starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
         inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId
           ? {nativeRunId,nativeSessionId,status:'running'} : {nativeRunId,nativeSessionId,status:'completed',output:answer},
@@ -116,7 +125,19 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const submit={deployment_revision_id:target.deployment_revision_id,configuration_revision_id:target.configuration_revision_id,
       budget_policy_id:target.budget_policy_id,input_snapshot_id:target.input_snapshot_id,prompt:'Runner integration instruction',required_capabilities:[]};
     const submitUrl=env.projectUrl+'/sessions/'+sessionId+'/runs';
-    const {run_id}=await client(submitUrl,submit,202);
+    const view=await client(catalog+'?include_history=true');
+    assert.equal(view.deployments.find((d:{session_id:string})=>d.session_id===sessionId).can_upload,true);
+    const metadata={filename:'sample.txt',media_type:'text/plain',size_bytes:inputBytes.length,
+      sha256:createHash('sha256').update(inputBytes).digest('hex'),purpose:'input'};
+    const ticket=await client(env.projectUrl+'/uploads',metadata,201);
+    const data=await fetch(new URL(ticket.upload_path,env.projectUrl),{method:'PUT',redirect:'error',
+      headers:{authorization:'Bearer '+env.token,'content-type':'application/octet-stream'},body:new Uint8Array(inputBytes)});
+    assert.equal(data.status,204);
+    const uploaded=await client(env.projectUrl+'/uploads/'+ticket.upload_id+'/complete',
+      {sha256:metadata.sha256,size_bytes:metadata.size_bytes});
+    uploadedId=uploaded.file.file_object_id;
+    frozenId=(await client(env.projectUrl+'/input-snapshots',{upload_ids:[uploadedId]},201)).id;
+    const {run_id}=await client(submitUrl,{...submit,input_snapshot_id:frozenId},202);
     const runUrl=env.projectUrl+'/runs/'+run_id+'?include_output=true';
     await progress('Runner claim → native reply → confirmed writer exit',async()=>{
       const item=await client(runUrl);
@@ -179,6 +200,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
   } finally {
     shutdown.abort(); await running;
     await Promise.all([server?.close(),native?.close()]);
+    assets.close();
     await Promise.all([owner.end(),runner.end(),operator.end()]);
   }
 }

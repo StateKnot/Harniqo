@@ -20,6 +20,7 @@ async function connect(path: string, role: string) {
       ? 'harniqo.claim_runner_assignment(text,uuid,text,text,uuid,jsonb,text[])'
       : 'harniqo.revoke_runner(uuid,uuid,uuid,uuid,uuid,uuid)';
     const readiness = await db.query("SELECT has_function_privilege(current_user,to_regprocedure($1),'EXECUTE') AS ok", [requiredRoutine]);
+    if (role==='harniqo_runner_api' && !(await db.query("SELECT has_function_privilege(current_user,to_regprocedure('harniqo.runner_input_snapshot(text,uuid,text,text,uuid,jsonb,uuid)'),'EXECUTE') AS ok")).rows[0]?.ok) throw Error('runner_input_migration_missing');
     if (!readiness.rows[0]?.ok) throw new Error('runner_migration_or_grants_missing');
     return db;
   } catch (error) { await db.end(); throw error; }
@@ -42,6 +43,7 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
   const opFields = ['HARNIQO_RUNNER_OPERATOR_CERT_FILE', 'HARNIQO_RUNNER_OPERATOR_CA_FILE', 'HARNIQO_RUNNER_OPERATOR_DB_FILE'];
   const db = await connect(required('HARNIQO_RUNNER_API_DB_FILE'), 'harniqo_runner_api');
   let operatorDb: Pool | undefined;
+  let assets: import('./workbench-assets/object-store.ts').ObjectStore | undefined;
   try {
     let operator;
     if (opFields.some(k => env[k])) {
@@ -51,7 +53,10 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
       operatorDb = await connect(required(opFields[2]!), 'harniqo_runner_operator');
       operator = { cert, ca, db: operatorDb };
     }
-    const app = createRunnerApi({ tls: { key: tlsKey, cert: tlsCert }, authority, platform, db, vmKeys, ...(operator ? { operator } : {}) });
+    if (env.HARNIQO_ASSETS_FILE) {
+      assets=await (await import('./workbench-assets/object-store.ts')).loadS3ObjectStore(env.HARNIQO_ASSETS_FILE);
+    }
+    const app = createRunnerApi({ ...(assets ? {assets} : {}), tls: { key: tlsKey, cert: tlsCert }, authority, platform, db, vmKeys, ...(operator ? { operator } : {}) });
     await app.listen({ host: env.HARNIQO_RUNNER_API_HOST ?? '127.0.0.1', port });
     let active: Promise<unknown> | undefined;
     const reconcile = () => {
@@ -63,9 +68,9 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
     return async () => {
       clearInterval(timer);
       try { await app.close(); await active; }
-      finally { await Promise.all([db.end(), operatorDb?.end()]); }
+      finally { assets?.close(); await Promise.all([db.end(), operatorDb?.end()]); }
     };
-  } catch (error) { await Promise.all([db.end(), operatorDb?.end()]); throw error; }
+  } catch (error) { assets?.close(); await Promise.all([db.end(), operatorDb?.end()]); throw error; }
 }
 if (import.meta.main) {
   try {

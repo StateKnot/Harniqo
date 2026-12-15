@@ -1,4 +1,8 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
+import { Readable } from 'node:stream';
+import type { ObjectStore } from '../workbench-assets/object-store.ts';
+import { checkedBytes } from '../workbench-assets/store.ts';
+import { validManifest } from '../workbench-connector/file-protocol.ts';
 import { TLSSocket } from 'node:tls';
 import type { Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -75,9 +79,9 @@ export function runnerPolicyId(platform: PlatformMetadata) {
 }
 type Options = {
   tls: { key: Buffer; cert: Buffer }; authority: Awaited<ReturnType<typeof loadRunnerAuthority>>; platform: PlatformMetadata; db: Pool;
-  vmKeys?: VmKeys; operator?: { ca: Buffer; cert: X509Certificate; db: Pool }; pollMs?: number;
+  assets?: ObjectStore; vmKeys?: VmKeys; operator?: { ca: Buffer; cert: X509Certificate; db: Pool }; pollMs?: number;
 };
-export function createRunnerApi({ tls, authority, platform, db, operator, vmKeys = new Map(), pollMs = 10000 }: Options) {
+export function createRunnerApi({ tls, authority, platform, db, operator, assets, vmKeys = new Map(), pollMs = 10000 }: Options) {
   if (!validPlatform(platform) || platform.selected_contract_version !== '0.1.0'
     || !semver.valid(platform.minimum_component_versions.runner)) throw new Error('invalid_runner_platform');
   const epoch = platform.platform_epoch, policy = runnerPolicyId(platform);
@@ -138,12 +142,13 @@ export function createRunnerApi({ tls, authority, platform, db, operator, vmKeys
   app.post('/runner/v1/assignments::claim', async (req, reply) => {
     const body = req.body;
     if (!runnerClaim(body)) fail('VALIDATION_FAILED');
+    const proofs=assets ? body.runtime_proofs : body.runtime_proofs?.map(({file_protocol_version:_version,...proof})=>proof);
     if (polling >= 256) fail('QUOTA_EXCEEDED');
     const end = Date.now() + pollMs;
     polling++;
     try {
       for (; ;) {
-        const assignment = await claimAssignment(db, peer(req), epoch, body.build_id, policy, body.request_id, body.runtime_proofs, vmKeys);
+        const assignment = await claimAssignment(db, peer(req), epoch, body.build_id, policy, body.request_id, proofs, vmKeys);
         if (assignment !== null) return validAssignment(assignment) ? assignment : fail('INTERNAL_ERROR');
         const left = end - Date.now();
         if (!body.runtime_proofs?.length || left <= 0 || reply.raw.destroyed) return reply.code(204).send();
@@ -160,7 +165,26 @@ export function createRunnerApi({ tls, authority, platform, db, operator, vmKeys
   app.post(path + 'input', async req => {
     if (!runnerLease(req.body)) fail('VALIDATION_FAILED');
     const input = await readAssignmentInput(db, peer(req), epoch, req.body.build_id, policy, id(req.params), req.body.binding);
+    if (input.files && (!assets || !validManifest({snapshotId:input.input_snapshot_id,files:input.files}))) fail('UPSTREAM_UNAVAILABLE');
     return validInput(input) ? input : fail('INTERNAL_ERROR');
+  });
+  app.post(path + 'input/:file_id', async (req,reply) => {
+    const body=req.body;
+    if (!runnerLease(body)) fail('VALIDATION_FAILED');
+    if (!assets) fail('UPSTREAM_UNAVAILABLE');
+    const lookup=()=>readAssignmentInput(db,peer(req),epoch,body.build_id,policy,id(req.params),body.binding,id(req.params,'file_id'));
+    const row=await lookup();
+    const controller=new AbortController();
+    reply.raw.once('close',()=>controller.abort());
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+    const source=await assets.get(row.key,signal);
+    const stream=checkedBytes(source,{size_bytes:row.byteSize,sha256:row.sha256},signal,async()=>{
+      const current=await lookup();
+      if (current.key!==row.key || current.byteSize!==row.byteSize || current.sha256!==row.sha256) fail('FORBIDDEN');
+    });
+    // Chunked framing withholds the final HTTP terminator until checksum and
+    // current assignment authority have both been rechecked.
+    return reply.type('application/octet-stream').send(Readable.from(stream,{objectMode:false,signal}));
   });
   app.post(path + 'started', async req => {
     const b = req.body;

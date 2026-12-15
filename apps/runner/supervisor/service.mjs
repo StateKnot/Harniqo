@@ -101,6 +101,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     const run=async()=>{
       if (!target?.connector) throw Error('restore_assigned_connector');
       await stepHermes({config,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
+        readInputFile:(file,signal)=>call(base+'input/'+file.uploadId,leaseRequest,{signal,binary:true,timeout:30000}),
         input:()=>call(base+'input',leaseRequest,{signal:op}),
         started:(nativeRunId,nativeSessionId)=>call(base+'started',
           {...leaseRequest,native_run_id:nativeRunId,native_session_id:nativeSessionId},{signal:op})});
@@ -146,11 +147,12 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     if (!pending) {
       const busy = new Set(state.assignments().map(({assignment})=>assignment.runtime_instance_id));
       const proofs = await Promise.all([...connectors].filter(([id])=>!busy.has(id)).map(async ([id,{offer,connector}]) => {
-        if (offer) return offer;
+        if (offer) return {...offer,file_protocol_version:2};
         try {
           const observation=await observeTarget(config,id,connector,short(signal,4000));
           if (observation.ready && /^[0-9a-f]{64}$/u.test(observation.configurationSha256))
-            return {runtime_instance_id:id,configuration_sha256:observation.configurationSha256};
+            return {runtime_instance_id:id,configuration_sha256:observation.configurationSha256,
+              ...(observation.acceptsInputs ? {file_protocol_version:2} : {})};
         } catch { return undefined; }
       }));
       const all=proofs.filter(Boolean);

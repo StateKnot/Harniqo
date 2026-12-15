@@ -1,9 +1,10 @@
 import type { Pool } from 'pg';
 import { signBrokerLease, type InternalBrokerLease, type VmKeys } from './vm-authority.ts';
+import type { ExecutionFile } from '../workbench-connector/file-protocol.ts';
 import type { AssignmentIdentity } from '../workbench-execution/store.ts';
 
 export type LeaseBinding = { platform_epoch: string; lease_generation: number };
-export type Proof = { runtime_instance_id: string; configuration_sha256: string; vm_slot?: { resource_id: string; template_id: string; configuration_sha256: string } };
+export type Proof = { file_protocol_version?: 2; runtime_instance_id: string; configuration_sha256: string; vm_slot?: { resource_id: string; template_id: string; configuration_sha256: string } };
 type Assignment = { id: string; binding: LeaseBinding; lease_expires_at: string; broker_lease?: ReturnType<typeof signBrokerLease> };
 type StoredAssignment = Assignment & { _broker?: InternalBrokerLease };
 
@@ -15,7 +16,7 @@ type Terminal = {
   state: 'succeeded' | 'cancelled' | 'failed'; output_text: string; native_session_id: string; native_run_id: string;
   stop_proof: { resource_identity: string; runtime_instance_id: string; attempt_id: string; writer_exited: true };
 };
-type AssignmentInput = { prompt: string; session_id: string; input_snapshot_id: string; native_resume: boolean; assignment: AssignmentIdentity };
+type AssignmentInput = { files?: ExecutionFile[]; prompt: string; session_id: string; input_snapshot_id: string; native_resume: boolean; assignment: AssignmentIdentity };
 
 export async function claimAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string,
   requestId: string, proofs: Proof[] = [], keys: VmKeys = new Map()): Promise<Assignment | null> {
@@ -33,8 +34,12 @@ async function access<T>(db: Pool, fingerprint: string, epoch: string, build: st
   return rows[0]!.result;
 }
 
-export function readAssignmentInput(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding) {
-  return access<AssignmentInput>(db, fingerprint, epoch, build, policy, id, binding, 'input');
+export async function readAssignmentInput<T extends string | null = null>(db: Pool, fingerprint: string, epoch: string, build: string,
+  policy: string, id: string, binding: LeaseBinding, fileId?: T) {
+  type Reply = T extends string ? ExecutionFile & {key:string} : AssignmentInput;
+  const {rows}=await db.query<{result: Reply}>('SELECT harniqo.runner_input_snapshot($1,$2,$3,$4,$5,$6,$7) AS result',
+    [fingerprint,epoch,build,policy,id,JSON.stringify(binding),fileId??null]);
+  return rows[0]!.result;
 }
 export async function renewAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, keys: VmKeys = new Map()) {
   return signedAssignment(await access<StoredAssignment>(db, fingerprint, epoch, build, policy, id, binding, 'renew'),keys);

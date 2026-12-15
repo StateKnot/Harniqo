@@ -4854,6 +4854,32 @@
         "deployment_id": "00000000-0000-4000-8000-000000000003"
       },
       "expected_keyword": "pattern"
+    },
+    {
+      "id": "valid-RunnerFile",
+      "schema": "RunnerFile",
+      "valid": true,
+      "instance": {
+        "uploadId": "00000000-0000-4000-8000-000000000003",
+        "filename": "source.txt",
+        "mediaType": "text/plain",
+        "byteSize": 3,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "deny-RunnerFile",
+      "schema": "RunnerFile",
+      "valid": false,
+      "instance": {
+        "uploadId": "00000000-0000-4000-8000-000000000003",
+        "filename": "source.txt",
+        "mediaType": "text/plain",
+        "byteSize": 3,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "object_key": "not-public"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

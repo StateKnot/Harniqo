@@ -3290,6 +3290,70 @@
           }
         ]
       }
+    },
+    "/runner/v1/assignments/{assignment_id}/input/{file_id}": {
+      "post": {
+        "operationId": "streamRunnerInputFile",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified input bytes, streamed only to the assigned Runner. Check the full digest before use.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ],
+        "description": "Read one file from the active assignment’s frozen snapshot."
+      },
+      "parameters": [
+        {
+          "name": "file_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -7616,6 +7680,10 @@
                 },
                 "vm_slot": {
                   "$ref": "#/components/schemas/WorkspaceVmSlot"
+                },
+                "file_protocol_version": {
+                  "type": "integer",
+                  "const": 2
                 }
               },
               "required": [
@@ -7672,6 +7740,13 @@
           },
           "native_resume": {
             "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/RunnerFile"
+            }
           }
         },
         "required": [
@@ -8195,6 +8270,40 @@
         "required": [
           "name",
           "deployment_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerFile": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "mediaType": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 67108864
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        },
+        "required": [
+          "uploadId",
+          "filename",
+          "mediaType",
+          "byteSize",
+          "sha256"
         ],
         "additionalProperties": false
       }

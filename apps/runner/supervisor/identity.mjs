@@ -9,14 +9,14 @@ export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 export function transport(origin, trustedPlatformCa) {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) throw Error('invalid_runner_origin');
-  return async function post(path, body, { identity, token, signal, timeout=12000 }={}) {
+  return async function post(path, body, { identity, token, signal, timeout=12000, binary=false }={}) {
     const bytes = Buffer.from(JSON.stringify(body));
     const limit = path.endsWith('/complete') ? 12*1024*1024+8192 : 65536;
     if (!path.startsWith('/runner/v1/') || bytes.length > limit) throw Error('invalid_request');
     const options = { method:'POST', ca:trustedPlatformCa, cert:identity?.certificate_pem, key:identity?.key,
       minVersion:'TLSv1.2', rejectUnauthorized:true, agent:false, maxHeaderSize:8192,
       signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal ? [signal] : [])]),
-      headers:{'content-type':'application/json', accept:'application/json','content-length':bytes.length,
+      headers:{'content-type':'application/json', accept:binary?'application/octet-stream':'application/json','content-length':bytes.length,
         ...(token ? {authorization:'Bearer '+token} : {})} };
     return await new Promise((resolve,reject) => {
       const req = request(new URL(path,url),options,async res => {
@@ -25,6 +25,12 @@ export function transport(origin, trustedPlatformCa) {
             const error = Error('runner_http_' + res.statusCode);
             error.status = res.statusCode;
             throw error;
+          }
+          if (binary) {
+            if (res.statusCode!==200 || res.headers['content-type']!=='application/octet-stream'
+              || res.headers['content-encoding']) throw Error('invalid_input_stream');
+            resolve(res);
+            return;
           }
           const pieces = [];
           let size = 0;
