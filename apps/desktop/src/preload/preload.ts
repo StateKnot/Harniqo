@@ -21,6 +21,8 @@ const changeDeploymentPreparationChannel: typeof import('../shared/interface').C
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+const listTasksChannel: typeof import('../shared/interface').LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
+const markTaskReadChannel: typeof import('../shared/interface').MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';
 const listQuestionsChannel: typeof import('../shared/interface').LIST_QUESTIONS_CHANNEL = 'harniqo:list-questions';
 const answerQuestionChannel: typeof import('../shared/interface').ANSWER_QUESTION_CHANNEL = 'harniqo:answer-question';
 const listApprovalsChannel: typeof import('../shared/interface').LIST_APPROVALS_CHANNEL = 'harniqo:list-approvals';
@@ -95,6 +97,12 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
+  listTasks: (filter: import('../shared/interface').TaskFilter, text: string, cursor?: string) =>
+    ipcRenderer.invoke(listTasksChannel, filter, text, cursor),
+  markTaskRead: async (id: string, revision: number) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(markTaskReadChannel, id, revision);
+  },
   listQuestions: (cursor?: string) => ipcRenderer.invoke(listQuestionsChannel, cursor),
   answerQuestion: async (id: string, questionId: string, answer: string | string[], reason: string, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;

@@ -7421,6 +7421,90 @@
         ]
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "valid-TaskPage",
+      "schema": "TaskPage",
+      "valid": true,
+      "instance": {
+        "items": [],
+        "unread_count": 0,
+        "alerts": []
+      }
+    },
+    {
+      "id": "invalid-TaskPage",
+      "schema": "TaskPage",
+      "valid": false,
+      "instance": {
+        "items": [],
+        "unread_count": 1,
+        "alerts": [
+          {
+            "event_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000001",
+            "run_id": "00000000-0000-4000-8000-000000000001",
+            "state": "failed",
+            "revision": 1,
+            "prompt": "private"
+          }
+        ]
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-TaskSearch",
+      "schema": "TaskSearch",
+      "valid": true,
+      "instance": {
+        "text": "notes",
+        "filter": "waiting"
+      }
+    },
+    {
+      "id": "invalid-TaskSearch",
+      "schema": "TaskSearch",
+      "valid": false,
+      "instance": {
+        "text": "private",
+        "principal_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-TaskRead",
+      "schema": "TaskRead",
+      "valid": true,
+      "instance": {
+        "revision": 2
+      }
+    },
+    {
+      "id": "invalid-TaskRead",
+      "schema": "TaskRead",
+      "valid": false,
+      "instance": {
+        "revision": 0
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-TaskReadReceipt",
+      "schema": "TaskReadReceipt",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "revision": 1
+      }
+    },
+    {
+      "id": "invalid-TaskReadReceipt",
+      "schema": "TaskReadReceipt",
+      "valid": false,
+      "instance": {
+        "revision": 1
+      },
+      "expected_keyword": "required"
     }
   ]
 }

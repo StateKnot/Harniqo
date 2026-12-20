@@ -6706,6 +6706,179 @@
         "native_run_id"
       ],
       "additionalProperties": false
+    },
+    "TaskSearch": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "enum": [
+            "all",
+            "active",
+            "waiting",
+            "attention",
+            "completed",
+            "unread"
+          ]
+        },
+        "cursor": {
+          "$ref": "#/$defs/RunHistoryCursor"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "TaskRead": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "TaskReadReceipt": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "run_id",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "TaskPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "state": {
+                "$ref": "#/$defs/RunState"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "accepted_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "prompt_preview": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "target": {
+                "$ref": "#/$defs/WorkbenchDeploymentTarget"
+              },
+              "unread": {
+                "type": "boolean"
+              },
+              "preparation_id": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "revision",
+              "accepted_at",
+              "prompt_preview",
+              "target",
+              "unread"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unread_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "alerts": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "project_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "run_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "event_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting_approval",
+                  "waiting_input",
+                  "reconciling",
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              }
+            },
+            "required": [
+              "project_id",
+              "run_id",
+              "event_id",
+              "revision",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/RunHistoryCursor"
+        }
+      },
+      "required": [
+        "items",
+        "unread_count",
+        "alerts"
+      ],
+      "additionalProperties": false
     }
   }
 }

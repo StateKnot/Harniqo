@@ -36,8 +36,9 @@ let startKey = '';
 let starts = 0;
 let readyOnRead = false;
 let cleanupCalls = 0;
-const api: Pick<DesktopInterface, 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+const api: Pick<DesktopInterface, 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
   listPreparationMembers: async () => ({ ok: true, members: [member], nextCursor: null }),
@@ -173,7 +174,8 @@ async function run() {
   const approvals = await approveOutputs();
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
-  return { artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const tasks = await taskCenter();
+  return { tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -760,6 +762,88 @@ async function compareArtifacts() {
   revoked=true;
   click('刷新产物');
   await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
+  tree.unmount();
+  return true;
+}
+
+async function taskCenter() {
+  const tree = createRoot(root);
+  const first = {id:crypto.randomUUID(),deploymentId,deploymentName:'个人执行器',sessionId,projectId,revision:3,
+    state:'failed' as const,promptPreview:'报表任务',acceptedAt:new Date().toISOString(),unread:true,preparationId};
+  const second = {...first,id:crypto.randomUUID(),sessionId:priorSessionId,promptPreview:'旧会话任务',state:'succeeded' as const};
+  const waiting = {...first,id:crypto.randomUUID(),state:'waiting_input' as const,unread:false,promptPreview:'等待补充'};
+  let offline = false, revoked = false;
+  const markers: string[] = [];
+  const cleaning: string[] = [];
+  const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
+    deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
+  const extra: Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[]}),
+    listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
+    listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    listTasks:async(filter,text)=>{
+      if (revoked) return {ok:false,error:'access_denied'};
+      if (offline) return {ok:false,error:'business_unavailable'};
+      const items = [first,second,waiting].filter(t=>t.promptPreview.includes(text) && (filter!=='attention'||t.state==='failed'));
+      return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
+    },
+    markTaskRead:async(id,revision)=>{
+      if (id!==first.id || revision!==3) throw Error('wrong task');
+      first.unread=false;
+      markers.push(id);
+      return {ok:true,revision};
+    },
+    readHarnessRun:async id=>id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',reply:'旧会话真实结果字段'}}
+      : {ok:true,run:{id,deploymentId,state:'failed',message:'任务失败原因'}},
+    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
+    readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
+    readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),
+    changeDeploymentPreparation:async(pid,did,id,action,revision,key)=>{
+      if (pid!==projectId || did!==deploymentId || id!==preparationId || action!=='cleanup' || revision!==4) throw Error('cleanup scope');
+      cleaning.push(key);
+      return {ok:true,preparation:{...prep,state:'cleaned',revision:5}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  await until('unread across sessions',()=>textIncludes('2 条未读'));
+  click('查看全部会话任务');
+  await until('system notifications denied',()=>textIncludes('系统通知不可用') && textIncludes('旧会话任务'));
+  const choose = (name:string) => Array.from(root.querySelectorAll('button')).find(node=>node.textContent?.includes(name))!.click();
+  click('查看待办');
+  await until('unavailable request points to run',()=>textIncludes(waiting.id) && textIncludes('仅显示当前账号有权处理的请求'));
+  choose('旧会话任务');
+  await until('read from old session',()=>textIncludes('旧会话真实结果字段') && textIncludes(priorSessionId));
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'报表');
+  search.dispatchEvent(new Event('input',{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,20));
+  click('搜索任务');
+  await until('task search',()=>textIncludes('报表任务') && !textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('tasks reset',()=>textIncludes('旧会话任务'));
+  const select=root.querySelector<HTMLSelectElement>('[aria-label="任务筛选"]')!;
+  select.value='attention';
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('task filter',()=>textIncludes('报表任务') && !textIncludes('旧会话任务'));
+  click('标为已读');
+  await until('mark revision read',()=>textIncludes('1 条未读') && markers.length===1);
+  choose('报表任务');
+  await until('inspect failed task',()=>textIncludes('任务失败原因') && textIncludes('清理实例'));
+  click('清理实例');
+  await until('explicit confirmation',()=>textIncludes('确认清理实例'));
+  if (cleaning.length) throw Error('early cleanup');
+  click('确认清理实例');
+  await until('cleanup acknowledged',()=>textIncludes('清理完成') && cleaning.length===1);
+  offline=true;
+  click('刷新任务');
+  await until('last known state',()=>textIncludes('仅显示上次同步状态') && textIncludes('报表任务'));
+  offline=false;
+  window.dispatchEvent(new Event('online'));
+  await until('online refresh',()=>!textIncludes('连接中断') && textIncludes('报表任务'));
+  revoked=true;
+  click('刷新任务');
+  await until('no revoked data',()=>textIncludes('当前账号无权') && !textIncludes('报表任务') && !textIncludes('任务失败原因'));
   tree.unmount();
   return true;
 }

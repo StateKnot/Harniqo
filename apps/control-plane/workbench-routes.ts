@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { contractValidator } from '@harniqo/contracts/validation';
@@ -32,6 +33,9 @@ const runRoute = projectRoute + '/runs/:runId';
 const jsonLimit = 400 * 1024;
 const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
+type TaskQuery = {text:string;filter?:string;cursor?:string;limit?:number};
+const validateTaskSearch = contractValidator<TaskQuery>('TaskSearch');
+const validateTaskRead = contractValidator<{revision:number}>('TaskRead');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
@@ -77,6 +81,8 @@ const responseValidators = {
   AcceptedRun: contractValidator('AcceptedRun'),
   StopReceipt: contractValidator('StopReceipt'),
   RunSnapshot: contractValidator('RunSnapshot'),
+  TaskPage: contractValidator('TaskPage'),
+  TaskReadReceipt: contractValidator('TaskReadReceipt'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
   ProjectRunBudget: contractValidator('ProjectRunBudget'),
@@ -118,7 +124,7 @@ const problems = {
   CAPABILITY_UNSUPPORTED: [422, 'The selected deployment does not support the required capabilities.'],
   VERSION_INCOMPATIBLE: [409, 'This desktop and platform do not share a supported version.'],
   IDEMPOTENCY_CONFLICT: [409, 'This command key has been used for another request.'],
-  REVISION_CONFLICT: [409, 'The deployment revision has changed.'],
+  REVISION_CONFLICT: [409, 'The resource revision has changed.'],
   CONFIGURATION_UNAVAILABLE: [409, 'The selected runtime configuration is unavailable.'],
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
@@ -297,6 +303,40 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       throw new WorkbenchProblem('VERSION_INCOMPATIBLE');
     }
     return platform;
+  });
+
+  async function tasks(request: FastifyRequest, reply: FastifyReply, query: TaskQuery) {
+    const auth = principal(request);
+    const {filter='all', text, limit=20} = query;
+    const scope = createHash('sha256').update(JSON.stringify([auth.organizationId,auth.principalId,filter,text])).digest('base64url');
+    const page = await taskPage(db,auth,filter,text,limit,readHistoryCursor(query.cursor,scope));
+    const last = page.items[limit-1];
+    const result = page.items.length>limit && last ? {...page,items:page.items.slice(0,limit),
+      next_cursor:Buffer.from([scope,last.accepted_at,last.id].join('|')).toString('base64url')} : page;
+    if (request.method==='GET') {
+      // Re-read under today's grants even on a conditional poll.
+      const tag = '"' + createHash('sha256').update(JSON.stringify([scope,result])).digest('hex') + '"';
+      reply.header('etag',tag);
+      if (request.headers['if-none-match']===tag) return reply.code(304).send();
+    }
+    return sendContract(reply,'TaskPage',result);
+  }
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/tasks',async (request,reply) => {
+    const {filter='all',cursor,limit}=request.query;
+    if (Object.keys(request.query).some(k=>!['filter','limit','cursor'].includes(k))
+      || typeof filter!=='string' || !['all','active','waiting','attention','completed','unread'].includes(filter)
+      || (cursor!==undefined && typeof cursor!=='string')) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return tasks(request,reply,{filter,text:'',limit:queryInteger(limit,20,1,50),...(cursor===undefined?{}:{cursor})});
+  });
+  server.post<{Querystring:Record<string,unknown>}>('/v1/workbench/tasks/search',{bodyLimit:4096},async (request,reply) => {
+    if (Object.keys(request.query).length || !validateTaskSearch(request.body)
+      || !request.body.text.trim() || /[\p{Cc}\p{Cs}]/u.test(request.body.text)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return tasks(request,reply,request.body);
+  });
+  server.post<ConfigurationRequest>(runRoute+'/read',{bodyLimit:1024},async (request,reply) => {
+    if (Object.keys(request.query).length || !validateTaskRead(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'TaskReadReceipt',await markTaskRead(db,scopeFor(principal(request),request.params),
+      identifier(request.params.runId),request.body.revision));
   });
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/input-requests', async (request, reply) => {

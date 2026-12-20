@@ -514,3 +514,80 @@ test('question answers stay bound to the selected prompt and reuse the receipt k
   assert.equal(posts,2);
   client.close();
 });
+
+test('task page revalidates the authorized snapshot, scopes cleanup and emits only one metadata notification', async () => {
+  const path = '/v1/organizations/'+org+'/projects/'+project;
+  const tag = '"'+ 'b'.repeat(64) + '"';
+  const notices: string[] = [];
+  let available = true, closed = false, polls = 0, reads = 0, cleanups = 0;
+  const item = {id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11.100100Z',prompt_preview:'private body',
+    preparation_id:key,unread:true,target:{id:deployment,name:'private name',harness:'hermes',can_submit:false,
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}};
+  const page = {items:[item],unread_count:1,alerts:[{event_id:run,revision:3,state:'failed',run_id:run,project_id:project}]};
+  const transport: typeof fetch = async (input,init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin,origin);
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') {
+      polls++;
+      if (polls===2) {
+        assert.equal(new Headers(init?.headers).get('if-none-match'),tag);
+        return new Response(null,{status:304,headers:{etag:tag}});
+      }
+      if (polls===3) return Response.json({code:'FORBIDDEN'},{status:403});
+      return Response.json(page,{headers:{etag:tag}});
+    }
+    if (url.pathname==='/v1/workbench/tasks/search') {
+      assert.equal(url.search,'');
+      assert.equal(init?.method,'POST');
+      assert.deepEqual(JSON.parse(String(init.body)),{filter:'attention',limit:20,text:'private body'});
+      return Response.json(page);
+    }
+    if (url.pathname===path+'/runs/'+run+'/read') {
+      reads++;
+      assert.deepEqual(JSON.parse(String(init?.body)),{revision:3});
+      return Response.json({run_id:run,revision:3});
+    }
+    if (url.pathname===path+'/runs/'+run) {
+      return Response.json({run:{id:run,state:'failed',revision:3,session_id:firstSession,
+        scope:{organization_id:org,project_id:project},deployment_revision_id:revision},prompt:'private body'});
+    }
+    const prep = path+'/deployments/'+deployment+'/preparations/'+key;
+    if (url.pathname===prep || url.pathname===prep+'/cleanup') {
+      if (url.pathname.endsWith('/cleanup')) cleanups++;
+      return Response.json({preparation_id:key,principal_id:revision,deployment_revision_id:revision,
+        runtime_instance_id:firstSession,revision:1,state:'ready',diagnostic_code:null});
+    }
+    assert.fail('unexpected task route');
+  };
+  const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build,
+    {available:()=>available,show:value=>notices.push(value),close:()=>{closed=true;}});
+  assert.equal((await client.markTaskRead(run,3)).ok,false);
+  assert.equal((await client.listTasks('bogus','')).ok,false);
+  const tasks = await client.listTasks('all','');
+  assert.ok(tasks.ok);
+  assert.equal(tasks.items[0]?.sessionId,firstSession);
+  assert.equal(tasks.unreadCount,1);
+  assert.deepEqual(await client.listTasks('all',''),tasks);
+  assert.deepEqual(notices,['项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · 执行失败']);
+  assert.equal((await client.read(run)).ok,true);
+  assert.equal((await client.readPreparation(project,deployment,key)).ok,true);
+  assert.equal((await client.readPreparation(project,deployment,revision)).ok,false);
+  assert.equal((await client.changePreparation(project,deployment,key,'retry',1,revision)).ok,false);
+  assert.equal((await client.changePreparation(project,deployment,key,'cleanup',1,revision)).ok,true);
+  assert.equal(cleanups,1);
+  assert.equal((await client.markTaskRead(run,4)).ok,false);
+  assert.deepEqual(await client.markTaskRead(run,3),{ok:true,revision:3});
+  assert.equal(reads,1);
+  available=false;
+  const searched=await client.listTasks('attention','private body');
+  assert.ok(searched.ok && !searched.notificationsAvailable);
+  assert.equal((await client.listTasks('all','')).ok,false);
+  assert.equal((await client.readPreparation(project,deployment,key)).ok,false);
+  assert.equal((await client.markTaskRead(run,3)).ok,false);
+  assert.equal(notices.length,1);
+  client.close();
+  assert.ok(closed);
+});

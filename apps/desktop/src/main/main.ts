@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {
   START_DEPLOYMENT_PREPARATION_CHANNEL, CHANGE_DEPLOYMENT_PREPARATION_CHANNEL,
   READ_PROJECT_RUN_BUDGET_CHANNEL,
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
-  LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
+  LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_TASKS_CHANNEL, MARK_TASK_READ_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
   LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
@@ -26,6 +26,7 @@ import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
 app.setName('Harniqo');
+if (process.platform === 'win32') app.setAppUserModelId('org.harniqo.desktop');
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{ scheme: 'harniqo', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -164,7 +165,26 @@ async function configureAssets(): Promise<void> {
       if (attempt.signal.aborted) return { error: 'login_cancelled' };
       const apiSession = session.fromPartition('harniqo-workbench', { cache: false });
       const fetchApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
-      workbench = new DesktopWorkbench(apiOrigin, signedIn.accessToken, signedIn.expiresAt, fetchApi, runtime);
+      let available = Notification.isSupported();
+      let notice: Notification | undefined;
+      workbench = new DesktopWorkbench(apiOrigin, signedIn.accessToken, signedIn.expiresAt, fetchApi, runtime, {
+        available: () => available,
+        show(body) {
+          if (!window || window.isDestroyed() || window.isFocused() || !available) return;
+          notice?.close();
+          const owner = window;
+          notice = new Notification({ title: 'Harniqo', body });
+          notice.once('failed', () => { available = false; });
+          notice.once('click', () => {
+            if (owner.isDestroyed()) return;
+            if (owner.isMinimized()) owner.restore();
+            owner.show();
+            owner.focus();
+          });
+          notice.show();
+        },
+        close() { notice?.close(); notice = undefined; },
+      });
       return { account: signedIn.account };
     } catch {
       return { error: attempt.signal.aborted ? 'login_cancelled' : 'login_failed' };
@@ -252,6 +272,16 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return workbench?.list() ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(LIST_TASKS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
+    return workbench?.listTasks(args[0], args[1], args[2]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(MARK_TASK_READ_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.markTaskRead(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(LIST_QUESTIONS_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

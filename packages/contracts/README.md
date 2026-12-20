@@ -140,3 +140,9 @@ M0-02 的 Interface 草稿供后续实现使用。正式准入冻结仍须结合
 规范和依赖来源：[JSON Schema draft2020-12](https://json-schema.org/draft/2020-12)、[OpenAPI3.1](https://spec.openapis.org/oas/v3.1.0)、[jsonschema4.26.0/MIT](https://pypi.org/project/jsonschema/4.26.0/)、[openapi-spec-validator0.9.0/Apache-2.0](https://pypi.org/project/openapi-spec-validator/0.9.0/)。
 
 Runner 登记使用一次性票据和本机签发请求。握手、容量心跳、领取、续租、输入和终态回执要求有效的 Runner mTLS 身份。每个领取请求使用可恢复的请求 ID 和已证明的运行实例。运维撤销接口另核对运维证书及完整归属。[配置与使用](../../deploy/workbench/runner-api.md)
+
+### 跨会话任务
+
+`GET /v1/workbench/tasks` 按当前组织、账号和可读项目返回个人任务。每次条件请求重新检查权限，再判断 ETag。筛选与分页不改变总未读数。文本搜索使用 `POST /v1/workbench/tasks/search`，搜索词只放在请求体。游标绑定当前账号、组织、筛选条件和搜索词。
+
+任务页的提醒最多返回 20 项，包含有权处理的待办和近两分钟内未读的结束或待确认事件。提醒不携带指令、文件名或回答内容。审批和提问仍经各自的受控接口读取和处理。对项目下的 `runs/{runId}/read` 提交当前 revision 可重复确认已读。版本过期返回 409，客户端应重新读取任务，保留新版本未读状态。

@@ -45,6 +45,8 @@ export interface DesktopInterface {
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
+  readonly listTasks: (filter: TaskFilter, text: string, cursor?: string) => Promise<WorkspaceResult<TaskPage>>;
+  readonly markTaskRead: (id: string, revision: number) => Promise<WorkspaceResult<{ revision: number }>>;
   readonly listQuestions: (cursor?: string) => Promise<WorkspaceResult<{ items: WorkQuestion[]; nextCursor: string | null }>>;
   readonly answerQuestion: (id: string, questionId: string, answer: string | string[], reason: string, key: string) => Promise<WorkspaceResult<{ commandId: string }>>;
   readonly listApprovals: (cursor?: string) => Promise<WorkspaceResult<{ items: ToolApproval[]; nextCursor: string | null }>>;
@@ -72,6 +74,16 @@ export interface DesktopInterface {
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
+
+export const TASK_FILTERS = ['all','active','waiting','attention','completed','unread'] as const;
+export type TaskFilter = typeof TASK_FILTERS[number];
+export type WorkTask = HarnessRunHistoryItem & {
+  projectId: string; deploymentId: string; deploymentName: string; revision: number; unread: boolean;
+  preparationId?: string;
+};
+export type TaskPage = {
+  items: WorkTask[]; nextCursor: string | null; unreadCount: number; notificationsAvailable: boolean;
+};
 
 export type WorkQuestion = {
   id: string; questionId: string; runId: string; attemptId: string; projectId: string; expiresAt: string;
@@ -385,6 +397,8 @@ export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+export const LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
+export const MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';
 export const LIST_QUESTIONS_CHANNEL = 'harniqo:list-questions';
 export const ANSWER_QUESTION_CHANNEL = 'harniqo:answer-question';
 export const LIST_APPROVALS_CHANNEL = 'harniqo:list-approvals';

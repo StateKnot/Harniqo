@@ -66,7 +66,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
     {items.map(item => {
       const seconds = Math.ceil((Date.parse(item.expiresAt) - now) / 1000);
       const pending = item.delivery === 'waiting';
-      return <article key={item.id}>
+      return <article key={item.id} data-task-run={item.runId}>
         <strong>{pending ? seconds > 0 ? '待审批 · 剩余 ' + seconds + ' 秒' : '已过期'
           : (item.decision === 'allow' ? '允许一次 · ' : item.decision === 'deny' ? '已拒绝 · ' : '') + status[item.delivery]}</strong>
         <p><bdi>{item.summary}</bdi></p>

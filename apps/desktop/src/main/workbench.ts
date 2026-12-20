@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
-import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -654,6 +654,40 @@ function sessionPath(target: Target): string {
   return `${projectPath(target)}/sessions/${target.session_id}`;
 }
 
+type TaskRecord = {item: WorkTask; target: Target};
+const taskAlerts = {
+  waiting_input: '等待回答', waiting_approval: '等待审批', failed: '执行失败',
+  reconciling: '状态待确认', succeeded: '执行结束', cancelled: '已取消',
+};
+
+function parseTask(value: unknown): TaskRecord {
+  const raw = object(value);
+  const target = parseTarget(raw.target);
+  const state = HARNESS_RUN_STATES.find(candidate => candidate === raw.state);
+  const { prompt_preview: promptPreview, unread } = raw;
+  const acceptedAt = usageTime(raw.accepted_at);
+  if (!state || !acceptedAt || typeof promptPreview !== 'string' || !promptPreview || [...promptPreview].length > 200
+    || typeof unread !== 'boolean' || target.canSubmit !== false) throw new WorkbenchError('invalid_workbench_response');
+  const item: WorkTask = { id: identifier(raw.id), sessionId: target.session_id, projectId: target.project_id,
+    deploymentId: target.id, deploymentName: target.name, revision: configurationNumber(raw.revision,1),
+    state, acceptedAt, promptPreview, unread };
+  if (raw.preparation_id !== undefined) item.preparationId = identifier(raw.preparation_id);
+  return { item, target };
+}
+
+function parseAlert(value: unknown) {
+  const row = object(value);
+  const { state } = row;
+  if (typeof state !== 'string' || !Object.hasOwn(taskAlerts,state)) throw new WorkbenchError('invalid_workbench_response');
+  const run = identifier(row.run_id);
+  const project = identifier(row.project_id);
+  return {
+    key: identifier(row.event_id)+'/'+configurationNumber(row.revision,1),
+    waiting: state === 'waiting_input' || state === 'waiting_approval',
+    body: '项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · '+taskAlerts[state as keyof typeof taskAlerts],
+  };
+}
+
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private targets = new Map<string, Target>();
@@ -665,6 +699,10 @@ export class DesktopWorkbench {
   private approvals = new Map<string, { item: ToolApproval; path: string; revision: number;
     binding: { platform_epoch: string; lease_generation: number } }>();
   private questions = new Map<string, ReturnType<typeof parseQuestion>>();
+  private taskRead = 0;
+  private taskCache: {path:string;tag:string;data:Record<string,unknown>} | undefined;
+  private taskRecords: TaskRecord[] = [];
+  private readonly notified = new Set<string>();
   private questionRead = 0;
   private approvalRead = 0;
   private readonly managedTargets = new Map<string, string>();
@@ -691,6 +729,7 @@ export class DesktopWorkbench {
     private readonly expiry: number,
     private readonly transport: typeof fetch,
     private readonly build: { sourceCommit: string; appVersion: string },
+    private readonly notifications?: {available(): boolean; show(body: string): void; close(): void},
   ) {
     this.origin = httpsApiOrigin(origin);
   }
@@ -702,6 +741,11 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.targets.clear();
     this.branches.clear();
+    this.taskRead++;
+    this.taskCache = undefined;
+    this.taskRecords = [];
+    this.notified.clear();
+    try { this.notifications?.close(); } catch { /* The window can already be closed. */ }
     this.questions.clear();
     this.approvals.clear();
     this.managedTargets.clear();
@@ -726,7 +770,8 @@ export class DesktopWorkbench {
       credentials: 'omit',
       cache: 'no-store',
     });
-    if (response.status === expectedStatus) return response;
+    if (response.status === expectedStatus || (response.status === 304 && path.startsWith('/v1/workbench/tasks?')
+      && new Headers(init?.headers).has('if-none-match'))) return response;
     if (response.status === 410 && path.includes('/input-requests/')) {
       await response.body?.cancel();
       throw new WorkbenchError('input_expired');
@@ -780,6 +825,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/read')) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
       if (response.status === 409 && preparationRoute) {
@@ -1065,8 +1111,23 @@ export class DesktopWorkbench {
     });
   }
 
+  // A task can reveal its own managed workspace. That does not grant directory,
+  // configuration, preparation creation or retry access to the deployment.
+  private withTaskPreparation<T>(projectId: unknown, deploymentId: unknown, preparationId: unknown,
+    operation: (path: string) => Promise<T>) {
+    const task = () => this.taskRecords.find(({item}) => typeof preparationId === 'string' && item.preparationId === preparationId
+      && item.projectId === projectId && item.deploymentId === deploymentId);
+    const record = task();
+    if (!record) return this.withManagedDeployment(projectId,deploymentId,operation);
+    return this.result(async () => {
+      const result = await operation(projectPath(record.target)+'/deployments/'+record.target.id);
+      if (task()?.item.id !== record.item.id) throw new WorkbenchError('deployment_changed');
+      return result;
+    });
+  }
+
   readPreparation(projectId: unknown, deploymentId: unknown, preparationId: unknown) {
-    return this.withManagedDeployment(projectId, deploymentId, async path => {
+    return this.withTaskPreparation(projectId, deploymentId, preparationId, async path => {
       if (typeof preparationId !== 'string' || !uuid.test(preparationId)) throw new WorkbenchError('invalid_workbench_input');
       const preparation = parsePreparation(await this.request(`${path}/preparations/${preparationId}`, 200));
       if (preparation.preparation_id !== preparationId) throw new WorkbenchError('invalid_workbench_response');
@@ -1091,7 +1152,7 @@ export class DesktopWorkbench {
   }
 
   changePreparation(projectId: unknown, deploymentId: unknown, preparationId: unknown, action: unknown, revision: unknown, key: unknown) {
-    return this.withManagedDeployment(projectId, deploymentId, async path => {
+    return this.withTaskPreparation(projectId, deploymentId, action === 'cleanup' ? preparationId : undefined, async path => {
       if (typeof preparationId !== 'string' || !uuid.test(preparationId) || (action !== 'retry' && action !== 'cleanup')
         || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !uuid.test(key)) {
         throw new WorkbenchError('invalid_workbench_input');
@@ -1177,6 +1238,70 @@ export class DesktopWorkbench {
     const branch = typeof expected === 'string' ? this.branches.get(expected)?.target : undefined;
     if (!branch || branch.id !== id || projectPath(branch) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
     return branch;
+  }
+
+  async listTasks(filter: unknown, text: unknown, cursor?: unknown): Promise<WorkspaceResult<TaskPage>> {
+    const ticket = ++this.taskRead;
+    const result = await this.result(async () => {
+      if (!TASK_FILTERS.some(f => f === filter) || typeof filter !== 'string' || typeof text !== 'string'
+        || text.length > 128 || /[\p{Cc}\p{Cs}]/u.test(text)
+        || (cursor !== undefined && (typeof cursor !== 'string' || !historyCursor.test(cursor)))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      await this.negotiate();
+      const query = new URLSearchParams({filter,limit:String(directoryLimit)});
+      if (cursor) query.set('cursor',cursor);
+      const path = text.trim() ? '/v1/workbench/tasks/search' : '/v1/workbench/tasks?'+query;
+      const cached = !text.trim() && this.taskCache?.path === path ? this.taskCache : undefined;
+      const response = await this.response(path,200,text.trim() ? {
+        method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({filter,text:text.trim(),limit:directoryLimit,cursor}),
+      } : cached ? {headers:{'if-none-match':cached.tag}} : {});
+      const data = response.status === 304 && cached ? cached.data : await jsonResponse(response);
+      if (!Array.isArray(data.items) || data.items.length > directoryLimit || !Array.isArray(data.alerts)
+        || data.alerts.length > 20) throw new WorkbenchError('invalid_workbench_response');
+      const nextCursor = data.next_cursor ?? null;
+      const records = data.items.map(parseTask);
+      const unreadCount = configurationNumber(data.unread_count,0);
+      if ((nextCursor !== null && (typeof nextCursor !== 'string' || !historyCursor.test(nextCursor)
+        || nextCursor === cursor || records.length !== directoryLimit))
+        || new Set(records.map(r=>r.item.id)).size !== records.length
+        || new Set(records.map(r=>r.target.organization_id)).size > 1) throw new WorkbenchError('invalid_workbench_response');
+      const alerts = data.alerts.map(parseAlert);
+      if (ticket !== this.taskRead || this.signal.signal.aborted) throw new WorkbenchError('task_changed');
+      const tag = response.headers.get('etag');
+      this.taskCache = !text.trim() && tag && /^"[a-f0-9]{64}"$/u.test(tag) ? {path,tag,data} : undefined;
+      this.taskRecords = records;
+      for (const {item,target} of records) this.rememberRun(item.id,target,target.deployment_revision_id);
+      const fresh = alerts.filter(a => !this.notified.has(a.key));
+      for (const alert of fresh) this.notified.add(alert.key);
+      while (this.notified.size > 256) this.notified.delete(this.notified.values().next().value!);
+      let notificationsAvailable = false;
+      try {
+        notificationsAvailable = !!this.notifications?.available();
+        const first = fresh.find(a => a.waiting) ?? fresh[0];
+        if (first && notificationsAvailable) this.notifications!.show(first.body + (fresh.length>1 ? ' · 另有 '+(fresh.length-1)+' 项更新' : ''));
+      } catch { notificationsAvailable = false; }
+      return {items:records.map(r=>r.item),nextCursor,unreadCount,notificationsAvailable};
+    });
+    if (!result.ok && ticket === this.taskRead && result.error !== 'business_unavailable') {
+      this.taskRecords = [];
+      this.taskCache = undefined;
+    }
+    return result;
+  }
+
+  markTaskRead(id: unknown, revision: unknown) {
+    return this.result(async () => {
+      const record = this.taskRecords.find(r => r.item.id === id && r.item.revision === revision);
+      if (!record) throw new WorkbenchError('task_changed');
+      const receipt = await this.request(projectPath(record.target)+'/runs/'+record.item.id+'/read',200,{
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({revision}),
+      });
+      if (receipt.run_id !== id || receipt.revision !== revision) throw new WorkbenchError('invalid_workbench_response');
+      this.taskCache = undefined;
+      return {revision:record.item.revision};
+    });
   }
 
   listQuestions(cursor: unknown) {

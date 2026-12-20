@@ -150,7 +150,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
       './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
-      './workbench-store/048-clarifications.sql',
+      './workbench-store/048-clarifications.sql','./workbench-store/049-task-center.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -532,6 +532,31 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);
     await checkBudget(otherPrincipal, 1, 1);
+    const taskUrl = '/v1/workbench/tasks';
+    const readUrl = runPath(receipt.run_id)+'/read';
+    const taskPage = await http(taskUrl,bearer);
+    assert.equal(taskPage.status,200);
+    const tag = taskPage.headers.get('etag')!;
+    assert.match(tag,/^"[0-9a-f]{64}"$/u);
+    const tasks = await taskPage.json() as {items:{id:string;revision:number;unread:boolean}[]; unread_count:number; next_cursor?:string};
+    assert.equal(tasks.unread_count,1);
+    assert.equal(tasks.items[0]?.id,receipt.run_id);
+    const conditional = (token:string)=>fetch(origin+taskUrl,{headers:{authorization:'Bearer '+token,'if-none-match':tag}});
+    assert.equal((await conditional(bearer)).status,304);
+    assert.equal((await conditional(otherPrincipal)).status,200);
+    const read = {revision:tasks.items[0]!.revision};
+    assert.equal((await http(readUrl,otherPrincipal,read)).status,404);
+    assert.equal((await http(readUrl.replace(projectId,randomUUID()),bearer,read)).status,404);
+    for (const token of [denied,otherPrincipal]) {
+      const hidden = await http(taskUrl+'/search',token,{text:receipt.run_id});
+      assert.deepEqual(await hidden.json(),{items:[],unread_count:0,alerts:[]});
+    }
+    assert.equal((await http(taskUrl+'?filter=bogus',bearer)).status,400);
+    assert.equal((await http(taskUrl+'/search',bearer,{text:'%',principal_id:principalId})).status,400);
+    assert.equal((await http(taskUrl+'/search',bearer,{text:receipt.run_id,filter:'active'})).status,200);
+    for (let i=0;i<2;i++) assert.equal((await http(readUrl,bearer,read)).status,200);
+    assert.equal((await conditional(bearer)).status,200);
+    assert.deepEqual(await (await http(taskUrl+'?filter=unread',bearer)).json(),{items:[],unread_count:0,alerts:[]});
     const usagePath = runPath(receipt.run_id) + '/usage';
     assert.deepEqual(await (await http(usagePath, bearer)).json(), { run_id: receipt.run_id, records: [], next_cursor: null });
     assert.equal((await http(usagePath)).status, 401);
@@ -665,6 +690,11 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.deepEqual(await pollApproval(), firstApproval);
       assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });
       assert.equal(firstApproval.run_id, receipt.run_id);
+      assert.deepEqual(await (await http(taskUrl,otherPrincipal)).json(),{items:[],unread_count:0,alerts:[
+        {event_id:firstApproval.id,run_id:receipt.run_id,project_id:projectId,state:'waiting_approval',revision:1}]});
+      const waitingTasks=await (await http(taskUrl+'?filter=waiting',bearer)).json() as typeof tasks;
+      assert.equal(waitingTasks.items[0]?.unread,true);
+      assert.equal((await http(readUrl,bearer,read)).status,409);
       assert.match(firstApproval.action_summary, /result\.txt/);
       assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),
         { run: { state: 'waiting_approval' }, pending_approvals: [firstApproval] });
@@ -911,6 +941,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     // A page stays readable with no live worker lease and without submit permission.
     await sql`UPDATE harniqo.project_memberships SET can_submit = false
       WHERE principal_id = ${principalId}::uuid`.execute(owner);
+    const firstTasks=await (await http(taskUrl+'?limit=2',bearer)).json() as typeof tasks;
+    assert.deepEqual(firstTasks.items.map(t=>t.id),[receipt.run_id,sameTimeHighId]);
+    const lastTasks=await (await http(taskUrl+'?limit=2&cursor='+firstTasks.next_cursor,bearer)).json() as typeof tasks;
+    assert.deepEqual(lastTasks.items.map(t=>t.id),[sameTimeLowId,olderHighId]);
+    assert.equal((await http(taskUrl+'?filter=unread&cursor='+firstTasks.next_cursor,bearer)).status,400);
+    const matchTasks=await (await http(taskUrl+'/search',bearer,{text:'🧪'})).json() as typeof tasks;
+    assert.ok(matchTasks.items.some(t=>t.id===sameTimeHighId));
     const historyResponse = await http(history + '?limit=2', bearer);
     assert.equal(historyResponse.status, 200);
     assert.equal(historyResponse.headers.get('cache-control'), 'no-store');

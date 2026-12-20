@@ -175,3 +175,18 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
   padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; unicode-bidi: plaintext; }
 .workbench-artifacts li { padding: 12px 0; border-top: 1px solid #dfe3e8; }
 .workbench-artifacts .artifact-buttons button { font-size: 14px; padding: 7px 12px; }
+
+.task-center { margin: .8rem 0; padding: 1rem; border-radius: 12px; background: #f5f8f7; border: 1px solid #d4e2dc; overflow-wrap: anywhere; }
+.task-center h3 { margin: 0; font-size: 1rem; }
+.task-center h3 span { font-size: .85rem; color: #356358; margin-left: .5rem; }
+.task-center button, .task-search input, .task-search select { font-size: .9rem; padding: .53rem .75rem; }
+.task-search { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; }
+.task-search input { flex: 1 1 17rem; min-width: 0; }
+.task-search input, .task-search select { border-radius: 6px; border: 1px solid #8798a4; background: white; color: inherit; }
+.task-center > ul { list-style: none; padding: 0; max-height: 62vh; overflow-y: auto; }
+.task-center > ul > li { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin: .45rem 0; }
+.task-center > ul > li > button:first-child { flex: 1 1 65%; min-width: 0; display: grid; gap: .25rem; text-align: left; white-space: normal; }
+.task-center > ul > li > button[aria-pressed=true] { background: #e2f0eb; color: #183b34; border-color: #356358; }
+.task-center > ul > li > button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-center .workbench-run { flex: 1 0 100%; min-width: 0; background: white; padding: 1rem; }
+.task-center .workbench-run h4 { overflow-wrap: anywhere; min-width: 0; }

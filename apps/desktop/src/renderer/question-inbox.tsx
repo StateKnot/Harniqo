@@ -91,7 +91,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
         setDrafts(current => ({ ...current, [item.questionId]: updated }));
       };
       const ready = (item.multiple ? draft.selected.length > 0 : !!draft.text.trim()) && (!item.takeover || !!draft.reason.trim());
-      return <article key={item.id}>
+      return <article key={item.id} data-task-run={item.runId}>
         <strong>{pending ? seconds > 0 ? '等待回答 · 剩余 ' + seconds + ' 秒' : '已过期' : status[item.delivery]}</strong>
         <p><bdi>{item.prompt}</bdi></p>
         <div>运行 {item.runId} · 项目 {item.projectId}</div>

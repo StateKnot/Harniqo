@@ -236,10 +236,32 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.doesNotMatch(prompts[0]!,/on branch/u);
     assert.match(prompts[1]!,/managed instruction on branch/u);
     assert.equal((await request(childUrl+'/branch')).has_runs,true);
+    const tasksUrl = new URL('/v1/workbench/tasks',env.projectUrl).href;
+    const tasks = async (etag?:string) => {
+      const response = await fetch(tasksUrl,{headers:{authorization:'Bearer '+env.token,...(etag && {'if-none-match':etag})},
+        redirect:'error',signal:AbortSignal.timeout(5000)});
+      assert.equal(response.status,200);
+      const {items} = await response.json() as {items:{id:string;preparation_id?:string}[]};
+      const preparation = (id:string) => {
+        const row = items.find(item=>item.id===id);
+        assert.ok(row);
+        return row.preparation_id;
+      };
+      return {tag:response.headers.get('etag')!,parent:preparation(run_id),child:preparation(sent.run_id)};
+    };
+    const reader = await tasks();
+    assert.equal(reader.parent,undefined);
+    assert.equal(reader.child,undefined);
     await permissions(true,true);
     const prep = ready.branch.preparation;
+    const manager = await tasks(reader.tag);
+    assert.equal(manager.parent,queued.preparation_id);
+    assert.equal(manager.child,prep.preparation_id);
     await request(base+'/preparations/'+prep.preparation_id+'/cleanup',{expected_revision:prep.revision});
     assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);
+    const cleaned = await tasks(manager.tag);
+    assert.equal(cleaned.parent,queued.preparation_id);
+    assert.equal(cleaned.child,undefined);
     assert.equal((await request(childUrl+'/branch')).target.can_submit,false);
     assert.deepEqual((await request(catalogUrl)).deployments,[target]);
     // A missing native continuation cannot become a replacement conversation.

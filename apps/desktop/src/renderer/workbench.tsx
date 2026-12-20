@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { TaskCenter } from './task-center';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
@@ -446,8 +447,10 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
-      <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
-      <ToolApprovals waiting={run?.state === 'waiting_approval'} />
+      <TaskCenter labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+        <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
+        <ToolApprovals waiting={run?.state === 'waiting_approval'} />
+      </TaskCenter>
       <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
