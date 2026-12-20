@@ -154,3 +154,7 @@ Runner 登记使用一次性票据和本机签发请求。握手、容量心跳�
 对符合条件的最新失败运行，用户确认外部影响后，可向项目下的 `POST runs/{run_id}/rerun` 提交 `expected_run_revision`、`acknowledge_side_effects: true` 和独立的 Idempotency-Key。只从原运行读取指令、配置、预算策略、能力要求与文件快照。202 仅表示受理。回执丢失先重新读取来源运行的 `next_run_id`，需再次确认时沿用原键。不同键尝试重复创建后继返回冲突。每次操作重查权限。
 
 交互式重跑创建关联的新 Run，调度时产生独立 Attempt。原终态不可逆，旧审批不复用。此操作不适用于批测 Trial 内部的基础设施重试，后者仍由同一逻辑 Run 管理其 Attempt。
+
+### Runtime discovery
+
+Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of non-secret release manifests and the ConfigurationOption schema as inert JSON text. `GET /v1/organizations/{organization_id}/projects/{project_id}/sessions/{session_id}/capabilities` requires project read access and personal Session ownership. A null release indicates no matching declaration. The server recomputes effective requirements on submission, combining the deployment policy, file snapshot and command's required_capabilities. See [catalog administration](../../deploy/workbench/runtime-catalog.md).

@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { randomUUID, createHash } from 'node:crypto';
+import { Client } from 'pg';
+import contract from '../../../packages/contracts/schemas/contract.schema.json' with {type:'json'};
+
+export async function registerFixture(ownerUrl:URL, option:{harness_release_id:string;adapter_release_id:string;image_digest:string},
+  profile:'dedicated'|'workspace_vm', legacy?:string[]) {
+  const {manageRuntime,verifyRelease}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
+  const url='https://example.invalid/fixture';
+  const subject={id:randomUUID(),harness:'hermes',harness_release_id:option.harness_release_id,harness_version:'fixture',
+    adapter_release_id:option.adapter_release_id,adapter_version:'fixture',image_digest:option.image_digest,
+    harness_source:url,adapter_source:url,image_source:url,license:'MIT',integration_mode:'managed_native',profile,
+    stop_guarantee:profile==='dedicated'?'logical_turn':'workspace_vm',configuration_schema:'ConfigurationOption'};
+  const id=randomUUID(), suite='fixture',tested_at='2026-12-01T00:00:00Z';
+  const passed=['new_session','files','reliable_stop','native_resume','clarification','branching'];
+  if (!legacy) passed.push('tool_approval');
+  const report=JSON.stringify({subject,suite,passed,tested_at,result:'passed'});
+  const evidence=[{id,suite,tested_at,passed,report_sha256:createHash('sha256').update(report).digest('hex')}];
+  const features=Object.fromEntries(contract.$defs.RuntimeFeatures.required.map(name=>[name,{
+    status:passed.includes(name)?'supported':name==='usage'?'unsupported':'unknown',
+    limitations:[],evidence_ids:passed.includes(name)?[id]:[]}]));
+  const doc={...subject,stage:'preview',features,evidence};
+  await assert.rejects(verifyRelease({...doc,adapter_version:'other'},async()=>report),/EVIDENCE_MISMATCH/u);
+  await assert.rejects(verifyRelease({...doc,features:{...features,usage:features.files}},async()=>report),/FEATURE_UNPROVEN/u);
+  await assert.rejects(verifyRelease(doc,async()=>report+' '),/EVIDENCE_MISMATCH/u);
+  const client=new Client({connectionString:ownerUrl.href});
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    const load=async(path:string)=>path.includes(id)?report:JSON.stringify(doc);
+    await manageRuntime(client,['import','/fixture/release.json'],load);
+    await manageRuntime(client,['import','/fixture/release.json'],load);
+    if (legacy) await manageRuntime(client,['link-legacy',...legacy,doc.id],load);
+    await client.query('COMMIT');
+    return doc;
+  } finally { await client.end(); }
+}

@@ -4331,6 +4331,118 @@
           }
         ]
       }
+    },
+    "/v1/workbench/harness-releases": {
+      "get": {
+        "operationId": "listHarnessReleases",
+        "responses": {
+          "200": {
+            "description": "Authenticated runtime metadata and verified capability evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeCatalogPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/sessions/{session_id}/capabilities": {
+      "get": {
+        "operationId": "readSessionCapabilities",
+        "responses": {
+          "200": {
+            "description": "Authenticated runtime metadata and verified capability evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCapabilities"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "session_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -5428,64 +5540,7 @@
             "$ref": "#/components/schemas/IntegrationMode"
           },
           "features": {
-            "type": "object",
-            "properties": {
-              "new_session": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "event_history": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "reliable_stop": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "artifacts": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "identity_attribution": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "native_resume": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "checkpoint_resume": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "tool_approval": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "clarification": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "files": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "branching": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "model_configuration": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "usage": {
-                "$ref": "#/components/schemas/Capability"
-              }
-            },
-            "required": [
-              "new_session",
-              "event_history",
-              "reliable_stop",
-              "artifacts",
-              "identity_attribution",
-              "native_resume",
-              "checkpoint_resume",
-              "tool_approval",
-              "clarification",
-              "files",
-              "branching",
-              "model_configuration",
-              "usage"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/RuntimeFeatures"
           },
           "stop_guarantee": {
             "type": "string",
@@ -11284,6 +11339,334 @@
         },
         "required": [
           "can_rerun"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeFeatures": {
+        "type": "object",
+        "properties": {
+          "new_session": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "event_history": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "reliable_stop": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "artifacts": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "identity_attribution": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "native_resume": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "checkpoint_resume": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "tool_approval": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "clarification": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "files": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "branching": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "model_configuration": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Capability"
+          }
+        },
+        "required": [
+          "new_session",
+          "event_history",
+          "reliable_stop",
+          "artifacts",
+          "identity_attribution",
+          "native_resume",
+          "checkpoint_resume",
+          "tool_approval",
+          "clarification",
+          "files",
+          "branching",
+          "model_configuration",
+          "usage"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeEvidence": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "suite": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+          },
+          "report_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "tested_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "passed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_session",
+                "event_history",
+                "reliable_stop",
+                "artifacts",
+                "identity_attribution",
+                "native_resume",
+                "checkpoint_resume",
+                "tool_approval",
+                "clarification",
+                "files",
+                "branching",
+                "model_configuration",
+                "usage"
+              ]
+            },
+            "maxItems": 13,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "id",
+          "suite",
+          "report_sha256",
+          "tested_at",
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeRelease": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "harness": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+          },
+          "harness_release_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "harness_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+          },
+          "harness_source": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+          },
+          "adapter_release_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "adapter_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+          },
+          "adapter_source": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+          },
+          "image_digest": {
+            "$ref": "#/components/schemas/ImageDigest"
+          },
+          "image_source": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+          },
+          "integration_mode": {
+            "$ref": "#/components/schemas/IntegrationMode"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "dedicated",
+              "workspace_vm",
+              "external"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "preview",
+              "incompatible"
+            ]
+          },
+          "configuration_schema": {
+            "const": "ConfigurationOption"
+          },
+          "features": {
+            "$ref": "#/components/schemas/RuntimeFeatures"
+          },
+          "stop_guarantee": {
+            "type": "string",
+            "enum": [
+              "none",
+              "request_acknowledged",
+              "logical_turn",
+              "process_tree",
+              "workspace_vm"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeEvidence"
+            },
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "id",
+          "harness",
+          "harness_release_id",
+          "harness_version",
+          "harness_source",
+          "license",
+          "adapter_release_id",
+          "adapter_version",
+          "adapter_source",
+          "image_digest",
+          "image_source",
+          "integration_mode",
+          "profile",
+          "stage",
+          "configuration_schema",
+          "features",
+          "stop_guarantee",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeCatalogPage": {
+        "type": "object",
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeRelease"
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configuration_schema_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          }
+        },
+        "required": [
+          "releases",
+          "next_cursor",
+          "configuration_schema_json"
+        ],
+        "additionalProperties": false
+      },
+      "SessionCapabilities": {
+        "type": "object",
+        "properties": {
+          "deployment_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "release": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeRelease"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required_capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_session",
+                "native_resume",
+                "tool_approval",
+                "clarification",
+                "files",
+                "strong_stop",
+                "usage"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 7,
+            "uniqueItems": true
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_session",
+                "native_resume",
+                "tool_approval",
+                "clarification",
+                "files",
+                "strong_stop",
+                "usage"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 7,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "deployment_revision_id",
+          "release",
+          "required_capabilities",
+          "missing"
         ],
         "additionalProperties": false
       }

@@ -1076,64 +1076,7 @@
           "$ref": "#/$defs/IntegrationMode"
         },
         "features": {
-          "type": "object",
-          "properties": {
-            "new_session": {
-              "$ref": "#/$defs/Capability"
-            },
-            "event_history": {
-              "$ref": "#/$defs/Capability"
-            },
-            "reliable_stop": {
-              "$ref": "#/$defs/Capability"
-            },
-            "artifacts": {
-              "$ref": "#/$defs/Capability"
-            },
-            "identity_attribution": {
-              "$ref": "#/$defs/Capability"
-            },
-            "native_resume": {
-              "$ref": "#/$defs/Capability"
-            },
-            "checkpoint_resume": {
-              "$ref": "#/$defs/Capability"
-            },
-            "tool_approval": {
-              "$ref": "#/$defs/Capability"
-            },
-            "clarification": {
-              "$ref": "#/$defs/Capability"
-            },
-            "files": {
-              "$ref": "#/$defs/Capability"
-            },
-            "branching": {
-              "$ref": "#/$defs/Capability"
-            },
-            "model_configuration": {
-              "$ref": "#/$defs/Capability"
-            },
-            "usage": {
-              "$ref": "#/$defs/Capability"
-            }
-          },
-          "required": [
-            "new_session",
-            "event_history",
-            "reliable_stop",
-            "artifacts",
-            "identity_attribution",
-            "native_resume",
-            "checkpoint_resume",
-            "tool_approval",
-            "clarification",
-            "files",
-            "branching",
-            "model_configuration",
-            "usage"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/RuntimeFeatures"
         },
         "stop_guarantee": {
           "type": "string",
@@ -6932,6 +6875,334 @@
       },
       "required": [
         "can_rerun"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeFeatures": {
+      "type": "object",
+      "properties": {
+        "new_session": {
+          "$ref": "#/$defs/Capability"
+        },
+        "event_history": {
+          "$ref": "#/$defs/Capability"
+        },
+        "reliable_stop": {
+          "$ref": "#/$defs/Capability"
+        },
+        "artifacts": {
+          "$ref": "#/$defs/Capability"
+        },
+        "identity_attribution": {
+          "$ref": "#/$defs/Capability"
+        },
+        "native_resume": {
+          "$ref": "#/$defs/Capability"
+        },
+        "checkpoint_resume": {
+          "$ref": "#/$defs/Capability"
+        },
+        "tool_approval": {
+          "$ref": "#/$defs/Capability"
+        },
+        "clarification": {
+          "$ref": "#/$defs/Capability"
+        },
+        "files": {
+          "$ref": "#/$defs/Capability"
+        },
+        "branching": {
+          "$ref": "#/$defs/Capability"
+        },
+        "model_configuration": {
+          "$ref": "#/$defs/Capability"
+        },
+        "usage": {
+          "$ref": "#/$defs/Capability"
+        }
+      },
+      "required": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "native_resume",
+        "checkpoint_resume",
+        "tool_approval",
+        "clarification",
+        "files",
+        "branching",
+        "model_configuration",
+        "usage"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeEvidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "suite": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "report_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "tested_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "passed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "new_session",
+              "event_history",
+              "reliable_stop",
+              "artifacts",
+              "identity_attribution",
+              "native_resume",
+              "checkpoint_resume",
+              "tool_approval",
+              "clarification",
+              "files",
+              "branching",
+              "model_configuration",
+              "usage"
+            ]
+          },
+          "maxItems": 13,
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "report_sha256",
+        "tested_at",
+        "passed"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeRelease": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "harness_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harness_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "harness_source": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 512,
+          "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "adapter_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "adapter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "adapter_source": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 512,
+          "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+        },
+        "image_digest": {
+          "$ref": "#/$defs/ImageDigest"
+        },
+        "image_source": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 512,
+          "pattern": "^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.+/-]+$"
+        },
+        "integration_mode": {
+          "$ref": "#/$defs/IntegrationMode"
+        },
+        "profile": {
+          "type": "string",
+          "enum": [
+            "dedicated",
+            "workspace_vm",
+            "external"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "preview",
+            "incompatible"
+          ]
+        },
+        "configuration_schema": {
+          "const": "ConfigurationOption"
+        },
+        "features": {
+          "$ref": "#/$defs/RuntimeFeatures"
+        },
+        "stop_guarantee": {
+          "type": "string",
+          "enum": [
+            "none",
+            "request_acknowledged",
+            "logical_turn",
+            "process_tree",
+            "workspace_vm"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeEvidence"
+          },
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "id",
+        "harness",
+        "harness_release_id",
+        "harness_version",
+        "harness_source",
+        "license",
+        "adapter_release_id",
+        "adapter_version",
+        "adapter_source",
+        "image_digest",
+        "image_source",
+        "integration_mode",
+        "profile",
+        "stage",
+        "configuration_schema",
+        "features",
+        "stop_guarantee",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeCatalogPage": {
+      "type": "object",
+      "properties": {
+        "releases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeRelease"
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configuration_schema_json": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      },
+      "required": [
+        "releases",
+        "next_cursor",
+        "configuration_schema_json"
+      ],
+      "additionalProperties": false
+    },
+    "SessionCapabilities": {
+      "type": "object",
+      "properties": {
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "release": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RuntimeRelease"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "new_session",
+              "native_resume",
+              "tool_approval",
+              "clarification",
+              "files",
+              "strong_stop",
+              "usage"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 7,
+          "uniqueItems": true
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "new_session",
+              "native_resume",
+              "tool_approval",
+              "clarification",
+              "files",
+              "strong_stop",
+              "usage"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "deployment_revision_id",
+        "release",
+        "required_capabilities",
+        "missing"
       ],
       "additionalProperties": false
     }

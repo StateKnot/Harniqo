@@ -5,7 +5,8 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
-import { RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import { REQUIREMENTS, type RequiredCapability, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -42,7 +43,7 @@ type RunLocation = {
   snapshot?: { revision: number; state: HarnessRun['state']; canRerun?: boolean };
 };
 type Upload = { file: FrozenFile; key: string; prepared?: { id: string; path: string }; transferred?: boolean; fileId?: string };
-type Submission = { target: Target; input: string; sending: boolean; handles: string[]; uploads: Upload[];
+type Submission = { target: Target; requirements: RequiredCapability[]; input: string; sending: boolean; handles: string[]; uploads: Upload[];
   snapshotKey: string; snapshotId?: string; transfer: boolean; attempted?: boolean };
 type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
 
@@ -839,6 +840,7 @@ export class DesktopWorkbench {
       if (response.status === 409 && path.endsWith('/admission') && problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('admission_revision_changed');
       if (response.status === 409 && problem.code === 'DEPLOYMENT_DRAINING') throw new WorkbenchError('deployment_draining');
       if (path.endsWith('/branches') && problem.code === 'CAPABILITY_UNSUPPORTED') throw new WorkbenchError('branch_unsupported');
+      if (problem.code==='CAPABILITY_UNSUPPORTED') throw new WorkbenchError('capability_unsupported');
       if (path.endsWith('/branches') && ['CONFIGURATION_UNAVAILABLE', 'REVISION_CONFLICT'].includes(String(problem.code))) {
         throw new WorkbenchError('deployment_changed');
       }
@@ -1238,6 +1240,27 @@ export class DesktopWorkbench {
     const branch = typeof expected === 'string' ? this.branches.get(expected)?.target : undefined;
     if (!branch || branch.id !== id || projectPath(branch) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
     return branch;
+  }
+
+  runtimeReleases(cursor:unknown) {
+    return this.result(async()=>{
+      await this.negotiate();
+      const raw=await this.request('/v1/workbench/harness-releases?'+directoryQuery(cursor),200);
+      if (!validRuntimePage(raw) || raw.releases.length>directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+      const nextCursor=directoryCursor(cursor,raw.releases.map(row=>row.id),raw.next_cursor);
+      return {releases:raw.releases,schema:raw.configuration_schema_json,nextCursor};
+    });
+  }
+
+  sessionCapabilities(deploymentId:unknown,sessionId:unknown) {
+    return this.result(async()=>{
+      if (typeof sessionId!=='string') throw new WorkbenchError('invalid_workbench_input');
+      const target=this.resolveSession(deploymentId,sessionId);
+      const raw=await this.request(sessionPath(target)+'/capabilities',200);
+      if (!validSessionCapabilities(raw) || raw.deployment_revision_id!==target.deployment_revision_id
+        || (raw.release && raw.release.harness!==target.harness)) throw new WorkbenchError('invalid_workbench_response');
+      return {capabilities:raw};
+    });
   }
 
   async listTasks(filter: unknown, text: unknown, cursor?: unknown): Promise<WorkspaceResult<TaskPage>> {
@@ -1801,7 +1824,7 @@ export class DesktopWorkbench {
     });
   }
 
-  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = [], expectedSession?: unknown, transfer: unknown = false) {
+  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = [], expectedSession?: unknown, transfer: unknown = false, required:unknown=[]) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || typeof input !== 'string'
         || !input.trim() || input.length > 16384 || typeof key !== 'string' || !idempotencyKey.test(key)
@@ -1809,10 +1832,13 @@ export class DesktopWorkbench {
         || handles.some(handle => typeof handle !== 'string' || !uuid.test(handle))) {
         throw new WorkbenchError('invalid_workbench_input');
       }
+      if (!Array.isArray(required) || required.length>REQUIREMENTS.length || new Set(required).size!==required.length
+        || required.some(name=>!REQUIREMENTS.includes(name))) throw new WorkbenchError('invalid_workbench_input');
+      const requirements=REQUIREMENTS.filter(name=>required.includes(name));
       if (this.picking) throw new WorkbenchError('file_selection_busy');
       const accepted = this.acceptedSubmissions.get(key);
       if (accepted) {
-        if (accepted.command.transfer !== transfer || accepted.command.input !== input || accepted.command.target.id !== deploymentId
+        if (accepted.command.requirements.join()!==requirements.join() || accepted.command.transfer !== transfer || accepted.command.input !== input || accepted.command.target.id !== deploymentId
           || (expectedSession !== undefined && accepted.command.target.session_id !== expectedSession)
           || JSON.stringify(accepted.command.handles) !== JSON.stringify(handles)) throw new WorkbenchError('idempotency_conflict');
         const receipt = await this.request(`${sessionPath(accepted.command.target)}/run-submissions:lookup`, 200,
@@ -1826,7 +1852,7 @@ export class DesktopWorkbench {
       if ([...this.submissions.entries()].some(([otherKey, command]) => otherKey !== key
         && command.handles.some(handle => handles.includes(handle)))) throw new WorkbenchError('file_selection_busy');
       const previous = this.submissions.get(key);
-      if (previous && (previous.transfer !== transfer || previous.input !== input || previous.target.id !== deploymentId
+      if (previous && (previous.requirements.join()!==requirements.join() || previous.transfer !== transfer || previous.input !== input || previous.target.id !== deploymentId
         || (expectedSession !== undefined && previous.target.session_id !== expectedSession) || JSON.stringify(previous.handles) !== JSON.stringify(handles))) {
         throw new WorkbenchError('idempotency_conflict');
       }
@@ -1838,7 +1864,7 @@ export class DesktopWorkbench {
       if (!previous && handles.length && !target.canUpload) throw new WorkbenchError('files_unavailable');
       const snapshotId = transfer ? this.branches.get(target.session_id)?.transferId : undefined;
       if (!previous && transfer && (!target.canUpload || !snapshotId)) throw new WorkbenchError('files_unavailable');
-      const submission: Submission = previous ?? { target, input, transfer, ...(snapshotId ? { snapshotId } : {}), sending: false, handles: [...handles],
+      const submission: Submission = previous ?? { target, input, transfer, requirements, ...(snapshotId ? { snapshotId } : {}), sending: false, handles: [...handles],
         uploads: handles.map(handle => ({ file: this.files.get(handle, target.id + projectPath(target)), key: randomUUID() })), snapshotKey: randomUUID() };
       this.submissions.set(key, submission);
       submission.sending = true;
@@ -1865,7 +1891,7 @@ export class DesktopWorkbench {
               input_snapshot_id: submission.snapshotId ?? target.input_snapshot_id,
               budget_policy_id: target.budget_policy_id,
               prompt: input,
-              required_capabilities: [],
+              required_capabilities: requirements,
             }),
           });
         }
@@ -1883,7 +1909,7 @@ export class DesktopWorkbench {
       } catch (error) {
         if (error instanceof WorkbenchError && [
           'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
-          'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'upload_expired', 'upload_integrity_failed',
+          'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',
           'files_unavailable', 'file_read_failed', 'file_selection_changed',
         ].includes(error.message)) {
           this.submissions.delete(key);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
+import { registerFixture } from './runtime-catalog.integration.ts';
 import { Client } from 'pg';
 import type { ProjectPrincipal } from './index.ts';
 
@@ -43,6 +44,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   const stale = await get(await request(url + '/revisions', managerToken, 'POST', { expected_revision: 0 }, randomUUID()), 409);
   assert.equal(stale.code, 'REVISION_CONFLICT');
   const key = randomUUID();
+  const unverified=await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),422);
+  assert.equal(unverified.code,'CAPABILITY_UNSUPPORTED');
+  await registerFixture(ownerUrl,options.options[0],'dedicated');
+  await registerFixture(ownerUrl,options.options[0],'workspace_vm');
   const published = await get(await request(url + '/revisions', managerToken, 'POST', { expected_revision: 1 }, key));
   assert.equal(published.binding_status, 'awaiting_binding');
   assert.equal(published.revision, 2);

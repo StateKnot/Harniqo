@@ -1,3 +1,4 @@
+import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -62,6 +63,8 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  RuntimeCatalogPage:contractValidator('RuntimeCatalogPage'),
+  SessionCapabilities:contractValidator('SessionCapabilities'),
   InputInbox: contractValidator('InputInbox'),
   ApprovalInbox: contractValidator('ApprovalInbox'),
   InteractionReceipt: contractValidator('InteractionReceipt'),
@@ -149,6 +152,7 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof Error && 'code' in error && error.code==='HQ051') return 'CAPABILITY_UNSUPPORTED';
   if (error instanceof ObjectStoreError) return 'UPSTREAM_UNAVAILABLE';
   if (error instanceof WorkbenchProblem || error instanceof RunStoreError) return error.code;
   // The Access and queue modules expose only these stable failure codes.
@@ -304,6 +308,16 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       throw new WorkbenchProblem('VERSION_INCOMPATIBLE');
     }
     return platform;
+  });
+
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/harness-releases',async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'RuntimeCatalogPage',await runtimeCatalog(db,principal(request),cursor,limit));
+  });
+  server.get<ConfigurationRequest>(sessionRoute+'/capabilities',async(request,reply)=>{
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const scope=scopeFor(principal(request),request.params);
+    return sendContract(reply,'SessionCapabilities',await sessionCapabilities(db,scope,identifier(request.params.sessionId)));
   });
 
   async function tasks(request: FastifyRequest, reply: FastifyReply, query: TaskQuery) {

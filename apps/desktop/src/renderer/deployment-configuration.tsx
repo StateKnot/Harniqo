@@ -7,6 +7,7 @@ type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: strin
 type Command = { option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 const messages: Record<string, string> = {
+  capability_unsupported: '缺少可用的发行包或必需能力证据。请在运行时目录核对版本、镜像和运行方式，或联系管理员。',
   configuration_unavailable: '此部署未提供配置管理接口。',
   configuration_revision_changed: '配置已由其他操作更新。请核对当前版本后再操作。',
   configuration_option_unavailable: '此配置组合已撤回或不可用。请选择可用组合重新保存草稿。',

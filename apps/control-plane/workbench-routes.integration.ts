@@ -28,6 +28,7 @@ import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integra
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
 import { verifySupervisorHttp } from './runner-registration/supervisor-http.integration.ts';
 import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
+import { registerFixture } from './workbench-store/runtime-catalog.integration.ts';
 import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
 import { verifyAdmissionHttp } from './workbench-store/deployment-admission.integration.ts';
 
@@ -85,7 +86,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     deployment_revision_id: randomUUID(), configuration_revision_id: randomUUID(),
     input_snapshot_id: randomUUID() as string, budget_policy_id: randomUUID(),
     prompt: liveCredentials ? '只回复 HARNIQO_WORKBENCH_LIVE_OK，不使用任何工具。' : 'qualification command',
-    required_capabilities: [],
+    required_capabilities: ['clarification'],
   };
   const projectPath = `/v1/organizations/${organizationId}/projects/${projectId}`;
   const sessionPath = `${projectPath}/sessions/${sessionId}`;
@@ -151,6 +152,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
       './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
       './workbench-store/048-clarifications.sql','./workbench-store/049-task-center.sql','./workbench-store/050-run-recovery.sql',
+      './workbench-store/051-runtime-catalog.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -454,6 +456,34 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const handshake = { component: 'desktop', build_id: 'qualification', software_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
     assert.equal((await http('/v1/handshakes', bearer, { ...handshake, software_version: '0.0.9' })).status, 409);
     assert.equal((await http('/v1/handshakes', bearer, handshake)).status, 200);
+    const catalog='/v1/workbench/harness-releases';
+    const capabilities=sessionPath+'/capabilities';
+    assert.equal((await http(catalog)).status,401);
+    assert.equal((await http(capabilities,denied)).status,403);
+    assert.equal((await http(capabilities,otherPrincipal)).status,404);
+    assert.deepEqual(await (await http(capabilities,bearer)).json(),{deployment_revision_id:submission.deployment_revision_id,
+      release:null,required_capabilities:['new_session'],missing:['new_session']});
+    assert.equal((await http(history,bearer,submission,randomUUID())).status,422);
+    const release=await registerFixture(ownerUrl,{harness_release_id:harnessReleaseId,adapter_release_id:randomUUID(),
+      image_digest:'sha256:'+'b'.repeat(64)},'dedicated',[organizationId,projectId,sessionId,submission.deployment_revision_id]);
+    const listed=await (await http(catalog,bearer)).json() as {releases:unknown[];configuration_schema_json:string};
+    assert.deepEqual(listed.releases,[release]);
+    assert.ok(JSON.parse(listed.configuration_schema_json).properties.model);
+    assert.deepEqual(await (await http(capabilities,bearer)).json(),{deployment_revision_id:submission.deployment_revision_id,
+      release,required_capabilities:['new_session'],missing:[]});
+    await sql`UPDATE harniqo.deployment_admissions SET required_features=ARRAY['tool_approval']
+      WHERE project_id=${projectId} AND organization_id=${organizationId}`.execute(owner);
+    assert.deepEqual(await (await http(capabilities,bearer)).json(),{deployment_revision_id:submission.deployment_revision_id,
+      release,required_capabilities:['new_session','tool_approval'],missing:['tool_approval']});
+    assert.equal((await http(history,bearer,{...submission,required_capabilities:[]},randomUUID())).status,422);
+    await sql`UPDATE harniqo.deployment_admissions SET required_features='{}'
+      WHERE project_id=${projectId} AND organization_id=${organizationId}`.execute(owner);
+    for (const feature of ['tool_approval','files','strong_stop','usage']) {
+      const rejected=await http(history,bearer,{...submission,required_capabilities:[feature]},randomUUID());
+      assert.equal(rejected.status,422,feature);
+      assert.partialDeepStrictEqual(await rejected.json(),{code:'CAPABILITY_UNSUPPORTED'});
+    }
+    await checkBudget(otherPrincipal,0,0);
     const deployments = await (await http(list, bearer)).json() as { deployments: { id: string; session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
     assert.deepEqual(await (await http(readableList, bearer)).json(), {

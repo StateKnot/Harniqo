@@ -190,9 +190,8 @@ export function acceptRun(
       const { sha256: _hash, session_id: _session, ...receipt } = existing;
       return receipt;
     }
-    if (request.required_capabilities.some((capability) => capability !== 'new_session')) {
-      throw new RunStoreError('CAPABILITY_UNSUPPORTED');
-    }
+    // The insert trigger resolves the actual session, policy, file snapshot
+    // and release evidence in the same transaction as queue admission.
     const { rows } = await sql<RunTarget>`
       SELECT ${targetFields} FROM harniqo.run_targets t
       WHERE t.organization_id = ${scope.organizationId} AND t.project_id = ${scope.projectId}
@@ -242,6 +241,10 @@ export function acceptRun(
       ${request.prompt}, 'accepted', 1, 1, ${acceptedAt} ${source ? sql`,${source.runId}` : sql``}
     ) ON CONFLICT (session_id) WHERE ended_at IS NULL DO NOTHING
     RETURNING id`.execute(tx).catch((error: unknown) => {
+      if (error && typeof error === 'object' && 'code' in error && (error.code === 'HQ051'
+        || (error.code === '23514' && 'constraint' in error && error.constraint === 'runs_required_capabilities_check'))) {
+        throw new RunStoreError('CAPABILITY_UNSUPPORTED');
+      }
       if (error && typeof error === 'object' && 'code' in error && error.code === 'HQ017') throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
       throw error;
     });

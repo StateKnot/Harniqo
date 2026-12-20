@@ -1,0 +1,33 @@
+import { contractValidator } from '@harniqo/contracts/validation';
+
+export type RequiredCapability='new_session'|'native_resume'|'tool_approval'|'clarification'|'files'|'strong_stop'|'usage';
+type FeatureName=Exclude<RequiredCapability,'strong_stop'>|'event_history'|'reliable_stop'|'artifacts'|'identity_attribution'
+  |'checkpoint_resume'|'branching'|'model_configuration';
+export type RuntimeRelease={
+  id:string; harness:string; harness_version:string; harness_release_id:string; harness_source:string; license:string;
+  adapter_release_id:string; adapter_version:string; adapter_source:string; image_digest:string; image_source:string;
+  integration_mode:'managed_native'|'external_native'|'delegated_composition'; profile:'dedicated'|'workspace_vm'|'external';
+  stage:'stable'|'preview'|'incompatible'; configuration_schema:'ConfigurationOption';
+  features:Record<FeatureName,{status:'supported'|'unsupported'|'unknown';evidence_ids:string[];limitations:string[]}>;
+  stop_guarantee:'none'|'request_acknowledged'|'logical_turn'|'process_tree'|'workspace_vm';
+  evidence:{id:string;report_sha256:string;tested_at:string;suite:string;passed:FeatureName[]}[];
+};
+export type SessionCapabilities={
+  deployment_revision_id:string;release:RuntimeRelease|null;required_capabilities:RequiredCapability[];missing:RequiredCapability[];
+};
+type Page={releases:RuntimeRelease[];configuration_schema_json:string;next_cursor:string|null};
+const validPage=contractValidator<Page>('RuntimeCatalogPage');
+const validSession=contractValidator<SessionCapabilities>('SessionCapabilities');
+function consistent(release:RuntimeRelease) {
+  const proofs=new Map(release.evidence.map(item=>[item.id,item.passed]));
+  return proofs.size===release.evidence.length && Object.entries(release.features).every(([name,feature])=>
+    feature.status==='supported' ? feature.evidence_ids.every(id=>proofs.get(id)?.includes(name as FeatureName))
+      : !feature.evidence_ids.length);
+}
+export function validRuntimePage(value:unknown):value is Page {
+  return validPage(value) && value.releases.every(consistent);
+}
+export function validSessionCapabilities(value:unknown):value is SessionCapabilities {
+  return validSession(value) && value.required_capabilities.includes('new_session') &&
+    (value.release===null ? value.missing.includes('new_session') : consistent(value.release));
+}

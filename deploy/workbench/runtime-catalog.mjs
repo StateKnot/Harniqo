@@ -1,0 +1,85 @@
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { contractValidator } from '../../packages/contracts/validation.ts';
+
+const valid = contractValidator('RuntimeRelease');
+const identifier = contractValidator('Identifier');
+const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage']);
+const core = ['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration'];
+export async function verifyRelease(doc, readReport) {
+  if (!valid(doc) || Buffer.byteLength(JSON.stringify(doc))>49152) throw Error('INVALID_RUNTIME_RELEASE');
+  const {features,evidence,stage,...subject}=doc;
+  const managed=doc.integration_mode==='managed_native';
+  if (managed===(doc.profile==='external') || (doc.stop_guarantee==='workspace_vm' && doc.profile!=='workspace_vm')
+    || (doc.stop_guarantee==='process_tree' && doc.profile!=='dedicated')
+    || (features.reliable_stop.status==='supported') !== !['none','request_acknowledged'].includes(doc.stop_guarantee)
+    || (stage==='stable' && core.some(name=>features[name].status!=='supported'))) throw Error('INVALID_RELEASE_GUARANTEES');
+  const proofs=new Map();
+  for (const item of evidence) {
+    const text=await readReport(item.id);
+    const report=JSON.parse(text);
+    if (proofs.has(item.id) || createHash('sha256').update(text).digest('hex')!==item.report_sha256
+      || !isDeepStrictEqual(report.subject,subject) || report.suite!==item.suite || report.tested_at!==item.tested_at
+      || Date.parse(item.tested_at)>Date.now() || !isDeepStrictEqual(report.passed,item.passed)
+      || report.result!=='passed') throw Error('RUNTIME_EVIDENCE_MISMATCH');
+    proofs.set(item.id,item.passed);
+  }
+  for (const [name,f] of Object.entries(features)) {
+    if (f.limitations.some(text=>/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text))
+      || (f.status!=='supported' && f.evidence_ids.length)
+      || f.evidence_ids.some(id=>!proofs.get(id)?.includes(name))) throw Error('RUNTIME_FEATURE_UNPROVEN');
+  }
+  return doc;
+}
+
+export async function manageRuntime(client,args,privateText) {
+  const [action,...values]=args;
+  if (action==='import' && values.length===1) {
+    const [path]=values;
+    const doc=await verifyRelease(JSON.parse(await privateText(path,49152)),
+      id=>privateText(join(dirname(path),id+'.json'),1048576));
+    await client.query('LOCK TABLE harniqo.runtime_releases IN SHARE ROW EXCLUSIVE MODE');
+    const inconsistent=await client.query(`SELECT 1 FROM harniqo.runtime_releases c, (SELECT $1::jsonb AS d) x
+      WHERE (manifest->>'harness_release_id'=d->>'harness_release_id' AND
+        (manifest->'harness',manifest->'harness_version',manifest->'harness_source',manifest->'license') IS DISTINCT FROM
+        (d->'harness',d->'harness_version',d->'harness_source',d->'license'))
+      OR (manifest->>'adapter_release_id'=d->>'adapter_release_id' AND
+        (manifest->'adapter_version',manifest->'adapter_source') IS DISTINCT FROM (d->'adapter_version',d->'adapter_source'))
+      OR (id=($1::jsonb->>'id')::uuid AND (manifest<>d OR retired_at IS NOT NULL)) LIMIT 1`,[doc]);
+    if (inconsistent.rowCount) throw Error('IMMUTABLE_RELEASE');
+    await client.query('INSERT INTO harniqo.runtime_releases(id,manifest) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING',[doc.id,doc]);
+    return {releaseId:doc.id};
+  }
+  if (action==='retire' && values.length===1 && identifier(values[0])) {
+    const updated=await client.query('UPDATE harniqo.runtime_releases SET retired_at=coalesce(retired_at,now()) WHERE id=$1',values);
+    if (!updated.rowCount) throw Error('UNKNOWN_RELEASE');
+    return {retired:values[0]};
+  }
+  if (action==='require' && values.length>=3 && values.slice(0,3).every(v=>identifier(v))) {
+    const features=values.slice(3);
+    if (new Set(features).size!==features.length || features.some(f=>!requirements.has(f))) throw Error('INVALID_REQUIRED_FEATURES');
+    const updated=await client.query(`UPDATE harniqo.deployment_admissions SET required_features=$4
+      WHERE organization_id=$1 AND project_id=$2 AND deployment_id=$3`,[...values.slice(0,3),features]);
+    if (!updated.rowCount) throw Error('UNKNOWN_DEPLOYMENT');
+    return {required:features};
+  }
+  // Old personal targets have no immutable configuration snapshot. The operator
+  // attests the exact active session, revision and release installed on that host.
+  if (action==='link-legacy' && values.length===5 && values.every(v=>identifier(v))) {
+    const linked=await client.query(`INSERT INTO harniqo.legacy_runtime_links
+      SELECT t.session_id,t.deployment_revision_id,c.id FROM harniqo.run_targets t
+      JOIN harniqo.hermes_execution_bindings b USING(organization_id,project_id,principal_id,workspace_id,execution_target_id,deployment_revision_id)
+      JOIN harniqo.runtime_releases c ON c.manifest->>'harness_release_id'=b.harness_release_id::text
+      WHERE (t.organization_id,t.project_id,t.session_id,t.deployment_revision_id,c.id)=($1,$2,$3,$4,$5)
+        AND c.retired_at IS NULL AND c.manifest->>'harness'='hermes' AND c.manifest->>'integration_mode'='managed_native'
+        AND NOT EXISTS(SELECT FROM harniqo.deployment_configuration_revisions r WHERE r.deployment_revision_id=t.deployment_revision_id)
+      ON CONFLICT(session_id) DO UPDATE SET release_id=excluded.release_id
+        WHERE legacy_runtime_links.deployment_revision_id=excluded.deployment_revision_id AND
+        (legacy_runtime_links.release_id=excluded.release_id OR EXISTS(SELECT FROM harniqo.runtime_releases old
+          WHERE old.id=legacy_runtime_links.release_id AND old.retired_at IS NOT NULL))`,values);
+    if (!linked.rowCount) throw Error('INVALID_LEGACY_BINDING');
+    return {linked:values[2]};
+  }
+  throw Error('INVALID_RUNTIME_ACTION');
+}

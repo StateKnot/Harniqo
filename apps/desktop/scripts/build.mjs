@@ -30,7 +30,7 @@ async function files(directory, excluded = new Set()) {
   return result;
 }
 const inputs = await files(appDirectory, new Set(['dist', 'node_modules', 'artifacts', '.test-build', '.DS_Store']));
-for (const name of ['packages/client/package.json', 'packages/client/discovery.ts', 'packages/contracts/package.json',
+for (const name of ['packages/client/package.json', 'packages/client/discovery.ts', 'packages/client/runtime.ts', 'packages/contracts/package.json',
   'packages/contracts/discovery.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json']) {
   inputs.push(path.join(repository, name));
 }

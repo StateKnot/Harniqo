@@ -21,6 +21,8 @@ const changeDeploymentPreparationChannel: typeof import('../shared/interface').C
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+const runtimeChannel:typeof import('../shared/interface').LIST_RUNTIME_RELEASES_CHANNEL='harniqo:list-runtime-releases';
+const capabilityChannel:typeof import('../shared/interface').READ_SESSION_CAPABILITIES_CHANNEL='harniqo:read-session-capabilities';
 const listTasksChannel: typeof import('../shared/interface').LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
 const markTaskReadChannel: typeof import('../shared/interface').MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';
 const listQuestionsChannel: typeof import('../shared/interface').LIST_QUESTIONS_CHANNEL = 'harniqo:list-questions';
@@ -98,6 +100,8 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
+  listRuntimeReleases:(cursor?:string)=>ipcRenderer.invoke(runtimeChannel,cursor),
+  readSessionCapabilities:(deploymentId:string,sessionId:string)=>ipcRenderer.invoke(capabilityChannel,deploymentId,sessionId),
   listTasks: (filter: import('../shared/interface').TaskFilter, text: string, cursor?: string) =>
     ipcRenderer.invoke(listTasksChannel, filter, text, cursor),
   markTaskRead: async (id: string, revision: number) => {
@@ -122,9 +126,9 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(createSessionBranchChannel, input, key);
   },
   listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor, sessionId),
-  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer = false) => {
+  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer = false, requirements:import('../shared/interface').RequiredCapability[] = []) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId, transfer);
+    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId, transfer, requirements);
   },
   readHarnessUpload: (key: string) => ipcRenderer.invoke(readHarnessUploadChannel, key),
   editHarnessUpload: async (key: string) => {

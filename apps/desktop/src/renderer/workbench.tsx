@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { RunRecoveryPanel } from './run-recovery';
+import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
 import { TaskCenter } from './task-center';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
-import type { BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+import type { RequiredCapability, BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
@@ -20,6 +21,7 @@ const initialReconnectInterval = 1_000;
 const maxReconnectInterval = 10_000;
 
 const errors: Record<string, string> = {
+  capability_unsupported: '所选部署未通过任务所需的能力检查。请刷新能力或更换部署，指令已保留。',
   branch_unsupported: '此目标不能准备独立工作区或不支持所选文件，请选择支持该能力的受管部署。',
   files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
   file_limit_exceeded: '最多选择 16 个文件，单个不超过 64 MiB，总计不超过 256 MiB。',
@@ -71,7 +73,7 @@ const statusLabels: Record<HarnessRun['state'], string> = {
 type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
   | { status: 'error'; error: string };
 
-type Command = { key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
+type Command = { requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
 type StopCommand = { key: string; runId: string; revision: number };
 type StopOperation = { command: StopCommand } & (
   { status: 'sending' }
@@ -202,7 +204,8 @@ export function Workbench() {
   const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
   const hasDraft = !!(draft || files.length);
   const changedSession = hasDraft && draftSession !== deployment?.sessionId;
-  const canSubmit = !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const checks=useCapabilities(deployment,files.length>0 || transfer);
+  const canSubmit = checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
 
 
   useEffect(() => {
@@ -343,7 +346,7 @@ export function Workbench() {
     sending.current = true;
     setExecution({ status: 'sending', command });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer, command.requirements)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
         const submitted: RunSelection = {
@@ -369,6 +372,7 @@ export function Workbench() {
       } else {
         setExecution({ status: 'rejected', error: result.error });
         if (result.error === 'deployment_draining') admission.refresh();
+        if (result.error === 'capability_unsupported') checks.refresh();
       }
     } finally {
       sending.current = false;
@@ -395,7 +399,7 @@ export function Workbench() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim() || draft.length > maxInputLength) return;
-    void send({ key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
+    void send({ requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
   }
 
   async function chooseFiles() {
@@ -469,6 +473,7 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <RuntimeCatalog message={errorMessage}/>
       <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
@@ -513,6 +518,7 @@ export function Workbench() {
         {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
           {...(branch ? { branch } : {})} {...(run && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
           disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
+        {deployment && <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>}
         <form onSubmit={submit}>
         <label htmlFor="harness-input">文本指令</label>
         <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!branch && deployment.canSubmit === false)}

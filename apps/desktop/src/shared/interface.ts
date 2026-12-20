@@ -1,3 +1,7 @@
+import type { RuntimeRelease, SessionCapabilities, RequiredCapability } from '@harniqo/client/runtime';
+export type { RuntimeRelease, SessionCapabilities, RequiredCapability };
+export const REQUIREMENTS = ['new_session','tool_approval','files','strong_stop','clarification','native_resume','usage'] as const;
+
 /** Read-only desktop metadata. */
 export interface BuildInfo {
   readonly appId: 'org.harniqo.desktop';
@@ -45,6 +49,8 @@ export interface DesktopInterface {
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
+  readonly listRuntimeReleases:(cursor?:string)=>Promise<WorkspaceResult<{releases:RuntimeRelease[];schema:string;nextCursor:string|null}>>;
+  readonly readSessionCapabilities:(deploymentId:string,sessionId:string)=>Promise<WorkspaceResult<{capabilities:SessionCapabilities}>>;
   readonly listTasks: (filter: TaskFilter, text: string, cursor?: string) => Promise<WorkspaceResult<TaskPage>>;
   readonly markTaskRead: (id: string, revision: number) => Promise<WorkspaceResult<{ revision: number }>>;
   readonly listQuestions: (cursor?: string) => Promise<WorkspaceResult<{ items: WorkQuestion[]; nextCursor: string | null }>>;
@@ -56,7 +62,7 @@ export interface DesktopInterface {
   readonly readBranchInputs: (runId: string) => Promise<WorkspaceResult<{ files: BranchFile[] }>>;
   readonly createSessionBranch: (input: BranchRequest, key: string) => Promise<WorkspaceResult<{ sessionId: string }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
-  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean, requirements?:RequiredCapability[]) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -409,6 +415,8 @@ export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+export const LIST_RUNTIME_RELEASES_CHANNEL = 'harniqo:list-runtime-releases';
+export const READ_SESSION_CAPABILITIES_CHANNEL = 'harniqo:read-session-capabilities';
 export const LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
 export const MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';
 export const LIST_QUESTIONS_CHANNEL = 'harniqo:list-questions';

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { RuntimeRelease } from '../src/shared/interface';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -12,6 +15,39 @@ const run = '4cc7534d-9121-4765-9ce7-c080e4e77112';
 const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
+
+test('runtime catalog binds capabilities to evidence, target revision and the submitted command',async()=>{
+  const cases=JSON.parse(readFileSync(resolve(__dirname,'../../../../packages/contracts/fixtures/cases.json'),'utf8')).cases;
+  const release:RuntimeRelease=cases.find((c:{id:string})=>c.id==='valid-RuntimeRelease').instance;
+  const details={deployment_revision_id:revision,required_capabilities:['new_session'],missing:[],release};
+  let posts=0;
+  const transport:typeof fetch=async(input,init)=>{
+    const path=new URL(String(input)).pathname;
+    if (path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
+    if (path==='/v1/workbench/harness-releases') return Response.json({releases:[release],next_cursor:null,configuration_schema_json:'{}'});
+    const session='/v1/organizations/'+org+'/projects/'+project+'/sessions/'+firstSession;
+    if (path===session+'/capabilities') return Response.json(details);
+    assert.equal(path,session+'/runs');
+    assert.deepEqual(JSON.parse(String(init?.body)).required_capabilities,['new_session','tool_approval']);
+    posts++;
+    return Response.json({run_id:run,initial_state:'accepted'},{status:202});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.list()).ok,true);
+  assert.deepEqual(await client.runtimeReleases(undefined),{ok:true,releases:[release],schema:'{}',nextCursor:null});
+  assert.deepEqual(await client.sessionCapabilities(deployment,firstSession),{ok:true,capabilities:details});
+  details.deployment_revision_id=otherSession;
+  assert.deepEqual(await client.sessionCapabilities(deployment,firstSession),{ok:false,error:'invalid_workbench_response'});
+  release.features.new_session.evidence_ids=[otherSession];
+  assert.deepEqual(await client.runtimeReleases(undefined),{ok:false,error:'invalid_workbench_response'});
+  assert.equal((await client.start(deployment,'test',key,[],firstSession,false,['tool_approval','new_session'])).ok,true);
+  assert.deepEqual(await client.start(deployment,'test',key,[],firstSession,false,['new_session']),{ok:false,error:'idempotency_conflict'});
+  assert.equal(posts,1);
+});
 
 test('an ambiguous submit looks up its original receipt after refresh and reads the persisted reply', async () => {
   let session = firstSession;

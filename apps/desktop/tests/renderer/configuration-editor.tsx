@@ -1,7 +1,7 @@
 import '../../src/renderer/style.css';
 import { ArtifactList, type Baseline } from '../../src/renderer/artifact-list';
 import { createRoot } from 'react-dom/client';
-import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
@@ -36,8 +36,25 @@ let startKey = '';
 let starts = 0;
 let readyOnRead = false;
 let cleanupCalls = 0;
-const api: Pick<DesktopInterface, 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+const proofId=crypto.randomUUID();
+const yes:RuntimeRelease['features']['files']={status:'supported',evidence_ids:[proofId],limitations:[]};
+const unknown:RuntimeRelease['features']['files']={status:'unknown',evidence_ids:[],limitations:[]};
+const fixtureRelease:RuntimeRelease={
+  id:crypto.randomUUID(),harness:'hermes',harness_version:'fixture-h1',harness_release_id:option.harness_release_id,
+  adapter_release_id:option.adapter_release_id,adapter_version:'fixture-a1',image_digest:option.image_digest,
+  harness_source:'https://example.invalid/h',adapter_source:'https://example.invalid/a',image_source:'https://example.invalid/i',
+  license:'MIT',stage:'preview',configuration_schema:'ConfigurationOption',profile:'dedicated',integration_mode:'managed_native',
+  stop_guarantee:'logical_turn',features:{new_session:yes,files:yes,reliable_stop:yes,tool_approval:unknown,usage:unknown,
+    event_history:unknown,artifacts:unknown,identity_attribution:unknown,native_resume:unknown,checkpoint_resume:unknown,
+    clarification:unknown,branching:unknown,model_configuration:unknown},
+  evidence:[{id:proofId,suite:'fixture-suite',report_sha256:'f'.repeat(64),tested_at:'2026-10-01T00:00:00Z',
+    passed:['new_session','files','reliable_stop']}],
+};
+const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
+  readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
+    required_capabilities:['new_session'],missing:[]}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -264,7 +281,8 @@ async function interruptedUpload() {
     readDeploymentAdmission:async()=>denied,
     clearHarnessFiles:async()=>({ok:true,files:[]}),
     selectHarnessFiles:async()=>({ok:true,files}),
-    startHarnessRun:async(id,text,key,handles,expected)=>{
+    startHarnessRun:async(id,text,key,handles,expected,_transfer,required)=>{
+      if (!required?.includes('files') || !required.includes('new_session')) throw Error('file requirements lost');
       if (expected!==sessionId) throw Error('session not bound');
       if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
       keys.push(key);
@@ -295,6 +313,14 @@ async function interruptedUpload() {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'分析附件');
   input.dispatchEvent(new Event('input',{bubbles:true}));
   await until('input ready',()=>enabled('下发指令'));
+  click('查看运行时目录');
+  await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
+  const strong=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='强停止')!.querySelector('input')!;
+  strong.click();
+  await until('logical stop insufficient',()=>!enabled('下发指令') && textIncludes('未满足「强停止」'));
+  if (keys.length) throw Error('submitted before capability check');
+  strong.click();
+  await until('draft preserved',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   click('下发指令');
   await until('not sent',()=>textIncludes('指令尚未下发') && enabled('返回编辑'));
   click('返回编辑');

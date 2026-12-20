@@ -263,6 +263,11 @@ async function main() {
     const spec = JSON.parse(await privateText(args[1]));
     return withMigrator(directory, client => manageSpend(client, args[0], spec));
   }
+  if (seedPath === 'runtime') {
+    stage = seedPath;
+    const { manageRuntime } = await import('./runtime-catalog.mjs');
+    return withMigrator(directory, client=>manageRuntime(client,args,privateText));
+  }
   if (seedPath === 'rate-card') {
     stage = seedPath;
     const { publishRateCard } = await import('./rate-card.mjs');

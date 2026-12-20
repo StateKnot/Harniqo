@@ -1,0 +1,32 @@
+# Runtime catalog and submission policy
+
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 051 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+
+## Register evidence
+
+Run as the operator with the pinned Node runtime and the private bootstrap directory containing `migrator.database-url`. Use absolute paths, owner-only directories and regular, single-link files with mode 0600.
+
+1. Build a UTF-8 JSON [RuntimeRelease](../../packages/contracts/schemas/contract.schema.json) manifest (maximum 48 KiB). Give each declaration its own UUID. Match the Harness and Adapter release IDs and image digest to the installed option. Keep the stage, integration mode, execution profile, stop guarantee and all 13 feature entries explicit. Only include metadata safe to show to all authenticated users. Never put credentials, private hostnames, signed links or raw output in the manifest.
+2. For each evidence UUID place the original UTF-8 report in `<uuid>.json` beside the manifest (maximum 1 MiB). The JSON object must include `subject` equal to the manifest excluding exactly `features`, `evidence` and `stage`, plus `suite`, UTC `tested_at`, ordered `passed` feature names and `result` equal to `passed`. Record the same suite, timestamp and passed list in the evidence entry along with the lowercase SHA-256 of the complete file bytes, including the final newline if present. Keep reports in private storage for review.
+3. Reference at least one matching successful report for each supported feature. Use empty references for unknown or unsupported features. The operator is responsible for the origin and validity of these tests. Import checks the scope, references, timestamp and digest. Test fixtures have no standing as production evidence.
+4. A stable declaration requires creation, history, reliable stop, artifacts, identity attribution and model configuration. Preview permits a smaller set. Incompatible releases are visible for diagnosis. Execution additionally requires a matching installed integration. This revision enables managed Hermes only.
+
+```sh
+private=/absolute/private/workbench
+node deploy/workbench/bootstrap.mjs "$private" runtime import "$private/catalog/release.json"
+```
+
+Reimporting an identical active declaration is safe. Changed declarations need a new ID. To supersede a declaration for the same version, mode and profile, drain new work, retire its ID with `runtime retire "$release"`, then import the replacement. Keep old reports. Retirement preserves existing Run references and prevents new admissions under that declaration.
+
+## Match deployments and set requirements
+
+Published configurations resolve the exact release automatically. For a pre-bound legacy Session without a configuration snapshot, verify the actual installed Adapter, image and execution profile on the host first. Use the precise Session, deployment revision and catalog UUID. Repeat for each such Session. A retired link can be replaced for the same revision.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime link-legacy "$org" "$project" "$session" "$revision" "$release"
+node deploy/workbench/bootstrap.mjs "$private" runtime require "$org" "$project" "$deployment" tool_approval strong_stop
+```
+
+The second example replaces the deployment's additional mandatory capabilities. Omit the feature arguments to clear only the additional policy. Valid names are `new_session`, `native_resume`, `tool_approval`, `clarification`, `files`, `strong_stop` and `usage`. New Runs always require session creation. A nonempty input snapshot requires file support and enabled file intake. Strong stop requires verified reliable stopping of the process tree or workspace VM. A logical turn stop is insufficient.
+
+Check the desktop's **查看运行时目录** and the selected Session's **本次任务必需能力** before opening traffic. A missing declaration, unsupported requirement or unknown feature yields `422 CAPABILITY_UNSUPPORTED` before enqueue. Resolve the underlying evidence or deployment mismatch and refresh capabilities. With no applicable evidence, keep the affected deployment drained.

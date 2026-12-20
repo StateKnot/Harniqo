@@ -7543,6 +7543,356 @@
         "can_rerun": true
       },
       "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-RuntimeEvidence",
+      "schema": "RuntimeEvidence",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "suite": "fixture",
+        "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tested_at": "2026-12-20T00:00:00Z",
+        "passed": [
+          "new_session"
+        ]
+      }
+    },
+    {
+      "id": "invalid-RuntimeEvidence",
+      "schema": "RuntimeEvidence",
+      "valid": false,
+      "instance": {},
+      "expected_keyword": "required"
+    },
+    {
+      "id": "valid-RuntimeFeatures",
+      "schema": "RuntimeFeatures",
+      "valid": true,
+      "instance": {
+        "new_session": {
+          "status": "supported",
+          "limitations": [],
+          "evidence_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ]
+        },
+        "event_history": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "reliable_stop": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "artifacts": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "identity_attribution": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "native_resume": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "checkpoint_resume": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "tool_approval": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "clarification": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "files": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "branching": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "model_configuration": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        },
+        "usage": {
+          "status": "unknown",
+          "limitations": [],
+          "evidence_ids": []
+        }
+      }
+    },
+    {
+      "id": "invalid-RuntimeFeatures",
+      "schema": "RuntimeFeatures",
+      "valid": false,
+      "instance": {},
+      "expected_keyword": "required"
+    },
+    {
+      "id": "valid-RuntimeRelease",
+      "schema": "RuntimeRelease",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "harness": "hermes",
+        "harness_release_id": "00000000-0000-4000-8000-000000000001",
+        "harness_version": "fixture",
+        "harness_source": "https://example.invalid/source",
+        "license": "MIT",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000002",
+        "adapter_version": "fixture",
+        "adapter_source": "https://example.invalid/source",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "image_source": "https://example.invalid/source",
+        "integration_mode": "managed_native",
+        "profile": "dedicated",
+        "stage": "preview",
+        "configuration_schema": "ConfigurationOption",
+        "features": {
+          "new_session": {
+            "status": "supported",
+            "limitations": [],
+            "evidence_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          "event_history": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "reliable_stop": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "artifacts": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "identity_attribution": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "native_resume": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "checkpoint_resume": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "tool_approval": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "clarification": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "files": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "branching": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "model_configuration": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          },
+          "usage": {
+            "status": "unknown",
+            "limitations": [],
+            "evidence_ids": []
+          }
+        },
+        "stop_guarantee": "none",
+        "evidence": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "suite": "fixture",
+            "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tested_at": "2026-12-20T00:00:00Z",
+            "passed": [
+              "new_session"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-RuntimeRelease",
+      "schema": "RuntimeRelease",
+      "valid": false,
+      "instance": {},
+      "expected_keyword": "required"
+    },
+    {
+      "id": "valid-RuntimeCatalogPage",
+      "schema": "RuntimeCatalogPage",
+      "valid": true,
+      "instance": {
+        "releases": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "harness": "hermes",
+            "harness_release_id": "00000000-0000-4000-8000-000000000001",
+            "harness_version": "fixture",
+            "harness_source": "https://example.invalid/source",
+            "license": "MIT",
+            "adapter_release_id": "00000000-0000-4000-8000-000000000002",
+            "adapter_version": "fixture",
+            "adapter_source": "https://example.invalid/source",
+            "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "image_source": "https://example.invalid/source",
+            "integration_mode": "managed_native",
+            "profile": "dedicated",
+            "stage": "preview",
+            "configuration_schema": "ConfigurationOption",
+            "features": {
+              "new_session": {
+                "status": "supported",
+                "limitations": [],
+                "evidence_ids": [
+                  "00000000-0000-4000-8000-000000000001"
+                ]
+              },
+              "event_history": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "reliable_stop": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "artifacts": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "identity_attribution": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "native_resume": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "checkpoint_resume": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "tool_approval": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "clarification": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "files": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "branching": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "model_configuration": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              },
+              "usage": {
+                "status": "unknown",
+                "limitations": [],
+                "evidence_ids": []
+              }
+            },
+            "stop_guarantee": "none",
+            "evidence": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "suite": "fixture",
+                "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "tested_at": "2026-12-20T00:00:00Z",
+                "passed": [
+                  "new_session"
+                ]
+              }
+            ]
+          }
+        ],
+        "next_cursor": null,
+        "configuration_schema_json": "{}"
+      }
+    },
+    {
+      "id": "invalid-RuntimeCatalogPage",
+      "schema": "RuntimeCatalogPage",
+      "valid": false,
+      "instance": {},
+      "expected_keyword": "required"
+    },
+    {
+      "id": "valid-SessionCapabilities",
+      "schema": "SessionCapabilities",
+      "valid": true,
+      "instance": {
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000002",
+        "release": null,
+        "required_capabilities": [
+          "new_session"
+        ],
+        "missing": [
+          "new_session"
+        ]
+      }
+    },
+    {
+      "id": "invalid-SessionCapabilities",
+      "schema": "SessionCapabilities",
+      "valid": false,
+      "instance": {},
+      "expected_keyword": "required"
     }
   ]
 }
