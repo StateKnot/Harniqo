@@ -528,7 +528,7 @@ function usageRecord(value: unknown): HarnessUsageRecord {
   let measurement: HarnessUsageRecord['measurement'];
   if (raw.source === 'unavailable' && raw.precision === 'unknown' && raw.tokens === undefined) {
     measurement = { source: raw.source };
-  } else if ((raw.source === 'hermes_admission_usage' || raw.source === 'openclaw_history_usage' || raw.source === 'opencode_message_usage') && raw.precision === 'actual') {
+  } else if ((raw.source === 'hermes_admission_usage' || raw.source === 'openclaw_history_usage' || raw.source === 'opencode_message_usage' || raw.source === 'octop_service_usage') && raw.precision === 'actual') {
     const fields = Object.entries(object(raw.tokens));
     if (!fields.length) throw new WorkbenchError('invalid_workbench_response');
     const tokens: { input?: number; output?: number; total?: number } = {};
@@ -537,6 +537,8 @@ function usageRecord(value: unknown): HarnessUsageRecord {
         || !Number.isSafeInteger(count) || count < 0) throw new WorkbenchError('invalid_workbench_response');
       tokens[field] = count;
     }
+    if (raw.source === 'octop_service_usage' && (raw.model === undefined || !tokens.input || !tokens.output
+      || tokens.total !== tokens.input + tokens.output)) throw new WorkbenchError('invalid_workbench_response');
     measurement = { source: raw.source, tokens };
   } else throw new WorkbenchError('invalid_workbench_response');
   return { id: identifier(raw.usage_id), attemptId: identifier(raw.attempt_id), nativeRunId: raw.source_id,
@@ -1717,6 +1719,10 @@ export class DesktopWorkbench {
         throw new WorkbenchError('invalid_workbench_response');
       }
       const records = response.records.map(usageRecord);
+      if (records.some(r => r.measurement.source !== 'unavailable' &&
+        (r.measurement.source === 'octop_service_usage') !== (location.target.harness === 'octop'))) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
       if (response.environments !== undefined && (!Array.isArray(response.environments)
         || !response.environments.length || response.environments.length > 20)) {
         throw new WorkbenchError('invalid_workbench_response');

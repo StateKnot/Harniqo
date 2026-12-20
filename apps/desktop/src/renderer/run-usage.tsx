@@ -21,6 +21,14 @@ function Rates({ cost }: { cost: Cost }) {
   </>;
 }
 
+const sourceNames:Record<HarnessUsageRecord['measurement']['source'],string>={
+  hermes_admission_usage:'Hermes 原生上报',
+  openclaw_history_usage:'OpenClaw 本轮历史',
+  opencode_message_usage:'OpenCode 本轮消息',
+  octop_service_usage:'Octop 完整服务 · 本轮调用',
+  unavailable:'未取得原生计数',
+};
+
 function Observation({ record }: { record: HarnessUsageRecord }) {
   const { measurement } = record;
   const tokens = measurement.source !== 'unavailable' ? measurement.tokens : undefined;
@@ -28,7 +36,7 @@ function Observation({ record }: { record: HarnessUsageRecord }) {
   return <li>
     <dl className="run-usage-fields">
       <div><dt>模型</dt><dd><bdi>{record.model ?? '未上报'}</bdi></dd></div>
-      <div><dt>用量来源</dt><dd>{measurement.source === 'hermes_admission_usage' ? 'Hermes 原生上报' : measurement.source === 'openclaw_history_usage' ? 'OpenClaw 本轮历史' : measurement.source === 'opencode_message_usage' ? 'OpenCode 本轮消息' : '未取得原生计数'}</dd></div>
+      <div><dt>用量来源</dt><dd>{sourceNames[measurement.source]}</dd></div>
       <div><dt>输入 tokens</dt><dd>{format(tokens?.input)}</dd></div>
       <div><dt>输出 tokens</dt><dd>{format(tokens?.output)}</dd></div>
       <div><dt>总 tokens</dt><dd>{format(tokens?.total)}</dd></div>

@@ -8065,6 +8065,154 @@
           }
         ]
       }
+    },
+    {
+      "id": "valid-run-usage-page-octop",
+      "schema": "RunUsagePage",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000003",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "category": "model",
+            "precision": "actual",
+            "recorded_at": "2026-12-12T01:01:01Z",
+            "model": "fixture-model",
+            "tokens": {
+              "input": 30,
+              "output": 6,
+              "total": 36
+            },
+            "cost": {
+              "precision": "unknown"
+            },
+            "source": "octop_service_usage"
+          }
+        ],
+        "next_cursor": null,
+        "environments": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000009",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "category": "environment",
+            "source": "platform_allocation",
+            "precision": "actual",
+            "cost": {
+              "precision": "unknown"
+            },
+            "allocated_at": "2026-12-12T01:01:01.001Z",
+            "limits": {
+              "vcpus": 2,
+              "memory_mib": 2048,
+              "disk_mib": 4096
+            },
+            "released_at": "2026-12-12T01:01:02.020Z",
+            "duration_ms": 1019
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-run-usage-page-octop-unknown",
+      "expected_keyword": "not",
+      "schema": "RunUsagePage",
+      "valid": false,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000003",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "category": "model",
+            "precision": "unknown",
+            "recorded_at": "2026-12-12T01:01:01Z",
+            "model": "fixture-model",
+            "tokens": {
+              "input": 30,
+              "output": 6,
+              "total": 36
+            },
+            "cost": {
+              "precision": "unknown"
+            },
+            "source": "octop_service_usage"
+          }
+        ],
+        "next_cursor": null,
+        "environments": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000009",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "category": "environment",
+            "source": "platform_allocation",
+            "precision": "actual",
+            "cost": {
+              "precision": "unknown"
+            },
+            "allocated_at": "2026-12-12T01:01:01.001Z",
+            "limits": {
+              "vcpus": 2,
+              "memory_mib": 2048,
+              "disk_mib": 4096
+            },
+            "released_at": "2026-12-12T01:01:02.020Z",
+            "duration_ms": 1019
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-run-usage-page-octop-partial",
+      "schema": "RunUsagePage",
+      "valid": false,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000003",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "category": "model",
+            "precision": "actual",
+            "recorded_at": "2026-12-12T01:01:01Z",
+            "model": "fixture-model",
+            "tokens": {
+              "output": 6,
+              "total": 36
+            },
+            "cost": {
+              "precision": "unknown"
+            },
+            "source": "octop_service_usage"
+          }
+        ],
+        "next_cursor": null,
+        "environments": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000009",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "category": "environment",
+            "source": "platform_allocation",
+            "precision": "actual",
+            "cost": {
+              "precision": "unknown"
+            },
+            "allocated_at": "2026-12-12T01:01:01.001Z",
+            "limits": {
+              "vcpus": 2,
+              "memory_mib": 2048,
+              "disk_mib": 4096
+            },
+            "released_at": "2026-12-12T01:01:02.020Z",
+            "duration_ms": 1019
+          }
+        ]
+      },
+      "expected_keyword": "required"
     }
   ]
 }

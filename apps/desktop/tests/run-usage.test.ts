@@ -49,6 +49,25 @@ test('Octop service targets retain unknown counters and cost',async()=>{
   assert.equal(page.records[0]!.cost,'unknown');
 });
 
+test('Octop service measurements retain both counters without assuming a bill',async()=>{
+  const tokens={input:30,output:6,total:36};
+  const entry={...observation(first,tokens),source:'octop_service_usage'};
+  const workspace=await fixture(()=>Response.json({run_id:run,records:[entry],next_cursor:null}),'octop');
+  const page=await workspace.usage(run,undefined);
+  assert.ok(page.ok);
+  assert.deepEqual(page.records[0]!.measurement,{source:entry.source,tokens});
+  assert.equal(page.records[0]!.cost,'unknown');
+});
+
+test('Octop rejects cross-runtime measurements and partial or contradictory counters', async () => {
+  const base={...observation(first,{input:5,output:6,total:11}),source:'octop_service_usage'};
+  for (const change of [{source:'opencode_message_usage'}, {model:undefined}, {tokens:{total:11}},
+    {tokens:{input:5,output:6,total:5}}]) {
+    const workspace=await fixture(()=>Response.json({run_id:run,records:[{...base,...change}],next_cursor:null}),'octop');
+    assert.deepEqual(await workspace.usage(run,undefined),{ok:false,error:'invalid_workbench_response'});
+  }
+});
+
 test('OpenCode deployments expose native message totals without inventing an input/output split', async () => {
   const entry = { ...observation(first, { total: 15 }), source: 'opencode_message_usage' };
   const workspace = await fixture(() => Response.json({ run_id: run, records: [entry], next_cursor: null }), 'opencode');

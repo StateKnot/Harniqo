@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { NativeFault, type HermesCompletedRun, type HermesRun, type HermesStartInput } from '../hermes/adapter.ts';
 import type { HermesApproval } from '../hermes/adapter.ts';
+import { OctopMeter } from './usage.ts';
 import { OctopApprovals } from './approvals.ts';
 import { emptyThread, OctopService, Pause, promptDigest } from './service.ts';
 import type { Scope } from '../opencode/server.ts';
@@ -11,7 +12,7 @@ import type { Scope } from '../opencode/server.ts';
 type Options={service:OctopService;thread:string;binding:Scope;stateDirectory:string;timeoutMs:number;workspaceDirectory?:string};
 type Turn={
   id:string; input:string; prompt:string; previous:string; next:string|null;
-  sent:number; confirmed:number; stopping:number; exited:number; outcome:string|null;
+  meter:string|null; sent:number; confirmed:number; stopping:number; exited:number; outcome:string|null;
 };
 type Active={id:string;controller:AbortController;cancel?:()=>void};
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
@@ -42,6 +43,9 @@ function openState(directory:string,owner:string) {
       db.prepare('INSERT INTO scope VALUES (?)').run(owner);
     }
     if (db.prepare('SELECT owner FROM scope').get()?.owner!==owner) throw Error('octop_binding_mismatch');
+    if (!db.prepare('PRAGMA table_info(turns)').all().some(c=>c.name==='meter')) {
+      db.exec('ALTER TABLE turns ADD COLUMN meter TEXT');
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {db.close();throw error;}
@@ -111,10 +115,17 @@ export class OctopAdapter {
     this.#db.prepare('UPDATE turns SET outcome=?, next=? WHERE id=? AND stopping=0 AND outcome IS NULL')
       .run(JSON.stringify(result),next??null,result.nativeRunId);
   }
-  #failure(id:string,error:unknown) {
+  #confirm(id:string,meter:OctopMeter) {
+    if (!this.#closed) this.#db.prepare('UPDATE turns SET confirmed=1,meter=? WHERE id=? AND stopping=0').run(meter.save(),id);
+  }
+  #failure(id:string,error:unknown,meter?:OctopMeter) {
     if (this.#closed || this.#turn(id)?.stopping) return;
     if (error instanceof Pause && this.#approvals) {
-      try {this.#approvals.pause(id,error.request);return;}
+      try {
+        if (meter) this.#db.prepare('UPDATE turns SET meter=? WHERE id=?').run(meter.save(),id);
+        this.#approvals.pause(id,error.request);
+        return;
+      }
       catch (cause) {error=cause;}
     }
     if (error instanceof NativeFault || !this.#turn(id)?.sent) {
@@ -141,11 +152,12 @@ export class OctopAdapter {
     // The start RPC deadline gates dispatch, not the rest of the native turn.
     const detach=()=>active.controller.abort();
     signal.addEventListener('abort',detach,{once:true});
+    const meter=new OctopMeter();
     const started=Promise.withResolvers<void>();
     const run=async ()=>{
       try {
         const result=await this.#service.command(this.#thread,previous,input.text,live,{
-          sending:cancel=>{
+          meter,sending:cancel=>{
             signal.throwIfAborted();
             if (this.#db.prepare('UPDATE turns SET sent=1 WHERE id=? AND sent=0 AND stopping=0').run(id).changes!==1) {
               throw Error('octop_dispatch_fenced');
@@ -156,14 +168,14 @@ export class OctopAdapter {
           },
           confirmed:()=>{
             delete active.cancel;
-            this.#db.prepare('UPDATE turns SET confirmed=1 WHERE id=? AND stopping=0').run(id);
+            this.#confirm(id,meter);
           },
         });
         if (this.#closed) return;
         this.#approvals?.verifyHistory(id,result.writes);
-        this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
+        this.#save({...identity,...meter.result(result.calls),status:'completed',output:result.output,model:result.model},result.cursor);
       } catch (error) {
-        this.#failure(id,error);
+        this.#failure(id,error,meter);
       } finally {
         signal.removeEventListener('abort',detach);
         if (this.#active===active) this.#active=undefined;
@@ -200,7 +212,8 @@ export class OctopAdapter {
       try {
         const result=await this.#service.recoverReply(this.#thread,row.previous,row.prompt,signal);
         this.#approvals?.verifyHistory(row.id,result.writes);
-        this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
+        const meter=new OctopMeter(row.meter);
+        this.#save({...identity,...meter.result(result.calls),status:'completed',output:result.output,model:result.model},result.cursor);
       } catch (error) {
         if (!(error instanceof NativeFault)) throw error;
         this.#failure(row.id,error);
@@ -228,18 +241,17 @@ export class OctopAdapter {
     const active:Active={id,controller:new AbortController()};
     this.#active=active;
     const live=AbortSignal.any([active.controller.signal,AbortSignal.timeout(this.#timeout)]);
+    const meter=new OctopMeter(row.meter);
     const receipt=Promise.withResolvers<boolean>();
     const run=async ()=>{
       try {
-        await this.#service.resume(this.#thread,pending.id,decision,live,()=>{
+        await this.#service.resume(this.#thread,pending.id,decision,live,meter,()=>{
           if (this.#closed || this.#turn(id)?.stopping) throw Error('octop_stopped');
           approvals.receipt(id,pending.id);
           receipt.resolve(true);
-        },()=>{
-          if (!this.#closed) this.#db.prepare('UPDATE turns SET confirmed=1 WHERE id=? AND stopping=0').run(id);
-        });
+        },()=>this.#confirm(id,meter));
       } catch (error) {
-        this.#failure(id,error);
+        this.#failure(id,error,meter);
       } finally {
         if (this.#active===active) this.#active=undefined;
         receipt.resolve(false);

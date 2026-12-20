@@ -17,3 +17,24 @@
 文件模式下，遇到 `hitl_required` 时持久化请求 ID 和参数摘要，连接器重开后必须仍能从原线程核对同一个未决请求。每次只处理一个新建 UTF-8 文件的 `write_file`。决策在调用恢复接口前落盘。收到 HTTP 200 仍需核对 SSE 模型、终态、最终历史的写入顺序与参数。回执丢失后不重发，审批消失或历史不一致时不能依据文件存在推断成功。只有宿主确认写进程退出且产物与已批准的字节一致才允许发布。原生服务自身的待审批状态可能随服务重启丢失。
 
 开发回归使用 `node --test apps/runner/hermes-connector/octop.test.ts`，覆盖受控 HTTP、模拟原生帧和历史延迟。实施集中验收时使用固定镜像与真实服务，逐项保留命令、会话、模型与结果证据。
+
+## 计量边界和委派报告
+
+完整服务的 [OctopMeter](usage.ts) 以原生消息 ID 摘要关联调用，审批暂停和完成时保存到专用 SQLite。只有本轮的 REST 助手消息与去重后的计量一一对应时，才进入平台本次尝试的用量。未确认结束的调用可能产生费用，不能按零结算。委派实验不进入这个来源。
+
+[委派分析工具](../../../scripts/qualification/summarize_octop_acp.py) 读取私有实验目录，为底层 Octop Harness 和经 ACP 调用的 OpenCode 分别生成 `usage_layers.outer` 与 `usage_layers.inner`。核对原生报告和操作记录、各自会话、对应工具与 prompt、消息和请求回执。证据不足时两层归因整体为空，原来的实验结论独立保留。运行不会发送模型请求。
+
+```sh
+python3 -B scripts/qualification/summarize_octop_acp.py --root "$HARNIQO_WORKSPACE" --source-attempt "$ATTEMPT"
+```
+
+2026-12-20 对 E43 已有报告的离线复算通过。原始摘要见[委派实验记录](../../../research/octop-acp-qualification.md)。下表只代表原补丁实验。
+
+| 层 | 模型证据 | 请求 | 输入 | 输出 | 总 token | 费用 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 外层 Octop Harness | 响应元数据 | 2 | 3671 | 166 | 3837 | 未知 |
+| 内层 OpenCode | 请求记录，响应模型未确认 | 2 | 5475 | 153 | 5628 | 未知 |
+
+外层输入已含缓存，输出已含推理。内层将缓存读写与未缓存输入相加，将推理与普通输出相加，逐次核对原生总数。实验的原生 cost 为零不足以证明已免费结算。原始消息、提示和会话 ID 留在私有目录。
+
+如有独立账单，可加 `--charges "$FILE"` 读取私有 JSON。顶层按 `outer` 和/或 `inner` 分组。每组包含 `native_report_sha256`、`session_sha256`、`model_sha256`、`bill_line_sha256`、`currency` 和 `amount`。前者对应原始报告，后两项身份摘要与分析结果匹配。账单行摘要不得重复。金额为非负十进制字符串，币种为三位大写代码。金额来自操作员核对记录，缺失层保留未知。此离线报告不修改平台账单，也不为完整服务开放 ACP。

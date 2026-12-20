@@ -8392,6 +8392,7 @@
               "hermes_admission_usage",
               "openclaw_history_usage",
               "opencode_message_usage",
+              "octop_service_usage",
               "unavailable"
             ]
           }
@@ -8423,7 +8424,8 @@
               "enum": [
                 "hermes_admission_usage",
                 "openclaw_history_usage",
-                "opencode_message_usage"
+                "opencode_message_usage",
+                "octop_service_usage"
               ]
             }
           }
@@ -8476,6 +8478,41 @@
                     "input",
                     "output"
                   ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "source": {
+                  "const": "octop_service_usage"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "model",
+                "tokens"
+              ],
+              "properties": {
+                "tokens": {
+                  "required": [
+                    "input",
+                    "output",
+                    "total"
+                  ],
+                  "properties": {
+                    "input": {
+                      "minimum": 1
+                    },
+                    "output": {
+                      "minimum": 1
+                    },
+                    "total": {
+                      "minimum": 1
+                    }
+                  }
                 }
               }
             }

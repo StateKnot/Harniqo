@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { messageKey, type OctopMeter } from './usage.ts';
 import { writeParameters } from './approvals.ts';
 import { NativeFault } from '../hermes/adapter.ts';
 
@@ -11,6 +12,7 @@ export type Expert={
 type TurnObserver={
   sending:(cancel:()=>void)=>void;
   confirmed:()=>void;
+  meter:OctopMeter;
 };
 type SocketFactory=(url:string)=>WebSocket;
 const identifier=/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}$/u;
@@ -45,9 +47,10 @@ function text(message:Json) {
   }
   return blocks.filter(b=>b.type==='text').map(b=>b.text).join('');
 }
-type Line={role:'user'|'assistant'|'internal';text:string;writes?:string[]};
+type Line={role:'user'|'assistant'|'internal';text:string;writes?:string[];call?:string};
 function line(message:Json,files:boolean):Line {
   const role=message.role;
+  const identity=role==='assistant'?{call:messageKey(message.id)}:{};
   if (files && (role==='tool' || (role==='assistant' && list(message.content).some(b=>b.type==='tool_use')))) {
     const blocks=list(message.content);
     if (!blocks.length) throw invalid();
@@ -58,10 +61,10 @@ function line(message:Json,files:boolean):Line {
       }
     }
     const writes=blocks.filter(b=>b.type==='tool_use' && b.name==='write_file').map(b=>writeParameters(b.input));
-    return {role:'internal',text:cursorHash(JSON.stringify([role,blocks])),writes};
+    return {role:'internal',text:cursorHash(JSON.stringify([role,blocks])),writes,...identity};
   }
   if (role!=='assistant' && role!=='user') throw Error('octop_unsupported_role');
-  return {role,text:text(message)};
+  return {role,text:text(message),...identity};
 }
 const cursorHash=(s:string)=>createHash('sha256').update(s).digest('hex');
 function matchRequest(lines:Line[],expected:string,prompt:string) {
@@ -70,7 +73,7 @@ function matchRequest(lines:Line[],expected:string,prompt:string) {
     || lines.slice(index+1).some(l=>l.role!=='internal')) throw Error('octop_reply_unconfirmed');
 }
 function cursor(lines:Line[]) {
-  return createHash('sha256').update(JSON.stringify(lines)).digest('hex');
+  return createHash('sha256').update(JSON.stringify(lines,(key,value)=>key==='call'?undefined:value)).digest('hex');
 }
 export const emptyThread=cursor([]);
 export const promptDigest=(input:string)=>createHash('sha256').update(input.trim()).digest('hex');
@@ -79,8 +82,12 @@ function answerFor(after:Line[],expected:string,prompt:string,model:string) {
   matchRequest(after.slice(0,-1),expected,prompt);
   if (answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
       || answer.text.includes('\0') || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
-  const writes=after.slice(after.findLastIndex(l=>l.role==='user')).flatMap(l=>l.writes??[]);
-  return {output:answer.text,model,cursor:cursor(after),writes};
+  const index=after.findLastIndex(l=>l.role==='user');
+  const prior=new Set(after.slice(0,index).map(l=>l.call));
+  const turn=after.slice(index);
+  const writes=turn.flatMap(l=>l.writes??[]);
+  const calls=turn.flatMap(l=>l.call===undefined?[]:[prior.has(l.call)?'':l.call]);
+  return {output:answer.text,model,cursor:cursor(after),writes,calls};
 }
 
 // Octop 1.0.3b1 dashboard API. The private credential and WS token stay
@@ -250,7 +257,7 @@ export class OctopService {
     matchRequest(lines,expected,prompt);
     return request;
   }
-  async resume(thread:string,id:string,decision:'allow'|'deny',signal:AbortSignal,accepted:()=>void,confirmed:()=>void) {
+  async resume(thread:string,id:string,decision:'allow'|'deny',signal:AbortSignal,meter:OctopMeter,accepted:()=>void,confirmed:()=>void) {
     if (!this.#expert.outputApproval || !this.#login) throw invalid();
     signal.throwIfAborted();
     const response=await fetch(this.#base+this.#prefix+'/chat/hitl/resume',{
@@ -267,6 +274,7 @@ export class OctopService {
       if (frame.type==='error' || !frame.type || frame.team_member_continuing
         || (frame.thread_id!==undefined && frame.thread_id!==thread)
         || (frame.agent_id!==undefined && frame.agent_id!==this.#expert.agentId)) throw invalid();
+      meter.observe(frame,this.#expert.model);
       if (verifyModel(frame,this.#expert.model) && !observed) {observed=true;accepted();}
       if (frame.type==='hitl_required' && observed) throw new Pause(frame.request);
       if (frame.type==='done') {
@@ -316,6 +324,7 @@ export class OctopService {
               ws.send(JSON.stringify(body));
               return;
             }
+            observer?.meter.observe(frame,this.#expert.model);
             if (verifyModel(frame,this.#expert.model)) observed=true;
             if (frame.type==='hitl_required' && observed && this.#expert.outputApproval) throw new Pause(frame.request);
             if (frame.type==='done' || frame.type==='turn.ended') {
@@ -353,6 +362,7 @@ async function* frames(stream:ReadableStream<Uint8Array>) {
   }
 }
 function verifyModel(frame:Json,expected:string) {
+  if (frame.type==='usage' && frame.model && frame.model!==expected) modelMismatch();
   let found=false;
   const queue:unknown[]=[frame];
   while (queue.length) {

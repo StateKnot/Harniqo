@@ -242,7 +242,7 @@ export interface HarnessUsageRecord {
   model?: string;
   cost: 'unknown' | (RateEstimate & { inputPerMillion: string; outputPerMillion: string });
   measurement:
-    | { source: 'hermes_admission_usage'|'openclaw_history_usage'|'opencode_message_usage'; tokens: { input?: number; output?: number; total?: number } }
+    | { source: 'hermes_admission_usage'|'openclaw_history_usage'|'opencode_message_usage'|'octop_service_usage'; tokens: { input?: number; output?: number; total?: number } }
     | { source: 'unavailable' };
 }
 export interface HarnessEnvironmentUsage {

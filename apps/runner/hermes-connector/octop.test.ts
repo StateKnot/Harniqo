@@ -146,7 +146,9 @@ test('restart between WS completion and REST history recovers only the matching 
   s.lines[0]=message('user','another');
   await assert.rejects(observe(id),/reply_unconfirmed/u);
   s.lines[0]=saved;
-  assert.equal((await observe(id)).status,'completed');
+  const result=await observe(id);
+  assert.equal(result.status,'completed');
+  assert.deepEqual(result.tokens,{input:10,output:2,total:12});
   assert.equal(s.calls.length,1);
 });
 
@@ -213,6 +215,7 @@ for (const decision of ['allow','deny'] as const) test('Octop recovers a paused 
   const result=await observe(id);
   assert.equal(result.status,'completed');
   assert.equal(result.output,'reply-1');
+  assert.deepEqual(result.tokens,{input:30,output:6,total:36});
   const file={...prompt,sha256:prompt.contentSha256};
   assert.equal(client.approvedFile(input.idempotencyKey,file),false);
   client.writerExited(id,session);
@@ -264,4 +267,13 @@ test('Octop refuses publication if the final native history changed the approved
   assert.equal(failed.diagnostic,'file_boundary');
   client.writerExited(id,input.nativeSessionId);
   assert.equal(client.approvedFile(input.idempotencyKey,{...waiting.approval,sha256:waiting.approval.contentSha256}),false);
+});
+
+for (const mode of ['missing','conflict','unmatched']) test('Octop keeps usage unknown on '+mode+' receipts',async t=>{
+  const {settings,open,input,observe}=await runtime(t);
+  settings.usage=mode;
+  const {nativeRunId}=await open().start(input);
+  const result=await observe(nativeRunId);
+  assert.equal(result.status,'completed');
+  assert.equal(result.tokens,undefined);
 });

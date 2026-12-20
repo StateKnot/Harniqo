@@ -16,10 +16,14 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
   const request={pending_id:'ab01',action_requests:[{name:'write_file',args}],
     review_configs:[{action_name:'write_file',allowed_decisions:['approve','reject']}]};
   const settings={
-    args,decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
+    args,usage:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
     model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
     calls:[] as Json[],lines:[] as Json[],logins:0,revoked:false,creates:0,closed:0,delayed:false,hold:false,unreadable:false,cancels:0
   };
+  function sample(id:string,input:number,output:number) {
+    const usage={input_tokens:input,output_tokens:output,total_tokens:input+output};
+    return {type:'usage',model:settings.served,call_id:id,usage};
+  }
   const server=createServer(async (req,res)=>{
     const send=(value:Json,status=200)=>{res.writeHead(status,{'Content-Type':'application/json',Connection:'close'});res.end(JSON.stringify(value));};
     if (req.url==='/api/auth/login' && req.method==='POST') {
@@ -55,9 +59,10 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
         if (settings.alterHistory) settings.lines[1]={role:'assistant',content:[
           {type:'tool_use',name:'write_file',id:'call',input:{...args,content:'changed'}}]};
         settings.lines.push({role:'tool',content:[{type:'tool_result',name:'write_file',id:'call',output:decision}]},
-          message('assistant','reply-'+settings.calls.length));
+          {...message('assistant','reply-'+settings.calls.length),id:'after-'+settings.calls.length});
         res.writeHead(200,{'Content-Type':'text/event-stream'});
         if (settings.loseReceipt) return res.end('event: chunk\ndata: {"type":"error"}\n\n');
+        if (settings.usage!=='missing') res.write('event: chunk\ndata: '+JSON.stringify(sample('after-'+settings.calls.length,20,4))+'\n\n');
         res.write('event: chunk\ndata: '+JSON.stringify({type:'updates',response_metadata:{model:settings.served}})+'\n');
         return res.end('\nevent: chunk\ndata: {"type":"done"}\n\n');
       }
@@ -99,10 +104,20 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
       if (settings.err) this.frame({type:'error',message:'secret-body'});
       if (!settings.omit) this.frame({type:'updates',thread_id:settings.unbound?'another':thread,
         data:{response_metadata:{model_name:settings.served}}});
+      const id='call-'+settings.calls.length;
+      const usage=sample(id,10*settings.calls.length,2);
+      if (settings.usage!=='missing') {
+        this.frame(usage);
+        this.frame({type:'state_snapshot',data:{messages:[
+          {role:'assistant',id:'prior',usage_metadata:sample('prior',999,999).usage},
+          {type:'human'}, {type:'ai',id,usage_metadata:usage.usage}]}});
+        if (settings.usage==='conflict') this.frame(sample(id,999,2));
+        if (settings.usage==='unmatched') this.frame(sample('foreign',9,2));
+      }
       if (workspace) {
         const attempt=/harniqo-run-[0-9a-f-]{36}/u.exec(data.text)?.[0];
         args.file_path='/'+attempt+'/outputs/'+(settings.unsafe?'../result.txt':'result.txt');
-        settings.lines.push(message('user',data.text),{role:'assistant',content:[
+        settings.lines.push(message('user',data.text),{role:'assistant',id,content:[
           {type:'tool_use',name:'write_file',id:'call',input:{...args}}]});
         settings.pending=true;
         this.frame({type:'hitl_required',request});
@@ -110,7 +125,7 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
         return;
       }
       if (settings.changed) settings.lines[0]=message('user','other');
-      settings.lines.push(message('user',data.text),{role:'assistant',content:[
+      settings.lines.push(message('user',data.text),{role:'assistant',id,content:[
         {type:'thinking',thinking:'private'},{type:'text',text:'reply-'+settings.calls.length}]});
       this.frame({type:'done'});
     }
