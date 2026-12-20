@@ -187,7 +187,7 @@ async function run() {
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
   const sessionRefresh = await replaceSession();
-  const branch = await branchSession();
+  const branch = await branchSession() && await branchSession(true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
@@ -592,13 +592,14 @@ async function inspectTimeline() {
   return true;
 }
 
-async function branchSession() {
+async function branchSession(reserve = false) {
   const tree = createRoot(root);
   const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
   const current = { id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
-  const destination = { ...current, id:target, sessionId:crypto.randomUUID(), name:'Hermes B' };
+  const destination = { ...current, id:target, sessionId:reserve ? child : crypto.randomUUID(), name:reserve ? 'OpenCode' : 'Hermes B',
+    harness:reserve ? 'opencode' as const : 'hermes' as const, handoffMode:reserve ? 'fresh' as const : 'managed' as const };
   const sent:string[] = [];
-  let ready = false, creations = 0;
+  let ready = reserve, creations = 0;
   const extra:Partial<DesktopInterface> = {
     listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
     listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
@@ -606,20 +607,21 @@ async function branchSession() {
     followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
     readBranchInputs:async()=>({ok:true,files:[{id:file,name:'仅带入此文件',sizeBytes:9},{id:crypto.randomUUID(),name:'不带入',sizeBytes:8}]}),
     createSessionBranch:async input=>{
-      if (input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
+      if (!!input.reserveFresh!==reserve || input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
         || !input.includePrompt || input.fileIds.join()!==file || input.summary!=='交接') throw Error('invalid transfer');
       creations++;
       return {ok:true,sessionId:child};
     },
     readSessionBranch:async(id,sid)=>{
       if (id!==target || sid!==child) throw Error('branch scope');
-      return {ok:true,branch:{sessionId:child,sourceRunId:source,sourceSessionId:sessionId,sourceDeploymentId:deploymentId,
+      return {ok:true,branch:{sessionId:child,reservedFresh:reserve,sourceHarness:current.harness,targetHarness:destination.harness,sourceRunId:source,sourceSessionId:sessionId,sourceDeploymentId:deploymentId,
         workspaceId:projectId,createdAt:new Date().toISOString(),summary:'交接',sourcePrompt:'原指令',hasRuns:false,
         files:[{id:file,name:'仅带入此文件',sizeBytes:9}],target:{...destination,sessionId:child,canSubmit:ready},
-        preparation:{state:ready?'ready':'queued',preparation_id:child,principal_id:projectId,deployment_revision_id:source,
+        preparation:reserve ? null : {state:ready?'ready':'queued',preparation_id:child,principal_id:projectId,deployment_revision_id:source,
           runtime_instance_id:file,revision:1,diagnostic_code:null}}};
     },
-    startHarnessRun:async(id,input,_key,_handles,sid,transfer)=>{
+    startHarnessRun:async(id,input,_key,_handles,sid,transfer,_requirements,handoff)=>{
+      if (handoff!==(reserve ? source : undefined)) throw Error('missing source identity');
       sent.push([id,sid,input,transfer].join('/'));
       return denied;
     },
@@ -633,8 +635,8 @@ async function branchSession() {
     node.dispatchEvent(new Event('change',{bubbles:true}));
   };
   choose('#harness-deployment',deploymentId);
-  await until('branch from terminal run',()=>textIncludes('从选中运行创建分支'));
-  click('从选中运行创建分支');
+  await until('branch from terminal run',()=>textIncludes('创建分支或切换 Harness'));
+  click('创建分支或切换 Harness');
   await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
   if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
   choose('.branch-create select',target);
@@ -645,17 +647,39 @@ async function branchSession() {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,'交接');
   area.dispatchEvent(new Event('input',{bubbles:true}));
   await until('edited summary',()=>area.value==='交接');
-  click('创建并打开分支');
+  click(reserve ? '预留并打开交接' : '创建并打开分支');
   const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
-  await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
+  if (reserve) await until('fresh session',()=>textIncludes(child) && textIncludes('Hermes → OpenCode') && !textIncludes('返回主会话'));
+  else await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
   if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation');
-  ready=true;
-  click('刷新分支状态');
+  if (!reserve) { ready=true; click('刷新分支状态'); }
   await until('branch ready with editable content',()=>enabled() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
   if (sent.length) throw Error('unexpected automatic submission');
   click('下发指令');
   await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
   tree.unmount();
+  if (reserve) {
+    const stale = createRoot(root);
+    let pending = false;
+    Object.assign(api, {listHarnessDeployments:async()=>({ok:true,deployments:[{...destination,handoffMode:pending?'reserved':'fresh'}]})});
+    stale.render(<Workbench />);
+    const draft = () => root.querySelector<HTMLTextAreaElement>('#harness-input');
+    const edit = (value:string) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(draft(),value);
+      draft()!.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    await until('fresh destination',()=>draft()?.disabled===false);
+    edit('旧草稿');
+    await until('initial draft',enabled);
+    pending=true;
+    click('刷新部署');
+    await until('stale draft editable but blocked',()=>textIncludes('此会话已预留') && draft()?.value==='旧草稿' && !draft()?.disabled && !enabled());
+    edit('');
+    await until('handoff unlocked',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='打开待发送交接' && !b.disabled));
+    click('打开待发送交接');
+    await until('restored without submitting',()=>draft()?.value==='交接\n\n原指令' && enabled() && sent.length===1);
+    stale.unmount();
+  }
   return true;
 }
 

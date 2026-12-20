@@ -15,9 +15,13 @@ export async function verifyOctop(owner:Kysely<unknown>,env:DedicatedEnvironment
     const workspace=approval?join(env.temp,'octop-files'):undefined;
     if (workspace) await mkdir(workspace,{mode:0o700});
     const server=await openOctopFixture(workspace,randomUUID());
-    try {await exercise(owner,env,server,workspace);}
+    try {
+      const source=await exercise(owner,env,server,workspace);
+      if (source) return source;
+    }
     finally {server.close();}
   }
+  throw Error("missing Octop transfer source");
 }
 
 async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Awaited<ReturnType<typeof openOctopFixture>>,workspace?:string) {
@@ -67,6 +71,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
     const uploaded=approval?await uploadInput(env,path,input):undefined;
     if (uploaded) request.input_snapshot_id=uploaded.snapshotId;
     for (const unsupported of approval?['strong_stop']:['tool_approval','files','strong_stop']) assert.equal((await send('blocked',[unsupported])).status,422);
+    let lastRun='';
     for (const n of approval?[1,2]:[1,2,3,4]) {
       server.settings.hold=n===3;
       if (n===2 && !approval) server.settings.usage='missing';
@@ -74,6 +79,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
       const sent=await send('指令'+n,[n===1?'new_session':'native_resume','usage',...(approval?['tool_approval','files']:[])]);
       assert.equal(sent.status,202);
       const {run_id}=await sent.json() as {run_id:string};
+      lastRun=run_id;
       const run=path+'/runs/'+run_id;
       assert.equal((await http(run,env.other)).status,403);
       const deadline=Date.now()+12000;
@@ -128,7 +134,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
       }
     }
     assert.equal(server.settings.creates,1);
-    if (approval) return;
+    if (uploaded) return {target,runId:lastRun,input,...uploaded};
     assert.equal(server.settings.cancels,1);
     assert.deepEqual(server.settings.calls.map(c=>c.text),['指令1','指令2','指令3','指令4']);
   } finally {

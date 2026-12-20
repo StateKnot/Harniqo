@@ -28,6 +28,7 @@ type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_tar
   can_stop?: boolean;
   can_upload?: boolean;
   has_previous_sessions?: boolean;
+  handoff_mode?: 'managed'|'fresh'|'reserved'|'unavailable';
 };
 export type SubmitRun = {
   deployment_revision_id: string;
@@ -36,6 +37,7 @@ export type SubmitRun = {
   budget_policy_id: string;
   prompt: string;
   required_capabilities: string[];
+  handoff_source_run_id?: string;
 };
 export type AcceptedRun = {
   run_id: string;
@@ -98,7 +100,7 @@ const targetFields = sql`t.organization_id, t.project_id, t.session_id, t.worksp
   t.deployment_id, t.deployment_name, t.deployment_revision_id, t.configuration_revision_id,
   t.input_snapshot_id, t.budget_policy_id, t.execution_target_id, t.accepts_files`;
 
-export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string, includeHistory = false): Promise<readonly WorkbenchDeploymentTarget[]> {
+export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string, includeHistory = false, includeHandoff = false): Promise<readonly WorkbenchDeploymentTarget[]> {
   return inScope(db, principal, async (tx) => {
     const ready = currentEpoch ? sql`harniqo.hermes_execution_ready(t.organization_id, t.project_id, t.principal_id,
       t.execution_target_id, t.deployment_revision_id, t.workspace_id, ${currentEpoch}::uuid)` : sql`true`;
@@ -106,6 +108,7 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
       SELECT t.deployment_id AS id, t.deployment_name AS name, t.harness,
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
+        ${includeHandoff ? sql`, harniqo.handoff_mode(t.session_id,${currentEpoch}::uuid) AS handoff_mode` : sql``}
         ${includeHistory ? sql`, (m.can_submit AND a.mode='accepting' AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop,
           (m.can_submit AND a.mode='accepting' AND t.accepts_files AND ${ready}) AS can_upload,
           EXISTS (SELECT 1 FROM harniqo.run_targets prior
@@ -171,6 +174,7 @@ export function acceptRun(
     sessionId.toLowerCase(), request.deployment_revision_id.toLowerCase(),
     request.configuration_revision_id.toLowerCase(), request.input_snapshot_id.toLowerCase(),
     request.budget_policy_id.toLowerCase(), request.prompt, [...request.required_capabilities].sort(),
+    ...(request.handoff_source_run_id ? ['handoff',request.handoff_source_run_id.toLowerCase()] : []),
     ...(source ? ['explicit_rerun',source.runId,source.revision] : []),
   ])).digest('hex');
   return inScope(db, scope, async (tx) => {
@@ -214,6 +218,9 @@ export function acceptRun(
         (${scope.organizationId},${scope.projectId},${scope.principalId},${source.runId},${sessionId},${source.revision})
         AND harniqo.run_recovery(r.id)->>'can_rerun'='true'`.execute(tx);
       if (!allowed.rows.length) throw new RunStoreError('REVISION_CONFLICT');
+    }
+    if (request.handoff_source_run_id) {
+      await sql`SELECT set_config('app.handoff_source_run_id', ${request.handoff_source_run_id}, true)`.execute(tx);
     }
     if (target.input_snapshot_id === request.input_snapshot_id) {
       await sql`INSERT INTO harniqo.input_snapshots (organization_id,project_id,principal_id,id)

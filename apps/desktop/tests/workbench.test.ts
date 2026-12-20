@@ -670,3 +670,62 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   assert.deepEqual(commands,[key,key]);
   client.close();
 });
+
+test('cross-Harness handoff survives sign-in, sends the chosen files once and binds only the first turn', async () => {
+  const scope = '/v1/organizations/'+org+'/projects/'+project;
+  const source = {id:deployment, name:'Octop', harness:'octop', organization_id:org, project_id:project,
+    session_id:firstSession, configuration_revision_id:revision, deployment_revision_id:revision,
+    input_snapshot_id:revision, budget_policy_id:revision, can_submit:true, can_upload:true, can_stop:true};
+  const dest = {...source,id:crypto.randomUUID(),session_id:otherSession,name:'OpenCode',harness:'opencode'};
+  const ref = {session_id:otherSession,source_session_id:firstSession,source_run_id:run,source_deployment_id:deployment,
+    source_harness:'octop',target_harness:'opencode',reserved_fresh:true,preparation:null,created_at:'2026-12-20T01:02:03Z'};
+  const file = {file_object_id:crypto.randomUUID(),filename:'source.txt',size_bytes:1};
+  const transfer = {id:crypto.randomUUID(),files:[file]};
+  const sent:Record<string,unknown>[]=[];
+  let reserved = false, wrong = true;
+  const transport:typeof fetch = async (input,init) => {
+    switch (new URL(String(input)).pathname) {
+      case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
+        selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      case '/v1/workbench/deployments': return Response.json({deployments:[source,{...dest,handoff_mode:reserved?'reserved':'fresh'}]});
+      case scope+'/sessions/'+firstSession+'/runs':
+        return Response.json({runs:[{id:run,state:'succeeded',deployment_revision_id:revision,
+          prompt_preview:'source',accepted_at:ref.created_at}],next_cursor:null});
+      case scope+'/sessions/'+otherSession+'/branches':
+        assert.deepEqual(JSON.parse(String(init?.body)),{source_run_id:run,include_prompt:true,summary:'检查',
+          file_ids:[file.file_object_id],reserve_fresh:true});
+        reserved=true;
+        return Response.json({session_id:otherSession,reserved_fresh:true});
+      case scope+'/sessions/'+otherSession+'/branch':
+        return Response.json({branch:wrong?{...ref,target_harness:'hermes'}:ref,workspace_id:org,target:dest,
+          summary:'检查',source_prompt:'source',transfer,has_runs:false});
+      case scope+'/sessions/'+otherSession+'/runs':
+        assert.equal(init?.method,'POST');
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({run_id:crypto.randomUUID(),initial_state:'accepted'},{status:202});
+      default: assert.fail('unexpected handoff request');
+    }
+  };
+  const original=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  const list=await original.list();
+  assert.ok(list.ok && list.deployments[1]?.handoffMode==='fresh');
+  assert.ok((await original.history(deployment,undefined,firstSession)).ok);
+  const command={deploymentId:dest.id,rootSessionId:otherSession,runId:run,includePrompt:true,summary:'检查',fileIds:[file.file_object_id]};
+  assert.deepEqual(await original.createBranch(command,key),{ok:false,error:'handoff_changed'});
+  assert.deepEqual(await original.createBranch({...command,reserveFresh:true},key),{ok:true,sessionId:otherSession});
+  original.close();
+  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  const restored=await workspace.list();
+  assert.ok(restored.ok && restored.deployments[1]?.handoffMode==='reserved');
+  assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
+  wrong=false;
+  const opened=await workspace.readBranch(dest.id,otherSession);
+  assert.ok(opened.ok && opened.branch.reservedFresh && opened.branch.sourcePrompt==='source' && !opened.branch.hasRuns);
+  assert.deepEqual(await workspace.start(dest.id,'stale',key,[],otherSession),{ok:false,error:'handoff_changed'});
+  assert.equal(sent.length,0);
+  assert.ok((await workspace.start(dest.id,'检查',key,[],otherSession,true,[],run)).ok);
+  assert.deepEqual(await workspace.start(dest.id,'检查',key,[],otherSession,true),{ok:false,error:'idempotency_conflict'});
+  assert.ok((await workspace.start(dest.id,'继续',crypto.randomUUID(),[],otherSession)).ok);
+  assert.deepEqual(sent.map(body=>[body.input_snapshot_id,body.handoff_source_run_id]),[[transfer.id,run],[revision,undefined]]);
+  workspace.close();
+});

@@ -126,9 +126,9 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(createSessionBranchChannel, input, key);
   },
   listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor, sessionId),
-  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer = false, requirements:import('../shared/interface').RequiredCapability[] = []) => {
+  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer = false, requirements:import('../shared/interface').RequiredCapability[] = [], handoffSource?:string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId, transfer, requirements);
+    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId, transfer, requirements, handoffSource);
   },
   readHarnessUpload: (key: string) => ipcRenderer.invoke(readHarnessUploadChannel, key),
   editHarnessUpload: async (key: string) => {

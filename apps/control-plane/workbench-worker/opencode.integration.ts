@@ -8,21 +8,26 @@ import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts'
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
 import { OpenCodeFixture } from '../../runner/hermes-connector/opencode.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { uploadInput, respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { type HandoffSource, respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
-export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment) {
+export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment,source:HandoffSource) {
   for (const approval of [false,true]) {
     const server=new OpenCodeFixture();
     try {
-      await exercise(owner,env,server,approval);
+      await exercise(owner,env,server,approval?source:undefined);
     } finally { server.close(); }
   }
 }
 
-async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,approval:boolean) {
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,source:HandoffSource|undefined) {
+  const approval=!!source;
   const {organizationId,http,bearer}=env;
   const target=targetFixture(env);
+  if (source) {
+    target.projectId=target.b.projectId=source.target.projectId;
+    target.b.budgetPolicyId=source.target.b.budgetPolicyId;
+  }
   const {b,projectId,sid,deployment}=target;
   const profile=approval?{outputApproval:true as const}:{};
   const options={...await server.listen(b,10086),...profile};
@@ -31,7 +36,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
   const files=approval?{workspaceDirectory:workspace}:{};
   const {model}=options;
   const session=await new OpenCodeServer(options).createSession(AbortSignal.timeout(5000));
-  await publishTarget(owner,env,target,{harness:'opencode',session,approval});
+  await publishTarget(owner,env,target,{harness:'opencode',session,approval,sharedProject:approval});
   const dir=join(env.temp,'opencode-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
@@ -86,18 +91,53 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(targets.deployments.find(t=>t.id===deployment)?.harness,'opencode');
     const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
       input_snapshot_id:b.inputSnapshotId as string,budget_policy_id:b.budgetPolicyId,prompt:'test'};
-    const input=Buffer.from('本轮输入资料');
-    let inputId:string|undefined;
-    if (approval) {
-      const uploaded=await uploadInput(env,path,input);
-      inputId=uploaded.inputId;
-      request.input_snapshot_id=uploaded.snapshotId;
+    const inputId=source?.inputId;
+    async function mode() {
+      const response=await http('/v1/workbench/deployments?include_history=true',bearer);
+      const list=await response.json() as {deployments:{id:string;handoff_mode:string}[]};
+      return list.deployments.find(t=>t.id===deployment)?.handoff_mode;
+    }
+    if (source) {
+      assert.equal(await mode(),'fresh');
+      const key=randomUUID(),url=sessions+'/branches';
+      const body={source_run_id:source.runId,include_prompt:true,summary:'继续审阅',file_ids:[inputId],reserve_fresh:true};
+      assert.equal((await http(url,env.other,body,key)).status,403);
+      assert.equal((await http(url,bearer,{...body,reserve_fresh:undefined},key)).status,422);
+      assert.equal((await http(url,bearer,{...body,file_ids:[randomUUID()]},key)).status,400);
+      const [first,second]=await Promise.all([http(url,bearer,body,key),http(url,bearer,body,key)]);
+      for (const receipt of [first,second]) {
+        assert.equal(receipt.status,200);
+        assert.deepEqual(await receipt.json(),{session_id:sid,reserved_fresh:true});
+      }
+      assert.equal((await http(url,bearer,{...body,summary:'改动'},key)).status,409);
+      assert.equal((await http(url,bearer,body,randomUUID())).status,422);
+      assert.equal((await http(sessions+'/branch',env.other)).status,403);
+      const handoff=await (await http(sessions+'/branch',bearer)).json() as {transfer:{id:string}};
+      assert.partialDeepStrictEqual(handoff,{branch:{source_harness:'octop',target_harness:'opencode',reserved_fresh:true,
+        source_run_id:source.runId,source_session_id:source.target.sid,preparation:null},
+        has_runs:false,summary:body.summary,source_prompt:'指令2',transfer:{files:[{file_object_id:inputId}]}});
+      assert.equal(await mode(),'reserved');
+      const directory=await http(path+'/deployments/'+deployment+'/branches',bearer);
+      assert.partialDeepStrictEqual(await directory.json(),{branches:[{session_id:sid,source_run_id:source.runId,reserved_fresh:true}]});
+      assert.notEqual(handoff.transfer.id,source.snapshotId);
+      request.input_snapshot_id=handoff.transfer.id;
+      assert.equal((await http(sessions+'/runs',bearer,{...request,required_capabilities:[]},randomUUID())).status,409);
+      assert.equal(server.prompts.length,0);
     }
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
     if (!approval) for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
     for (const n of [1,2]) {
-      const response=await send('相同指令',[n===1?'new_session':'native_resume',...(approval?['files','tool_approval']:[])]);
+      const promptText=source && n===1?'继续审阅\n\n指令2':'相同指令';
+      const payload={...request,prompt:promptText,required_capabilities:[n===1?'new_session':'native_resume',
+        ...(approval?['files','tool_approval']:[])],...(source && n===1?{handoff_source_run_id:source.runId}:{})};
+      const key=randomUUID();
+      const response=await http(sessions+'/runs',bearer,payload,key);
       assert.equal(response.status,202);
+      if (source && n===1) {
+        assert.equal(await mode(),'unavailable');
+        assert.equal((await http(sessions+'/runs',bearer,payload,key)).status,202);
+        assert.equal((await http(sessions+'/runs',bearer,payload,randomUUID())).status,409);
+      }
       const {run_id}=await response.json() as {run_id:string};
       const run=path+'/runs/'+run_id;
       const deadline=Date.now()+12000;
@@ -106,14 +146,14 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       const content='文件内容 '+n;
       if (approval) {
         const prompt=(server.prompts[n-1]?.parts as {text:string}[])[0]!.text;
-        assert.ok(prompt.startsWith('相同指令'));
+        assert.ok(prompt.startsWith(promptText));
         const match=/filePath=(harniqo-run-[0-9a-f-]{36}\/outputs\/)<filename>/u.exec(prompt);
         assert.ok(match);
         const root=join(workspace,match[1]!,'..');
         const manifest=JSON.parse(await readFile(join(root,'manifest.json'),'utf8'));
         assert.equal(manifest.snapshotId,request.input_snapshot_id);
         assert.equal(manifest.files[0].uploadId,inputId);
-        assert.deepEqual(await readFile(join(root,'inputs',inputId!)),input);
+        assert.deepEqual(await readFile(join(root,'inputs',inputId!)),source!.input);
         const file=match[1]+'result.txt';
         server.requestWrite(file,content);
         await respondToOutput(env,path,run_id,n,deadline,server.decisions);

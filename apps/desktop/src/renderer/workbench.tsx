@@ -43,6 +43,7 @@ const errors: Record<string, string> = {
   idempotency_conflict: '本次提交编号与服务器记录冲突。',
   invalid_workbench_response: '业务接口返回的数据无法读取。请重试。',
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
+  handoff_changed: '交接状态已变化，本次未下发。请刷新分支状态或部署列表，核对历史后再发送。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
   deployment_draining: '此部署正在排空，无法接收新指令。输入内容已保留。',
   version_incompatible: '客户端和平台的接口版本不兼容。请联系管理员。',
@@ -74,7 +75,7 @@ const statusLabels: Record<HarnessRun['state'], string> = {
 type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
   | { status: 'error'; error: string };
 
-type Command = { requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
+type Command = { handoffSource?: string; requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
 type StopCommand = { key: string; runId: string; revision: number };
 type StopOperation = { command: StopCommand } & (
   { status: 'sending' }
@@ -206,7 +207,8 @@ export function Workbench() {
   const hasDraft = !!(draft || files.length);
   const changedSession = hasDraft && draftSession !== deployment?.sessionId;
   const checks=useCapabilities(deployment,files.length>0 || transfer);
-  const canSubmit = checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const pendingHandoff = !branch && root?.handoffMode === 'reserved';
+  const canSubmit = !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
 
 
   useEffect(() => {
@@ -305,7 +307,15 @@ export function Workbench() {
         if (input && next.sourceRunId !== input.runId) return 'invalid_workbench_response';
       }
       setBranch(next);
-      if (refresh) return;
+      if (next?.reservedFresh) {
+        const mode = next.hasRuns ? 'unavailable' as const : 'reserved' as const;
+        setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments:
+          current.deployments.map(item => item.sessionId === sessionId ? { ...item, handoffMode: mode } : item) });
+      }
+      if (refresh) {
+        refreshHistory();
+        return;
+      }
       setDeploymentId(id);
       setExecution({ status: 'idle' });
       setFileError(undefined);
@@ -347,7 +357,7 @@ export function Workbench() {
     sending.current = true;
     setExecution({ status: 'sending', command });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer, command.requirements)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer, command.requirements, command.handoffSource)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
         const submitted: RunSelection = {
@@ -358,6 +368,10 @@ export function Workbench() {
         setTransfer(false);
         setFiles([]);
         setFileError(undefined);
+        setBranch(current => current?.sessionId === submitted.sessionId ? { ...current, hasRuns: true } : current);
+        setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
+          item.sessionId === submitted.sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
+            ? { ...item, handoffMode: 'unavailable' as const } : item) });
         setSelection(submitted);
         setTrackedRun(submitted);
         setExecution({ status: 'idle' });
@@ -400,7 +414,8 @@ export function Workbench() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim() || draft.length > maxInputLength) return;
-    void send({ requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
+    void send({ ...(branch?.reservedFresh && !branch.hasRuns ? { handoffSource: branch.sourceRunId } : {}),
+      requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
   }
 
   async function chooseFiles() {
@@ -522,7 +537,7 @@ export function Workbench() {
         {deployment && <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>}
         <form onSubmit={submit}>
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!branch && deployment.canSubmit === false)}
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!draft && !branch && (pendingHandoff || deployment.canSubmit === false))}
           onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
         {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
         {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}

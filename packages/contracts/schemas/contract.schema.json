@@ -820,6 +820,9 @@
         },
         "deployment_revision_id": {
           "$ref": "#/$defs/Identifier"
+        },
+        "handoff_source_run_id": {
+          "$ref": "#/$defs/Identifier"
         }
       },
       "required": [
@@ -3615,6 +3618,15 @@
         "has_previous_sessions": {
           "type": "boolean",
           "description": "When true, deployment history can include runs from prior personal sessions."
+        },
+        "handoff_mode": {
+          "enum": [
+            "managed",
+            "fresh",
+            "reserved",
+            "unavailable"
+          ],
+          "description": "Managed creates a new workspace. Fresh is dedicated, unused and requires an explicit first-turn reservation."
         }
       },
       "required": [
@@ -6198,6 +6210,9 @@
           },
           "uniqueItems": true,
           "maxItems": 16
+        },
+        "reserve_fresh": {
+          "const": true
         }
       },
       "required": [
@@ -6213,6 +6228,9 @@
       "properties": {
         "session_id": {
           "$ref": "#/$defs/Identifier"
+        },
+        "reserved_fresh": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6239,7 +6257,33 @@
           "$ref": "#/$defs/Timestamp"
         },
         "preparation": {
-          "$ref": "#/$defs/ManagedPreparation"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ManagedPreparation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_harness": {
+          "enum": [
+            "hermes",
+            "openclaw",
+            "opencode",
+            "octop"
+          ]
+        },
+        "target_harness": {
+          "enum": [
+            "hermes",
+            "openclaw",
+            "opencode",
+            "octop"
+          ]
+        },
+        "reserved_fresh": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6250,7 +6294,35 @@
         "created_at",
         "preparation"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "reserved_fresh"
+        ],
+        "properties": {
+          "reserved_fresh": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source_harness",
+          "target_harness"
+        ],
+        "properties": {
+          "preparation": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "preparation": {
+            "$ref": "#/$defs/ManagedPreparation"
+          }
+        }
+      }
     },
     "SessionBranchPage": {
       "type": "object",

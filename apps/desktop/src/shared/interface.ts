@@ -62,7 +62,7 @@ export interface DesktopInterface {
   readonly readBranchInputs: (runId: string) => Promise<WorkspaceResult<{ files: BranchFile[] }>>;
   readonly createSessionBranch: (input: BranchRequest, key: string) => Promise<WorkspaceResult<{ sessionId: string }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
-  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean, requirements?:RequiredCapability[]) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean, requirements?:RequiredCapability[], handoffSource?:string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -162,6 +162,7 @@ export interface ManagedDeployment {
   revision: number;
 }
 export interface BranchRequest {
+  reserveFresh?: true;
   deploymentId: string;
   rootSessionId: string;
   runId: string;
@@ -176,7 +177,10 @@ export interface BranchRef {
   sourceSessionId: string;
   sourceDeploymentId: string;
   createdAt: string;
-  preparation: DeploymentPreparation;
+  reservedFresh: boolean;
+  sourceHarness?: HarnessDeployment['harness'];
+  targetHarness?: HarnessDeployment['harness'];
+  preparation: DeploymentPreparation | null;
 }
 export interface SessionBranch extends BranchRef {
   workspaceId: string;
@@ -188,6 +192,7 @@ export interface SessionBranch extends BranchRef {
 }
 
 export interface HarnessDeployment {
+  handoffMode?: 'managed'|'fresh'|'reserved'|'unavailable';
   sessionId: string;
   projectId: string;
   id: string;

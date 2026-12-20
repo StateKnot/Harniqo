@@ -17,8 +17,10 @@ export function targetFixture({organizationId,principalId,epoch}:DedicatedEnviro
   return {b,projectId,sid,deployment};
 }
 
+export type HandoffSource={target:ReturnType<typeof targetFixture>;runId:string;inputId:string;input:Buffer;snapshotId:string};
+
 export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean}) {
+  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean;sharedProject?:boolean}) {
   const {organizationId,principalId,epoch}=env;
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
@@ -26,7 +28,8 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   const turns=harness==='openclaw'?2:4;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
-    await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
+    const shared='sharedProject' in options && options.sharedProject;
+    if (!shared) await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
       VALUES(${organizationId},${projectId},${principalId},true,true,${approval})`.execute(tx);
     await sql`INSERT INTO harniqo.run_targets(organization_id,project_id,principal_id,session_id,workspace_id,deployment_id,
       deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,harness,output_approval,opencode_session_id,octop_thread_id)
@@ -38,7 +41,9 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
         ${b.runtimeInstanceId},${b.harnessReleaseId},${epoch},1,true)`.execute(tx);
     await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit=run_limit+${turns}, concurrent_limit=concurrent_limit+1
       WHERE organization_id=${organizationId}`.execute(tx);
-    await sql`INSERT INTO harniqo.workbench_project_budgets(organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
+    if (shared) await sql`UPDATE harniqo.workbench_project_budgets SET run_limit=run_limit+${turns}
+      WHERE organization_id=${organizationId} AND project_id=${projectId} AND budget_policy_id=${b.budgetPolicyId}`.execute(tx);
+    else await sql`INSERT INTO harniqo.workbench_project_budgets(organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
       VALUES(${organizationId},${projectId},${b.budgetPolicyId},${turns},1)`.execute(tx);
   });
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),

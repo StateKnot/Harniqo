@@ -44,7 +44,7 @@ type RunLocation = {
 };
 type Upload = { file: FrozenFile; key: string; prepared?: { id: string; path: string }; transferred?: boolean; fileId?: string };
 type Submission = { target: Target; requirements: RequiredCapability[]; input: string; sending: boolean; handles: string[]; uploads: Upload[];
-  snapshotKey: string; snapshotId?: string; transfer: boolean; attempted?: boolean };
+  snapshotKey: string; snapshotId?: string; handoffSource?: string; transfer: boolean; attempted?: boolean };
 type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
 
 type Follow = {
@@ -81,9 +81,15 @@ function identifier(value: unknown): string {
   return value;
 }
 
+function isHarness(value: unknown): value is HarnessDeployment['harness'] {
+  return value === 'hermes' || value === 'openclaw' || value === 'opencode' || value === 'octop';
+}
+
 function parseTarget(value: unknown): Target {
   const target = object(value);
-  if ((target.harness !== 'hermes' && target.harness !== 'openclaw' && target.harness !== 'opencode' && target.harness !== 'octop') || typeof target.name !== 'string' || !target.name.trim()
+  if (!isHarness(target.harness)
+    || (target.handoff_mode !== undefined && target.handoff_mode !== 'managed' && target.handoff_mode !== 'fresh'
+      && target.handoff_mode !== 'reserved' && target.handoff_mode !== 'unavailable') || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
     || (target.has_previous_sessions !== undefined && typeof target.has_previous_sessions !== 'boolean')
@@ -96,6 +102,7 @@ function parseTarget(value: unknown): Target {
     name: target.name,
     harness: target.harness,
     hasPreviousSessions: target.has_previous_sessions === true,
+    ...(target.handoff_mode === undefined ? {} : { handoffMode: target.handoff_mode }),
     ...(target.can_submit === undefined ? {} : { canSubmit: target.can_submit }),
     ...(target.can_stop === undefined ? {} : { canStop: target.can_stop }),
     ...(target.can_upload === undefined ? {} : { canUpload: target.can_upload }),
@@ -206,13 +213,21 @@ function refusalMessage(reason: unknown): string {
 
 function parseBranchRef(value: unknown): BranchRef {
   const row = object(value);
+  const reservedFresh = row.reserved_fresh === true;
+  const source = row.source_harness, target = row.target_harness;
+  if ((row.reserved_fresh !== undefined && typeof row.reserved_fresh !== 'boolean')
+    || (source !== undefined && !isHarness(source)) || (target !== undefined && !isHarness(target))
+    || (reservedFresh && (!source || !target || source === target || row.preparation !== null))) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
   if (typeof row.created_at !== 'string' || row.created_at.length > 40 || !Number.isFinite(Date.parse(row.created_at))) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return {
     sessionId: identifier(row.session_id), sourceRunId: identifier(row.source_run_id),
     sourceSessionId: identifier(row.source_session_id), sourceDeploymentId: identifier(row.source_deployment_id),
-    createdAt: row.created_at, preparation: parsePreparation(row.preparation),
+    createdAt: row.created_at, reservedFresh, preparation: reservedFresh ? null : parsePreparation(row.preparation),
+    ...(source ? { sourceHarness: source } : {}), ...(target ? { targetHarness: target } : {}),
   };
 }
 
@@ -694,7 +709,7 @@ function parseAlert(value: unknown) {
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private targets = new Map<string, Target>();
-  private readonly branches = new Map<string, { target: Target; transferId?: string }>();
+  private readonly branches = new Map<string, { target: Target; transferId?: string; handoffSource?: string }>();
   private readonly follows = new Map<string, Follow>();
   // A terminal reader no longer needs a stream, but its detail, files and
   // usage still depend on the scoped location until the renderer leaves.
@@ -828,6 +843,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
@@ -925,8 +941,8 @@ export class DesktopWorkbench {
         const current = indexed.get(id);
         if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
       }
-      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop, canUpload, session_id, project_id }) => ({
-        id, name, harness, sessionId: session_id, projectId: project_id, ...(canSubmit === undefined ? {} : { canSubmit }),
+      return { deployments: targets.map(({ id, name, harness, handoffMode, canSubmit, canStop, canUpload, session_id, project_id }) => ({
+        id, name, harness, sessionId: session_id, projectId: project_id, ...(handoffMode ? { handoffMode } : {}), ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
     });
@@ -1433,7 +1449,8 @@ export class DesktopWorkbench {
   createBranch(input: unknown, key: unknown) {
     return this.result(async () => {
       const request = object(input);
-      const { deploymentId, rootSessionId, runId, includePrompt, summary, fileIds } = request;
+      const { deploymentId, rootSessionId, runId, includePrompt, summary, fileIds, reserveFresh } = request;
+      if (reserveFresh !== undefined && reserveFresh !== true) throw new WorkbenchError('invalid_workbench_input');
       if (typeof key !== 'string' || !idempotencyKey.test(key) || typeof runId !== 'string' || typeof includePrompt !== 'boolean'
         || typeof summary !== 'string' || summary.length > 8192 || /[\0\p{Cs}]/u.test(summary)
         || !Array.isArray(fileIds) || fileIds.length > maxFiles || new Set(fileIds).size !== fileIds.length
@@ -1443,12 +1460,15 @@ export class DesktopWorkbench {
       if (root.session_id !== rootSessionId || !source || projectPath(source.target) !== projectPath(root)) {
         throw new WorkbenchError('deployment_changed');
       }
+      if (reserveFresh ? (source.target.harness === root.harness || !['fresh','reserved'].includes(root.handoffMode ?? ''))
+        : (root.handoffMode && root.handoffMode !== 'managed')) throw new WorkbenchError('handoff_changed');
       const data = await this.request(sessionPath(root) + '/branches', 200, {
         method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({ source_run_id: runId, include_prompt: includePrompt, summary, file_ids: fileIds }),
+        body: JSON.stringify({ source_run_id: runId, include_prompt: includePrompt, summary, file_ids: fileIds, ...(reserveFresh ? { reserve_fresh: true } : {}) }),
       });
       const sessionId = identifier(data.session_id);
-      if (sessionId === root.session_id || sessionId === source.target.session_id) throw new WorkbenchError('invalid_workbench_response');
+      if ((sessionId === root.session_id) !== !!reserveFresh || (data.reserved_fresh ?? false) !== !!reserveFresh
+        || sessionId === source.target.session_id) throw new WorkbenchError('invalid_workbench_response');
       return { sessionId };
     });
   }
@@ -1456,19 +1476,22 @@ export class DesktopWorkbench {
   readBranch(id: unknown, sessionId: unknown) {
     return this.result(async () => {
       const root = this.resolveSession(id);
-      if (typeof sessionId !== 'string' || !uuid.test(sessionId) || sessionId === root.session_id) throw new WorkbenchError('invalid_workbench_input');
+      if (typeof sessionId !== 'string' || !uuid.test(sessionId)) throw new WorkbenchError('invalid_workbench_input');
       const data = await this.request(`${projectPath(root)}/sessions/${sessionId}/branch`, 200);
       const ref = parseBranchRef(data.branch);
       const target = parseTarget(data.target);
       if (ref.sessionId !== sessionId || target.session_id !== sessionId || ref.sourceSessionId === sessionId
         || target.id !== id || projectPath(target) !== projectPath(root) || target.hasPreviousSessions
-        || ref.preparation.deployment_revision_id !== target.deployment_revision_id || typeof target.canSubmit !== 'boolean'
+        || ref.reservedFresh !== (sessionId === root.session_id) || root.harness !== target.harness
+        || (ref.targetHarness && ref.targetHarness !== target.harness)
+        || (ref.sourceHarness && this.runs.has(ref.sourceRunId) && ref.sourceHarness !== this.runs.get(ref.sourceRunId)?.target.harness)
+        || (ref.preparation?.deployment_revision_id ?? root.deployment_revision_id) !== target.deployment_revision_id || typeof target.canSubmit !== 'boolean'
         || typeof data.summary !== 'string' || data.summary.length > 16384 || typeof data.has_runs !== 'boolean'
         || (data.source_prompt !== null && (typeof data.source_prompt !== 'string' || data.source_prompt.length > 32768))) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       const transfer = data.transfer === null ? undefined : object(data.transfer);
-      target.canSubmit = target.canSubmit && ref.preparation.state === 'ready';
+      if (ref.preparation) target.canSubmit = target.canSubmit && ref.preparation.state === 'ready';
       const branch: SessionBranch = {
         ...ref, workspaceId: identifier(data.workspace_id), summary: data.summary, sourcePrompt: data.source_prompt,
         hasRuns: data.has_runs, files: transfer ? branchFiles(transfer) : [],
@@ -1478,7 +1501,7 @@ export class DesktopWorkbench {
       this.signal.signal.throwIfAborted();
       if (projectPath(this.resolveSession(id)) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
       this.branches.delete(sessionId);
-      this.branches.set(sessionId, { target, ...(transfer ? { transferId: identifier(transfer.id) } : {}) });
+      this.branches.set(sessionId, { target, ...(ref.reservedFresh && !branch.hasRuns ? { handoffSource: ref.sourceRunId } : {}), ...(transfer ? { transferId: identifier(transfer.id) } : {}) });
       if (this.branches.size > maxRuns) this.branches.delete(this.branches.keys().next().value!);
       return { branch };
     });
@@ -1830,7 +1853,7 @@ export class DesktopWorkbench {
     });
   }
 
-  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = [], expectedSession?: unknown, transfer: unknown = false, required:unknown=[]) {
+  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = [], expectedSession?: unknown, transfer: unknown = false, required:unknown=[], handoffSource?:unknown) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || typeof input !== 'string'
         || !input.trim() || input.length > 16384 || typeof key !== 'string' || !idempotencyKey.test(key)
@@ -1838,13 +1861,14 @@ export class DesktopWorkbench {
         || handles.some(handle => typeof handle !== 'string' || !uuid.test(handle))) {
         throw new WorkbenchError('invalid_workbench_input');
       }
+      if (handoffSource !== undefined && (typeof handoffSource !== 'string' || !uuid.test(handoffSource))) throw new WorkbenchError('invalid_workbench_input');
       if (!Array.isArray(required) || required.length>REQUIREMENTS.length || new Set(required).size!==required.length
         || required.some(name=>!REQUIREMENTS.includes(name))) throw new WorkbenchError('invalid_workbench_input');
       const requirements=REQUIREMENTS.filter(name=>required.includes(name));
       if (this.picking) throw new WorkbenchError('file_selection_busy');
       const accepted = this.acceptedSubmissions.get(key);
       if (accepted) {
-        if (accepted.command.requirements.join()!==requirements.join() || accepted.command.transfer !== transfer || accepted.command.input !== input || accepted.command.target.id !== deploymentId
+        if (accepted.command.handoffSource !== handoffSource || accepted.command.requirements.join()!==requirements.join() || accepted.command.transfer !== transfer || accepted.command.input !== input || accepted.command.target.id !== deploymentId
           || (expectedSession !== undefined && accepted.command.target.session_id !== expectedSession)
           || JSON.stringify(accepted.command.handles) !== JSON.stringify(handles)) throw new WorkbenchError('idempotency_conflict');
         const receipt = await this.request(`${sessionPath(accepted.command.target)}/run-submissions:lookup`, 200,
@@ -1858,7 +1882,7 @@ export class DesktopWorkbench {
       if ([...this.submissions.entries()].some(([otherKey, command]) => otherKey !== key
         && command.handles.some(handle => handles.includes(handle)))) throw new WorkbenchError('file_selection_busy');
       const previous = this.submissions.get(key);
-      if (previous && (previous.requirements.join()!==requirements.join() || previous.transfer !== transfer || previous.input !== input || previous.target.id !== deploymentId
+      if (previous && (previous.handoffSource !== handoffSource || previous.requirements.join()!==requirements.join() || previous.transfer !== transfer || previous.input !== input || previous.target.id !== deploymentId
         || (expectedSession !== undefined && previous.target.session_id !== expectedSession) || JSON.stringify(previous.handles) !== JSON.stringify(handles))) {
         throw new WorkbenchError('idempotency_conflict');
       }
@@ -1868,9 +1892,11 @@ export class DesktopWorkbench {
       if (!previous && target.canSubmit === false) throw new WorkbenchError('deployment_changed');
       if (!previous && this.submissions.size >= maxRuns) throw new WorkbenchError('business_unavailable');
       if (!previous && handles.length && !target.canUpload) throw new WorkbenchError('files_unavailable');
-      const snapshotId = transfer ? this.branches.get(target.session_id)?.transferId : undefined;
+      const branch = this.branches.get(target.session_id);
+      if (!previous && branch?.handoffSource !== handoffSource) throw new WorkbenchError('handoff_changed');
+      const snapshotId = transfer ? branch?.transferId : undefined;
       if (!previous && transfer && (!target.canUpload || !snapshotId)) throw new WorkbenchError('files_unavailable');
-      const submission: Submission = previous ?? { target, input, transfer, requirements, ...(snapshotId ? { snapshotId } : {}), sending: false, handles: [...handles],
+      const submission: Submission = previous ?? { target, input, transfer, requirements, ...(handoffSource ? { handoffSource } : {}), ...(snapshotId ? { snapshotId } : {}), sending: false, handles: [...handles],
         uploads: handles.map(handle => ({ file: this.files.get(handle, target.id + projectPath(target)), key: randomUUID() })), snapshotKey: randomUUID() };
       this.submissions.set(key, submission);
       submission.sending = true;
@@ -1897,6 +1923,7 @@ export class DesktopWorkbench {
               input_snapshot_id: submission.snapshotId ?? target.input_snapshot_id,
               budget_policy_id: target.budget_policy_id,
               prompt: input,
+              ...(submission.handoffSource ? { handoff_source_run_id: submission.handoffSource } : {}),
               required_capabilities: requirements,
             }),
           });
@@ -1905,6 +1932,7 @@ export class DesktopWorkbench {
         const id = identifier(receipt.run_id);
         this.signal.signal.throwIfAborted();
         const run: HarnessRun = { id, deploymentId, state: 'accepted' };
+        if (branch && submission.handoffSource) delete branch.handoffSource;
         this.acceptedSubmissions.set(key, { command: submission, run });
         if (this.acceptedSubmissions.size > maxRuns) this.acceptedSubmissions.delete(this.acceptedSubmissions.keys().next().value!);
         // Keep the confirmed receipt recoverable even if local cleanup fails.
@@ -1914,7 +1942,7 @@ export class DesktopWorkbench {
         return { run };
       } catch (error) {
         if (error instanceof WorkbenchError && [
-          'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
+          'handoff_changed', 'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
           'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',
           'files_unavailable', 'file_read_failed', 'file_selection_changed',
         ].includes(error.message)) {

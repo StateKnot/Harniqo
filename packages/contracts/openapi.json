@@ -5284,6 +5284,9 @@
           },
           "deployment_revision_id": {
             "$ref": "#/components/schemas/Identifier"
+          },
+          "handoff_source_run_id": {
+            "$ref": "#/components/schemas/Identifier"
           }
         },
         "required": [
@@ -8079,6 +8082,15 @@
           "has_previous_sessions": {
             "type": "boolean",
             "description": "When true, deployment history can include runs from prior personal sessions."
+          },
+          "handoff_mode": {
+            "enum": [
+              "managed",
+              "fresh",
+              "reserved",
+              "unavailable"
+            ],
+            "description": "Managed creates a new workspace. Fresh is dedicated, unused and requires an explicit first-turn reservation."
           }
         },
         "required": [
@@ -10662,6 +10674,9 @@
             },
             "uniqueItems": true,
             "maxItems": 16
+          },
+          "reserve_fresh": {
+            "const": true
           }
         },
         "required": [
@@ -10677,6 +10692,9 @@
         "properties": {
           "session_id": {
             "$ref": "#/components/schemas/Identifier"
+          },
+          "reserved_fresh": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10703,7 +10721,33 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "preparation": {
-            "$ref": "#/components/schemas/ManagedPreparation"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManagedPreparation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_harness": {
+            "enum": [
+              "hermes",
+              "openclaw",
+              "opencode",
+              "octop"
+            ]
+          },
+          "target_harness": {
+            "enum": [
+              "hermes",
+              "openclaw",
+              "opencode",
+              "octop"
+            ]
+          },
+          "reserved_fresh": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10714,7 +10758,35 @@
           "created_at",
           "preparation"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "reserved_fresh"
+          ],
+          "properties": {
+            "reserved_fresh": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "source_harness",
+            "target_harness"
+          ],
+          "properties": {
+            "preparation": {
+              "type": "null"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "preparation": {
+              "$ref": "#/components/schemas/ManagedPreparation"
+            }
+          }
+        }
       },
       "SessionBranchPage": {
         "type": "object",

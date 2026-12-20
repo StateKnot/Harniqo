@@ -8213,6 +8213,51 @@
         ]
       },
       "expected_keyword": "required"
+    },
+    {
+      "id": "session-branch-reserve-fresh",
+      "schema": "CreateSessionBranch",
+      "instance": {
+        "source_run_id": "00000000-0000-4000-8000-000000000001",
+        "include_prompt": true,
+        "summary": "fixture",
+        "file_ids": [],
+        "reserve_fresh": true
+      },
+      "valid": true
+    },
+    {
+      "id": "dedicated-handoff-reference",
+      "schema": "SessionBranchRef",
+      "valid": true,
+      "instance": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "source_run_id": "00000000-0000-4000-8000-000000000002",
+        "source_session_id": "00000000-0000-4000-8000-000000000003",
+        "source_deployment_id": "00000000-0000-4000-8000-000000000004",
+        "created_at": "2026-12-20T08:00:00Z",
+        "preparation": null,
+        "reserved_fresh": true,
+        "source_harness": "octop",
+        "target_harness": "opencode"
+      }
+    },
+    {
+      "id": "invalid-managed-null-preparation",
+      "schema": "SessionBranchRef",
+      "valid": false,
+      "instance": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "source_run_id": "00000000-0000-4000-8000-000000000002",
+        "source_session_id": "00000000-0000-4000-8000-000000000003",
+        "source_deployment_id": "00000000-0000-4000-8000-000000000004",
+        "created_at": "2026-12-20T08:00:00Z",
+        "preparation": null,
+        "reserved_fresh": false,
+        "source_harness": "octop",
+        "target_harness": "opencode"
+      },
+      "expected_keyword": "type"
     }
   ]
 }

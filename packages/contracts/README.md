@@ -137,9 +137,11 @@ python3 scripts/contracts/validate.py --write-openapi
 
 ## 显式会话分支
 
-同项目下，先用 `GET runs/{runId}/branch-inputs` 列出本人原始输入。以目标部署的主会话为路径，向 `POST sessions/{sessionId}/branches` 提交已结束的来源 Run、是否携带原指令、可编辑摘要及选定的文件 ID。使用独立幂等键重试同一请求。仅支持具备独立工作区准备能力的受管目标。创建操作不会下发指令。
+同项目下，先用 `GET runs/{runId}/branch-inputs` 列出本人原始输入。以目标部署的主会话为路径，向 `POST sessions/{sessionId}/branches` 提交已结束的来源 Run、是否携带原指令、可编辑摘要及选定的文件 ID。使用独立幂等键重试同一请求。创建操作不会下发指令。
 
-通过 `GET deployments/{deploymentId}/branches` 分页查找分支，`GET sessions/{sessionId}/branch` 读取来源、准备状态和新工作区。确认后向新会话提交普通 Run。携带所选文件时显式指定 `transfer.id`，后续无附件时使用新会话自己的空快照。源工作区、隐藏记忆、凭据和原生会话身份不随分支转移。
+用 `GET /v1/workbench/deployments?include_history=true` 读取目标的 `handoff_mode`。受管目标（`managed`）新建子会话和独立工作区。专用目标（`fresh`）仅在切换 Harness 时允许明确提交 `reserve_fresh: true`，以独占未运行过的新会话；回执中的 `session_id` 与目标主会话相同，`reserved_fresh` 为真。预留后（`reserved`）可从目标重新打开，首轮下发须带匹配的 `handoff_source_run_id`。后续指令省略此字段，同键重试保留原请求。旧页面误发或以新键重复首轮均返回 409。已使用或没有独立新会话的专用目标（`unavailable`）无法接收另一条交接，原会话仍可按权限继续使用。
+
+通过 `GET deployments/{deploymentId}/branches` 分页查找分支，`GET sessions/{sessionId}/branch` 读取来源、准备状态和新工作区。核对来源与目标 Harness 后向新会话提交 Run。专用会话已提前准备，交接记录中 `preparation` 为 `null`。携带所选文件时显式指定 `transfer.id`，后续无附件时使用新会话自己的空快照。源工作区、隐藏记忆、凭据和原生会话身份不随分支转移。
 
 ## 冻结条件与资料
 

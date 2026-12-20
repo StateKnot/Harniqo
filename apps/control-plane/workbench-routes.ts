@@ -152,6 +152,7 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof Error && 'code' in error && error.code==='HQ062') return 'REVISION_CONFLICT';
   if (error instanceof Error && 'code' in error && error.code==='HQ051') return 'CAPABILITY_UNSUPPORTED';
   if (error instanceof ObjectStoreError) return 'UPSTREAM_UNAVAILABLE';
   if (error instanceof WorkbenchProblem || error instanceof RunStoreError) return error.code;
@@ -383,7 +384,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {
     const includeHistory = queryOptIn(request.query, 'include_history');
-    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory);
+    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory, includeHistory);
     return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(({ has_previous_sessions, ...target }) => ({ ...target,
       ...(has_previous_sessions ? { has_previous_sessions: true } : {}),
       can_upload: Boolean(options.assets && target.can_upload) })) });

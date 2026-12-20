@@ -158,7 +158,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/051-runtime-catalog.sql','./workbench-store/052-target-harness.sql','./workbench-store/053-openclaw.sql','./workbench-store/054-openclaw-output.sql',
       './workbench-store/055-output-capabilities.sql','./workbench-store/056-opencode.sql',
       './workbench-store/057-opencode-output.sql','./workbench-store/058-opencode-diagnostics.sql','./workbench-store/059-octop.sql','./workbench-store/060-octop-output.sql',
-      './workbench-store/061-octop-usage.sql',
+      './workbench-store/061-octop-usage.sql','./workbench-store/062-cross-harness.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -493,7 +493,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const deployments = await (await http(list, bearer)).json() as { deployments: { id: string; session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: true, can_stop: true, can_upload: false })),
+      deployments: deployments.deployments.map(target => ({ ...target, handoff_mode: 'fresh', can_submit: true, can_stop: true, can_upload: false })),
     });
     assert.deepEqual(await (await http(history, bearer)).json(), { runs: [], next_cursor: null });
     assert.equal((await http(history)).status, 401);
@@ -552,7 +552,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${randomUUID()}`.execute(owner);
     assert.deepEqual(await (await http(list, bearer)).json(), { deployments: [] });
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
-      deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true, can_upload: false })),
+      deployments: deployments.deployments.map(target => ({ ...target, handoff_mode: 'fresh', can_submit: false, can_stop: true, can_upload: false })),
     });
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
@@ -1098,7 +1098,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const stopKey = randomUUID();
       await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() - interval '1 second'`.execute(owner);
       assert.deepEqual(await (await http(readableList, bearer)).json(), {
-        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: true, can_upload: false })),
+        deployments: deployments.deployments.map(target => ({ ...target, handoff_mode: 'unavailable', can_submit: false, can_stop: true, can_upload: false })),
       });
       assert.equal((await http(stopPath, undefined, stop, stopKey)).status, 401);
       assert.equal((await http(stopPath, denied, stop, stopKey)).status, 403);
@@ -1142,7 +1142,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await sql`UPDATE harniqo.project_memberships SET can_submit = false WHERE principal_id = ${principalId}::uuid`.execute(owner);
       assert.equal((await http(stopPath, bearer, stop, stopKey)).status, 403);
       assert.deepEqual(await (await http(readableList, bearer)).json(), {
-        deployments: deployments.deployments.map(target => ({ ...target, can_submit: false, can_stop: false, can_upload: false })),
+        deployments: deployments.deployments.map(target => ({ ...target, handoff_mode: 'unavailable', can_submit: false, can_stop: false, can_upload: false })),
       });
       assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id), bearer)).json(), {
         run: pending.run, last_seq: pending.last_seq,
@@ -1160,10 +1160,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
       await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
-      await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+      const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:otherPrincipal,http});
+        bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
       server = undefined;
     }
