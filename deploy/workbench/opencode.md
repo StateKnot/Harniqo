@@ -13,7 +13,7 @@ Keep `profile.outputApproval` absent for text-only operation. To use files, add 
 
 ## Prepare a single target
 
-Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 057 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
+Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 058 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
 
 Set `private` to a fresh physical directory with mode 0700 outside the checkout. Place these single-link 0600 files there, owned by the service account.
 
@@ -48,3 +48,14 @@ node deploy/workbench/opencode-provision.mjs publish "$private" "$registry"
 ```
 
 The worker checks target identity and readiness. Each command uses the original Session. The adapter commits a message ID before sending the prompt. A lost acknowledgement can be reconciled against the matching native input. Missing evidence must never trigger automatic resubmission or Session replacement. Stop requests use native abort where possible and require host-side writer exit. Missing native token totals stay unknown.
+
+## Failure handling and consolidated checks
+
+Read the failure on the task and reopen it from history. For Server authorization failures check the dedicated connector and Server credential pair. For provider authorization failures check the deployment's model credential. For model mismatch drain the target and reconcile the pinned provider, model and native Session before submitting again. For file scope failures verify the workspace, requested operation and approved output. Never include native error bodies or file paths in the failure category.
+
+For consolidated acceptance use the [native qualification commands](../qualification/opencode/README.md) with the approved model, then run the installed desktop against matching disposable targets. Retain a private evidence set for each release, configuration and target.
+
+1. Send two distinct prompts, check the second uses the same native Session and verify actual model and response against the native transcript. Cancel a running command and check writer exit before reuse.
+2. Attach a test file, approve a new output once and verify its bytes from the desktop. Deny a separate write and verify it publishes nothing.
+3. On separate disposable targets exercise Server rejection, provider rejection, an actual model change and a path outside the workspace. Compare each final status event to the reopened task using the [contract categories](../../packages/contracts/README.md). Check rejected content is absent from downloads and replies.
+4. Drop a prompt acknowledgement. Confirm the original message is recovered at most once and an unverifiable outcome stays under reconciliation. A confirmed HTTP refusal can only release the target after the host retires the assignment. Repair the credential and submit a fresh command.

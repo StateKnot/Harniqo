@@ -37,11 +37,30 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
   initializeConnectorState(dir);
   const native=new OpenCodeAdapter({...options,...files,stateDirectory:dir,nativeSessionId:session});
   const cert=await readFile(env.certPath), key=await readFile(env.keyPath);
+  let rejectNext=false,retirements=0;
   const grant=async()=>({expiresAt:Date.now()+30000});
   const connector=openHermesConnector({...files,tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'opencode',hermes:native,
     controllerFingerprint256:new X509Certificate(cert).fingerprint256,authority:{
-      ready:signal=>native.ready(signal),authorize:grant,authorizeInteraction:grant,authorizeStop:grant,requestStop:async(identity,nativeRunId,signal)=>{
+      ready:signal=>native.ready(signal),
+      authorize:async(_identity,signal)=>{
+        if (rejectNext) server.rejectAuth=true;
+        await native.healthy(signal);
+        return grant();
+      },
+      retireUnstarted:async()=>{
+        assert.ok(rejectNext && !server.active);
+        rejectNext=false;
+        server.rejectAuth=false;
+        retirements++;
+        return true;
+      },
+      authorizeInteraction:grant,authorizeStop:grant,requestStop:async(identity,nativeRunId,signal)=>{
         const result=await native.inspect(nativeRunId,identity.nativeSessionId,signal);
+        if (result.status==='failed') {
+          server.active=false;
+          native.writerExited(nativeRunId,identity.nativeSessionId);
+          return {nativeRunId,writerExited:true};
+        }
         if (result.status!=='completed' || server.active) return null;
         const servedModel=native.writerExited(nativeRunId,identity.nativeSessionId);
         assert.equal(servedModel,model);
@@ -153,6 +172,46 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(server.creates,1);
     assert.equal(server.prompts.length,2);
     assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
+    const failures=approval?['model_authorization','file_boundary']:['native_authorization','model_mismatch'];
+    for (const reason of failures) {
+      rejectNext=reason==='native_authorization';
+      const previous:number=server.prompts.length;
+      const sent=await send('核对错误提示',['native_resume']);
+      assert.equal(sent.status,202);
+      const {run_id}=await sent.json() as {run_id:string};
+      const run=path+'/runs/'+run_id;
+      const deadline=Date.now()+12000;
+      if (reason!=='native_authorization') {
+        while (!server.active && Date.now()<deadline) await delay(40);
+        assert.ok(server.active,'no prompt for '+reason);
+        if (reason==='file_boundary') server.requestWrite('../private.txt','private-bytes');
+        else {
+          server.finish('private-bytes',12,reason==='model_mismatch'?'other-model':model);
+          if (reason==='model_authorization') server.messages.at(-1)!.info.error={
+            name:'APIError',data:{statusCode:403,message:'private-key-error'}};
+        }
+      }
+      for (;;) {
+        const response=await http(run+'?include_output=true',bearer);
+        assert.equal(response.status,200);
+        const snapshot=await response.json() as {run:{state:string};recovery?:{category:string}};
+        if (snapshot.run.state==='failed') {
+          assert.equal(snapshot.recovery?.category,reason);
+          assert.doesNotMatch(JSON.stringify(snapshot),/private-bytes|private-key-error|private\.txt/u);
+          break;
+        }
+        assert.ok(Date.now()<deadline,'OpenCode '+reason+' remained '+snapshot.run.state);
+        await delay(60);
+      }
+      const history=await (await http(run+'/events?after=0&limit=32&include_native=true',bearer)).json() as {
+        events:{platform?:{payload:{reason?:string}}}[]};
+      assert.equal(history.events.at(-1)?.platform?.payload.reason,reason);
+      assert.doesNotMatch(JSON.stringify(history),/private-bytes|private-key-error|private\.txt/u);
+      assert.equal(server.prompts.length,previous+(reason==='native_authorization'?0:1));
+      if (reason==='native_authorization') assert.equal(retirements,1);
+      if (reason==='file_boundary') assert.equal(server.decisions.at(-1),'reject');
+      assert.deepEqual(await (await http(run+'/artifacts',bearer)).json(),{artifacts:[]});
+    }
   } finally {
     await worker?.stop();
     await connector.close();

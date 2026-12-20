@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { NativeFault } from '../hermes/adapter.ts';
 import { MessageEvents } from './events.ts';
 import { OutputApprovals } from './approvals.ts';
 import type { HermesApproval, HermesCompletedRun, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
@@ -40,6 +41,17 @@ function ledger(dir:string,owner:string) {
   } catch (error) {db.close();throw error;}
 }
 
+// The native permission policy can reject an external path before it
+// creates an approval. Use structured tool input, never raw error text.
+function deniedExternalFile(part:Json) {
+  if (part.type!=='tool' || (part.tool!=='read' && part.tool!=='write')) return false;
+  const state=object(part.state);
+  if (state.status!=='error') return false;
+  const path=object(state.input??{}).filePath;
+  if (typeof path!=='string') return false;
+  const resolved=posix.resolve(workspace,path);
+  return resolved!==workspace && !resolved.startsWith(workspace+'/');
+}
 function visible(parts:Json[]) {
   return parts.filter(p=>p.type==='text' && !p.synthetic && !p.ignored).map(p=>{
     if (typeof p.text!=='string') throw Error('opencode_invalid_text');
@@ -82,7 +94,11 @@ export class OpenCodeAdapter {
   #path(suffix='') {return '/session/'+this.#session+suffix;}
   async healthy(signal:AbortSignal) {
     // A missing Session must reach hasNativeSession and refuse native resume.
-    await this.#server.ready(signal);
+    const project=await this.#server.ready(signal);
+    try {this.#server.checkSession(await this.#server.call(this.#path(),signal),project,this.#session);}
+    catch (error) {
+      if (!(error instanceof Error && error.message==='opencode_not_found')) throw error;
+    }
     return true;
   }
   async ready(signal:AbortSignal) {
@@ -123,7 +139,7 @@ export class OpenCodeAdapter {
     this.#check(id);
     await this.ready(signal);
     if (await this.#busy(signal)) throw Error('opencode_session_busy');
-    const prior=this.#db.prepare('SELECT message,prompt,outcome FROM turns ORDER BY rowid DESC LIMIT 1').get();
+    const prior=this.#db.prepare('SELECT message,prompt,outcome FROM turns WHERE accepted=1 OR outcome IS NULL ORDER BY rowid DESC LIMIT 1').get();
     const messages=await this.#messages(signal);
     const last=messages.findLast(m=>m.info.role==='user');
     if (prior?(!prior.outcome || !last || last.info.id!==prior.message || hash(visible(last.parts))!==prior.prompt):messages.length) {
@@ -148,8 +164,18 @@ export class OpenCodeAdapter {
     const message='msg_'+(BigInt(Date.now())*4096n+1n).toString(16).slice(-12)+randomBytes(7).toString('hex');
     signal.throwIfAborted();
     this.#db.prepare('INSERT INTO turns(id,message,prompt) VALUES(?,?,?)').run(id,message,prompt);
-    await this.#server.call(this.#path('/prompt_async'),signal,{messageID:message,agent:'build',
-      model:{providerID:'harniqo',modelID:this.model},parts:[{type:'text',text:input.text}]},204);
+    try {
+      await this.#server.call(this.#path('/prompt_async'),signal,{messageID:message,agent:'build',
+        model:{providerID:'harniqo',modelID:this.model},parts:[{type:'text',text:input.text}]},204);
+    } catch (error) {
+      // Only a definitive HTTP refusal releases the local turn. A missing
+      // receipt must still block reuse until native history confirms it.
+      if (error instanceof NativeFault && error.diagnostic==='native_authorization') {
+        this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND accepted=0').run(
+          JSON.stringify({status:'failed',diagnostic:error.diagnostic}),id);
+      }
+      throw error;
+    }
     this.#db.prepare('UPDATE turns SET accepted=1 WHERE id=?').run(id);
     return {nativeRunId:id,replayed:false};
   }
@@ -159,7 +185,8 @@ export class OpenCodeAdapter {
     const user=messages[pos];
     if (!user || user.info.id!==turn.message) return;
     const model=object(user.info.model);
-    if (hash(visible(user.parts))!==turn.prompt || model.providerID!=='harniqo' || model.modelID!==this.model
+    if (model.providerID!=='harniqo' || model.modelID!==this.model) throw new NativeFault('model_mismatch','opencode_input_mismatch');
+    if (hash(visible(user.parts))!==turn.prompt
       || user.info.agent!=='build') throw Error('opencode_input_mismatch');
     const replies=messages.slice(pos+1);
     if (replies.some(m=>m.info.role!=='assistant' || m.info.parentID!==turn.message || m.info.summary)) {
@@ -170,7 +197,7 @@ export class OpenCodeAdapter {
   async recoverStart(session:string,key:string,signal:AbortSignal) {
     this.#check(session);
     const id=attemptId(key),turn=this.#turn(id);
-    if (!turn) return;
+    if (!turn || (!turn.accepted && turn.outcome)) return;
     if (turn.accepted) return id;
     await this.ready(signal);
     if (!await this.#history(turn,signal)) return;
@@ -191,12 +218,25 @@ export class OpenCodeAdapter {
   async inspect(id:string,session:string,signal=AbortSignal.timeout(8000)):Promise<HermesRun> {
     const turn=this.#require(id,session);
     if (turn.outcome) return JSON.parse(turn.outcome) as HermesRun;
+    try {
+      return await this.#observe(id,session,turn,signal);
+    } catch (error) {
+      if (!(error instanceof NativeFault)) throw error;
+      return this.#save({nativeRunId:id,nativeSessionId:session,status:'failed',diagnostic:error.diagnostic});
+    }
+  }
+  async #observe(id:string,session:string,turn:Turn,signal:AbortSignal):Promise<HermesRun> {
     const identity={nativeRunId:id,nativeSessionId:session};
     const replies=await this.#history(turn,signal);
     const busy=await this.#busy(signal);
-    if (replies?.some(({info:m})=>m.providerID!=='harniqo' || m.modelID!==this.model || m.agent!=='build'
-      || object(m.path).cwd!==workspace)) return this.#save({...identity,status:'failed'});
-    if (replies) this.#events.observe(id,replies);
+    if (replies?.some(({info:m})=>m.providerID!=='harniqo' || m.modelID!==this.model)) {
+      throw new NativeFault('model_mismatch','opencode_model_mismatch');
+    }
+    if (replies?.some(({info:m,parts})=>object(m.path).cwd!==workspace || parts.some(deniedExternalFile))) {
+      throw new NativeFault('file_boundary','opencode_workspace_mismatch');
+    }
+    if (replies?.some(({info:m})=>m.agent!=='build')) return this.#save({...identity,status:'failed'});
+    if (replies) this.#events.observe(id,replies.filter(m=>!m.info.error));
     if (busy) {
       const pending=replies && await this.#approvals?.pending(id,session,replies,signal);
       return pending?{...identity,status:'waiting_for_approval',approval:pending.prompt}:{...identity,status:'running'};
@@ -206,6 +246,13 @@ export class OpenCodeAdapter {
     if (!replies || !last) return {...identity,status:'unknown'};
     const assistants=replies.map(m=>m.info);
     if (assistants.some(m=>m.error)) {
+      for (const item of assistants) {
+        if (!item.error) continue;
+        const error=object(item.error);
+        if (error.name==='ProviderAuthError' || (error.name==='APIError' && [401,403].some(status=>status===object(error.data??{}).statusCode))) {
+          throw new NativeFault('model_authorization','opencode_provider_auth_rejected');
+        }
+      }
       return this.#save({...identity,status:last.info.error && object(last.info.error).name==='MessageAbortedError'?'cancelled':'failed'});
     }
     if (last.info.finish!=='stop' || assistants.some(m=>{

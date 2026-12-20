@@ -2,9 +2,18 @@ import { validManifest, validChunk, validOffset, validArtifacts } from './file-p
 import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
 import { validNativeCursor, validNativeEventPage } from './event-protocol.ts';
 import type { NativeEventPage } from './event-protocol.ts';
-import { validOutputApproval, validQuestion, validAnswer } from '../../../packages/adapters/hermes/adapter.ts';
+import { isNativeDiagnostic, type NativeDiagnostic, validOutputApproval, validQuestion, validAnswer } from '../../../packages/adapters/hermes/adapter.ts';
 import type { HermesQuestion, HermesApproval, HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
+
+// Only an authenticated, assignment-matched receipt may retire an unstarted
+// attempt. Ordinary HTTP and transport errors never carry this guarantee.
+export class RetiredRefusal extends Error {
+  readonly diagnostic:NativeDiagnostic;
+  constructor(reason:NativeDiagnostic) {super(reason);this.diagnostic=reason;}
+}
+
+export class RejectedOutput extends Error {}
 
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
 export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'='hermes',outputApproval=false) {
@@ -120,9 +129,11 @@ export function sameAssignment(expected: AssignmentIdentity, received: Assignmen
 
 function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | undefined {
   const run = connectorObject(value);
-  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens', 'approval', 'question'])
+  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens', 'approval', 'question','diagnostic'])
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
+  if (Object.hasOwn(run,'diagnostic') && (run.status!=='failed' || !isNativeDiagnostic(run.diagnostic)
+    || !/^ses_[A-Za-z0-9]{26}$/u.test(assignment.nativeSessionId))) return;
   if (run.model !== undefined && (typeof run.model !== 'string' || !modelId.test(run.model) || run.model.includes('://'))) return;
   if (Object.hasOwn(run, 'question') && (run.status !== 'running' || !validQuestion(run.question))) return;
   if (Object.hasOwn(run, 'approval') && (run.status !== 'waiting_for_approval'
@@ -225,7 +236,7 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
 
 export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   assignment: AssignmentIdentity; operation: O; payload: unknown;
-}, value: unknown): ConnectorResults[O] {
+}, value: unknown, openCode=false): ConnectorResults[O] {
   const response = connectorObject(value);
   if (!response || !exactKeys(response, ['version', 'assignment', 'result']) || response.version !== 1) {
     throw new HermesConnectorError('invalid_response');
@@ -236,6 +247,13 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!sameAssignment(request.assignment, returned)) throw new HermesConnectorError('identity_mismatch');
   const result = connectorObject(response.result);
   if (!result) throw new HermesConnectorError('invalid_response');
+  if (openCode && request.operation==='list_artifacts' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
+    && exactKeys(result,['rejected']) && result.rejected==='file_boundary') throw new RejectedOutput('file_boundary');
+  if (openCode && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
+    && exactKeys(result,['refused','retired']) && result.retired===true && isNativeDiagnostic(result.refused)
+    && ['open','assert_live','has_native_session','attach','start','lookup_start','prepare_inputs','write_input','seal_inputs'].includes(request.operation)) {
+    throw new RetiredRefusal(result.refused);
+  }
   let valid = false;
   switch (request.operation) {
     case 'answer_question':

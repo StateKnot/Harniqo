@@ -1,3 +1,4 @@
+import { RetiredRefusal, RejectedOutput } from '../workbench-connector/protocol.ts';
 import { readableArtifacts } from './read-artifacts.ts';
 import { validNativeEventPage, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { prepareInputs } from './prepare-inputs.ts';
@@ -6,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { HermesAdapter, HermesRun } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
-  syncQuestion, syncApproval, recordStarted, recordTerminal, recordNativeEvents, refuseMissingSession,
+  syncQuestion, syncApproval, recordRetiredRefusal, recordStarted, recordTerminal, recordNativeEvents, refuseMissingSession,
 } from './store.ts';
 import type { AssignmentIdentity, Db } from './store.ts';
 
@@ -92,6 +93,8 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     await markReconciling(db, job, attemptId, reason);
     return 'reconciling' as const;
   };
+  const retire=async (error:RetiredRefusal):Promise<PollResult> =>
+    await recordRetiredRefusal(db,job,attemptId,error.diagnostic)?'terminal':reconcile('execution_binding_unavailable');
   if (run.startAuthorizedAt && !run.nativeRunId) {
     if (!run.bindingCurrent) return reconcile('execution_binding_unavailable');
     if (open.lookupStart) {
@@ -106,7 +109,8 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
           return await recordStarted(db, job, attemptId, receipt.nativeRunId)
             ? 'pending' : reconcile('execution_binding_unavailable');
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof RetiredRefusal) return retire(error);
         return reconcile('native_start_unconfirmed');
       }
     }
@@ -261,20 +265,26 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       || (native.model && servedModel && native.model !== servedModel)) {
       return reconcile('served_model_unconfirmed');
     }
-    if (execution.files) {
+    let diagnostic=native.status==='failed'?native.diagnostic:undefined;
+    if (execution.files && !diagnostic) {
       if (!open.publishArtifacts) throw new Error('execution_outputs_unavailable');
-      await publishOutputs(identity, execution, open.publishArtifacts, operation);
+      try {await publishOutputs(identity, execution, open.publishArtifacts, operation);}
+      catch (error) {
+        if (!(error instanceof RejectedOutput)) throw error;
+        diagnostic='file_boundary';
+      }
     }
     const persisted = await recordTerminal(db, job, attemptId, {
       nativeRunId: run.nativeRunId, writerExited: true,
-      state: native.status === 'completed' ? 'succeeded' : 'failed',
-      ...(reply ? { reply } : {}),
+      state: native.status === 'completed' && !diagnostic ? 'succeeded' : 'failed',
+      ...(diagnostic ? { diagnostic } : reply ? { reply } : {}),
       ...(native.tokens ? { tokens: native.tokens } : {}),
       ...(validModel(native.model) ? { usageModel: native.model } : {}),
       ...(validModel(servedModel) ? { servedModel } : {}),
     });
     return persisted ? 'terminal' : await reconcile('execution_binding_unavailable');
   } catch (error) {
+    if (error instanceof RetiredRefusal && !run.nativeRunId) return retire(error);
     if (error instanceof HermesExecutionError) throw error;
     return startIssued ? await reconcile('native_result_unconfirmed') : 'pending';
   }

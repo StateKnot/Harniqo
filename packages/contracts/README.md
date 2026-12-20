@@ -2,6 +2,10 @@
 
 M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确定的生命周期。M1-06 已实现公开的身份发现，其他接口按任务清单交付。[契约 manifest](manifest.json) · [控制面身份发现](../../apps/control-plane/README.md)
 
+## OpenCode 失败诊断
+
+工作台在失败事件 `run.status_changed.payload.reason` 与任务快照 `recovery.category` 中使用相同分类。`native_authorization` 指 Server 拒绝请求，`model_authorization` 指模型提供方拒绝请求，`model_mismatch` 指原生模型与部署绑定不一致，`file_boundary` 指工作区或输出审批边界不符。客户端使用本地文案。分类不携带原生异常、凭据或路径。回执丢失时仍须等待状态核对，不能把它解释为已确认拒绝。
+
 ## 工具审批
 
 项目审批员或维护者使用 `GET /v1/workbench/approvals` 获取待处理请求和近期处理结果。提交者在自己的 Run 快照中读取 `pending_approvals`，提交权限本身不授予审批权。响应时沿用请求的 Attempt、租约、版本及参数摘要，向项目下的 `POST .../approvals/{approval_id}/responses` 提交一次性决定和幂等键。202 仅确认平台接收。执行端接收后状态为 `received`，回执不确定时为 `unconfirmed`。发生失效或冲突后重新读取请求。

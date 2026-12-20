@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { NativeFault } from '../hermes/adapter.ts';
 import { request } from 'node:http';
 
 export type Json=Record<string,unknown>;
@@ -88,7 +89,7 @@ export class OpenCodeServer {
 
   async call(path:string,signal:AbortSignal,body?:Json,expected=200) {
     const {status,data}=await this.#request(path,signal,body);
-    if (status===401 || status===403) throw Error('opencode_auth_rejected');
+    if (status===401 || status===403) throw new NativeFault('native_authorization','opencode_auth_rejected');
     if (status===404) throw Error('opencode_not_found');
     if (status!==expected) throw Error('opencode_unexpected_status');
     return data;
@@ -106,12 +107,13 @@ export class OpenCodeServer {
 
   checkSession(data:unknown,projectId:string,expected?:string) {
     const s=object(data);
+    if (s.directory!==workspace) throw new NativeFault('file_boundary','opencode_session_mismatch');
     if (typeof s.id!=='string' || !sessionId.test(s.id) || (expected && s.id!==expected) || s.projectID!==projectId
-      || s.directory!==workspace || s.parentID || s.revert || s.share || object(s.metadata).harniqo!==this.owner
+      || s.parentID || s.revert || s.share || object(s.metadata).harniqo!==this.owner
       || object(s.time).archived) throw Error('opencode_session_mismatch');
     if (!isDeepStrictEqual(s.permission,this.#permission)) throw Error('opencode_permission_mismatch');
     if (!s.model || object(s.model).id!==this.model || object(s.model).providerID!=='harniqo') {
-      throw Error('opencode_model_mismatch');
+      throw new NativeFault('model_mismatch','opencode_model_mismatch');
     }
     return s.id;
   }

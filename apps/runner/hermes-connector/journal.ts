@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, lstatSync, openSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
+import { isNativeDiagnostic, type NativeDiagnostic, type HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
 import {
   HermesConnectorError, parseAssignmentIdentity, sameAssignment,
 } from '../../control-plane/workbench-connector/protocol.ts';
@@ -21,6 +21,7 @@ export type ConnectorRecord = {
   reply?: string;
   terminalProof?: ConnectorTerminalProof;
   stopRequested?: boolean;
+  refusal?: NativeDiagnostic;
 };
 
 function privateDirectory(path: string): string {
@@ -73,19 +74,22 @@ export class ConnectorJournal {
     try {
       const version = this.db.prepare('PRAGMA user_version').get()?.user_version;
       if (this.db.prepare('PRAGMA application_id').get()?.application_id !== applicationId
-        || (version !== 1 && version !== 2 && version !== 3)) {
+        || (version !== 1 && version !== 2 && version !== 3 && version !== 4)) {
         throw new HermesConnectorError('invalid_configuration');
       }
       this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT;');
       if (version === 1) this.db.exec(`BEGIN EXCLUSIVE;
         ALTER TABLE assignments ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0,1));
         PRAGMA user_version = 2; COMMIT;`);
-      if (version !== 3) this.db.exec(`BEGIN EXCLUSIVE;
+      if (version === 1 || version === 2) this.db.exec(`BEGIN EXCLUSIVE;
         ALTER TABLE assignments ADD COLUMN files_reclaimed INTEGER NOT NULL DEFAULT 0 CHECK (files_reclaimed IN (0,1));
         CREATE INDEX pending_file_reclamation ON assignments(attempt_id) WHERE ${pendingReclamation};
         CREATE TABLE reclamation_cursor (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), after_id TEXT NOT NULL);
         INSERT INTO reclamation_cursor VALUES (1, '');
         PRAGMA user_version = 3; COMMIT;`);
+      if (version !== 4) this.db.exec(`BEGIN EXCLUSIVE;
+        ALTER TABLE assignments ADD COLUMN refusal TEXT;
+        PRAGMA user_version = 4; COMMIT;`);
       if (this.db.prepare('PRAGMA locking_mode').get()?.locking_mode !== 'exclusive'
         || this.db.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal'
         || this.db.prepare('PRAGMA synchronous').get()?.synchronous !== 2) {
@@ -101,10 +105,12 @@ export class ConnectorJournal {
   read(assignment: AssignmentIdentity): ConnectorRecord | undefined {
     const row = this.db.prepare('SELECT * FROM assignments WHERE attempt_id = ?').get(assignment.attemptId);
     if (!row) return;
+    if (row.refusal!==null && !isNativeDiagnostic(row.refusal)) throw new HermesConnectorError('invalid_configuration');
     const original = parseAssignmentIdentity(JSON.parse(String(row.assignment)));
     if (!sameAssignment(assignment, original)) throw new HermesConnectorError('identity_mismatch');
     return {
       assignment: original,
+      ...(row.refusal ? {refusal:row.refusal} : {}),
       phase: row.phase as Phase,
       ...(row.start_hash ? { startHash: String(row.start_hash) } : {}),
       ...(row.native_run_id ? { nativeRunId: String(row.native_run_id) } : {}),
@@ -128,10 +134,10 @@ export class ConnectorJournal {
   update(record: ConnectorRecord): void {
     if (!this.read(record.assignment)) throw new HermesConnectorError('access_denied');
     this.db.prepare(`UPDATE assignments SET phase = ?, start_hash = ?, native_run_id = ?,
-      observed_run = ?, reply = ?, terminal_proof = ?, stop_requested = ? WHERE attempt_id = ?`)
+      observed_run = ?, reply = ?, terminal_proof = ?, stop_requested = ?, refusal = ? WHERE attempt_id = ?`)
       .run(record.phase, record.startHash ?? null, record.nativeRunId ?? null,
         record.observedRun ? JSON.stringify(record.observedRun) : null, record.reply ?? null,
-        record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.stopRequested ? 1 : 0, record.assignment.attemptId);
+        record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.stopRequested ? 1 : 0, record.refusal??null, record.assignment.attemptId);
   }
 
   reclamationCandidates(): AssignmentIdentity[] {

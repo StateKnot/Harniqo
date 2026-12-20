@@ -23,6 +23,7 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
   const approval=options.approval===true;
+  const turns=harness==='opencode'?4:2;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
     await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
@@ -35,10 +36,10 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
       deployment_revision_id,workspace_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,enabled)
       VALUES(${organizationId},${projectId},${principalId},${b.executionTargetId},${b.deploymentRevisionId},${b.workspaceId},
         ${b.runtimeInstanceId},${b.harnessReleaseId},${epoch},1,true)`.execute(tx);
-    await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit=run_limit+2, concurrent_limit=concurrent_limit+1
+    await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit=run_limit+${turns}, concurrent_limit=concurrent_limit+1
       WHERE organization_id=${organizationId}`.execute(tx);
     await sql`INSERT INTO harniqo.workbench_project_budgets(organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
-      VALUES(${organizationId},${projectId},${b.budgetPolicyId},2,1)`.execute(tx);
+      VALUES(${organizationId},${projectId},${b.budgetPolicyId},${turns},1)`.execute(tx);
   });
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
     image_digest:harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',

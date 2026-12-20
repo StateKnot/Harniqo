@@ -658,9 +658,10 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   canRerun=true;
   assert.deepEqual(await client.read(run),{ok:false,error:'invalid_workbench_response'});
   state='failed';
-  category='model_authorization';
-  const failed=await client.read(run);
-  assert.ok(failed.ok && failed.run.recovery?.category===category);
+  for (category of ['native_authorization','model_mismatch','file_boundary','model_authorization']) {
+    const failed=await client.read(run);
+    assert.ok(failed.ok && failed.run.recovery?.category===category);
+  }
   assert.equal((await client.rerun(run,2,key)).ok,false);
   assert.deepEqual(commands,[]);
   assert.deepEqual(await client.rerun(run,3,key),{ok:false,error:'business_unavailable'});

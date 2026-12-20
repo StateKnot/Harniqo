@@ -7535,6 +7535,33 @@
       }
     },
     {
+      "id": "valid-RunRecovery-native_authorization",
+      "schema": "RunRecovery",
+      "valid": true,
+      "instance": {
+        "category": "native_authorization",
+        "can_rerun": false
+      }
+    },
+    {
+      "id": "valid-RunRecovery-model_mismatch",
+      "schema": "RunRecovery",
+      "valid": true,
+      "instance": {
+        "category": "model_mismatch",
+        "can_rerun": false
+      }
+    },
+    {
+      "id": "valid-RunRecovery-file_boundary",
+      "schema": "RunRecovery",
+      "valid": true,
+      "instance": {
+        "category": "file_boundary",
+        "can_rerun": false
+      }
+    },
+    {
       "id": "invalid-RunRecovery",
       "schema": "RunRecovery",
       "valid": false,

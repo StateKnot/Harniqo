@@ -1,3 +1,4 @@
+import type { NativeDiagnostic } from '@harniqo/hermes-adapter';
 import { nativeProgress, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { recordAttemptModelUsage, type ModelTokens } from '../workbench-usage/index.ts';
 import { randomUUID } from 'node:crypto';
@@ -354,6 +355,27 @@ async function refuseResume(tx: Tx, job: HermesJob, run: RunRow, reason: 'native
   await finalizeReservation(tx,job);
 }
 
+// Only a scoped connector retirement receipt may take this path, including
+// after a lost response to attach/start. Never release a recorded native Run.
+export function recordRetiredRefusal(db:Db,job:HermesJob,attemptId:string,reason:NativeDiagnostic) {
+  return withScope(db,job,async tx=>{
+    const run=await lockRun(tx,job);
+    if (isTerminal(run.state)) return true;
+    if (run.active_attempt_id!==attemptId || !['provisioning','stopping','reconciling'].includes(run.state)) return false;
+    const attempt=await readAttempt(tx,job,run);
+    if (!attempt.bindingCurrent || attempt.nativeRunId) return false;
+    const released=await sql`UPDATE harniqo.hermes_attempts a SET released_at=statement_timestamp()
+      FROM harniqo.run_targets t WHERE a.run_id=${job.runId} AND a.attempt_id=${attemptId} AND a.released_at IS NULL
+        AND a.native_run_id IS NULL AND t.harness='opencode' AND t.opencode_session_id=a.native_session_id
+        AND (a.organization_id,a.project_id,a.principal_id,a.workspace_id)=(t.organization_id,t.project_id,t.principal_id,t.workspace_id)
+      RETURNING a.attempt_id`.execute(tx);
+    if (released.rows.length!==1) return false;
+    await transition(tx,job,run,run.stop_requested?'cancelled':'failed',{reason});
+    await finalizeReservation(tx,job);
+    return true;
+  });
+}
+
 export function refuseMissingSession(db: Db, job: HermesJob, attemptId: string) {
   return withScope(db,job,async tx=>{
     const run = await lockRun(tx,job);
@@ -516,6 +538,7 @@ export type ConfirmedResult = {
   nativeRunId: string;
   writerExited: true;
   state: 'succeeded' | 'failed' | 'cancelled';
+  diagnostic?: NativeDiagnostic;
   reply?: string;
   servedModel?: string;
   usageModel?: string;
@@ -552,7 +575,8 @@ export function recordTerminal(db: Db, job: HermesJob, attemptId: string, result
     const usageModel = result.usageModel ?? result.servedModel;
     await recordAttemptModelUsage(tx, { ...job, attemptId }, { nativeRunId: result.nativeRunId,
       ...(usageModel ? { servedModel: usageModel } : {}), ...(result.tokens ? { tokens: result.tokens } : {}) });
-    await transition(tx, job, run, result.state, { writtenEvents: count, output: result.reply ?? '' });
+    await transition(tx, job, run, result.state, { writtenEvents: count, output: result.reply ?? '',
+      ...(result.state==='failed' && result.diagnostic?{reason:result.diagnostic}:{}) });
     await sql`UPDATE harniqo.hermes_attempts SET released_at = statement_timestamp(),
       served_model = ${result.servedModel ?? null} WHERE run_id = ${job.runId} AND attempt_id = ${attemptId}`.execute(tx);
     await finalizeReservation(tx, job);

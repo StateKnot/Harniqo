@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import type { HermesAdapter, HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
+import { NativeFault, type HermesAdapter, type HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
 import {
   HERMES_CONNECTOR_MAX_BYTES, connectorPaths, HermesConnectorError,
   parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
@@ -88,6 +88,10 @@ async function jsonRequest(request: IncomingMessage): Promise<unknown> {
   if (!request.complete) throw new HermesConnectorError('invalid_request');
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))); }
   catch { throw new HermesConnectorError('invalid_request'); }
+}
+
+function startDigest(input: Extract<ConnectorRequest,{operation:'start'}>['payload']) {
+  return createHash('sha256').update(JSON.stringify([input.nativeSessionId,input.text,input.idempotencyKey])).digest('hex');
 }
 
 function fingerprint(value: string): string {
@@ -197,6 +201,11 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       throw new HermesConnectorError('access_denied');
     }
     const completed = journal.read(assignment);
+    if (completed?.startHash && ((message.operation==='lookup_start' && completed.startHash!==message.payload.requestSha256)
+      || (message.operation==='start' && completed.startHash!==startDigest(message.payload)))) {
+      throw new HermesConnectorError('identity_mismatch');
+    }
+    if (completed?.refusal) throw new NativeFault(completed.refusal,'refusal_replay');
     if (message.operation === 'read_native_events') {
       const { nativeRunId, after } = message.payload;
       if (!completed?.nativeRunId || !options.hermes.followEvents) throw new HermesConnectorError('access_denied');
@@ -221,9 +230,6 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
     // Never admit or renew execution during a receipt lookup.
     if (message.operation === 'lookup_start') {
-      if (completed?.startHash && completed.startHash !== message.payload.requestSha256) {
-        throw new HermesConnectorError('identity_mismatch');
-      }
       if ((options.harness==='openclaw' || options.harness==='opencode') && options.hermes.recoverStart && completed?.phase==='starting'
         && completed.startHash===message.payload.requestSha256 && !completed.stopRequested && !completed.nativeRunId) {
         const expiry=await grantExpiry(assignment,signal,true);
@@ -395,9 +401,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         signal.throwIfAborted();
         return attached;
       case 'start': {
-        const digest = createHash('sha256').update(JSON.stringify([
-          message.payload.nativeSessionId, message.payload.text, message.payload.idempotencyKey,
-        ])).digest('hex');
+        const digest = startDigest(message.payload);
         if (stored.startHash && stored.startHash !== digest) throw new HermesConnectorError('identity_mismatch');
         if (stored.nativeRunId) return { nativeRunId: stored.nativeRunId, replayed: true };
         if (stored.phase !== 'attached') throw new HermesConnectorError('unavailable');
@@ -545,7 +549,38 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     const operation = chain.then(async () => {
       signal.throwIfAborted();
       const message = parseConnectorRequest(await body);
-      const envelope = { version: 1, assignment: message.assignment, result: await execute(message, signal) };
+      let payload;
+      try { payload=await execute(message,signal); }
+      catch (error) {
+        // A definitive refusal differs from losing the POST acknowledgement.
+        // Preserve the fence before requesting stop, including on process death.
+        const {assignment,operation}=message;
+        if (options.harness==='opencode' && operation==='list_artifacts' && bound(assignment)
+          && ((error instanceof HermesConnectorError && error.code==='access_denied')
+            || ['ELOOP','ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code??''))) {
+          const stopped=journal.read(assignment);
+          if (stopped?.phase==='terminal' && stopped.terminalProof?.writerExited) {
+            response(reply,200,{version:1,assignment,result:{rejected:'file_boundary'}});
+            return;
+          }
+        }
+        if (options.harness!=='opencode' || !(error instanceof NativeFault) || !bound(assignment)
+          || !['open','assert_live','has_native_session','attach','start','lookup_start','prepare_inputs','write_input','seal_inputs'].includes(operation)) throw error;
+        const prior=journal.read(assignment);
+        if (prior?.nativeRunId || (prior?.startHash && !prior.refusal && operation!=='start')
+          || (operation==='lookup_start' && !prior?.refusal)
+          || (prior?.stopRequested && !prior.refusal)) throw error;
+        if (!prior && (operation!=='open' || !journal.admit(assignment))) throw error;
+        const fenced={...journal.read(assignment)!,stopRequested:true,refusal:error.diagnostic};
+        if (fenced.phase!=='terminal') {
+          journal.update(fenced);
+          if (!await options.authority.retireUnstarted?.(assignment,signal)) throw new HermesConnectorError('unavailable');
+          journal.update({...fenced,phase:'terminal'});
+        }
+        response(reply,200,{version:1,assignment,result:{refused:fenced.refusal,retired:true}});
+        return;
+      }
+      const envelope = { version: 1, assignment: message.assignment, result: payload };
       const result = parseConnectorResponse(message, envelope);
       if (message.operation === 'inspect' && 'tokens' in result && request.headers['x-harniqo-run-tokens'] !== '1') {
         const { tokens: _tokens, ...legacy } = result;

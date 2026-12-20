@@ -5,6 +5,9 @@ const guidance: Record<NonNullable<RunRecovery['category']>,string> = {
   uncertain:'执行状态未确认。平台仍在核对执行端，期间请勿重复下发。取消也需等待停止回执。',
   continuation:'原生会话无法续接。请保留历史，通过会话分支选择需带入的内容后另行下发。',
   authorization:'执行前的项目授权已撤销，请联系项目管理员核对提交权限。',
+  native_authorization:'OpenCode 拒绝了连接器的身份凭据。请由部署管理员核对原生服务的账号和密码。',
+  model_mismatch:'OpenCode 返回的模型或提供方与部署配置不符，已拦截回复。请核对部署使用的模型和提供方。',
+  file_boundary:'OpenCode 的文件操作超出授权范围，或文件与审批内容不符。本次未发布文件。请在当前任务的输出目录新建文件，避免覆盖、链接和跨目录读写。',
   model_authorization:'最近一次模型请求未获授权，请由部署管理员检查模型访问权限与凭据。',
   model_rate_limit:'最近一次模型请求受到限流，请等待服务额度恢复后再执行。',
   model:'最近一次模型请求返回错误，请检查模型服务、所选模型和请求限制。',
@@ -83,12 +86,12 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
   }
 
   if (!diagnosis && !run.recovery?.previousRunId) return null;
-  const category=info?.category ?? (run.state==='reconciling' ? 'uncertain' : 'execution');
+  const category=info?.category ?? run.failureHint ?? (run.state==='reconciling' ? 'uncertain' : 'execution');
   return <section aria-label="运行诊断与恢复" className="workbench-notice">
     {info?.previousRunId && <p>本次执行来自失败任务 <bdi>{info.previousRunId}</bdi>，原任务用量单独保留。</p>}
     {diagnosis && <>
       <strong>运行诊断</strong>
-      <p>{checking ? '正在核对最新运行记录…' : guidance[category]}</p>
+      <p>{checking && !run.failureHint ? '正在核对最新运行记录…' : guidance[category]}</p>
       {info?.lastEventAt && <p>最近持久化事件 · {new Date(info.lastEventAt).toLocaleString()}</p>}
       {error && <p role="alert">{message(error)}</p>}
       {info?.nextRunId ? <p role="status">已受理新运行 <bdi>{info.nextRunId}</bdi>，可在任务中心按编号查看。</p>

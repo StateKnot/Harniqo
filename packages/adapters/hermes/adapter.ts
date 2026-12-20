@@ -54,7 +54,20 @@ const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses
 export type HermesTokens = Readonly<{ input?: number; output?: number; total?: number }>;
 type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string; tokens?: HermesTokens }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
-export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; approval?: HermesApproval; question?: HermesQuestion }>);
+export const nativeDiagnostics=['native_authorization','model_mismatch','file_boundary','model_authorization'] as const;
+export type NativeDiagnostic=typeof nativeDiagnostics[number];
+export function isNativeDiagnostic(value:unknown):value is NativeDiagnostic {
+  return nativeDiagnostics.some(code=>value===code);
+}
+export class NativeFault extends Error {
+  readonly diagnostic:NativeDiagnostic;
+  constructor(diagnostic:NativeDiagnostic,code:string) {
+    super(code);
+    this.diagnostic=diagnostic;
+  }
+}
+
+export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; diagnostic?:NativeDiagnostic; approval?: HermesApproval; question?: HermesQuestion }>);
 
 export type HermesQuestion = Readonly<{
   promptId: string; generation: number; question: string; choices: string[]; multiple: boolean;

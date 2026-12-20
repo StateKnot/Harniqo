@@ -6,7 +6,7 @@ import { previewFormat, previewLimit, type Format, type Preview } from '../share
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
-import { REQUIREMENTS, type RequiredCapability, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -2179,6 +2179,10 @@ export class DesktopWorkbench {
       const previousRunId = run.recovery?.previousRunId;
       if (previousRunId && !['failed','reconciling'].includes(state)) run.recovery = {previousRunId,canRerun:false};
       else delete run.recovery;
+      if (state === 'failed') {
+        const hint=NATIVE_FAILURES.find(code=>code===payload.reason);
+        if (hint) run.failureHint=hint;
+      }
       if (state === 'failed' && (payload.reason === 'native_session_binding_changed' || payload.reason === 'native_session_unavailable')) {
         run.message = refusalMessage(payload.reason);
       }

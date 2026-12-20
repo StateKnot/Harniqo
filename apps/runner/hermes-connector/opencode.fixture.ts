@@ -15,6 +15,8 @@ export class OpenCodeFixture {
   loseApproval=false;
   active=false;
   authDisabled=false;
+  rejectAuth=false;
+  rejectPrompt=false;
   lose=false;
   creates=0;
   aborts=0;
@@ -23,7 +25,7 @@ export class OpenCodeFixture {
       res.writeHead(code,{'Content-Type':'application/json'});
       res.end(JSON.stringify(data));
     };
-    if (!this.authDisabled && req.headers.authorization!=='Basic '+Buffer.from('opencode:'+this.password).toString('base64')) {
+    if (this.rejectAuth || !this.authDisabled && req.headers.authorization!=='Basic '+Buffer.from('opencode:'+this.password).toString('base64')) {
       return reply({reason:'unauthorized'},401);
     }
     let raw='';
@@ -48,6 +50,7 @@ export class OpenCodeFixture {
       case 'GET /session/status':return reply(this.active?{[this.id]:{type:'busy'}}:{});
       case 'GET '+path+'/message?limit=100':return reply(this.messages);
       case 'POST '+path+'/prompt_async':
+        if (this.rejectPrompt) return reply({message:'private-rejection'},403);
         this.prompts.push(body);
         this.active=true;
         this.messages.push({info:{id:body.messageID,sessionID:this.id,role:'user',model:body.model,agent:body.agent},

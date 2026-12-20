@@ -325,7 +325,8 @@ export interface RunIdentity {
   };
 }
 
-export const RECOVERY_CATEGORIES = ['execution','model','model_rate_limit','model_authorization','authorization',
+export const NATIVE_FAILURES = ['native_authorization','model_mismatch','file_boundary','model_authorization'] as const;
+export const RECOVERY_CATEGORIES = ['execution','model','model_rate_limit',...NATIVE_FAILURES,'authorization',
   'budget','continuation','uncertain'] as const;
 export type RunRecovery = {
   category?: typeof RECOVERY_CATEGORIES[number];
@@ -336,6 +337,7 @@ export type RunRecovery = {
 };
 
 export interface HarnessRun {
+  failureHint?: typeof NATIVE_FAILURES[number];
   recovery?: RunRecovery;
   identity?: RunIdentity;
   configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string };

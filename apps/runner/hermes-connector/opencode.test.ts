@@ -97,7 +97,7 @@ test('a previous turn cannot abort a new command, and model substitution cannot 
   assert.equal(server.aborts,1);
   assert.equal((await client.inspect(next.nativeRunId,server.id)).status,'running');
   server.finish('private',2,'other');
-  assert.deepEqual(await client.inspect(next.nativeRunId,server.id),{nativeRunId:next.nativeRunId,nativeSessionId:server.id,status:'failed'});
+  assert.deepEqual(await client.inspect(next.nativeRunId,server.id),{nativeRunId:next.nativeRunId,nativeSessionId:server.id,status:'failed',diagnostic:'model_mismatch'});
 });
 
 test('approval binds the exact Attempt, path, tool, bytes and decision across restarts',async t=>{
@@ -126,18 +126,24 @@ test('approval binds the exact Attempt, path, tool, bytes and decision across re
   assert.equal(restarted.approvedFile(input.idempotencyKey,{...file,sha256:'0'.repeat(64)}),false);
 });
 
-test('unsupported paths and tools are rejected and a lost allow receipt cannot publish bytes',async t=>{
+for (const path of ['other.txt','../other.txt','*.txt','nested/file','edit.txt']) {
+  test('unsupported write is rejected and attributed to the Attempt: '+path,async t=>{
+    const {api,server,signal,input,open,relative}=await fixture(t,true);
+    await api.createSession(signal);
+    const client=open(),{nativeRunId:id}=await client.start(input);
+    server.requestWrite(path==='other.txt'?path:relative+path,'sensitive');
+    if (path==='edit.txt') server.messages.at(-1)!.parts[0]!.tool='edit';
+    const failure={nativeRunId:id,nativeSessionId:server.id,status:'failed',diagnostic:'file_boundary'};
+    assert.deepEqual(await client.inspect(id,server.id),failure);
+    assert.deepEqual(await open().inspect(id,server.id),failure);
+    assert.deepEqual(server.decisions,['reject']);
+  });
+}
+
+test('a lost allow receipt cannot publish bytes',async t=>{
   const {api,server,signal,input,open,relative}=await fixture(t,true);
   await api.createSession(signal);
   const client=open(),{nativeRunId:id}=await client.start(input);
-  for (const path of ['other.txt',relative+'../other.txt',relative+'*.txt',relative+'nested/file']) {
-    server.requestWrite(path,'sensitive');
-    assert.equal((await client.inspect(id,server.id)).status,'running');
-  }
-  server.requestWrite(relative+'edit.txt','sensitive');
-  server.messages.at(-1)!.parts[0]!.tool='edit';
-  await client.inspect(id,server.id);
-  assert.deepEqual(server.decisions,Array(5).fill('reject'));
   server.requestWrite(relative+'a.txt','sensitive');
   const observed=await client.inspect(id,server.id);
   assert.ok(observed.status==='waiting_for_approval' && observed.approval);
@@ -181,4 +187,31 @@ test('a rewritten native text prefix marks a gap while retaining the confirmed f
   const result=await client.inspect(id,server.id);
   assert.ok(result.status==='completed' && result.output==='终稿');
   await assert.rejects(collect(client.followEvents(id,0,signal)),/event_gap/u);
+});
+
+test('an external read denied without an approval request is reported before text can be published',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId}=await client.start(input);
+  server.finish('untrusted reply',1,server.model);
+  const message=server.messages.at(-1)!;
+  message.parts.push({type:'tool',tool:'read',messageID:message.info.id,sessionID:server.id,
+    state:{status:'error',input:{filePath:'../workspace-private/key'},error:'private details'}});
+  assert.deepEqual(await client.inspect(nativeRunId,server.id),{
+    nativeRunId,nativeSessionId:server.id,status:'failed',diagnostic:'file_boundary'});
+});
+
+test('definitive HTTP refusal fences the old attempt but permits an explicit new one after credential repair',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  server.rejectPrompt=true;
+  await assert.rejects(client.start(input),{diagnostic:'native_authorization'});
+  assert.equal(server.prompts.length,0);
+  server.rejectPrompt=false;
+  const next=open();
+  assert.equal(await next.recoverStart(server.id,input.idempotencyKey,signal),undefined);
+  await assert.rejects(next.start(input),/unconfirmed/u);
+  await next.start({...input,idempotencyKey:randomUUID()});
+  assert.equal(server.prompts.length,1);
 });

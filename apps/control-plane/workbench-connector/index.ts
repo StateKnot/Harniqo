@@ -136,7 +136,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     const assignment = Object.freeze(parseAssignmentIdentity(untrustedIdentity));
     const invoke = async <O extends ConnectorOperation>(operation: O, payload: unknown, operationSignal: AbortSignal) => {
       const parsed = parseConnectorRequest({ version: 1, assignment, operation, payload });
-      return parseConnectorResponse<O>({ ...parsed, operation }, await exchange(parsed, operationSignal));
+      return parseConnectorResponse<O>({ ...parsed, operation }, await exchange(parsed, operationSignal),options.harness==='opencode');
     };
     const supported = capabilities;
     if (supported === undefined) throw new HermesConnectorError('unavailable');
@@ -175,7 +175,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     async lookupStart(identity: AssignmentIdentity, requestSha256: string, signal: AbortSignal) {
       const message = parseConnectorRequest({ version: 1, assignment: identity,
         operation: 'lookup_start', payload: { requestSha256 } });
-      return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal));
+      return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal),options.harness==='opencode');
     },
     async ready(signal: AbortSignal) {
       capabilities = undefined;

@@ -1,3 +1,4 @@
+import { NativeFault } from '../../../packages/adapters/hermes/adapter.ts';
 import { execFile } from 'node:child_process';
 import { closeSync, lstatSync, openSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -138,7 +139,10 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       });
       await response.body?.cancel();
       return response.status === 200;
-    } catch { return false; }
+    } catch (error) {
+      if (error instanceof NativeFault) throw error;
+      return false;
+    }
   }
 
   async function authority(identity: AssignmentIdentity): Promise<DockerAuthority> {
@@ -250,7 +254,10 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
         const grant = await current.authorize(actual, signal);
         if (!grant) return null;
         return await healthy(signal) ? grant : null;
-      } catch { return null; }
+      } catch (error) {
+        if (error instanceof NativeFault) throw error;
+        return null;
+      }
     },
     async retireUnstarted(actual, signal) {
       const current = stopAuthority(actual);

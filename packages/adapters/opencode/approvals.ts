@@ -2,7 +2,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import { validOutputApproval, type HermesApproval } from '../hermes/adapter.ts';
+import { NativeFault, validOutputApproval, type HermesApproval } from '../hermes/adapter.ts';
 import { hash, list, object, workspace, type Json, type OpenCodeServer } from './server.ts';
 
 type Reply={info:Json;parts:Json[]};
@@ -66,12 +66,12 @@ export class OutputApprovals {
       if (!item) {
         // Reject unsupported edits. No approval for a different tool, path or Attempt.
         if (await this.#server.call('/permission/'+id+'/reply',signal,{reply:'reject'})!==true) throw Error('opencode_reject_unconfirmed');
-        continue;
+        throw new NativeFault('file_boundary','opencode_write_refused');
       }
       this.#db.prepare('INSERT OR IGNORE INTO output_requests(id,turn,fingerprint,filename,parameters) VALUES(?,?,?,?,?)')
         .run(id,turn,item.fingerprint,item.prompt.filename,item.prompt.parametersSha256);
       const row=this.#db.prepare('SELECT * FROM output_requests WHERE id=?').get(id);
-      if (row?.turn!==turn || row.fingerprint!==item.fingerprint) throw Error('opencode_approval_changed');
+      if (row?.turn!==turn || row.fingerprint!==item.fingerprint) throw new NativeFault('file_boundary','opencode_approval_changed');
       if (!row.decision) return item;
     }
   }
