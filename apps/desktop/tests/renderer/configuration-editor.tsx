@@ -35,8 +35,9 @@ let startKey = '';
 let starts = 0;
 let readyOnRead = false;
 let cleanupCalls = 0;
-const api: Pick<DesktopInterface, 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+const api: Pick<DesktopInterface, 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
   listPreparationMembers: async () => ({ ok: true, members: [member], nextCursor: null }),
   listDeploymentPreparations: async () => ({ ok: true, preparations: [], nextCursor: null }), // Newly allocated UUID is outside this page.
   readDeploymentPreparation: async (_project, _deployment, id) => {
@@ -167,7 +168,8 @@ async function run() {
   const timeline = await inspectTimeline();
   const sessionRefresh = await replaceSession();
   const branch = await branchSession();
-  return { branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const approvals = await approveOutputs();
+  return { approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -613,6 +615,38 @@ async function branchSession() {
   if (sent.length) throw Error('unexpected automatic submission');
   click('下发指令');
   await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
+  tree.unmount();
+  return true;
+}
+
+async function approveOutputs() {
+  const tree = createRoot(root);
+  const pending = { id: crypto.randomUUID(), runId: crypto.randomUUID(), attemptId: crypto.randomUUID(), projectId,
+    runtimeId, digest: 'c'.repeat(64), expiresAt: new Date(Date.now() + 35_000).toISOString(), summary: '发布文件 测试报告.txt' };
+  const decisions: string[] = [];
+  const extra: Partial<DesktopInterface> = {
+    listHarnessDeployments: async () => ({ ok: true, deployments: [] }),
+    listApprovals: async () => ({ ok: true, nextCursor: null, items: decisions.length === 0
+      ? [{ ...pending, delivery: 'waiting' }]
+      : decisions.length === 1 ? [{ ...pending, id: sessionId, delivery: 'waiting' }] : [
+        { ...pending, id: sessionId, delivery: 'received', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
+        { ...pending, id: priorSessionId, delivery: 'waiting', expiresAt: new Date(Date.now() - 5000).toISOString() },
+      ] }),
+    respondApproval: async (id, digest, decision) => {
+      if (id !== (decisions.length ? sessionId : pending.id) || digest !== pending.digest) throw Error('approval scope');
+      decisions.push(decision);
+      if (decision === 'deny') return { ok: false, error: 'approval_expired' };
+      return { ok: true, commandId: crypto.randomUUID() };
+    },
+  };
+  Object.assign(api, extra);
+  tree.render(<Workbench />);
+  await until('approver without deployment', () => textIncludes('测试报告.txt') && textIncludes(pending.runId));
+  click('拒绝');
+  await until('stale response refreshed', () => textIncludes('已过期或已被处理') && textIncludes('仅允许本次写入'));
+  click('仅允许本次写入');
+  await until('native receipt and expiry', () => textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
+  if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
   tree.unmount();
   return true;
 }

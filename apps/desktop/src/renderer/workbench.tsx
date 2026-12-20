@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
 import type { BranchRequest, SessionBranch, HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
@@ -437,6 +438,7 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}

@@ -21,6 +21,8 @@ const changeDeploymentPreparationChannel: typeof import('../shared/interface').C
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+const listApprovalsChannel: typeof import('../shared/interface').LIST_APPROVALS_CHANNEL = 'harniqo:list-approvals';
+const respondApprovalChannel: typeof import('../shared/interface').RESPOND_APPROVAL_CHANNEL = 'harniqo:respond-approval';
 const listSessionBranchesChannel: typeof import('../shared/interface').LIST_SESSION_BRANCHES_CHANNEL = 'harniqo:list-session-branches';
 const readSessionBranchChannel: typeof import('../shared/interface').READ_SESSION_BRANCH_CHANNEL = 'harniqo:read-session-branch';
 const readBranchInputsChannel: typeof import('../shared/interface').READ_BRANCH_INPUTS_CHANNEL = 'harniqo:read-branch-inputs';
@@ -90,6 +92,11 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
+  listApprovals: (cursor?: string) => ipcRenderer.invoke(listApprovalsChannel, cursor),
+  respondApproval: async (id: string, digest: string, decision: 'allow' | 'deny') => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(respondApprovalChannel, id, digest, decision);
+  },
   listSessionBranches: (id: string, cursor?: string) => ipcRenderer.invoke(listSessionBranchesChannel, id, cursor),
   readSessionBranch: (id: string, session: string) => ipcRenderer.invoke(readSessionBranchChannel, id, session),
   readBranchInputs: (runId: string) => ipcRenderer.invoke(readBranchInputsChannel, runId),

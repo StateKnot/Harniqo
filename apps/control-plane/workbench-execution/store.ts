@@ -313,7 +313,7 @@ export async function listHermesAssignments(db: Db,
       JOIN harniqo.hermes_attempts a ON (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
         (r.organization_id, r.project_id, r.principal_id, r.id, r.active_attempt_id)
       WHERE a.released_at IS NULL AND c.operation = 'submit_run' AND c.state IN ('accepted', 'applied')
-        AND r.state IN ('queued', 'provisioning', 'running', 'stopping', 'reconciling')
+        AND r.state IN ('queued', 'provisioning', 'running', 'waiting_approval', 'stopping', 'reconciling')
       ORDER BY r.accepted_at, r.id LIMIT 100`.execute(tx);
     return rows;
   });
@@ -423,10 +423,18 @@ export function recordStarted(db: Db, job: HermesJob, attemptId: string, nativeR
   });
 }
 
+type ApprovalDispatch = { decision: 'allow' | 'deny'; expiresAtMs: number; commandId: string };
+export function syncApproval(db: Db, identity: AssignmentIdentity, nativeRunId: string,
+  prompt?: import('@harniqo/hermes-adapter').HermesApproval, received?: string) {
+  return withScope(db, identity, async tx => (await sql<{ dispatch: ApprovalDispatch | null }>`
+    SELECT harniqo.worker_output(${identity.runId},${identity.attemptId},${nativeRunId},
+      ${prompt ? JSON.stringify(prompt) : null}::jsonb,${received ?? null}) AS dispatch`.execute(tx)).rows[0]!.dispatch);
+}
+
 export function markReconciling(db: Db, job: HermesJob, attemptId: string, reason: string): Promise<void> {
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
-    if (run.active_attempt_id === attemptId && ['provisioning', 'running', 'stopping'].includes(run.state)) {
+    if (run.active_attempt_id === attemptId && ['provisioning', 'running', 'waiting_approval', 'stopping'].includes(run.state)) {
       await transition(tx, job, run, 'reconciling', { reason });
     }
   });

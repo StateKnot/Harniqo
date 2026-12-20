@@ -7,7 +7,7 @@ import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  RunStoreError, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
+  RunStoreError, approvalInbox, decideOutput, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
   readProjectBudget, readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
@@ -41,6 +41,7 @@ const validateDraft = contractValidator<{ expected_revision: number; option_id: 
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
 const validatePreparationCreate = contractValidator<{ principal_id: string; deployment_revision_id: string }>('CreateManagedPreparation');
 const validatePreparationChange = contractValidator<{ expected_revision: number }>('ChangeManagedPreparation');
+const validateApproval = contractValidator('ApprovalResponse');
 const validateStop = contractValidator<StopRequest>('StopRequest');
 const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
@@ -55,6 +56,8 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  ApprovalInbox: contractValidator('ApprovalInbox'),
+  InteractionReceipt: contractValidator('InteractionReceipt'),
   SessionBranch: contractValidator('SessionBranch'),
   SessionBranchReceipt: contractValidator('SessionBranchReceipt'),
   SessionBranchPage: contractValidator('SessionBranchPage'),
@@ -118,6 +121,7 @@ const problems = {
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
+  INTERACTION_EXPIRED: [410, 'The approval is no longer actionable. Refresh the current decision.'],
   CURSOR_EXPIRED: [410, 'This event cursor has expired. Read the Run snapshot before continuing.'],
   ARTIFACT_NOT_READY: [409, 'The requested file has not completed verification.'],
   UPLOAD_EXPIRED: [410, 'The upload has expired. Select the file again to start a new upload.'],
@@ -291,6 +295,17 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       throw new WorkbenchProblem('VERSION_INCOMPATIBLE');
     }
     return platform;
+  });
+
+  server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/approvals', async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'ApprovalInbox', await approvalInbox(db, principal(request), cursor, limit));
+  });
+  server.post<{ Params: RouteParams }>(projectRoute + '/approvals/:approvalId/responses', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    if (!validateApproval(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const receipt = await decideOutput(db, scope, identifier(request.params.approvalId), idempotencyKey(request), request.body);
+    return sendContract(reply, 'InteractionReceipt', receipt, 202);
   });
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {

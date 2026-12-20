@@ -57,7 +57,7 @@ export type ReserveAndEnqueue = (
 export class RunStoreError extends Error {
   readonly code:
     'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_FAILED' | 'IDEMPOTENCY_CONFLICT' | 'CAPABILITY_UNSUPPORTED' | 'QUOTA_EXCEEDED'
-    | 'CURSOR_EXPIRED' | 'ARTIFACT_NOT_READY' | 'UPLOAD_EXPIRED' | 'UPSTREAM_UNAVAILABLE'
+    | 'INTERACTION_EXPIRED' | 'CURSOR_EXPIRED' | 'ARTIFACT_NOT_READY' | 'UPLOAD_EXPIRED' | 'UPSTREAM_UNAVAILABLE'
     | 'DEPLOYMENT_DRAINING' | 'REVISION_CONFLICT' | 'CONFIGURATION_UNAVAILABLE';
   constructor(code: RunStoreError['code']) {
     super(code);
@@ -72,6 +72,24 @@ export function inScope<T>(db: Db, principal: Principal, work: (tx: Tx) => Promi
       set_config('app.principal_id', ${principal.principalId}, true)`.execute(tx);
     return work(tx);
   });
+}
+
+export function approvalInbox(db: Db, principal: Principal, cursor: string | null, limit: number) {
+  return inScope(db, principal, async tx => {
+    const { rows } = await sql<{ item: { request: { id: string } } }>`SELECT item FROM
+      harniqo.output_inbox(${cursor},${limit + 1}) AS page(item)`.execute(tx);
+    return { items: rows.slice(0, limit).map(row => row.item),
+      ...(rows.length > limit ? { next_cursor: rows[limit - 1]!.item.request.id } : {}) };
+  });
+}
+
+export async function decideOutput(db: Db, scope: ProjectPrincipal, approvalId: string, key: string, body: unknown) {
+  // A rejected race is auditable too. Commit the audit before mapping it to HTTP.
+  const result = await inScope(db, scope, async tx => (await sql<{ result: object | RunStoreError['code'] }>`
+    SELECT harniqo.decide_output(${scope.projectId},${approvalId},${key},${JSON.stringify(body)}::jsonb) AS result
+  `.execute(tx)).rows[0]!.result);
+  if (typeof result === 'string') throw new RunStoreError(result);
+  return result;
 }
 
 const targetFields = sql`t.organization_id, t.project_id, t.session_id, t.workspace_id,
@@ -377,7 +395,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
         )) || jsonb_build_object('native_session', r.native_session, 'active_attempt_id', r.active_attempt_id),
         'last_seq', r.last_seq, 'events_pruned_through', r.events_pruned_through,
         'snapshot_at', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-        'pending_approvals', '[]'::jsonb, 'pending_inputs', '[]'::jsonb
+        'pending_approvals', harniqo.pending_outputs(r.id), 'pending_inputs', '[]'::jsonb
       ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}
       ${includeOutput ? sql`|| CASE WHEN r.output_text IS NOT NULL THEN
         jsonb_build_object('output', jsonb_build_object('text', r.output_text, 'through_seq', r.last_seq))

@@ -149,6 +149,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/039-native-log.sql', './workbench-store/040-runner-native-log.sql',
       './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
+      './workbench-store/046-output-approvals.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -250,6 +251,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await mkdir(stateDirectory, { mode: 0o700 });
     initializeConnectorState(stateDirectory);
     let starts = 0;
+    let waiting: import('@harniqo/hermes-adapter').HermesApproval | undefined;
+    const deliveries: string[] = [];
     const nativeRunId = 'run_' + randomBytes(16).toString('hex');
     const fixtureReply = liveCredentials ? 'HARNIQO_WORKBENCH_LIVE_OK' : 'Reply from the controlled execution fixture.';
     const hermesToken = randomBytes(32).toString('hex');
@@ -318,6 +321,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           return { expiresAt: Date.now() + 30_000 };
         },
         async authorizeStop() { return { expiresAt: Date.now() + 30_000 }; },
+        async authorizeInteraction() { return executionExpired ? null : { expiresAt: Date.now() + 30_000 }; },
         async hasNativeSession() { return true; },
         async confirmTerminal(_assignment, id) {
           assert.equal(id, nativeRunId); writerStopped = true;
@@ -342,15 +346,35 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           assert.equal(manifest.snapshotId,submission.input_snapshot_id);
           assert.equal(manifest.files.length,1);
           assert.deepEqual(await readFile(join(root,'inputs',manifest.files[0]!.uploadId)),inputBytes);
-          const uploadId=randomUUID();
-          await writeFile(join(root,'outputs',uploadId+'.data'),outputBytes,{mode:0o600});
-          await writeFile(join(root,'outputs',uploadId+'.json'),JSON.stringify({uploadId,filename:'result.txt',
-            mediaType:'text/plain',byteSize:outputBytes.length,sha256:createHash('sha256').update(outputBytes).digest('hex')}),{mode:0o600});
+          const attemptId = manifest.assignment.attemptId;
+          const contentSha256 = createHash('sha256').update(outputBytes).digest('hex');
+          const params = [attemptId, 'result.txt', 'text/plain', outputBytes.length, contentSha256];
+          waiting = { attemptId, promptId: randomBytes(16).toString('hex'), generation: 1, filename: 'result.txt',
+            mediaType: 'text/plain', byteSize: outputBytes.length, contentSha256,
+            parametersSha256: createHash('sha256').update(JSON.stringify(params)).digest('hex') };
           starts++;
           return { nativeRunId, replayed: false };
         },
+        async respondApproval(id, _session, current, decision) {
+          assert.equal(id, nativeRunId);
+          assert.deepEqual(current, waiting);
+          deliveries.push(decision);
+          const root = join(workspaceDirectory, 'harniqo-run-' + current.attemptId, 'outputs');
+          assert.deepEqual(await readdir(root), []);
+          if (decision === 'deny') {
+            waiting = { ...current, promptId: randomBytes(16).toString('hex') };
+          } else {
+            const uploadId = randomUUID();
+            await writeFile(join(root, uploadId + '.data'), outputBytes, { mode: 0o600 });
+            await writeFile(join(root, uploadId + '.json'), JSON.stringify({ uploadId, filename: current.filename,
+              mediaType: current.mediaType, byteSize: current.byteSize, sha256: current.contentSha256 }), { mode: 0o600 });
+            waiting = undefined;
+          }
+          return { resolved: true };
+        },
         async inspect(id, nativeSessionId) {
           assert.equal(writerStopped, false, 'stopped native API is unavailable; use its durable result');
+          if (waiting) return { nativeRunId: id, nativeSessionId, status: 'waiting_for_approval', approval: waiting };
           return { nativeRunId: id, nativeSessionId, status: 'completed', output: fixtureReply };
         },
         async *followEvents(id, after) {
@@ -535,13 +559,69 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         workerProcess = child;
         return child;
       };
+      const approver = async (enabled: boolean) => sql`UPDATE harniqo.project_memberships SET can_approve=${enabled}
+        WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(owner);
+      const inbox = '/v1/workbench/approvals';
+      await approver(true);
+      startWorkerProcess();
+      type Pending = { id: string; run_id: string; attempt_id: string; parameters_sha256: string; action_summary: string;
+        binding: { platform_epoch: string; lease_generation: number }; revision: number; state: string };
+      const pollApproval = async () => {
+        for (let i = 0; i < 90; i++) {
+          const result = await http(inbox, otherPrincipal);
+          assert.equal(result.status, 200);
+          const { items } = await result.json() as { items: { request: Pending }[] };
+          const current = items.find(item => item.request.state === 'pending');
+          if (current) return current.request;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw new Error('approval_missing');
+      };
+      const firstApproval = await pollApproval();
+      await stopWorkerProcess('SIGKILL');
+      assert.deepEqual(await pollApproval(), firstApproval);
+      assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });
+      assert.equal(firstApproval.run_id, receipt.run_id);
+      assert.match(firstApproval.action_summary, /result\.txt/);
+      assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),
+        { run: { state: 'waiting_approval' }, pending_approvals: [firstApproval] });
+      assert.equal((await http(runPath(receipt.run_id), otherPrincipal)).status, 404);
+      const answer = (a: Pending, decision: string) => ({ attempt_id: a.attempt_id, binding: a.binding,
+        expected_request_revision: a.revision, parameters_sha256: a.parameters_sha256, decision });
+      const respondPath = (a: Pending) => projectPath + '/approvals/' + a.id + '/responses';
+      const url = respondPath(firstApproval);
+      const denial = answer(firstApproval, 'deny');
+      assert.equal((await http(url, bearer, denial, randomUUID())).status, 403);
+      await approver(false);
+      assert.equal((await http(url, otherPrincipal, denial, randomUUID())).status, 403);
+      await approver(true);
+      assert.equal((await http(url.replace(projectId, randomUUID()), otherPrincipal, denial, randomUUID())).status, 403);
+      for (const mismatch of [{ attempt_id: randomUUID() }, { parameters_sha256: '0'.repeat(64) },
+        { binding: { ...denial.binding, lease_generation: denial.binding.lease_generation + 1 } }, { expected_request_revision: 2 }]) {
+        assert.equal((await http(url, otherPrincipal, { ...denial, ...mismatch }, randomUUID())).status, 410);
+      }
+      const keys = [randomUUID(), randomUUID()];
+      const responses = await Promise.all(keys.map(k => http(url, otherPrincipal, denial, k)));
+      assert.deepEqual(responses.map(r => r.status).sort(), [202, 410]);
+      const winner = responses.findIndex(r => r.status === 202);
+      assert.deepEqual(await (await http(url, otherPrincipal, denial, keys[winner])).json(), await responses[winner]!.json());
+      assert.equal((await http(url, otherPrincipal, { ...denial, decision: 'allow' }, keys[winner])).status, 409);
       const initialWorker = startWorkerProcess();
+      const nextApproval = await pollApproval();
+      assert.notEqual(nextApproval.id, firstApproval.id);
+      assert.deepEqual(deliveries, ['deny']);
+      assert.equal((await http(respondPath(nextApproval), otherPrincipal, answer(nextApproval, 'allow'), randomUUID())).status, 202);
       await Promise.race([
         artifactPutPending,
         once(initialWorker, 'exit', { signal: AbortSignal.timeout(10_000) }).then(() => {
           throw new Error('fixture_worker_exited_before_artifact_write');
         }),
       ]);
+      assert.deepEqual(deliveries, ['deny', 'allow']);
+      const seen = await (await http(inbox, otherPrincipal)).json() as { items: { delivery: string; decided_by: string }[] };
+      assert.equal(seen.items.length, 2);
+      assert.ok(seen.items.every(item => item.delivery === 'received' && item.decided_by === otherPrincipalId));
+      await approver(false);
       assert.equal(writerStopped, true, 'the exact native writer must stop before any artifact PUT');
       const beforeCrash = await (await http(runPath(receipt.run_id), bearer)).json() as {
         run: { id: string; state: string; active_attempt_id: string };

@@ -6305,6 +6305,58 @@
         "transfer"
       ],
       "additionalProperties": false
+    },
+    "ApprovalInbox": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "request": {
+                "$ref": "#/$defs/ApprovalRequest"
+              },
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "accepted",
+                  "unconfirmed",
+                  "received",
+                  "invalidated"
+                ]
+              },
+              "decided_by": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "decided_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              }
+            },
+            "required": [
+              "request",
+              "delivery"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -3846,6 +3846,60 @@
         },
         "description": "List the original input files eligible for explicit transfer from this Run."
       }
+    },
+    "/v1/workbench/approvals": {
+      "get": {
+        "operationId": "listWorkbenchApprovals",
+        "responses": {
+          "200": {
+            "description": "Current and recently resolved tool approvals visible to the authenticated project approver.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalInbox"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -10170,6 +10224,58 @@
           "summary",
           "source_prompt",
           "transfer"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalInbox": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                },
+                "delivery": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "accepted",
+                    "unconfirmed",
+                    "received",
+                    "invalidated"
+                  ]
+                },
+                "decided_by": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "decided_at": {
+                  "$ref": "#/components/schemas/Timestamp"
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny"
+                  ]
+                }
+              },
+              "required": [
+                "request",
+                "delivery"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "items"
         ],
         "additionalProperties": false
       }

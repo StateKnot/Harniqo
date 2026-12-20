@@ -7062,6 +7062,73 @@
         }
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "valid-ApprovalInbox",
+      "schema": "ApprovalInbox",
+      "valid": true,
+      "instance": {
+        "items": [
+          {
+            "request": {
+              "id": "00000000-0000-4000-8000-000000000018",
+              "scope": {
+                "organization_id": "00000000-0000-4000-8000-000000000001",
+                "project_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "run_id": "00000000-0000-4000-8000-000000000004",
+              "attempt_id": "00000000-0000-4000-8000-000000000005",
+              "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+              "binding": {
+                "platform_epoch": "00000000-0000-4000-8000-000000000003",
+                "lease_generation": 1
+              },
+              "revision": 1,
+              "expires_at": "2026-10-29T01:00:00Z",
+              "tool_call_id": "synthetic-tool-call-1",
+              "tool_name": "write_file",
+              "action_summary": "Write a synthetic conformance file",
+              "parameters_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "state": "pending"
+            },
+            "delivery": "waiting"
+          }
+        ]
+      }
+    },
+    {
+      "id": "deny-ApprovalInbox",
+      "schema": "ApprovalInbox",
+      "valid": false,
+      "instance": {
+        "items": [
+          {
+            "request": {
+              "id": "00000000-0000-4000-8000-000000000018",
+              "scope": {
+                "organization_id": "00000000-0000-4000-8000-000000000001",
+                "project_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "run_id": "00000000-0000-4000-8000-000000000004",
+              "attempt_id": "00000000-0000-4000-8000-000000000005",
+              "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+              "binding": {
+                "platform_epoch": "00000000-0000-4000-8000-000000000003",
+                "lease_generation": 1
+              },
+              "revision": 1,
+              "expires_at": "2026-10-29T01:00:00Z",
+              "tool_call_id": "synthetic-tool-call-1",
+              "tool_name": "write_file",
+              "action_summary": "Write a synthetic conformance file",
+              "parameters_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "state": "pending"
+            },
+            "delivery": "always"
+          }
+        ]
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

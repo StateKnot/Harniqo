@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -571,6 +571,38 @@ async function jsonResponse(response: Response): Promise<Record<string, unknown>
   }
 }
 
+function parseApproval(raw: unknown) {
+  const row = object(raw);
+  const request = object(row.request);
+  const scope = object(request.scope);
+  const lease = object(request.binding);
+  const delivery = row.delivery;
+  const expiresAt = usageTime(request.expires_at);
+  if (request.tool_name !== 'harniqo_write_output' || typeof request.action_summary !== 'string'
+    || !request.action_summary.trim() || request.action_summary.length > 2048 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(request.action_summary)
+    || typeof request.parameters_sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(request.parameters_sha256) || !expiresAt
+    || (delivery !== 'waiting' && delivery !== 'received' && delivery !== 'unconfirmed'
+      && delivery !== 'accepted' && delivery !== 'invalidated')
+    || (delivery === 'waiting') !== (request.state === 'pending')) throw new WorkbenchError('invalid_workbench_response');
+  const item: ToolApproval = {
+    id: identifier(request.id), projectId: identifier(scope.project_id), attemptId: identifier(request.attempt_id),
+    runId: identifier(request.run_id), runtimeId: identifier(request.runtime_instance_id), expiresAt, delivery,
+    summary: request.action_summary, digest: request.parameters_sha256,
+  };
+  if (row.decision !== undefined) {
+    const when = usageTime(row.decided_at);
+    if (!when || delivery === 'waiting' || (row.decision !== 'allow' && row.decision !== 'deny')) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    item.decision = row.decision;
+    item.decidedBy = identifier(row.decided_by);
+    item.decidedAt = when;
+  } else if (delivery !== 'waiting' && delivery !== 'invalidated') throw new WorkbenchError('invalid_workbench_response');
+  const path = '/v1/organizations/' + identifier(scope.organization_id) + '/projects/' + item.projectId + '/approvals/' + item.id + '/responses';
+  return { item, path, revision: configurationNumber(request.revision, 1),
+    binding: { platform_epoch: identifier(lease.platform_epoch), lease_generation: configurationNumber(lease.lease_generation, 1) } };
+}
+
 function projectPath(target: Target): string {
   return `/v1/organizations/${target.organization_id}/projects/${target.project_id}`;
 }
@@ -587,6 +619,9 @@ export class DesktopWorkbench {
   // A terminal reader no longer needs a stream, but its detail, files and
   // usage still depend on the scoped location until the renderer leaves.
   private readonly terminalReaders = new Map<string, string>();
+  private approvals = new Map<string, { item: ToolApproval; path: string; revision: number;
+    binding: { platform_epoch: string; lease_generation: number } }>();
+  private approvalRead = 0;
   private readonly managedTargets = new Map<string, string>();
   private readonly changingAdmission = new Set<string>();
   private readonly runs = new Map<string, RunLocation>();
@@ -622,6 +657,7 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.targets.clear();
     this.branches.clear();
+    this.approvals.clear();
     this.managedTargets.clear();
     this.projectScopes.clear();
     this.managementPage = undefined;
@@ -645,6 +681,10 @@ export class DesktopWorkbench {
       cache: 'no-store',
     });
     if (response.status === expectedStatus) return response;
+    if (response.status === 410 && path.includes('/approvals/')) {
+      await response.body?.cancel();
+      throw new WorkbenchError('approval_expired');
+    }
     if (response.status === 410 && /\/(?:events|stream)$/u.test(new URL(path, this.origin).pathname)) {
       const problem = await jsonResponse(response);
       if (problem.code === 'CURSOR_EXPIRED' && problem.retry_class === 'after_reconciliation') {
@@ -1087,6 +1127,44 @@ export class DesktopWorkbench {
     const branch = typeof expected === 'string' ? this.branches.get(expected)?.target : undefined;
     if (!branch || branch.id !== id || projectPath(branch) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
     return branch;
+  }
+
+  listApprovals(cursor: unknown) {
+    return this.result(async () => {
+      const read = ++this.approvalRead;
+      await this.negotiate();
+      const data = await this.request('/v1/workbench/approvals?' + directoryQuery(cursor), 200);
+      if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+      const page = new Map<string, ReturnType<typeof parseApproval>>();
+      const items = data.items.map(raw => {
+        const entry = parseApproval(raw);
+        page.set(entry.item.id, entry);
+        return entry.item;
+      });
+      const nextCursor = directoryCursor(cursor, items.map(a => a.id), data.next_cursor ?? null);
+      if (read !== this.approvalRead || this.signal.signal.aborted) throw new WorkbenchError('approval_expired');
+      this.approvals = page;
+      return { items, nextCursor };
+    });
+  }
+
+  respondApproval(id: unknown, digest: unknown, decision: unknown) {
+    return this.result(async () => {
+      const entry = typeof id === 'string' ? this.approvals.get(id) : undefined;
+      if (!entry || entry.item.delivery !== 'waiting' || entry.item.digest !== digest
+        || Date.parse(entry.item.expiresAt) <= Date.now() || (decision !== 'allow' && decision !== 'deny')) {
+        throw new WorkbenchError('approval_expired');
+      }
+      this.approvals.delete(entry.item.id);
+      const receipt = await this.request(entry.path, 202, {
+        method: 'POST', headers: { 'idempotency-key': randomUUID(), 'content-type': 'application/json' },
+        body: JSON.stringify({ attempt_id: entry.item.attemptId, binding: entry.binding,
+          expected_request_revision: entry.revision, parameters_sha256: digest, decision }),
+      });
+      if (receipt.interaction_id !== id || receipt.run_id !== entry.item.runId || receipt.decision_status !== 'accepted'
+        || !usageTime(receipt.accepted_at)) throw new WorkbenchError('invalid_workbench_response');
+      return { commandId: identifier(receipt.command_id) };
+    });
   }
 
   listBranches(id: unknown, cursor: unknown) {

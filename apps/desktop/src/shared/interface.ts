@@ -45,6 +45,8 @@ export interface DesktopInterface {
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
+  readonly listApprovals: (cursor?: string) => Promise<WorkspaceResult<{ items: ToolApproval[]; nextCursor: string | null }>>;
+  readonly respondApproval: (id: string, digest: string, decision: 'allow' | 'deny') => Promise<WorkspaceResult<{ commandId: string }>>;
   readonly listSessionBranches: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ branches: BranchRef[]; nextCursor: string | null }>>;
   readonly readSessionBranch: (deploymentId: string, sessionId: string) => Promise<WorkspaceResult<{ branch: SessionBranch }>>;
   readonly readBranchInputs: (runId: string) => Promise<WorkspaceResult<{ files: BranchFile[] }>>;
@@ -66,6 +68,12 @@ export interface DesktopInterface {
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
+
+export type ToolApproval = {
+  id: string; runId: string; attemptId: string; projectId: string; runtimeId: string; expiresAt: string;
+  summary: string; digest: string; delivery: 'waiting' | 'accepted' | 'received' | 'unconfirmed' | 'invalidated';
+  decision?: 'allow' | 'deny'; decidedBy?: string; decidedAt?: string;
+};
 
 export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -367,6 +375,8 @@ export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+export const LIST_APPROVALS_CHANNEL = 'harniqo:list-approvals';
+export const RESPOND_APPROVAL_CHANNEL = 'harniqo:respond-approval';
 export const LIST_SESSION_BRANCHES_CHANNEL = 'harniqo:list-session-branches';
 export const READ_SESSION_BRANCH_CHANNEL = 'harniqo:read-session-branch';
 export const READ_BRANCH_INPUTS_CHANNEL = 'harniqo:read-branch-inputs';

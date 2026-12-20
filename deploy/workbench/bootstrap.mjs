@@ -214,14 +214,15 @@ async function withMigrator(directory, operation) {
   }
 }
 
-export async function changeDeploymentPermission(client, args) {
+export async function changeDeploymentPermission(client, args, approval = false) {
+  const column = approval ? 'can_approve' : 'can_manage_deployments';
   const [action, organizationId, projectId, principalId] = args;
   const scope = [organizationId, projectId, principalId];
   if (args.length !== 4 || !['grant', 'revoke'].includes(action)
     || !scope.every(id => typeof id === 'string' && id.length === 36 && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))) {
     throw new Error('EXPECTED_GRANT_OR_REVOKE_AND_EXACT_ORG_PROJECT_PRINCIPAL');
   }
-  const member = await client.query(`SELECT can_read, can_manage_deployments FROM harniqo.project_memberships
+  const member = await client.query(`SELECT can_read, ${column} FROM harniqo.project_memberships
     WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 FOR UPDATE`, scope);
   if (member.rowCount !== 1) throw new Error('PROJECT_MEMBER_NOT_FOUND');
   const granted = action === 'grant';
@@ -231,13 +232,13 @@ export async function changeDeploymentPermission(client, args) {
       WHERE organization_id=$1 AND principal_id=$2 AND enabled LIMIT 1 FOR SHARE`, [organizationId, principalId]);
     if (!identity.rowCount) throw new Error('ENABLED_ORGANIZATION_IDENTITY_REQUIRED');
   }
-  const changed = member.rows[0].can_manage_deployments !== granted;
+  const changed = member.rows[0][column] !== granted;
   if (changed) {
-    const updated = await client.query(`UPDATE harniqo.project_memberships SET can_manage_deployments=$4
-      WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 RETURNING can_manage_deployments`, [...scope, granted]);
-    if (updated.rowCount !== 1 || updated.rows[0].can_manage_deployments !== granted) throw new Error('MEMBERSHIP_UPDATE_FAILED');
+    const updated = await client.query(`UPDATE harniqo.project_memberships SET ${column}=$4
+      WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 RETURNING ${column}`, [...scope, granted]);
+    if (updated.rowCount !== 1 || updated.rows[0][column] !== granted) throw new Error('MEMBERSHIP_UPDATE_FAILED');
   }
-  return { changed, organizationId, projectId, principalId, canManageDeployments: granted };
+  return { changed, organizationId, projectId, principalId, [approval ? 'canApprove' : 'canManageDeployments']: granted };
 }
 
 async function main() {
@@ -277,10 +278,10 @@ async function main() {
     const spec = JSON.parse(await privateText(args[0]));
     return withMigrator(directory, client => bindConfiguration(client, spec));
   }
-  if (seedPath === 'deployment-permission' || seedPath === 'configuration-option') {
+  if (seedPath === 'deployment-permission' || seedPath === 'approval-permission' || seedPath === 'configuration-option') {
     stage = seedPath;
     return withMigrator(directory, client => seedPath === 'configuration-option'
-      ? manageConfigurationOption(client, args, privateText) : changeDeploymentPermission(client, args));
+      ? manageConfigurationOption(client, args, privateText) : changeDeploymentPermission(client, args, seedPath === 'approval-permission'));
   }
   if (args.length) throw new Error('EXPECTED_DIRECTORY_AND_SEED');
   const seed = JSON.parse(await privateText(seedPath));

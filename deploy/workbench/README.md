@@ -53,6 +53,19 @@ In the desktop, open **项目部署管理**, select the project, give the Hermes
 
 To withdraw a project template use `configuration-option withdraw "$ORG_ID" "$PROJECT_ID" project "$OPTION_ID"` with the same bootstrap prefix. Once withdrawn, only a new project approval can restore that template. The deployment-specific command cannot enable it.
 
+## Approve output files
+
+Apply migration 046 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
+
+Project maintainers with deployment management permission can decide. To grant a separate approver access to the project inbox without giving them session or deployment management rights, use the existing bootstrap on the deployment host.
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  approval-permission grant "$ORG_ID" "$PROJECT_ID" "$PRINCIPAL_ID"
+```
+
+Use `revoke` to remove the separate grant. Removing project read access clears both grants. In **Harness 工作台 → 工具审批**, check the Run, target, content digest and deadline. Choose **拒绝** or **仅允许本次写入**. The platform accepts a single decision within 40 seconds of first observation. The native tool enforces its own 45 second timeout. An unconfirmed dispatch is never retried automatically. A delivery receipt confirms the decision, while the Run's artifacts show published files. The inbox shows recent outcomes for five minutes after expiry. The database retains the decision and audit history.
+
 ## Assign a deployment manager
 
 Apply migration 014 with the existing bootstrap command before granting deployment management. The initial value of `project_memberships.can_manage_deployments` is false for existing and newly seeded accounts. A deployment administrator grants this permission to the designated project Maintainer using the private workbench directory on the deployment host. Take the organization and project UUIDs from the installed profile and the principal UUID from the verified identity mapping for the intended member.
@@ -112,7 +125,7 @@ The desktop marks these amounts as estimates. It uses the actual served model on
 
 ## Project spending and reconciliation
 
-Apply migrations through 045 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
+Apply migrations through 046 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
 
 Use the existing migrator account through bootstrap. Keep each input in an owner-only file. These commands write Harniqo accounting records only. They do not initiate payment or retrieve invoices.
 

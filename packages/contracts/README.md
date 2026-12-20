@@ -2,6 +2,10 @@
 
 M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确定的生命周期。M1-06 已实现公开的身份发现，其他接口按任务清单交付。[契约 manifest](manifest.json) · [控制面身份发现](../../apps/control-plane/README.md)
 
+## 工具审批
+
+项目审批员或维护者使用 `GET /v1/workbench/approvals` 获取待处理请求和近期处理结果。提交者在自己的 Run 快照中读取 `pending_approvals`，提交权限本身不授予审批权。响应时沿用请求的 Attempt、租约、版本及参数摘要，向项目下的 `POST .../approvals/{approval_id}/responses` 提交一次性决定和幂等键。202 仅确认平台接收。执行端接收后状态为 `received`，回执不确定时为 `unconfirmed`。发生失效或冲突后重新读取请求。
+
 ## 工具和子任务进度
 
 `tool.started` 支持带摘要及参数摘要值的完整事件。Hermes 只报告调用标识与工具名，使用 `parameters_observed=false` 分支，禁止附带参数摘要值或预览。此分支仅用于展示，不能据此批准动作。`subtask.updated` 只记录子任务标识和状态，原生完成事件缺少可识别结果时显示未知。客户端按平台事件序号重放，子任务结果不决定父任务结果。

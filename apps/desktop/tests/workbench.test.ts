@@ -434,3 +434,41 @@ test('a branch keeps its own session across catalog refresh and only submits the
   assert.deepEqual(chosen,[transferId,emptyId]);
   workspace.close();
 });
+
+test('approval IPC only responds to a read, unexpired item and binds the exact decision to its lease and digest', async () => {
+  const digest = 'f'.repeat(64);
+  const binding = { platform_epoch: revision, lease_generation: 7 };
+  let posts = 0;
+  const transport: typeof fetch = async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (pathname === '/v1/workbench/approvals') return Response.json({ items: [{ delivery: 'waiting', request: {
+      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+      revision: 1, runtime_instance_id: deployment, expires_at: new Date(Date.now() + 20_000).toISOString(),
+      tool_name: 'harniqo_write_output', action_summary: '发布 result.txt', parameters_sha256: digest, state: 'pending',
+    } }] });
+    posts++;
+    assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/approvals/' + key + '/responses');
+    assert.equal(init?.method, 'POST');
+    assert.ok(new Headers(init?.headers).get('idempotency-key'));
+    assert.deepEqual(JSON.parse(String(init?.body)), { binding, attempt_id: firstSession, expected_request_revision: 1,
+      parameters_sha256: digest, decision: 'allow' });
+    if (posts === 2) return Response.json({ code: 'INTERACTION_EXPIRED' }, { status: 410 });
+    return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+      accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+  };
+  const client = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, transport, build);
+  const expired = { ok: false, error: 'approval_expired' };
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  const page = await client.listApprovals(undefined);
+  assert.ok(page.ok && page.items[0]?.runId === run);
+  assert.deepEqual(await client.respondApproval(key, '0'.repeat(64), 'allow'), expired);
+  assert.deepEqual(await client.respondApproval(key, digest, 'always'), expired);
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), { ok: true, commandId: otherSession });
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  await client.listApprovals(undefined);
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  assert.equal(posts, 2);
+  client.close();
+});
