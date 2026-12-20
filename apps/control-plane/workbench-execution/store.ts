@@ -284,7 +284,9 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
       SELECT r.organization_id, r.project_id, r.principal_id, r.id, ${attemptId}, b.workspace_id,
         b.execution_target_id, b.deployment_revision_id, b.runtime_instance_id, b.harness_release_id,
         b.platform_epoch, b.instance_generation,
-        CASE WHEN t.harness='openclaw' THEN 'agent:main:harniqo-' ELSE 'harniqo_' END || r.session_id::text
+        CASE t.harness WHEN 'opencode' THEN t.opencode_session_id
+          WHEN 'openclaw' THEN 'agent:main:harniqo-' || r.session_id::text
+          WHEN 'hermes' THEN 'harniqo_' || r.session_id::text END
       FROM harniqo.runs r JOIN harniqo.run_targets t USING(organization_id,project_id,principal_id,session_id)
       JOIN harniqo.hermes_execution_bindings b ON
         (b.organization_id, b.project_id, b.principal_id, b.execution_target_id, b.deployment_revision_id, b.workspace_id) =

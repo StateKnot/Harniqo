@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PassThrough } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile, stat, chmod } from 'node:fs/promises';
+import { rename, mkdir, mkdtemp, readFile, realpath, rm, writeFile, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pairDevice } from './openclaw-entrypoint.mjs';
@@ -12,7 +12,11 @@ import { openHermesConnector } from '../../apps/runner/hermes-connector/index.ts
 import { provision,publish } from './openclaw-provision.mjs';
 import { bindingKeys } from '../../apps/control-plane/workbench-worker/managed-targets.ts';
 import { Transcript } from '../../apps/runner/hermes-connector/openclaw.fixture.ts';
-import { openClawImages } from '../../apps/runner/hermes-connector/docker-authority.ts';
+import * as code from './opencode-provision.mjs';
+import { OpenCodeFixture } from '../../apps/runner/hermes-connector/opencode.fixture.ts';
+import { verifyOpenCodeRuntime } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
+import { OpenCodeAdapter } from '../../packages/adapters/opencode/adapter.ts';
+import { openClawImages, openCodeImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
 import { verifyOpenClawRuntime } from '../../apps/runner/hermes-connector/openclaw-runtime.ts';
 import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
 
@@ -170,4 +174,79 @@ test('deployment refuses reserved port, admin scope and never publishes unverifi
   }}),/DEVICE_REJECTED/u);
   assert.deepEqual(calls.map(c=>c[0]),['image','network']);
   for (const name of ['connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
+});
+
+for (const stopped of [true,false]) test('OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped,async t=>{
+  const {root,run,spec,put,calls,secret}=await setup(t,false);
+  const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
+  const seed=await load('seed.json');
+  seed.profile.harness='opencode';
+  await rename(join(root,'seed.json'),join(root,'seed-input.json'));
+  await put('seed-input.json',JSON.stringify(seed));
+  spec.imageId=openCodeImage;
+  spec.nativePort=10085;
+  await put('deployment.json',JSON.stringify(spec));
+  const server=new OpenCodeFixture();
+  t.after(()=>server.close());
+  const docker=async(...args)=>{
+    if (!['start','stop','inspect'].includes(args[0])) return run(...args);
+    calls.push(args);
+    const id='c'.repeat(64);
+    assert.equal(args.at(-1),id);
+    if (args[0]==='start') {
+      server.password=await readFile(join(root,'native-api-token'),'utf8');
+      await server.listen({},spec.nativePort);
+    }
+    return args[0]==='inspect'?id+(stopped?' false 0':' true 5'):id;
+  };
+  const verify=async config=>{
+    const args=calls.find(args=>args[0]==='create');
+    assert.equal(args.at(-1),openCodeImage);
+    assert.ok(args.includes('127.0.0.1:10085:4096'));
+    assert.ok(!args.includes('--entrypoint'));
+    assert.ok(!JSON.stringify(args).includes(secret));
+    const facts={entrypoint:['python3','/opt/harniqo/entrypoint.py'],cmd:null,workdir:'/data/workspace',
+      user:args[args.indexOf('--user')+1],network:spec.networkId,networkId:spec.networkId,
+      modelDigest:args.find(a=>a.startsWith('org.harniqo.model-sha256=')).split('=')[1],
+      ports:{'4096/tcp':[]},publishAll:false,tmpfs:{'/tmp':'rw'},
+      mounts:args.filter(a=>a.startsWith('type=bind')).map(a=>{
+        const [,src,dst,mode]=a.split(',');
+        return {Type:'bind',Source:src.slice(4),Destination:dst.slice(4),RW:mode!=='readonly'};
+      })};
+    const check=changes=>verifyOpenCodeRuntime({...facts,...changes},config.workspaceDirectory,config.opencodeModel,server.password);
+    await check({});
+    for (const change of [{entrypoint:['sh']},{modelDigest:'other'},{ports:{'18789/tcp':[]}},
+      {mounts:facts.mounts.map(m=>({...m,RW:true}))}]) await assert.rejects(check(change),/access_denied/u);
+    return true;
+  };
+  if (!stopped) {
+    await assert.rejects(code.provision(root,{run:docker,verify}),/STOP_UNCONFIRMED/u);
+    for (const name of ['seed.json','connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
+    return;
+  }
+  const result=await code.provision(root,{run:docker,verify});
+  assert.equal(result.nativeSessionId,server.id);
+  assert.equal((await load('seed.json')).profile.opencodeSessionId,server.id);
+  assert.deepEqual(calls.map(c=>c[0]),['image','network','create','start','stop','inspect']);
+  await assert.rejects(code.provision(root,{run:docker,verify}),/ALREADY_INITIALIZED/u);
+  const config=await load('connector.json');
+  const adapter=new OpenCodeAdapter({...config,origin:config.nativeOrigin,model:config.opencodeModel,
+    nativeSessionId:config.opencodeSessionId,password:server.password});
+  await adapter.attach(server.id);
+  assert.equal(server.creates,1);
+  const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
+  const registry=join(root,'registry');
+  await mkdir(registry,{mode:0o700});
+  const refuse=async()=>{throw Error('no execution during publication');};
+  const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
+    stateDirectory:config.stateDirectory,hermes:adapter,harness:'opencode',authority:{ready:async()=>true,authorize:refuse,
+      authorizeStop:refuse,requestStop:refuse,confirmTerminal:refuse,authorizeInteraction:refuse,hasNativeSession:refuse}});
+  try {
+    await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
+    assert.equal((await code.publish(root,registry)).registered,true);
+    assert.equal((await load('registry/'+result.runtimeInstanceId+'.json')).harness,'opencode');
+    seed.profile.opencodeSessionId='ses_'+'a'.repeat(26);
+    await put('seed.json',JSON.stringify(seed));
+    await assert.rejects(code.publish(root,registry),/TARGET_BINDING_MISMATCH/u);
+  } finally {await service.close();adapter.close();}
 });

@@ -83,7 +83,7 @@ function identifier(value: unknown): string {
 
 function parseTarget(value: unknown): Target {
   const target = object(value);
-  if ((target.harness !== 'hermes' && target.harness !== 'openclaw') || typeof target.name !== 'string' || !target.name.trim()
+  if ((target.harness !== 'hermes' && target.harness !== 'openclaw' && target.harness !== 'opencode') || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
     || (target.has_previous_sessions !== undefined && typeof target.has_previous_sessions !== 'boolean')
@@ -528,7 +528,7 @@ function usageRecord(value: unknown): HarnessUsageRecord {
   let measurement: HarnessUsageRecord['measurement'];
   if (raw.source === 'unavailable' && raw.precision === 'unknown' && raw.tokens === undefined) {
     measurement = { source: raw.source };
-  } else if ((raw.source === 'hermes_admission_usage' || raw.source === 'openclaw_history_usage') && raw.precision === 'actual') {
+  } else if ((raw.source === 'hermes_admission_usage' || raw.source === 'openclaw_history_usage' || raw.source === 'opencode_message_usage') && raw.precision === 'actual') {
     const fields = Object.entries(object(raw.tokens));
     if (!fields.length) throw new WorkbenchError('invalid_workbench_response');
     const tokens: { input?: number; output?: number; total?: number } = {};

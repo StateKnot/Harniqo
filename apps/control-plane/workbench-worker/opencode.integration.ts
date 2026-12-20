@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { sql, type Kysely } from 'kysely';
+import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts';
+import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
+import { OpenCodeFixture } from '../../runner/hermes-connector/opencode.fixture.ts';
+import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
+import { targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { loadHermesWorker } from '../hermes-worker-runtime.ts';
+
+export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment) {
+  const server=new OpenCodeFixture();
+  try {
+    await exercise(owner,env,server);
+  } finally { server.close(); }
+}
+
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture) {
+  const {organizationId,http,bearer}=env;
+  const target=targetFixture(env);
+  const {b,projectId,sid,deployment}=target;
+  const options=await server.listen(b,10086);
+  const {model}=options;
+  const session=await new OpenCodeServer(options).createSession(AbortSignal.timeout(5000));
+  await publishTarget(owner,env,target,{harness:'opencode',session});
+  const dir=join(env.temp,'opencode-connector-'+sid);
+  await mkdir(dir,{mode:0o700});
+  initializeConnectorState(dir);
+  const native=new OpenCodeAdapter({...options,stateDirectory:dir,nativeSessionId:session});
+  const cert=await readFile(env.certPath), key=await readFile(env.keyPath);
+  const grant=async()=>({expiresAt:Date.now()+30000});
+  const connector=openHermesConnector({tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'opencode',hermes:native,
+    controllerFingerprint256:new X509Certificate(cert).fingerprint256,authority:{
+      ready:signal=>native.ready(signal),authorize:grant,authorizeInteraction:grant,authorizeStop:grant,requestStop:async(identity,nativeRunId,signal)=>{
+        const result=await native.inspect(nativeRunId,identity.nativeSessionId,signal);
+        if (result.status!=='completed' || server.active) return null;
+        const servedModel=native.writerExited(nativeRunId,identity.nativeSessionId);
+        assert.equal(servedModel,model);
+        return {nativeRunId,writerExited:true,servedModel};
+      },
+      hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
+      confirmTerminal:async(_identity,nativeRunId)=>({nativeRunId,writerExited:true,servedModel:model}),
+    }});
+  let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      connector.server.once('error',reject);
+      connector.server.listen(10079,'127.0.0.1',resolve);
+    });
+    const configPath=join(env.temp,'opencode-worker.json');
+    await writeFile(configPath,JSON.stringify({targets:[{binding:b,harness:'opencode',origin:'https://127.0.0.1:10079',
+      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
+    worker=await loadHermesWorker(configPath,env.workerDatabase);
+    const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
+    const sessions=path+'/sessions/'+sid;
+    assert.equal((await http(sessions+'/capabilities',env.other)).status,403);
+    const targets=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
+    assert.equal(targets.deployments.find(t=>t.id===deployment)?.harness,'opencode');
+    const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
+      input_snapshot_id:b.inputSnapshotId,budget_policy_id:b.budgetPolicyId,prompt:'test'};
+    const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
+    for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
+    for (const n of [1,2]) {
+      const response=await send('相同指令',n===1?['new_session']:['native_resume']);
+      assert.equal(response.status,202);
+      const {run_id}=await response.json() as {run_id:string};
+      const run=path+'/runs/'+run_id;
+      const deadline=Date.now()+12000;
+      while (!server.active && Date.now()<deadline) await delay(50);
+      assert.ok(server.active,'OpenCode command did not reach Server');
+      assert.deepEqual(server.prompts[n-1]?.parts,[{type:'text',text:'相同指令'}]);
+      assert.deepEqual(server.prompts[n-1]?.model,{providerID:'harniqo',modelID:model});
+      const text='已处理第'+n+'轮';
+      server.finish(text,n*10);
+      for (;;) {
+        const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output:{text:string}};
+        if (snapshot.run.state==='succeeded') {
+          assert.equal(snapshot.output.text,text);
+          assert.partialDeepStrictEqual(snapshot,{run:{native_session:{native_id:session}}});
+          break;
+        }
+        if (Date.now()>=deadline) {
+          const {rows}=await sql<{reason:string|null}>`SELECT platform->'payload'->>'reason' AS reason FROM harniqo.run_events
+            WHERE run_id=${run_id} AND platform IS NOT NULL ORDER BY seq DESC LIMIT 1`.execute(owner);
+          assert.fail('OpenCode turn '+n+' state '+snapshot.run.state+' '+String(rows[0]?.reason));
+        }
+        await delay(50);
+      }
+      assert.partialDeepStrictEqual(await (await http(run+'/usage',bearer)).json(),
+        {records:[{source:'opencode_message_usage',tokens:{total:n*10}}]});
+      const page=await (await http('/v1/workbench/tasks',bearer)).json() as {items:{id:string;target:{harness:string}}[]};
+      assert.equal(page.items.find(item=>item.id===run_id)?.target.harness,'opencode');
+    }
+    assert.equal(server.creates,1);
+    assert.equal(server.prompts.length,2);
+    assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
+  } finally {
+    await worker?.stop();
+    await connector.close();
+    native.close();
+  }
+}

@@ -1,5 +1,7 @@
 # Persistent workbench
 
+Migration 056 adds [dedicated OpenCode Server preparation](opencode.md), immutable native Session bindings and per-turn usage.
+
 For the OpenClaw development profile, see [dedicated Gateway setup](openclaw.md). Migrations 052 and 053 bind the Harness to each personal target and enforce runtime-specific admission and usage attribution. Existing targets retain Hermes. Migrations 054 and 055 add the immutable OpenClaw output approval profile and require matching evidence for it.
 
 The dedicated deployment uses a persistent PostgreSQL 17 volume and separate user services for the HTTPS API, trusted control worker and dedicated Hermes connector. The existing HTTP discovery and identity service can serve the same desktop client. Use the approved server port range and an immutable source checkout for all three services.

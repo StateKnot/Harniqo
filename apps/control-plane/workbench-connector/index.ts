@@ -16,7 +16,7 @@ export { HermesConnectorError } from './protocol.ts';
 
 export type HermesConnectorOptions = {
   outputApproval?:true;
-  harness?: 'hermes'|'openclaw';
+  harness?: 'hermes'|'openclaw'|'opencode';
   origin: string;
   ca: Buffer;
   cert: Buffer;
@@ -26,7 +26,7 @@ export type HermesConnectorOptions = {
 
 export type HermesConnectorFiles = {
   outputApproval?:true;
-  harness?: 'hermes'|'openclaw';
+  harness?: 'hermes'|'openclaw'|'opencode';
   origin: string;
   caFile: string;
   certFile: string;

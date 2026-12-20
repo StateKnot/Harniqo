@@ -20,6 +20,7 @@ export const openClawImages=[
   'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad',
   'sha256:27b4542156d3701cbfd013c538ec2548545973c13cc714144350ae80125d425c',
 ] as const;
+export const openCodeImage='sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c';
 const labelKeys = {
   organizationId: 'org.harniqo.organization-id',
   projectId: 'org.harniqo.project-id',
@@ -31,6 +32,7 @@ import { gatewayEnvironment, verifyMaterialization } from './configuration.ts';
 import type { MaterializedConfiguration } from './configuration.ts';
 
 export type DockerHermesAuthorityOptions = {
+  opencode?: import('../../../packages/adapters/opencode/adapter.ts').OpenCodeAdapter;
   openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   assignment: AssignmentIdentity;
   expiresAt: number;
@@ -59,6 +61,8 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const assignment = Object.freeze(parseAssignmentIdentity(options.assignment));
   const origin = URL.parse(options.nativeOrigin);
   if (process.platform !== 'linux' || !containerIdPattern.test(options.containerId) || !imageIdPattern.test(options.imageId)
+    || (options.opencode && (options.openclaw || options.imageId!==openCodeImage || !options.workspaceDirectory
+      || options.configurationProfile || options.workspaceGateway))
     || (options.openclaw && !openClawImages.some(id=>id===options.imageId))
     || !Number.isSafeInteger(options.expiresAt) || options.expiresAt <= 0
     || (!options.stopOnly && options.expiresAt <= Date.now())
@@ -79,7 +83,8 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     assignment, containerId, imageId: expectedImage, expiresAt, dockerBinary: docker,
     ...(options.awaitStart ? { awaitStart: true } : {}),
   });
-  const native = options.openclaw ?? new HermesAdapter({ origin: origin.origin, token: options.nativeToken, timeoutMs: 5000 });
+  const dedicated=options.opencode ?? options.openclaw;
+  const native = dedicated ?? new HermesAdapter({ origin: origin.origin, token: options.nativeToken, timeoutMs: 5000 });
   const nativeToken = options.nativeToken;
   const hostPort = origin.port;
   const labels = Object.entries(labelKeys).map(([field, label]) =>
@@ -92,16 +97,16 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
     + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
-    + (options.openclaw ? '"deviceId":{{json (index .Config.Labels "org.harniqo.device-id")}},'
+    + (dedicated ? '"deviceId":{{json (index .Config.Labels "org.harniqo.device-id")}},'
       + '"modelDigest":{{json (index .Config.Labels "org.harniqo.model-sha256")}},'
       + '"networkId":{{json (index .Config.Labels "org.harniqo.network-id")}},'
       + '"networks":{{json .NetworkSettings.Networks}},'
       + '"network":{{json .HostConfig.NetworkMode}},"ports":{{json .HostConfig.PortBindings}},'
       + '"publishAll":{{json .HostConfig.PublishAllPorts}},' : '')
-    + (options.configurationProfile || options.openclaw ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
+    + (options.configurationProfile || dedicated ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
       + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
       + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
-    + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : 8642}/tcp")}},"labels":{${labels}}}`;
+    + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : options.opencode ? 4096 : 8642}/tcp")}},"labels":{${labels}}}`;
 
   async function inspect(signal: AbortSignal): Promise<ContainerState> {
     let output: string;
@@ -152,7 +157,11 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       const {verifyOpenClawRuntime}=await import('./openclaw-runtime.ts');
       await verifyOpenClawRuntime(value,options.workspaceDirectory,options.openclaw,options.nativeToken);
     }
-    if ((options.configurationProfile || options.openclaw) && !options.stopOnly) {
+    if (options.opencode && !options.stopOnly) {
+      const {verifyOpenCodeRuntime}=await import('./opencode-runtime.ts');
+      await verifyOpenCodeRuntime(value,options.workspaceDirectory!,options.opencode.model,options.nativeToken);
+    }
+    if ((options.configurationProfile || dedicated) && !options.stopOnly) {
       // Reject entrypoint/argument/env overrides that could bypass the pinned
       // image's model reader. Keep all Docker output private to this process.
       const image = await execute(docker, ['--host','unix:///var/run/docker.sock','image','inspect','--format',
@@ -163,7 +172,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
           || JSON.stringify(env.sort()) !== JSON.stringify(value.environment.sort())) {
         throw new HermesConnectorError('access_denied');
       }
-      if (!options.openclaw && (JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
+      if (!dedicated && (JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
           || (value.cmd !== null && JSON.stringify(value.cmd) !== '[]') || value.workdir !== '/data/workspace'
           || typeof value.user !== 'string' || !/^[1-9][0-9]*(?::[1-9][0-9]*)?$/u.test(value.user)
           || !value.tmpfs || typeof value.tmpfs !== 'object' || Object.keys(value.tmpfs).some(key => key !== '/tmp'))) {
@@ -215,15 +224,15 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     async requestStop(actual, nativeRunId, signal) {
       signal.throwIfAborted();
       if (!sameAssignment(assignment, actual) || !/^run_[0-9a-f]{32}$/u.test(nativeRunId)) return null;
-      if (options.openclaw && (await inspect(signal)).running) {
+      if (dedicated && (await inspect(signal)).running) {
         // A native abort is best effort. Only the dedicated host can fence the writer.
-        await options.openclaw.abort(nativeRunId,actual.nativeSessionId,
+        await dedicated.abort(nativeRunId,actual.nativeSessionId,
           AbortSignal.any([signal,AbortSignal.timeout(1500)])).catch(()=>false);
       }
       // The connector verified the persisted native ID and recorded stop intent.
       // This authority only controls the immutable, assigned host container.
       if (!await stopContainer(signal)) return null;
-      const servedModel=options.openclaw?.writerExited(nativeRunId,actual.nativeSessionId);
+      const servedModel=dedicated?.writerExited(nativeRunId,actual.nativeSessionId);
       return { nativeRunId, writerExited: true, ...(servedModel ? { servedModel } : {}) };
     },
     async authorize(actual, signal) {
@@ -235,7 +244,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     },
     async hasNativeSession(actual, signal) {
       if (!inGrant(actual, signal) || !(await inspect(signal)).running) throw new HermesConnectorError('unavailable');
-      if (options.openclaw) return options.openclaw.hasNativeSession(actual.nativeSessionId,signal);
+      if (dedicated) return dedicated.hasNativeSession(actual.nativeSessionId,signal);
       const body = await new Promise<{ status: number; text: string }>((resolve, reject) => {
         const outgoing = request(new URL('/api/sessions/' + encodeURIComponent(actual.nativeSessionId), origin), {
           method: 'GET', headers: { authorization: 'Bearer ' + nativeToken, accept: 'application/json' },
@@ -286,7 +295,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       servedModel ??= observed?.model;
       if (!inGrant(actual, signal)) return null;
       if (!await stopContainer(signal)) return null;
-      options.openclaw?.writerExited(nativeRunId,actual.nativeSessionId);
+      dedicated?.writerExited(nativeRunId,actual.nativeSessionId);
       return { nativeRunId, writerExited: true, ...(servedModel ? { servedModel } : {}) };
     },
   };

@@ -7,38 +7,15 @@ import { sql, type Kysely } from 'kysely';
 import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { Transcript, token, model } from '../../runner/hermes-connector/openclaw.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
+import { targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
-export async function verifyOpenClaw(owner:Kysely<unknown>,env:{
-  organizationId:string;principalId:string;epoch:string;ownerUrl:URL;temp:string;certPath:string;keyPath:string;
-  workerDatabase:string;bearer:string;other:string;http:(path:string,token?:string,body?:unknown,key?:string)=>Promise<Response>;
-},approval=false) {
-  const {organizationId,principalId,epoch,http,bearer}=env;
-  const session='agent:main:harniqo-'+randomUUID();
-  const projectId=randomUUID(),sid=session.slice('agent:main:harniqo-'.length),deployment=randomUUID();
-  const b={organizationId,projectId,principalId,workspaceId:randomUUID(),executionTargetId:randomUUID(),
-    deploymentRevisionId:randomUUID(),configurationRevisionId:randomUUID(),budgetPolicyId:randomUUID(),runtimeInstanceId:randomUUID(),
-    harnessReleaseId:randomUUID(),platformEpoch:epoch,instanceGeneration:1,inputSnapshotId:randomUUID()};
-  await owner.transaction().execute(async tx=>{
-    await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
-      VALUES(${organizationId},${projectId},${principalId},true,true,${approval})`.execute(tx);
-    await sql`INSERT INTO harniqo.run_targets(organization_id,project_id,principal_id,session_id,workspace_id,deployment_id,
-      deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,harness,output_approval)
-      VALUES(${organizationId},${projectId},${principalId},${sid},${b.workspaceId},${deployment},'独立网关',${b.deploymentRevisionId},
-        ${b.configurationRevisionId},${b.inputSnapshotId},${b.budgetPolicyId},${b.executionTargetId},'openclaw',${approval})`.execute(tx);
-    await sql`INSERT INTO harniqo.hermes_execution_bindings(organization_id,project_id,principal_id,execution_target_id,
-      deployment_revision_id,workspace_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,enabled)
-      VALUES(${organizationId},${projectId},${principalId},${b.executionTargetId},${b.deploymentRevisionId},${b.workspaceId},
-        ${b.runtimeInstanceId},${b.harnessReleaseId},${epoch},1,true)`.execute(tx);
-    await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit=run_limit+2, concurrent_limit=concurrent_limit+1
-      WHERE organization_id=${organizationId}`.execute(tx);
-    await sql`INSERT INTO harniqo.workbench_project_budgets(organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
-      VALUES(${organizationId},${projectId},${b.budgetPolicyId},2,1)`.execute(tx);
-  });
-  await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
-    image_digest:'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',
-    [organizationId,projectId,sid,b.deploymentRevisionId],'openclaw');
+export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
+  const {organizationId,http,bearer}=env;
+  const target=targetFixture(env);
+  const {b,projectId,sid,deployment}=target;
+  const session='agent:main:harniqo-'+sid;
+  await publishTarget(owner,env,target,{harness:'openclaw',approval});
   const dir=join(env.temp,'oc-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);

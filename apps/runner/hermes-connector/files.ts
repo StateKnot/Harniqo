@@ -67,10 +67,10 @@ export class ConnectorFiles {
   readonly #state: string;
   readonly #workspaceTools:boolean;
   readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
-  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'='hermes',
+  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'='hermes',
     approved?:(attempt:string,file:ExecutionFile)=>boolean) {
     this.#approved=approved;
-    this.#workspaceTools=harness==='openclaw';
+    this.#workspaceTools=harness==='openclaw' || harness==='opencode';
     if (!workspaceDirectory.startsWith('/') || resolve(workspaceDirectory) !== workspaceDirectory) throw denied();
     this.workspaceDirectory = workspaceDirectory; this.#state = resolve(stateDirectory);
   }

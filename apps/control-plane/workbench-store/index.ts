@@ -23,7 +23,7 @@ export type RunTarget = {
 type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_target_id' | 'deployment_id' | 'deployment_name'> & {
   id: string;
   name: string;
-  harness: 'hermes'|'openclaw';
+  harness: 'hermes'|'openclaw'|'opencode';
   can_submit?: boolean;
   can_stop?: boolean;
   can_upload?: boolean;

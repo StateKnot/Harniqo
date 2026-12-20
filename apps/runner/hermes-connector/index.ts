@@ -43,7 +43,7 @@ export type ConnectorAuthority = {
 };
 
 export type HermesConnectorOptions = {
-  harness?: 'hermes'|'openclaw';
+  harness?: 'hermes'|'openclaw'|'opencode';
   tls: { key: string | Buffer; cert: string | Buffer; ca: string | Buffer };
   controllerFingerprint256: string;
   binding: ConnectorBinding;
@@ -223,7 +223,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       if (completed?.startHash && completed.startHash !== message.payload.requestSha256) {
         throw new HermesConnectorError('identity_mismatch');
       }
-      if (options.harness==='openclaw' && options.hermes.recoverStart && completed?.phase==='starting'
+      if ((options.harness==='openclaw' || options.harness==='opencode') && options.hermes.recoverStart && completed?.phase==='starting'
         && completed.startHash===message.payload.requestSha256 && !completed.stopRequested && !completed.nativeRunId) {
         const expiry=await grantExpiry(assignment,signal,true);
         if (expiry===undefined) throw new HermesConnectorError('access_denied');

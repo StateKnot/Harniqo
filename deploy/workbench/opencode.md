@@ -1,0 +1,41 @@
+# OpenCode Server 1.19.5 dedicated development profile
+
+M4-03 currently supports text commands, same-session follow-up and native message totals. Admission keeps file transfer, tool approval, branching and strong stop disabled. The [pinned runtime](../qualification/opencode/README.md) and host process fencing still need consolidated Linux and model acceptance.
+
+## Prepare a single target
+
+Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 056 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
+
+Set `private` to a fresh physical directory with mode 0700 outside the checkout. Place these single-link 0600 files there, owned by the service account.
+
+| Input | Required contents |
+| --- | --- |
+| `seed-input.json` | Complete bootstrap seed for a new personal deployment. Use `profile.harness = "opencode"`, a fresh platform Session UUID, deployment, runtime, target, revisions and workspace. Omit `opencodeSessionId`. Preparation obtains it from Server. |
+| `model.json` | Approved HTTPS provider prefix in `base_url` and bare model ID in `model`. The image enforces the [provider constraints](../qualification/opencode/entrypoint.py). |
+| `model-api-key` | Private provider credential. |
+| `ca.pem`, `connector.pem`, `connector.key`, `worker.pem`, `worker.key` | Distinct certificates signed by this CA and matching keys. Include IP SAN 127.0.0.1 on the connector. Keep the CA signing key elsewhere. |
+| `deployment.json` | Exactly `imageId`, `networkId`, `nativePort`, `connectorPort`. Use `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c` from the local image store, a dedicated 64-hex Docker bridge ID with egress restricted to the provider, and distinct free ports in 10000–10100 excluding 10023. |
+
+Run from the repository root.
+
+```sh
+node deploy/workbench/opencode-provision.mjs prepare "$private"
+```
+
+Preparation checks the pinned image and network and creates a dedicated container. It starts Server, tests enforced authentication, creates one Session and reads back its scope, directory, model and permissions without submitting a prompt. It verifies the stopped container before writing `seed.json`, `connector.json` and `worker-target.json`. Preserve the entire directory and container. After interruption keep traffic drained and reconcile the exact container ID and native Session. Repeating preparation in an initialized directory is refused.
+
+## Register the bound Session
+
+Apply the generated `seed.json` with the existing bootstrap procedure. Link the personal target to the matching [evidence-backed runtime release](runtime-catalog.md) using the same version and digest. Keep unproven capabilities disabled. Start the connector under the service manager.
+
+```sh
+HARNIQO_CONNECTOR_FILE="$private/connector.json" node apps/runner/hermes-connector/main.ts
+```
+
+With `registry` set to the Worker's private managed targets directory, publish the target.
+
+```sh
+node deploy/workbench/opencode-provision.mjs publish "$private" "$registry"
+```
+
+The worker checks target identity and readiness. Each command uses the original Session. The adapter commits a message ID before sending the prompt. A lost acknowledgement can be reconciled against the matching native input. Missing evidence must never trigger automatic resubmission or Session replacement. Stop requests use native abort where possible and require host-side writer exit. Missing native token totals stay unknown.

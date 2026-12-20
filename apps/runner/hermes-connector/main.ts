@@ -40,6 +40,7 @@ async function start(): Promise<HermesConnector> {
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
     ...(persistent && input.openclawModel && input.outputApproval===true ? ['outputApproval'] : []),
+    ...(persistent && Object.hasOwn(input, 'opencodeModel') ? ['opencodeModel','opencodeSessionId'] : []),
     ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
     ...(persistent && Object.hasOwn(input, 'workspaceModelKeyFile') ? ['workspaceModelKeyFile'] : []),
@@ -67,11 +68,19 @@ async function start(): Promise<HermesConnector> {
   if (configurationProfile && !files.workspaceDirectory) throw new Error('configured_workspace_required');
   if (config.openclawModel !== undefined && (typeof config.openclawModel !== 'string' || configurationProfile
     || config.workspaceModelKeyFile !== undefined || !files.workspaceDirectory)) throw Error('invalid_openclaw_profile');
+  if (config.opencodeModel !== undefined && (typeof config.opencodeModel !== 'string' || typeof config.opencodeSessionId !== 'string'
+    || config.openclawModel !== undefined || configurationProfile || config.workspaceModelKeyFile !== undefined
+    || !files.workspaceDirectory)) throw Error('invalid_opencode_profile');
+  const opencode = typeof config.opencodeModel === 'string' ? new (await import('../../../packages/adapters/opencode/adapter.ts')).OpenCodeAdapter({
+    binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    password:nativeToken, model:config.opencodeModel, nativeSessionId:config.opencodeSessionId as string,
+  }) : undefined;
   const openclaw = typeof config.openclawModel === 'string' ? new (await import('../../../packages/adapters/openclaw/adapter.ts')).OpenClawAdapter({
     binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;
   const common = {
+    ...(opencode ? {opencode} : {}),
     ...(openclaw ? {openclaw} : {}),
     ...files,
     containerId: config.containerId, imageId: config.imageId,
@@ -94,9 +103,10 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...files, ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    stateDirectory: config.stateDirectory, binding, authority, ...(opencode ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
-    hermes: openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
+    ...(opencode ? {harness:'opencode' as const} : {}),
+    hermes: opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {
     await new Promise<void>((resolve, reject) => {

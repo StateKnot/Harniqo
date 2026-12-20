@@ -16,7 +16,7 @@ function observation(attemptId: string, tokens?: Record<string, number>) {
     model: 'test-model', recorded_at: at, ...(tokens && { tokens }) };
 }
 
-async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>) {
+async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>, harness: 'hermes' | 'opencode' = 'hermes') {
   const workspace = new DesktopWorkbench('https://business.example.invalid', 'test-token', Date.now() + 60_000,
     async (input, init = {}) => {
       const url = new URL(String(input));
@@ -27,7 +27,7 @@ async function fixture(usage: (url: URL, init: RequestInit) => Response | Promis
       if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: project,
         selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
       if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
-        id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project, session_id: session,
+        id: deployment, name: 'Dedicated', harness, organization_id: org, project_id: project, session_id: session,
         configuration_revision_id: revision, deployment_revision_id: revision, input_snapshot_id: revision, budget_policy_id: revision,
       }] });
       if (url.pathname === `${path}/sessions/${session}/runs`) return Response.json({ next_cursor: null,
@@ -40,6 +40,14 @@ async function fixture(usage: (url: URL, init: RequestInit) => Response | Promis
   assert.ok((await workspace.history(deployment, undefined)).ok);
   return workspace;
 }
+
+test('OpenCode deployments expose native message totals without inventing an input/output split', async () => {
+  const entry = { ...observation(first, { total: 15 }), source: 'opencode_message_usage' };
+  const workspace = await fixture(() => Response.json({ run_id: run, records: [entry], next_cursor: null }), 'opencode');
+  const page = await workspace.usage(run, undefined);
+  assert.ok(page.ok);
+  assert.deepEqual(page.records[0]!.measurement, { source: entry.source, tokens: { total: 15 } });
+});
 
 test('usage paginates by Attempt and exposes measured zero, missing counts and unknown fees separately', async () => {
   const unknown = observation(first);

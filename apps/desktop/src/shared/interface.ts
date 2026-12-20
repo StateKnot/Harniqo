@@ -192,11 +192,15 @@ export interface HarnessDeployment {
   projectId: string;
   id: string;
   name: string;
-  harness: 'hermes'|'openclaw';
+  harness: 'hermes'|'openclaw'|'opencode';
   canSubmit?: boolean;
   canStop?: boolean;
   canUpload?: boolean;
 }
+
+export const HARNESS_LABELS: Record<HarnessDeployment['harness'],string> = {
+  hermes:'Hermes', openclaw:'OpenClaw', opencode:'OpenCode',
+};
 
 export const HARNESS_RUN_STATES = [
   'accepted', 'queued', 'provisioning', 'running', 'waiting_approval', 'waiting_input', 'stopping',
@@ -238,7 +242,7 @@ export interface HarnessUsageRecord {
   model?: string;
   cost: 'unknown' | (RateEstimate & { inputPerMillion: string; outputPerMillion: string });
   measurement:
-    | { source: 'hermes_admission_usage'|'openclaw_history_usage'; tokens: { input?: number; output?: number; total?: number } }
+    | { source: 'hermes_admission_usage'|'openclaw_history_usage'|'opencode_message_usage'; tokens: { input?: number; output?: number; total?: number } }
     | { source: 'unavailable' };
 }
 export interface HarnessEnvironmentUsage {

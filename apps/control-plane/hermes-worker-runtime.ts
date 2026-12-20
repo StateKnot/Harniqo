@@ -34,7 +34,7 @@ function parseConfiguration(value: unknown): WorkerConfig {
 
 export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding'],
   status: { ready: boolean; acceptsInputs: boolean; configurationSha256?: string; binding: Record<string, unknown> } | undefined,
-  assetsAvailable: boolean, harness: 'hermes'|'openclaw'='hermes',outputApproval=false): Promise<void> {
+  assetsAvailable: boolean, harness: 'hermes'|'openclaw'|'opencode'='hermes',outputApproval=false): Promise<void> {
   const healthy = !!status?.ready && bindingKeys.every(key => status.binding[key] === b[key])
     && (!status.configurationSha256 || (assetsAvailable && status.acceptsInputs));
   const acceptsInputs = healthy && !!status?.acceptsInputs && assetsAvailable;

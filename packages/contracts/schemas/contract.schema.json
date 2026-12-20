@@ -3575,7 +3575,8 @@
         "harness": {
           "enum": [
             "hermes",
-            "openclaw"
+            "openclaw",
+            "opencode"
           ]
         },
         "organization_id": {
@@ -3925,6 +3926,7 @@
           "enum": [
             "hermes_admission_usage",
             "openclaw_history_usage",
+            "opencode_message_usage",
             "unavailable"
           ]
         }
@@ -3955,7 +3957,8 @@
           "source": {
             "enum": [
               "hermes_admission_usage",
-              "openclaw_history_usage"
+              "openclaw_history_usage",
+              "opencode_message_usage"
             ]
           }
         }

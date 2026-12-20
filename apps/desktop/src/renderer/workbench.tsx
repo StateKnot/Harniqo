@@ -5,6 +5,7 @@ import { TaskCenter } from './task-center';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
+import { HARNESS_LABELS } from '../shared/interface';
 import type { RequiredCapability, BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ProjectDeploymentManagement } from './project-deployments';
@@ -493,7 +494,7 @@ export function Workbench() {
         <label htmlFor="harness-deployment">Harness 部署</label>
         <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
-          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {item.harness==='openclaw'?'OpenClaw':'Hermes'}</option>)}
+          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {HARNESS_LABELS[item.harness]}</option>)}
         </select>
         {hasDraft && deployment && <small>切换部署前请先提交或清空草稿和附件。</small>}
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
@@ -603,7 +604,7 @@ export function Workbench() {
             </div>}
             {run && <RunActivity run={run} />}
             {run?.reply && <div className="workbench-turn workbench-reply">
-              <h4>{deployment?.harness==='openclaw'?'OpenClaw':deployment?.harness==='hermes'?'Hermes':'Harness'} 回复</h4>
+              <h4>{deployment?HARNESS_LABELS[deployment.harness]:'Harness'} 回复</h4>
               <p>{run.reply}</p>
             </div>}
           </div>
