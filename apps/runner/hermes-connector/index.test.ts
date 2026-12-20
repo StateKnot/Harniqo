@@ -168,20 +168,24 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const ledger = new ConnectorJournal(state);
     assert.equal(ledger.read(other), undefined, 'unknown lookup must not admit an assignment');
     ledger.close();
-    await t.test('OpenClaw mTLS route isolates Hermes and projects a native turn, attachment and frozen output',async()=>{
-      const dir=material('openclaw-state'), workspace=material('openclaw-workspace');
+    for (const protectedOutputs of [false,true]) await t.test('OpenClaw isolates mTLS, attachment and output approval='+protectedOutputs,async()=>{
+      const dir=material('openclaw-state-'+protectedOutputs), workspace=material('openclaw-workspace-'+protectedOutputs);
       await mkdir(dir,{mode:0o700});
       await mkdir(workspace,{mode:0o700});
       initializeConnectorState(dir);
       const source=new Transcript();
-      const adapter=new OpenClawAdapter({binding,stateDirectory:dir,origin:'http://127.0.0.1:10016',token,model,
+      const policy=protectedOutputs?{outputApproval:true as const}:{};
+      if (protectedOutputs) { source.approveOutputs=true; source.scopes.push('operator.approvals'); }
+      const adapter=new OpenClawAdapter({...policy,binding,stateDirectory:dir,origin:'http://127.0.0.1:10016',token,model,
         timeoutMs:90000,socket:source.create});
       const grant=async()=>({expiresAt:Date.now()+30000});
       const server=openHermesConnector({...profile,stateDirectory:dir,workspaceDirectory:workspace,harness:'openclaw',hermes:adapter,
-        authority:{...authority,ready:async()=>true,authorize:grant,authorizeStop:grant}});
+        authority:{...authority,ready:async()=>true,authorize:grant,authorizeStop:grant,authorizeInteraction:grant}});
       try {
         await new Promise<void>(resolve=>server.server.listen(10085,'127.0.0.1',resolve));
-        const oc=createHermesConnector({origin:'https://127.0.0.1:10085',ca:ca!,cert:clientCert!,key:clientKey!,harness:'openclaw'});
+        const target={origin:'https://127.0.0.1:10085',ca:ca!,cert:clientCert!,key:clientKey!,harness:'openclaw' as const};
+        const oc=createHermesConnector({...target,...policy});
+        await assert.rejects(createHermesConnector({...target,...(!protectedOutputs?{outputApproval:true}:{})}).ready(signal));
         await assert.rejects(open.ready(signal));
         assert.equal((await oc.ready(signal)).acceptsInputs,true);
         const assignment={...identity,nativeSessionId:gatewaySession};
@@ -199,7 +203,14 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         const attempt=join(workspace,'harniqo-run-'+identity.attemptId);
         assert.equal(await readFile(join(attempt,'inputs',uploadId),'utf8'),'x');
         assert.match(JSON.stringify(source.messages),/manifest\.json/u);
-        assert.doesNotMatch(JSON.stringify(source.messages),/harniqo_write_output/u);
+        if (protectedOutputs) {
+          assert.match(JSON.stringify(source.messages),/harniqo_write_output/u);
+          source.requireOutput('结果.txt','receipt');
+          const pending=await execution.hermes.inspect(nativeRunId,gatewaySession,signal);
+          assert.ok(pending.status==='waiting_for_approval' && pending.approval);
+          await execution.hermes.respondApproval!(nativeRunId,gatewaySession,pending.approval,'allow',Date.now()+5000,signal);
+          assert.equal(source.decisions[0]?.decision,'allow-once');
+        } else assert.doesNotMatch(JSON.stringify(source.messages),/harniqo_write_output/u);
         await writeFile(join(attempt,'outputs','结果.txt'),'receipt');
         source.chat('delta',1,{deltaText:'已整理'});
         source.chat('final',2);
@@ -210,6 +221,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         assert.equal(observed.tokens?.total,5);
         assert.equal(await execution.hermes.readReply(observed,signal),'已整理');
         assert.equal((await execution.readNativeEvents(nativeRunId,null,signal)).events[0]?.text,'已整理');
+        if (protectedOutputs) {
+          await writeFile(join(attempt,'outputs','结果.txt'),'changed');
+          await assert.rejects(execution.files.listArtifacts(signal));
+          await writeFile(join(attempt,'outputs','结果.txt'),'receipt');
+        }
         const {files}=await execution.files.listArtifacts(signal);
         assert.equal(files[0]?.filename,'结果.txt');
         assert.equal(files[0]?.sha256,createHash('sha256').update('receipt').digest('hex'));

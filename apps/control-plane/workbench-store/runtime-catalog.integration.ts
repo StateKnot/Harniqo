@@ -13,7 +13,7 @@ export async function registerFixture(ownerUrl:URL, option:{harness_release_id:s
     stop_guarantee:profile==='dedicated'?'logical_turn':'workspace_vm',configuration_schema:'ConfigurationOption'};
   const id=randomUUID(), suite='fixture',tested_at='2026-12-01T00:00:00Z';
   const passed=['new_session','files','reliable_stop','native_resume','clarification','branching'];
-  if (harness==='openclaw') passed.splice(3,3,'native_resume','usage');
+  if (harness==='openclaw') passed.splice(3,3,'native_resume','usage','tool_approval');
   if (!legacy) passed.push('tool_approval');
   const report=JSON.stringify({subject,suite,passed,tested_at,result:'passed'});
   const evidence=[{id,suite,tested_at,passed,report_sha256:createHash('sha256').update(report).digest('hex')}];

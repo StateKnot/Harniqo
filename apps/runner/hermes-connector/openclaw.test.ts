@@ -11,13 +11,14 @@ import { Transcript, token, model, session } from './openclaw.fixture.ts';
 
 const input=()=>({nativeSessionId:session,text:'测试任务 '+randomUUID(),idempotencyKey:randomUUID()});
 
-function fixture(t:TestContext) {
+function fixture(t:TestContext,approval=false) {
   const stateDirectory=realpathSync(mkdtempSync(join(tmpdir(),'harniqo-openclaw-')));
   const binding={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID(),workspaceId:randomUUID(),
     deploymentRevisionId:randomUUID(),configurationRevisionId:randomUUID(),executionTargetId:randomUUID(),
     runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),instanceGeneration:1};
   const gateway=new Transcript();
-  const options={stateDirectory,binding,model,origin:'http://127.0.0.1:10016',token,timeoutMs:90000,socket:gateway.create};
+  if (approval) { gateway.approveOutputs=true; gateway.scopes.push('operator.approvals'); }
+  const options={stateDirectory,binding,model,...(approval?{outputApproval:true as const}:{}),origin:'http://127.0.0.1:10016',token,timeoutMs:90000,socket:gateway.create};
   const instances:OpenClawAdapter[]=[];
   const open=()=>{
     const adapter=new OpenClawAdapter(options);
@@ -128,4 +129,98 @@ test('OpenClaw does not attribute another prompt or a fallback model to this tur
   g.messages[1]={role:'assistant',provider:'harniqo',model,content:'foreign'};
   await assert.rejects(client.inspect(g.runId,session),/turn_mismatch/u);
   assert.equal(client.writerExited(g.runId,session),undefined);
+});
+
+test('tool boundaries and chat deltas share durable replay order without arguments, results or foreign events',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.tool('start',1,100,{}, {sessionKey:'other'});
+  g.tool('start',2,110,{}, {runId:'other'});
+  g.tool('start',3,120,{}, {agentId:'other'});
+  g.tool('result',4,130,{isError:false});
+  g.tool('start',5,200,{args:{path:'private'}});
+  g.chat('delta',1,{deltaText:'开始'});
+  g.tool('start',6,210);
+  g.tool('result',4,220,{isError:false});
+  g.tool('result',7,230,{name:'write',isError:false});
+  g.tool('result',8,250,{isError:true,result:'private'});
+  g.tool('result',9,260,{isError:false});
+  g.chat('final',2);
+  g.tool('start',10,280,{toolCallId:'late'});
+  client.close();
+  const next=open();
+  const page=await readNativeEventPage(next,g.runId,null,AbortSignal.timeout(1000));
+  assert.equal(page.state,'closed');
+  assert.deepEqual(page.events.map(e=>e.record?.event),['tool.started','message.delta','tool.completed']);
+  assert.deepEqual(page.events[2]?.tool,{id:'call_read',outcome:'failed',elapsedMs:50});
+  assert.ok(!JSON.stringify(page).includes('private'));
+  assert.deepEqual((await readNativeEventPage(next,g.runId,0,AbortSignal.timeout(1000))).events,page.events.slice(1));
+});
+
+test('approval is bound to exact attempt, content, one-shot decision and original scoped device',async t=>{
+  const {open,gateway:g,options}=fixture(t,true);
+  const client=open(), request=input();
+  await client.attach(session);
+  await client.start(request);
+  const item=g.requireOutput();
+  const foreign=g.requireOutput('other.txt');
+  foreign.request.sessionKey='agent:main:harniqo-'+randomUUID();
+  const expired=g.requireOutput('expired.txt');
+  expired.expiresAtMs=Date.now()-1;
+  const excessive=g.requireOutput('always.txt');
+  excessive.request.allowedDecisions.push('allow-always');
+  const observed=await client.inspect(g.runId,session);
+  assert.ok(observed.status==='waiting_for_approval' && observed.approval);
+  const a=observed.approval;
+  assert.equal(a.attemptId,request.idempotencyKey);
+  assert.equal(a.filename,'result.txt');
+  const decide=(approval:typeof a,deadline=Date.now()+5000)=>client.respondApproval(g.runId,session,approval,'allow',deadline);
+  await assert.rejects(decide({...a,filename:'another.txt'}));
+  await assert.rejects(decide(a,Date.now()-1));
+  item.request.toolCallId='changed';
+  await assert.rejects(decide(a),/approval_changed/u);
+  item.request.toolCallId='call_write';
+  assert.equal(g.decisions.length,0);
+  const file={filename:a.filename,mediaType:a.mediaType,byteSize:a.byteSize,sha256:a.contentSha256};
+  assert.equal(client.approvedFile(a.attemptId,file),false);
+  assert.deepEqual(await decide(a),{resolved:true});
+  assert.deepEqual(g.decisions,[{id:item.id,decision:'allow-once'}]);
+  assert.ok(client.approvedFile(a.attemptId,file));
+  assert.ok(!client.approvedFile(a.attemptId,{...file,sha256:'0'.repeat(64)}));
+  assert.ok(!client.approvedFile(randomUUID(),file));
+  assert.equal((await client.inspect(g.runId,session)).status,'running');
+  client.close();
+  const {outputApproval:_,...unprotected}=options;
+  assert.throws(()=>new OpenClawAdapter(unprotected),/binding_mismatch/u);
+  const restarted=open();
+  assert.ok(restarted.approvedFile(a.attemptId,file));
+  await assert.rejects(restarted.respondApproval(g.runId,session,a,'allow',Date.now()+5000));
+  assert.equal(g.decisions.length,1);
+});
+
+test('lost approval receipt never resends or permits download after restart',async t=>{
+  const {open,gateway:g}=fixture(t,true);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.requireOutput();
+  const observed=await client.inspect(g.runId,session);
+  assert.ok(observed.status==='waiting_for_approval' && observed.approval);
+  const a=observed.approval;
+  g.loseDecision=true;
+  await assert.rejects(client.respondApproval(g.runId,session,a,'allow',Date.now()+2000));
+  client.close();
+  const next=open();
+  await assert.rejects(next.respondApproval(g.runId,session,a,'allow',Date.now()+2000));
+  assert.ok(!next.approvedFile(a.attemptId,{filename:a.filename,mediaType:a.mediaType,byteSize:a.byteSize,sha256:a.contentSha256}));
+  assert.equal(g.decisions.length,1);
+});
+
+test('approval profile rejects an untrusted tool owner before session creation',async t=>{
+  const {open,gateway:g}=fixture(t,true);
+  g.pluginId='other';
+  await assert.rejects(open().attach(session),/plugin_unavailable/u);
+  assert.deepEqual(g.calls,['connect','tools.catalog']);
 });

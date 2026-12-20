@@ -3,7 +3,8 @@ import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:f
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { HermesCompletedRun, HermesNativeEvent, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
+import { decideOutput, pendingOutput, prepareApprovals } from './approvals.ts';
+import type { HermesApproval, HermesCompletedRun, HermesNativeEvent, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
 import { digest, Gateway, object, type Json, type SocketFactory } from './gateway.ts';
 
 type Binding = {
@@ -12,7 +13,7 @@ type Binding = {
   runtimeInstanceId:string; harnessReleaseId:string; platformEpoch:string; instanceGeneration:number;
 };
 type Options = { binding:Binding; stateDirectory:string; origin:string; token:string; model:string;
-  timeoutMs:number; socket?:SocketFactory };
+  timeoutMs:number; outputApproval?:true; socket?:SocketFactory };
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 
 function state(options:Options) {
@@ -26,7 +27,7 @@ function state(options:Options) {
     b.executionTargetId,b.runtimeInstanceId,b.harnessReleaseId,b.platformEpoch];
   if (!scope.every(id=>typeof id==='string' && uuid.test(id)) || !Number.isSafeInteger(b.instanceGeneration)
     || b.instanceGeneration<1) throw Error('invalid_binding');
-  const owner=digest(JSON.stringify([...scope,b.instanceGeneration,options.model,options.origin]));
+  const owner=digest(JSON.stringify([...scope,b.instanceGeneration,options.model,options.origin,...(options.outputApproval?['output-v1']:[])]));
   const path=join(dir,'openclaw.sqlite');
   const fresh=!existsSync(path);
   if (fresh) closeSync(openSync(path,'wx',0o600));
@@ -50,6 +51,11 @@ function state(options:Options) {
     }
     const row=db.prepare('SELECT owner,key FROM device WHERE singleton=1').get();
     if (row?.owner!==owner || typeof row.key!=='string') throw Error('gateway_binding_mismatch');
+    db.exec(`CREATE TABLE IF NOT EXISTS tool_events(
+      turn TEXT NOT NULL, seq INTEGER NOT NULL, call TEXT NOT NULL, name TEXT NOT NULL,
+      phase TEXT NOT NULL, ts INTEGER NOT NULL, upstream INTEGER NOT NULL, error INTEGER, elapsed INTEGER,
+      PRIMARY KEY(turn,seq), UNIQUE(turn,call,phase), FOREIGN KEY(turn,seq) REFERENCES deltas(turn,seq));`);
+    if (options.outputApproval) prepareApprovals(db);
     return {db,key:createPrivateKey(row.key)};
   } catch (error) { db.close(); throw error; }
 }
@@ -114,7 +120,7 @@ export class OpenClawAdapter {
     if (this.#rpc?.connected) return this.#rpc;
     if (!this.#opening) {
       const o=this.#options;
-      this.#opening=Gateway.open(o.origin,o.token,this.#key,(event,payload)=>this.#event(event,payload),signal,o.socket)
+      this.#opening=Gateway.open(o.origin,o.token,this.#key,(event,payload)=>this.#event(event,payload),signal,o.socket,o.outputApproval)
         .then(rpc=>{
           if (this.#closed) { rpc.close(); throw Error('gateway_closed'); }
           return this.#rpc=rpc;
@@ -195,13 +201,20 @@ export class OpenClawAdapter {
   }
 
   #event(event:string,payload:Json) {
-    if (this.#closed || event!=='chat' || typeof payload.runId!=='string' || typeof payload.state!=='string'
+    if (this.#closed || !['chat','agent'].includes(event) || typeof payload.runId!=='string'
       || ('agentId' in payload && payload.agentId!=='main')) return;
     const session=this.#device().session;
     if (typeof session!=='string' || payload.sessionKey!==keyFor(session)) return;
     const id=payload.runId;
     const turn=this.#db.prepare('SELECT last_seq,preview,truncated FROM turns WHERE id=? AND terminal IS NULL AND outcome IS NULL').get(id);
-    if (!turn || typeof payload.seq!=='number' || !Number.isSafeInteger(payload.seq) || payload.seq<=Number(turn.last_seq)) return;
+    if (!turn || typeof payload.seq!=='number' || !Number.isSafeInteger(payload.seq) || payload.seq<0) return;
+    // Agent and chat sequence numbers belong to different streams. Persist
+    // only the tool identity and timing in the shared replay order.
+    if (event==='agent') {
+      if (!turn.truncated && payload.stream==='tool') this.#tool(id,payload.seq,payload);
+      return;
+    }
+    if (typeof payload.state!=='string' || payload.seq<=Number(turn.last_seq)) return;
     if (['aborted','final','error'].includes(payload.state) && payload.yielded!==true) {
       this.#db.prepare('UPDATE turns SET terminal=?,last_seq=? WHERE id=?').run(payload.state,payload.seq,id);
       return;
@@ -216,6 +229,35 @@ export class OpenClawAdapter {
       return;
     }
     if (!delta) return;
+    this.#append(id,delta,()=>{
+      this.#db.prepare('UPDATE turns SET preview=?,last_seq=? WHERE id=?').run(prior+delta,payload.seq as number,id);
+    });
+  }
+
+  #tool(id:string,upstream:number,payload:Json) {
+    const {ts,data}=payload;
+    if (!data || typeof data!=='object' || Array.isArray(data) || typeof ts!=='number' || !Number.isSafeInteger(ts) || ts<=0) return;
+    const {phase,toolCallId:call,name,isError,durationMs}=data as Json;
+    if ((phase!=='start' && phase!=='result') || typeof call!=='string' || !/^[A-Za-z0-9_.:|-]{1,256}$/u.test(call)
+      || typeof name!=='string' || !['read','write','harniqo_write_output'].includes(name)) return;
+    const prior=this.#db.prepare('SELECT name,ts,upstream FROM tool_events WHERE turn=? AND call=? AND phase=?').get(id,call,'start');
+    let elapsed:number|null=null;
+    let error:number|null=null;
+    if (phase==='start') {
+      if (prior) return;
+    } else {
+      if (!prior || prior.name!==name || upstream<=Number(prior.upstream) || typeof isError!=='boolean'
+        || this.#db.prepare("SELECT 1 FROM tool_events WHERE turn=? AND call=? AND phase='result'").get(id,call)) return;
+      error=Number(isError);
+      elapsed=typeof durationMs==='number'?Math.round(durationMs):ts-Number(prior.ts);
+      if (!Number.isSafeInteger(elapsed) || elapsed<0 || elapsed>604800000) return;
+    }
+    this.#append(id,'',seq=>{
+      this.#db.prepare('INSERT INTO tool_events VALUES(?,?,?,?,?,?,?,?,?)').run(id,seq,call,name,phase,ts,upstream,error,elapsed);
+    });
+  }
+
+  #append(id:string,delta:string,save:(seq:number)=>void) {
     this.#db.exec('BEGIN IMMEDIATE');
     try {
       const seq=this.#db.prepare('SELECT coalesce(max(seq)+1,0) AS n FROM deltas WHERE turn=?').get(id)!.n;
@@ -223,7 +265,7 @@ export class OpenClawAdapter {
         this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(id);
       } else {
         this.#db.prepare('INSERT INTO deltas VALUES(?,?,?)').run(id,seq,delta);
-        this.#db.prepare('UPDATE turns SET preview=?,last_seq=? WHERE id=?').run(prior+delta,payload.seq,id);
+        save(seq);
       }
       this.#db.exec('COMMIT');
     } catch (error) { this.#db.exec('ROLLBACK'); throw error; }
@@ -240,6 +282,11 @@ export class OpenClawAdapter {
     const row=this.#turn(nativeRunId,nativeSessionId);
     if (typeof row.outcome==='string') return JSON.parse(row.outcome) as HermesRun;
     const identity={nativeRunId,nativeSessionId};
+    if (!row.terminal && this.#options.outputApproval) {
+      const request=await pendingOutput(this.#db,await this.#connect(signal),nativeRunId,nativeSessionId,signal);
+      const latest=this.#turn(nativeRunId,nativeSessionId);
+      if (request && !latest.terminal && !latest.outcome) return {...identity,status:'waiting_for_approval',approval:request.prompt};
+    }
     if (!row.terminal && this.#sendingSocket?.connected) return {...identity,status:'running'};
     const history=await this.#history(nativeSessionId,signal);
     if (!row.terminal) {
@@ -252,6 +299,26 @@ export class OpenClawAdapter {
       : {...identity,status:row.terminal==='aborted'?'cancelled':'failed'};
     this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND outcome IS NULL').run(JSON.stringify(result),nativeRunId);
     return result;
+  }
+
+  get model() { return this.#options.model; }
+  get outputApproval() { return this.#options.outputApproval===true; }
+
+  async respondApproval(id:string,session:string,prompt:HermesApproval,decision:'allow'|'deny',deadline:number,
+    signal=AbortSignal.timeout(8000)) {
+    const turn=this.#turn(id,session);
+    if (!this.outputApproval || turn.terminal || turn.outcome || !Number.isSafeInteger(deadline)
+      || deadline<=Date.now() || deadline>Date.now()+45000) throw Error('gateway_approval_unavailable');
+    return decideOutput(this.#db,await this.#connect(signal),id,session,prompt,decision,deadline,signal);
+  }
+
+  approvedFile(attempt:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
+    if (!this.outputApproval) return false;
+    const row=this.#db.prepare(`SELECT decision,received,parameters FROM output_requests
+      WHERE turn=? AND filename=? AND decision='allow' ORDER BY rowid DESC LIMIT 1`)
+      .get('run_'+attempt.replaceAll('-',''),file.filename);
+    return row?.decision==='allow' && row.received===1 &&
+      row.parameters===digest(JSON.stringify([attempt,file.filename,file.mediaType,file.byteSize,file.sha256]));
   }
 
   async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
@@ -272,10 +339,16 @@ export class OpenClawAdapter {
     while (true) {
       signal.throwIfAborted();
       const turn=this.#turn(id,session);
-      const rows=this.#db.prepare('SELECT seq,delta FROM deltas WHERE turn=? AND seq>? ORDER BY seq LIMIT 32').all(id,from);
+      const rows=this.#db.prepare(`SELECT d.seq,d.delta,t.call,t.name,t.phase,t.error,t.elapsed
+        FROM deltas d LEFT JOIN tool_events t USING(turn,seq)
+        WHERE d.turn=? AND d.seq>? ORDER BY d.seq LIMIT 32`).all(id,from);
       for (const row of rows) {
         from=Number(row.seq);
-        yield {run_id:id,seq:from,event:'message.delta',delta:String(row.delta)};
+        if (row.phase) {
+          const tool={run_id:id,seq:from,tool_call_id:String(row.call),tool:String(row.name)};
+          yield row.phase==='start'?{...tool,event:'tool.started'}
+            :{...tool,event:'tool.completed',duration:Number(row.elapsed)/1000,error:row.error===1};
+        } else yield {run_id:id,seq:from,event:'message.delta',delta:String(row.delta)};
       }
       if (rows.length===32) continue;
       if (turn.truncated) throw Error('gateway_preview_incomplete');

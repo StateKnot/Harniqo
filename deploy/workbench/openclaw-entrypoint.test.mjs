@@ -21,3 +21,44 @@ test('dedicated Gateway pins one model, limits tools and leaves credentials out 
   assert.throws(()=>runtime({...model,base_url:'http://example.invalid'},key,token,model.model));
   assert.throws(()=>runtime({...model,tools:['exec']},key,token,model.model));
 });
+
+import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { install } from './openclaw-output/index.mjs';
+
+test('protected profile only writes the exact payload after a single native grant',async t=>{
+  const {config}=runtime({base_url:'https://example.invalid/v1',model:'model-one'},randomUUID(),randomUUID(),'model-one',true);
+  assert.deepEqual(config.plugins.allow,['harniqo-output']);
+  assert.deepEqual(config.tools.allow,['read','harniqo_write_output']);
+  assert.ok(config.tools.deny.includes('write'));
+  const workspace=await realpath(await mkdtemp(join(tmpdir(),'harniqo-output-')));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  let tool,hook;
+  install({registerTool(value){tool=value;},on(name,fn){assert.equal(name,'before_tool_call');hook=fn;}},workspace);
+  const attempt=randomUUID(),file={attempt_id:attempt,filename:'工作报告.txt',content:'approved text'};
+  const dir=join(workspace,'harniqo-run-'+attempt,'outputs');
+  await mkdir(dir,{recursive:true});
+  const path=join(dir,file.filename);
+  const call='call_1',ctx={agentId:'main',runId:'run_'+attempt.replaceAll('-',''),sessionKey:'agent:main:harniqo-'+randomUUID(),toolCallId:call};
+  const request=(params=file,context=ctx)=>hook({toolName:tool.name,params},context);
+  assert.ok(request({...file,filename:'../escape'}).block);
+  assert.ok(request(file,{...ctx,runId:'foreign'}).block);
+  assert.ok(request({...file,attempt_id:randomUUID()}).block);
+  await assert.rejects(tool.execute(call,file),/approval_required/u);
+  for (const value of ['deny','allow-always','timeout','cancelled']) {
+    request().requireApproval.onResolution(value);
+    await assert.rejects(tool.execute(call,file),/approval_required/u);
+  }
+  request().requireApproval.onResolution('allow-once');
+  await assert.rejects(tool.execute(call,{...file,content:'changed'}),/approval_required/u);
+  await assert.rejects(readFile(path),{code:'ENOENT'});
+  const approval=request().requireApproval;
+  assert.deepEqual(approval.allowedDecisions,['allow-once','deny']);
+  assert.ok(!approval.description.includes(file.content));
+  approval.onResolution('allow-once');
+  await tool.execute(call,file);
+  assert.equal(await readFile(path,'utf8'),file.content);
+  approval.onResolution('allow-once');
+  await assert.rejects(tool.execute(call,file),/approval_required/u);
+});

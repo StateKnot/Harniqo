@@ -66,7 +66,10 @@ export class ConnectorFiles {
   readonly workspaceDirectory: string;
   readonly #state: string;
   readonly #workspaceTools:boolean;
-  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'='hermes') {
+  readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
+  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'='hermes',
+    approved?:(attempt:string,file:ExecutionFile)=>boolean) {
+    this.#approved=approved;
     this.#workspaceTools=harness==='openclaw';
     if (!workspaceDirectory.startsWith('/') || resolve(workspaceDirectory) !== workspaceDirectory) throw denied();
     this.workspaceDirectory = workspaceDirectory; this.#state = resolve(stateDirectory);
@@ -163,7 +166,8 @@ export class ConnectorFiles {
       const root='harniqo-run-'+a.attemptId;
       return '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '
         +'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. '
-        +'Use write to place downloadable outputs directly in '+root+'/outputs/ as regular files, without subdirectories.';
+        +(this.#approved?'Publish UTF-8 files with harniqo_write_output using attempt_id='+a.attemptId+', filename and content. Each write requires approval.'
+          :'Use write to place downloadable outputs directly in '+root+'/outputs/ as regular files, without subdirectories.');
     }
     return `\n\nHarniqo file context: attempt_id=${a.attemptId}; input_snapshot_id=${a.inputSnapshotId}. `
       + 'Use harniqo_list_inputs and harniqo_read_input with this attempt_id to access the verified input snapshot. '
@@ -224,6 +228,10 @@ export class ConnectorFiles {
         const digest=hash.digest('hex');
         if (size !== metadata.byteSize || (!this.#workspaceTools && digest !== metadata.sha256)) throw denied();
         if (this.#workspaceTools) metadata.sha256=digest;
+        if (this.#approved && !this.#approved(a.attemptId,metadata)) {
+          await unlink(temp);
+          throw denied();
+        }
         await target.sync();
       } finally { await source.close(); await target.close(); }
       await rename(temp, join(spool, metadata.uploadId)); artifacts.push(metadata);

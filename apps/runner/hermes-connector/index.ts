@@ -50,7 +50,7 @@ export type HermesConnectorOptions = {
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
-  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
+  hermes: {readonly outputApproval?:boolean;approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -123,8 +123,12 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   if (Object.keys(binding).length !== Object.keys(validBinding).length - (binding.inputSnapshotId ? 5 : 6)) {
     throw new HermesConnectorError('invalid_configuration');
   }
+  const outputApproval=options.hermes.outputApproval===true;
+  if (outputApproval && (options.harness!=='openclaw' || !options.hermes.approvedFile || !options.hermes.respondApproval
+    || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
   const journal = new ConnectorJournal(options.stateDirectory);
-  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness) : undefined;
+  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
+    outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined) : undefined;
   const outputLimit = options.maxOutputBytes === undefined ? undefined :
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
   const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
@@ -484,7 +488,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
   }
 
-  const endpoint = connectorPaths(options.harness);
+  const endpoint = connectorPaths(options.harness,outputApproval);
   const server = createServer({
     ...options.tls, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.2',
     handshakeTimeout: 5000, maxHeaderSize: 8192, headersTimeout: 5000,

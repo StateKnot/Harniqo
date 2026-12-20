@@ -86,7 +86,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
     + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
-    + (options.configurationProfile ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
+    + (options.configurationProfile || options.openclaw?.outputApproval ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
       + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
       + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
     + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : 8642}/tcp")}},"labels":{${labels}}}`;
@@ -102,7 +102,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     try { value = JSON.parse(output) as Record<string, unknown>; }
     catch { throw new HermesConnectorError('unavailable'); }
     const assignedLabels = value.labels as Record<string, unknown> | null;
-    const mounts = value.mounts as { Source?: string; Destination?: string; Type?: string }[] | null;
+    const mounts = value.mounts as { Source?: string; Destination?: string; Type?: string; RW?:boolean }[] | null;
     const published = value.published as { HostIp?: string; HostPort?: string }[] | null;
     const capDrop = value.capDrop as string[] | null;
     const securityOpt = value.securityOpt as string[] | null;
@@ -133,6 +133,16 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       if (mount.Type !== 'bind' || typeof mount.Source !== 'string') throw new HermesConnectorError('access_denied');
       const source = await lstat(mount.Source);
       if (!source.isFile() && !source.isDirectory()) throw new HermesConnectorError('access_denied');
+    }
+    if (options.openclaw?.outputApproval && !options.stopOnly) {
+      const required=['/opt/harniqo/deploy/workbench/openclaw-entrypoint.mjs',
+        '/opt/harniqo/deploy/qualification/openclaw/entrypoint.mjs','/opt/harniqo/harniqo-output'];
+      const plugin=required[2]!;
+      if (JSON.stringify(value.entrypoint)!=='["node"]'
+        || JSON.stringify(value.cmd)!==JSON.stringify([required[0],options.openclaw.model,'--approve-outputs'])
+        || typeof value.user!=='string' || !/^[1-9][0-9]*:[1-9][0-9]*$/u.test(value.user)
+        || !required.every(path=>mounts.some(m=>m.Destination===path && m.Type==='bind' && m.RW===false))
+        || mounts.some(m=>m.Destination?.startsWith(plugin+'/'))) throw new HermesConnectorError('access_denied');
     }
     if (options.configurationProfile && !options.stopOnly) {
       // Reject entrypoint/argument/env overrides that could bypass the pinned

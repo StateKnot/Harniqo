@@ -5,10 +5,11 @@ import { digest, type Json } from '../../../packages/adapters/openclaw/gateway.t
 export const token='synthetic-'+randomUUID();
 export const session='agent:main:harniqo-'+randomUUID();
 export const model='fixture-model';
-const key=session;
+
 
 
 export class Transcript extends EventTarget {
+  key=session;
   messages:Json[]=[];
   runId='';
   sessionId:string=randomUUID();
@@ -17,7 +18,21 @@ export class Transcript extends EventTarget {
   device='';
   scopes=['operator.read','operator.write'];
   version='2026.10.8';
+  approvals:Json[]=[];
+  decisions:Json[]=[];
+  loseDecision=false;
+  approveOutputs=false;
+  pluginId='harniqo-output';
   lose=false;
+  requireOutput(filename='result.txt',content='approved') {
+    const attempt=this.runId.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/u,'$1-$2-$3-$4-$5');
+    const encoded=Buffer.from(JSON.stringify([attempt,filename,'application/octet-stream',Buffer.byteLength(content),digest(content)])).toString('base64url');
+    const item={id:'plugin:'+randomUUID(),approvalKind:'plugin',createdAtMs:Date.now(),expiresAtMs:Date.now()+44000,
+      request:{pluginId:'harniqo-output',title:'Harniqo output',sessionKey:this.key,agentId:'main',
+        description:'harniqo.output.v1 '+encoded,toolName:'harniqo_write_output',toolCallId:'call_write',allowedDecisions:['allow-once','deny']}};
+    this.approvals.push(item);
+    return item;
+  }
   mismatch=false;
 
   create=()=>{
@@ -28,29 +43,54 @@ export class Transcript extends EventTarget {
     this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(value)}));
   }
   chat(state:string,seq:number,values:Json={}) {
-    this.frame({type:'event',event:'chat',payload:{state,seq,sessionKey:key,runId:this.runId,...values}});
+    this.frame({type:'event',event:'chat',payload:{state,seq,sessionKey:this.key,runId:this.runId,...values}});
+  }
+  tool(phase:string,seq:number,ts:number,data:Json={},extra:Json={}) {
+    this.frame({type:'event',event:'agent',payload:{stream:'tool',sessionKey:this.key,agentId:'main',runId:this.runId,
+      seq,ts,data:{phase,name:'read',toolCallId:'call_read',...data},...extra}});
   }
   close() { this.dispatchEvent(new Event('close')); }
   send(bytes:string) {
+    const key=this.key;
     const {id,method,params:p}=JSON.parse(bytes);
     this.calls.push(method);
-    const response=(payload:Json)=>this.frame({type:'res',id,ok:true,payload});
+    const response=(payload:Json|Json[])=>this.frame({type:'res',id,ok:true,payload});
     switch (method) {
       case 'connect': {
         const d=p.device;
         const raw=Buffer.from(d.publicKey,'base64url');
         const pub=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),raw]),format:'der',type:'spki'});
-        const fields=['v3',d.id,'cli','cli','operator','operator.read,operator.write',d.signedAt,token,'fixture-nonce','linux',''];
+        const scopes=['operator.read','operator.write',...(this.approveOutputs?['operator.approvals']:[])];
+        const fields=['v3',d.id,'cli','cli','operator',scopes.join(','),d.signedAt,token,'fixture-nonce','linux',''];
         assert.equal(d.id,digest(raw));
         assert.ok(verify(null,Buffer.from(fields.join('|')),pub,Buffer.from(d.signature,'base64url')));
         assert.equal(p.auth.token,token);
-        assert.deepEqual(p.scopes,['operator.read','operator.write']);
+        assert.deepEqual(p.scopes,scopes);
         if (this.device) assert.equal(d.id,this.device);
         this.device=d.id;
         response({type:'hello-ok',protocol:4,server:{version:this.version},auth:{scopes:this.scopes},
-          features:{methods:['sessions.create','chat.send','chat.history','chat.abort']}});
+          features:{methods:['sessions.create','chat.send','chat.history','chat.abort',...(this.approveOutputs?['tools.catalog','plugin.approval.list','plugin.approval.resolve']:[])]}});
         break;
       }
+      case 'tools.catalog': {
+        assert.deepEqual(p,{agentId:'main',includePlugins:true});
+        const owner={source:'plugin',pluginId:this.pluginId};
+        response({agentId:'main',groups:[{...owner,tools:[{...owner,id:'harniqo_write_output'}]}]});
+        break;
+      }
+      case 'plugin.approval.list':
+        assert.ok(this.approveOutputs);
+        response(this.approvals);
+        break;
+      case 'plugin.approval.resolve':
+        assert.ok(this.approveOutputs && this.approvals.some(a=>a.id===p.id));
+        this.decisions.push(p);
+        if (this.loseDecision) this.close();
+        else {
+          this.approvals=this.approvals.filter(a=>a.id!==p.id);
+          response({ok:true});
+        }
+        break;
       case 'sessions.create':
         assert.equal(p.key,key);
         assert.equal(p.model,'harniqo/'+model);

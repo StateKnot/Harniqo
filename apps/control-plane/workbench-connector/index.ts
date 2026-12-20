@@ -15,6 +15,7 @@ import { HERMES_EVENT_PROTOCOL_VERSION } from './event-protocol.ts';
 export { HermesConnectorError } from './protocol.ts';
 
 export type HermesConnectorOptions = {
+  outputApproval?:true;
   harness?: 'hermes'|'openclaw';
   origin: string;
   ca: Buffer;
@@ -24,6 +25,7 @@ export type HermesConnectorOptions = {
 };
 
 export type HermesConnectorFiles = {
+  outputApproval?:true;
   harness?: 'hermes'|'openclaw';
   origin: string;
   caFile: string;
@@ -69,7 +71,7 @@ export type HermesConnectorClient = OpenAuthorizedExecution & {
 
 export function createHermesConnector(options: HermesConnectorOptions): HermesConnectorClient {
   const origin = connectorOrigin(options.origin);
-  const endpoint=connectorPaths(options.harness);
+  const endpoint=connectorPaths(options.harness,options.outputApproval);
   const tls = credentials(options);
   const timeoutMs = options.timeoutMs ?? 8000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 25_000) {
@@ -222,6 +224,7 @@ export async function loadHermesConnector(options: HermesConnectorFiles): Promis
       readCredential(options.caFile, false), readCredential(options.certFile, false), readCredential(options.keyFile, true),
     ]);
     return createHermesConnector({ origin: options.origin, ca, cert, key,
+      ...(options.outputApproval?{outputApproval:true}:{}),
       ...(options.harness===undefined?{}:{harness:options.harness}),
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
   } catch {

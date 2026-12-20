@@ -40,6 +40,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
+    ...(persistent && input.openclawModel && input.outputApproval===true ? ['outputApproval'] : []),
     ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
     ...(persistent && Object.hasOwn(input, 'workspaceModelKeyFile') ? ['workspaceModelKeyFile'] : []),
@@ -69,7 +70,7 @@ async function start(): Promise<HermesConnector> {
     || config.workspaceModelKeyFile !== undefined || !files.workspaceDirectory)) throw Error('invalid_openclaw_profile');
   const openclaw = typeof config.openclawModel === 'string' ? new OpenClawAdapter({
     binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
-    token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
+    ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;
   const common = {
     ...(openclaw ? {openclaw} : {}),

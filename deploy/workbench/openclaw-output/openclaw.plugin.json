@@ -1,0 +1,6 @@
+{
+  "id": "harniqo-output",
+  "name": "Harniqo output approval",
+  "description": "Publish one explicitly approved workspace file.",
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+}
