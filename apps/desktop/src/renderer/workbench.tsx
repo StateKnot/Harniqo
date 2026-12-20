@@ -508,7 +508,7 @@ export function Workbench() {
             {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
             {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
           </div>}
-          {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} />}
+          {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
           {run && <ArtifactList key={run.id} run={run} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>

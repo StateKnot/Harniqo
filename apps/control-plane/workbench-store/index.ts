@@ -450,6 +450,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
       SELECT harniqo.run_spend_summary(r.id) AS spend, CASE WHEN b.run_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
           'max_requests', b.max_requests, 'max_request_tokens', b.max_request_tokens, 'max_output_tokens', b.max_output_tokens,
           'authorized_requests', b.authorized_requests, 'confirmed_responses', b.confirmed_responses,
+          'max_tool_steps', b.max_tool_steps, 'authorized_tool_steps', b.authorized_tool_steps,
+          'max_input_tokens', b.max_input_tokens, 'reserved_input_tokens', b.reserved_input_tokens,
           'reserved_output_tokens', b.reserved_output_tokens, 'last_denial', b.last_denial
         )) END AS gateway,
         CASE WHEN e.attempt_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(

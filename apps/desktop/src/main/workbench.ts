@@ -324,11 +324,20 @@ function gatewayBudget(value: unknown): GatewayBudget {
     Math.min(maxOutputTokens, authorizedRequests * maxRequestTokens));
   const confirmedResponses = configurationNumber(raw.confirmed_responses, 0, authorizedRequests);
   const lastDenial = raw.last_denial;
-  if (lastDenial !== undefined && lastDenial !== 'request_limit' && lastDenial !== 'output_limit') {
+  let execution: GatewayBudget['execution'];
+  if (['max_tool_steps', 'authorized_tool_steps', 'max_input_tokens', 'reserved_input_tokens'].some(k => Object.hasOwn(raw, k))) {
+    const maxToolSteps = configurationNumber(raw.max_tool_steps, 1, 10_000);
+    const maxInputTokens = configurationNumber(raw.max_input_tokens, 1, 1_000_000_000);
+    const authorizedToolSteps = configurationNumber(raw.authorized_tool_steps, 0, maxToolSteps);
+    const reservedInputTokens = configurationNumber(raw.reserved_input_tokens, authorizedRequests, authorizedRequests ? maxInputTokens : 0);
+    execution = { maxToolSteps, maxInputTokens, authorizedToolSteps, reservedInputTokens };
+  }
+  if (lastDenial !== undefined && lastDenial !== 'request_limit' && lastDenial !== 'output_limit'
+      && !(execution && (lastDenial === 'input_limit' || (lastDenial === 'step_limit' && execution.authorizedToolSteps === execution.maxToolSteps)))) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return { maxRequests, maxRequestTokens, maxOutputTokens, authorizedRequests, reservedOutputTokens, confirmedResponses,
-    ...(lastDenial && { lastDenial }) };
+    ...(execution && { execution }), ...(lastDenial && { lastDenial }) };
 }
 
 function environmentUsage(value: unknown): HarnessEnvironmentUsage {

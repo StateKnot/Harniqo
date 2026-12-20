@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
-import { authorizeModel, modelDispatch } from '../workspace-model.ts';
+import { authorizeModel, authorizeStep, modelDispatch } from '../workspace-model.ts';
 import { commitRunnerEvents, claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { assignmentArtifacts } from './artifacts.ts';
@@ -33,7 +33,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
     VALUES($1,$2,$3,$4,$5,1,$6,$7,'fixture',clock_timestamp()+interval '1 hour',gen_random_uuid(),$6,$8,$9,1,clock_timestamp()+interval '30 seconds')
     RETURNING runner_id`,[organizationId,projectId,executionTargetId,pool,epoch,randomBytes(32).toString('hex'),fp,build,policy]);
-  const limits={max_requests:2,max_request_tokens:4,max_output_tokens:4};
+  const limits={max_requests:2,max_request_tokens:4,max_output_tokens:4,max_input_tokens:1024,max_tool_steps:2};
   const admin = await owner.connect();
   try {
     await admin.query('BEGIN');
@@ -47,6 +47,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
   const current=modelDispatch(gateway,slot.resource_id).current;
   await assert.rejects(gateway.query('SELECT harniqo.current_workspace_model($1::uuid)',[slot.resource_id]),{code:'42883'});
   await assert.rejects(gateway.query('SELECT harniqo.workspace_model_authority($1)',[slot.resource_id]),{code:'42501'});
+  await assert.rejects(gateway.query('SELECT harniqo.metered_workspace_model($1::uuid)',[slot.resource_id]),{code:'42883'});
   assert.equal(await current(),null);
   await assert.rejects(gateway.query('SELECT * FROM harniqo.runner_assignments'),{code:'42501'});
   const args=[runner,fp,epoch,build,policy] as const;
@@ -55,7 +56,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
   let lastGeneration=0;
   for (const abandon of [false,true]) {
     const {run_id}=await submit(session,snapshot);
-    const empty={...limits,authorized_requests:0,confirmed_responses:0,reserved_output_tokens:0};
+    const empty={...limits,authorized_requests:0,confirmed_responses:0,reserved_output_tokens:0,reserved_input_tokens:0,authorized_tool_steps:0};
     assert.deepEqual((await readUsage(run_id)).gateway,empty);
     assert.equal(await claimAssignment(...args,randomUUID(),[proof]),null);
     const requestId=randomUUID();
@@ -100,10 +101,12 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     const confirmations=await Promise.all(more.map(next=>next!.confirmCurrent(controller.signal)));
     assert.equal(confirmations.filter(Boolean).length,abandon?0:1);
     if (!abandon) assert.equal(more[0]?.completionTokens,3);
-    const budget={...limits,authorized_requests:abandon?1:2,confirmed_responses:1,reserved_output_tokens:4,
+    const inputSize=(options:object)=>Buffer.byteLength(JSON.stringify({model:published.option.model,...options}));
+    const budget={...limits,authorized_requests:abandon?1:2,confirmed_responses:1,reserved_output_tokens:4,authorized_tool_steps:0,
+      reserved_input_tokens:abandon?inputSize({}):inputSize({max_tokens:1})+inputSize({max_completion_tokens:20}),
       last_denial:abandon?'output_limit':'request_limit'};
     assert.deepEqual((await readUsage(run_id)).gateway,budget);
-    assert.equal(await modelDispatch(gateway,slot.resource_id).reserve(randomUUID(),randomUUID(),1),false);
+    assert.equal(await modelDispatch(gateway,slot.resource_id).reserve(randomUUID(),randomUUID(),1,1),false);
     const terminal={native_session_id:assignment.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex'),
       state:'succeeded' as const,output_text:'workspace reply',stop_proof:{resource_identity:slot.resource_id,
         runtime_instance_id:runtimeInstanceId,attempt_id:assignment.attemptId,writer_exited:true as const}};
@@ -177,10 +180,43 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
         attempt_id:assignment.attemptId,runtime_instance_id:runtimeInstanceId,binding:a.binding,stream_id:a.id,
         source_seq:1,observed_at:new Date().toISOString(),type:'text.preview_delta',payload:{block_id:assignment.attemptId,text:'partial'}}]});
     }
+    const dispatch=modelDispatch(gateway,slot.resource_id);
+    if (mode==='known' || mode==='late') {
+      const key=randomBytes(32), credential=workspaceModelCredential(key,assignment);
+      const route={guest:'10.11.12.2',path:'/v1/chat/completions',endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref};
+      const base={credential,peerAddress:route.guest,method:'POST' as const,headers:{'content-type':'application/json'}};
+      const signal=new AbortController().signal;
+      const grant=authorizeStep(route,key,dispatch);
+      const step=(step_id=randomUUID(),changes={})=>grant({...base,path:'/harniqo/v1/tool-steps',
+        body:Buffer.from(JSON.stringify({step_id})),...changes},signal);
+      const first=randomUUID();
+      assert.equal(await step(first,{credential:'0'.repeat(64)}),false);
+      assert.equal(await step(first,{peerAddress:'10.11.12.6'}),false);
+      assert.equal(await step(first),true);
+      assert.equal(await step(first),false);
+      let reserved=0;
+      if (mode==='known') {
+        assert.equal((await Promise.all([step(),step(),step()])).filter(Boolean).length,1);
+      } else {
+        const body=Buffer.from(JSON.stringify({model:published.option.model,messages:[{role:'user',content:'测'.repeat(190)}],max_tokens:1}));
+        reserved=body.length;
+        assert.ok(reserved<limits.max_input_tokens && reserved*2>limits.max_input_tokens);
+        const call=authorizeModel(route,key,dispatch);
+        const request={...base,path:route.path,body};
+        const permits=await Promise.all([call(request,signal),call(request,signal)]);
+        assert.equal((await Promise.all(permits.map(p=>p!.confirmCurrent(signal)))).filter(Boolean).length,1);
+      }
+      assert.equal(await step(),false);
+      assert.equal(await dispatch.reserve(assignment.attemptId,randomUUID(),1,1),false);
+      assert.deepEqual((await readUsage(run_id)).gateway,{...limits,authorized_requests:reserved?1:0,confirmed_responses:0,
+        reserved_output_tokens:reserved?1:0,reserved_input_tokens:reserved,authorized_tool_steps:reserved?1:2,
+        last_denial:reserved?'input_limit':'step_limit'});
+    }
     const before=await history(run_id);
     if (mode!=='crash') {
       assert.equal((await stop(run_id,before.run.revision)).stop_confirmed,false);
       await assert.rejects(renewAssignment(...args,...target,keys),{code:'HQ409'});
+      assert.equal(await dispatch.step(assignment.attemptId,randomUUID()),false);
     }
     const {issued_at,expires_at,signature,...claims}=a.broker_lease.claims;
     const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),

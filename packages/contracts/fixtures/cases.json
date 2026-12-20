@@ -6163,6 +6163,99 @@
         }
       },
       "expected_keyword": "not"
+    },
+    {
+      "id": "run-usage-vm-input",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "input_limit",
+          "max_input_tokens": 500,
+          "max_tool_steps": 3,
+          "reserved_input_tokens": 400,
+          "authorized_tool_steps": 3
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "run-usage-vm-step",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "step_limit",
+          "max_input_tokens": 500,
+          "max_tool_steps": 3,
+          "reserved_input_tokens": 400,
+          "authorized_tool_steps": 3
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "run-usage-vm-invalid-step",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "request_limit",
+          "max_input_tokens": 500,
+          "max_tool_steps": 0,
+          "reserved_input_tokens": 400,
+          "authorized_tool_steps": 3
+        }
+      },
+      "valid": false,
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "run-usage-vm-missing-input",
+      "schema": "RunUsagePage",
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [],
+        "next_cursor": null,
+        "gateway": {
+          "max_requests": 2,
+          "max_request_tokens": 4,
+          "max_output_tokens": 6,
+          "authorized_requests": 2,
+          "confirmed_responses": 1,
+          "reserved_output_tokens": 5,
+          "last_denial": "request_limit",
+          "max_input_tokens": 500,
+          "max_tool_steps": 3,
+          "authorized_tool_steps": 3
+        }
+      },
+      "valid": false,
+      "expected_keyword": "dependentRequired"
     }
   ]
 }

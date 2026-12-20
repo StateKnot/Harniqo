@@ -17,12 +17,31 @@ type Config = Omit<Route,'path'> & { host: string; port: number; resourceId: str
 export function modelDispatch(pool: Pool, resourceId: string) {
   return {
     current: async () => (await pool.query<{scope: Current | null}>(
-      'SELECT harniqo.metered_workspace_model($1) AS scope',[resourceId])).rows[0]!.scope,
-    reserve: async (attempt: string, request: string, tokens: number) => (await pool.query<{ok: boolean}>(
-      'SELECT harniqo.reserve_model_dispatch($1,$2,$3,$4) AS ok',[resourceId,attempt,request,tokens])).rows[0]!.ok,
+      'SELECT harniqo.bounded_workspace_model($1) AS scope',[resourceId])).rows[0]!.scope,
+    reserve: async (attempt: string, request: string, input: number, output: number) => (await pool.query<{ok: boolean}>(
+      "SELECT harniqo.reserve_workspace_action($1,$2,$3,'model',$4,$5) AS ok",[resourceId,attempt,request,input,output])).rows[0]!.ok,
+    step: async (attempt: string, id: string) => (await pool.query<{ok: boolean}>(
+      "SELECT harniqo.reserve_workspace_action($1,$2,$3,'step',NULL,NULL) AS ok",[resourceId,attempt,id])).rows[0]!.ok,
     confirm: async (attempt: string, request: string) => {
       await pool.query('SELECT harniqo.confirm_model_response($1,$2,$3)',[resourceId,attempt,request]);
     },
+  };
+}
+
+function activeScope(scope: Current | null, route: Route, key: Buffer, credential: string): scope is Current {
+  return !!scope && scope.endpointRef === route.endpointRef && scope.secretRef === route.secretRef
+    && Number.isSafeInteger(scope.expiresAtMs) && scope.expiresAtMs > Date.now() && matchesModelCredential(key,scope,credential);
+}
+
+export function authorizeStep(route: Route, key: Buffer, budget: ReturnType<typeof modelDispatch>): NonNullable<GuestIngressOptions['reserveToolStep']> {
+  return async (request, signal) => {
+    if (request.method !== 'POST' || request.path !== '/harniqo/v1/tool-steps' || request.peerAddress !== route.guest
+      || request.headers['content-type'] !== 'application/json' || signal.aborted) return false;
+    const data = JSON.parse(request.body.toString('utf8'));
+    if (typeof data?.step_id !== 'string' || Object.keys(data).length !== 1
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(data.step_id)) return false;
+    const scope = await budget.current();
+    return !signal.aborted && activeScope(scope, route, key, request.credential) && await budget.step(scope.attemptId, data.step_id);
   };
 }
 
@@ -34,15 +53,16 @@ export function authorizeModel(route: Route, key: Buffer, budget: ReturnType<typ
     if (typeof payload?.model !== 'string') return null;
     const check = async () => {
       const scope = await budget.current();
-      return !signal.aborted && scope && scope.endpointRef === route.endpointRef && scope.secretRef === route.secretRef
-        && scope.model === payload.model && Number.isSafeInteger(scope.expiresAtMs) && scope.expiresAtMs > Date.now()
-        && matchesModelCredential(key,scope,request.credential) ? scope : null;
+      return !signal.aborted && activeScope(scope, route, key, request.credential) && scope.model === payload.model ? scope : null;
     };
     const initial = await check();
     if (!initial || !Number.isSafeInteger(initial.remainingOutputTokens) || initial.remainingOutputTokens < 0) return null;
     // Even at zero remaining the dispatch gate records a typed denial.
     const completionTokens = completionCeiling(payload, Math.min(initial.maxRequestTokens, Math.max(1, initial.remainingOutputTokens)));
     if (!completionTokens) return null;
+    // One estimated input unit per canonical UTF-8 request byte, before the output
+    // clamp. This is an admission policy, independent of provider usage receipts.
+    const inputUnits = request.body.byteLength;
     const requestId = randomUUID();
     let expiry = initial.expiresAtMs;
     // Keep a long response alive across renewals only for this exact Attempt.
@@ -67,7 +87,7 @@ export function authorizeModel(route: Route, key: Buffer, budget: ReturnType<typ
     monitor();
     return { routeId: route.endpointRef, expiresAtMs: Date.now()+120000, revoked: revoked.signal, completionTokens,
       confirmCurrent: async pending => !pending.aborted && !revoked.signal.aborted && !!(await check())
-        && await budget.reserve(initial.attemptId, requestId, completionTokens),
+        && await budget.reserve(initial.attemptId, requestId, inputUnits, completionTokens),
       responseReceived: () => budget.confirm(initial.attemptId, requestId) };
   };
 }
@@ -125,8 +145,9 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
   const budget = modelDispatch(pool,resourceId);
   try {
     await budget.current();
+    const route = { guest, path:operation, endpointRef, secretRef };
     const gateway = await listenGuestEgress({host,port,key,cert,transport,normalizeJson:true,
-      authorize:authorizeModel({guest,path:operation,endpointRef,secretRef},modelKey,budget)});
+      reserveToolStep:authorizeStep(route,modelKey,budget), authorize:authorizeModel(route,modelKey,budget)});
     return async () => { await gateway.close(); await pool.end(); };
   } catch (error) { await pool.end(); throw error; }
 }

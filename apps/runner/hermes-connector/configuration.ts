@@ -80,7 +80,8 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     privateFile(keyFile, false),
   ]);
   const model = JSON.parse(modelText) as Record<string, unknown>;
-  if (!model || Object.keys(model).length !== 2 || typeof model.model !== 'string'
+  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2)
+      || (workspaceGateway && model.tool_step_protocol !== 1) || typeof model.model !== 'string'
       || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(model.model) || model.model.includes('://')
       || model.base_url !== base.trim() || typeof model.base_url !== 'string'
       || createHash('sha256').update(adapterSource).digest('hex') !== adapter.trim()) throw denied();

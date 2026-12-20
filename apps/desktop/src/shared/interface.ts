@@ -188,7 +188,8 @@ export interface GatewayBudget {
   authorizedRequests: number;
   reservedOutputTokens: number;
   confirmedResponses: number;
-  lastDenial?: 'request_limit' | 'output_limit';
+  execution?: { maxToolSteps: number; authorizedToolSteps: number; maxInputTokens: number; reservedInputTokens: number };
+  lastDenial?: 'request_limit' | 'output_limit' | 'step_limit' | 'input_limit';
 }
 export type RunSpend = { currency: string; originalHold: string } & (
   | { state: 'reserved' | 'awaiting_bill' | 'released' }

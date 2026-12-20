@@ -75,19 +75,31 @@ function Settlement({ spend }: { spend: NonNullable<HarnessUsagePage['spend']> }
   return <p>本次已预留 {hold}，最终费用待结算。</p>;
 }
 
+const denials = {
+  request_limit: '已达调用次数上限。',
+  output_limit: '剩余输出额度不足。',
+  input_limit: '本次请求超过剩余输入额度。可缩短上下文或新建会话后重试。',
+  step_limit: '已达工具步数上限，后续工具未执行。可将任务拆成多条指令。',
+};
+
 function Gateway({ budget }: { budget: GatewayBudget }) {
+  const execution = budget.execution;
   const pending = budget.authorizedRequests - budget.confirmedResponses;
   return <section aria-label="受管模型网关">
     <h4>受管模型网关</h4>
+    {budget.lastDenial && <p role="status">网关已拒绝请求，{denials[budget.lastDenial]}</p>}
     <dl className="run-usage-fields">
       <div><dt>已授权请求</dt><dd>{counts.format(budget.authorizedRequests)} / {counts.format(budget.maxRequests)}</dd></div>
       <div><dt>响应未确认</dt><dd>{counts.format(pending)}</dd></div>
+      {execution && <>
+        <div><dt>已授权工具步数</dt><dd>{counts.format(execution.authorizedToolSteps)} / {counts.format(execution.maxToolSteps)}</dd></div>
+        <div><dt>已预留输入 tokens（估算）</dt><dd>{counts.format(execution.reservedInputTokens)} / {counts.format(execution.maxInputTokens)}</dd></div>
+      </>}
       <div><dt>已预留输出 tokens</dt><dd>{counts.format(budget.reservedOutputTokens)} / {counts.format(budget.maxOutputTokens)}</dd></div>
       <div><dt>单次输出上限</dt><dd>{counts.format(budget.maxRequestTokens)} tokens</dd></div>
     </dl>
-    {budget.lastDenial && <p role="status">{budget.lastDenial === 'request_limit' ?
-      '最近一次请求被拒绝，已达调用次数上限。' : '最近一次请求被拒绝，剩余输出额度不足。'}</p>}
-    <p>每次按请求允许的最大输出预留。预留数与模型实际生成量分开记录，输入 token 和费用另计。</p>
+    {execution && <p>每个工具调用占一步，并行调用分别计数。输入按完整请求的 UTF-8 字节数估算，每字节预留一个 token。</p>}
+    <p>输出按请求允许的最大值预留。模型实耗和费用另计，已授权的在途请求可能继续产生费用。</p>
     {pending > 0 && <p>未确认的请求可能仍在处理或缺少完整回执，继续占用本次额度。</p>}
   </section>;
 }
@@ -125,12 +137,13 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   </>;
 }
 
-export function RunUsage({ runId, terminal }: { runId: string; terminal: boolean }) {
-  const [open, setOpen] = useState(false);
+export function RunUsage({ runId, terminal, failed = false }: { runId: string; terminal: boolean; failed?: boolean }) {
+  const [open, setOpen] = useState(failed);
+  useEffect(() => { if (failed) setOpen(true); }, [failed]);
   const [refresh, setRefresh] = useState(0);
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const cursor = cursors.at(-1) ?? null;
-  return <details className="run-usage" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="run-usage" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>本次用量</summary>
     {open && <>
       <button type="button" onClick={() => setRefresh(value => value + 1)}>刷新用量</button>

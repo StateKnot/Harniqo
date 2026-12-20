@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import functools
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import ssl
 import stat
 import sys
 import time
@@ -308,12 +311,50 @@ def harniqo_write_output(args, **_kwargs):
             os.close(output)
 
 
+GATEWAY_CA = "/run/config/gateway-ca.pem"
+
+
+def _authorize_step():
+    # Workers are separate processes. Reopen the sealed attempt mounts instead
+    # of relying on process-local counters or inheritable environment flags.
+    config = json.loads(_read_private_file("/run/config/model.json", require_read_only=True))
+    if "tool_step_protocol" not in config:
+        return not Path(GATEWAY_CA).exists()
+    if config["tool_step_protocol"] != 1:
+        return False
+    endpoint = urllib.parse.urlsplit(config["base_url"])
+    key = _read_private_file("/run/secrets/model-api-key", require_read_only=True).decode().strip()
+    if endpoint.scheme != "https" or not endpoint.hostname or not re.fullmatch(r"[a-f0-9]{64}", key):
+        return False
+    connection = http.client.HTTPSConnection(endpoint.hostname, endpoint.port, timeout=3,
+                                             context=ssl.create_default_context(cafile=GATEWAY_CA))
+    try:
+        connection.request("POST", "/harniqo/v1/tool-steps", json.dumps({"step_id": str(uuid.uuid4())}),
+                           {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        return connection.getresponse().status == 204
+    finally:
+        connection.close()
+
+
+def _metered(handler):
+    @functools.wraps(handler)
+    def run(*args, **kwargs):
+        try:
+            allowed = _authorize_step()
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            allowed = False
+        if not allowed:
+            return json.dumps({"error": "workspace_step_denied"})
+        return handler(*args, **kwargs)
+    return run
+
+
 # Literal module-scope registrations are intentionally visible to the pinned
 # upstream tools.registry AST scanner, including in agent.managed_worker.
 from tools.registry import registry
 
 registry.register(
-    name="qualification_write_file", toolset=TOOLSET, handler=qualification_write_file,
+    name="qualification_write_file", toolset=TOOLSET, handler=_metered(qualification_write_file),
     schema={"name": "qualification_write_file", "description": "Write a bounded synthetic qualification file and obtain its unpredictable receipt. The path is fixed.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,128}$"},
@@ -321,7 +362,7 @@ registry.register(
                            "required": ["nonce", "content"]}},
     check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=5)
 registry.register(
-    name="qualification_read_file", toolset=TOOLSET, handler=qualification_read_file,
+    name="qualification_read_file", toolset=TOOLSET, handler=_metered(qualification_read_file),
     schema={"name": "qualification_read_file", "description": "Read the fixed synthetic qualification file and verify its nonce. No path argument is accepted.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,128}$"}},
@@ -329,14 +370,14 @@ registry.register(
     check_fn=lambda: True, max_result_size_chars=8192, execution_timeout=5)
 
 registry.register(
-    name="qualification_wait", toolset=TOOLSET, handler=qualification_wait,
+    name="qualification_wait", toolset=TOOLSET, handler=_metered(qualification_wait),
     schema={"name": "qualification_wait", "description": "Wait at most 45 seconds, checking the native interrupt flag. Used only for cancellation qualification.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,128}$"}},
                            "required": ["nonce"]}},
     check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=50)
 registry.register(
-    name="qualification_approved_write", toolset=TOOLSET, handler=qualification_approved_write,
+    name="qualification_approved_write", toolset=TOOLSET, handler=_metered(qualification_approved_write),
     schema={"name": "qualification_approved_write", "description": "Request native human approval before writing a fixed synthetic marker. On denial no file is written.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,128}$"}},
@@ -346,13 +387,13 @@ registry.register(
 
 
 registry.register(
-    name="harniqo_list_inputs", toolset=TOOLSET, handler=harniqo_list_inputs,
+    name="harniqo_list_inputs", toolset=TOOLSET, handler=_metered(harniqo_list_inputs),
     schema={"name": "harniqo_list_inputs", "description": "List the immutable verified input snapshot for this Harniqo attempt. Use the attempt_id provided in the current file context.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"attempt_id": {"type": "string"}}, "required": ["attempt_id"]}},
     check_fn=lambda: True, max_result_size_chars=32768, execution_timeout=5)
 registry.register(
-    name="harniqo_read_input", toolset=TOOLSET, handler=harniqo_read_input,
+    name="harniqo_read_input", toolset=TOOLSET, handler=_metered(harniqo_read_input),
     schema={"name": "harniqo_read_input", "description": "Read an uploaded file by its upload_id from the current immutable input snapshot. Read bounded byte ranges; use base64 for binary content or a split UTF-8 boundary.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"attempt_id": {"type": "string"}, "upload_id": {"type": "string"},
@@ -361,7 +402,7 @@ registry.register(
                            "required": ["attempt_id", "upload_id"]}},
     check_fn=lambda: True, max_result_size_chars=100000, execution_timeout=5)
 registry.register(
-    name="harniqo_write_output", toolset=TOOLSET, handler=harniqo_write_output,
+    name="harniqo_write_output", toolset=TOOLSET, handler=_metered(harniqo_write_output),
     schema={"name": "harniqo_write_output", "description": "Publish a downloadable output file for the current Harniqo attempt. Maximum 2 MiB per file, 16 files. Reusing a filename replaces that output before completion. Use base64 for binary files.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"attempt_id": {"type": "string"}, "filename": {"type": "string", "maxLength": 255},
@@ -392,8 +433,10 @@ def _prepare_home(config):
 def main():
     os.umask(0o077)
     config = json.loads(_read_private_file("/run/config/model.json", require_read_only=True))
-    if not isinstance(config, dict) or set(config) != {"base_url", "model"}:
-        raise ValueError("Model config must have exactly base_url and model")
+    managed = Path(GATEWAY_CA).exists()
+    fields = {"base_url", "model", "tool_step_protocol"} if managed else {"base_url", "model"}
+    if not isinstance(config, dict) or set(config) != fields or (managed and config["tool_step_protocol"] != 1):
+        raise ValueError("Incompatible model or workspace step configuration")
     base_url, model = config["base_url"], config["model"]
     if not isinstance(base_url, str) or not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model):
         raise ValueError("Invalid model configuration")

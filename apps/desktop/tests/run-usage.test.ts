@@ -233,7 +233,18 @@ test('gateway reservations remain distinct from measured tokens and reject impos
   assert.deepEqual(await workspace.usage(run, undefined), { ok: true, records: [], nextCursor: null, gateway: {
     maxRequests: 2, maxOutputTokens: 6, maxRequestTokens: 4, authorizedRequests: 2, confirmedResponses: 1,
     reservedOutputTokens: 5, lastDenial: 'request_limit' } });
-  for (patch of [{ authorized_requests: 3 }, { authorized_requests: 1 }, { confirmed_responses: 3 }, { max_request_tokens: 9 },
+  const execution = {max_tool_steps: 3, authorized_tool_steps: 3, max_input_tokens: 500, reserved_input_tokens: 300};
+  for (const cause of ['step_limit', 'input_limit']) {
+    patch = { ...execution, last_denial: cause };
+    const result = await workspace.usage(run, undefined);
+    assert.ok(result.ok);
+    assert.equal(result.gateway?.lastDenial, cause);
+    assert.equal(result.gateway?.execution?.authorizedToolSteps, 3);
+    assert.equal(result.gateway?.execution?.reservedInputTokens, 300);
+  }
+  for (patch of [{ max_tool_steps: 3 }, { last_denial: 'input_limit' },
+    { ...execution, authorized_tool_steps: 4 }, { ...execution, reserved_input_tokens: 501 },
+    { ...execution, reserved_input_tokens: 0 }, { authorized_requests: 3 }, { authorized_requests: 1 }, { confirmed_responses: 3 }, { max_request_tokens: 9 },
     { reserved_output_tokens: 0 }, { reserved_output_tokens: 7 }, { last_denial: 'unexpected' }]) {
     assert.deepEqual(await workspace.usage(run, undefined), { ok: false, error: 'invalid_workbench_response' });
   }

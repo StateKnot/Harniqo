@@ -108,6 +108,41 @@ class ProfileToolTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_all_registered_tools_require_a_step_before_side_effects(self):
+        args = {"nonce": self.nonce, "content": self.content}
+        with patch.object(self.tools, "_authorize_step", return_value=False) as gate:
+            for tool in self.registrations:
+                self.assertEqual(json.loads(tool["handler"](args))["error"], "workspace_step_denied")
+            self.assertEqual(gate.call_count, len(self.registrations))
+        self.assertFalse((self.workspace / self.tools.RESULT).exists())
+        write = next(r["handler"] for r in self.registrations if r["name"] == "qualification_write_file")
+        with patch.object(self.tools, "_authorize_step", side_effect=TimeoutError):
+            self.assertEqual(json.loads(write(args))["error"], "workspace_step_denied")
+        self.assertFalse((self.workspace / self.tools.RESULT).exists())
+        with patch.object(self.tools, "_authorize_step", return_value=True):
+            write(args)
+        self.assertTrue((self.workspace / self.tools.RESULT).exists())
+
+    def test_step_rpc_uses_only_vm_gateway_and_never_sends_tool_arguments(self):
+        config = {"base_url": "https://10.0.0.1:10070/v1", "model": "fixture"}
+        def read(path, require_read_only):
+            self.assertTrue(require_read_only)
+            return json.dumps(config).encode() if path.endswith("model.json") else b"a" * 64
+        with patch.object(self.tools, "_read_private_file", side_effect=read), \
+                patch.object(self.tools.ssl, "create_default_context") as trust, \
+                patch.object(self.tools.http.client, "HTTPSConnection") as connect:
+            self.assertTrue(self.tools._authorize_step())
+            connect.assert_not_called()
+            config["tool_step_protocol"] = 1
+            client = connect.return_value
+            for status in (403, 302, 200, 204):
+                client.getresponse.return_value.status = status
+                self.assertEqual(self.tools._authorize_step(), status == 204)
+                self.assertEqual(client.request.call_args.args[:2], ("POST", "/harniqo/v1/tool-steps"))
+                self.assertEqual(set(json.loads(client.request.call_args.args[2])), {"step_id"})
+            trust.assert_called_with(cafile="/run/config/gateway-ca.pem")
+            self.assertEqual(client.close.call_count, 4)
+
     def loop(self):
         written = json.loads(self.tools.qualification_write_file({"nonce": self.nonce, "content": self.content}))
         read = json.loads(self.tools.qualification_read_file({"nonce": self.nonce}))

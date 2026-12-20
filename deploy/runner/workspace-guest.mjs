@@ -85,7 +85,7 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
       await privateDirectory(dir);
     }
     await writeAtomic(join(endpoint,'base-url'),baseUrl);
-    await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model}));
+    await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1}));
     await writeAtomic(join(ref,'adapters',p.adapterReleaseId),spec.adapterSha256);
     await writeAtomic(join(ref,'gateway-ca.pem'),gateway.toString());
     // This sentinel can never authenticate. The connector replaces it before start.

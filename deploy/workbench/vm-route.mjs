@@ -22,9 +22,12 @@ export async function manageVmRoute(client, action, spec, keysPath) {
     return rows[0].receipt;
   }
   const ids = ['organization_id','project_id','session_id','pool_id','platform_epoch','runner_id','resource_id'];
-  const limits = spec?.model_limits ?? {max_requests:32,max_request_tokens:4096,max_output_tokens:65536};
-  const names = ['max_requests','max_request_tokens','max_output_tokens'];
+  const raw = spec?.model_limits === undefined ? {max_requests:32,max_request_tokens:4096,max_output_tokens:65536} : spec.model_limits;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('INVALID_MODEL_LIMITS');
+  const limits = {max_input_tokens:4194304,max_tool_steps:32,...raw};
+  const names = ['max_requests','max_request_tokens','max_output_tokens','max_input_tokens','max_tool_steps'];
   if (!fields(limits,names) || !names.every(name=>Number.isSafeInteger(limits[name]) && limits[name]>0)
+    || limits.max_input_tokens>1000000000 || limits.max_tool_steps>10000
     || limits.max_requests>10000 || limits.max_request_tokens>1048576 || limits.max_output_tokens>1000000000
     || limits.max_request_tokens>limits.max_output_tokens) throw new Error('INVALID_MODEL_LIMITS');
   if (!fields(spec,[...ids,...(spec?.model_limits ? ['model_limits'] : []),'template_id','configuration_sha256','image_digest','issuer_id','recovery_generation'])
@@ -36,11 +39,11 @@ export async function manageVmRoute(client, action, spec, keysPath) {
   const { rows } = await client.query('SELECT harniqo.configure_vm_runner_route($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS id',
     [...ids.map(name=>spec[name]), spec.template_id,spec.configuration_sha256,spec.image_digest,spec.issuer_id,spec.recovery_generation]);
   const gateway = await client.query(`INSERT INTO harniqo.workspace_model_gateways AS g
-      (resource_id,gateway_login,max_requests,max_request_tokens,max_output_tokens)
-    VALUES($1,'harniqo_model_gateway',$2,$3,$4)
+      (resource_id,gateway_login,max_requests,max_request_tokens,max_output_tokens,max_input_tokens,max_tool_steps)
+    VALUES($1,'harniqo_model_gateway',$2,$3,$4,$5,$6)
     ON CONFLICT(resource_id) DO UPDATE SET gateway_login=EXCLUDED.gateway_login
-      WHERE (g.gateway_login,g.max_requests,g.max_request_tokens,g.max_output_tokens)=
-        (EXCLUDED.gateway_login,EXCLUDED.max_requests,EXCLUDED.max_request_tokens,EXCLUDED.max_output_tokens)`,
+      WHERE (g.gateway_login,g.max_requests,g.max_request_tokens,g.max_output_tokens,g.max_input_tokens,g.max_tool_steps)=
+        (EXCLUDED.gateway_login,EXCLUDED.max_requests,EXCLUDED.max_request_tokens,EXCLUDED.max_output_tokens,EXCLUDED.max_input_tokens,EXCLUDED.max_tool_steps)`,
     [spec.resource_id,...names.map(name=>limits[name])]);
   if (gateway.rowCount!==1) throw new Error('VM_GATEWAY_LIMIT_CONFLICT');
   return {routeId:rows[0].id,resourceId:spec.resource_id,modelLimits:limits};

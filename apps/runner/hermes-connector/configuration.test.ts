@@ -38,10 +38,13 @@ test('configured proof is reconstructed from private model, mounted identities, 
   const vm = {...facts,mounts:[...mounts,certMount]};
   await assert.rejects(verifyMaterialization(profile,b,vm,60000));
   await assert.rejects(verifyMaterialization(profile,b,facts,60000,true));
+  await assert.rejects(verifyMaterialization(profile,b,vm,60000,true));
+  await write(model,JSON.stringify({model:'test',base_url:url,tool_step_protocol:1}));
   assert.equal(await verifyMaterialization(profile,b,vm,60000,true),p.configurationSha256);
   for (const changed of [{Source:model},{RW:true}]) {
     await assert.rejects(verifyMaterialization(profile,b,{...vm,mounts:[...mounts,{...certMount,...changed}]},60000,true));
   }
+  await write(model,JSON.stringify({model:'test',base_url:url}));
   for (const invalid of [{nanoCpus:1e9},{swap:-1},{image:'sha256:'+'2'.repeat(64)},{running:true,pid:0},{mounts:[...mounts,{Type:'bind',Source:root,Destination:'/opt',RW:false}]}]) {
     await assert.rejects(verifyMaterialization(profile,b,{...facts,...invalid},60000));
   }

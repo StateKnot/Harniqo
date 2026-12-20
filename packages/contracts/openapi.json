@@ -7523,8 +7523,30 @@
               "last_denial": {
                 "enum": [
                   "request_limit",
-                  "output_limit"
+                  "output_limit",
+                  "input_limit",
+                  "step_limit"
                 ]
+              },
+              "max_input_tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000
+              },
+              "max_tool_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "reserved_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "authorized_tool_steps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
               }
             },
             "required": [
@@ -7535,7 +7557,54 @@
               "confirmed_responses",
               "reserved_output_tokens"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "dependentRequired": {
+              "max_input_tokens": [
+                "max_tool_steps",
+                "reserved_input_tokens",
+                "authorized_tool_steps"
+              ],
+              "max_tool_steps": [
+                "max_input_tokens",
+                "reserved_input_tokens",
+                "authorized_tool_steps"
+              ],
+              "reserved_input_tokens": [
+                "max_input_tokens",
+                "max_tool_steps",
+                "authorized_tool_steps"
+              ],
+              "authorized_tool_steps": [
+                "max_input_tokens",
+                "max_tool_steps",
+                "reserved_input_tokens"
+              ]
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "last_denial": {
+                      "enum": [
+                        "step_limit",
+                        "input_limit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "last_denial"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "max_input_tokens",
+                    "max_tool_steps",
+                    "reserved_input_tokens",
+                    "authorized_tool_steps"
+                  ]
+                }
+              }
+            ]
           },
           "spend": {
             "oneOf": [

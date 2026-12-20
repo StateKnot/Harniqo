@@ -158,8 +158,11 @@ async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool,
     build_id,policy_hash,capacity,heartbeat_until)
     VALUES(${runner},${org},${project},${target},gen_random_uuid(),${epoch},1,${randomBytes(32).toString('hex')},${fp},
     'controlled',now()+interval '1 hour',gen_random_uuid(),${policy},'fixture',${policy},1,now()+interval '2 minutes')`.execute(owner);
-  const pins={runner_id:runner,slots:1,base_sha256:'a'.repeat(64),base_manifest_sha256:'b'.repeat(64),
+  const pins={runner_id:runner,slots:1,model_limits:{max_requests:12,max_request_tokens:512,max_output_tokens:2048,
+    max_input_tokens:8192,max_tool_steps:7},base_sha256:'a'.repeat(64),base_manifest_sha256:'b'.repeat(64),
     adapter_sha256:'c'.repeat(64),image_digest:published.option.image_digest,issuer_id:issuer,recovery_generation:1};
+  const invalid={...pins,model_limits:{...pins.model_limits,max_tool_steps:0}};
+  await assert.rejects(sql`SELECT harniqo.register_vm_preparer(${JSON.stringify(invalid)}::jsonb)`.execute(owner),{code:'22023'});
   await sql`SELECT harniqo.register_vm_preparer(${JSON.stringify(pins)}::jsonb)`.execute(owner);
   await assert.rejects(pool.query('SELECT harniqo.register_vm_preparer($1)',[pins]),{code:'42501'});
   const create=()=>request(base+'/preparations',{principal_id:scope.principalId,deployment_revision_id:published.deployment_revision_id});
@@ -186,6 +189,9 @@ async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool,
     assert.equal(await bind(next.lease_token,{...receipt,...drift}),false);
   assert.equal(await bind(next.lease_token,receipt),true);
   assert.equal(await bind(next.lease_token,receipt),true);
+  const gateway=await sql`SELECT max_requests,max_request_tokens,max_output_tokens,max_input_tokens,max_tool_steps
+    FROM harniqo.workspace_model_gateways WHERE resource_id=${first.vm.resource_id}`.execute(owner);
+  assert.deepEqual(gateway.rows,[pins.model_limits]);
   assert.equal((await request(url)).state,'awaiting_binding');
   assert.equal(await advance(next.lease_token,'ready'),false);
   const offer=async (digest:string, runtime=item.runtime_instance_id, vm=first.vm)=>sql`SELECT harniqo.claim_runner_assignment(${fp},${epoch},'fixture',${policy},gen_random_uuid(),

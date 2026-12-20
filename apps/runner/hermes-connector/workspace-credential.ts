@@ -15,7 +15,7 @@ export function workspaceModelCredential(key: Buffer, a: ModelAttempt): string {
   if (key.length !== 32 || !ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id))
     || !Number.isSafeInteger(a.leaseGeneration) || a.leaseGeneration < 1 || !a.configurationSha256
     || !/^[0-9a-f]{64}$/u.test(a.configurationSha256)) throw Error('invalid_workspace_model_scope');
-  return createHmac('sha256', key).update(['harniqo.workspace-model.v1', ...ids,
+  return createHmac('sha256', key).update(['harniqo.workspace-model.v2', ...ids,
     String(a.leaseGeneration), a.configurationSha256].join('\n')).digest('hex');
 }
 

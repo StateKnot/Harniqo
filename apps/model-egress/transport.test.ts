@@ -320,6 +320,24 @@ test('guest ingress authenticates each native TLS request and forwards only the 
   assert.equal(admissions, 3);
 });
 
+test('tool step requests terminate locally, including denials and authority errors', async t => {
+  const start = seen.length;
+  let admissions = 0;
+  const ingress = await listenGuestEgress({ host: '127.0.0.1', port: guestPort, key: keyBytes, cert: ca,
+    transport: transport(), normalizeJson: true, authorize: async () => { admissions++; return null; },
+    reserveToolStep: async invocation => {
+      if (invocation.credential === 'error') throw Error('unavailable');
+      return invocation.credential === guestToken;
+    } });
+  t.after(() => ingress.close());
+  for (const [token, status] of [[guestToken, 204], ['denied', 403], ['error', 503]] as const) {
+    const result = await guestRequest('/harniqo/v1/tool-steps', { authorization: 'Bearer ' + token });
+    assert.equal(result.status, status);
+  }
+  assert.equal(admissions, 0);
+  assert.equal(seen.length, start);
+});
+
 test('chat caps reach the TLS upstream and denied requests never produce a transport receipt', async t => {
   let authorized = 0, received = 0;
   const ingress = await listenGuestEgress({ host: '127.0.0.1', port: guestPort, key: keyBytes, cert: ca,

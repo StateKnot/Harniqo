@@ -51,7 +51,7 @@ The daemon authorizes cleanup against active Runs and removes the relevant worke
 
 ## Workspace VM placement (migration 034)
 
-Apply the full workbench migration set (including 034 and 035) and configure the [managed Linux host](#configure-the-linux-host) before enabling this mode on an isolated acceptance target. Keep live rollout gated on native acceptance. The dispatcher refuses to mix a VM profile and dedicated Docker claims. The desktop keeps its existing HTTP or HTTPS platform connection.
+Apply the full workbench migration set (through 036) and configure the [managed Linux host](#configure-the-linux-host) before enabling this mode on an isolated acceptance target. Keep live rollout gated on native acceptance. The dispatcher refuses to mix a VM profile and dedicated Docker claims. The desktop keeps its existing HTTP or HTTPS platform connection.
 
 For a new, dedicated execution target, grant its preparation host and enroll a Runner first. The migration owner registers a private, immutable host profile with the existing bootstrap. The command derives organization, project, execution target, pool and platform epoch from the registered Runner. Registration affects new preparations for that target and epoch. Use a new target to change the approved base or Runner within an epoch. Drain existing placements through their original host.
 
@@ -65,7 +65,7 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-preparer "$PR
 | slots | Number of private, separately provisionable workspaces on this host, 1 to 50 |
 | image_digest, base_sha256, base_manifest_sha256, adapter_sha256 | Approved image_id, sha256, manifest_sha256 and adapter_sha256 from the [verified build](../runner/workspace-vm.md#prepare-a-clean-build) |
 | issuer_id, recovery_generation | Broker issuer fingerprint and the host recovery generation |
-| model_limits | Optional max_requests, max_request_tokens and max_output_tokens, defaulting to 32, 4096 and 65536 |
+| model_limits | Optional [gateway limits](runner-api.md) with max_requests, max_request_tokens and max_output_tokens (defaults 32, 4096, 65536). Optional max_tool_steps and max_input_tokens default to 32 and 4194304. |
 
 The desktop's existing member preparation operation requests capacity. The database reserves a 1-based slot on first claim. A new preparation receives a separate resource, template and workspace identity. Lease recovery reuses them. Slot reservations survive preparation errors, cleanup errors and missing receipts. If capacity is full, the member sees capacity_unavailable and can retry the original preparation after a slot is released.
 

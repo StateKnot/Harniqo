@@ -85,6 +85,9 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   assert.ok(args.some(arg=>arg.endsWith('gateway-ca.pem",dst=/run/config/gateway-ca.pem,readonly')));
   assert.equal((await readFile(join(boot,'references','gateway-ca.pem'),'utf8')).trim(),
     (await readFile(join(source,'gateway-ca.pem'),'utf8')).trim());
+  const profile=spec.profile.configurationProfile;
+  const modelFile=join(boot,'references','endpoints',profile.endpointRef,profile.optionId+'.json');
+  assert.equal(JSON.parse(await readFile(modelFile,'utf8')).tool_step_protocol,1);
   const token=await readFile(join(boot,'native.token'),'utf8');
   const path=join(boot,'references','secrets',spec.profile.configurationProfile.secretRef);
   const attempt={...spec.profile.binding,leaseGeneration:1,runId:randomUUID(),attemptId:randomUUID(),

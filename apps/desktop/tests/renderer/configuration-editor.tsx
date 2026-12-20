@@ -306,7 +306,8 @@ async function environmentUsage() {
           : { state:'settled',currency:'CNY',originalHold:'5',totalAmount:'3.5',modelAmount:'3',environmentAmount:'0.5',settledAt:'2026-12-12T01:01:02.000Z' },
         gateway: {
         maxRequests: 2, maxRequestTokens: 4, maxOutputTokens: 6, authorizedRequests: 2, reservedOutputTokens: 5,
-        confirmedResponses: reads === 1 ? 1 : 2, lastDenial: 'request_limit',
+        confirmedResponses: reads === 1 ? 1 : 2, lastDenial: reads === 1 ? 'request_limit' : reads === 2 ? 'step_limit' : 'input_limit',
+        execution: { maxInputTokens: 500, reservedInputTokens: 300, maxToolSteps: 3, authorizedToolSteps: 3 },
       }, environments: [reads === 1 ? claim :
         { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973, cost: price }] };
     },
@@ -322,8 +323,14 @@ async function environmentUsage() {
   click('刷新用量');
   await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
     && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
+    && textIncludes('已达工具步数上限') && textIncludes('已授权工具步数3 / 3')
+    && textIncludes('已预留输入 tokens（估算）300 / 500') && textIncludes('UTF-8 字节数')
     && textIncludes('本次已结算 3.5 CNY') && !textIncludes('待结算，仍预留')
     && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
+  root.querySelector<HTMLElement>('.run-usage > summary')!.click();
+  await until('usage collapsed', () => !textIncludes('已达工具步数上限'));
+  tree.render(<RunUsage runId={runId} terminal failed />);
+  await until('failed run explains input denial automatically', () => textIncludes('超过剩余输入额度'));
   tree.unmount();
   return true;
 }
