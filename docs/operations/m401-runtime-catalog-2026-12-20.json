@@ -1,0 +1,24 @@
+{
+  "task": "M4-01",
+  "source": "26ccbcc2b3105ac882b345b7d1815c11f7e14d66",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "客户端可以查阅 Harness、Adapter、镜像来源、配置 Schema、版本状态与逐项测试证据，为指令增加必需能力。控制面按实际会话、执行方式和绑定版本核对证据，合并部署策略及文件快照要求，在发布和新任务入队前拒绝缺项。提供私有报告导入、退役与旧会话绑定命令。",
+  "checks": [
+    "本机 macOS arm64、PostgreSQL 17.11、HTTPS/JWT、受控 Hermes 和隐藏 Electron 回归通过。覆盖版本及报告错配、未知能力、跨账号访问、策略漏传、附件、强停止、草稿保留和幂等重试。",
+    "契约 138 项定义、64 条路径、346 个正负样例和 15 个生命周期用例通过。桌面端 46 项相关测试及控制面和客户端类型检查通过。",
+    "受控测试注册的发行包均为合成样例，模型调用为零。最终补充旧库具名约束错误映射后通过类型检查，未单独实测旧库。"
+  ],
+  "private_report_sha256": {
+    "m401-contract.json": "9dfdcea080ed2bbad0b51ae409b756740147b6ba2a4660ac778d08c196e908d6",
+    "m401-ctrl-final.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-m401-final.json": "3c711b95d4836b4f5b5499403b4ab7ade7af79e85d5a8f5bc4b5d9efcc74d155",
+    "m401-ipc.log": "8252da58d11a38d759913262ec9f7db55382ead69a125601c88b94dc89bcab9f",
+    "m401-types-final.log": "5037d4606ebb3729f382971a439f598339a7ff144da5f3e658de00fcb0f8215a",
+    "m401-ui.log": "8618a57d104664ac44441b39ecb23ecb20b0f779580cd687c090dc9a58e74f36"
+  },
+  "remaining": [
+    "集中升级前准备对应真实安装版本的报告，应用 051 后导入清单并核对旧会话绑定。没有匹配声明的新任务将被拒绝。未改动常驻环境或本机安装包。",
+    "集中核验指定环境和三端安装版、实际部署发布、撤销、历史兼容、缺项拒绝与权限边界。当前可执行链路限托管 Hermes，其他接入随 M4 推进，AC-15 仍需至少三种正式 Harness 的真实能力套件。"
+  ]
+}
