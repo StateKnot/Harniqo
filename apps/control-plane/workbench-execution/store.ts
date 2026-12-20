@@ -195,11 +195,11 @@ function nativeSession(identity: AssignmentIdentity, recoveryKind: 'new' | 'nati
   };
 }
 
-async function appendEvent(tx: Tx, job: HermesJob, sequence: number, kind: 'platform' | 'source', event: object) {
+async function appendEvent(tx: Tx, job: HermesJob, sequence: number, kind: 'platform' | 'source', event: object, record?: object) {
   await sql`INSERT INTO harniqo.run_events
-    (organization_id, project_id, principal_id, event_id, run_id, seq, persisted_at, ${sql.ref(kind)})
+    (organization_id, project_id, principal_id, event_id, run_id, seq, persisted_at, ${sql.ref(kind)}, native_log)
     VALUES (${job.organizationId}, ${job.projectId}, ${job.principalId}, ${randomUUID()}, ${job.runId},
-      ${sequence}, statement_timestamp(), ${JSON.stringify(event)}::jsonb)`.execute(tx);
+      ${sequence}, statement_timestamp(), ${JSON.stringify(event)}::jsonb, ${record ? JSON.stringify(record) : null}::jsonb)`.execute(tx);
 }
 
 async function transition(tx: Tx, job: HermesJob, run: RunRow, state: State, options: {
@@ -454,7 +454,7 @@ export function recordNativeEvents(db: Db, job: HermesJob, attemptId: string, na
       previewBytes += bytes;
       sourceSeq++;
       await appendEvent(tx, job, Number(run.last_seq) + sourceSeq - attempt.nativeSourceSeq, 'source',
-        { ...source, source_seq: sourceSeq, ...event });
+        { ...source, source_seq: sourceSeq, ...event }, item.record);
     }
     if (sourceSeq > attempt.nativeSourceSeq) {
       await sql`UPDATE harniqo.runs SET last_seq = ${Number(run.last_seq) + sourceSeq - attempt.nativeSourceSeq}

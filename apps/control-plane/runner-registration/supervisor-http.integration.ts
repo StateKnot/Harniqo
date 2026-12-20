@@ -247,6 +247,12 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(receipts[0],receipts[1]);
     assert.deepEqual(claimed.rows[0].terminal_result.event_follow,{cursor:32,source_seq:6,state:'closed'});
     assert.deepEqual(feed.filter(e=>e.source?.type==='text.preview_delta').map(e=>e.source!.payload.text),['Reading attachment',' done']);
+    const logs=await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=32&include_native=true') as
+      {events:{native_log?:{seq:number;status?:string}}[]};
+    const records=logs.events.flatMap(e=>e.native_log ? [e.native_log] : []);
+    assert.deepEqual(records.map(row=>row.seq),[0,1,2,3,4,32]);
+    assert.equal(records[4]?.status,'error');
+    assert.ok(!JSON.stringify(records).includes('unprojected'));
     assert.deepEqual(feed.filter(e=>e.source?.type==='subtask.updated').map(e=>e.source!.payload),
       [{subtask_id:'sa-0-abcd1234',status:'started'},{subtask_id:'sa-0-abcd1234',status:'failed'}]);
     assert.deepEqual(feed.filter(e=>e.source?.type==='tool.started').map(e=>e.source!.payload),

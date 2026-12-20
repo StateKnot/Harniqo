@@ -197,7 +197,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       try {
         const after = run.nativeCursor < 0 ? null : run.nativeCursor;
         page = await execution.readNativeEvents(run.nativeRunId, after, operation);
-        if (!validNativeEventPage(page, after)) throw new Error('invalid_native_page');
+        if (!validNativeEventPage(page, after, run.nativeRunId)) throw new Error('invalid_native_page');
       } catch {
         // A transient stream failure is retried from the durable cursor while
         // running. It must never convert an independently proven result to loss.

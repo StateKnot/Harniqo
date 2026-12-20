@@ -5,19 +5,27 @@ import type { NativeEventPage } from '../../control-plane/workbench-connector/ev
 import { HermesConnectorError } from '../../control-plane/workbench-connector/protocol.ts';
 
 function project(event: HermesNativeEvent): NativeEventPage['events'][number] | undefined {
+  const { seq, run_id } = event;
+  // Preserve the boundary frame so the consumer can record the capture limit.
+  if (seq >= 32768) return { seq };
   if (event.event === 'message.delta' && event.delta !== '') {
-    return validNativeText(event.delta) ? { seq: event.seq, text: event.delta } : undefined;
+    return validNativeText(event.delta) ? { seq, text: event.delta, record: {seq,run_id,event:event.event} } : undefined;
   }
   if ((event.event === 'subagent.start' || event.event === 'subagent.complete') && validToolName(event.subagent_id)) {
-    return { seq: event.seq, child: { id: event.subagent_id,
+    const status = event.event === 'subagent.complete' && typeof event.status === 'string'
+      && (event.status === 'error' || childOutcome(event.status) === event.status) ? event.status : undefined;
+    return { seq, record: {seq,run_id,event:event.event,subagent_id:event.subagent_id,...(status && {status})},
+      child: { id: event.subagent_id,
       status: event.event === 'subagent.start' ? 'started' : childOutcome(event.status) } };
   }
   if (event.event === 'tool.started' && validToolId(event.tool_call_id) && validToolName(event.tool)) {
-    return { seq: event.seq, start: { id: event.tool_call_id, name: event.tool } };
+    return { seq, record: {seq,run_id,event:event.event,tool_call_id:event.tool_call_id,tool:event.tool}, start: { id: event.tool_call_id, name: event.tool } };
   }
   if (event.event === 'tool.completed' && validToolId(event.tool_call_id) && typeof event.error === 'boolean'
     && typeof event.duration === 'number' && Number.isFinite(event.duration) && event.duration >= 0 && event.duration <= 604800) {
-    return { seq: event.seq, tool: { id: event.tool_call_id, outcome: event.error ? 'failed' : 'succeeded',
+    return { seq, record: {seq,run_id,event:event.event,tool_call_id:event.tool_call_id,
+        error:event.error,duration:event.duration,...(validToolName(event.tool) && {tool:event.tool})},
+      tool: { id: event.tool_call_id, outcome: event.error ? 'failed' : 'succeeded',
       elapsedMs: Math.round(event.duration * 1000) } };
   }
   return { seq: event.seq };

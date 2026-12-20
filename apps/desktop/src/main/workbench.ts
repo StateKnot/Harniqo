@@ -262,6 +262,39 @@ function toolSummary(value: unknown): HarnessToolResult {
   return { callId: item.tool_call_id.replace(/[\p{Cc}\p{Cf}]/gu, '�'), outcome, elapsedMs: item.elapsed_ms };
 }
 
+function nativeLog(value:unknown, entry:RunEvent): NonNullable<RunEvent['nativeLog']> {
+  const log = object(value);
+  const {run_id,event} = log;
+  if (typeof run_id !== 'string' || !/^run_[0-9a-f]{32}$/u.test(run_id) || typeof event !== 'string') {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const base = {run_id,event,seq:configurationNumber(log.seq,0,32767)};
+  if (event === 'message.delta' && entry.type === 'text.preview_delta') return base;
+  if (event === 'tool.started' && entry.start && log.tool_call_id === entry.start.callId && log.tool === entry.start.name) {
+    return {...base,tool_call_id:entry.start.callId,tool:entry.start.name};
+  }
+  if (event === 'tool.completed' && entry.tool && log.tool_call_id === entry.tool.callId
+    && typeof log.error === 'boolean' && entry.tool.outcome === (log.error ? 'failed' : 'succeeded')
+    && typeof log.duration === 'number' && log.duration >= 0 && log.duration <= 604800
+    && Math.round(log.duration*1000) === entry.tool.elapsedMs) {
+    const tool = log.tool;
+    if (tool !== undefined && (typeof tool !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/u.test(tool))) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    return {...base,tool_call_id:entry.tool.callId,duration:log.duration,error:log.error,...(tool && {tool})};
+  }
+  if (entry.child && log.subagent_id === entry.child.id) {
+    if (event === 'subagent.start' && entry.child.status === 'started') return {...base,subagent_id:entry.child.id};
+    const status = log.status;
+    if (event === 'subagent.complete' && entry.child.status !== 'started'
+      && (status === undefined || typeof status === 'string')
+      && (status === 'error' ? 'failed' : status ?? 'unknown') === entry.child.status) {
+      return {...base,subagent_id:entry.child.id,...(status && {status})};
+    }
+  }
+  throw new WorkbenchError('invalid_workbench_response');
+}
+
 // Project only fields approved for desktop diagnostics. A stored envelope can
 // also contain text, lease bindings, tool arguments or private object pointers.
 function journalEntry(value: unknown, target: Target, runId: string, seq: number): RunEvent {
@@ -297,6 +330,7 @@ function journalEntry(value: unknown, target: Target, runId: string, seq: number
     }
     entry.characters = configurationNumber([...payload.text].length, 1, 65536);
   }
+  if (envelope.native_log !== undefined) entry.nativeLog = nativeLog(envelope.native_log,entry);
   return entry;
 }
 
@@ -1210,7 +1244,12 @@ export class DesktopWorkbench {
       if (after < prunedThrough) throw new WorkbenchError('cursor_expired');
       if (after > last || (after - prunedThrough) % eventPageSize) throw new WorkbenchError('invalid_workbench_input');
       if (after === last) return {after, nextAfter:after, hasMore:false, prunedThrough, events:[]};
-      const page = await this.request(`${path}/events?after=${after}&limit=${eventPageSize}`, 200);
+      const url = `${path}/events?after=${after}&limit=${eventPageSize}`;
+      const page = await this.request(url + '&include_native=true', 200).catch(error => {
+        // Legacy control planes reject unknown query options.
+        if (error instanceof WorkbenchError && error.message === 'invalid_workbench_input') return this.request(url,200);
+        throw error;
+      });
       if (page.run_id !== runId || !Array.isArray(page.events) || page.events.length > eventPageSize
         || page.events.length < Math.min(eventPageSize, last - after) || page.next_after !== after + page.events.length
         || typeof page.has_more !== 'boolean' || (page.has_more && page.events.length < eventPageSize)

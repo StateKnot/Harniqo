@@ -112,7 +112,7 @@ The desktop marks these amounts as estimates. It uses the actual served model on
 
 ## Project spending and reconciliation
 
-Apply migrations through 038 before starting this version. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
+Apply migrations through 040 before starting this version. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
 
 Use the existing migrator account through bootstrap. Keep each input in an owner-only file. These commands write Harniqo accounting records only. They do not initiate payment or retrieve invoices.
 

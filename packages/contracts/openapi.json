@@ -399,6 +399,18 @@
               "maximum": 256,
               "default": 100
             }
+          },
+          {
+            "name": "include_native",
+            "in": "query",
+            "required": false,
+            "description": "Opt in to retained, redacted Hermes source records. Omit for normal event playback.",
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
           }
         ]
       }
@@ -6450,6 +6462,9 @@
               "payload"
             ],
             "additionalProperties": false
+          },
+          "native_log": {
+            "$ref": "#/components/schemas/HermesLogRecord"
           }
         },
         "required": [
@@ -6515,6 +6530,11 @@
               }
             }
           }
+        },
+        "dependentRequired": {
+          "native_log": [
+            "source"
+          ]
         }
       },
       "RunSnapshot": {
@@ -6757,6 +6777,14 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 32767
+          },
+          "native_logs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HermesLogRecord"
+            },
+            "minItems": 1,
+            "maxItems": 256
           }
         },
         "required": [
@@ -9480,6 +9508,178 @@
           "status"
         ],
         "additionalProperties": false
+      },
+      "HermesLogRecord": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "pattern": "^run_[0-9a-f]{32}$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "event": {
+                "const": "message.delta"
+              }
+            },
+            "required": [
+              "run_id",
+              "seq",
+              "event"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "pattern": "^run_[0-9a-f]{32}$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "event": {
+                "const": "tool.started"
+              },
+              "tool_call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+              },
+              "tool": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              }
+            },
+            "required": [
+              "run_id",
+              "seq",
+              "event",
+              "tool_call_id",
+              "tool"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "pattern": "^run_[0-9a-f]{32}$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "event": {
+                "const": "tool.completed"
+              },
+              "tool_call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+              },
+              "tool": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              },
+              "error": {
+                "type": "boolean"
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 604800
+              }
+            },
+            "required": [
+              "run_id",
+              "seq",
+              "event",
+              "tool_call_id",
+              "error",
+              "duration"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "pattern": "^run_[0-9a-f]{32}$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "event": {
+                "const": "subagent.start"
+              },
+              "subagent_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              }
+            },
+            "required": [
+              "run_id",
+              "seq",
+              "event",
+              "subagent_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run_id": {
+                "type": "string",
+                "pattern": "^run_[0-9a-f]{32}$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "event": {
+                "const": "subagent.complete"
+              },
+              "subagent_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              },
+              "status": {
+                "enum": [
+                  "completed",
+                  "failed",
+                  "error",
+                  "timeout",
+                  "cancelled",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "run_id",
+              "seq",
+              "event",
+              "subagent_id"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     }
   },

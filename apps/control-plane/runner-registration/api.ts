@@ -2,7 +2,7 @@ import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { type ObjectStore, ObjectStoreError } from '../workbench-assets/object-store.ts';
 import { checkedBytes } from '../workbench-assets/store.ts';
-import { validNativeText, validToolId, validToolName } from '../workbench-connector/event-protocol.ts';
+import { matchesLog, type NativeLog, validNativeText, validToolId, validToolName } from '../workbench-connector/event-protocol.ts';
 import { assignmentArtifacts } from './artifacts.ts';
 import { validArtifacts, validManifest, type ExecutionFile, FILE_MAX_BYTES } from '../workbench-connector/file-protocol.ts';
 import { TLSSocket } from 'node:tls';
@@ -38,7 +38,7 @@ const terminalReceipt = contractValidator('RunnerTerminalReceipt');
 const vmStopped = contractValidator<LeaseRequest & { proof: VmStop; abandon: boolean; interruption?: VmInterruption }>('RunnerVmStoppedRequest');
 const vmStoppedReceipt = contractValidator('RunnerVmStoppedReceipt');
 type ProgressEvent = {type:string;payload:{text?:string;tool_call_id?:string;tool_name?:string;subtask_id?:string;parameters_observed?:boolean;result_file_id?:string}};
-const eventBatch = contractValidator<{events:ProgressEvent[]}>('EventBatch');
+const eventBatch = contractValidator<{events:ProgressEvent[];native_logs?:NativeLog[]}>('EventBatch');
 const batchReceipt = contractValidator('EventBatchReceipt');
 const validId = contractValidator<string>('Identifier');
 const validAssignment = contractValidator('Assignment');
@@ -154,6 +154,8 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
       : validToolId(event.payload.tool_call_id) && (event.type==='tool.started'
         ? event.payload.parameters_observed===false && validToolName(event.payload.tool_name)
         : event.type==='tool.completed' && !event.payload.result_file_id))) fail('VALIDATION_FAILED');
+    if (body.native_logs && (body.native_logs.length!==body.events.length ||
+      !body.native_logs.every((log,i)=>matchesLog(log,body.events[i]!)))) fail('VALIDATION_FAILED');
     const receipt=await commitRunnerEvents(db,peer(req),epoch,policy,body);
     return batchReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
   });

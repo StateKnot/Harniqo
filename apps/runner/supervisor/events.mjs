@@ -33,13 +33,14 @@ export async function followProgress(context, execution, signal) {
   let page;
   try {
     page=await execution.readNativeEvents(local.nativeRunId,after,signal);
-    if (!validNativeEventPage(page,after)) throw Error('invalid_native_page');
+    if (!validNativeEventPage(page,after,local.nativeRunId)) throw Error('invalid_native_page');
   } catch {
     signal.throwIfAborted();
     page={events:[],state:'unavailable'};
   }
   const next={...previous,state:page.state};
   const events=[];
+  const logs=[];
   const limit=Math.min(262144,Math.floor(a.limits.max_output_bytes/4));
   const base={contract_version:'0.1.0',scope:a.scope,run_id:a.owner.run_id,attempt_id:a.owner.attempt_id,
     runtime_instance_id:a.runtime_instance_id,binding:a.binding,stream_id:a.id,observed_at:new Date().toISOString()};
@@ -50,10 +51,12 @@ export async function followProgress(context, execution, signal) {
     const event=nativeProgress(frame,a.owner.attempt_id);
     if (!event) continue;
     next.bytes+=bytes;
+    if (frame.record) logs.push(frame.record);
     events.push({...base,source_seq:++next.seq,...event});
   }
   if (events.length) {
-    local.pendingEvents={batch:{batch_id:randomUUID(),native_cursor:next.cursor,events},next};
+    local.pendingEvents={batch:{batch_id:randomUUID(),native_cursor:next.cursor,events,
+      ...(logs.length===events.length && {native_logs:logs})},next};
     save(local);
     await flushProgress(context);
   } else if (previous.cursor!==next.cursor || previous.state!==next.state) {

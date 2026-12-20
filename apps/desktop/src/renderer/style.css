@@ -143,4 +143,5 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .run-events time { font-size: 12px; }
 .run-events li > div { margin-top: 4px; font-size: 14px; color: #1f3b37; }
 .run-events details { margin-top: 2px; }
-.run-events pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f6f8; padding: 10px; }
+.run-native-log { margin-top: 10px; }
+.run-native-log pre, .run-events pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f6f8; padding: 10px; }

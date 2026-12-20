@@ -394,7 +394,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
 }
 
 export async function readRunEvents(
-  db: Db, scope: ProjectPrincipal, runId: string, after = 0, limit = 100,
+  db: Db, scope: ProjectPrincipal, runId: string, after = 0, limit = 100, includeNative = false,
 ): Promise<object> {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1 || limit > 256) {
     throw new RunStoreError('VALIDATION_FAILED');
@@ -409,7 +409,7 @@ export async function readRunEvents(
             CASE WHEN v.platform->'payload'->>'state' IN ('succeeded','failed','cancelled') THEN
               jsonb_set(v.platform, '{payload}', (v.platform->'payload') ||
                 jsonb_strip_nulls(jsonb_build_object('activity_state', harniqo.terminal_activity_state(r.id))))
-              ELSE v.platform END AS platform, v.source
+              ELSE v.platform END AS platform, v.source${includeNative ? sql`, v.native_log` : sql``}
           FROM harniqo.run_events v
           WHERE (v.organization_id, v.project_id, v.principal_id, v.run_id) =
             (r.organization_id, r.project_id, r.principal_id, r.id) AND v.seq > ${after}

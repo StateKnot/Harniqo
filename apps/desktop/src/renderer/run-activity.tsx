@@ -80,6 +80,22 @@ const failures:Record<string,string> = {
   history_not_found:'运行记录已不可用。',
 };
 
+function NativeRecords({events}: {events:RunEvent[]}) {
+  const [open,setOpen] = useState(false);
+  const logs = events.filter(event=>event.nativeLog);
+  if (!logs.length) return <p>本页没有留存的原始日志。可翻页查看其他事件。</p>;
+  return <details className="run-native-log" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>原始日志（已脱敏） · 本页 {logs.length} 条</summary>
+    {open && <>
+      <p>仅保留消息、工具和子任务的原生事件字段。正文、推理、参数和结果已过滤，原生序号可能不连续。</p>
+      {logs.map(event=><div key={event.id}>
+        <b>平台事件 #{event.seq} · 原生序号 {event.nativeLog!.seq}</b>
+        <pre>{JSON.stringify(event.nativeLog,null,2)}</pre>
+      </div>)}
+    </>}
+  </details>;
+}
+
 function EventWindow({runId, labels}: {runId:string; labels:StateNames}) {
   const [page,setPage] = useState<WorkspaceResult<RunEventsPage>>();
   const [request,setRequest] = useState<{after:number | undefined}>({after:undefined});
@@ -103,8 +119,9 @@ function EventWindow({runId, labels}: {runId:string; labels:StateNames}) {
   return <>
     {page.prunedThrough>0 && <p role="status">序号 1 至 {page.prunedThrough} 的事件已过保留期。</p>}
     {!page.events.length ? <p>当前没有可查看的事件。</p> : <>
+      <NativeRecords events={page.events} />
       <ol className="run-events" start={page.after+1}>
-        {page.events.map(event=><li key={event.id}>
+        {page.events.map(({nativeLog: _log, ...event})=><li key={event.id}>
           <time dateTime={event.persistedAt}>{observed.format(new Date(event.persistedAt))}</time>
           <div>{eventTitle(event, labels)}</div>
           <details>
@@ -128,7 +145,7 @@ function EventWindow({runId, labels}: {runId:string; labels:StateNames}) {
 export function RunTimeline({run, labels}: {run:HarnessRun; labels:StateNames}) {
   const [open,setOpen] = useState(false);
   return <details className="run-timeline" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>执行时间线与事件日志</summary>
+    <summary>执行时间线与原始日志</summary>
     {open && <EventWindow key={run.id} runId={run.id} labels={labels} />}
   </details>;
 }

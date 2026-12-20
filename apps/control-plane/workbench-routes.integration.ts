@@ -146,6 +146,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/034-managed-workspace-vms.sql', './workbench-store/035-project-spend.sql',
       './workbench-store/036-workspace-execution-limits.sql', './workbench-store/037-run-execution-reference.sql',
       './workbench-store/038-runner-tool-start.sql',
+      './workbench-store/039-native-log.sql', './workbench-store/040-runner-native-log.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -606,6 +607,18 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const page = await finalPage.json() as { events: { source?: { type: string; payload: { text?: string } } }[] };
     assert.equal(page.events.find(event => event.source?.type === 'text.delta')?.source?.payload.text, fixtureReply);
     if (!liveCredentials) {
+      assert.ok(page.events.every(event => !('native_log' in event)));
+      const logPath = runPath(receipt.run_id) + '/events?after=0&limit=16&include_native=true';
+      assert.equal((await http(logPath, otherPrincipal)).status, 404);
+      assert.equal((await http(logPath, denied)).status, 403);
+      const logPage = await http(logPath, bearer);
+      assert.equal(logPage.status, 200);
+      const logs = await logPage.json() as { events: {native_log?:object}[] };
+      assert.deepEqual(logs.events.map(e=>e.native_log).filter(Boolean),[
+        {run_id:nativeRunId,seq:0,event:'message.delta'},
+        {run_id:nativeRunId,seq:1,event:'tool.started',tool:'read_file',tool_call_id:'call_read'},
+        {run_id:nativeRunId,seq:2,event:'tool.completed',tool_call_id:'call_read',error:false,duration:0.05},
+      ]);
       assert.deepEqual(page.events.filter(event => event.source?.type === 'text.preview_delta')
         .map(event => event.source?.payload.text), ['Inspecting input']);
       assert.deepEqual(page.events.find(event => event.source?.type === 'tool.started')?.source?.payload,

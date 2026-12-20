@@ -186,7 +186,7 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
     res.writeHead(200, { 'content-type': 'application/json' });
     if (req.method === 'GET') {
       assert.equal(req.url, '/connector/v1/ready');
-      assert.equal(req.headers['x-harniqo-event-protocol'], '2');
+      assert.equal(req.headers['x-harniqo-event-protocol'], '3');
       assert.equal(req.headers['x-harniqo-configuration-proof'], '1');
       res.end(JSON.stringify({ version: 1, binding, ready: true, ...capability }));
       return;
@@ -212,7 +212,7 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
   assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: true });
   assert.ok((await connector(identity, controller.signal))?.files?.acknowledgeArtifacts);
   for (const fileSupport of [false, true]) {
-    capability = { eventProtocolVersion: 2, acceptsInputs: fileSupport, ...(fileSupport ? { fileProtocolVersion: 2 } : {}) };
+    capability = { eventProtocolVersion: 3, acceptsInputs: fileSupport, ...(fileSupport ? { fileProtocolVersion: 2 } : {}) };
     assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: fileSupport, supportsNativeEvents: true });
     const handle = await connector(identity, controller.signal);
     assert.ok(handle?.readNativeEvents);
@@ -240,6 +240,8 @@ test('native event pages bind their run and exact cursor and reject private fiel
   for (const invalid of [{ ...page, raw: 'private' }, { state: 'more', events: [] }, { ...page, state: 'done' },
     { ...page, events: [{ seq: 1 }] }, { ...page, events: [{ seq: 2 }, { seq: 4 }] },
     { ...page, events: [{ seq: 2, text: 'hi', preview: 'private' }] }, { ...page, events: [{ seq: 2, text: '\u0000' }] },
+    ...[{run_id:'run_'+'b'.repeat(32)},{seq:7},{preview:'private'},{event:'tool.started'}].map(patch =>
+      ({ ...page, events:[{seq:2,text:'hi',record:{run_id:nativeRunId,seq:2,event:'message.delta',...patch}}] })),
     { ...page, events: [{ seq: 2, start: { id: 'x', name: 'read', preview: 'private' } }] },
     { ...page, events: [{ seq: 2, child: { id: 'x', status: 'started', goal: 'private' } }] },
     { ...page, events: [{ seq: 2, child: { id: 'x', status: 'private' } }] },

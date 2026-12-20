@@ -399,6 +399,18 @@
               "maximum": 256,
               "default": 100
             }
+          },
+          {
+            "name": "include_native",
+            "in": "query",
+            "required": false,
+            "description": "Opt in to retained, redacted Hermes source records. Omit for normal event playback.",
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
           }
         ]
       }

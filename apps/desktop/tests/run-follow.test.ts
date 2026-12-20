@@ -69,7 +69,7 @@ test('event journal starts at the retained tail, drops sensitive data and reject
   const client=await fixture(url=>{
     if (url.pathname===path) return Response.json({...snapshot('running',3,8),events_pruned_through:pruned});
     pages++;
-    assert.equal(url.search,'?after=6&limit=4');
+    assert.equal(url.search,'?after=6&limit=4&include_native=true');
     return Response.json({run_id:runId,events:rows,next_after:8,has_more:false});
   });
   const result=await client.events(runId,undefined);
@@ -88,6 +88,24 @@ test('event journal starts at the retained tail, drops sensitive data and reject
   assert.deepEqual(await client.events(runId,6),{ok:false,error:'cursor_expired'});
   assert.deepEqual(await client.events(runId,undefined),{ok:true,after:8,nextAfter:8,hasMore:false,prunedThrough:8,events:[]});
   assert.equal(pages,6);
+  client.close();
+});
+
+test('native logs retain original field names and raw timing but never forward previews or mismatched calls', async () => {
+  const record = {run_id:'run_'+'c'.repeat(32),seq:12,event:'tool.completed',tool_call_id:'read1',tool:'read_file',
+    duration:0.1234,error:false};
+  const source = {type:'tool.completed',run_id:runId,scope,attempt_id:randomUUID(),runtime_instance_id:randomUUID(),
+    stream_id:randomUUID(),source_seq:1,payload:{tool_call_id:'read1',elapsed_ms:123,outcome:'succeeded'}};
+  let patch:object = {preview:'private',args:{private:true}};
+  const client=await fixture(url=>url.pathname===path ? Response.json(snapshot('running',1,1)) :
+    Response.json({run_id:runId,events:[{event_id:randomUUID(),run_id:runId,seq:1,persisted_at:'2026-12-20T01:02:03Z',
+      source,native_log:{...record,...patch}}],next_after:1,has_more:false}));
+  const result=await client.events(runId,undefined);
+  assert.ok(result.ok);
+  assert.deepEqual(result.events[0]?.nativeLog,record);
+  for (patch of [{tool_call_id:'other'},{duration:0.2},{run_id:'foreign'},{event:'message.delta'},{error:true}]) {
+    assert.deepEqual(await client.events(runId,undefined),{ok:false,error:'invalid_workbench_response'});
+  }
   client.close();
 });
 

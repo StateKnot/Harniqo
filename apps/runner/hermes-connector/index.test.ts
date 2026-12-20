@@ -27,6 +27,10 @@ test('native page reading bounds rows, escaped bytes and observation time, and p
   const first = await readNativeEventPage(many, id, null, signal);
   assert.deepEqual(first, { state: 'more', events: Array.from({ length: 32 }, (_, seq) => ({ seq })) });
   assert.deepEqual(await readNativeEventPage(many, id, 31, signal), { state: 'closed', events: [{ seq: 32 }, { seq: 33 }, { seq: 34 }] });
+  const boundary: Pick<HermesAdapter, 'followEvents'> = {
+    async *followEvents(run_id) { yield {run_id,seq:32768,event:'message.delta',delta:'past limit'}; },
+  };
+  assert.deepEqual(await readNativeEventPage(boundary,id,32767,signal),{state:'closed',events:[{seq:32768}]});
   const large: Pick<HermesAdapter, 'followEvents'> = {
     async *followEvents(run_id) {
       for (let seq = 0; seq < 2; seq++) yield { run_id, seq, event: 'message.delta', delta: '\n'.repeat(65536) };
@@ -35,7 +39,7 @@ test('native page reading bounds rows, escaped bytes and observation time, and p
   const bounded = await readNativeEventPage(large, id, null, signal);
   assert.equal(bounded.state, 'more');
   assert.equal(bounded.events.length, 1);
-  assert.deepEqual(bounded.events[0], { seq: 0, text: '\n'.repeat(65536) });
+  assert.deepEqual(bounded.events[0], { seq: 0, text: '\n'.repeat(65536), record:{run_id:id,seq:0,event:'message.delta'} });
   for (const [error, state] of [['replay_truncated', 'truncated'], ['network_error', 'unavailable'], ['not_found', 'unavailable']] as const) {
     const source: Pick<HermesAdapter, 'followEvents'> = { async *followEvents(run_id) {
       yield { run_id, seq: 0, event: 'reasoning.available', text: 'private' };
@@ -290,8 +294,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await assert.rejects(stopping.readNativeEvents(nativeRunId, null, signal), { code: 'access_denied' });
     stopAllowed = true;
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, null, signal), { state: 'closed', events: [
-      { seq: 0, start: { id: 'call-1', name: 'read_file' } }, { seq: 1, text: '正在读取' },
-      { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' } }, { seq: 3 }, { seq: 4 }, { seq: 5 }] });
+      { seq: 0, start: { id: 'call-1', name: 'read_file' },
+        record:{run_id:nativeRunId,seq:0,event:'tool.started',tool:'read_file',tool_call_id:'call-1'} },
+      { seq: 1, text: '正在读取', record:{run_id:nativeRunId,seq:1,event:'message.delta'} },
+      { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' },
+        record:{run_id:nativeRunId,seq:2,event:'tool.completed',tool_call_id:'call-1',error:false,duration:0.191} }, { seq: 3 }, { seq: 4 }, { seq: 5 }] });
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }, { seq: 4 }, { seq: 5 }] });
     assert.deepEqual(eventCursors, [undefined, '2']);
     assert.equal(authorizations, beforeReading, 'event reads never create an execution grant');

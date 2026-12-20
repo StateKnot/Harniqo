@@ -247,7 +247,7 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
     case 'read_native_events': {
       const payload = request.payload as { nativeRunId: string; after: number | null };
       if (result.nativeRunId !== payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
-      valid = exactKeys(result, ['nativeRunId', 'page']) && validNativeEventPage(result.page, payload.after);
+      valid = exactKeys(result, ['nativeRunId', 'page']) && validNativeEventPage(result.page, payload.after, payload.nativeRunId);
       break;
     }
     case 'lookup_start':

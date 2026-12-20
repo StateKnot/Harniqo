@@ -449,12 +449,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/events', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
-    if (Object.keys(request.query).some(key => key !== 'after' && key !== 'limit')) {
+    const { include_native, after: cursor, limit: count, ...extra } = request.query;
+    if (Object.keys(extra).length || (include_native !== undefined && include_native !== 'true')) {
       throw new WorkbenchProblem('VALIDATION_FAILED');
     }
-    const after = queryInteger(request.query.after, 0, 0, Number.MAX_SAFE_INTEGER);
-    const limit = queryInteger(request.query.limit, 100, 1, 256);
-    const result = await readRunEvents(db, scope, identifier(request.params.runId), after, Math.min(limit, 32));
+    const after = queryInteger(cursor, 0, 0, Number.MAX_SAFE_INTEGER);
+    const limit = queryInteger(count, 100, 1, 256);
+    const result = await readRunEvents(db, scope, identifier(request.params.runId), after, Math.min(limit, 32), include_native === 'true');
     return sendContract(reply, 'EventPage', result);
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute + '/usage', async (request, reply) => {

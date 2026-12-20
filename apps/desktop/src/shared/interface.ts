@@ -217,6 +217,8 @@ export interface RunEvent {
   tool?: HarnessToolResult;
   start?: ToolStart;
   child?: ChildUpdate;
+  nativeLog?: {run_id:string; seq:number; event:string; tool_call_id?:string; tool?:string; duration?:number;
+    error?:boolean; subagent_id?:string; status?:string };
   characters?: number;
 }
 

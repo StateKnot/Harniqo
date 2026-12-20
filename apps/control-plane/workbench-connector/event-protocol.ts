@@ -1,4 +1,6 @@
-export const HERMES_EVENT_PROTOCOL_VERSION = 2;
+import { contractValidator } from '../../../packages/contracts/validation.ts';
+
+export const HERMES_EVENT_PROTOCOL_VERSION = 3;
 export const EVENT_PAGE_LIMIT = 32;
 export const EVENT_PAGE_BYTES = 256 * 1024;
 
@@ -9,8 +11,26 @@ export function childOutcome(status: unknown) {
   return childStates.find(state => state === status) ?? 'unknown';
 }
 
+export type NativeLog = { seq: number; run_id: string; event: string; tool_call_id?: string; tool?: string;
+  status?: string; subagent_id?: string; error?: boolean; duration?: number };
+const validLog = contractValidator<NativeLog>('HermesLogRecord');
+
+export function matchesLog(log: NativeLog, source: { type: string; payload: Record<string, unknown> }) {
+  const p = source.payload;
+  switch (log.event) {
+    case 'message.delta': return source.type === 'text.preview_delta';
+    case 'tool.started': return source.type === log.event && log.tool === p.tool_name && log.tool_call_id === p.tool_call_id;
+    case 'tool.completed': return source.type === log.event && log.tool_call_id === p.tool_call_id
+      && (log.error ? 'failed' : 'succeeded') === p.outcome && Math.round(log.duration! * 1000) === p.elapsed_ms;
+    case 'subagent.start':
+    case 'subagent.complete': return source.type === 'subtask.updated' && log.subagent_id === p.subtask_id
+      && (log.event === 'subagent.start' ? 'started' : childOutcome(log.status)) === p.status;
+    default: return false;
+  }
+}
+
 export type NativeEventPage = {
-  events: { seq: number; text?: string; start?: { id: string; name: string };
+  events: { seq: number; record?: NativeLog; text?: string; start?: { id: string; name: string };
     child?: { id: string; status: 'started' | typeof childStates[number] };
     tool?: { id: string; outcome: 'succeeded' | 'failed'; elapsedMs: number } }[];
   state: 'more' | 'idle' | 'closed' | 'truncated' | 'unavailable';
@@ -45,7 +65,7 @@ export function validToolId(value: unknown): value is string {
     && !/[\p{Cc}\p{Cf}]/u.test(value) && [...value].length <= 256;
 }
 
-export function validNativeEventPage(value: unknown, after: unknown): value is NativeEventPage {
+export function validNativeEventPage(value: unknown, after: unknown, runId: string): value is NativeEventPage {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !validNativeCursor(after)) return false;
   const page = value as Record<string, unknown>;
   if (Object.keys(page).sort().join(',') !== 'events,state' || typeof page.state !== 'string'
@@ -55,7 +75,12 @@ export function validNativeEventPage(value: unknown, after: unknown): value is N
   let expected = (after ?? -1) + 1;
   for (const row of page.events) {
     if (!row || typeof row !== 'object' || !Number.isSafeInteger(row.seq) || row.seq !== expected++) return false;
-    const fields = Object.keys(row).sort().join(',');
+    if ('record' in row) {
+      const log = row.record;
+      const event = nativeProgress(row, '');
+      if (!event || !validLog(log) || log.seq !== row.seq || log.run_id !== runId || !matchesLog(log,event)) return false;
+    }
+    const fields = Object.keys(row).filter(field => field !== 'record').sort().join(',');
     if (fields === 'seq') continue;
     if (fields === 'seq,text' && validNativeText(row.text)) continue;
     if (fields === 'seq,start' && row.start && Object.keys(row.start).sort().join(',') === 'id,name'

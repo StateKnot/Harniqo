@@ -124,7 +124,7 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
         '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
         '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql',
         '../workbench-store/015-deployment-directory.sql','../workbench-store/016-deployment-configuration.sql',
-        '../workbench-store/017-configured-execution.sql']) {
+        '../workbench-store/017-configured-execution.sql','../workbench-store/039-native-log.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES

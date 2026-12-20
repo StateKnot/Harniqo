@@ -483,7 +483,9 @@ async function inspectTimeline() {
       if (after===2) return {ok:true,prunedThrough:2,after:2,nextAfter:6,hasMore:true,events:
         Array.from({length:4},(_,i)=>({id:crypto.randomUUID(),seq:i+3,persistedAt,type:'text.preview_delta',characters:20}))};
       return {ok:true,prunedThrough:2,after:6,previousAfter:2,nextAfter:8,hasMore:false,events:[
-        {id:crypto.randomUUID(),seq:7,persistedAt,type:'tool.completed',tool:{callId:'call_file',outcome:'succeeded',elapsedMs:37}},
+        {id:crypto.randomUUID(),seq:7,persistedAt,type:'tool.completed',
+          nativeLog:{event:'tool.completed',seq:42,run_id:'run_'+'a'.repeat(32),duration:0.0372,error:false,tool_call_id:'call_file'},
+          tool:{callId:'call_file',outcome:'succeeded',elapsedMs:37}},
         {id:crypto.randomUUID(),seq:8,persistedAt,type:'run.status_changed',state:'succeeded'}]};
     },
   };
@@ -493,8 +495,10 @@ async function inspectTimeline() {
   if (reads!==0) throw Error('unexpected background event loading');
   root.querySelector<HTMLElement>('.run-timeline summary')!.click();
   await until('retained timeline tail',()=>textIncludes('call_file') && textIncludes('执行结束') && textIncludes('已过保留期'));
+  root.querySelector<HTMLElement>('.run-native-log summary')!.click();
+  await until('redacted original fields',()=>textIncludes('0.0372') && textIncludes('tool_call_id'));
   click('较早事件');
-  await until('journal page replaces tail',()=>textIncludes('回复预览') && !textIncludes('call_file'));
+  await until('journal page replaces tail',()=>textIncludes('回复预览') && !textIncludes('call_file') && !textIncludes('0.0372') && textIncludes('本页没有留存'));
   click('较新事件');
   await until('expired journal cursor',()=>textIncludes('此页事件已过保留期') && !textIncludes('回复预览'));
   click('重新读取事件');

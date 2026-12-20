@@ -6763,6 +6763,134 @@
         }
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "native-log-message.delta",
+      "schema": "HermesLogRecord",
+      "valid": true,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "message.delta"
+      }
+    },
+    {
+      "id": "native-log-message.delta-preview",
+      "schema": "HermesLogRecord",
+      "valid": false,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "message.delta",
+        "preview": "redacted"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "native-log-tool.started",
+      "schema": "HermesLogRecord",
+      "valid": true,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "tool.started",
+        "tool": "read_file",
+        "tool_call_id": "c1"
+      }
+    },
+    {
+      "id": "native-log-tool.started-preview",
+      "schema": "HermesLogRecord",
+      "valid": false,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "tool.started",
+        "tool": "read_file",
+        "tool_call_id": "c1",
+        "preview": "redacted"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "native-log-tool.completed",
+      "schema": "HermesLogRecord",
+      "valid": true,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "tool.completed",
+        "tool": "read_file",
+        "tool_call_id": "c1",
+        "error": false,
+        "duration": 0.019
+      }
+    },
+    {
+      "id": "native-log-tool.completed-preview",
+      "schema": "HermesLogRecord",
+      "valid": false,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "tool.completed",
+        "tool": "read_file",
+        "tool_call_id": "c1",
+        "error": false,
+        "duration": 0.019,
+        "preview": "redacted"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "native-log-subagent.start",
+      "schema": "HermesLogRecord",
+      "valid": true,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "subagent.start",
+        "subagent_id": "sa-1"
+      }
+    },
+    {
+      "id": "native-log-subagent.start-preview",
+      "schema": "HermesLogRecord",
+      "valid": false,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "subagent.start",
+        "subagent_id": "sa-1",
+        "preview": "redacted"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "native-log-subagent.complete",
+      "schema": "HermesLogRecord",
+      "valid": true,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "subagent.complete",
+        "subagent_id": "sa-1",
+        "status": "error"
+      }
+    },
+    {
+      "id": "native-log-subagent.complete-preview",
+      "schema": "HermesLogRecord",
+      "valid": false,
+      "instance": {
+        "run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seq": 2,
+        "event": "subagent.complete",
+        "subagent_id": "sa-1",
+        "status": "error",
+        "preview": "redacted"
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

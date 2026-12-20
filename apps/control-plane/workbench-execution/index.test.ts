@@ -65,7 +65,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
         '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql',
         '../workbench-store/015-deployment-directory.sql','../workbench-store/016-deployment-configuration.sql',
         '../workbench-store/017-configured-execution.sql',
-        '../workbench-store/032-run-activity.sql','../workbench-store/037-run-execution-reference.sql']) {
+        '../workbench-store/032-run-activity.sql','../workbench-store/037-run-execution-reference.sql','../workbench-store/039-native-log.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
       await sql`INSERT INTO harniqo.project_memberships VALUES
