@@ -1,4 +1,4 @@
-import { contractValidator } from '../../../packages/contracts/validation.ts';
+import validLog from '../../../packages/contracts/native-log.generated.mjs';
 
 export const HERMES_EVENT_PROTOCOL_VERSION = 3;
 export const EVENT_PAGE_LIMIT = 32;
@@ -13,7 +13,6 @@ export function childOutcome(status: unknown) {
 
 export type NativeLog = { seq: number; run_id: string; event: string; tool_call_id?: string; tool?: string;
   status?: string; subagent_id?: string; error?: boolean; duration?: number };
-const validLog = contractValidator<NativeLog>('HermesLogRecord');
 
 export function matchesLog(log: NativeLog, source: { type: string; payload: Record<string, unknown> }) {
   const p = source.payload;

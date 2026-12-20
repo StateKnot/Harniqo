@@ -1,7 +1,7 @@
 """M2-02 release and image admission checks. No VM or provider invocation."""
 import hashlib
-import os
 import json
+import os
 import sys
 from types import SimpleNamespace
 from pathlib import Path

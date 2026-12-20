@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { contractValidator } from '../../../packages/contracts/validation.ts';
+import validLog from '../../../packages/contracts/native-log.generated.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -294,4 +296,25 @@ test('a negative continuation lookup requires proof of unstarted grant retiremen
   }
   const result = {exists:false,retired:true};
   assert.deepEqual(parseConnectorResponse(request,{...envelope,result}),result);
+});
+
+test('guest native log validator matches canonical draft 2020-12 records and strict boundaries',()=>{
+  const canonical=contractValidator('HermesLogRecord');
+  const base={run_id:'run_'+'a'.repeat(32),seq:32767};
+  for (const variant of [
+    {event:'message.delta'},
+    {event:'tool.started',tool:'read',tool_call_id:'🙂'.repeat(256)},
+    {event:'tool.completed',tool_call_id:'call',error:false,duration:604800},
+    {event:'subagent.start',subagent_id:'a'},
+    {event:'subagent.complete',subagent_id:'a',status:'failed'},
+  ]) {
+    const good={...base,...variant};
+    assert.ok(validLog(good) && canonical(good));
+    for (const bad of [{seq:32768},{seq:-1},{seq:0.1},{run_id:'invalid'},{unknown:true},
+      {event:'other'},{tool_call_id:'🙂'.repeat(257)},{tool_call_id:'a\u0001'},{duration:Infinity}]) {
+      const value={...good,...bad};
+      assert.equal(canonical(value),false);
+      assert.equal(validLog(value),false);
+    }
+  }
 });
