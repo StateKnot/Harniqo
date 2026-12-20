@@ -6943,6 +6943,77 @@
       },
       "valid": false,
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RunSnapshot-continuation-refusal",
+      "schema": "RunSnapshot",
+      "valid": true,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "failed",
+          "revision": 4,
+          "native_session": null,
+          "active_attempt_id": null,
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+          "ended_at": "2026-10-29T00:00:00Z"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": 4
+        },
+        "continuation_refusal": "native_session_unavailable"
+      }
+    },
+    {
+      "id": "invalid-RunSnapshot-refusal-on-success",
+      "expected_keyword": "const",
+      "schema": "RunSnapshot",
+      "valid": false,
+      "instance": {
+        "run": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "scope": {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000002"
+          },
+          "purpose": "interactive",
+          "session_id": "00000000-0000-4000-8000-000000000015",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "configuration_revision_id": "00000000-0000-4000-8000-000000000016",
+          "input_snapshot_id": "00000000-0000-4000-8000-000000000017",
+          "state": "succeeded",
+          "revision": 4,
+          "native_session": null,
+          "active_attempt_id": null,
+          "accepted_at": "2026-10-29T00:00:00Z",
+          "deployment_revision_id": "00000000-0000-4000-8000-000000000012",
+          "ended_at": "2026-10-29T00:00:00Z"
+        },
+        "last_seq": 4,
+        "snapshot_at": "2026-10-29T00:00:00Z",
+        "pending_approvals": [],
+        "pending_inputs": [],
+        "output": {
+          "text": "",
+          "through_seq": 4
+        },
+        "continuation_refusal": "native_session_unavailable"
+      }
     }
   ]
 }

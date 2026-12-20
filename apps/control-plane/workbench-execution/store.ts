@@ -339,6 +339,29 @@ async function resolvedSession(tx: Tx, job: HermesJob, run: AssignedRun) {
   return session;
 }
 
+async function refuseResume(tx: Tx, job: HermesJob, run: RunRow, reason: 'native_session_unavailable' | 'native_session_binding_changed') {
+  // The Run lock also serializes authorizeStart. Never release a possible writer.
+  const released = await sql`UPDATE harniqo.hermes_attempts SET released_at=statement_timestamp()
+    WHERE run_id=${job.runId} AND attempt_id=${run.active_attempt_id} AND released_at IS NULL
+      AND start_authorized_at IS NULL AND native_run_id IS NULL RETURNING attempt_id`.execute(tx);
+  if (!released.rows.length) throw new HermesExecutionError('assignment_unavailable');
+  await transition(tx,job,run,'failed',{ reason });
+  await sql`UPDATE harniqo.runs SET continuation_refusal=${reason} WHERE id=${job.runId}`.execute(tx);
+  await finalizeReservation(tx,job);
+}
+
+export function refuseMissingSession(db: Db, job: HermesJob, attemptId: string) {
+  return withScope(db,job,async tx=>{
+    const run = await lockRun(tx,job);
+    if (isTerminal(run.state) || await cancelUnstarted(tx,job,run)) return true;
+    if (run.active_attempt_id !== attemptId || run.state !== 'provisioning') return false;
+    const attempt = await readAttempt(tx,job,run);
+    if (attempt.startAuthorizedAt || attempt.nativeRunId || !attempt.bindingCurrent) return false;
+    await refuseResume(tx,job,run,'native_session_unavailable');
+    return true;
+  });
+}
+
 export function beginProvisioning(db: Db, job: HermesJob, attemptId: string):
   Promise<'new' | 'native_resume' | 'terminal' | undefined> {
   return withScope(db, job, async tx => {
@@ -355,8 +378,8 @@ export function beginProvisioning(db: Db, job: HermesJob, attemptId: string):
     }
     const session = await resolvedSession(tx, job, attempt);
     if (!session) {
-      await transition(tx, job, run, 'reconciling', { reason: 'native_session_binding_changed' });
-      return;
+      await refuseResume(tx,job,run,'native_session_binding_changed');
+      return 'terminal';
     }
     if (run.state === 'queued') await transition(tx, job, run, 'provisioning');
     return session.recovery_kind;

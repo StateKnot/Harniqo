@@ -285,3 +285,13 @@ test('metered inspect accepts terminal scoped counts and excludes raw model usag
     assert.throws(() => parseConnectorResponse(request, { version: 1, assignment: identity, result }), { code: 'invalid_response' });
   }
 });
+
+test('a negative continuation lookup requires proof of unstarted grant retirement', () => {
+  const request = parseConnectorRequest({ version:1, assignment:identity, operation:'has_native_session', payload:{} });
+  const envelope = { version:1, assignment:identity };
+  for (const result of [{exists:false}, {exists:false,retired:false}, {exists:true,retired:true}]) {
+    assert.throws(()=>parseConnectorResponse(request,{...envelope,result}),{code:'invalid_response'});
+  }
+  const result = {exists:false,retired:true};
+  assert.deepEqual(parseConnectorResponse(request,{...envelope,result}),result);
+});

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { HermesAdapter, HermesRun } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
-  recordStarted, recordTerminal, recordNativeEvents,
+  recordStarted, recordTerminal, recordNativeEvents, refuseMissingSession,
 } from './store.ts';
 import type { AssignmentIdentity, Db } from './store.ts';
 
@@ -132,7 +132,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     const { hermes } = execution;
     if (!run.nativeRunId) {
       if (provisioning === 'native_resume' && !await execution.hasNativeSession(operation)) {
-        return reconcile('native_session_unavailable');
+        return await refuseMissingSession(db, job, attemptId) ? 'terminal' : 'pending';
       }
       if (open.loadInputSnapshot) await prepareInputs(identity, execution, open.loadInputSnapshot, operation);
       else if (execution.files) throw new Error('execution_inputs_unavailable');

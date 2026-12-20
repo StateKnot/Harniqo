@@ -183,6 +183,9 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       await inspect(signal);
       return { expiresAt: Date.now() + 30_000 };
     },
+    async retireUnstarted(actual, signal) {
+      return sameAssignment(assignment, actual) && await stopContainer(signal);
+    },
     async requestStop(actual, nativeRunId, signal) {
       signal.throwIfAborted();
       if (!sameAssignment(assignment, actual) || !/^run_[0-9a-f]{32}$/u.test(nativeRunId)) return null;
@@ -199,7 +202,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       return Date.now() < expiresAt ? { expiresAt } : null;
     },
     async hasNativeSession(actual, signal) {
-      if (!inGrant(actual, signal) || !(await inspect(signal)).running) return false;
+      if (!inGrant(actual, signal) || !(await inspect(signal)).running) throw new HermesConnectorError('unavailable');
       const body = await new Promise<{ status: number; text: string }>((resolve, reject) => {
         const outgoing = request(new URL('/api/sessions/' + encodeURIComponent(actual.nativeSessionId), origin), {
           method: 'GET', headers: { authorization: 'Bearer ' + nativeToken, accept: 'application/json' },

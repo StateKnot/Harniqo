@@ -59,6 +59,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
   const connectors = new Map<string,HermesConnector>();
   const sessions = new Set<string>();
   const prompts: string[] = [];
+  let missing = false, retired = 0;
   let branchRuntime: string | undefined;
   let worker: Awaited<ReturnType<typeof loadHermesWorker>> | undefined;
 
@@ -89,7 +90,8 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
           ready: async () => true,
           configurationDigest: async () => published.configuration_sha256,
           authorize: async a => a.configurationSha256 === published.configuration_sha256 ? { expiresAt: Date.now()+20000 } : null,
-          authorizeStop: async () => ({expiresAt: Date.now()+20000}), hasNativeSession: async () => true,
+          authorizeStop: async () => ({expiresAt: Date.now()+20000}), hasNativeSession: async () => !missing,
+          retireUnstarted: async () => { retired++; return retired > 1; },
           confirmTerminal: async (_a, id) => ({nativeRunId:id, writerExited:true}),
           requestStop: async (_a, id) => ({nativeRunId:id, writerExited:true}),
         },
@@ -240,6 +242,29 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);
     assert.equal((await request(childUrl+'/branch')).target.can_submit,false);
     assert.deepEqual((await request(catalogUrl)).deployments,[target]);
+    // A missing native continuation cannot become a replacement conversation.
+    // The first retirement proof is unavailable. Only the retry can release it.
+    missing = true;
+    const refused = await request(env.projectUrl+'/sessions/'+target.session_id+'/runs',{
+      deployment_revision_id:target.deployment_revision_id,configuration_revision_id:target.configuration_revision_id,
+      budget_policy_id:target.budget_policy_id,input_snapshot_id:target.input_snapshot_id,
+      prompt:'must not start a replacement session',required_capabilities:[],
+    },202);
+    const refusalDeadline = Date.now()+9000;
+    for (;;) {
+      const state = await request(env.projectUrl+'/runs/'+refused.run_id+'?include_output=true');
+      if (state.run.state==='failed') {
+        assert.equal(state.continuation_refusal,'native_session_unavailable');
+        assert.equal(state.run.active_attempt_id,null);
+        assert.equal(state.run.native_session,null);
+        assert.equal(state.output.text,'');
+        break;
+      }
+      assert.ok(Date.now()<refusalDeadline && state.run.state!=='succeeded','refusal state: '+state.run.state);
+      await delay(75);
+    }
+    assert.equal(retired,2);
+    assert.equal(starts,2);
     const accepted = await request(operation+'/cleanup', { expected_revision: prepared.revision });
     assert.equal(accepted.state,'cleanup_queued');
     assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);

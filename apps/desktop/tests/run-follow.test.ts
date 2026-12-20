@@ -414,3 +414,15 @@ test('terminal events carry capture limitations without replacing the final text
     workbench.close();
   }
 });
+
+test('restored history explains a refused continuation without displaying it as a model reply', async () => {
+  let state='failed';
+  const client=await fixture(()=>Response.json({...snapshot(state,3,3,''),continuation_refusal:'native_session_unavailable'}));
+  const result=await client.follow(runId,reader);
+  assert.ok(result.ok);
+  assert.match(result.run.message!,/原生会话已不可用.*未执行.*分支/u);
+  assert.equal(result.run.reply,'');
+  state='succeeded';
+  assert.deepEqual(await client.read(runId),{ok:false,error:'invalid_workbench_response'});
+  client.close();
+});

@@ -244,8 +244,15 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
         return await healthy(signal) ? grant : null;
       } catch { return null; }
     },
+    async retireUnstarted(actual, signal) {
+      const current = stopAuthority(actual);
+      if (!current) return false;
+      const grant = existing(actual)!;
+      if (grant.phase === 'terminal') return stoppedReceipt(grant);
+      return !!await current.retireUnstarted?.(actual, signal) && await settle(grant, signal);
+    },
     async hasNativeSession(actual, signal) {
-      if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) return false;
+      if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) throw new HermesConnectorError('unavailable');
       return (await authority(actual)).hasNativeSession(actual, signal);
     },
     async confirmTerminal(actual, nativeRunId, signal) {

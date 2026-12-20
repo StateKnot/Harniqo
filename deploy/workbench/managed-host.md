@@ -51,7 +51,7 @@ The daemon authorizes cleanup against active Runs and removes the relevant worke
 
 ## Workspace VM placement (migration 034)
 
-Apply the full workbench migration set (through 043) and configure the [managed Linux host](#configure-the-linux-host) before enabling this mode on an isolated acceptance target. Keep live rollout gated on native acceptance. The dispatcher refuses to mix a VM profile and dedicated Docker claims. The desktop keeps its existing HTTP or HTTPS platform connection.
+Apply the full workbench migration set (through 044) and configure the [managed Linux host](#configure-the-linux-host) before enabling this mode on an isolated acceptance target. Keep live rollout gated on native acceptance. The dispatcher refuses to mix a VM profile and dedicated Docker claims. The desktop keeps its existing HTTP or HTTPS platform connection.
 
 For a new, dedicated execution target, grant its preparation host and enroll a Runner first. The migration owner registers a private, immutable host profile with the existing bootstrap. The command derives organization, project, execution target, pool and platform epoch from the registered Runner. Registration affects new preparations for that target and epoch. Use a new target to change the approved base or Runner within an epoch. Drain existing placements through their original host.
 

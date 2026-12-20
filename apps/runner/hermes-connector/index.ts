@@ -31,6 +31,7 @@ export type ConnectorAuthority = {
   authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
   authorizeStop(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
+  retireUnstarted?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   hasNativeSession(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   confirmTerminal(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
     Promise<ConnectorTerminalProof | null>;
@@ -223,6 +224,21 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       if (frozen) return message.operation === 'list_artifacts' ? frozen
         : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
     }
+    // A missing continuation is terminal only after fencing attach/start and
+    // retiring this exact grant. Replay the refusal even after a lost response.
+    if (completed?.stopRequested && !completed.nativeRunId && !completed.startHash
+      && (completed.phase === 'admitted' || completed.phase === 'terminal')) {
+      if (message.operation === 'open') return { allowed: true };
+      if (message.operation === 'assert_live') return { live: true };
+      if (message.operation === 'has_native_session') {
+        if (completed.phase !== 'terminal') {
+          if (!await options.authority.retireUnstarted?.(assignment, signal)) throw new HermesConnectorError('unavailable');
+          journal.update({ ...completed, phase: 'terminal' });
+        }
+        return { exists: false, retired: true };
+      }
+      throw new HermesConnectorError('access_denied');
+    }
     if (completed?.phase === 'terminal') {
       // A natural result may win a simultaneous stop before artifact collection.
       // Its dedicated per-attempt directory survives the writer and can still be
@@ -304,8 +320,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         return message.operation === 'list_artifacts' ? files.collect(assignment, signal, artifactsBudget(stored.observedRun))
           : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
       }
-      case 'has_native_session':
-        return { exists: await options.authority.hasNativeSession(assignment, signal) };
+      case 'has_native_session': {
+        if (stored.phase !== 'admitted' || stored.startHash) throw new HermesConnectorError('access_denied');
+        if (await options.authority.hasNativeSession(assignment, signal)) return { exists: true };
+        if (!options.authority.retireUnstarted) throw new HermesConnectorError('unavailable');
+        journal.update({ ...stored, stopRequested: true });
+        if (!await options.authority.retireUnstarted(assignment, signal)) throw new HermesConnectorError('unavailable');
+        journal.update({ ...stored, stopRequested: true, phase: 'terminal' });
+        return { exists: false, retired: true };
+      }
       case 'attach':
         if (stored.phase === 'attached') return { nativeSessionId: assignment.nativeSessionId };
         if (stored.phase !== 'admitted') throw new HermesConnectorError('unavailable');

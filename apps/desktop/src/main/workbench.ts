@@ -196,6 +196,12 @@ function parsePreparation(value: unknown): DeploymentPreparation {
   };
 }
 
+function refusalMessage(reason: unknown): string {
+  if (reason === 'native_session_unavailable') return '原生会话已不可用，未执行本次指令。可从历史运行创建独立分支。';
+  if (reason === 'native_session_binding_changed') return '原生会话绑定已变更，未执行本次指令。可从历史运行创建独立分支。';
+  throw new WorkbenchError('invalid_workbench_response');
+}
+
 function parseBranchRef(value: unknown): BranchRef {
   const row = object(value);
   if (typeof row.created_at !== 'string' || row.created_at.length > 40 || !Number.isFinite(Date.parse(row.created_at))) {
@@ -1577,6 +1583,10 @@ export class DesktopWorkbench {
     }
     const revision = Number(raw.revision);
     const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+    if (snapshot.continuation_refusal !== undefined) {
+      if (state !== 'failed' || raw.native_session != null) throw new WorkbenchError('invalid_workbench_response');
+      run.message = refusalMessage(snapshot.continuation_refusal);
+    }
     if (raw.workspace_id !== undefined || snapshot.execution !== undefined || raw.native_session != null) {
       run.identity = runIdentity(raw, snapshot.execution);
     }
@@ -1799,6 +1809,9 @@ export class DesktopWorkbench {
     }
     if (revision > run.revision!) {
       Object.assign(run, { revision, state });
+      if (state === 'failed' && (payload.reason === 'native_session_binding_changed' || payload.reason === 'native_session_unavailable')) {
+        run.message = refusalMessage(payload.reason);
+      }
       if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
       if (['succeeded', 'failed', 'cancelled'].includes(state)) {
         delete run.preview;

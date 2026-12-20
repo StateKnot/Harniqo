@@ -52,7 +52,7 @@ export type ConnectorResults = {
   ack_artifacts: { acknowledged: true; reclaimed: boolean };
   open: { allowed: boolean };
   assert_live: { live: boolean };
-  has_native_session: { exists: boolean };
+  has_native_session: { exists: true } | { exists: false; retired: true };
   attach: { nativeSessionId: string };
   start: { nativeRunId: string; replayed: boolean };
   lookup_start: { nativeRunId: string | null };
@@ -230,7 +230,8 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
       valid = exactKeys(result, ['live']) && typeof result.live === 'boolean';
       break;
     case 'has_native_session':
-      valid = exactKeys(result, ['exists']) && typeof result.exists === 'boolean';
+      valid = (exactKeys(result, ['exists']) && result.exists === true)
+        || (exactKeys(result, ['exists', 'retired']) && result.exists === false && result.retired === true);
       break;
     case 'attach':
       valid = exactKeys(result, ['nativeSessionId']) && result.nativeSessionId === request.assignment.nativeSessionId;

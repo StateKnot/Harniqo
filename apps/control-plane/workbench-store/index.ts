@@ -383,7 +383,8 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
         jsonb_build_object('output', jsonb_build_object('text', r.output_text, 'through_seq', r.last_seq))
         ELSE '{}'::jsonb END` : sql``}
       ${includePrompt || includeOutput ? sql`|| ${terminalActivity}
-        || jsonb_strip_nulls(jsonb_build_object('execution',harniqo.run_execution_reference(r.id)))` : sql``} AS snapshot
+        || jsonb_strip_nulls(jsonb_build_object('execution',harniqo.run_execution_reference(r.id),
+          'continuation_refusal',r.continuation_refusal))` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);
