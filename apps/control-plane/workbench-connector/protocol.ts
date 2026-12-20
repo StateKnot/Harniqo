@@ -18,6 +18,7 @@ export class RejectedOutput extends Error {}
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
 export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',outputApproval=false) {
   if (outputApproval) {
+    if (harness==='octop') return {command:'/connector/v1/octop/approved',ready:'/connector/v1/octop/approved/ready'};
     if (harness==='opencode') return {command:'/connector/v1/opencode/approved',ready:'/connector/v1/opencode/approved/ready'};
     if (harness!=='openclaw') throw Error('invalid_approval_profile');
     return {command:'/connector/v1/openclaw/approved',ready:'/connector/v1/openclaw/approved/ready'};
@@ -249,7 +250,8 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!sameAssignment(request.assignment, returned)) throw new HermesConnectorError('identity_mismatch');
   const result = connectorObject(response.result);
   if (!result) throw new HermesConnectorError('invalid_response');
-  if (harness==='opencode' && request.operation==='list_artifacts' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
+  if (request.operation==='list_artifacts' && ((harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))
+    || (harness==='octop' && octopSession.test(returned.nativeSessionId)))
     && exactKeys(result,['rejected']) && result.rejected==='file_boundary') throw new RejectedOutput('file_boundary');
   if (((harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))
     || (harness==='octop' && octopSession.test(returned.nativeSessionId)))

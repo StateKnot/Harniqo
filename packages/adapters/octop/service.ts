@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { writeParameters } from './approvals.ts';
 import { NativeFault } from '../hermes/adapter.ts';
 
 type Json=Record<string,unknown>;
 export type Expert={
   port:number; userId:number; username:string; password:string;
-  agentId:string; provider:string; model:string;
+  agentId:string; provider:string; model:string; outputApproval?:true;
 };
 type TurnObserver={
   sending:(cancel:()=>void)=>void;
@@ -32,6 +33,10 @@ function requireId(value:unknown):string {
   if (typeof value!=='string' || !identifier.test(value)) throw invalid();
   return value;
 }
+export class Pause extends Error {
+  readonly request:unknown;
+  constructor(value:unknown) {super('octop_waiting');this.request=value;}
+}
 function text(message:Json) {
   const blocks=list(message.content);
   for (const b of blocks) {
@@ -40,18 +45,42 @@ function text(message:Json) {
   }
   return blocks.filter(b=>b.type==='text').map(b=>b.text).join('');
 }
-type Line={role:'user'|'assistant';text:string};
+type Line={role:'user'|'assistant'|'internal';text:string;writes?:string[]};
+function line(message:Json,files:boolean):Line {
+  const role=message.role;
+  if (files && (role==='tool' || (role==='assistant' && list(message.content).some(b=>b.type==='tool_use')))) {
+    const blocks=list(message.content);
+    if (!blocks.length) throw invalid();
+    for (const block of blocks) {
+      if (role==='assistant' && (block.type==='text' || block.type==='thinking')) continue;
+      if (block.type!==(role==='tool'?'tool_result':'tool_use') || !['read_file','write_file'].includes(String(block.name))) {
+        throw new NativeFault('file_boundary','octop_unsupported_tool');
+      }
+    }
+    const writes=blocks.filter(b=>b.type==='tool_use' && b.name==='write_file').map(b=>writeParameters(b.input));
+    return {role:'internal',text:cursorHash(JSON.stringify([role,blocks])),writes};
+  }
+  if (role!=='assistant' && role!=='user') throw Error('octop_unsupported_role');
+  return {role,text:text(message)};
+}
+const cursorHash=(s:string)=>createHash('sha256').update(s).digest('hex');
+function matchRequest(lines:Line[],expected:string,prompt:string) {
+  const index=lines.findLastIndex(l=>l.role==='user');
+  if (index<0 || cursor(lines.slice(0,index))!==expected || promptDigest(lines[index]!.text)!==prompt
+    || lines.slice(index+1).some(l=>l.role!=='internal')) throw Error('octop_reply_unconfirmed');
+}
 function cursor(lines:Line[]) {
   return createHash('sha256').update(JSON.stringify(lines)).digest('hex');
 }
 export const emptyThread=cursor([]);
 export const promptDigest=(input:string)=>createHash('sha256').update(input.trim()).digest('hex');
 function answerFor(after:Line[],expected:string,prompt:string,model:string) {
-  const request=after.at(-2),answer=after.at(-1);
-  if (cursor(after.slice(0,-2))!==expected || request?.role!=='user' || promptDigest(request.text)!==prompt
-      || answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
+  const answer=after.at(-1);
+  matchRequest(after.slice(0,-1),expected,prompt);
+  if (answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
       || answer.text.includes('\0') || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
-  return {output:answer.text,model,cursor:cursor(after)};
+  const writes=after.slice(after.findLastIndex(l=>l.role==='user')).flatMap(l=>l.writes??[]);
+  return {output:answer.text,model,cursor:cursor(after),writes};
 }
 
 // Octop 1.0.3b1 dashboard API. The private credential and WS token stay
@@ -78,7 +107,7 @@ export class OctopService {
   }
   get identity() {
     const {port,userId,username,agentId,provider,model}=this.#expert;
-    return {port,userId,username,agentId,provider,model};
+    return {port,userId,username,agentId,provider,model,...(this.#expert.outputApproval?{outputApproval:true}:{})};
   }
   async healthy(signal:AbortSignal) {
     await this.#authorize(signal);
@@ -132,7 +161,16 @@ export class OctopService {
     if (agent.bootstrap_pending!==false || [agent.skill_package_ids,agent.knowledge_base_ids,agent.mcp_servers]
       .some(ids=>!Array.isArray(ids) || ids.length)) throw Error('octop_unsupported_profile');
     const settings=await this.#api(this.#prefix+'/tool-settings',signal,token);
-    for (const tool of list(settings.tools)) {
+    const tools=list(settings.tools);
+    if (this.#expert.outputApproval) {
+      const policy=await this.#api('/settings/hitl',signal,token);
+      if (policy.enabled!==true || policy.show_approval_ui!==true
+        || !['read_file','write_file'].every(name=>tools.some(t=>t.source==='builtin' && t.name===name && t.enabled===true))) {
+        throw new NativeFault('file_boundary','octop_approval_unavailable');
+      }
+    }
+    for (const tool of tools) {
+      if (this.#expert.outputApproval && tool.source==='builtin' && tool.name==='write_file') continue;
       if (tool.enabled===false || (tool.source==='builtin' && tool.disableable===false)) continue;
       throw Error('octop_unsupported_tool');
     }
@@ -147,7 +185,7 @@ export class OctopService {
     if (lines.length) throw Error('octop_nonempty_thread');
     return thread;
   }
-  async #history(thread:string,token:string,signal:AbortSignal,afterLength?:number):Promise<Line[]> {
+  async #history(thread:string,token:string,signal:AbortSignal,afterLength?:number,paused?:(value:unknown)=>void):Promise<Line[]> {
     const path=this.#prefix+'/threads/'+requireId(thread)+'/history?limit=200';
     const lines:Line[]=[];
     const seen=new Set<string>();
@@ -157,17 +195,15 @@ export class OctopService {
       if (page.thread_id!==thread || typeof page.has_more!=='boolean') throw invalid();
       // A done frame can precede the REST projection and idle flag. Only
       // observe the same thread again. Never retry the WS command.
-      if (page.history_loading===true || (afterLength!==undefined && !suffix && page.turn_active===true && page.hitl_pending==null)) {
+      if (page.history_loading===true || ((paused || afterLength!==undefined) && !suffix && page.turn_active===true && (paused || page.hitl_pending==null))) {
         await delay(300,undefined,{signal});
         continue;
       }
-      if (page.history_loading!==false || page.turn_active!==false || page.hitl_pending!=null) {
+      if (page.history_loading!==false || page.turn_active!==false || (paused?page.hitl_pending==null:page.hitl_pending!=null)) {
         throw Error('octop_thread_not_idle');
       }
-      const rows=list(page.messages).map((m):Line=>{
-        if (m.role!=='assistant' && m.role!=='user') throw Error('octop_unsupported_role');
-        return {role:m.role,text:text(m)};
-      });
+      if (!suffix) paused?.(page.hitl_pending);
+      const rows=list(page.messages).map(m=>line(m,!!this.#expert.outputApproval));
       lines.unshift(...rows);
       if (!page.has_more) {
         if (afterLength===undefined || lines.length>afterLength+1) return lines;
@@ -201,9 +237,45 @@ export class OctopService {
     const {provider,model}=this.#expert;
     await this.#exchange(token,thread,{type:'user_turn',thread_id:thread,text:input,
       default_model:provider+'/'+model,skills:[],mcp_servers:[],knowledge_base_ids:[],
-      conversation_mode:'ask',reasoning_mode:'disabled'},signal,observer);
+      ...(this.#expert.outputApproval?{conversation_mode:'craft',hitl_policy:{mode:'ask',tools:[]}}:{conversation_mode:'ask'}),
+      reasoning_mode:'disabled'},signal,observer);
     const after=await this.#history(thread,token,AbortSignal.any([signal,AbortSignal.timeout(8000)]),before.length);
     return answerFor(after,expected,promptDigest(input),model);
+  }
+  async pending(thread:string,expected:string,prompt:string,signal:AbortSignal) {
+    if (!this.#expert.outputApproval) throw invalid();
+    const token=await this.#authorize(signal);
+    let request:unknown;
+    const lines=await this.#history(thread,token,signal,undefined,value=>{request=value;});
+    matchRequest(lines,expected,prompt);
+    return request;
+  }
+  async resume(thread:string,id:string,decision:'allow'|'deny',signal:AbortSignal,accepted:()=>void,confirmed:()=>void) {
+    if (!this.#expert.outputApproval || !this.#login) throw invalid();
+    signal.throwIfAborted();
+    const response=await fetch(this.#base+this.#prefix+'/chat/hitl/resume',{
+      method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+this.#login.token},
+      body:JSON.stringify({thread_id:thread,pending_id:id,hitl_policy:{mode:'ask',tools:[]},
+        decisions:[decision==='allow'?{type:'approve'}:{type:'reject',message:'User denied this write.'}]})
+    });
+    if (response.status!==200 || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+      await response.body?.cancel();
+      throw invalid();
+    }
+    let observed=false;
+    for await (const frame of frames(response.body)) {
+      if (frame.type==='error' || !frame.type || frame.team_member_continuing
+        || (frame.thread_id!==undefined && frame.thread_id!==thread)
+        || (frame.agent_id!==undefined && frame.agent_id!==this.#expert.agentId)) throw invalid();
+      if (verifyModel(frame,this.#expert.model) && !observed) {observed=true;accepted();}
+      if (frame.type==='hitl_required' && observed) throw new Pause(frame.request);
+      if (frame.type==='done') {
+        if (!observed || frame.hitl_paused) throw invalid();
+        confirmed();
+        return;
+      }
+    }
+    throw Error('octop_resume_unconfirmed');
   }
   async #exchange(token:string,thread:string,body:Json,signal:AbortSignal,observer?:TurnObserver) {
     signal.throwIfAborted();
@@ -245,15 +317,16 @@ export class OctopService {
               return;
             }
             if (verifyModel(frame,this.#expert.model)) observed=true;
+            if (frame.type==='hitl_required' && observed && this.#expert.outputApproval) throw new Pause(frame.request);
             if (frame.type==='done' || frame.type==='turn.ended') {
-              if (!observed) throw Error('octop_missing_model');
+              if (frame.hitl_paused || !observed) throw Error('octop_missing_model');
               observer?.confirmed();
               cleanup.abort();
               resolve();
             }
           } catch (error) {
             cleanup.abort();
-            reject(error instanceof NativeFault?error:Error('octop_turn_unconfirmed'));
+            reject(error instanceof NativeFault || error instanceof Pause?error:Error('octop_turn_unconfirmed'));
           }
         },options);
       });
@@ -264,6 +337,21 @@ export class OctopService {
   }
 }
 
+async function* frames(stream:ReadableStream<Uint8Array>) {
+  const decoder=new TextDecoder('utf8',{fatal:true});
+  let bytes=0,buffer='';
+  for await (const chunk of stream) {
+    if ((bytes+=chunk.length)>16*1024*1024) throw invalid();
+    buffer+=decoder.decode(chunk,{stream:true});
+    let end;
+    while ((end=buffer.indexOf('\n\n'))!==-1) {
+      const event=buffer.slice(0,end);
+      buffer=buffer.slice(end+2);
+      if (!event.startsWith('event: chunk\ndata: ')) throw invalid();
+      yield record(JSON.parse(event.slice('event: chunk\ndata: '.length)));
+    }
+  }
+}
 function verifyModel(frame:Json,expected:string) {
   let found=false;
   const queue:unknown[]=[frame];

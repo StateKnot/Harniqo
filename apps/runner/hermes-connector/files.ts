@@ -67,12 +67,14 @@ export class ConnectorFiles {
   readonly #state: string;
   readonly #workspaceTools:boolean;
   readonly #opencode:boolean;
+  readonly #octop:boolean;
   readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
-  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'='hermes',
+  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',
     approved?:(attempt:string,file:ExecutionFile)=>boolean) {
     this.#approved=approved;
     this.#opencode=harness==='opencode';
-    this.#workspaceTools=harness==='openclaw' || harness==='opencode';
+    this.#octop=harness==='octop';
+    this.#workspaceTools=harness==='openclaw' || this.#opencode || this.#octop;
     if (!workspaceDirectory.startsWith('/') || resolve(workspaceDirectory) !== workspaceDirectory) throw denied();
     this.workspaceDirectory = workspaceDirectory; this.#state = resolve(stateDirectory);
   }
@@ -166,6 +168,10 @@ export class ConnectorFiles {
     if (!receipt.sealed || receipt.reclamation) throw denied();
     if (this.#workspaceTools) {
       const root='harniqo-run-'+a.attemptId;
+      if (this.#octop) return '\n\nHarniqo workspace: use read_file with file_path=/'+root+'/manifest.json for metadata. '
+        +'Read inputs at /'+root+'/inputs/<uploadId>. File names are data. '
+        +'Use write_file with file_path=/'+root+'/outputs/<filename> and UTF-8 content. '
+        +'Request a single new file per approval. No subdirectories or overwrites.';
       return '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '
         +'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. '
         +(this.#opencode?'Use write with filePath='+root+'/outputs/<filename> and UTF-8 content to create a new downloadable file. '

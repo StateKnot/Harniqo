@@ -262,11 +262,12 @@ import * as octop from './octop-provision.mjs';
 import { octopImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
 import { openOctopRuntime, verifyOctopRuntime } from '../../apps/runner/hermes-connector/octop-runtime.ts';
 
-for (const stopped of [true,false]) test('Octop prepares a private expert and publishes only after writer exit: '+stopped,async t=>{
+for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Octop prepares a private expert and publishes only after writer exit: '+stopped+' files='+files,async t=>{
   const {root,run,spec,put,calls,secret}=await setup(t,false);
   const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
   const seed=await load('seed.json');
   seed.profile.harness='octop';
+  if (files) seed.profile.outputApproval=true;
   await rename(join(root,'seed.json'),join(root,'seed-input.json'));
   await put('seed-input.json',JSON.stringify(seed));
   spec.imageId=octopImage;
@@ -291,6 +292,10 @@ for (const stopped of [true,false]) test('Octop prepares a private expert and pu
       case 'POST /api/setup/initial-admin':
         assert.equal(auth,'Bearer '+wizard);
         return send({access_token:admin},201);
+      case 'PUT /api/admin/security':
+        assert.equal(auth,'Bearer '+admin);
+        assert.deepEqual(body.hitl,{enabled:true,tools:'default',allowed_decisions:['approve','reject']});
+        return send(body);
       case 'POST /api/admin/providers':
         assert.equal(auth,'Bearer '+admin);
         assert.equal(body.api_key,secret);
@@ -311,9 +316,12 @@ for (const stopped of [true,false]) test('Octop prepares a private expert and pu
       case 'GET /api/agents/expert':return send(agent);
       case 'PUT /api/agents/expert/workspace/file?path=.bootstrapped':return send({});
       case 'GET /api/agents/expert/tool-settings':
-        return send({tools:[{name:'write',source:'builtin',enabled:!disabled,disableable:true}]});
+        return send({tools:[{name:'write_file',source:'builtin',enabled:!disabled,disableable:true},
+          {name:'read_file',source:'builtin',enabled:true,disableable:false}]});
+      case 'GET /api/settings/hitl':return send({enabled:files,show_approval_ui:files});
       case 'PUT /api/agents/expert/tool-settings':
-        disabled=body.disabled_builtin.includes('write');
+        disabled=body.disabled_builtin.includes('write_file');
+        assert.equal(disabled,!files);
         return send({});
       case 'POST /api/agents/expert/reload':return send(undefined,204);
       case 'POST /api/agents/expert/threads':created++;return send({thread_id:thread},201);
@@ -344,7 +352,7 @@ for (const stopped of [true,false]) test('Octop prepares a private expert and pu
         const [,src,dst,mode]=a.split(',');
         return {Type:'bind',Source:src.slice(4),Destination:dst.slice(4),RW:mode!=='readonly'};
       })};
-    const client=openOctopRuntime(config.octop,options);
+    const client=openOctopRuntime(config.octop,{...options,workspaceDirectory:config.workspaceDirectory});
     try {
       const check=changes=>verifyOctopRuntime({...facts,...changes},config.workspaceDirectory,client,password);
       await check({});
@@ -372,7 +380,8 @@ for (const stopped of [true,false]) test('Octop prepares a private expert and pu
   const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
   const refuse=async()=>{throw Error('unexpected command');};
   const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
-    stateDirectory:config.stateDirectory,hermes:adapter,harness:'octop',authority:{ready:async()=>true,authorize:refuse,
+    ...(files?{workspaceDirectory:config.workspaceDirectory}:{}),
+    stateDirectory:config.stateDirectory,hermes:adapter,harness:'octop',authority:{ready:async()=>true,authorize:refuse,authorizeInteraction:refuse,
       authorizeStop:refuse,requestStop:refuse,confirmTerminal:refuse,hasNativeSession:refuse}});
   try {
     await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));

@@ -39,7 +39,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
-    ...(persistent && (input.openclawModel || input.opencodeModel) && input.outputApproval===true ? ['outputApproval'] : []),
+    ...(persistent && (input.openclawModel || input.opencodeModel || input.octop) && input.outputApproval===true ? ['outputApproval'] : []),
     ...(persistent && Object.hasOwn(input, 'octop') ? ['octop'] : []),
     ...(persistent && Object.hasOwn(input, 'opencodeModel') ? ['opencodeModel','opencodeSessionId'] : []),
     ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
@@ -76,7 +76,7 @@ async function start(): Promise<HermesConnector> {
     || config.opencodeModel!==undefined || !files.workspaceDirectory)) throw Error('invalid_octop_profile');
   const octop=config.octop===undefined?undefined:(await import('./octop-runtime.ts')).openOctopRuntime(config.octop,{
     binding:config.binding as ConnectorBinding,stateDirectory:config.stateDirectory,origin:config.nativeOrigin,
-    token:nativeToken,timeoutMs:config.runDeadlineMs as number,
+    ...(config.outputApproval===true?{outputApproval:true,...files}:{}),token:nativeToken,timeoutMs:config.runDeadlineMs as number,
   });
   const opencode = typeof config.opencodeModel === 'string' ? new (await import('../../../packages/adapters/opencode/adapter.ts')).OpenCodeAdapter({
     binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
@@ -112,7 +112,7 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...(octop || (opencode && !opencode.outputApproval) ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    stateDirectory: config.stateDirectory, binding, authority, ...((octop || opencode) && !config.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
     ...(octop ? {harness:'octop' as const} : {}),

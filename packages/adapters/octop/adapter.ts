@@ -3,10 +3,12 @@ import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:f
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { NativeFault, type HermesCompletedRun, type HermesRun, type HermesStartInput } from '../hermes/adapter.ts';
-import { emptyThread, OctopService, promptDigest } from './service.ts';
+import type { HermesApproval } from '../hermes/adapter.ts';
+import { OctopApprovals } from './approvals.ts';
+import { emptyThread, OctopService, Pause, promptDigest } from './service.ts';
 import type { Scope } from '../opencode/server.ts';
 
-type Options={service:OctopService;thread:string;binding:Scope;stateDirectory:string;timeoutMs:number};
+type Options={service:OctopService;thread:string;binding:Scope;stateDirectory:string;timeoutMs:number;workspaceDirectory?:string};
 type Turn={
   id:string; input:string; prompt:string; previous:string; next:string|null;
   sent:number; confirmed:number; stopping:number; exited:number; outcome:string|null;
@@ -51,6 +53,8 @@ export class OctopAdapter {
   readonly #db:DatabaseSync;
   readonly #service:OctopService;
   readonly #thread:string;
+  readonly #approvals?:OctopApprovals;
+  get outputApproval() {return !!this.#approvals;}
   readonly #timeout:number;
   readonly nativeSessionId:string;
   #active:Active|undefined;
@@ -62,11 +66,13 @@ export class OctopAdapter {
     if (!scope.every(id=>typeof id==='string' && uuid.test(id)) || !Number.isSafeInteger(b.instanceGeneration)
       || b.instanceGeneration<1 || !Number.isSafeInteger(timeoutMs) || timeoutMs<1000 || timeoutMs>120000
       || typeof thread!=='string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}$/u.test(thread)) throw Error('octop_invalid_binding');
+    if (!!options.workspaceDirectory!==!!service.identity.outputApproval) throw Error('octop_invalid_profile');
     this.#thread=thread;
     this.#timeout=timeoutMs;
     this.#service=service;
     this.nativeSessionId='octop:'+thread;
     this.#db=openState(options.stateDirectory,digest(JSON.stringify([...scope,b.instanceGeneration,service.identity,thread])));
+    if (options.workspaceDirectory) this.#approvals=new OctopApprovals(this.#db,options.workspaceDirectory);
   }
   get identity() {return this.#service.identity;}
   #check(session:string) {
@@ -105,6 +111,17 @@ export class OctopAdapter {
     this.#db.prepare('UPDATE turns SET outcome=?, next=? WHERE id=? AND stopping=0 AND outcome IS NULL')
       .run(JSON.stringify(result),next??null,result.nativeRunId);
   }
+  #failure(id:string,error:unknown) {
+    if (this.#closed || this.#turn(id)?.stopping) return;
+    if (error instanceof Pause && this.#approvals) {
+      try {this.#approvals.pause(id,error.request);return;}
+      catch (cause) {error=cause;}
+    }
+    if (error instanceof NativeFault || !this.#turn(id)?.sent) {
+      this.#save({nativeRunId:id,nativeSessionId:this.nativeSessionId,status:'failed',
+        ...(error instanceof NativeFault?{diagnostic:error.diagnostic}:{})});
+    }
+  }
   async start(input:HermesStartInput,signal=AbortSignal.timeout(8000)) {
     this.#check(input.nativeSessionId);
     const id=runId(input.idempotencyKey),hash=digest(input.text);
@@ -142,11 +159,11 @@ export class OctopAdapter {
             this.#db.prepare('UPDATE turns SET confirmed=1 WHERE id=? AND stopping=0').run(id);
           },
         });
-        if (!this.#closed) this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
+        if (this.#closed) return;
+        this.#approvals?.verifyHistory(id,result.writes);
+        this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
       } catch (error) {
-        if (!this.#closed && (error instanceof NativeFault || !this.#turn(id)?.sent)) {
-          this.#save({...identity,status:'failed',...(error instanceof NativeFault?{diagnostic:error.diagnostic}:{})});
-        }
+        this.#failure(id,error);
       } finally {
         signal.removeEventListener('abort',detach);
         if (this.#active===active) this.#active=undefined;
@@ -170,12 +187,67 @@ export class OctopAdapter {
     if (row.stopping) return {...identity,status:'stopping'};
     if (this.#active?.id===row.id) return {...identity,status:'running'};
     if (!row.sent) this.#save({...identity,status:'failed'});
-    else if (row.confirmed) {
-      const result=await this.#service.recoverReply(this.#thread,row.previous,row.prompt,signal);
-      this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
+    else if (this.#approvals?.waiting(row.id)) {
+      try {
+        const value=await this.#service.pending(this.#thread,row.previous,row.prompt,signal);
+        const pending=await this.#approvals.check(row.id,value);
+        return {...identity,status:'waiting_for_approval',approval:pending.prompt};
+      } catch (error) {
+        if (!(error instanceof NativeFault)) throw error;
+        this.#failure(row.id,error);
+      }
+    } else if (row.confirmed) {
+      try {
+        const result=await this.#service.recoverReply(this.#thread,row.previous,row.prompt,signal);
+        this.#approvals?.verifyHistory(row.id,result.writes);
+        this.#save({...identity,status:'completed',output:result.output,model:result.model},result.cursor);
+      } catch (error) {
+        if (!(error instanceof NativeFault)) throw error;
+        this.#failure(row.id,error);
+      }
     }
     const saved=this.#turn(row.id)?.outcome;
     return saved?JSON.parse(saved) as HermesRun:{...identity,status:'unknown'};
+  }
+  approvedFile(attemptId:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
+    return this.#approvals?.approvedFile(attemptId,file)??false;
+  }
+  async respondApproval(id:string,session:string,expected:HermesApproval,decision:'allow'|'deny',
+    deadline:number,signal=AbortSignal.timeout(8000)):Promise<{resolved:true}> {
+    const row=this.#require(id,session),approvals=this.#approvals;
+    const remaining=deadline-Date.now();
+    if (!approvals || this.#active || !approvals.waiting(id) || !Number.isSafeInteger(remaining)
+      || remaining<=0 || remaining>45000) throw Error('octop_approval_stale');
+    const grant=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
+    const value=await this.#service.pending(this.#thread,row.previous,row.prompt,grant);
+    const pending=await approvals.check(id,value);
+    grant.throwIfAborted();
+    if (Date.now()>=deadline) throw Error('octop_approval_expired');
+    // Persist before the single POST. A lost receipt cannot authorize a retry.
+    approvals.claim(id,pending,expected,decision);
+    const active:Active={id,controller:new AbortController()};
+    this.#active=active;
+    const live=AbortSignal.any([active.controller.signal,AbortSignal.timeout(this.#timeout)]);
+    const receipt=Promise.withResolvers<boolean>();
+    const run=async ()=>{
+      try {
+        await this.#service.resume(this.#thread,pending.id,decision,live,()=>{
+          if (this.#closed || this.#turn(id)?.stopping) throw Error('octop_stopped');
+          approvals.receipt(id,pending.id);
+          receipt.resolve(true);
+        },()=>{
+          if (!this.#closed) this.#db.prepare('UPDATE turns SET confirmed=1 WHERE id=? AND stopping=0').run(id);
+        });
+      } catch (error) {
+        this.#failure(id,error);
+      } finally {
+        if (this.#active===active) this.#active=undefined;
+        receipt.resolve(false);
+      }
+    };
+    void run().catch(()=>{});
+    if (!await receipt.promise) throw Error('octop_approval_unconfirmed');
+    return {resolved:true};
   }
   async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
     signal?.throwIfAborted();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
 
@@ -68,4 +68,22 @@ export async function respondToOutput(env:DedicatedEnvironment,path:string,run_i
   assert.equal((await http(url,bearer,answer,requestKey)).status,202);
   while (decisions.length<n && Date.now()<deadline) await delay(80);
   assert.equal(decisions.length,n);
+}
+
+export async function uploadInput({http,bearer}:DedicatedEnvironment,path:string,input:Buffer) {
+  const proof={size_bytes:input.length,sha256:createHash('sha256').update(input).digest('hex')};
+  const upload=await http(path+'/uploads',bearer,{...proof,filename:'source.txt',media_type:'text/plain',purpose:'input'},randomUUID());
+  assert.equal(upload.status,201);
+  const ticket=await upload.json() as {upload_path:string;upload_id:string};
+  const transfer=new URL(ticket.upload_path,upload.url);
+  assert.equal(transfer.origin,new URL(upload.url).origin);
+  assert.equal((await fetch(transfer,{method:'PUT',redirect:'error',headers:{authorization:'Bearer '+bearer,
+    'content-type':'application/octet-stream'},body:new Uint8Array(input)})).status,204);
+  const complete=await http(path+'/uploads/'+ticket.upload_id+'/complete',bearer,proof);
+  assert.equal(complete.status,200);
+  const inputId=(await complete.json() as {file:{file_object_id:string}}).file.file_object_id;
+  const snapshot=await http(path+'/input-snapshots',bearer,{upload_ids:[inputId]},randomUUID());
+  assert.equal(snapshot.status,201);
+  const snapshotId=(await snapshot.json() as {id:string}).id;
+  return {inputId,snapshotId};
 }

@@ -129,15 +129,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   if (Object.keys(binding).length !== Object.keys(validBinding).length - (binding.inputSnapshotId ? 5 : 6)) {
     throw new HermesConnectorError('invalid_configuration');
   }
-  if (options.harness==='octop' && (options.workspaceDirectory || !options.hermes.nativeSessionId?.startsWith('octop:'))) {
+  if (options.harness==='octop' && !options.hermes.nativeSessionId?.startsWith('octop:')) {
     throw new HermesConnectorError('invalid_configuration');
   }
   const outputApproval=options.hermes.outputApproval===true;
-  if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode') || !options.hermes.approvedFile || !options.hermes.respondApproval
+  if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode' && options.harness!=='octop') || !options.hermes.approvedFile || !options.hermes.respondApproval
     || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
-  if (options.harness==='opencode' && outputApproval!==!!options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
+  if ((options.harness==='opencode' || options.harness==='octop') && outputApproval!==!!options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
   const journal = new ConnectorJournal(options.stateDirectory);
-  const files = options.workspaceDirectory && options.harness!=='octop' ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
+  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
     outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined) : undefined;
   const outputLimit = options.maxOutputBytes === undefined ? undefined :
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
@@ -559,7 +559,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         // A definitive refusal differs from losing the POST acknowledgement.
         // Preserve the fence before requesting stop, including on process death.
         const {assignment,operation}=message;
-        if (options.harness==='opencode' && operation==='list_artifacts' && bound(assignment)
+        if ((options.harness==='opencode' || options.harness==='octop') && operation==='list_artifacts' && bound(assignment)
           && ((error instanceof HermesConnectorError && error.code==='access_denied')
             || ['ELOOP','ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code??''))) {
           const stopped=journal.read(assignment);

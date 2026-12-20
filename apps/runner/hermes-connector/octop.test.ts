@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -79,18 +79,25 @@ for (const field of ['err','unbound','omit','broken','changed','served'] as cons
   });
 }
 
-async function runtime(t:TestContext) {
-  const {settings,connect,signal}=await fixture(t);
+async function runtime(t:TestContext,files=false) {
   const stateDirectory=realpathSync(mkdtempSync(join(tmpdir(),'octop-')));
+  const server=await openOctopFixture(files?stateDirectory:undefined);
+  t.after(server.close);
+  const {settings,connect,signal}=server;
   const binding={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID(),workspaceId:randomUUID(),
     executionTargetId:randomUUID(),deploymentRevisionId:randomUUID(),configurationRevisionId:randomUUID(),
     budgetPolicyId:randomUUID(),runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),instanceGeneration:1};
   const input={text:'第一条指令',nativeSessionId:'octop:'+thread,idempotencyKey:randomUUID()};
+  if (files) {
+    const root='harniqo-run-'+input.idempotencyKey;
+    input.text+=' /'+root+'/outputs/result.txt';
+    mkdirSync(join(stateDirectory,root,'outputs'),{recursive:true,mode:0o700});
+  }
   let client:OctopAdapter|undefined;
   function open(generation=1) {
     client?.close();
     return client=new OctopAdapter({service:connect(),binding:{...binding,instanceGeneration:generation},
-      thread,stateDirectory,timeoutMs:4000});
+      thread,stateDirectory,timeoutMs:4000,...(files?{workspaceDirectory:stateDirectory}:{})});
   }
   async function observe(id:string) {
     for (;;) {
@@ -184,4 +191,77 @@ test('an actual model change is a durable failure without response content',asyn
   assert.deepEqual(result,{nativeRunId,nativeSessionId:input.nativeSessionId,status:'failed',diagnostic:'model_mismatch'});
   open();
   assert.deepEqual(await observe(nativeRunId),result);
+});
+
+for (const decision of ['allow','deny'] as const) test('Octop recovers a paused write and resumes once: '+decision,async t=>{
+  const {settings:s,open,input,observe}=await runtime(t,true);
+  const session=input.nativeSessionId;
+  const {nativeRunId:id}=await open().start(input);
+  const waiting=await observe(id);
+  assert.equal(waiting.status,'waiting_for_approval');
+  assert.ok(waiting.approval);
+  assert.equal(s.calls[0]?.conversation_mode,'craft');
+  assert.deepEqual(s.calls[0]?.hitl_policy,{mode:'ask',tools:[]});
+  const client=open(),prompt=waiting.approval;
+  assert.deepEqual(await observe(id),waiting);
+  const send=()=>client.respondApproval(id,session,prompt,decision,Date.now()+5000);
+  await assert.rejects(client.respondApproval(id,session,{...prompt,filename:'changed.txt'},decision,Date.now()+5000));
+  await assert.rejects(client.respondApproval(id,session,prompt,decision,Date.now()-1));
+  assert.equal(s.decisions.length,0);
+  assert.deepEqual(await send(),{resolved:true});
+  await assert.rejects(send());
+  const result=await observe(id);
+  assert.equal(result.status,'completed');
+  assert.equal(result.output,'reply-1');
+  const file={...prompt,sha256:prompt.contentSha256};
+  assert.equal(client.approvedFile(input.idempotencyKey,file),false);
+  client.writerExited(id,session);
+  const restarted=open();
+  assert.equal(restarted.approvedFile(input.idempotencyKey,file),decision==='allow');
+  assert.equal(restarted.approvedFile(input.idempotencyKey,{...file,sha256:'0'.repeat(64)}),false);
+  assert.equal(await restarted.hasNativeSession(session,AbortSignal.timeout(1000)),true);
+  assert.deepEqual(s.decisions,[decision==='allow'?'approve':'reject']);
+});
+
+for (const mode of ['changed','outside','lost','disabled']) test('Octop fences a write on '+mode,async t=>{
+  const {settings:s,open,input,observe}=await runtime(t,true);
+  const client=open(),session=input.nativeSessionId;
+  s.unsafe=mode==='outside';
+  s.loseReceipt=mode==='lost';
+  s.approval=mode!=='disabled';
+  const {nativeRunId:id}=await client.start(input);
+  const first=await observe(id);
+  if (s.unsafe || !s.approval) {
+    assert.equal(first.status,'failed');
+    assert.equal(first.diagnostic,'file_boundary');
+    assert.equal(s.decisions.length,0);
+    return;
+  }
+  assert.equal(first.status,'waiting_for_approval');
+  const prompt=first.approval;
+  assert.ok(prompt);
+  if (mode==='changed') s.args.content+='!';
+  await assert.rejects(client.respondApproval(id,session,prompt,'allow',Date.now()+4000));
+  const next=open();
+  assert.equal((await observe(id)).status,mode==='lost'?'unknown':'failed');
+  await assert.rejects(next.respondApproval(id,session,prompt,'allow',Date.now()+4000));
+  next.writerExited(id,session);
+  assert.equal(next.approvedFile(input.idempotencyKey,{...prompt,sha256:prompt.contentSha256}),false);
+  assert.equal(s.decisions.length,mode==='lost'?1:0);
+});
+
+test('Octop refuses publication if the final native history changed the approved write',async t=>{
+  const {settings:s,open,input,observe}=await runtime(t,true);
+  s.alterHistory=true;
+  const client=open();
+  const {nativeRunId:id}=await client.start(input);
+  const waiting=await observe(id);
+  assert.equal(waiting.status,'waiting_for_approval');
+  assert.ok(waiting.approval);
+  await client.respondApproval(id,input.nativeSessionId,waiting.approval,'allow',Date.now()+4000);
+  const failed=await observe(id);
+  assert.equal(failed.status,'failed');
+  assert.equal(failed.diagnostic,'file_boundary');
+  client.writerExited(id,input.nativeSessionId);
+  assert.equal(client.approvedFile(input.idempotencyKey,{...waiting.approval,sha256:waiting.approval.contentSha256}),false);
 });

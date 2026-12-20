@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { OctopService } from '../../../packages/adapters/octop/service.ts';
 
@@ -7,9 +9,14 @@ export const expert={port:10078,userId:7,username:'dedicated',password:randomUUI
 export const thread=randomUUID();
 const token=randomUUID();
 const message=(role:string,text:string)=>({role,content:[{type:'text',text}]});
-export async function openOctopFixture() {
+export async function openOctopFixture(workspace?:string,threadId=thread) {
+  const thread=threadId;
+  const content='审批通过后的文件';
+  const args={file_path:'',content};
+  const request={pending_id:'ab01',action_requests:[{name:'write_file',args}],
+    review_configs:[{action_name:'write_file',allowed_decisions:['approve','reject']}]};
   const settings={
-    owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
+    args,decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
     model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
     calls:[] as Json[],lines:[] as Json[],logins:0,revoked:false,creates:0,closed:0,delayed:false,hold:false,unreadable:false,cancels:0
   };
@@ -29,7 +36,31 @@ export async function openOctopFixture() {
       case '/api/agents/reviewer':return send({agent_id:'reviewer',kind:'expert',is_owner:settings.owned,
         user_id:7,is_shared:settings.shared,default_model:'primary/'+settings.model,
         bootstrap_pending:false,skill_package_ids:[],knowledge_base_ids:[],mcp_servers:[]});
-      case '/api/agents/reviewer/tool-settings':return send({tools:[{source:'builtin',enabled:settings.tools,disableable:true}]});
+      case '/api/settings/hitl':return send({enabled:settings.approval,show_approval_ui:settings.approval});
+      case '/api/agents/reviewer/tool-settings':return send({tools:[{source:'builtin',enabled:settings.tools,disableable:true},
+        {name:'read_file',source:'builtin',enabled:true,disableable:false},
+        {name:'write_file',source:'builtin',enabled:!!workspace,disableable:true}]});
+      case '/api/agents/reviewer/chat/hitl/resume': {
+        const chunks:Buffer[]=[];
+        for await (const part of req) chunks.push(part);
+        const body=JSON.parse(Buffer.concat(chunks).toString());
+        if (!workspace || !settings.pending || body.thread_id!==thread || body.pending_id!==request.pending_id
+          || body.decisions?.length!==1 || body.hitl_policy?.mode!=='ask' || req.method!=='POST') return send({},409);
+        settings.pending=false;
+        const decision=body.decisions[0].type;
+        settings.decisions.push(decision);
+        if (decision==='approve' && /^\/harniqo-run-[0-9a-f-]{36}\/outputs\/result\.txt$/u.test(args.file_path)) {
+          await writeFile(join(workspace,args.file_path),args.content,{flag:'wx',mode:0o600});
+        }
+        if (settings.alterHistory) settings.lines[1]={role:'assistant',content:[
+          {type:'tool_use',name:'write_file',id:'call',input:{...args,content:'changed'}}]};
+        settings.lines.push({role:'tool',content:[{type:'tool_result',name:'write_file',id:'call',output:decision}]},
+          message('assistant','reply-'+settings.calls.length));
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        if (settings.loseReceipt) return res.end('event: chunk\ndata: {"type":"error"}\n\n');
+        res.write('event: chunk\ndata: '+JSON.stringify({type:'updates',response_metadata:{model:settings.served}})+'\n');
+        return res.end('\nevent: chunk\ndata: {"type":"done"}\n\n');
+      }
       case '/api/agents/reviewer/threads':
         if (req.method!=='POST') break;
         settings.creates++;
@@ -41,7 +72,7 @@ export async function openOctopFixture() {
           return send({thread_id:thread,history_loading:false,turn_active:false,has_more:false,hitl_pending:null,messages:[]});
         }
         return send({thread_id:thread,history_loading:false,turn_active:settings.active,
-          has_more:false,hitl_pending:settings.paused?{}:null,messages:settings.lines});
+          has_more:false,hitl_pending:settings.pending?request:settings.paused?{}:null,messages:settings.lines});
     }
     return send({},404);
   });
@@ -68,6 +99,16 @@ export async function openOctopFixture() {
       if (settings.err) this.frame({type:'error',message:'secret-body'});
       if (!settings.omit) this.frame({type:'updates',thread_id:settings.unbound?'another':thread,
         data:{response_metadata:{model_name:settings.served}}});
+      if (workspace) {
+        const attempt=/harniqo-run-[0-9a-f-]{36}/u.exec(data.text)?.[0];
+        args.file_path='/'+attempt+'/outputs/'+(settings.unsafe?'../result.txt':'result.txt');
+        settings.lines.push(message('user',data.text),{role:'assistant',content:[
+          {type:'tool_use',name:'write_file',id:'call',input:{...args}}]});
+        settings.pending=true;
+        this.frame({type:'hitl_required',request});
+        this.frame({type:'done',hitl_paused:true});
+        return;
+      }
       if (settings.changed) settings.lines[0]=message('user','other');
       settings.lines.push(message('user',data.text),{role:'assistant',content:[
         {type:'thinking',thinking:'private'},{type:'text',text:'reply-'+settings.calls.length}]});
@@ -75,7 +116,7 @@ export async function openOctopFixture() {
     }
   }
   function connect(password:string=expert.password) {
-    return new OctopService({...expert,password},url=>{
+    return new OctopService({...expert,password,...(workspace?{outputApproval:true}:{})},url=>{
       if (url!=='ws://127.0.0.1:10078/api/agents/reviewer/chat/ws?token='+token) throw Error('unexpected socket');
       const socket=new Socket();
       queueMicrotask(()=>socket.dispatchEvent(new Event('open')));

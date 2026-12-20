@@ -8,7 +8,7 @@ M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确
 
 ## Octop 完整服务目标
 
-工作台以 `harness=octop` 标记完整服务，`native_session.native_id` 使用 `octop:` 加绑定的线程标识。预览配置仅接受有对应发布证据的 `new_session` 和 `native_resume`。未取得单轮计数时，用量记录为 `source=unavailable` 和 `precision=unknown`。底层 Harness SDK 和外部 ACP 委派不使用这一部署标识。
+工作台以 `harness=octop` 标记完整服务，`native_session.native_id` 使用 `octop:` 加绑定的线程标识。纯文本预览配置接受有对应发布证据的 `new_session` 和 `native_resume`。显式启用文件审批的专用目标还需同时具备 `files` 和 `tool_approval`，沿用原有输入快照、审批和产物契约。未取得单轮计数时，用量记录为 `source=unavailable` 和 `precision=unknown`。底层 Harness SDK 和外部 ACP 委派不使用这一部署标识。
 
 ## 工具审批
 

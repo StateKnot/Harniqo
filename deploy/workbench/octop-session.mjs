@@ -35,6 +35,13 @@ export async function provisionOctop(run,containerId,options,root,model,key) {
     await writeFile(join(root,'octop-admin-password'),adminPassword,{flag:'wx',mode:0o600,flush:true});
     const {access_token:admin}=await api('/setup/initial-admin',
       {username:'harniqo-admin',password:adminPassword,locale:'en'},wizard_token,201);
+    const files=options.outputApproval===true;
+    if (files) {
+      const {hitl}=await api('/admin/security',{hitl:{enabled:true,tools:'default',allowed_decisions:['approve','reject']}},admin,200,'PUT');
+      if (!hitl?.enabled || hitl.tools!=='default' || JSON.stringify(hitl.allowed_decisions)!=='["approve","reject"]') {
+        throw Error('OCTOP_APPROVAL_UNAVAILABLE');
+      }
+    }
     const provider='harniqo',username='harniqo-runner';
     await api('/admin/providers',{name:provider,kind:'openai',base_url:model.base_url,api_key:key,
       models:[{id:model.model,name:model.model,api_mode:'chat_completions'}]},admin,201);
@@ -44,11 +51,11 @@ export async function provisionOctop(run,containerId,options,root,model,key) {
     if (user.username!==username || login.user.id!==user.id || login.user.role==='admin') throw Error('OCTOP_USER_MISMATCH');
     const access=login.access_token;
     const agent=await api('/agents',{name:'Harniqo',default_model:provider+'/'+model.model,
-      system_prompt:'Respond to user requests as text. Do not call tools.',max_iters:32,
+      system_prompt:files?'Use only read_file for inputs and write_file for new approved outputs as instructed in the Harniqo workspace.':'Respond to user requests as text. Do not call tools.',max_iters:32,
       mcp_servers:[],knowledge_base_ids:[],skill_package_ids:[],is_shared:false,
       config:{backend:{type:'filesystem',root_dir:'/data/workspace'},workspace_dir:'/',memory:{memory_enabled:false}}},access,201);
     const profile={userId:user.id,username,provider,model:model.model,agentId:agent.agent_id};
-    const service=new OctopService({...profile,port:Number(new URL(origin).port),password:token});
+    const service=new OctopService({...profile,...(files?{outputApproval:true}:{}),port:Number(new URL(origin).port),password:token});
     const prefix='/agents/'+profile.agentId;
     await api(prefix+'/workspace/file?path=.bootstrapped',{content:'harniqo'},access,200,'PUT');
     const {tools}=await api(prefix+'/tool-settings',undefined,access);
@@ -57,7 +64,7 @@ export async function provisionOctop(run,containerId,options,root,model,key) {
       const entry=plugins[t.plugin_id]??={enabled:false,tools:Object.create(null)};
       entry.tools[t.name]={enabled:false};
     }
-    const disabled_builtin=tools.filter(t=>t.source==='builtin' && t.disableable).map(t=>t.name);
+    const disabled_builtin=tools.filter(t=>t.source==='builtin' && t.disableable && !(files && t.name==='write_file')).map(t=>t.name);
     await api(prefix+'/tool-settings',{disabled_builtin,plugins},access,200,'PUT');
     await api(prefix+'/reload',{},access,204);
     return {...profile,thread:await service.provision(signal)};

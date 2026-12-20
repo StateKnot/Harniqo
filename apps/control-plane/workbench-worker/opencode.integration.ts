@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID, X509Certificate } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,7 +8,7 @@ import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts'
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
 import { OpenCodeFixture } from '../../runner/hermes-connector/opencode.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { uploadInput, respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment) {
@@ -89,20 +89,9 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     const input=Buffer.from('本轮输入资料');
     let inputId:string|undefined;
     if (approval) {
-      const proof={size_bytes:input.length,sha256:createHash('sha256').update(input).digest('hex')};
-      const upload=await http(path+'/uploads',bearer,{...proof,filename:'source.txt',media_type:'text/plain',purpose:'input'},randomUUID());
-      assert.equal(upload.status,201);
-      const ticket=await upload.json() as {upload_path:string;upload_id:string};
-      const transfer=new URL(ticket.upload_path,upload.url);
-      assert.equal(transfer.origin,new URL(upload.url).origin);
-      assert.equal((await fetch(transfer,{method:'PUT',redirect:'error',headers:{authorization:'Bearer '+bearer,
-        'content-type':'application/octet-stream'},body:new Uint8Array(input)})).status,204);
-      const complete=await http(path+'/uploads/'+ticket.upload_id+'/complete',bearer,proof);
-      assert.equal(complete.status,200);
-      inputId=(await complete.json() as {file:{file_object_id:string}}).file.file_object_id;
-      const snapshot=await http(path+'/input-snapshots',bearer,{upload_ids:[inputId]},randomUUID());
-      assert.equal(snapshot.status,201);
-      request.input_snapshot_id=(await snapshot.json() as {id:string}).id;
+      const uploaded=await uploadInput(env,path,input);
+      inputId=uploaded.inputId;
+      request.input_snapshot_id=uploaded.snapshotId;
     }
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
     if (!approval) for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);

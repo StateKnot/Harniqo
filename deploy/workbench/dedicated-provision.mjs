@@ -62,7 +62,7 @@ export function containerArgs(plan,pairing) {
 }
 
 async function inspectStopped(config,options) {
-  const adapter=config.octop?{octop:openOctopRuntime(config.octop,options)}:config.opencodeSessionId
+  const adapter=config.octop?{octop:openOctopRuntime(config.octop,{...options,workspaceDirectory:config.workspaceDirectory})}:config.opencodeSessionId
     ? {opencode:new OpenCodeAdapter({...options,workspaceDirectory:config.workspaceDirectory,nativeSessionId:config.opencodeSessionId,password:options.token})}
     : {openclaw:new OpenClawAdapter(options)};
   let authority;
@@ -183,7 +183,7 @@ export async function publish(harness,root,directory) {
     'TARGET_BINDING_MISMATCH');
   const client=await loadHermesConnector(target);
   const status=await client.ready(AbortSignal.timeout(5000));
-  requireValue(status.ready && (octop?!status.acceptsInputs:status.supportsNativeEvents) && (octop || (code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs))
+  requireValue(status.ready && (octop || status.supportsNativeEvents) && (octop || code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)
     && isDeepStrictEqual(status.binding,target.binding),'TARGET_NOT_READY');
   await publishWorkerTarget(directory,target);
   return {runtimeInstanceId:p.runtimeInstanceId,registered:true};

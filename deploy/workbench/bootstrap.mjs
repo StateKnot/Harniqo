@@ -99,7 +99,7 @@ export function validateSeed(seed,{beforeOpenCodeProvision=false,beforeOctopProv
     'organizationId', 'projectId', 'principalId', 'sessionId', 'workspaceId', 'deploymentId',
     'executionTargetId', 'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch',
     'deploymentRevisionId', 'configurationRevisionId', 'inputSnapshotId', 'budgetPolicyId', 'name',
-    ...(['openclaw','opencode'].includes(seed?.profile?.harness) && seed.profile.outputApproval===true ? ['outputApproval'] : []),
+    ...(['openclaw','opencode','octop'].includes(seed?.profile?.harness) && seed.profile.outputApproval===true ? ['outputApproval'] : []),
     ...(needsSession?['opencodeSessionId']:[]),
     ...(needsThread?['octopThreadId']:[]),
     ...(['openclaw','hermes','opencode','octop'].includes(seed?.profile?.harness) ? ['harness'] : []),

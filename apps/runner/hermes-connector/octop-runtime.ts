@@ -18,7 +18,7 @@ export function octopLayout(root:string) {
   ];
 }
 export function openOctopRuntime(profile:unknown,options:{
-  binding:ConnectorBinding; stateDirectory:string; origin:string; token:string; timeoutMs:number;
+  binding:ConnectorBinding; stateDirectory:string; origin:string; token:string; timeoutMs:number; outputApproval?:true; workspaceDirectory?:string;
 }) {
   if (!profile || typeof profile!=='object' || Array.isArray(profile)
     || Object.keys(profile).sort().join(',')!=='agentId,model,provider,thread,userId,username'
@@ -27,9 +27,9 @@ export function openOctopRuntime(profile:unknown,options:{
   if (typeof p.thread!=='string' || typeof p.userId!=='number' || typeof p.username!=='string'
     || typeof p.agentId!=='string' || typeof p.model!=='string' || p.provider!=='harniqo') throw deny();
   const service=new OctopService({port:Number(new URL(options.origin).port),userId:p.userId,username:p.username,
-    password:options.token,agentId:p.agentId,provider:p.provider,model:p.model});
+    ...(options.outputApproval?{outputApproval:true}:{}),password:options.token,agentId:p.agentId,provider:p.provider,model:p.model});
   return new OctopAdapter({binding:options.binding,thread:p.thread,stateDirectory:options.stateDirectory,
-    timeoutMs:options.timeoutMs,service});
+    ...(options.outputApproval && options.workspaceDirectory?{workspaceDirectory:options.workspaceDirectory}:{}),timeoutMs:options.timeoutMs,service});
 }
 export async function verifyOctopRuntime(facts:Record<string,unknown>,workspace:string,adapter:OctopAdapter,token:string) {
   if (JSON.stringify(facts.entrypoint)!=='["/usr/bin/env"]' || JSON.stringify(facts.cmd)!==JSON.stringify(octopCommand)
