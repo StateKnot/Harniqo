@@ -87,9 +87,9 @@ const desktop: DesktopInterface = Object.freeze({
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),
-  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[] = []) => {
+  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles);
+    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId);
   },
   readHarnessUpload: (key: string) => ipcRenderer.invoke(readHarnessUploadChannel, key),
   editHarnessUpload: async (key: string) => {

@@ -59,11 +59,15 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
     }
   };
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes' }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, projectId:project }] });
   assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), { ok: false, error: 'business_unavailable' });
   session = otherSession;
   assert.equal((await workspace.list()).ok, true);
-  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), {
+  assert.deepEqual(await workspace.start(deployment, 'stale', crypto.randomUUID(), [], firstSession),
+    {ok:false,error:'deployment_changed'});
+  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key, [], otherSession),
+    {ok:false,error:'idempotency_conflict'});
+  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key, [], firstSession), {
     ok: true, run: { id: run, deploymentId: deployment, state: 'accepted' },
   });
   assert.deepEqual(await workspace.read(run), {
@@ -124,9 +128,9 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   };
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'invalid_workbench_input' });
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', canSubmit: false }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, projectId:project, canSubmit: false }] });
   assert.deepEqual(await workspace.history(deployment, undefined), { ok: true,
-    runs: [{ id: run, state: 'succeeded', acceptedAt: '2026-11-25T08:39:33.643Z', promptPreview: 'Original instruction' }], nextCursor: null });
+    runs: [{ id: run, sessionId:otherSession, state: 'succeeded', acceptedAt: '2026-11-25T08:39:33.643Z', promptPreview: 'Original instruction' }], nextCursor: null });
   assert.deepEqual(await workspace.start(deployment, 'unexpected', key), { ok: false, error: 'deployment_changed' });
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
   assert.deepEqual(await workspace.read(run), { ok: true,

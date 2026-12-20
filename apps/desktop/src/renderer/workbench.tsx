@@ -160,6 +160,7 @@ export function Workbench() {
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
+  const [draftSession, setDraftSession] = useState<string>();
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileError, setFileError] = useState<string>();
@@ -183,7 +184,9 @@ export function Workbench() {
   const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
-  const canSubmit = !!deployment && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
+  const changedSession = !!(draft || files.length) && draftSession !== deployment?.sessionId;
+  const canSubmit = !!deployment && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
   const stop = selection ? stops[selection.id] : undefined;
   const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
     && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
@@ -223,7 +226,7 @@ export function Workbench() {
   }, [catalogAttempt]);
 
   useEffect(() => {
-    if (!deploymentId) return;
+    if (!deploymentId || !deployment) return;
     let current = true;
     const timer = window.setTimeout(async () => {
       const page = await window.harniqo.listHarnessRuns(deploymentId)
@@ -236,13 +239,13 @@ export function Workbench() {
       setHistory({ status: 'loaded', runs: page.runs, nextCursor: page.nextCursor });
       const outstanding = page.runs.find(item => !isTerminal(item.state));
       if (outstanding) setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
-      setSelection(previous => previous ?? outstanding ?? page.runs[0]);
+      setSelection(previous => previous ?? outstanding ?? page.runs.find(item => item.sessionId === deployment?.sessionId));
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [deploymentId, historyAttempt]);
+  }, [deploymentId, deployment?.sessionId, historyAttempt]);
 
   async function changeDeployment(id: string) {
     if (id === deploymentId || fileBusy) return;
@@ -285,12 +288,12 @@ export function Workbench() {
     sending.current = true;
     setExecution({ status: 'sending', command });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
         const submitted: RunSelection = {
           id: result.run.id, state: result.run.state, acceptedAt: new Date().toISOString(),
-          promptPreview: command.input, submitted: result.run,
+          promptPreview: command.input, submitted: result.run, sessionId: command.deployment.sessionId,
         };
         setDraft('');
         setFiles([]);
@@ -345,7 +348,10 @@ export function Workbench() {
     setFileError(undefined);
     const result = await window.harniqo.selectHarnessFiles(deployment.id)
       .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
-    if (result.ok) setFiles(result.files); else setFileError(result.error);
+    if (result.ok) {
+      setDraftSession(deployment.sessionId);
+      setFiles(result.files);
+    } else setFileError(result.error);
     setFileBusy(false);
   }
 
@@ -397,9 +403,25 @@ export function Workbench() {
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
         {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
           rejected={execution.status === 'rejected'} />}
+        {deployment && <div className="workbench-notice">
+          <p>当前会话 <bdi>{deployment.sessionId}</bdi></p>
+          <p>项目 <bdi>{deployment.projectId}</bdi> · 请按项目共享范围选择附件和指令内容。</p>
+          {reviewing ? <>
+            <p role="status">历史会话只读。返回当前会话后才能下发指令。</p>
+            <button type="button" disabled={submitting || fileBusy} onClick={() => setSelection(
+              trackedRun?.sessionId === deployment.sessionId ? trackedRun : history.status === 'loaded'
+                ? history.runs.find(item => item.sessionId === deployment.sessionId) : undefined
+            )}>返回当前会话</button>
+          </> : changedSession ? <>
+            <p role="alert">当前会话已变更。草稿和附件仍属于上次选择的会话，尚未下发。</p>
+            <button type="button" disabled={submitting || fileBusy} onClick={() => setDraftSession(deployment.sessionId)}>
+              将草稿和附件用于当前会话
+            </button>
+          </> : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
+        </div>}
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || deployment.canSubmit === false}
-          onChange={event => setDraft(event.currentTarget.value)} />
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || reviewing || changedSession || deployment.canSubmit === false}
+          onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
         <div className="workbench-files">
           <button type="button" onClick={() => void chooseFiles()} disabled={submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
           <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>
@@ -441,7 +463,7 @@ export function Workbench() {
           {history.status === 'loading' && <p role="status">正在读取运行历史…</p>}
           {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
           {history.status === 'loaded' && (history.runs.length > 0 ?
-            <RunHistory key={deployment.id + '/' + historyAttempt} deploymentId={deployment.id} first={history}
+            <RunHistory sessionId={deployment.sessionId} key={deployment.sessionId + '/' + historyAttempt} deploymentId={deployment.id} first={history}
               selected={selection?.id} active={active.detail?.run} labels={statusLabels} onSelect={setSelection}
               onReset={refreshHistory} onDenied={historyError} errorMessage={errorMessage} />
             : <p>此页没有运行记录。</p>)}

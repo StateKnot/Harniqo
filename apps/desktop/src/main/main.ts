@@ -257,8 +257,9 @@ async function configureAssets(): Promise<void> {
   });
   ipcMain.handle(START_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 4);
-    return workbench?.start(args[0], args[1], args[2], args[3]) ?? { ok: false, error: 'sign_in_required' };
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 5);
+    if (typeof args[4] !== 'string') throw new Error('DESKTOP_REQUEST_DENIED');
+    return workbench?.start(args[0], args[1], args[2], args[3], args[4]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_UPLOAD_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

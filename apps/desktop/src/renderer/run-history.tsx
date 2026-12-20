@@ -9,6 +9,7 @@ type Direction = 'older' | 'newer';
 type Page = HarnessRunHistoryPage & { cursor: string | null };
 type Props = {
   deploymentId: string;
+  sessionId: string;
   first: HarnessRunHistoryPage;
   selected: string | undefined;
   active: HarnessRun | undefined;
@@ -21,7 +22,7 @@ type Props = {
 
 // Keep a moving window of three pages. Earlier positions are opaque
 // cursors, so scrolling back through evicted pages rechecks server authority.
-export function RunHistory({ deploymentId, first, selected, active, labels, onSelect, onReset, onDenied, errorMessage }: Props) {
+export function RunHistory({ deploymentId, sessionId, first, selected, active, labels, onSelect, onReset, onDenied, errorMessage }: Props) {
   const [pages, setPages] = useState<Page[]>(() => [{...first, cursor: null}]);
   const previous = useRef<(string | null)[]>([]);
   const list = useRef<HTMLUListElement>(null);
@@ -144,7 +145,7 @@ export function RunHistory({ deploymentId, first, selected, active, labels, onSe
           <span className="workbench-history-preview">{item.promptPreview}</span>
           <span className="workbench-history-meta">
             <time dateTime={item.acceptedAt}>{runDate.format(new Date(item.acceptedAt))}</time>
-            <span>{labels[active?.id === item.id ? active.state : item.state]}</span>
+            <span>{item.sessionId !== sessionId && '历史会话 · '}{labels[active?.id === item.id ? active.state : item.state]}</span>
           </span>
         </button>
       </li>)}

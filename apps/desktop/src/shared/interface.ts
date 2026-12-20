@@ -46,7 +46,7 @@ export interface DesktopInterface {
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
-  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles?: string[]) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -121,6 +121,8 @@ export interface ManagedDeployment {
   revision: number;
 }
 export interface HarnessDeployment {
+  sessionId: string;
+  projectId: string;
   id: string;
   name: string;
   harness: 'hermes';
@@ -282,6 +284,7 @@ export interface HarnessStopReceipt {
 }
 
 export interface HarnessRunHistoryItem {
+  sessionId: string;
   id: string;
   state: HarnessRun['state'];
   acceptedAt: string;

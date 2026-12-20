@@ -9,6 +9,8 @@ import { ProjectDeploymentManagement } from '../../src/renderer/project-deployme
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
 
 const projectId = crypto.randomUUID();
+const sessionId = crypto.randomUUID();
+const priorSessionId = crypto.randomUUID();
 const deploymentId = crypto.randomUUID();
 const option: DeploymentConfigurationOption = {
   option_id: crypto.randomUUID(), execution_target_id: crypto.randomUUID(), harness_release_id: crypto.randomUUID(),
@@ -163,7 +165,8 @@ async function run() {
   const history = await longHistory();
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
-  return { timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const sessionRefresh = await replaceSession();
+  return { sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -247,12 +250,13 @@ async function interruptedUpload() {
         activeReservations:budgetReads===1?1:0,organizationRunExhausted:false,organizationConcurrencyExhausted:budgetReads===1};
     },
     listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
-    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',canUpload:true}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',sessionId,projectId,canUpload:true}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     readDeploymentAdmission:async()=>denied,
     clearHarnessFiles:async()=>({ok:true,files:[]}),
     selectHarnessFiles:async()=>({ok:true,files}),
-    startHarnessRun:async(id,text,key,handles)=>{
+    startHarnessRun:async(id,text,key,handles,expected)=>{
+      if (expected!==sessionId) throw Error('session not bound');
       if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
       keys.push(key);
       return {ok:false,error:'business_unavailable'};
@@ -371,7 +375,7 @@ async function retainedActivity() {
 
 async function longHistory() {
   const runs = Array.from({length: 161}, (_, index) => ({
-    id: crypto.randomUUID(), acceptedAt: new Date(1700000000000 - index * 1000).toISOString(),
+    sessionId: index ? priorSessionId : sessionId, id: crypto.randomUUID(), acceptedAt: new Date(1700000000000 - index * 1000).toISOString(),
     state: index ? 'succeeded' as const : 'running' as const, promptPreview: '历史指令-' + index,
   }));
   const reads: number[] = [];
@@ -404,6 +408,11 @@ async function longHistory() {
   const list = () => root.querySelector<HTMLElement>('.workbench-history-list')!;
   const last = () => { list().scrollTop = list().scrollHeight; };
   await until('live selection on entry', () => !!row(0) && live === 2);
+  row(1)!.click();
+  await until('historical session cannot receive instructions',()=>textIncludes('历史会话只读')
+    && root.querySelector<HTMLTextAreaElement>('#harness-input')!.disabled);
+  click('返回当前会话');
+  await until('current conversation selected',()=>row(0)?.getAttribute('aria-pressed')==='true' && !textIncludes('历史会话只读'));
   row(1)!.click();
   await until('historical selection retains current run', () => textIncludes('历史回复') && textIncludes('查看当前运行'));
   last();
@@ -466,6 +475,39 @@ async function executionIdentity() {
     native:{...identity.native,recovery:'new'}}}} />);
   await until('stored receipt does not require a fresh read',()=>textIncludes('新建原生会话') && textIncludes('stored-run'));
   if (calls!==3) throw Error('redundant identity request');
+  tree.unmount();
+  return true;
+}
+
+async function replaceSession() {
+  const tree = createRoot(root);
+  let current = sessionId;
+  const next = crypto.randomUUID();
+  const sent:string[] = [];
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',sessionId:current,projectId}]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    startHarnessRun:async(_deployment,input,_key,_handles,expected)=>{
+      sent.push(expected + '/' + input);
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench />);
+  const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
+  await until('session target shown',()=>textIncludes(sessionId) && textIncludes(projectId));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'保留草稿');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft bound to session',enabled);
+  current=next;
+  click('刷新部署');
+  await until('session replacement blocks stale draft',()=>textIncludes(next) && textIncludes('当前会话已变更') && !enabled());
+  if (sent.length) throw Error('unexpected submission during refresh');
+  click('将草稿和附件用于当前会话');
+  await until('draft explicitly transferred',enabled);
+  click('下发指令');
+  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿');
   tree.unmount();
   return true;
 }

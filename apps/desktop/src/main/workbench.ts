@@ -22,7 +22,7 @@ const eventPageSize = 4;
 const maxEventPages = 256;
 const contractVersion = '0.1.0';
 
-type Target = HarnessDeployment & {
+type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
   hasPreviousSessions?: boolean;
   organization_id: string;
   project_id: string;
@@ -745,8 +745,8 @@ export class DesktopWorkbench {
         const current = indexed.get(id);
         if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
       }
-      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop, canUpload }) => ({
-        id, name, harness, ...(canSubmit === undefined ? {} : { canSubmit }),
+      return { deployments: targets.map(({ id, name, harness, canSubmit, canStop, canUpload, session_id, project_id }) => ({
+        id, name, harness, sessionId: session_id, projectId: project_id, ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
     });
@@ -1069,7 +1069,7 @@ export class DesktopWorkbench {
           throw new WorkbenchError('invalid_workbench_response');
         }
         const sessionId = target.hasPreviousSessions ? identifier(record.session_id) : target.session_id;
-        return { item: { id, state, acceptedAt, promptPreview }, revision, sessionId };
+        return { item: { id, state, acceptedAt, promptPreview, sessionId }, revision, sessionId };
       });
       if (new Set(records.map(({ item }) => item.id)).size !== records.length) {
         throw new WorkbenchError('invalid_workbench_response');
@@ -1355,7 +1355,7 @@ export class DesktopWorkbench {
     });
   }
 
-  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = []) {
+  start(deploymentId: unknown, input: unknown, key: unknown, handles: unknown = [], expectedSession?: unknown) {
     return this.result(async () => {
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || typeof input !== 'string'
         || !input.trim() || input.length > 16384 || typeof key !== 'string' || !idempotencyKey.test(key)
@@ -1367,6 +1367,7 @@ export class DesktopWorkbench {
       const accepted = this.acceptedSubmissions.get(key);
       if (accepted) {
         if (accepted.command.input !== input || accepted.command.target.id !== deploymentId
+          || (expectedSession !== undefined && accepted.command.target.session_id !== expectedSession)
           || JSON.stringify(accepted.command.handles) !== JSON.stringify(handles)) throw new WorkbenchError('idempotency_conflict');
         const receipt = await this.request(`${sessionPath(accepted.command.target)}/run-submissions:lookup`, 200,
           { headers: { 'idempotency-key': key } });
@@ -1379,12 +1380,13 @@ export class DesktopWorkbench {
       if ([...this.submissions.entries()].some(([otherKey, command]) => otherKey !== key
         && command.handles.some(handle => handles.includes(handle)))) throw new WorkbenchError('file_selection_busy');
       const previous = this.submissions.get(key);
-      if (previous && (previous.input !== input || previous.target.id !== deploymentId || JSON.stringify(previous.handles) !== JSON.stringify(handles))) {
+      if (previous && (previous.input !== input || previous.target.id !== deploymentId
+        || (expectedSession !== undefined && previous.target.session_id !== expectedSession) || JSON.stringify(previous.handles) !== JSON.stringify(handles))) {
         throw new WorkbenchError('idempotency_conflict');
       }
       if (previous?.sending) throw new WorkbenchError('business_unavailable');
       const target = previous?.target ?? this.targets.get(deploymentId);
-      if (!target) throw new WorkbenchError('deployment_changed');
+      if (!target || (expectedSession !== undefined && target.session_id !== expectedSession)) throw new WorkbenchError('deployment_changed');
       if (!previous && target.canSubmit === false) throw new WorkbenchError('deployment_changed');
       if (!previous && this.submissions.size >= maxRuns) throw new WorkbenchError('business_unavailable');
       if (!previous && handles.length && !target.canUpload) throw new WorkbenchError('files_unavailable');
