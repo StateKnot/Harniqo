@@ -7014,6 +7014,54 @@
         },
         "continuation_refusal": "native_session_unavailable"
       }
+    },
+    {
+      "id": "valid-RunnerCompleteRequest-refusal",
+      "schema": "RunnerCompleteRequest",
+      "valid": true,
+      "instance": {
+        "build_id": "node-a",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "result": {
+          "state": "failed",
+          "native_session_id": "fixture",
+          "stop_proof": {
+            "resource_identity": "00000000-0000-4000-8000-000000000001",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "writer_exited": true
+          },
+          "continuation_refusal": "native_session_unavailable"
+        }
+      }
+    },
+    {
+      "id": "invalid-RunnerCompleteRequest-refusal-after-start",
+      "schema": "RunnerCompleteRequest",
+      "valid": false,
+      "instance": {
+        "build_id": "node-a",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "result": {
+          "state": "failed",
+          "native_session_id": "fixture",
+          "stop_proof": {
+            "resource_identity": "00000000-0000-4000-8000-000000000001",
+            "runtime_instance_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "writer_exited": true
+          },
+          "continuation_refusal": "native_session_unavailable",
+          "native_run_id": "run_fixture"
+        }
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

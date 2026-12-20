@@ -137,7 +137,15 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
     identityFor(config,a,value,info);
     const digest=createHash('sha256').update(JSON.stringify([id.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
     if (digest !== local.requestHash || !await execution.assertLive(signal)) throw Error('native_input_changed');
-    if (value.native_resume && !await execution.hasNativeSession(signal)) throw Error('native_history_missing');
+    if (value.native_resume && !await execution.hasNativeSession(signal)) {
+      // A negative lookup includes the connector's retirement acknowledgement.
+      // Save before reporting so recovery never opens a replacement Session.
+      local.result = { state:'failed', continuation_refusal:'native_session_unavailable', native_session_id:id.nativeSessionId,
+        stop_proof:{resource_identity:a.resource_identity,runtime_instance_id:a.runtime_instance_id,
+          attempt_id:a.owner.attempt_id,writer_exited:true} };
+      save(local);
+      return;
+    }
     const files=value.files ?? [];
     const manifestDigest=createHash('sha256').update(artifactManifest(files)).digest('hex');
     if (local.inputDigest ? local.inputDigest!==manifestDigest : files.length>0) throw Error('native_input_changed');

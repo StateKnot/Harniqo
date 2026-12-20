@@ -18,6 +18,7 @@ type Terminal = {
   state: 'succeeded' | 'cancelled' | 'failed'; output_text: string; native_session_id: string; native_run_id: string;
   stop_proof: { resource_identity: string; runtime_instance_id: string; attempt_id: string; writer_exited: true };
 };
+type Refusal = { state: 'failed'; continuation_refusal:'native_session_unavailable'; native_session_id:string; stop_proof:Terminal['stop_proof'] };
 type AssignmentInput = { files?: ExecutionFile[]; prompt: string; session_id: string; input_snapshot_id: string; native_resume: boolean; assignment: AssignmentIdentity };
 
 export async function claimAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string,
@@ -50,7 +51,13 @@ type NativeStart = { native_run_id: string; native_session_id: string };
 export function acknowledgeRunnerStart(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, native: NativeStart) {
   return access<{ run_id: string; native_run_id: string }>(db, fingerprint, epoch, build, policy, id, binding, 'started', native);
 }
-export function completeAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, result: Terminal) {
+export function completeAssignment(db: Pool, fingerprint: string, epoch: string, build: string, policy: string, id: string, binding: LeaseBinding, result: Terminal | Refusal) {
+  if ('continuation_refusal' in result) {
+    return db.query<{receipt:{state:'failed';run_id:string}}>(
+      'SELECT harniqo.refuse_runner_continuation($1,$2,$3,$4,$5,$6,$7) AS receipt',
+      [fingerprint,epoch,build,policy,id,JSON.stringify(binding),JSON.stringify(result)]
+    ).then(({rows})=>rows[0]!.receipt);
+  }
   return access<{ state: Terminal['state']; run_id: string }>(db, fingerprint, epoch, build, policy, id, binding, 'complete', result);
 }
 export async function reconcileRunnerAssignments(db: Pool, epoch: string): Promise<number> {

@@ -5210,7 +5210,37 @@
           "$ref": "#/$defs/LeaseBinding"
         },
         "result": {
-          "$ref": "#/$defs/RunnerTerminalResult"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RunnerTerminalResult"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "failed"
+                },
+                "continuation_refusal": {
+                  "const": "native_session_unavailable"
+                },
+                "native_session_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "stop_proof": {
+                  "$ref": "#/$defs/RunnerStopProof"
+                }
+              },
+              "required": [
+                "state",
+                "continuation_refusal",
+                "native_session_id",
+                "stop_proof"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [

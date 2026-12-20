@@ -9077,7 +9077,37 @@
             "$ref": "#/components/schemas/LeaseBinding"
           },
           "result": {
-            "$ref": "#/components/schemas/RunnerTerminalResult"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunnerTerminalResult"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "const": "failed"
+                  },
+                  "continuation_refusal": {
+                    "const": "native_session_unavailable"
+                  },
+                  "native_session_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "stop_proof": {
+                    "$ref": "#/components/schemas/RunnerStopProof"
+                  }
+                },
+                "required": [
+                  "state",
+                  "continuation_refusal",
+                  "native_session_id",
+                  "stop_proof"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [

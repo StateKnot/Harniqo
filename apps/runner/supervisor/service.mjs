@@ -91,7 +91,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       }
     }
     if (stopping && !local.stop) { local.stop=true; update(a,local); }
-    if (!vmLaunch && stopping && !local.startIntent && !local.nativeRunId && local.claimRequestId) {
+    if (!vmLaunch && !local.result && stopping && !local.startIntent && !local.nativeRunId && local.claimRequestId) {
       // A read-only claim lookup can confirm that the control plane reconciled an unstarted Run.
       // Renewing a stopped operation here could indefinitely extend a lease we will never use.
       if (handshaken) {
@@ -156,7 +156,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
   }
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
     'input_binding_mismatch','progress_ack_unconfirmed','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
-    'invalid_assignment','invalid_runner_certificate','connector_scope_changed','native_history_missing','unoffered_assignment',
+    'invalid_assignment','invalid_runner_certificate','connector_scope_changed','unoffered_assignment',
     'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {
     if (!signal.aborted) onIssue(err?.status ? 'platform_request_'+err.status

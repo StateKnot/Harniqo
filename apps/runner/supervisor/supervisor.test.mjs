@@ -115,6 +115,23 @@ test('recover lost native start receipt without a duplicate start and publish on
     a.limits.max_output_bytes=1;
     await step();
     assert.equal(db.assignments()[0].local.result.output_text,'!');
+
+    db.release(a.id);
+    const resumed = {...i,attemptId:randomUUID(),runId:randomUUID(),commandId:randomUUID(),leaseGeneration:2};
+    const next = {...a,id:randomUUID(),owner:{...a.owner,run_id:resumed.runId,attempt_id:resumed.attemptId},
+      binding:{...a.binding,lease_generation:2}};
+    db.accept(next);
+    exec.hasNativeSession=async()=>false;
+    await stepHermes({config,a:next,local:db.assignments()[0].local,connector,signal:AbortSignal.timeout(3000),
+      input:async()=>({...await input(),assignment:resumed,native_resume:true}),save:item=>db.update(next,item)});
+    db.close();
+    db=await openState(dir,'test');
+    const recovered=db.assignments()[0].local;
+    assert.equal(recovered.startIntent,undefined);
+    assert.deepEqual(recovered.result,{state:'failed',continuation_refusal:'native_session_unavailable',
+      native_session_id:i.nativeSessionId,stop_proof:{resource_identity:a.resource_identity,runtime_instance_id:i.runtimeInstanceId,
+        attempt_id:resumed.attemptId,writer_exited:true}});
+    assert.equal(starts,1);
   } finally {db.close();}
 });
 

@@ -15,7 +15,7 @@ type Setup = {
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
   usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
-  history(run:string):Promise<{run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
+  history(run:string):Promise<{continuation_refusal?:string;run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
 };
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
@@ -162,6 +162,33 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     assert.equal(item.run.state,abandon?'failed':'succeeded');
     if (!abandon) assert.equal(item.output?.text,terminal.output_text);
     assert.equal(await offer(),null);
+  }
+
+  // The exact retirement record is replayable only after the Broker proves
+  // that the VM has exited. No model call or native Run ID is invented.
+  {
+    const {run_id}=await submit(session,snapshot);
+    const a=await offer();
+    assert.ok(a?.broker_lease);
+    const target=[a.id,a.binding] as const;
+    const {assignment,native_resume}=await readAssignmentInput(...args,...target);
+    assert.ok(native_resume);
+    const row=await owner.query('SELECT resource_identity FROM harniqo.runner_assignments WHERE id=$1',[a.id]);
+    const result={state:'failed' as const,continuation_refusal:'native_session_unavailable' as const,
+      native_session_id:assignment.nativeSessionId,stop_proof:{resource_identity:String(row.rows[0].resource_identity),
+        runtime_instance_id:runtimeInstanceId,attempt_id:assignment.attemptId,writer_exited:true as const}};
+    const report=()=>completeAssignment(...args,...target,result);
+    await assert.rejects(report(),{code:'HQ409'});
+    const {issued_at,expires_at,signature,...claims}=a.broker_lease.claims;
+    const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),method:'libvirt_destroy_then_absent'};
+    const signed={...stopped,signature:createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+      .update(JSON.stringify(stopped,Object.keys(stopped).sort())).digest('hex')};
+    await recordVmStop(...args,...target,signed,false,keys);
+    await assert.rejects(completeAssignment(...args,...target,{...result,stop_proof:{...result.stop_proof,attempt_id:randomUUID()}}),{code:'HQ409'});
+    const ack={run_id,state:'failed'};
+    assert.deepEqual(await Promise.all([report(),report()]),[ack,ack]);
+    assert.equal((await history(run_id)).continuation_refusal,'native_session_unavailable');
+    assert.equal((await readUsage(run_id)).records.length,0);
   }
 
   // A stop issued between native dispatch and the platform ACK must retain
