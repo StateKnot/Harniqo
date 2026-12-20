@@ -366,3 +366,71 @@ test('a stale stop revision requires a refreshed snapshot and a new explicit com
   assert.deepEqual(requests, [{ reason: 'user_requested', expected_run_revision: 8 },
     { reason: 'user_requested', expected_run_revision: 9 }]);
 });
+
+test('a branch keeps its own session across catalog refresh and only submits the selected snapshot explicitly', async () => {
+  const scope = '/v1/organizations/'+org+'/projects/'+project;
+  const root = { id:deployment, name:'Hermes', harness:'hermes', organization_id:org, project_id:project,
+    session_id:firstSession, configuration_revision_id:revision, deployment_revision_id:revision,
+    input_snapshot_id:revision, budget_policy_id:revision, can_submit:true, can_upload:true, can_stop:true };
+  const second = crypto.randomUUID(), transferId = crypto.randomUUID(), emptyId = crypto.randomUUID();
+  const file = {file_object_id:crypto.randomUUID(),filename:'source.txt',size_bytes:1};
+  const reference = {session_id:otherSession,source_session_id:firstSession,source_run_id:run,
+    source_deployment_id:deployment,created_at:'2026-12-20T01:02:03Z',
+    preparation:{state:'ready',diagnostic_code:null,revision:1,preparation_id:second,principal_id:org,
+      runtime_instance_id:transferId,deployment_revision_id:revision}};
+  const chosen:string[]=[];
+  let creates=0, wrongScope=true;
+  const transport:typeof fetch = async (input,init)=>{
+    const url = new URL(String(input));
+    switch (url.pathname) {
+      case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
+        selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      case '/v1/workbench/deployments': return Response.json({deployments:[root,{...root,id:second,project_id:second}]});
+      case scope+'/sessions/'+firstSession+'/runs':
+        assert.notEqual(init?.method,'POST');
+        return Response.json({runs:[{id:run,state:'succeeded',deployment_revision_id:revision,
+          prompt_preview:'source',accepted_at:reference.created_at}],next_cursor:null});
+      case scope+'/runs/'+run+'/branch-inputs': return Response.json({id:revision,files:[file]});
+      case scope+'/sessions/'+firstSession+'/branches':
+        assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+        assert.deepEqual(JSON.parse(String(init?.body)),{source_run_id:run,include_prompt:false,summary:'hand off',file_ids:[file.file_object_id]});
+        creates++;
+        return Response.json({session_id:otherSession});
+      case scope+'/deployments/'+deployment+'/branches':
+        return Response.json({branches:[reference],next_cursor:null});
+      case scope+'/sessions/'+otherSession+'/branch':
+        return Response.json({branch:reference,workspace_id:second,target:{...root,session_id:otherSession,
+          project_id:wrongScope?second:project,input_snapshot_id:emptyId},summary:'hand off',source_prompt:null,
+          transfer:{id:transferId,files:[file]},has_runs:false});
+      case scope+'/sessions/'+otherSession+'/runs':
+        if (init?.method!=='POST') {
+          assert.equal(url.searchParams.has('include_deployment_history'),false);
+          return Response.json({runs:[],next_cursor:null});
+        }
+        chosen.push(JSON.parse(String(init.body)).input_snapshot_id);
+        return Response.json({run_id:crypto.randomUUID(),initial_state:'accepted'},{status:202});
+      default: assert.fail('unexpected branch endpoint');
+    }
+  };
+  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.ok((await workspace.list()).ok);
+  assert.ok((await workspace.history(deployment,undefined,firstSession)).ok);
+  assert.deepEqual(await workspace.branchInputs(run),{ok:true,files:[{name:file.filename,id:file.file_object_id,sizeBytes:1}]});
+  const command={deploymentId:deployment,rootSessionId:firstSession,runId:run,includePrompt:false,summary:'hand off',fileIds:[file.file_object_id]};
+  assert.deepEqual(await workspace.createBranch({...command,deploymentId:second},key),{ok:false,error:'deployment_changed'});
+  assert.deepEqual(await workspace.createBranch(command,key),{ok:true,sessionId:otherSession});
+  assert.equal(creates,1);
+  assert.ok((await workspace.listBranches(deployment,undefined)).ok);
+  assert.deepEqual(await workspace.readBranch(deployment,otherSession),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await workspace.start(deployment,'wrong',key,[],otherSession),{ok:false,error:'deployment_changed'});
+  wrongScope=false;
+  assert.ok((await workspace.readBranch(deployment,otherSession)).ok);
+  assert.ok((await workspace.list()).ok);
+  assert.deepEqual(await workspace.history(deployment,undefined,otherSession),{ok:true,runs:[],nextCursor:null});
+  assert.deepEqual(chosen,[]);
+  assert.ok((await workspace.start(deployment,'hand off',key,[],otherSession,true)).ok);
+  assert.deepEqual(await workspace.start(deployment,'hand off',key,[],otherSession,false),{ok:false,error:'idempotency_conflict'});
+  assert.ok((await workspace.start(deployment,'continue',crypto.randomUUID(),[],otherSession)).ok);
+  assert.deepEqual(chosen,[transferId,emptyId]);
+  workspace.close();
+});

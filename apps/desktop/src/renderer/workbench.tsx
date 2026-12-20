@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+import { SessionBranches } from './session-branches';
+import type { BranchRequest, SessionBranch, HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
@@ -14,6 +15,7 @@ const initialReconnectInterval = 1_000;
 const maxReconnectInterval = 10_000;
 
 const errors: Record<string, string> = {
+  branch_unsupported: '此目标不能准备独立工作区或不支持所选文件，请选择支持该能力的受管部署。',
   files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
   file_limit_exceeded: '最多选择 16 个文件，单个不超过 64 MiB，总计不超过 256 MiB。',
   file_type_rejected: '只支持普通文件，不能选择文件夹或符号链接。',
@@ -61,7 +63,7 @@ const statusLabels: Record<HarnessRun['state'], string> = {
 type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
   | { status: 'error'; error: string };
 
-type Command = { key: string; deployment: HarnessDeployment; input: string; handles: string[] };
+type Command = { key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
 type StopCommand = { key: string; runId: string; revision: number };
 type StopOperation = { command: StopCommand } & (
   { status: 'sending' }
@@ -172,7 +174,11 @@ export function Workbench() {
   const [stops, setStops] = useState<Record<string, StopOperation>>({});
   const stopping = useRef(new Set<string>());
   const sending = useRef(false);
-  const deployment = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
+  const [branch, setBranch] = useState<SessionBranch>();
+  const [switching, setSwitching] = useState(false);
+  const [transfer, setTransfer] = useState(false);
+  const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
+  const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   const admission = useDeploymentAdmission(deployment?.id, fresh => {
     setCatalog(current => current.status === 'loaded'
       ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? fresh : item) } : current);
@@ -186,7 +192,7 @@ export function Workbench() {
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
   const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
   const changedSession = !!(draft || files.length) && draftSession !== deployment?.sessionId;
-  const canSubmit = !!deployment && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const canSubmit = !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
   const stop = selection ? stops[selection.id] : undefined;
   const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
     && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
@@ -229,7 +235,7 @@ export function Workbench() {
     if (!deploymentId || !deployment) return;
     let current = true;
     const timer = window.setTimeout(async () => {
-      const page = await window.harniqo.listHarnessRuns(deploymentId)
+      const page = await window.harniqo.listHarnessRuns(deploymentId, undefined, deployment.sessionId)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
       if (!page.ok) {
@@ -256,11 +262,51 @@ export function Workbench() {
     setFiles([]);
     setFileError(undefined);
     setDeploymentId(id);
+    setBranch(undefined);
+    setTransfer(false);
     setExecution({ status: 'idle' });
     setDraft('');
     setSelection(undefined);
     setTrackedRun(undefined);
     refreshHistory();
+  }
+
+  async function selectSession(id: string, sessionId?: string, input?: BranchRequest, key?: string) {
+    const refresh = sessionId !== undefined && branch?.sessionId === sessionId;
+    if (switching || submitting || fileBusy || (!refresh && (draft || files.length))) return 'file_selection_busy';
+    setSwitching(true);
+    try {
+      if (input && key) {
+        const receipt = await window.harniqo.createSessionBranch(input, key);
+        if (!receipt.ok) return receipt.error;
+        sessionId = receipt.sessionId;
+      }
+      let next: SessionBranch | undefined;
+      if (sessionId) {
+        const result = await window.harniqo.readSessionBranch(id, sessionId);
+        if (!result.ok) {
+          if (refresh && branch) setBranch({ ...branch, target: { ...branch.target, canSubmit: false } });
+          return result.error;
+        }
+        next = result.branch;
+        if (input && next.sourceRunId !== input.runId) return 'invalid_workbench_response';
+      }
+      setBranch(next);
+      if (refresh) return;
+      setDeploymentId(id);
+      setExecution({ status: 'idle' });
+      setFileError(undefined);
+      setSelection(undefined);
+      setTrackedRun(undefined);
+      setDraftSession(sessionId);
+      setDraft(next && !next.hasRuns ? [next.summary, next.sourcePrompt].filter(Boolean).join('\n\n') : '');
+      setTransfer(!!next && !next.hasRuns && next.files.length > 0);
+      refreshHistory();
+    } catch {
+      return 'business_unavailable';
+    } finally {
+      setSwitching(false);
+    }
   }
 
   function historyError(error: string) {
@@ -288,7 +334,7 @@ export function Workbench() {
     sending.current = true;
     setExecution({ status: 'sending', command });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
         const submitted: RunSelection = {
@@ -296,6 +342,7 @@ export function Workbench() {
           promptPreview: command.input, submitted: result.run, sessionId: command.deployment.sessionId,
         };
         setDraft('');
+        setTransfer(false);
         setFiles([]);
         setFileError(undefined);
         setSelection(submitted);
@@ -338,8 +385,8 @@ export function Workbench() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim()) return;
-    void send({ key: window.crypto.randomUUID(), deployment, input: draft, handles: files.map(file => file.handle) });
+    if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim() || draft.length > maxInputLength) return;
+    void send({ key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
   }
 
   async function chooseFiles() {
@@ -388,15 +435,15 @@ export function Workbench() {
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
         <h2 id="workbench-title">Harness 工作台</h2>
-        <button type="button" disabled={submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
-      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <form className="workbench-form" onSubmit={submit}>
+      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form">
         <label htmlFor="harness-deployment">Harness 部署</label>
-        <select id="harness-deployment" value={deploymentId} disabled={submitting || fileBusy} required onChange={event => changeDeployment(event.currentTarget.value)}>
+        <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || !!(branch && (draft || files.length))} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
@@ -419,11 +466,19 @@ export function Workbench() {
             </button>
           </> : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
         </div>}
+        {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
+          {...(branch ? { branch } : {})} {...(run && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
+          disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
+        <form onSubmit={submit}>
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={submitting || !deployment || reviewing || changedSession || deployment.canSubmit === false}
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!branch && deployment.canSubmit === false)}
           onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
+        {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
+        {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}
+          disabled={switching || submitting || fileBusy || !!files.length || reviewing}
+          onChange={e => setTransfer(e.currentTarget.checked)}/> 本次附上带入的文件 · {branch.files.map(f => f.name).join('、')}</label>}
         <div className="workbench-files">
-          <button type="button" onClick={() => void chooseFiles()} disabled={submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
+          <button type="button" onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
           <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>
           {deployment && !deployment.canUpload && <p>此部署暂不支持文件输入。</p>}
           {fileBusy && <p role="status">正在准备文件…</p>}
@@ -433,8 +488,9 @@ export function Workbench() {
             <button type="button" disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle)}>移除</button>
           </li>)}</ul>}
         </div>
-        <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim()}>下发指令</button>
-      </form>}
+        <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
+        </form>
+      </div>}
       {execution.status === 'sending' && <UploadStatus command={execution.command} files={files} />}
       {execution.status === 'interrupted' && <div className="workbench-notice">
         <p role="alert">附件处理已中断，指令尚未下发。{errorMessage(execution.error)}</p>

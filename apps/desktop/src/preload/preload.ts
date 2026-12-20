@@ -21,6 +21,10 @@ const changeDeploymentPreparationChannel: typeof import('../shared/interface').C
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+const listSessionBranchesChannel: typeof import('../shared/interface').LIST_SESSION_BRANCHES_CHANNEL = 'harniqo:list-session-branches';
+const readSessionBranchChannel: typeof import('../shared/interface').READ_SESSION_BRANCH_CHANNEL = 'harniqo:read-session-branch';
+const readBranchInputsChannel: typeof import('../shared/interface').READ_BRANCH_INPUTS_CHANNEL = 'harniqo:read-branch-inputs';
+const createSessionBranchChannel: typeof import('../shared/interface').CREATE_SESSION_BRANCH_CHANNEL = 'harniqo:create-session-branch';
 const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 const followChannel: typeof import('../shared/interface').FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
@@ -86,10 +90,17 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
-  listHarnessRuns: (deploymentId: string, cursor?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor),
-  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string) => {
+  listSessionBranches: (id: string, cursor?: string) => ipcRenderer.invoke(listSessionBranchesChannel, id, cursor),
+  readSessionBranch: (id: string, session: string) => ipcRenderer.invoke(readSessionBranchChannel, id, session),
+  readBranchInputs: (runId: string) => ipcRenderer.invoke(readBranchInputsChannel, runId),
+  createSessionBranch: async (input: import('../shared/interface').BranchRequest, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId);
+    return ipcRenderer.invoke(createSessionBranchChannel, input, key);
+  },
+  listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => ipcRenderer.invoke(listHarnessRunsChannel, deploymentId, cursor, sessionId),
+  startHarnessRun: async (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer = false) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(startHarnessRunChannel, deploymentId, input, key, handles, sessionId, transfer);
   },
   readHarnessUpload: (key: string) => ipcRenderer.invoke(readHarnessUploadChannel, key),
   editHarnessUpload: async (key: string) => {

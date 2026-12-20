@@ -11,7 +11,7 @@ import {
   START_DEPLOYMENT_PREPARATION_CHANNEL, CHANGE_DEPLOYMENT_PREPARATION_CHANNEL,
   READ_PROJECT_RUN_BUDGET_CHANNEL,
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
-  LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
+  LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
   LIST_HARNESS_ARTIFACTS_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
@@ -250,16 +250,36 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return workbench?.list() ?? { ok: false, error: 'sign_in_required' };
   });
-  ipcMain.handle(LIST_HARNESS_RUNS_CHANNEL, (event, ...args: unknown[]) => {
+  ipcMain.handle(LIST_SESSION_BRANCHES_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
-    return workbench?.history(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+    return workbench?.listBranches(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(READ_SESSION_BRANCH_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.readBranch(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(READ_BRANCH_INPUTS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    return workbench?.branchInputs(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(CREATE_SESSION_BRANCH_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    return workbench?.createBranch(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(LIST_HARNESS_RUNS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
+    return workbench?.history(args[0], args[1], args[2]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(START_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 5);
-    if (typeof args[4] !== 'string') throw new Error('DESKTOP_REQUEST_DENIED');
-    return workbench?.start(args[0], args[1], args[2], args[3], args[4]) ?? { ok: false, error: 'sign_in_required' };
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 6);
+    if (typeof args[4] !== 'string' || typeof args[5] !== 'boolean') throw new Error('DESKTOP_REQUEST_DENIED');
+    return workbench?.start(args[0], args[1], args[2], args[3], args[4], args[5]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_UPLOAD_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

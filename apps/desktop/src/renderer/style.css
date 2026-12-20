@@ -55,6 +55,14 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workbench button { font-size: 14px; }
 .workbench p { margin: 12px 0 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .workbench-form { margin-top: 18px; }
+.session-branches { margin: 12px 0 18px; padding: 12px 16px; border-left: 3px solid #31776a; background: #f5f9f8; font-size: 14px; overflow-wrap: anywhere; }
+.session-branches p { margin: 6px 0; line-height: 1.55; white-space: pre-wrap; }
+.session-branches button { margin: 6px 10px 6px 0; }
+.session-branches details { margin-top: 4px; }
+.branch-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid #dce1e6; padding: 10px 0; }
+.branch-row span { flex: 1 1 260px; font-size: 13px; }
+.branch-create { border-top: 1px solid #dce1e6; padding-top: 8px; margin-top: 8px; }
+.branch-create textarea, .branch-create select { margin-top: 6px; }
 .workbench-form select, .workbench-form textarea { display: block; width: 100%; color: #192431; background: #fff; }
 .workbench-form select { margin-bottom: 18px; }
 .workbench-form textarea { margin-bottom: 12px; resize: vertical; line-height: 1.6; }

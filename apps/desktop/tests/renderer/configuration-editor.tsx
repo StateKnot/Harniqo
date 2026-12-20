@@ -166,7 +166,8 @@ async function run() {
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
   const sessionRefresh = await replaceSession();
-  return { sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const branch = await branchSession();
+  return { branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -545,6 +546,73 @@ async function inspectTimeline() {
   await until('expired journal cursor',()=>textIncludes('此页事件已过保留期') && !textIncludes('回复预览'));
   click('重新读取事件');
   await until('journal revocation',()=>textIncludes('当前账号无权查看事件') && !root.querySelector('.run-events'));
+  tree.unmount();
+  return true;
+}
+
+async function branchSession() {
+  const tree = createRoot(root);
+  const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
+  const current = { id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
+  const destination = { ...current, id:target, sessionId:crypto.randomUUID(), name:'Hermes B' };
+  const sent:string[] = [];
+  let ready = false, creations = 0;
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
+    listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
+      ? [{id:source,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
+    followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
+    readBranchInputs:async()=>({ok:true,files:[{id:file,name:'仅带入此文件',sizeBytes:9},{id:crypto.randomUUID(),name:'不带入',sizeBytes:8}]}),
+    createSessionBranch:async input=>{
+      if (input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
+        || !input.includePrompt || input.fileIds.join()!==file || input.summary!=='交接') throw Error('invalid transfer');
+      creations++;
+      return {ok:true,sessionId:child};
+    },
+    readSessionBranch:async(id,sid)=>{
+      if (id!==target || sid!==child) throw Error('branch scope');
+      return {ok:true,branch:{sessionId:child,sourceRunId:source,sourceSessionId:sessionId,sourceDeploymentId:deploymentId,
+        workspaceId:projectId,createdAt:new Date().toISOString(),summary:'交接',sourcePrompt:'原指令',hasRuns:false,
+        files:[{id:file,name:'仅带入此文件',sizeBytes:9}],target:{...destination,sessionId:child,canSubmit:ready},
+        preparation:{state:ready?'ready':'queued',preparation_id:child,principal_id:projectId,deployment_revision_id:source,
+          runtime_instance_id:file,revision:1,diagnostic_code:null}}};
+    },
+    startHarnessRun:async(id,input,_key,_handles,sid,transfer)=>{
+      sent.push([id,sid,input,transfer].join('/'));
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench />);
+  await until('select source',()=>!!root.querySelector('#harness-deployment option[value="'+deploymentId+'"]'));
+  const choose = (selector:string, id:string) => {
+    const node=root.querySelector<HTMLSelectElement>(selector)!;
+    node.value=id;
+    node.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  choose('#harness-deployment',deploymentId);
+  await until('branch from terminal run',()=>textIncludes('从选中运行创建分支'));
+  click('从选中运行创建分支');
+  await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
+  if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
+  choose('.branch-create select',target);
+  const checks = root.querySelectorAll<HTMLInputElement>('.branch-create input');
+  checks[0]!.click();
+  checks[1]!.click();
+  const area = root.querySelector<HTMLTextAreaElement>('.branch-create textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,'交接');
+  area.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('edited summary',()=>area.value==='交接');
+  click('创建并打开分支');
+  const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
+  await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
+  if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation');
+  ready=true;
+  click('刷新分支状态');
+  await until('branch ready with editable content',()=>enabled() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
+  if (sent.length) throw Error('unexpected automatic submission');
+  click('下发指令');
+  await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
   tree.unmount();
   return true;
 }

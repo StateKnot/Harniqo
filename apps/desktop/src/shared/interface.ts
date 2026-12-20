@@ -45,8 +45,12 @@ export interface DesktopInterface {
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
-  readonly listHarnessRuns: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
-  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly listSessionBranches: (deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ branches: BranchRef[]; nextCursor: string | null }>>;
+  readonly readSessionBranch: (deploymentId: string, sessionId: string) => Promise<WorkspaceResult<{ branch: SessionBranch }>>;
+  readonly readBranchInputs: (runId: string) => Promise<WorkspaceResult<{ files: BranchFile[] }>>;
+  readonly createSessionBranch: (input: BranchRequest, key: string) => Promise<WorkspaceResult<{ sessionId: string }>>;
+  readonly listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
+  readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -120,6 +124,32 @@ export interface ManagedDeployment {
   mode: DeploymentAdmission['mode'];
   revision: number;
 }
+export interface BranchRequest {
+  deploymentId: string;
+  rootSessionId: string;
+  runId: string;
+  includePrompt: boolean;
+  summary: string;
+  fileIds: string[];
+}
+export type BranchFile = { id: string; name: string; sizeBytes: number };
+export interface BranchRef {
+  sessionId: string;
+  sourceRunId: string;
+  sourceSessionId: string;
+  sourceDeploymentId: string;
+  createdAt: string;
+  preparation: DeploymentPreparation;
+}
+export interface SessionBranch extends BranchRef {
+  workspaceId: string;
+  target: HarnessDeployment;
+  hasRuns: boolean;
+  sourcePrompt: string | null;
+  summary: string;
+  files: BranchFile[];
+}
+
 export interface HarnessDeployment {
   sessionId: string;
   projectId: string;
@@ -337,6 +367,10 @@ export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
+export const LIST_SESSION_BRANCHES_CHANNEL = 'harniqo:list-session-branches';
+export const READ_SESSION_BRANCH_CHANNEL = 'harniqo:read-session-branch';
+export const READ_BRANCH_INPUTS_CHANNEL = 'harniqo:read-branch-inputs';
+export const CREATE_SESSION_BRANCH_CHANNEL = 'harniqo:create-session-branch';
 export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';

@@ -68,7 +68,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     setBusy(true);
     setIssue(undefined);
     const cursor = older ? next : previous.current.at(-1)!;
-    const result = await window.harniqo.listHarnessRuns(deploymentId, cursor ?? undefined)
+    const result = await window.harniqo.listHarnessRuns(deploymentId, cursor ?? undefined, sessionId)
       .catch(() => ({ok:false, error:'business_unavailable'} as const));
     if (node !== list.current) return;
     loading.current = false;

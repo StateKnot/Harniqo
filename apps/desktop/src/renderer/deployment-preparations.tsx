@@ -10,12 +10,12 @@ type Props = {
 type Command = { kind: 'start'; first: boolean; principal: string; revision: string; key: string }
   | { kind: 'retry' | 'cleanup'; id: string; revision: number; key: string };
 type Page<T> = { items: T[]; nextCursor: string | null };
-const labels: Record<DeploymentPreparation['state'], string> = {
+export const labels: Record<DeploymentPreparation['state'], string> = {
   queued: '等待准备', preparing: '正在准备资源', awaiting_binding: '等待运行端确认',
   ready: '实例准备完成', failed: '准备失败', cleanup_queued: '等待清理', cleaning: '正在清理',
   cleaned: '清理完成', cleanup_failed: '清理未完成',
 };
-const diagnostics: Record<NonNullable<DeploymentPreparation['diagnostic_code']>, string> = {
+export const diagnostics: Record<NonNullable<DeploymentPreparation['diagnostic_code']>, string> = {
   capacity_unavailable: '执行节点容量不足。', target_offline: '执行节点离线。',
   configuration_changed: '已发布的配置发生变化。', permission_revoked: '成员的执行权限已撤回。',
   preparation_failed: '执行节点未完成资源准备。', binding_timeout: '等待运行端确认超时。',
