@@ -1,0 +1,21 @@
+{
+  "task": "M3-02",
+  "source": "c591d15473b18550cb4f5059f428213dc1e75c66",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "同项目受管个人部署支持从已结束的运行创建独立会话、工作区和运行实例。保留来源和原会话，按选择传递指令、摘要或输入文件，创建时不自动下发。",
+  "checks": [
+    "本机 PostgreSQL 17 存储 6 项、HTTPS/JWT 与受控 Hermes 双实例执行、类型及 306 项契约样例通过。",
+    "覆盖重复创建、权限撤销、跨项目与跨账号拒绝、两个原生会话、清理后主会话可提交。文件子集用回滚事务检查，未对分支执行真实文件传输。"
+  ],
+  "private_report_sha256": {
+    "m302-branch-tsc3.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m302-branch-contracts.json": "47c490ac67117841173d6819f89becd0519945795ee973925e80551a6f36c22e",
+    "m201-supervisor-http/store-m302-branch.json": "2546674a0a366d015422cc85531054fe7156720d6dc03a81fe003c15486e8f9c",
+    "m201-supervisor-http/route-m302-branch4.json": "341431cd8618012395aa4e4481366799bc56aa4531ddb8e32212cff617480626"
+  },
+  "remaining": [
+    "客户端分支管理和确认下发、跨 Harness 输入传递。",
+    "集中验收真实模型、受管 VM 和安装版。未部署到服务器。"
+  ]
+}
