@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
-import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { HermesAdapter } from '../../../packages/adapters/hermes/adapter.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { createDockerHermesAuthority, openHermesConnector } from './index.ts';
@@ -68,7 +67,7 @@ async function start(): Promise<HermesConnector> {
   if (configurationProfile && !files.workspaceDirectory) throw new Error('configured_workspace_required');
   if (config.openclawModel !== undefined && (typeof config.openclawModel !== 'string' || configurationProfile
     || config.workspaceModelKeyFile !== undefined || !files.workspaceDirectory)) throw Error('invalid_openclaw_profile');
-  const openclaw = typeof config.openclawModel === 'string' ? new OpenClawAdapter({
+  const openclaw = typeof config.openclawModel === 'string' ? new (await import('../../../packages/adapters/openclaw/adapter.ts')).OpenClawAdapter({
     binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;

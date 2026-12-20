@@ -14,6 +14,12 @@ import type { DeadlineGuard } from './deadline.ts';
 const execute = promisify(execFile);
 const containerIdPattern = /^[0-9a-f]{64}$/u;
 const imageIdPattern = /^sha256:[0-9a-f]{64}$/u;
+// Docker's classic store reports the config ID, its containerd store can
+// return the manifest ID. Only this exact linux/amd64 release is admitted.
+export const openClawImages=[
+  'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad',
+  'sha256:27b4542156d3701cbfd013c538ec2548545973c13cc714144350ae80125d425c',
+] as const;
 const labelKeys = {
   organizationId: 'org.harniqo.organization-id',
   projectId: 'org.harniqo.project-id',
@@ -53,7 +59,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const assignment = Object.freeze(parseAssignmentIdentity(options.assignment));
   const origin = URL.parse(options.nativeOrigin);
   if (process.platform !== 'linux' || !containerIdPattern.test(options.containerId) || !imageIdPattern.test(options.imageId)
-    || (options.openclaw && options.imageId!=='sha256:27b4542156d3701cbfd013c538ec2548545973c13cc714144350ae80125d425c')
+    || (options.openclaw && !openClawImages.some(id=>id===options.imageId))
     || !Number.isSafeInteger(options.expiresAt) || options.expiresAt <= 0
     || (!options.stopOnly && options.expiresAt <= Date.now())
     || options.expiresAt > Date.now() + 120_000
@@ -86,7 +92,13 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
     + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
-    + (options.configurationProfile || options.openclaw?.outputApproval ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
+    + (options.openclaw ? '"deviceId":{{json (index .Config.Labels "org.harniqo.device-id")}},'
+      + '"modelDigest":{{json (index .Config.Labels "org.harniqo.model-sha256")}},'
+      + '"networkId":{{json (index .Config.Labels "org.harniqo.network-id")}},'
+      + '"networks":{{json .NetworkSettings.Networks}},'
+      + '"network":{{json .HostConfig.NetworkMode}},"ports":{{json .HostConfig.PortBindings}},'
+      + '"publishAll":{{json .HostConfig.PublishAllPorts}},' : '')
+    + (options.configurationProfile || options.openclaw ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
       + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
       + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
     + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : 8642}/tcp")}},"labels":{${labels}}}`;
@@ -134,17 +146,13 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       const source = await lstat(mount.Source);
       if (!source.isFile() && !source.isDirectory()) throw new HermesConnectorError('access_denied');
     }
-    if (options.openclaw?.outputApproval && !options.stopOnly) {
-      const required=['/opt/harniqo/deploy/workbench/openclaw-entrypoint.mjs',
-        '/opt/harniqo/deploy/qualification/openclaw/entrypoint.mjs','/opt/harniqo/harniqo-output'];
-      const plugin=required[2]!;
-      if (JSON.stringify(value.entrypoint)!=='["node"]'
-        || JSON.stringify(value.cmd)!==JSON.stringify([required[0],options.openclaw.model,'--approve-outputs'])
-        || typeof value.user!=='string' || !/^[1-9][0-9]*:[1-9][0-9]*$/u.test(value.user)
-        || !required.every(path=>mounts.some(m=>m.Destination===path && m.Type==='bind' && m.RW===false))
-        || mounts.some(m=>m.Destination?.startsWith(plugin+'/'))) throw new HermesConnectorError('access_denied');
+    if (options.openclaw && !options.stopOnly) {
+      if (!options.workspaceDirectory) throw new HermesConnectorError('access_denied');
+      // Hermes-only workspace images omit all OpenClaw runtime modules.
+      const {verifyOpenClawRuntime}=await import('./openclaw-runtime.ts');
+      await verifyOpenClawRuntime(value,options.workspaceDirectory,options.openclaw,options.nativeToken);
     }
-    if (options.configurationProfile && !options.stopOnly) {
+    if ((options.configurationProfile || options.openclaw) && !options.stopOnly) {
       // Reject entrypoint/argument/env overrides that could bypass the pinned
       // image's model reader. Keep all Docker output private to this process.
       const image = await execute(docker, ['--host','unix:///var/run/docker.sock','image','inspect','--format',
@@ -152,11 +160,13 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       const env = JSON.parse(image.stdout) as unknown;
       if (options.workspaceGateway && Array.isArray(env)) env.push(...gatewayEnvironment);
       if (!Array.isArray(env) || !Array.isArray(value.environment)
-          || JSON.stringify(env.sort()) !== JSON.stringify(value.environment.sort())
-          || JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
+          || JSON.stringify(env.sort()) !== JSON.stringify(value.environment.sort())) {
+        throw new HermesConnectorError('access_denied');
+      }
+      if (!options.openclaw && (JSON.stringify(value.entrypoint) !== JSON.stringify(['/opt/hermes/.venv/bin/python','/opt/harniqo/entrypoint.py'])
           || (value.cmd !== null && JSON.stringify(value.cmd) !== '[]') || value.workdir !== '/data/workspace'
           || typeof value.user !== 'string' || !/^[1-9][0-9]*(?::[1-9][0-9]*)?$/u.test(value.user)
-          || !value.tmpfs || typeof value.tmpfs !== 'object' || Object.keys(value.tmpfs).some(key => key !== '/tmp')) {
+          || !value.tmpfs || typeof value.tmpfs !== 'object' || Object.keys(value.tmpfs).some(key => key !== '/tmp'))) {
         throw new HermesConnectorError('access_denied');
       }
     }

@@ -9,6 +9,7 @@ export const model='fixture-model';
 
 
 export class Transcript extends EventTarget {
+  expectedToken=token;
   key=session;
   messages:Json[]=[];
   runId='';
@@ -68,10 +69,10 @@ export class Transcript extends EventTarget {
         const raw=Buffer.from(d.publicKey,'base64url');
         const pub=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),raw]),format:'der',type:'spki'});
         const scopes=['operator.read','operator.write',...(this.approveOutputs?['operator.approvals']:[])];
-        const fields=['v3',d.id,'cli','cli','operator',scopes.join(','),d.signedAt,token,'fixture-nonce','linux',''];
+        const fields=['v3',d.id,'cli','cli','operator',scopes.join(','),d.signedAt,this.expectedToken,'fixture-nonce','linux',''];
         assert.equal(d.id,digest(raw));
         assert.ok(verify(null,Buffer.from(fields.join('|')),pub,Buffer.from(d.signature,'base64url')));
-        assert.equal(p.auth.token,token);
+        assert.equal(p.auth.token,this.expectedToken);
         assert.deepEqual(p.scopes,scopes);
         if (this.device) assert.equal(d.id,this.device);
         this.device=d.id;

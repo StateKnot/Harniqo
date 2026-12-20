@@ -1,5 +1,6 @@
 """M2-02 release and image admission checks. No VM or provider invocation."""
 import hashlib
+import os
 import json
 import sys
 from types import SimpleNamespace
@@ -39,6 +40,14 @@ class WorkspaceBase(unittest.TestCase):
                         "import './apps/runner/hermes-connector/index.ts';"
                         "import './apps/runner/hermes-connector/persistent.ts';"],
                        cwd=self.root, check=True, timeout=12)
+
+        # Exercise module resolution in the actual service entrypoint too.
+        # An empty guest must reach config validation before refusing startup.
+        result = subprocess.run(['node', 'apps/runner/hermes-connector/main.ts'], cwd=self.root,
+                                env={'PATH': os.environ['PATH']},
+                                capture_output=True, text=True, timeout=12)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Harniqo connector startup failed.', result.stderr)
 
     def test_no_publication_on_incomplete_shutdown_or_a_different_loaded_image(self):
         expected = {'image_id':'sha256:'+'1'*64, 'docker_version':'29.9.0','payload_sha256':'3'*64}

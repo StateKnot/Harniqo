@@ -1,4 +1,4 @@
-import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { createPublicKey, createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -394,6 +394,10 @@ export class OpenClawAdapter {
     this.#db.prepare(`UPDATE turns SET outcome=?,terminal=?,truncated=CASE WHEN terminal IS NULL THEN 1 ELSE truncated END
       WHERE id=? AND outcome IS NULL`).run(JSON.stringify(result),terminal,nativeRunId);
     return JSON.parse(String(this.#turn(nativeRunId,nativeSessionId).outcome)) as HermesRun;
+  }
+
+  get deviceId() {
+    return digest(createPublicKey(this.#key).export({type:'spki',format:'der'}).subarray(-32));
   }
 
   get model() { return this.#options.model; }
