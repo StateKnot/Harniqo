@@ -26,6 +26,7 @@ const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS
 const followChannel: typeof import('../shared/interface').FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
 const unfollowChannel: typeof import('../shared/interface').UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
 const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
+const readRunEventsChannel: typeof import('../shared/interface').READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
 const readRunUsageChannel: typeof import('../shared/interface').READ_HARNESS_RUN_USAGE_CHANNEL = 'harniqo:read-harness-run-usage';
 const readHarnessRunChannel: typeof import('../shared/interface').READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 const stopHarnessRunChannel: typeof import('../shared/interface').STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
@@ -102,6 +103,7 @@ const desktop: DesktopInterface = Object.freeze({
   removeHarnessFile: (handle: string) => ipcRenderer.invoke(removeHarnessFileChannel, handle),
   clearHarnessFiles: () => ipcRenderer.invoke(clearHarnessFilesChannel),
   readProjectRunBudget: (deploymentId: string) => ipcRenderer.invoke(readProjectBudgetChannel, deploymentId),
+  readHarnessRunEvents: (runId: string, after?: number) => ipcRenderer.invoke(readRunEventsChannel, runId, after),
   readHarnessRunUsage: (runId: string, cursor?: string) => ipcRenderer.invoke(readRunUsageChannel, runId, cursor),
   listHarnessArtifacts: (runId: string) => ipcRenderer.invoke(listHarnessArtifactsChannel, runId),
   saveHarnessArtifact: async (runId: string, artifactId: string) => {

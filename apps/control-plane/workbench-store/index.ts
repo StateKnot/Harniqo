@@ -375,7 +375,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
           'started_at', to_char(r.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'ended_at', to_char(r.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         )) || jsonb_build_object('native_session', r.native_session, 'active_attempt_id', r.active_attempt_id),
-        'last_seq', r.last_seq,
+        'last_seq', r.last_seq, 'events_pruned_through', r.events_pruned_through,
         'snapshot_at', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'pending_approvals', '[]'::jsonb, 'pending_inputs', '[]'::jsonb
       ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}

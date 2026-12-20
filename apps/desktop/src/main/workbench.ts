@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -242,6 +242,47 @@ function toolSummary(value: unknown): HarnessToolResult {
     throw new WorkbenchError('invalid_workbench_response');
   }
   return { callId: item.tool_call_id.replace(/[\p{Cc}\p{Cf}]/gu, '�'), outcome, elapsedMs: item.elapsed_ms };
+}
+
+// Project only fields approved for desktop diagnostics. A stored envelope can
+// also contain text, lease bindings, tool arguments or private object pointers.
+function journalEntry(value: unknown, target: Target, runId: string, seq: number): RunEvent {
+  const envelope = object(value);
+  const persistedAt = envelope.persisted_at;
+  const platform = envelope.platform !== undefined;
+  if (envelope.run_id !== runId || envelope.seq !== seq || platform === (envelope.source !== undefined)
+    || typeof persistedAt !== 'string' || persistedAt.length > 40 || !Number.isFinite(Date.parse(persistedAt))) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const data = object(platform ? envelope.platform : envelope.source);
+  const type = data.type;
+  if (typeof type !== 'string' || !/^[a-z][a-z0-9._]{0,63}$/u.test(type)) throw new WorkbenchError('invalid_workbench_response');
+  const entry: RunEvent = { id: identifier(envelope.event_id), seq, persistedAt, type };
+  const payload = object(data.payload);
+  if (platform) {
+    const state = HARNESS_RUN_STATES.find(candidate => candidate === payload.state);
+    if (type !== 'run.status_changed' || !state) throw new WorkbenchError('invalid_workbench_response');
+    entry.state = state;
+    return entry;
+  }
+  const scope = object(data.scope);
+  if (scope.organization_id !== target.organization_id || scope.project_id !== target.project_id
+    || data.run_id !== runId || type === 'run.status_changed') throw new WorkbenchError('invalid_workbench_response');
+  entry.source = { attemptId: identifier(data.attempt_id), runtimeInstanceId: identifier(data.runtime_instance_id),
+    streamId: identifier(data.stream_id), seq: configurationNumber(data.source_seq, 1) };
+  if (type === 'tool.completed') entry.tool = toolSummary(payload);
+  if (type === 'tool.started') {
+    const callId = nativeIdentifier(payload.tool_call_id), name = nativeIdentifier(payload.tool_name);
+    if ([...callId].length > 256 || [...name].length > 128) throw new WorkbenchError('invalid_workbench_response');
+    entry.start = {callId, name};
+  }
+  if (type === 'text.delta' || type === 'text.preview_delta') {
+    if (typeof payload.text !== 'string' || !payload.text.length || payload.text.length > 131072) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+    entry.characters = configurationNumber([...payload.text].length, 1, 65536);
+  }
+  return entry;
 }
 
 function activityState(value: unknown): NonNullable<HarnessRun['activityState']> {
@@ -1134,6 +1175,35 @@ export class DesktopWorkbench {
         activeReservations: configurationNumber(raw.active_reservations, 0, admittedRuns),
         organizationRunExhausted: raw.organization_run_exhausted,
         organizationConcurrencyExhausted: raw.organization_concurrency_exhausted };
+    });
+  }
+
+  events(runId: unknown, cursor: unknown): Promise<WorkspaceResult<RunEventsPage>> {
+    return this.result(async () => {
+      if (typeof runId !== 'string' || !uuid.test(runId)
+        || (cursor !== undefined && (typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 0))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const location = this.runs.get(runId);
+      if (!location) throw new WorkbenchError('invalid_workbench_input');
+      const path = `${projectPath(location.target)}/runs/${runId}`;
+      const snapshot = await this.request(path, 200);
+      this.snapshotRun(runId, location, snapshot);
+      const last = configurationNumber(snapshot.last_seq, 0);
+      const prunedThrough = configurationNumber(snapshot.events_pruned_through ?? 0, 0, last);
+      const after = cursor ?? prunedThrough + Math.max(0, Math.floor((last - prunedThrough - 1) / eventPageSize)) * eventPageSize;
+      if (after < prunedThrough) throw new WorkbenchError('cursor_expired');
+      if (after > last || (after - prunedThrough) % eventPageSize) throw new WorkbenchError('invalid_workbench_input');
+      if (after === last) return {after, nextAfter:after, hasMore:false, prunedThrough, events:[]};
+      const page = await this.request(`${path}/events?after=${after}&limit=${eventPageSize}`, 200);
+      if (page.run_id !== runId || !Array.isArray(page.events) || page.events.length > eventPageSize
+        || page.events.length < Math.min(eventPageSize, last - after) || page.next_after !== after + page.events.length
+        || typeof page.has_more !== 'boolean' || (page.has_more && page.events.length < eventPageSize)
+        || (!page.has_more && Number(page.next_after) < last)) throw new WorkbenchError('invalid_workbench_response');
+      const events = page.events.map((value,index) => journalEntry(value, location.target, runId, after + index + 1));
+      if (new Set(events.map(e => e.id)).size !== events.length) throw new WorkbenchError('invalid_workbench_response');
+      return {after, nextAfter:after + events.length, hasMore:page.has_more, prunedThrough, events,
+        ...(after > prunedThrough && {previousAfter:after - eventPageSize})};
     });
   }
 

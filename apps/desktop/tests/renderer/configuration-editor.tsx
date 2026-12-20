@@ -2,7 +2,7 @@ import '../../src/renderer/style.css';
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
-import { RunActivity } from '../../src/renderer/run-activity';
+import { RunActivity, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
@@ -162,7 +162,8 @@ async function run() {
   const activity = await retainedActivity();
   const history = await longHistory();
   const identity = await executionIdentity();
-  return { identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const timeline = await inspectTimeline();
+  return { timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -453,6 +454,39 @@ async function executionIdentity() {
     native:{...identity.native,recovery:'new'}}}} />);
   await until('stored receipt does not require a fresh read',()=>textIncludes('新建原生会话') && textIncludes('stored-run'));
   if (calls!==3) throw Error('redundant identity request');
+  tree.unmount();
+  return true;
+}
+
+async function inspectTimeline() {
+  const tree=createRoot(root);
+  const run = {id:crypto.randomUUID(),deploymentId,state:'succeeded' as const};
+  const persistedAt = '2026-12-20T01:02:03Z';
+  let reads=0;
+  const extra:Partial<DesktopInterface>={
+    readHarnessRunEvents: async(id,after)=>{
+      if (id!==run.id) throw Error('wrong timeline scope');
+      if (++reads===3) return {ok:false,error:'cursor_expired'};
+      if (reads===4) return denied;
+      if (after===2) return {ok:true,prunedThrough:2,after:2,nextAfter:6,hasMore:true,events:
+        Array.from({length:4},(_,i)=>({id:crypto.randomUUID(),seq:i+3,persistedAt,type:'text.preview_delta',characters:20}))};
+      return {ok:true,prunedThrough:2,after:6,previousAfter:2,nextAfter:8,hasMore:false,events:[
+        {id:crypto.randomUUID(),seq:7,persistedAt,type:'tool.completed',tool:{callId:'call_file',outcome:'succeeded',elapsedMs:37}},
+        {id:crypto.randomUUID(),seq:8,persistedAt,type:'run.status_changed',state:'succeeded'}]};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<RunTimeline run={run} labels={{succeeded:'执行结束'}} />);
+  await until('timeline entry',()=>!!root.querySelector('.run-timeline summary'));
+  if (reads!==0) throw Error('unexpected background event loading');
+  root.querySelector<HTMLElement>('.run-timeline summary')!.click();
+  await until('retained timeline tail',()=>textIncludes('call_file') && textIncludes('执行结束') && textIncludes('已过保留期'));
+  click('较早事件');
+  await until('journal page replaces tail',()=>textIncludes('回复预览') && !textIncludes('call_file'));
+  click('较新事件');
+  await until('expired journal cursor',()=>textIncludes('此页事件已过保留期') && !textIncludes('回复预览'));
+  click('重新读取事件');
+  await until('journal revocation',()=>textIncludes('当前账号无权查看事件') && !root.querySelector('.run-events'));
   tree.unmount();
   return true;
 }

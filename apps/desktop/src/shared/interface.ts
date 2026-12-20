@@ -53,6 +53,7 @@ export interface DesktopInterface {
   readonly removeHarnessFile: (handle: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly readProjectRunBudget: (deploymentId: string) => Promise<WorkspaceResult<ProjectRunBudget>>;
+  readonly readHarnessRunEvents: (runId: string, after?: number) => Promise<WorkspaceResult<RunEventsPage>>;
   readonly readHarnessRunUsage: (runId: string, cursor?: string) => Promise<WorkspaceResult<HarnessUsagePage>>;
   readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
   readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
@@ -203,6 +204,27 @@ export interface HarnessUsagePage {
   nextCursor: string | null;
 }
 
+export interface RunEvent {
+  id: string;
+  seq: number;
+  persistedAt: string;
+  type: string;
+  source?: { attemptId: string; runtimeInstanceId: string; streamId: string; seq: number };
+  state?: HarnessRun['state'];
+  tool?: HarnessToolResult;
+  start?: { callId: string; name: string };
+  characters?: number;
+}
+
+export interface RunEventsPage {
+  after: number;
+  nextAfter: number;
+  hasMore: boolean;
+  prunedThrough: number;
+  previousAfter?: number;
+  events: RunEvent[];
+}
+
 export interface HarnessToolResult {
   callId: string;
   outcome: 'succeeded' | 'failed' | 'denied' | 'cancelled';
@@ -306,6 +328,7 @@ export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
 export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
 export const READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
+export const READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
 export const READ_HARNESS_RUN_USAGE_CHANNEL = 'harniqo:read-harness-run-usage';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';

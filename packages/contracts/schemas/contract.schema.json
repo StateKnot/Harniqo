@@ -3011,6 +3011,11 @@
             "attempt_id"
           ],
           "additionalProperties": false
+        },
+        "events_pruned_through": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [

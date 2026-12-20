@@ -136,3 +136,11 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .project-budget button { padding: .35rem .65rem; }
 .project-budget p { margin: .35rem 0; }
 .project-budget summary { cursor: pointer; color: #475768; margin-top: .45rem; font-size: .9rem; }
+
+.run-timeline { font-size: 13px; }
+.run-events { padding-inline-start: 4.5em; font-variant-numeric: tabular-nums; }
+.run-events li { padding: 6px 0 10px 12px; border-inline-start: 2px solid #c5d9d6; overflow-wrap: anywhere; }
+.run-events time { font-size: 12px; }
+.run-events li > div { margin-top: 4px; font-size: 14px; color: #1f3b37; }
+.run-events details { margin-top: 2px; }
+.run-events pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f6f8; padding: 10px; }

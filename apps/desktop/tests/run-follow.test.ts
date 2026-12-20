@@ -45,7 +45,8 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
     if (url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({ runs: [{
       id: runId, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revisionId, prompt_preview: '任务',
     }], next_cursor: null });
-    if (url.pathname === path) assert.ok(['?include_prompt=true','?include_prompt=true&include_output=true'].includes(url.search));
+    if (url.pathname === path + '/events') return serve(url,init);
+    if (url.pathname === path) assert.ok(['','?include_prompt=true','?include_prompt=true&include_output=true'].includes(url.search));
     else {
       assert.equal(url.pathname, path + '/stream');
       assert.equal(new Headers(init.headers).get('accept'), 'text/event-stream');
@@ -57,6 +58,38 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
   assert.ok((await workbench.history(deployment, undefined)).ok);
   return workbench;
 }
+
+test('event journal starts at the retained tail, drops sensitive data and rejects gaps, duplicates and foreign sources', async () => {
+  const source = { type:'text.preview_delta', run_id:runId, scope, attempt_id:randomUUID(), runtime_instance_id:randomUUID(),
+    stream_id:randomUUID(), binding:'sensitive', payload:{text:'sensitive'} };
+  const row = (seq:number) => ({event_id:randomUUID(), persisted_at:'2026-12-20T09:00:00Z',run_id:runId,seq,source:{...source,source_seq:seq}});
+  let rows: object[] = [row(7),row(8)];
+  let pruned=2;
+  let pages=0;
+  const client=await fixture(url=>{
+    if (url.pathname===path) return Response.json({...snapshot('running',3,8),events_pruned_through:pruned});
+    pages++;
+    assert.equal(url.search,'?after=6&limit=4');
+    return Response.json({run_id:runId,events:rows,next_after:8,has_more:false});
+  });
+  const result=await client.events(runId,undefined);
+  assert.ok(result.ok);
+  assert.equal(result.previousAfter,2);
+  assert.equal(result.events[0]?.characters,9);
+  assert.equal(JSON.stringify(result).includes('sensitive'),false);
+  const good=row(7);
+  for (const bad of [row(9),{...row(8),event_id:good.event_id},{...row(8),source:{...good.source,scope:{...scope,project_id:randomUUID()}}},
+      {...row(8),run_id:randomUUID()},{...row(8),platform:{}}]) {
+    rows=[good,bad];
+    assert.deepEqual(await client.events(runId,6),{ok:false,error:'invalid_workbench_response'});
+  }
+  assert.equal(pages,6);
+  pruned=8;
+  assert.deepEqual(await client.events(runId,6),{ok:false,error:'cursor_expired'});
+  assert.deepEqual(await client.events(runId,undefined),{ok:true,after:8,nextAfter:8,hasMore:false,prunedThrough:8,events:[]});
+  assert.equal(pages,6);
+  client.close();
+});
 
 test('identity projection preserves native receipts without loading event output, rejects conflicting scopes', async () => {
   const workspace = randomUUID(), attempt = randomUUID(), native = {

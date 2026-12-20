@@ -736,6 +736,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.deepEqual((outputSnapshot as {execution?:object}).execution,{attempt_id,native_run_id});
     assert.partialDeepStrictEqual(outputSnapshot.run,{native_session:{native_id:native_session_id}});
     assert.partialDeepStrictEqual(outputSnapshot, {
+      events_pruned_through: 0,
       run: { id: receipt.run_id, state: 'succeeded' }, prompt: submission.prompt,
       output: { text: fixtureReply, through_seq: outputSnapshot.last_seq },
     });
@@ -760,6 +761,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.partialDeepStrictEqual(await expiredStream.json(), { code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' });
     const resynced = await (await http(outputPath, bearer)).json();
     assert.partialDeepStrictEqual(resynced, {
+      events_pruned_through: outputSnapshot.last_seq,
       activity: { pruned: true, tools: [], has_earlier: false },
       run: outputSnapshot.run, prompt: submission.prompt, last_seq: outputSnapshot.last_seq, output: outputSnapshot.output,
     });
