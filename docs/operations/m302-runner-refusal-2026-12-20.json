@@ -1,0 +1,21 @@
+{
+  "task": "M3-02",
+  "source": "0ec77cf1860f8adf3ceab527e6fc2fefacd6a2a5",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "隔离 Runner 在发送指令前确认原生会话。原生状态缺失时持久保留拒绝结果，重启后按原任务上报。控制面核对执行身份、历史会话、资源回收证明和 VM 停机记录后写入终态，重复回执不会触发新的运行。",
+  "checks": [
+    "本机 PostgreSQL 17 受控集成、Supervisor 8 项、类型及 310 项契约样例通过。",
+    "受控 VM 记录覆盖缺少停机证明、错误 Attempt、同一回执并发重试及历史原因。Supervisor 用配置的 OpenSSL 3 重跑后全过。"
+  ],
+  "private_report_sha256": {
+    "m302-runner-refusal-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m302-runner-refusal-contracts.json": "e4836035570ada511f524d7adb865ef55db3286919afe44610e077672004bfef",
+    "m201-supervisor-http/route-m302-runner-refusal.json": "2e2910bd6f3e45350296c2964377a3e04a95a79fa91004bb511a9758e1ebac2a",
+    "m302-runner-refusal-supervisor2.log": "354faccd51b1af3077428cc1e605df3bb0c09a0f16754217578ad5c8b90886ef"
+  },
+  "remaining": [
+    "M4 引入第二种 Harness 后完成跨类型传递，目前只有同项目 Hermes 跨部署路径。",
+    "真实 VM、真实原生状态、三端安装包和恢复故障注入留待集中验收。未部署到服务器。"
+  ]
+}
