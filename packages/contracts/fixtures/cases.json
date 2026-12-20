@@ -6891,6 +6891,58 @@
         "preview": "redacted"
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "session-branch-create",
+      "schema": "CreateSessionBranch",
+      "instance": {
+        "source_run_id": "00000000-0000-4000-8000-000000000001",
+        "include_prompt": true,
+        "summary": "fixture",
+        "file_ids": []
+      },
+      "valid": true
+    },
+    {
+      "id": "session-branch-foreign-workspace",
+      "schema": "CreateSessionBranch",
+      "instance": {
+        "source_run_id": "00000000-0000-4000-8000-000000000001",
+        "include_prompt": true,
+        "summary": "fixture",
+        "file_ids": [],
+        "workspace_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "valid": false,
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "session-branch-repeat-file",
+      "schema": "CreateSessionBranch",
+      "instance": {
+        "source_run_id": "00000000-0000-4000-8000-000000000001",
+        "include_prompt": true,
+        "summary": "fixture",
+        "file_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      },
+      "valid": false,
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "session-branch-hidden-state",
+      "schema": "CreateSessionBranch",
+      "instance": {
+        "source_run_id": "00000000-0000-4000-8000-000000000001",
+        "include_prompt": true,
+        "summary": "fixture",
+        "file_ids": [],
+        "native_session_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "valid": false,
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

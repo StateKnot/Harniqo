@@ -147,6 +147,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/036-workspace-execution-limits.sql', './workbench-store/037-run-execution-reference.sql',
       './workbench-store/038-runner-tool-start.sql',
       './workbench-store/039-native-log.sql', './workbench-store/040-runner-native-log.sql',
+      './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -602,6 +603,11 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const finished = await http(projectPath + '/runs/' + receipt.run_id, bearer);
     assert.equal(finished.status, 200);
     assert.equal((await finished.json() as { run: { state: string } }).run.state, 'succeeded');
+    const inputsUrl = projectPath + '/runs/' + receipt.run_id + '/branch-inputs';
+    const branchInputs = await http(inputsUrl,bearer);
+    assert.equal(branchInputs.status,200);
+    assert.partialDeepStrictEqual(await branchInputs.json(),{id:submission.input_snapshot_id,files:[{size_bytes:inputBytes.length}]});
+    assert.equal((await http(inputsUrl,otherPrincipal)).status,404);
     const finalPage = await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=16', bearer);
     assert.equal(finalPage.status, 200);
     const page = await finalPage.json() as { events: { source?: { type: string; payload: { text?: string } } }[] };

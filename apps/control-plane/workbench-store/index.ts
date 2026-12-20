@@ -91,19 +91,19 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
           EXISTS (SELECT 1 FROM harniqo.run_targets prior
             WHERE (prior.organization_id, prior.project_id, prior.principal_id, prior.deployment_id) =
               (t.organization_id, t.project_id, t.principal_id, t.deployment_id)
-              AND prior.session_id <> t.session_id) AS has_previous_sessions` : sql``}
+              AND NOT prior.is_branch AND prior.session_id <> t.session_id) AS has_previous_sessions` : sql``}
       FROM harniqo.run_targets t
       JOIN harniqo.deployment_admissions a USING (organization_id, project_id, deployment_id)
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
       WHERE t.organization_id = ${principal.organizationId}
         AND t.principal_id = ${principal.principalId}
-        AND t.enabled AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND a.mode='accepting' AND ${ready}`}
+        AND t.enabled AND NOT t.is_branch AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND a.mode='accepting' AND ${ready}`}
       ORDER BY t.deployment_name, t.deployment_id LIMIT 100`.execute(tx);
     return rows;
   });
 }
 
-async function checkMembership(tx: Tx, scope: ProjectPrincipal, submit: boolean): Promise<void> {
+export async function checkMembership(tx: Tx, scope: ProjectPrincipal, submit: boolean): Promise<void> {
   const { rows } = await sql`SELECT 1 FROM harniqo.project_memberships
     WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
       AND principal_id = ${scope.principalId} AND can_read AND (NOT ${submit} OR can_submit)`.execute(tx);
@@ -330,7 +330,7 @@ export function listSessionRuns(
           ) r
           WHERE (prior.organization_id, prior.project_id, prior.principal_id, prior.deployment_id) =
             (t.organization_id, t.project_id, t.principal_id, t.deployment_id)
-            ${includePrevious ? sql`` : sql`AND prior.session_id = t.session_id`}
+            ${includePrevious ? sql`AND (prior.session_id = t.session_id OR (NOT prior.is_branch AND NOT t.is_branch))` : sql`AND prior.session_id = t.session_id`}
           ORDER BY r.accepted_at DESC, r.id DESC LIMIT ${limit + 1}
         ) item
       ), '[]'::jsonb) AS runs

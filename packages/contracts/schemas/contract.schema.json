@@ -6094,6 +6094,157 @@
           "additionalProperties": false
         }
       ]
+    },
+    "CreateSessionBranch": {
+      "type": "object",
+      "properties": {
+        "source_run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "include_prompt": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 8192,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "file_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "uniqueItems": true,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "source_run_id",
+        "include_prompt",
+        "summary",
+        "file_ids"
+      ],
+      "additionalProperties": false
+    },
+    "SessionBranchReceipt": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "additionalProperties": false
+    },
+    "SessionBranchRef": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "preparation": {
+          "$ref": "#/$defs/ManagedPreparation"
+        }
+      },
+      "required": [
+        "session_id",
+        "source_run_id",
+        "source_session_id",
+        "source_deployment_id",
+        "created_at",
+        "preparation"
+      ],
+      "additionalProperties": false
+    },
+    "SessionBranchPage": {
+      "type": "object",
+      "properties": {
+        "branches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionBranchRef"
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "branches",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "SessionBranch": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "$ref": "#/$defs/SessionBranchRef"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "target": {
+          "$ref": "#/$defs/WorkbenchDeploymentTarget"
+        },
+        "has_runs": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 8192,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "source_prompt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 65536
+        },
+        "transfer": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/InputSnapshotResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "branch",
+        "workspace_id",
+        "target",
+        "has_runs",
+        "summary",
+        "source_prompt",
+        "transfer"
+      ],
+      "additionalProperties": false
     }
   }
 }

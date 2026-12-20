@@ -279,6 +279,10 @@ async function snapshot(tx: Tx, scope: ProjectPrincipal, id: string) {
   if (result.rows.some(row=>row.state!=='ready')) throw new RunStoreError('ARTIFACT_NOT_READY');
   return result.rows;
 }
+export async function describeInputSnapshot(tx:Tx,scope:ProjectPrincipal,id:string) {
+  return {id,files:(await snapshot(tx,scope,id)).map(r=>({...descriptor(r),filename:r.filename}))};
+}
+
 export async function createInputSnapshot(db: Db, scope: ProjectPrincipal, key: string, ids: string[]) {
   checkKey(key);
   if (!Array.isArray(ids) || ids.length>16 || !ids.every(validIdentifier) || new Set(ids).size!==ids.length) throw new RunStoreError('VALIDATION_FAILED');
@@ -316,7 +320,7 @@ export async function createInputSnapshot(db: Db, scope: ProjectPrincipal, key: 
         (organization_id,project_id,principal_id,snapshot_id,file_id,ordinal)
         VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${id},${fileId},${ordinal})`.execute(tx);
     }
-    return {id,files:(await snapshot(tx,scope,id)).map(r=>({...descriptor(r),filename:r.filename}))};
+    return describeInputSnapshot(tx,scope,id);
   });
 }
 

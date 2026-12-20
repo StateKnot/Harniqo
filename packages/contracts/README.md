@@ -123,6 +123,12 @@ python3 scripts/contracts/validate.py --write-openapi
 | 对象真实 hash/大小、同一 owner、孤儿回收与撤权下载 | 真对象存储及 DB 失败/回滚、活动流撤权测试 |
 | Trial 唯一矩阵、Agent Run 与 Verifier 归属、180 项不丢失 | 实验 manifest 与持久约束、独立评分和预算对账 |
 
+## 显式会话分支
+
+同项目下，先用 `GET runs/{runId}/branch-inputs` 列出本人原始输入。以目标部署的主会话为路径，向 `POST sessions/{sessionId}/branches` 提交已结束的来源 Run、是否携带原指令、可编辑摘要及选定的文件 ID。使用独立幂等键重试同一请求。仅支持具备独立工作区准备能力的受管目标。创建操作不会下发指令。
+
+通过 `GET deployments/{deploymentId}/branches` 分页查找分支，`GET sessions/{sessionId}/branch` 读取来源、准备状态和新工作区。确认后向新会话提交普通 Run。携带所选文件时显式指定 `transfer.id`，后续无附件时使用新会话自己的空快照。源工作区、隐藏记忆、凭据和原生会话身份不随分支转移。
+
 ## 冻结条件与资料
 
 M0-02 的 Interface 草稿供后续实现使用。正式准入冻结仍须结合 M0-03/04 的真实原生能力和 M0-05 的真实隔离验证，见[有限对账及剩余条件](../../research/m0-contract-admission.md)。当前 `0.1.0` 草稿尚无上线调用方；状态事件和快照改动属于首次冻结前的修订。对外支持须逐项实际验收。

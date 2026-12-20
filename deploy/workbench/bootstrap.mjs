@@ -148,7 +148,7 @@ async function insertExact(client, table, row, keys) {
         (organization_id,project_id,principal_id,workspace_id,execution_target_id,deployment_revision_id)
       JOIN harniqo.deployment_configuration_options o USING (organization_id,project_id,deployment_id,option_id)
       WHERE (t.organization_id,t.project_id,t.deployment_id,t.principal_id)=($1,$2,$3,$4)
-        AND t.session_id<>$5 AND t.deployment_revision_id<>$6 AND t.workspace_id<>$7
+        AND NOT t.is_branch AND t.session_id<>$5 AND t.deployment_revision_id<>$6 AND t.workspace_id<>$7
         AND b.expected_configuration_sha256=r.configuration_sha256
         AND (o.execution_target_id,o.budget_policy_id,o.harness_release_id)=(t.execution_target_id,t.budget_policy_id,b.harness_release_id)
       LIMIT 1`, [row.organization_id,row.project_id,row.deployment_id,row.principal_id,row.session_id,row.deployment_revision_id,row.workspace_id]);

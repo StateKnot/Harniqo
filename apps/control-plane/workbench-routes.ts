@@ -11,6 +11,7 @@ import {
   readProjectBudget, readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
+import { branchInputs, createBranch, listBranches, readBranch, type BranchRequest } from './workbench-store/session-branches.ts';
 import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
@@ -32,6 +33,7 @@ const jsonLimit = 400 * 1024;
 const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
+const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
@@ -53,6 +55,10 @@ type EventPage = {
   has_more: boolean;
 };
 const responseValidators = {
+  SessionBranch: contractValidator('SessionBranch'),
+  SessionBranchReceipt: contractValidator('SessionBranchReceipt'),
+  SessionBranchPage: contractValidator('SessionBranchPage'),
+  InputSnapshotResponse: contractValidator('InputSnapshotResponse'),
   CreatedProjectDeployment: contractValidator('CreatedProjectDeployment'),
   PreparationMemberPage: contractValidator('PreparationMemberPage'),
   ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
@@ -396,6 +402,27 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
         identifier(request.params.deploymentId), identifier(request.params.preparationId), idempotencyKey(request), action, request.body));
     });
   }
+  server.get<ConfigurationRequest>(runRoute + '/branch-inputs', async (request, reply) => {
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'InputSnapshotResponse',await branchInputs(db,preparationScope(request),identifier(request.params.runId)));
+  });
+  server.post<ConfigurationRequest>(sessionRoute + '/branches', {bodyLimit: 64*1024}, async (request,reply)=>{
+    if (Object.keys(request.query).length || !validateBranch(request.body) || !request.body.summary.isWellFormed())
+      throw new WorkbenchProblem('VALIDATION_FAILED');
+    if (!options.assets && request.body.file_ids.length) throw new WorkbenchProblem('CAPABILITY_UNSUPPORTED');
+    return sendContract(reply,'SessionBranchReceipt',await createBranch(db,preparationScope(request),
+      identifier(request.params.sessionId),idempotencyKey(request),request.body));
+  });
+  server.get<ConfigurationRequest>(deploymentRoute + '/branches', async (request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'SessionBranchPage',await listBranches(db,preparationScope(request),
+      identifier(request.params.deploymentId),cursor,limit));
+  });
+  server.get<ConfigurationRequest>(sessionRoute + '/branch', async (request,reply)=>{
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'SessionBranch',await readBranch(db,preparationScope(request),
+      identifier(request.params.sessionId),Boolean(options.assets)));
+  });
   server.post<{ Params: RouteParams }>(sessionRoute + '/runs', { bodyLimit: jsonLimit }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const session = identifier(request.params.sessionId);

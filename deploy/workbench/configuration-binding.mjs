@@ -30,7 +30,7 @@ export async function bindConfiguration(client, spec) {
   const before = await client.query(`SELECT t.session_id,b.runtime_instance_id,b.platform_epoch,b.expected_configuration_sha256,
     t.workspace_id,t.input_snapshot_id,t.deployment_revision_id FROM harniqo.run_targets t
     LEFT JOIN harniqo.hermes_execution_bindings b USING (organization_id,project_id,principal_id,workspace_id,execution_target_id,deployment_revision_id)
-    WHERE (t.organization_id,t.project_id,t.deployment_id,t.principal_id)=($1,$2,$3,$4) AND t.enabled FOR UPDATE OF t`, [...scope,principalId]);
+    WHERE (t.organization_id,t.project_id,t.deployment_id,t.principal_id)=($1,$2,$3,$4) AND t.enabled AND NOT t.is_branch FOR UPDATE OF t`, [...scope,principalId]);
   const current = before.rows[0];
   if (current?.session_id === sessionId) {
     if (current.runtime_instance_id !== runtimeInstanceId || current.platform_epoch !== platformEpoch || current.expected_configuration_sha256 !== r.digest
@@ -38,7 +38,7 @@ export async function bindConfiguration(client, spec) {
       throw new Error('BINDING_IDENTITY_REUSED');
   } else {
     await client.query(`UPDATE harniqo.run_targets SET enabled=false,superseded=true WHERE
-      (organization_id,project_id,deployment_id,principal_id)=($1,$2,$3,$4) AND enabled`, [...scope,principalId]);
+      (organization_id,project_id,deployment_id,principal_id)=($1,$2,$3,$4) AND enabled AND NOT is_branch`, [...scope,principalId]);
     const occupied = await client.query('SELECT 1 FROM harniqo.run_targets WHERE workspace_id=$1 OR input_snapshot_id=$2 LIMIT 1',[workspaceId,inputSnapshotId]);
     if (occupied.rowCount) throw new Error('FRESH_WORKSPACE_AND_SNAPSHOT_REQUIRED');
     await client.query(`INSERT INTO harniqo.run_targets

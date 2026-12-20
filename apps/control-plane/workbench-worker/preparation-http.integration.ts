@@ -56,23 +56,34 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
   const configPath = join(env.temp, 'managed-worker.json');
   await writeFile(configPath, JSON.stringify({ targets: [], managedTargetsDirectory: registry, concurrency: 1, pollIntervalMs: 100 }), { mode:0o600 });
   const pool = new Pool({ connectionString: env.provisionerUrl.href });
-  let connector: HermesConnector | undefined;
+  const connectors = new Map<string,HermesConnector>();
+  const sessions = new Set<string>();
+  const prompts: string[] = [];
+  let branchRuntime: string | undefined;
   let worker: Awaited<ReturnType<typeof loadHermesWorker>> | undefined;
-  const nativeId = 'run_' + randomBytes(16).toString('hex');
+
   const answer = 'reply from managed instance';
   let starts = 0;
   let cleanups = 0;
   const host: PreparationHost = {
     async prepareManagedHost(_profile, claim) {
-      assert.equal(claim.binding.runtimeInstanceId, queued.runtime_instance_id);
       const { workspaceId, runtimeInstanceId, deploymentRevisionId } = claim.binding;
+      const branch = runtimeInstanceId !== queued.runtime_instance_id;
+      if (branch) assert.equal(runtimeInstanceId, branchRuntime);
+      const port = branch ? 10078 : 10079;
+      const stateDirectory = branch ? join(env.temp,'branch-ledger') : state;
+      const workspaceDirectory = branch ? join(env.temp,'branch-workspace') : workspace;
+      if (branch) {
+        await Promise.all([stateDirectory,workspaceDirectory].map(dir=>mkdir(dir,{mode:0o700})));
+        initializeConnectorState(stateDirectory);
+      }
       const binding = { organizationId: scope.organizationId, projectId: scope.projectId, principalId: scope.principalId,
         workspaceId, runtimeInstanceId, deploymentRevisionId, configurationRevisionId: claim.configuration_revision_id,
         executionTargetId: scope.executionTargetId, budgetPolicyId: option.budget_policy_id as string,
         platformEpoch: scope.platformEpoch, harnessReleaseId: option.harness_release_id as string, instanceGeneration: 1 };
       const cert = await readFile(env.certPath);
-      connector = openHermesConnector({
-        binding, stateDirectory: state, workspaceDirectory: workspace, maxOutputBytes: option.limits.max_output_bytes,
+      const connector = openHermesConnector({
+        binding, stateDirectory, workspaceDirectory, maxOutputBytes: option.limits.max_output_bytes,
         tls: { cert, key: await readFile(env.keyPath), ca: cert }, controllerFingerprint256: new X509Certificate(cert).fingerprint256,
         authority: {
           ready: async () => true,
@@ -84,21 +95,27 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
         },
         hermes: {
           attach: async nativeSessionId => ({nativeSessionId}),
-          start: async input => { assert.match(input.text, /managed instruction/u); starts++; return {nativeRunId:nativeId, replayed:false}; },
+          start: async input => {
+            prompts.push(input.text);
+            starts++;
+            sessions.add(input.nativeSessionId);
+            return { nativeRunId:'run_' + randomBytes(16).toString('hex'), replayed:false };
+          },
           inspect: async (nativeRunId,nativeSessionId) => ({nativeRunId,nativeSessionId,status:'completed',output:answer}),
           readReply: async () => answer,
         },
       });
+      connectors.set(runtimeInstanceId,connector);
       await new Promise<void>((resolve, reject) => {
-        connector!.server.once('error',reject);
-        connector!.server.listen(10079, '127.0.0.1', resolve);
+        connector.server.once('error',reject);
+        connector.server.listen(port, '127.0.0.1', resolve);
       });
-      return { binding, origin: 'https://127.0.0.1:10079', caFile: env.certPath, certFile: env.certPath, keyFile: env.keyPath };
+      return { binding, origin: 'https://127.0.0.1:'+port, caFile: env.certPath, certFile: env.certPath, keyFile: env.keyPath };
     },
     async cleanupManagedHost(_profile, claim) {
-      assert.equal(claim.binding.runtimeInstanceId, queued.runtime_instance_id);
-      await connector!.close();
-      connector = undefined;
+      const id = claim.binding.runtimeInstanceId;
+      await connectors.get(id)!.close();
+      connectors.delete(id);
       cleanups++;
     },
   };
@@ -128,19 +145,114 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
       await delay(50);
     }
     assert.equal(starts,1);
+    const url = env.projectUrl + '/sessions/' + target.session_id + '/branches';
+    const body = {source_run_id:run_id, include_prompt:false, summary:'managed instruction on branch', file_ids:[]};
+    const key = randomUUID();
+    await request(url,{...body,workspace_id:randomUUID()},400);
+    await request(url,{...body,source_run_id:randomUUID()},404);
+    await request(url.replace(scope.projectId,randomUUID()),body,403);
+    const permissions = (submit:boolean,manage:boolean)=>sql`UPDATE harniqo.project_memberships SET
+      can_submit=${submit},can_manage_deployments=${manage} WHERE (organization_id,project_id,principal_id)=
+      (${scope.organizationId},${scope.projectId},${scope.principalId})`.execute(owner);
+    await permissions(false,false);
+    await request(url,body,403,key);
+    await permissions(true,false);
+    // The test host has no actual file transport. Exercise the file-enabled
+    // grant and immutable subset in an isolated, rolled-back owner fixture.
+    const rollback = new Error('end branch file fixture');
+    await assert.rejects(owner.transaction().execute(async tx=>{
+      const {organizationId:org,projectId:project,principalId:actor}=scope;
+      await sql`SELECT set_config('app.organization_id',${org},true),set_config('app.principal_id',${actor},true)`.execute(tx);
+      await sql`UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=${target.session_id}`.execute(tx);
+      const files = [randomUUID(),randomUUID()];
+      for (const [index,id] of files.entries()) {
+        await sql`INSERT INTO harniqo.workbench_uploads(organization_id,project_id,principal_id,id,request_key,request_hash,
+          filename,media_type,size_bytes,sha256,state,object_key,expires_at,verified_at)
+          VALUES (${org},${project},${actor},${id},${randomUUID()},repeat('a',64),${id},'text/plain',1,repeat('b',64),
+            'prepared',null,now()+interval '1 hour',null)`.execute(tx);
+        const objectKey = ['harniqo',org,project,actor,id].join('/');
+        await sql`INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,
+          upload_id,filename,size_bytes,sha256,published_at)
+          VALUES (${org},${project},${actor},${objectKey},'input',${id},${id},1,repeat('b',64),now())`.execute(tx);
+        await sql`UPDATE harniqo.workbench_uploads SET state='ready',verified_at=now(),object_key=${objectKey} WHERE id=${id}`.execute(tx);
+        await sql`INSERT INTO harniqo.input_snapshot_files(organization_id,project_id,principal_id,snapshot_id,file_id,ordinal)
+          VALUES (${org},${project},${actor},${target.input_snapshot_id},${id},${index})`.execute(tx);
+      }
+      const transfer = async (ids:string[]) => (await sql<{receipt:{error?:string;session_id?:string}}>`
+        SELECT harniqo.create_session_branch(${project},${target.session_id},${scope.platformEpoch},${randomUUID()},
+          ${JSON.stringify({...body,file_ids:ids})}::jsonb) AS receipt`.execute(tx)).rows[0]!.receipt;
+      assert.equal((await transfer([randomUUID()])).error,'VALIDATION_FAILED');
+      const result = await transfer(files.slice(1));
+      assert.ok(result.session_id,result.error);
+      const chosen = await sql<{file_id:string}>`SELECT f.file_id FROM harniqo.input_snapshot_files f
+        JOIN harniqo.session_branches b ON f.snapshot_id=b.transfer_snapshot_id WHERE b.session_id=${result.session_id}`.execute(tx);
+      assert.deepEqual(chosen.rows,[{file_id:files[1]}]);
+      throw rollback;
+    }),error=>error===rollback);
+    const [child,replay] = await Promise.all([request(url,body,200,key),request(url,body,200,key)]);
+    assert.deepEqual(child,replay);
+    await request(url,{...body,include_prompt:true},409,key);
+    assert.notEqual(child.session_id,target.session_id);
+    const childUrl = env.projectUrl + '/sessions/' + child.session_id;
+    const detail = await request(childUrl+'/branch');
+    assert.equal(detail.source_prompt,null);
+    assert.equal(detail.transfer,null);
+    assert.equal(detail.summary,body.summary);
+    assert.equal(detail.has_runs,false);
+    assert.equal(detail.target.can_submit,false);
+    assert.equal(detail.branch.source_session_id,target.session_id);
+    assert.equal(detail.branch.source_run_id,run_id);
+    assert.equal(detail.branch.preparation.state,'queued');
+    branchRuntime = detail.branch.preparation.runtime_instance_id;
+    assert.notEqual(branchRuntime,queued.runtime_instance_id);
+    assert.notEqual(detail.workspace_id,(await sql<{workspace_id:string}>`SELECT workspace_id FROM harniqo.run_targets WHERE session_id=${target.session_id}`.execute(owner)).rows[0]!.workspace_id);
+    assert.deepEqual(await request(base+'/branches'),{branches:[detail.branch],next_cursor:null});
+    await request(childUrl.replace(scope.projectId,randomUUID())+'/branch',undefined,403);
+    assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(12000),50),true);
+    const ready = await request(childUrl+'/branch');
+    assert.equal(ready.branch.preparation.state,'ready',ready.branch.preparation.diagnostic_code);
+    assert.equal(ready.target.can_submit,true);
+    assert.equal(starts,1,'creating a branch must never issue a command');
+    const sent = await request(childUrl+'/runs',{
+      deployment_revision_id:ready.target.deployment_revision_id,configuration_revision_id:ready.target.configuration_revision_id,
+      budget_policy_id:ready.target.budget_policy_id,input_snapshot_id:ready.target.input_snapshot_id,
+      prompt:ready.summary,required_capabilities:[],
+    },202);
+    const end = Date.now()+7000;
+    for (;;) {
+      const state = await request(env.projectUrl+'/runs/'+sent.run_id+'?include_output=true');
+      if (state.run.state==='succeeded') {
+        assert.equal(state.output.text,answer);
+        break;
+      }
+      assert.ok(Date.now()<end && !['failed','cancelled'].includes(state.run.state),'branch Run state: '+state.run.state);
+      await delay(50);
+    }
+    assert.equal(starts,2);
+    assert.equal(sessions.size,2);
+    assert.match(prompts[0]!,/managed instruction/u);
+    assert.doesNotMatch(prompts[0]!,/on branch/u);
+    assert.match(prompts[1]!,/managed instruction on branch/u);
+    assert.equal((await request(childUrl+'/branch')).has_runs,true);
+    await permissions(true,true);
+    const prep = ready.branch.preparation;
+    await request(base+'/preparations/'+prep.preparation_id+'/cleanup',{expected_revision:prep.revision});
+    assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);
+    assert.equal((await request(childUrl+'/branch')).target.can_submit,false);
+    assert.deepEqual((await request(catalogUrl)).deployments,[target]);
     const accepted = await request(operation+'/cleanup', { expected_revision: prepared.revision });
     assert.equal(accepted.state,'cleanup_queued');
     assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);
     assert.equal((await request(operation)).state,'cleaned');
-    assert.equal(cleanups,1);
+    assert.equal(cleanups,2);
     assert.deepEqual(await readManagedTargets(registry), []);
-    assert.deepEqual(await readdir(join(registry, 'retired')), [queued.runtime_instance_id]);
+    assert.deepEqual((await readdir(join(registry, 'retired'))).sort(), [queued.runtime_instance_id,branchRuntime].sort());
     assert.deepEqual(await request(catalogUrl), { deployments: [] });
     assert.equal((await request(runUrl)).output.text, answer);
     await verifyManagedVm(owner,scope,pool,registry,request,base,catalogUrl);
   } finally {
     await worker?.stop();
-    await connector?.close();
+    await Promise.all([...connectors.values()].map(c=>c.close()));
     await pool.end();
   }
 }
