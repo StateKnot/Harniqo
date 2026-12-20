@@ -40,6 +40,7 @@ async function start(): Promise<HermesConnector> {
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
     ...(persistent && (input.openclawModel || input.opencodeModel) && input.outputApproval===true ? ['outputApproval'] : []),
+    ...(persistent && Object.hasOwn(input, 'octop') ? ['octop'] : []),
     ...(persistent && Object.hasOwn(input, 'opencodeModel') ? ['opencodeModel','opencodeSessionId'] : []),
     ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
@@ -71,6 +72,12 @@ async function start(): Promise<HermesConnector> {
   if (config.opencodeModel !== undefined && (typeof config.opencodeModel !== 'string' || typeof config.opencodeSessionId !== 'string'
     || config.openclawModel !== undefined || configurationProfile || config.workspaceModelKeyFile !== undefined
     || !files.workspaceDirectory)) throw Error('invalid_opencode_profile');
+  if (config.octop!==undefined && (configurationProfile || config.workspaceModelKeyFile!==undefined || config.openclawModel!==undefined
+    || config.opencodeModel!==undefined || !files.workspaceDirectory)) throw Error('invalid_octop_profile');
+  const octop=config.octop===undefined?undefined:(await import('./octop-runtime.ts')).openOctopRuntime(config.octop,{
+    binding:config.binding as ConnectorBinding,stateDirectory:config.stateDirectory,origin:config.nativeOrigin,
+    token:nativeToken,timeoutMs:config.runDeadlineMs as number,
+  });
   const opencode = typeof config.opencodeModel === 'string' ? new (await import('../../../packages/adapters/opencode/adapter.ts')).OpenCodeAdapter({
     binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true,...files}:{}),
@@ -81,6 +88,7 @@ async function start(): Promise<HermesConnector> {
     ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;
   const common = {
+    ...(octop ? {octop} : {}),
     ...(opencode ? {opencode} : {}),
     ...(openclaw ? {openclaw} : {}),
     ...files,
@@ -104,10 +112,11 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...(opencode && !opencode.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    stateDirectory: config.stateDirectory, binding, authority, ...(octop || (opencode && !opencode.outputApproval) ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
-    hermes: opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
+    ...(octop ? {harness:'octop' as const} : {}),
+    hermes: octop ?? opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {
     await new Promise<void>((resolve, reject) => {

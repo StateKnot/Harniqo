@@ -192,14 +192,14 @@ export interface HarnessDeployment {
   projectId: string;
   id: string;
   name: string;
-  harness: 'hermes'|'openclaw'|'opencode';
+  harness: 'hermes'|'openclaw'|'opencode'|'octop';
   canSubmit?: boolean;
   canStop?: boolean;
   canUpload?: boolean;
 }
 
 export const HARNESS_LABELS: Record<HarnessDeployment['harness'],string> = {
-  hermes:'Hermes', openclaw:'OpenClaw', opencode:'OpenCode',
+  hermes:'Hermes', openclaw:'OpenClaw', opencode:'OpenCode', octop:'Octop',
 };
 
 export const HARNESS_RUN_STATES = [

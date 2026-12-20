@@ -11,7 +11,7 @@ export const bindingKeys = [
   'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch', 'instanceGeneration',
 ] as const;
 export type WorkerTarget = {
-  harness?: 'hermes'|'openclaw'|'opencode';
+  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
   outputApproval?:true;
   binding: Pick<AssignmentIdentity, typeof bindingKeys[number]>;
   origin: string; caFile: string; certFile: string; keyFile: string;
@@ -24,7 +24,7 @@ function object(value: unknown): value is Record<string, unknown> {
 export function parseWorkerTarget(value: unknown): WorkerTarget {
   if (!object(value) || Object.keys(value).length !== (Object.hasOwn(value,'harness') ? 6 : 5)+(Object.hasOwn(value,'outputApproval')?1:0)
     || (Object.hasOwn(value,'outputApproval') && (value.outputApproval!==true || (value.harness!=='openclaw' && value.harness!=='opencode')))
-    || (Object.hasOwn(value,'harness') && value.harness!=='hermes' && value.harness!=='openclaw' && value.harness!=='opencode') || !object(value.binding)
+    || (Object.hasOwn(value,'harness') && value.harness!=='hermes' && value.harness!=='openclaw' && value.harness!=='opencode' && value.harness!=='octop') || !object(value.binding)
     || !['origin', 'caFile', 'certFile', 'keyFile'].every(k => typeof value[k] === 'string')) throw invalid();
   const binding = value.binding;
   if (bindingKeys.some(k => k === 'instanceGeneration'

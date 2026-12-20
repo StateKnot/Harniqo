@@ -7,6 +7,10 @@ export type Expert={
   port:number; userId:number; username:string; password:string;
   agentId:string; provider:string; model:string;
 };
+type TurnObserver={
+  sending:(cancel:()=>void)=>void;
+  confirmed:()=>void;
+};
 type SocketFactory=(url:string)=>WebSocket;
 const identifier=/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}$/u;
 const invalid=()=>Error('octop_invalid_response');
@@ -41,6 +45,14 @@ function cursor(lines:Line[]) {
   return createHash('sha256').update(JSON.stringify(lines)).digest('hex');
 }
 export const emptyThread=cursor([]);
+export const promptDigest=(input:string)=>createHash('sha256').update(input.trim()).digest('hex');
+function answerFor(after:Line[],expected:string,prompt:string,model:string) {
+  const request=after.at(-2),answer=after.at(-1);
+  if (cursor(after.slice(0,-2))!==expected || request?.role!=='user' || promptDigest(request.text)!==prompt
+      || answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
+      || answer.text.includes('\0') || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
+  return {output:answer.text,model,cursor:cursor(after)};
+}
 
 // Octop 1.0.3b1 dashboard API. The private credential and WS token stay
 // inside the dedicated runner. No as_user overrides, shared agents or teams.
@@ -49,6 +61,7 @@ export class OctopService {
   readonly #base:string;
   readonly #prefix:string;
   readonly #socket:SocketFactory;
+  #login:{token:string;expires:number}|undefined;
   constructor(expert:Expert,socket:SocketFactory=url=>new WebSocket(url)) {
     if (!Number.isSafeInteger(expert.port) || expert.port<10000 || expert.port>10100 || expert.port===10023
       || !Number.isSafeInteger(expert.userId) || expert.userId<1
@@ -63,13 +76,25 @@ export class OctopService {
     this.#prefix='/agents/'+requireId(expert.agentId);
     this.#socket=socket;
   }
+  get identity() {
+    const {port,userId,username,agentId,provider,model}=this.#expert;
+    return {port,userId,username,agentId,provider,model};
+  }
+  async healthy(signal:AbortSignal) {
+    await this.#authorize(signal);
+    return true;
+  }
   async #api(path:string,signal:AbortSignal,token?:string,body?:Json,status=200) {
     const response=await fetch(this.#base+path,{method:body?'POST':'GET',redirect:'error',signal,
       headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
       ...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw Error('octop_unavailable');});
     if (response.status!==status || !response.body) {
       await response.body?.cancel();
-      if (response.status===401 || response.status===403) denied();
+      if (response.status===401 || response.status===403) {
+        if (this.#login?.token===token) this.#login=undefined;
+        denied();
+      }
+      if (response.status===404 && path.includes('/threads/')) throw Error('octop_thread_missing');
       throw Error('octop_request_failed');
     }
     let size=0;
@@ -82,12 +107,22 @@ export class OctopService {
     try {return record(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))));}
     catch {throw invalid();}
   }
-  async #authorize(signal:AbortSignal) {
-    const {username,password,userId,agentId,provider,model}=this.#expert;
+  async #access(signal:AbortSignal) {
+    // Readiness polls should not repeatedly submit the native password.
+    if (this.#login && Date.now()<this.#login.expires) return this.#login.token;
+    const {username,password,userId}=this.#expert;
     const login=await this.#api('/auth/login',signal,undefined,{username,password});
     const token=login.access_token;
     if (typeof token!=='string' || !/^[A-Za-z0-9_.-]{1,8192}$/u.test(token)
       || record(login.user).id!==userId) denied();
+    if (typeof login.expires_in==='number' && Number.isSafeInteger(login.expires_in) && login.expires_in>15) {
+      this.#login={token,expires:Date.now()+Math.min(login.expires_in-15,60)*1000};
+    }
+    return token;
+  }
+  async #authorize(signal:AbortSignal) {
+    const {username,userId,agentId,provider,model}=this.#expert;
+    const token=await this.#access(signal);
     const me=await this.#api('/auth/me',signal,token);
     if (me.id!==userId || me.username!==username) denied();
     const agent=await this.#api(this.#prefix,signal,token);
@@ -152,7 +187,13 @@ export class OctopService {
     const token=await this.#authorize(signal);
     return cursor(await this.#history(thread,token,signal));
   }
-  async command(thread:string,expected:string,input:string,signal:AbortSignal) {
+  // Called only with a durable model-checked completion receipt. History alone
+  // has no trustworthy model identity and must not establish success.
+  async recoverReply(thread:string,expected:string,prompt:string,signal:AbortSignal) {
+    const lines=await this.#history(thread,await this.#authorize(signal),signal);
+    return answerFor(lines,expected,prompt,this.#expert.model);
+  }
+  async command(thread:string,expected:string,input:string,signal:AbortSignal,observer?:TurnObserver) {
     if (!input.trim() || !input.isWellFormed() || input.includes('\0') || Buffer.byteLength(input)>65536) throw invalid();
     const token=await this.#authorize(signal);
     const before=await this.#history(thread,token,signal);
@@ -160,16 +201,11 @@ export class OctopService {
     const {provider,model}=this.#expert;
     await this.#exchange(token,thread,{type:'user_turn',thread_id:thread,text:input,
       default_model:provider+'/'+model,skills:[],mcp_servers:[],knowledge_base_ids:[],
-      conversation_mode:'ask',reasoning_mode:'disabled'},signal);
+      conversation_mode:'ask',reasoning_mode:'disabled'},signal,observer);
     const after=await this.#history(thread,token,AbortSignal.any([signal,AbortSignal.timeout(8000)]),before.length);
-    const request=after.at(-2),answer=after.at(-1);
-    if (after.length!==before.length+2 || cursor(after.slice(0,-2))!==expected
-      || request?.role!=='user' || request.text.trim()!==input.trim() || answer?.role!=='assistant'
-      || !answer.text.trim() || !answer.text.isWellFormed() || answer.text.includes('\0')
-      || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
-    return {output:answer.text,model,cursor:cursor(after)};
+    return answerFor(after,expected,promptDigest(input),model);
   }
-  async #exchange(token:string,thread:string,body:Json,signal:AbortSignal) {
+  async #exchange(token:string,thread:string,body:Json,signal:AbortSignal,observer?:TurnObserver) {
     signal.throwIfAborted();
     const url=this.#base.replace(/^http:/u,'ws:')+this.#prefix+'/chat/ws?token='+encodeURIComponent(token);
     // The service requires a query token. Never surface the socket URL or a native error body.
@@ -180,7 +216,10 @@ export class OctopService {
     try {
       await new Promise<void>((resolve,reject)=>{
         let sent=false,observed=false,total=0;
-        const lost=()=>reject(Error(sent?'octop_turn_unconfirmed':'octop_socket_unavailable'));
+        const lost=()=>{
+          cleanup.abort();
+          reject(Error(sent?'octop_turn_unconfirmed':'octop_socket_unavailable'));
+        };
         signal.addEventListener('abort',lost,options);
         ws.addEventListener('error',lost,options);
         ws.addEventListener('close',lost,options);
@@ -200,6 +239,7 @@ export class OctopService {
                 throw Error('octop_thread_not_idle');
               }
               signal.throwIfAborted();
+              observer?.sending(()=>ws.send(JSON.stringify({type:'cancel',thread_id:thread})));
               sent=true;
               ws.send(JSON.stringify(body));
               return;
@@ -207,9 +247,12 @@ export class OctopService {
             if (verifyModel(frame,this.#expert.model)) observed=true;
             if (frame.type==='done' || frame.type==='turn.ended') {
               if (!observed) throw Error('octop_missing_model');
+              observer?.confirmed();
+              cleanup.abort();
               resolve();
             }
           } catch (error) {
+            cleanup.abort();
             reject(error instanceof NativeFault?error:Error('octop_turn_unconfirmed'));
           }
         },options);

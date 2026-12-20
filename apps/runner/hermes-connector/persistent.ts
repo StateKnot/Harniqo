@@ -20,6 +20,7 @@ type Grant = { assignment: AssignmentIdentity; expiresAt: number; phase: 'prepar
 type DockerAuthority = ReturnType<typeof createDockerHermesAuthority>;
 
 export type PersistentDockerOptions = {
+  octop?: import('../../../packages/adapters/octop/adapter.ts').OctopAdapter;
   opencode?: import('../../../packages/adapters/opencode/adapter.ts').OpenCodeAdapter;
   openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   binding: ConnectorBinding;
@@ -132,6 +133,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
 
   async function healthy(signal: AbortSignal): Promise<boolean> {
     try {
+      if (options.octop) return await options.octop.healthy(signal);
       if (options.opencode) return await options.opencode.healthy(signal);
       if (options.openclaw) return await options.openclaw.ready(signal);
       const response = await fetch(new URL('/health', options.nativeOrigin), {
@@ -296,6 +298,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     close() {
       if (closed) return;
       closed=true;
+      options.octop?.close();
       options.opencode?.close();
       options.openclaw?.close();
       db.close();

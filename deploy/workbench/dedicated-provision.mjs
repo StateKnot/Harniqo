@@ -13,7 +13,9 @@ import { loadHermesConnector } from '../../apps/control-plane/workbench-connecto
 import { bindingKeys, parseWorkerTarget, publishWorkerTarget } from '../../apps/control-plane/workbench-worker/managed-targets.ts';
 import { initializeConnectorState } from '../../apps/runner/hermes-connector/journal.ts';
 import { createPersistentDockerAuthority, initializePersistentDockerState } from '../../apps/runner/hermes-connector/persistent.ts';
-import { openClawImages, openCodeImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
+import { octopCommand, octopLayout, openOctopRuntime } from '../../apps/runner/hermes-connector/octop-runtime.ts';
+import { provisionOctop } from './octop-session.mjs';
+import { openClawImages, openCodeImage, octopImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
 import { openClawLayout } from '../../apps/runner/hermes-connector/openclaw-runtime.ts';
 import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
 import { openCodeLayout } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
@@ -36,29 +38,31 @@ async function docker(...args) {
 export function containerArgs(plan,pairing) {
   const {root,model,approval,binding,networkId,nativePort,imageId,deviceId,modelDigest}=plan;
   const code=plan.harness==='opencode';
-  requireValue(!code || !pairing);
-  const {mounts,cmd}=code?{mounts:openCodeLayout(root)}:openClawLayout(root,model,approval);
+  const octop=plan.harness==='octop';
+  requireValue((!code && !octop) || !pairing);
+  const {mounts,cmd}=octop?{mounts:octopLayout(root)}:code?{mounts:openCodeLayout(root)}:openClawLayout(root,model,approval);
   requireValue(!mounts.some(m=>/[,"\p{Cc}]/u.test(m.Source)));
   const labels={
     'organization-id':binding.organizationId,'project-id':binding.projectId,'workspace-id':binding.workspaceId,
     'runtime-instance-id':binding.runtimeInstanceId,'file-protocol':'1','model-sha256':modelDigest,
-    ...(!pairing?{'network-id':networkId}:{}),...(!pairing && !code?{'device-id':deviceId}:{}),
+    ...(!pairing?{'network-id':networkId}:{}),...(!pairing && !code && !octop?{'device-id':deviceId}:{}),
   };
-  const name='harniqo-'+(code?'opencode':'openclaw')+'-'+binding.runtimeInstanceId;
+  const name='harniqo-'+plan.harness+'-'+binding.runtimeInstanceId;
   return [
     ...(pairing?['run','--rm','--interactive','--network','none','--log-driver','none','--name',name+'-pair']
-      :['create','--restart','no','--network',networkId,'--name',name,'--publish','127.0.0.1:'+nativePort+(code?':4096':':18789')]),
+      :['create','--restart','no','--network',networkId,'--name',name,'--publish','127.0.0.1:'+nativePort+(octop?':10014':code?':4096':':18789')]),
+    ...(octop?['--log-driver','none']:[]),
     '--pull','never','--user',process.getuid()+':'+process.getgid(),'--init','--read-only',
     '--cap-drop','ALL','--security-opt','no-new-privileges','--ipc','private','--pids-limit','128',
     '--memory','4g','--memory-swap','4g','--cpus','2','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777',
     ...Object.entries(labels).flatMap(([key,value])=>['--label','org.harniqo.'+key+'='+value]),
     ...mounts.flatMap(m=>['--mount','type=bind,src='+m.Source+',dst='+m.Destination+(m.RW?'':',readonly')]),
-    ...(code?[imageId]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
+    ...(octop?['--entrypoint','/usr/bin/env',imageId,...octopCommand]:code?[imageId]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
   ];
 }
 
 async function inspectStopped(config,options) {
-  const adapter=config.opencodeSessionId
+  const adapter=config.octop?{octop:openOctopRuntime(config.octop,options)}:config.opencodeSessionId
     ? {opencode:new OpenCodeAdapter({...options,workspaceDirectory:config.workspaceDirectory,nativeSessionId:config.opencodeSessionId,password:options.token})}
     : {openclaw:new OpenClawAdapter(options)};
   let authority;
@@ -67,7 +71,7 @@ async function inspectStopped(config,options) {
     return await authority.ready(AbortSignal.timeout(10000));
   } finally {
     if (authority) authority.close();
-    else (adapter.opencode??adapter.openclaw).close();
+    else (adapter.octop??adapter.opencode??adapter.openclaw).close();
   }
 }
 
@@ -86,15 +90,17 @@ function credentials(root,role) {
 export async function provision(harness,root,{run=docker,pair=pairOffline,verify=inspectStopped}={}) {
   const code=harness==='opencode';
   await privateDirectory(root);
-  const seed=await privateJson(join(root,code?'seed-input.json':'seed.json'));
-  validateSeed(seed,{beforeOpenCodeProvision:code});
+  const octop=harness==='octop';
+  const dedicatedSession=code || octop;
+  const seed=await privateJson(join(root,dedicatedSession?'seed-input.json':'seed.json'));
+  validateSeed(seed,{beforeOpenCodeProvision:code,beforeOctopProvision:octop});
   const p=seed.profile;
-  const profileError=code?'INVALID_OPENCODE_PROFILE':'INVALID_OPENCLAW_PROFILE';
+  const profileError=octop?'INVALID_OCTOP_PROFILE':code?'INVALID_OPENCODE_PROFILE':'INVALID_OPENCLAW_PROFILE';
   requireValue(p.harness===harness && process.getuid() && process.getgid(),profileError);
   const spec=await privateJson(join(root,'deployment.json'));
   const {nativePort,connectorPort,imageId,networkId}=spec;
   requireValue(Object.keys(spec).length===4 && port(nativePort) && port(connectorPort) && connectorPort!==nativePort
-    && (code?imageId===openCodeImage:openClawImages.includes(imageId)) && sha(networkId),profileError);
+    && (octop?imageId===octopImage:code?imageId===openCodeImage:openClawImages.includes(imageId)) && sha(networkId),profileError);
   const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
   const approval=p.outputApproval===true;
   const flags=approval?{outputApproval:true}:{};
@@ -105,12 +111,16 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   const model=JSON.parse(rawModel);
   const token=randomBytes(48).toString('base64url');
   const key=privateFile(join(root,'model-api-key'),8192).trim();
-  if (code) requireValue(key && !/\s/u.test(key) && typeof model.model==='string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u.test(model.model)
+  if (octop) {
+    const endpoint=URL.parse(model.base_url);
+    requireValue(key && !/\s/u.test(key) && typeof model.model==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(model.model)
+      && endpoint?.protocol==='https:' && !endpoint.username && !endpoint.password && !endpoint.hash && !endpoint.search);
+  } else if (code) requireValue(key && !/\s/u.test(key) && typeof model.model==='string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u.test(model.model)
     && typeof model.base_url==='string' && URL.parse(model.base_url)?.protocol==='https:');
   else runtime(model,key,token,model.model,approval);
   const plan={root,harness,model:model.model,approval,binding,networkId,nativePort,imageId,modelDigest:digest(rawModel)};
-  const offline=code?null:containerArgs(plan,true);
-  const reserved=[...(code?['seed.json']:[]),'home','workspace','evidence','connector-state','native-api-token','connector.json','worker-target.json','container-id'];
+  const offline=dedicatedSession?null:containerArgs(plan,true);
+  const reserved=[...(dedicatedSession?['seed.json']:[]),...(octop?['octop-admin-password']:[]),'home','workspace','evidence','connector-state','native-api-token','connector.json','worker-target.json','container-id'];
   requireValue(!(await readdir(root)).some(name=>reserved.includes(name)),'DEPLOYMENT_ALREADY_INITIALIZED');
   requireValue(await run('image','inspect','--format','{{.Id}} {{.Os}} {{.Architecture}}',imageId)===imageId+' linux amd64',
     'IMAGE_IDENTITY_MISMATCH');
@@ -120,12 +130,12 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   await mkdir(stateDirectory,{mode:0o700});
   initializeConnectorState(stateDirectory);
   initializePersistentDockerState(stateDirectory);
-  for (const dir of code?['home','workspace']:['home','workspace','evidence']) await mkdir(join(root,dir),{mode:0o700});
+  for (const dir of dedicatedSession?['home','workspace']:['home','workspace','evidence']) await mkdir(join(root,dir),{mode:0o700});
   const nativeTokenFile=join(root,'native-api-token');
   await writeFile(nativeTokenFile,token,{mode:0o600,flag:'wx',flush:true});
   const options={binding,stateDirectory,origin:'http://127.0.0.1:'+nativePort,token,model:model.model,timeoutMs:120000,...flags};
-  const deviceId=code?undefined:await pair(offline,options);
-  requireValue(code || sha(deviceId),'PAIRING_FAILED');
+  const deviceId=dedicatedSession?undefined:await pair(offline,options);
+  requireValue(dedicatedSession || sha(deviceId),'PAIRING_FAILED');
   const containerId=await run(...containerArgs({...plan,deviceId},false));
   requireValue(sha(containerId),'CREATE_UNCONFIRMED');
   await writeFile(join(root,'container-id'),containerId+'\n',{flag:'wx',mode:0o600,flush:true});
@@ -133,19 +143,26 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
     p.opencodeSessionId=await provisionSession(run,containerId,options);
     validateSeed(seed);
   }
-  const profile=code?{opencodeModel:model.model,opencodeSessionId:p.opencodeSessionId}:{openclawModel:model.model};
+  const expert=octop?await provisionOctop(run,containerId,options,root,model,key):undefined;
+  if (octop) {
+    p.octopThreadId=expert.thread;
+    validateSeed(seed);
+  }
+  const profile=octop?{octop:expert}:code?{opencodeModel:model.model,opencodeSessionId:p.opencodeSessionId}:{openclawModel:model.model};
   const config={binding,stateDirectory,containerId,imageId,workspaceDirectory:join(root,'workspace'),
     nativeTokenFile,nativeOrigin:options.origin,...profile,runDeadlineMs:options.timeoutMs,...flags,
     host:'127.0.0.1',port:connectorPort,tls:server.files,controllerFingerprint256:controller.pin};
   requireValue(await verify(config,options),'CONTAINER_BINDING_REJECTED');
-  if (code) await writeAtomic(join(root,'seed.json'),JSON.stringify(seed));
+  if (dedicatedSession) await writeAtomic(join(root,'seed.json'),JSON.stringify(seed));
   await writeAtomic(join(root,'connector.json'),JSON.stringify(config));
   await writeAtomic(join(root,'worker-target.json'),JSON.stringify(target));
+  if (octop) return {runtimeInstanceId:binding.runtimeInstanceId,containerId,nativeSessionId:'octop:'+expert.thread};
   if (code) return {runtimeInstanceId:binding.runtimeInstanceId,containerId,nativeSessionId:p.opencodeSessionId};
   return {runtimeInstanceId:binding.runtimeInstanceId,deviceId,containerId,outputApproval:approval};
 }
 
 export async function publish(harness,root,directory) {
+  const octop=harness==='octop';
   const code=harness==='opencode';
   await privateDirectory(root);
   const target=parseWorkerTarget(await privateJson(join(root,'worker-target.json')));
@@ -154,6 +171,7 @@ export async function publish(harness,root,directory) {
   validateSeed(seed);
   const p=seed.profile;
   requireValue(p.harness===harness && target.harness===harness
+    && (!octop || (config.octop?.thread===p.octopThreadId && config.imageId===octopImage))
     && (!code || (config.opencodeSessionId===p.opencodeSessionId && config.imageId===openCodeImage))
     && target.outputApproval===p.outputApproval
     && target.outputApproval===config.outputApproval && isDeepStrictEqual(target.binding,config.binding)
@@ -165,7 +183,7 @@ export async function publish(harness,root,directory) {
     'TARGET_BINDING_MISMATCH');
   const client=await loadHermesConnector(target);
   const status=await client.ready(AbortSignal.timeout(5000));
-  requireValue(status.ready && status.supportsNativeEvents && (code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)
+  requireValue(status.ready && (octop?!status.acceptsInputs:status.supportsNativeEvents) && (octop || (code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs))
     && isDeepStrictEqual(status.binding,target.binding),'TARGET_NOT_READY');
   await publishWorkerTarget(directory,target);
   return {runtimeInstanceId:p.runtimeInstanceId,registered:true};

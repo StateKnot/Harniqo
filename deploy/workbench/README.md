@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Migration 056 adds [dedicated OpenCode Server preparation](opencode.md), immutable native Session bindings and per-turn usage. Migration 057 adds opt-in OpenCode output approvals and workspace file admission. Migration 058 restores OpenCode failure categories when viewing historical tasks.
+Migration 056 adds [dedicated OpenCode Server preparation](opencode.md), immutable native Session bindings and per-turn usage. Migration 057 adds opt-in OpenCode output approvals and workspace file admission. Migration 058 restores OpenCode failure categories when viewing historical tasks. Migration 059 adds [dedicated Octop service targets](octop.md) with immutable thread bindings.
 
 For the OpenClaw development profile, see [dedicated Gateway setup](openclaw.md). Migrations 052 and 053 bind the Harness to each personal target and enforce runtime-specific admission and usage attribution. Existing targets retain Hermes. Migrations 054 and 055 add the immutable OpenClaw output approval profile and require matching evidence for it.
 

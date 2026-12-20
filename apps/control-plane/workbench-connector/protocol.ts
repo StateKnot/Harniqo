@@ -16,13 +16,14 @@ export class RetiredRefusal extends Error {
 export class RejectedOutput extends Error {}
 
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
-export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'='hermes',outputApproval=false) {
+export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',outputApproval=false) {
   if (outputApproval) {
     if (harness==='opencode') return {command:'/connector/v1/opencode/approved',ready:'/connector/v1/opencode/approved/ready'};
     if (harness!=='openclaw') throw Error('invalid_approval_profile');
     return {command:'/connector/v1/openclaw/approved',ready:'/connector/v1/openclaw/approved/ready'};
   }
   if (harness==='opencode') return {command:'/connector/v1/opencode',ready:'/connector/v1/opencode/ready'};
+  if (harness==='octop') return {command:'/connector/v1/octop',ready:'/connector/v1/octop/ready'};
   if (harness==='openclaw') return {command:'/connector/v1/openclaw',ready:'/connector/v1/openclaw/ready'};
   if (harness!=='hermes') throw Error('invalid_connector_harness');
   return {command:HERMES_CONNECTOR_PATH,ready:'/connector/v1/ready'};
@@ -33,6 +34,7 @@ export const HERMES_CONNECTOR_REPLY_LIMIT = 256 * 1024;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const runId = /^run_[0-9a-f]{32}$/u;
 const sessionId = /^[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}$/u;
+const octopSession=/^octop:[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}$/u;
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u;
 const identityIds = [
   'organizationId', 'projectId', 'principalId', 'runId', 'commandId', 'attemptId', 'workspaceId',
@@ -133,7 +135,7 @@ function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | 
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
   if (Object.hasOwn(run,'diagnostic') && (run.status!=='failed' || !isNativeDiagnostic(run.diagnostic)
-    || !/^ses_[A-Za-z0-9]{26}$/u.test(assignment.nativeSessionId))) return;
+    || (!/^ses_[A-Za-z0-9]{26}$/u.test(assignment.nativeSessionId) && !octopSession.test(assignment.nativeSessionId)))) return;
   if (run.model !== undefined && (typeof run.model !== 'string' || !modelId.test(run.model) || run.model.includes('://'))) return;
   if (Object.hasOwn(run, 'question') && (run.status !== 'running' || !validQuestion(run.question))) return;
   if (Object.hasOwn(run, 'approval') && (run.status !== 'waiting_for_approval'
@@ -236,7 +238,7 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
 
 export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   assignment: AssignmentIdentity; operation: O; payload: unknown;
-}, value: unknown, openCode=false): ConnectorResults[O] {
+}, value: unknown, harness?:Parameters<typeof connectorPaths>[0]): ConnectorResults[O] {
   const response = connectorObject(value);
   if (!response || !exactKeys(response, ['version', 'assignment', 'result']) || response.version !== 1) {
     throw new HermesConnectorError('invalid_response');
@@ -247,9 +249,10 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!sameAssignment(request.assignment, returned)) throw new HermesConnectorError('identity_mismatch');
   const result = connectorObject(response.result);
   if (!result) throw new HermesConnectorError('invalid_response');
-  if (openCode && request.operation==='list_artifacts' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
+  if (harness==='opencode' && request.operation==='list_artifacts' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
     && exactKeys(result,['rejected']) && result.rejected==='file_boundary') throw new RejectedOutput('file_boundary');
-  if (openCode && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId)
+  if (((harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))
+    || (harness==='octop' && octopSession.test(returned.nativeSessionId)))
     && exactKeys(result,['refused','retired']) && result.retired===true && isNativeDiagnostic(result.refused)
     && ['open','assert_live','has_native_session','attach','start','lookup_start','prepare_inputs','write_input','seal_inputs'].includes(request.operation)) {
     throw new RetiredRefusal(result.refused);

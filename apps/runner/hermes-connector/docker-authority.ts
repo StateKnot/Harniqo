@@ -20,6 +20,7 @@ export const openClawImages=[
   'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad',
   'sha256:27b4542156d3701cbfd013c538ec2548545973c13cc714144350ae80125d425c',
 ] as const;
+export const octopImage='sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7';
 export const openCodeImage='sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c';
 const labelKeys = {
   organizationId: 'org.harniqo.organization-id',
@@ -32,6 +33,7 @@ import { gatewayEnvironment, verifyMaterialization } from './configuration.ts';
 import type { MaterializedConfiguration } from './configuration.ts';
 
 export type DockerHermesAuthorityOptions = {
+  octop?: import('../../../packages/adapters/octop/adapter.ts').OctopAdapter;
   opencode?: import('../../../packages/adapters/opencode/adapter.ts').OpenCodeAdapter;
   openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   assignment: AssignmentIdentity;
@@ -61,6 +63,8 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const assignment = Object.freeze(parseAssignmentIdentity(options.assignment));
   const origin = URL.parse(options.nativeOrigin);
   if (process.platform !== 'linux' || !containerIdPattern.test(options.containerId) || !imageIdPattern.test(options.imageId)
+    || (options.octop && (options.opencode || options.openclaw || options.imageId!==octopImage || !options.workspaceDirectory
+      || options.configurationProfile || options.workspaceGateway || Number(origin?.port)!==options.octop.identity.port))
     || (options.opencode && (options.openclaw || options.imageId!==openCodeImage || !options.workspaceDirectory
       || options.configurationProfile || options.workspaceGateway))
     || (options.openclaw && !openClawImages.some(id=>id===options.imageId))
@@ -83,7 +87,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     assignment, containerId, imageId: expectedImage, expiresAt, dockerBinary: docker,
     ...(options.awaitStart ? { awaitStart: true } : {}),
   });
-  const dedicated=options.opencode ?? options.openclaw;
+  const dedicated=options.octop ?? options.opencode ?? options.openclaw;
   const native = dedicated ?? new HermesAdapter({ origin: origin.origin, token: options.nativeToken, timeoutMs: 5000 });
   const nativeToken = options.nativeToken;
   const hostPort = origin.port;
@@ -97,6 +101,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + `"capAdd":{{json .HostConfig.CapAdd}},"capDrop":{{json .HostConfig.CapDrop}},`
     + `"devices":{{json .HostConfig.Devices}},"securityOpt":{{json .HostConfig.SecurityOpt}},`
     + `"privileged":{{json .HostConfig.Privileged}},"mounts":{{json .Mounts}},"filesVersion":{{json (index .Config.Labels "org.harniqo.file-protocol")}},`
+    + (options.octop ? '"logDriver":{{json .HostConfig.LogConfig.Type}},' : '')
     + (dedicated ? '"deviceId":{{json (index .Config.Labels "org.harniqo.device-id")}},'
       + '"modelDigest":{{json (index .Config.Labels "org.harniqo.model-sha256")}},'
       + '"networkId":{{json (index .Config.Labels "org.harniqo.network-id")}},'
@@ -106,7 +111,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + (options.configurationProfile || dedicated ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
       + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
       + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
-    + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : options.opencode ? 4096 : 8642}/tcp")}},"labels":{${labels}}}`;
+    + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : options.opencode ? 4096 : options.octop ? 10014 : 8642}/tcp")}},"labels":{${labels}}}`;
 
   async function inspect(signal: AbortSignal): Promise<ContainerState> {
     let output: string;
@@ -156,6 +161,10 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       // Hermes-only workspace images omit all OpenClaw runtime modules.
       const {verifyOpenClawRuntime}=await import('./openclaw-runtime.ts');
       await verifyOpenClawRuntime(value,options.workspaceDirectory,options.openclaw,options.nativeToken);
+    }
+    if (options.octop && !options.stopOnly) {
+      const {verifyOctopRuntime}=await import('./octop-runtime.ts');
+      await verifyOctopRuntime(value,options.workspaceDirectory!,options.octop,options.nativeToken);
     }
     if (options.opencode && !options.stopOnly) {
       const {verifyOpenCodeRuntime}=await import('./opencode-runtime.ts');

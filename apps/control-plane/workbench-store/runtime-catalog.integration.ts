@@ -4,17 +4,18 @@ import { Client } from 'pg';
 import contract from '../../../packages/contracts/schemas/contract.schema.json' with {type:'json'};
 
 export async function registerFixture(ownerUrl:URL, option:{harness_release_id:string;adapter_release_id:string;image_digest:string},
-  profile:'dedicated'|'workspace_vm', legacy?:string[], harness:'hermes'|'openclaw'|'opencode'='hermes') {
+  profile:'dedicated'|'workspace_vm', legacy?:string[], harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes') {
   const {manageRuntime,verifyRelease}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
   const url='https://example.invalid/fixture';
-  const subject={id:randomUUID(),harness,harness_release_id:option.harness_release_id,harness_version:harness==='openclaw'?'2026.10.8':harness==='opencode'?'1.19.5':'fixture',
+  const subject={id:randomUUID(),harness,harness_release_id:option.harness_release_id,harness_version:harness==='openclaw'?'2026.10.8':harness==='opencode'?'1.19.5':harness==='octop'?'1.0.3b1':'fixture',
     adapter_release_id:option.adapter_release_id,adapter_version:'fixture',image_digest:option.image_digest,
     harness_source:url,adapter_source:url,image_source:url,license:'MIT',integration_mode:'managed_native',profile,
-    stop_guarantee:profile==='dedicated'?'logical_turn':'workspace_vm',configuration_schema:'ConfigurationOption'};
+    stop_guarantee:harness==='octop'?'request_acknowledged':profile==='dedicated'?'logical_turn':'workspace_vm',configuration_schema:'ConfigurationOption'};
   const id=randomUUID(), suite='fixture',tested_at='2026-12-01T00:00:00Z';
   const passed=['new_session','files','reliable_stop','native_resume','clarification','branching'];
   if (harness==='openclaw') passed.splice(3,3,'native_resume','usage','tool_approval');
   if (harness==='opencode') passed.splice(3,3,'native_resume','usage','tool_approval');
+  if (harness==='octop') passed.splice(1,5,'native_resume');
   if (!legacy) passed.push('tool_approval');
   const report=JSON.stringify({subject,suite,passed,tested_at,result:'passed'});
   const evidence=[{id,suite,tested_at,passed,report_sha256:createHash('sha256').update(report).digest('hex')}];

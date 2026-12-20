@@ -18,20 +18,20 @@ export function targetFixture({organizationId,principalId,epoch}:DedicatedEnviro
 }
 
 export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  options:{harness:'openclaw';approval:boolean}|{harness:'opencode';session:string;approval?:boolean}) {
+  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean}) {
   const {organizationId,principalId,epoch}=env;
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
   const approval=options.approval===true;
-  const turns=harness==='opencode'?4:2;
+  const turns=harness==='openclaw'?2:4;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
     await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
       VALUES(${organizationId},${projectId},${principalId},true,true,${approval})`.execute(tx);
     await sql`INSERT INTO harniqo.run_targets(organization_id,project_id,principal_id,session_id,workspace_id,deployment_id,
-      deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,harness,output_approval,opencode_session_id)
+      deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,harness,output_approval,opencode_session_id,octop_thread_id)
       VALUES(${organizationId},${projectId},${principalId},${sid},${b.workspaceId},${deployment},'独立网关',${b.deploymentRevisionId},
-        ${b.configurationRevisionId},${b.inputSnapshotId},${b.budgetPolicyId},${b.executionTargetId},${harness},${approval},${opencodeSessionId})`.execute(tx);
+        ${b.configurationRevisionId},${b.inputSnapshotId},${b.budgetPolicyId},${b.executionTargetId},${harness},${approval},${opencodeSessionId},${options.harness==='octop'?options.session:null})`.execute(tx);
     await sql`INSERT INTO harniqo.hermes_execution_bindings(organization_id,project_id,principal_id,execution_target_id,
       deployment_revision_id,workspace_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,enabled)
       VALUES(${organizationId},${projectId},${principalId},${b.executionTargetId},${b.deploymentRevisionId},${b.workspaceId},
@@ -42,7 +42,7 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
       VALUES(${organizationId},${projectId},${b.budgetPolicyId},${turns},1)`.execute(tx);
   });
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
-    image_digest:harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',
+    image_digest:harness==='octop'?'sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7':harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',
     [organizationId,projectId,sid,b.deploymentRevisionId],harness);
 }
 

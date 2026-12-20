@@ -16,7 +16,7 @@ function observation(attemptId: string, tokens?: Record<string, number>) {
     model: 'test-model', recorded_at: at, ...(tokens && { tokens }) };
 }
 
-async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>, harness: 'hermes' | 'opencode' = 'hermes') {
+async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>, harness: 'hermes' | 'opencode' | 'octop' = 'hermes') {
   const workspace = new DesktopWorkbench('https://business.example.invalid', 'test-token', Date.now() + 60_000,
     async (input, init = {}) => {
       const url = new URL(String(input));
@@ -40,6 +40,14 @@ async function fixture(usage: (url: URL, init: RequestInit) => Response | Promis
   assert.ok((await workspace.history(deployment, undefined)).ok);
   return workspace;
 }
+
+test('Octop service targets retain unknown counters and cost',async()=>{
+  const workspace=await fixture(()=>Response.json({run_id:run,records:[observation(first)],next_cursor:null}),'octop');
+  const page=await workspace.usage(run,undefined);
+  assert.ok(page.ok);
+  assert.equal(page.records[0]!.measurement.source,'unavailable');
+  assert.equal(page.records[0]!.cost,'unknown');
+});
 
 test('OpenCode deployments expose native message totals without inventing an input/output split', async () => {
   const entry = { ...observation(first, { total: 15 }), source: 'opencode_message_usage' };

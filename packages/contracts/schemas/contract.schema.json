@@ -3576,7 +3576,8 @@
           "enum": [
             "hermes",
             "openclaw",
-            "opencode"
+            "opencode",
+            "octop"
           ]
         },
         "organization_id": {

@@ -256,3 +256,130 @@ for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
     await assert.rejects(code.publish(root,registry),/TARGET_BINDING_MISMATCH/u);
   } finally {await service.close();adapter.close();}
 });
+
+import { createServer } from 'node:http';
+import * as octop from './octop-provision.mjs';
+import { octopImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
+import { openOctopRuntime, verifyOctopRuntime } from '../../apps/runner/hermes-connector/octop-runtime.ts';
+
+for (const stopped of [true,false]) test('Octop prepares a private expert and publishes only after writer exit: '+stopped,async t=>{
+  const {root,run,spec,put,calls,secret}=await setup(t,false);
+  const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
+  const seed=await load('seed.json');
+  seed.profile.harness='octop';
+  await rename(join(root,'seed.json'),join(root,'seed-input.json'));
+  await put('seed-input.json',JSON.stringify(seed));
+  spec.imageId=octopImage;
+  spec.nativePort=10085;
+  await put('deployment.json',JSON.stringify(spec));
+  const thread=randomUUID(),user={id:7,username:'harniqo-runner',role:'user'};
+  const agent={agent_id:'expert',user_id:7,is_owner:true,is_shared:false,bootstrap_pending:false,kind:'expert',
+    mcp_servers:[],knowledge_base_ids:[],skill_package_ids:[],default_model:'harniqo/fixture-model'};
+  const wizard=randomUUID(),admin=randomUUID(),access=randomUUID();
+  let password,created=0,disabled=false;
+  const server=createServer(async(req,res)=>{
+    const send=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json',connection:'close'});res.end(JSON.stringify(data));};
+    const chunks=[];
+    for await(const part of req) chunks.push(part);
+    const body=chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{};
+    const auth=req.headers.authorization;
+    switch(req.method+' '+req.url) {
+      case 'GET /api/health':return send({ok:true});
+      case 'GET /api/setup/status':return send({database_bound:false,setup_required:true});
+      case 'POST /api/setup/database':return send({});
+      case 'POST /api/setup/verify-password':return send({wizard_token:wizard});
+      case 'POST /api/setup/initial-admin':
+        assert.equal(auth,'Bearer '+wizard);
+        return send({access_token:admin},201);
+      case 'POST /api/admin/providers':
+        assert.equal(auth,'Bearer '+admin);
+        assert.equal(body.api_key,secret);
+        return send({},201);
+      case 'POST /api/users':
+        assert.equal(auth,'Bearer '+admin);
+        assert.equal(body.role,'user');
+        password=body.password;
+        return send(user,201);
+      case 'POST /api/auth/login':
+        assert.equal(body.password,password);
+        return send({access_token:access,user});
+    }
+    if(auth!=='Bearer '+access) return send({},403);
+    switch(req.method+' '+req.url) {
+      case 'GET /api/auth/me':return send(user);
+      case 'POST /api/agents':return send(agent,201);
+      case 'GET /api/agents/expert':return send(agent);
+      case 'PUT /api/agents/expert/workspace/file?path=.bootstrapped':return send({});
+      case 'GET /api/agents/expert/tool-settings':
+        return send({tools:[{name:'write',source:'builtin',enabled:!disabled,disableable:true}]});
+      case 'PUT /api/agents/expert/tool-settings':
+        disabled=body.disabled_builtin.includes('write');
+        return send({});
+      case 'POST /api/agents/expert/reload':return send(undefined,204);
+      case 'POST /api/agents/expert/threads':created++;return send({thread_id:thread},201);
+      case 'GET /api/agents/expert/threads/'+thread+'/history?limit=200':
+        return send({thread_id:thread,messages:[],has_more:false,history_loading:false,turn_active:false,hitl_pending:null});
+      default:return send({},404);
+    }
+  });
+  t.after(()=>server.close());
+  const docker=async(...args)=>{
+    if (!['start','stop','inspect'].includes(args[0])) return run(...args);
+    calls.push(args);
+    if (args[0]==='start') {
+      await put('home/octop-login.txt',randomUUID());
+      await new Promise((resolve,reject)=>server.once('error',reject).listen(spec.nativePort,'127.0.0.1',resolve));
+    }
+    return args[0]==='inspect'?'c'.repeat(64)+(stopped?' false 0':' true 5'):'c'.repeat(64);
+  };
+  const verify=async(config,options)=>{
+    const args=calls.find(args=>args[0]==='create');
+    assert.ok(args.includes('127.0.0.1:10085:10014'));
+    const facts={entrypoint:[args[args.indexOf('--entrypoint')+1]],cmd:args.slice(args.indexOf(octopImage)+1),
+      logDriver:args[args.indexOf('--log-driver')+1],workdir:'/data',
+      user:args[args.indexOf('--user')+1],network:spec.networkId,networkId:spec.networkId,
+      modelDigest:args.find(a=>a.startsWith('org.harniqo.model-sha256=')).split('=')[1],
+      ports:{'10014/tcp':[]},publishAll:false,tmpfs:{'/tmp':'rw'},
+      mounts:args.filter(a=>a.startsWith('type=bind')).map(a=>{
+        const [,src,dst,mode]=a.split(',');
+        return {Type:'bind',Source:src.slice(4),Destination:dst.slice(4),RW:mode!=='readonly'};
+      })};
+    const client=openOctopRuntime(config.octop,options);
+    try {
+      const check=changes=>verifyOctopRuntime({...facts,...changes},config.workspaceDirectory,client,password);
+      await check({});
+      for(const change of [{logDriver:'json-file'},{cmd:[]},{modelDigest:randomUUID()},{network:'host'}]) {
+        await assert.rejects(check(change));
+      }
+    } finally {client.close();}
+    return true;
+  };
+  if (!stopped) {
+    await assert.rejects(octop.provision(root,{run:docker,verify}),/STOP_UNCONFIRMED/u);
+    for(const name of ['seed.json','worker-target.json','connector.json']) await assert.rejects(load(name),{code:'ENOENT'});
+    return;
+  }
+  const result=await octop.provision(root,{run:docker,verify});
+  assert.equal(created,1);
+  assert.equal(result.nativeSessionId,'octop:'+thread);
+  const config=await load('connector.json');
+  assert.equal((await load('seed.json')).profile.octopThreadId,thread);
+  const visible=JSON.stringify([config,await load('worker-target.json'),calls,result]);
+  for(const value of [password,admin,access,secret,wizard]) assert.ok(!visible.includes(value));
+  const registry=join(root,'registry');
+  await mkdir(registry,{mode:0o700});
+  const adapter=openOctopRuntime(config.octop,{...config,token:password,timeoutMs:config.runDeadlineMs,origin:config.nativeOrigin});
+  const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
+  const refuse=async()=>{throw Error('unexpected command');};
+  const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
+    stateDirectory:config.stateDirectory,hermes:adapter,harness:'octop',authority:{ready:async()=>true,authorize:refuse,
+      authorizeStop:refuse,requestStop:refuse,confirmTerminal:refuse,hasNativeSession:refuse}});
+  try {
+    await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
+    assert.equal((await octop.publish(root,registry)).registered,true);
+    assert.equal((await load('registry/'+result.runtimeInstanceId+'.json')).harness,'octop');
+    seed.profile.octopThreadId=randomUUID();
+    await put('seed.json',JSON.stringify(seed));
+    await assert.rejects(octop.publish(root,registry),/TARGET_BINDING_MISMATCH/u);
+  } finally {await service.close();adapter.close();}
+});

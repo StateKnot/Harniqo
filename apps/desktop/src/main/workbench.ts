@@ -83,7 +83,7 @@ function identifier(value: unknown): string {
 
 function parseTarget(value: unknown): Target {
   const target = object(value);
-  if ((target.harness !== 'hermes' && target.harness !== 'openclaw' && target.harness !== 'opencode') || typeof target.name !== 'string' || !target.name.trim()
+  if ((target.harness !== 'hermes' && target.harness !== 'openclaw' && target.harness !== 'opencode' && target.harness !== 'octop') || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
     || (target.has_previous_sessions !== undefined && typeof target.has_previous_sessions !== 'boolean')

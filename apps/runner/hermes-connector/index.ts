@@ -43,14 +43,14 @@ export type ConnectorAuthority = {
 };
 
 export type HermesConnectorOptions = {
-  harness?: 'hermes'|'openclaw'|'opencode';
+  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
   tls: { key: string | Buffer; cert: string | Buffer; ca: string | Buffer };
   controllerFingerprint256: string;
   binding: ConnectorBinding;
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
-  hermes: {readonly outputApproval?:boolean;
+  hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
     recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
     approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
@@ -129,12 +129,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   if (Object.keys(binding).length !== Object.keys(validBinding).length - (binding.inputSnapshotId ? 5 : 6)) {
     throw new HermesConnectorError('invalid_configuration');
   }
+  if (options.harness==='octop' && (options.workspaceDirectory || !options.hermes.nativeSessionId?.startsWith('octop:'))) {
+    throw new HermesConnectorError('invalid_configuration');
+  }
   const outputApproval=options.hermes.outputApproval===true;
   if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode') || !options.hermes.approvedFile || !options.hermes.respondApproval
     || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
   if (options.harness==='opencode' && outputApproval!==!!options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
   const journal = new ConnectorJournal(options.stateDirectory);
-  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
+  const files = options.workspaceDirectory && options.harness!=='octop' ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
     outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined) : undefined;
   const outputLimit = options.maxOutputBytes === undefined ? undefined :
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
@@ -153,6 +156,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   let closing: Promise<void> | undefined;
 
   const bound = (assignment: AssignmentIdentity) =>
+    (options.harness!=='octop' || assignment.nativeSessionId===options.hermes.nativeSessionId) &&
     (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => key === 'inputSnapshotId' || assignment[key] === binding[key]);
   async function reclaimFiles(assignment: AssignmentIdentity, signal: AbortSignal): Promise<boolean> {
     if (!files || !bound(assignment)) return false;
@@ -230,7 +234,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
     // Never admit or renew execution during a receipt lookup.
     if (message.operation === 'lookup_start') {
-      if ((options.harness==='openclaw' || options.harness==='opencode') && options.hermes.recoverStart && completed?.phase==='starting'
+      if ((options.harness==='openclaw' || options.harness==='opencode' || options.harness==='octop') && options.hermes.recoverStart && completed?.phase==='starting'
         && completed.startHash===message.payload.requestSha256 && !completed.stopRequested && !completed.nativeRunId) {
         const expiry=await grantExpiry(assignment,signal,true);
         if (expiry===undefined) throw new HermesConnectorError('access_denied');
@@ -564,7 +568,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
             return;
           }
         }
-        if (options.harness!=='opencode' || !(error instanceof NativeFault) || !bound(assignment)
+        if ((options.harness!=='opencode' && options.harness!=='octop') || !(error instanceof NativeFault) || !bound(assignment)
           || !['open','assert_live','has_native_session','attach','start','lookup_start','prepare_inputs','write_input','seal_inputs'].includes(operation)) throw error;
         const prior=journal.read(assignment);
         if (prior?.nativeRunId || (prior?.startHash && !prior.refusal && operation!=='start')

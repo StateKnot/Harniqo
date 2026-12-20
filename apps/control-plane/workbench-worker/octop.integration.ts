@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { Kysely } from 'kysely';
+import { OctopAdapter } from '../../../packages/adapters/octop/adapter.ts';
+import { openOctopFixture } from '../../runner/hermes-connector/octop.fixture.ts';
+import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
+import { targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { loadHermesWorker } from '../hermes-worker-runtime.ts';
+
+export async function verifyOctop(owner:Kysely<unknown>,env:DedicatedEnvironment) {
+  const server=await openOctopFixture();
+  try {await exercise(owner,env,server);}
+  finally {server.close();}
+}
+
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Awaited<ReturnType<typeof openOctopFixture>>) {
+  const {organizationId,http,bearer}=env;
+  const target=targetFixture(env);
+  const {b,projectId,sid,deployment}=target;
+  const service=server.connect();
+  const thread=await service.provision(AbortSignal.timeout(3000));
+  await publishTarget(owner,env,target,{harness:'octop',session:thread});
+  const dir=join(env.temp,'octop-connector-'+sid);
+  await mkdir(dir,{mode:0o700});
+  initializeConnectorState(dir);
+  const native=new OctopAdapter({service,binding:b,thread,stateDirectory:dir,timeoutMs:15000});
+  const cert=await readFile(env.certPath),key=await readFile(env.keyPath);
+  const grant=async()=>({expiresAt:Date.now()+30000});
+  const connector=openHermesConnector({tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'octop',hermes:native,
+    controllerFingerprint256:new X509Certificate(cert).fingerprint256,authority:{
+      ready:signal=>native.healthy(signal),authorize:grant,authorizeStop:grant,
+      requestStop:async(identity,nativeRunId,signal)=>{
+        await native.abort(nativeRunId,identity.nativeSessionId,signal);
+        const servedModel=native.writerExited(nativeRunId,identity.nativeSessionId);
+        return {nativeRunId,writerExited:true,...(servedModel?{servedModel}:{})};
+      },
+      hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
+      confirmTerminal:async()=>null,
+    }});
+  let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      connector.server.once('error',reject);
+      connector.server.listen(10079,'127.0.0.1',resolve);
+    });
+    const configPath=join(env.temp,'octop-worker.json');
+    await writeFile(configPath,JSON.stringify({targets:[{binding:b,harness:'octop',origin:'https://127.0.0.1:10079',
+      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
+    worker=await loadHermesWorker(configPath,env.workerDatabase);
+    const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
+    const sessions=path+'/sessions/'+sid;
+    const deployments=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
+    assert.equal(deployments.deployments.find(d=>d.id===deployment)?.harness,'octop');
+    const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
+      input_snapshot_id:b.inputSnapshotId as string,budget_policy_id:b.budgetPolicyId};
+    const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
+    for (const unsupported of ['tool_approval','files','usage']) assert.equal((await send('blocked',[unsupported])).status,422);
+    for (const n of [1,2,3,4]) {
+      server.settings.hold=n===3;
+      if (n===4) server.settings.served='other';
+      const sent=await send('指令'+n,[n===1?'new_session':'native_resume']);
+      assert.equal(sent.status,202);
+      const {run_id}=await sent.json() as {run_id:string};
+      const run=path+'/runs/'+run_id;
+      assert.equal((await http(run,env.other)).status,403);
+      const deadline=Date.now()+12000;
+      let stopped=false;
+      for (;;) {
+        const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {
+          run:{state:string;revision:number};output?:{text:string};recovery?:{category:string}};
+        const {state,revision}=snapshot.run;
+        if (n===3 && state==='running' && !stopped) {
+          const stop=await http(run+'/stop',bearer,{reason:'user_requested',expected_run_revision:revision},randomUUID());
+          assert.equal(stop.status,202);
+          stopped=true;
+        }
+        if (['succeeded','cancelled','failed'].includes(state)) {
+          assert.equal(state,n===4?'failed':n===3?'cancelled':'succeeded');
+          if (n<=2) {
+            assert.equal(snapshot.output?.text,'reply-'+n);
+            assert.partialDeepStrictEqual(snapshot,{run:{native_session:{native_id:native.nativeSessionId}}});
+            assert.partialDeepStrictEqual(await (await http(run+'/usage',bearer)).json(),
+              {records:[{source:'unavailable',precision:'unknown'}]});
+          } else {
+            assert.equal(snapshot.output?.text,'');
+            assert.doesNotMatch(JSON.stringify(snapshot),/reply-|private/u);
+            if (n===4) assert.equal(snapshot.recovery?.category,'model_mismatch');
+          }
+          break;
+        }
+        assert.ok(Date.now()<deadline,'Octop '+n+' remained '+state);
+        await delay(40);
+      }
+    }
+    assert.equal(server.settings.creates,1);
+    assert.equal(server.settings.cancels,1);
+    assert.deepEqual(server.settings.calls.map(c=>c.text),['指令1','指令2','指令3','指令4']);
+  } finally {
+    await worker?.stop();
+    await connector.close();
+    native.close();
+  }
+}

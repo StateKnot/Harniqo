@@ -2,9 +2,13 @@
 
 M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确定的生命周期。M1-06 已实现公开的身份发现，其他接口按任务清单交付。[契约 manifest](manifest.json) · [控制面身份发现](../../apps/control-plane/README.md)
 
-## OpenCode 失败诊断
+## OpenCode 与 Octop 失败诊断
 
-工作台在失败事件 `run.status_changed.payload.reason` 与任务快照 `recovery.category` 中使用相同分类。`native_authorization` 指 Server 拒绝请求，`model_authorization` 指模型提供方拒绝请求，`model_mismatch` 指原生模型与部署绑定不一致，`file_boundary` 指工作区或输出审批边界不符。客户端使用本地文案。分类不携带原生异常、凭据或路径。回执丢失时仍须等待状态核对，不能把它解释为已确认拒绝。
+工作台在失败事件 `run.status_changed.payload.reason` 与任务快照 `recovery.category` 中使用相同分类。`native_authorization` 指原生服务拒绝请求，`model_authorization` 指模型提供方拒绝请求，`model_mismatch` 指原生模型与部署绑定不一致，`file_boundary` 指工作区或输出审批边界不符。客户端使用本地文案。分类不携带原生异常、凭据或路径。回执丢失时仍须等待状态核对，不能把它解释为已确认拒绝。
+
+## Octop 完整服务目标
+
+工作台以 `harness=octop` 标记完整服务，`native_session.native_id` 使用 `octop:` 加绑定的线程标识。预览配置仅接受有对应发布证据的 `new_session` 和 `native_resume`。未取得单轮计数时，用量记录为 `source=unavailable` 和 `precision=unknown`。底层 Harness SDK 和外部 ACP 委派不使用这一部署标识。
 
 ## 工具审批
 

@@ -285,7 +285,8 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
       SELECT r.organization_id, r.project_id, r.principal_id, r.id, ${attemptId}, b.workspace_id,
         b.execution_target_id, b.deployment_revision_id, b.runtime_instance_id, b.harness_release_id,
         b.platform_epoch, b.instance_generation,
-        CASE t.harness WHEN 'opencode' THEN t.opencode_session_id
+        CASE t.harness WHEN 'octop' THEN 'octop:' || t.octop_thread_id
+          WHEN 'opencode' THEN t.opencode_session_id
           WHEN 'openclaw' THEN 'agent:main:harniqo-' || r.session_id::text
           WHEN 'hermes' THEN 'harniqo_' || r.session_id::text END
       FROM harniqo.runs r JOIN harniqo.run_targets t USING(organization_id,project_id,principal_id,session_id)
@@ -366,7 +367,8 @@ export function recordRetiredRefusal(db:Db,job:HermesJob,attemptId:string,reason
     if (!attempt.bindingCurrent || attempt.nativeRunId) return false;
     const released=await sql`UPDATE harniqo.hermes_attempts a SET released_at=statement_timestamp()
       FROM harniqo.run_targets t WHERE a.run_id=${job.runId} AND a.attempt_id=${attemptId} AND a.released_at IS NULL
-        AND a.native_run_id IS NULL AND t.harness='opencode' AND t.opencode_session_id=a.native_session_id
+        AND a.native_run_id IS NULL AND ((t.harness='opencode' AND t.opencode_session_id=a.native_session_id)
+          OR (t.harness='octop' AND 'octop:' || t.octop_thread_id=a.native_session_id))
         AND (a.organization_id,a.project_id,a.principal_id,a.workspace_id)=(t.organization_id,t.project_id,t.principal_id,t.workspace_id)
       RETURNING a.attempt_id`.execute(tx);
     if (released.rows.length!==1) return false;

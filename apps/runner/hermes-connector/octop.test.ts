@@ -1,86 +1,19 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { OctopAdapter } from '../../../packages/adapters/octop/adapter.ts';
+import { expert, openOctopFixture, thread } from './octop.fixture.ts';
 import { test, type TestContext } from 'node:test';
-import { OctopService, emptyThread } from '../../../packages/adapters/octop/service.ts';
+import { emptyThread } from '../../../packages/adapters/octop/service.ts';
 
-type Json=Record<string,unknown>;
-const expert={port:10078,userId:7,username:'dedicated',password:randomUUID(),agentId:'reviewer',provider:'primary',model:'test-model'};
-const thread=randomUUID();
-const token=randomUUID();
 const message=(role:string,text:string)=>({role,content:[{type:'text',text}]});
 async function fixture(t:TestContext) {
-  const settings={
-    owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
-    model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
-    calls:[] as Json[],lines:[] as Json[],creates:0,closed:0,delayed:false
-  };
-  const server=createServer(async (req,res)=>{
-    const send=(value:Json,status=200)=>{res.writeHead(status,{'Content-Type':'application/json',Connection:'close'});res.end(JSON.stringify(value));};
-    if (req.url==='/api/auth/login' && req.method==='POST') {
-      const parts:Buffer[]=[];
-      for await (const part of req) parts.push(part);
-      const {username,password}=JSON.parse(Buffer.concat(parts).toString());
-      if (username!==expert.username || password!==expert.password) return send({message:'secret-body'},401);
-      return send({user:{id:expert.userId},access_token:token});
-    }
-    if (req.headers.authorization!=='Bearer '+token) return send({},403);
-    switch (req.url) {
-      case '/api/auth/me':return send({id:settings.wrongUser?8:7,username:'dedicated'});
-      case '/api/agents/reviewer':return send({agent_id:'reviewer',kind:'expert',is_owner:settings.owned,
-        user_id:7,is_shared:settings.shared,default_model:'primary/'+settings.model,
-        bootstrap_pending:false,skill_package_ids:[],knowledge_base_ids:[],mcp_servers:[]});
-      case '/api/agents/reviewer/tool-settings':return send({tools:[{source:'builtin',enabled:settings.tools,disableable:true}]});
-      case '/api/agents/reviewer/threads':
-        if (req.method!=='POST') break;
-        settings.creates++;
-        return send({thread_id:thread},201);
-      case '/api/agents/reviewer/threads/'+thread+'/history?limit=200':
-        if (settings.delayed && settings.calls.length) {
-          settings.delayed=false;
-          return send({thread_id:thread,history_loading:false,turn_active:false,has_more:false,hitl_pending:null,messages:[]});
-        }
-        return send({thread_id:thread,history_loading:false,turn_active:settings.active,
-          has_more:false,hitl_pending:settings.paused?{}:null,messages:settings.lines});
-    }
-    return send({},404);
-  });
-  await new Promise<void>((resolve,reject)=>{
-    server.once('error',reject);
-    server.listen(expert.port,'127.0.0.1',resolve);
-  });
-  t.after(()=>{server.close();server.closeAllConnections();});
-  class Socket extends EventTarget {
-    close(){settings.closed++;}
-    frame(data:Json) {
-      queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)})));
-    }
-    send(raw:string) {
-      const data=JSON.parse(raw);
-      if (data.type==='subscribe') {
-        this.frame({type:'turn_status',thread_id:data.thread_id,active:false});
-        return;
-      }
-      settings.calls.push(data);
-      if (settings.broken) {this.dispatchEvent(new Event('close'));return;}
-      if (settings.err) this.frame({type:'error',message:'secret-body'});
-      if (!settings.omit) this.frame({type:'updates',thread_id:settings.unbound?'another':thread,
-        data:{response_metadata:{model_name:settings.served}}});
-      if (settings.changed) settings.lines[0]=message('user','other');
-      settings.lines.push(message('user',data.text),{role:'assistant',content:[
-        {type:'thinking',thinking:'private'},{type:'text',text:'reply-'+settings.calls.length}]});
-      this.frame({type:'done'});
-    }
-  }
-  function connect(password:string=expert.password) {
-    return new OctopService({...expert,password},url=>{
-      if (url!=='ws://127.0.0.1:10078/api/agents/reviewer/chat/ws?token='+token) throw Error('unexpected socket');
-      const socket=new Socket();
-      queueMicrotask(()=>socket.dispatchEvent(new Event('open')));
-      return socket as unknown as WebSocket;
-    });
-  }
-  return {settings,connect,signal:AbortSignal.timeout(6000)};
+  const server=await openOctopFixture();
+  t.after(server.close);
+  return server;
 }
 
 test('owned expert uses a single native thread across two commands and reconnects',async t=>{
@@ -99,6 +32,20 @@ test('owned expert uses a single native thread across two commands and reconnect
   assert.deepEqual(s.calls,['hello','继续'].map(text=>({type:'user_turn',thread_id:thread,text,
     default_model:'primary/test-model',skills:[],mcp_servers:[],knowledge_base_ids:[],
     conversation_mode:'ask',reasoning_mode:'disabled'})));
+});
+
+test('readiness revalidates access without resending credentials on every poll',async t=>{
+  const {settings,connect,signal}=await fixture(t);
+  const service=connect();
+  await service.healthy(signal);
+  await service.healthy(signal);
+  assert.equal(settings.logins,1);
+  settings.revoked=true;
+  await assert.rejects(service.command(thread,emptyThread,'login',signal),/authorization_failed/u);
+  settings.revoked=false;
+  await service.healthy(signal);
+  assert.equal(settings.logins,2);
+  assert.equal(settings.calls.length,0);
 });
 
 test('changed user, expert, model, tool scope, pending approval or active thread cannot receive commands',async t=>{
@@ -131,3 +78,110 @@ for (const field of ['err','unbound','omit','broken','changed','served'] as cons
     assert.equal(s.creates,0);
   });
 }
+
+async function runtime(t:TestContext) {
+  const {settings,connect,signal}=await fixture(t);
+  const stateDirectory=realpathSync(mkdtempSync(join(tmpdir(),'octop-')));
+  const binding={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID(),workspaceId:randomUUID(),
+    executionTargetId:randomUUID(),deploymentRevisionId:randomUUID(),configurationRevisionId:randomUUID(),
+    budgetPolicyId:randomUUID(),runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),instanceGeneration:1};
+  const input={text:'第一条指令',nativeSessionId:'octop:'+thread,idempotencyKey:randomUUID()};
+  let client:OctopAdapter|undefined;
+  function open(generation=1) {
+    client?.close();
+    return client=new OctopAdapter({service:connect(),binding:{...binding,instanceGeneration:generation},
+      thread,stateDirectory,timeoutMs:4000});
+  }
+  async function observe(id:string) {
+    for (;;) {
+      signal.throwIfAborted();
+      const result=await client!.inspect(id,input.nativeSessionId,signal);
+      if (result.status!=='running') return result;
+      await delay(5);
+    }
+  }
+  t.after(()=>{client?.close();rmSync(stateDirectory,{recursive:true,force:true});});
+  return {settings,input,signal,open,observe};
+}
+
+test('the bound Attempt and verified result survive restart and gate the next writer',async t=>{
+  const {settings:s,input,signal,open,observe}=await runtime(t);
+  const first=open(),session=input.nativeSessionId;
+  await first.attach(session);
+  const {nativeRunId:id}=await first.start(input);
+  const result=await observe(id);
+  assert.equal(result.status,'completed');
+  assert.equal(result.output,'reply-1');
+  const next=open();
+  assert.equal(await next.recoverStart(session,input.idempotencyKey,signal),id);
+  assert.deepEqual(await next.start(input),{nativeRunId:id,replayed:true});
+  await assert.rejects(next.start({...input,text:'不同指令'}),/conflict/u);
+  assert.deepEqual(await observe(id),result);
+  assert.equal(await next.readReply(result),'reply-1');
+  assert.equal(await next.readReply({...result,output:'replacement'}),undefined);
+  await assert.rejects(next.start({...input,idempotencyKey:randomUUID()}),/not_stopped/u);
+  assert.equal(next.writerExited(id,session),expert.model);
+  await next.attach(session);
+  const second=await next.start({...input,idempotencyKey:randomUUID(),text:'继续'});
+  assert.equal((await observe(second.nativeRunId)).status,'completed');
+  assert.equal(s.calls.length,2);
+  assert.throws(()=>open(2),/binding_mismatch/u);
+});
+
+test('restart between WS completion and REST history recovers only the matching reply',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t);
+  s.unreadable=true;
+  const {nativeRunId:id}=await open().start(input);
+  await assert.rejects(observe(id),/request_failed/u);
+  open();
+  s.unreadable=false;
+  const saved=s.lines[0]!;
+  s.lines[0]=message('user','another');
+  await assert.rejects(observe(id),/reply_unconfirmed/u);
+  s.lines[0]=saved;
+  assert.equal((await observe(id)).status,'completed');
+  assert.equal(s.calls.length,1);
+});
+
+test('a lost socket cannot convert history into proof of model or resend an unknown turn',async t=>{
+  const {settings:s,input,signal,open,observe}=await runtime(t);
+  s.broken=true;
+  const {nativeRunId:id}=await open().start(input);
+  s.lines.push(message('user',input.text),message('assistant','unproven'));
+  const next=open();
+  assert.equal((await observe(id)).status,'unknown');
+  assert.equal(await next.abort(id,input.nativeSessionId,signal),false);
+  assert.equal((await observe(id)).status,'stopping');
+  next.writerExited(id,input.nativeSessionId);
+  assert.equal((await observe(id)).status,'cancelled');
+  assert.equal(await next.hasNativeSession(input.nativeSessionId,signal),false);
+  assert.equal(s.cancels,0);
+  assert.equal(s.calls.length,1);
+});
+
+test('cancel only targets the live socket and requires independent writer exit',async t=>{
+  const {settings:s,input,signal,open,observe}=await runtime(t);
+  s.hold=true;
+  const client=open(),session=input.nativeSessionId;
+  const {nativeRunId:id}=await client.start(input);
+  await assert.rejects(client.abort(id,session+'other',signal),/session_mismatch/u);
+  assert.equal(await client.abort(id,session,signal),true);
+  assert.equal(await client.abort(id,session,signal),false);
+  assert.equal((await observe(id)).status,'stopping');
+  client.writerExited(id,session);
+  assert.equal((await observe(id)).status,'cancelled');
+  const next=await client.start({...input,idempotencyKey:randomUUID()});
+  assert.equal(await client.abort(id,session,signal),false);
+  assert.equal((await client.inspect(next.nativeRunId,session)).status,'running');
+  assert.equal(s.cancels,1);
+});
+
+test('an actual model change is a durable failure without response content',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t);
+  s.served='other';
+  const {nativeRunId}=await open().start(input);
+  const result=await observe(nativeRunId);
+  assert.deepEqual(result,{nativeRunId,nativeSessionId:input.nativeSessionId,status:'failed',diagnostic:'model_mismatch'});
+  open();
+  assert.deepEqual(await observe(nativeRunId),result);
+});
