@@ -149,7 +149,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/039-native-log.sql', './workbench-store/040-runner-native-log.sql',
       './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
-      './workbench-store/046-output-approvals.sql',
+      './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -600,6 +600,38 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         { binding: { ...denial.binding, lease_generation: denial.binding.lease_generation + 1 } }, { expected_request_revision: 2 }]) {
         assert.equal((await http(url, otherPrincipal, { ...denial, ...mismatch }, randomUUID())).status, 410);
       }
+      // Roll each fence back against the same parked writer. No synthetic
+      // decision can reach the connector while the worker is offline.
+      await owner.transaction().execute(async tx => {
+        await sql`SELECT set_config('app.organization_id',${organizationId},true),
+          set_config('app.principal_id',${otherPrincipalId},true)`.execute(tx);
+        const submit = async () => (await sql<{ value: unknown }>`SELECT harniqo.decide_output(
+          ${projectId},${firstApproval.id},${randomUUID()},${JSON.stringify(answer(firstApproval,'allow'))}::jsonb) AS value`
+          .execute(tx)).rows[0]!.value;
+        for (const scenario of ['expire', 'stop', 'revoke', 'changed']) {
+          await sql`SAVEPOINT approval_fence`.execute(tx);
+          if (scenario === 'expire') {
+            await sql`UPDATE harniqo.output_approvals SET expires_at=clock_timestamp()-interval '1 second'
+              WHERE id=${firstApproval.id}`.execute(tx);
+            assert.equal(await submit(), 'INTERACTION_EXPIRED');
+          } else {
+            assert.partialDeepStrictEqual(await submit(), { decision_status: 'accepted' });
+            if (scenario === 'stop') {
+              await sql`UPDATE harniqo.runs SET state='stopping' WHERE id=${receipt.run_id}`.execute(tx);
+            } else if (scenario === 'revoke') {
+              for (const value of [false, true]) await sql`UPDATE harniqo.project_memberships SET can_approve=${value}
+                WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(tx);
+            }
+          }
+          const observed = scenario === 'changed' ? { ...waiting, parametersSha256: '1'.repeat(64) } : waiting;
+          const result = await sql<{ dispatch: unknown }>`SELECT harniqo.sync_output(${receipt.run_id},
+            ${firstApproval.attempt_id},${nativeRunId},${JSON.stringify(observed)}::jsonb,NULL) AS dispatch`.execute(tx);
+          assert.equal(result.rows[0]!.dispatch, null);
+          const state = await sql<{state: string}>`SELECT state FROM harniqo.output_approvals WHERE id=${firstApproval.id}`.execute(tx);
+          assert.equal(state.rows[0]!.state, scenario === 'expire' ? 'expired' : 'superseded');
+          await sql`ROLLBACK TO SAVEPOINT approval_fence`.execute(tx);
+        }
+      });
       const keys = [randomUUID(), randomUUID()];
       const responses = await Promise.all(keys.map(k => http(url, otherPrincipal, denial, k)));
       assert.deepEqual(responses.map(r => r.status).sort(), [202, 410]);

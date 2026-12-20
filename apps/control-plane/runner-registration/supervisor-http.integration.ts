@@ -102,6 +102,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const nativeId='run_'+randomBytes(16).toString('hex');
     const cancellableId='run_'+randomBytes(16).toString('hex');
     let starts=0,stops=0,cancelProofRequests=0;
+    let approval: import('@harniqo/hermes-adapter').HermesApproval | undefined;
+    const decisions: string[] = [];
     let confirmCancelledWriter=false,allowCompletion=false,stopRequested=false;
     const measured={model:published.option.model,tokens:{input:19,output:4,total:23}};
     const cursors:(number|null)[]=[];
@@ -109,6 +111,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       tls:{cert,key,ca:cert},controllerFingerprint256:new X509Certificate(cert).fingerprint256,
       authority:{ready:async()=>true,configurationDigest:async()=>published.configuration_sha256,
         authorize:async a=>a.runtimeInstanceId===runtimeInstanceId && a.configurationSha256===published.configuration_sha256 ? {expiresAt:Date.now()+15000} : null,
+        authorizeInteraction:async()=>({expiresAt:Date.now()+15000}),
         authorizeStop:async()=>({expiresAt:Date.now()+15000}),hasNativeSession:async()=>true,
         confirmTerminal:async(_a,id)=>{assert.equal(id,nativeId);stops++;return {nativeRunId:id,writerExited:true};},
         requestStop:async(_a,id)=>{
@@ -127,9 +130,11 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         if (!starts) {
           const staged=join(workspace,'harniqo-run-'+input.idempotencyKey,'inputs',uploadedId);
           assert.deepEqual(await readFile(staged),inputBytes);
-          const dest=join(workspace,'harniqo-run-'+input.idempotencyKey,'outputs',output.uploadId);
-          await writeFile(dest+'.data',outputBytes,{mode:0o600});
-          await writeFile(dest+'.json',JSON.stringify(output),{mode:0o600});
+          const attemptId=input.idempotencyKey;
+          const params=[attemptId,output.filename,output.mediaType,output.byteSize,output.sha256];
+          approval={promptId:randomBytes(16).toString('hex'),generation:1,attemptId,
+            filename:output.filename,mediaType:output.mediaType,byteSize:output.byteSize,contentSha256:output.sha256,
+            parametersSha256:createHash('sha256').update(JSON.stringify(params)).digest('hex')};
         }
         starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
         async *followEvents(id,after) {
@@ -144,7 +149,19 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
             for (let seq=5;seq<32;seq++) yield {run_id:id,seq,event:'private'};
           } else if (after===31) yield {run_id:id,seq:32,event:'message.delta',delta:' done'};
         },
-        inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId && stopRequested
+        respondApproval:async(id,_session,prompt,decision)=>{
+          assert.equal(id,nativeId);
+          assert.deepEqual(prompt,approval);
+          decisions.push(decision);
+          assert.equal(decision,'allow');
+          const dest=join(workspace,'harniqo-run-'+prompt.attemptId,'outputs',output.uploadId);
+          await writeFile(dest+'.data',outputBytes,{mode:0o600});
+          await writeFile(dest+'.json',JSON.stringify(output),{mode:0o600});
+          approval=undefined;
+          return {resolved:true};
+        },
+        inspect:async(nativeRunId,nativeSessionId)=>approval ? {nativeRunId,nativeSessionId,status:'waiting_for_approval',approval}
+          : nativeRunId===cancellableId && stopRequested
           ? {nativeRunId,nativeSessionId,status:'cancelled',tokens:{input:7}}
           : nativeRunId===cancellableId || !allowCompletion ? {nativeRunId,nativeSessionId,status:'running'}
           : {nativeRunId,nativeSessionId,status:'completed',output:answer,...measured},
@@ -208,11 +225,26 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         environment_per_second:card.environment_per_second,amount:decimal ? '0.'+decimal : '0'};
     };
     const runUrl=env.projectUrl+'/runs/'+run_id+'?include_output=true';
+    await progress('Runner output approval on assigned native Run',async()=>(await client(runUrl)).run.state==='waiting_approval');
+    const [requestApproval]=(await client(runUrl)).pending_approvals;
+    assert.equal(requestApproval.parameters_sha256,approval?.parametersSha256);
+    assert.equal(requestApproval.tool_call_id,approval?.promptId);
+    assert.equal(requestApproval.runtime_instance_id,runtimeInstanceId);
+    assert.equal(decisions.length,0);
+    await owner.query('UPDATE harniqo.project_memberships SET can_approve=true WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3',
+      [scope.organizationId,scope.projectId,scope.principalId]);
+    await client(env.projectUrl+'/approvals/'+requestApproval.id+'/responses',{decision:'allow',attempt_id:requestApproval.attempt_id,
+      parameters_sha256:requestApproval.parameters_sha256,expected_request_revision:requestApproval.revision,binding:requestApproval.binding},202);
     await progress('in-progress tool and text before native completion',async()=>{
       const events=(await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100')).events;
       return events.some((e:{source?:{type:string}})=>e.source?.type==='tool.completed');
     });
     assert.equal((await client(runUrl)).run.state,'running');
+    assert.deepEqual(decisions,['allow']);
+    const audit=await owner.query('SELECT action FROM harniqo.output_approval_audit WHERE approval_id=$1 ORDER BY seq',[requestApproval.id]);
+    assert.deepEqual(audit.rows.map(x=>x.action),['pending','allowed','dispatched','received']);
+    await owner.query('UPDATE harniqo.project_memberships SET can_approve=false WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3',
+      [scope.organizationId,scope.projectId,scope.principalId]);
     assert.equal(stops,0);
     const activeUsage=await client(env.projectUrl+'/runs/'+run_id+'/usage');
     assert.deepEqual(activeUsage.records,[]);

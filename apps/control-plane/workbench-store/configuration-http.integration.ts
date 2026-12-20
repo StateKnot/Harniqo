@@ -111,6 +111,11 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await bootstrap.query('BEGIN');
     await ops.seedDatabase(bootstrap,seed);
     await ops.changeDeploymentPermission(bootstrap,['grant',org,project,manager.principalId]);
+    for (const [action,changed] of [['grant',true],['grant',false],['revoke',true]] as const) {
+      assert.deepEqual(await ops.changeDeploymentPermission(bootstrap,[action,org,project,manager.principalId],true),{
+        organizationId:org,projectId:project,principalId:manager.principalId,canApprove:action==='grant',changed,
+      });
+    }
     await ops.seedDatabase(bootstrap,seed);
     await bootstrap.query('COMMIT');
   } finally {await bootstrap.end();}

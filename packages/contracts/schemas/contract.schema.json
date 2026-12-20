@@ -6357,6 +6357,142 @@
         "items"
       ],
       "additionalProperties": false
+    },
+    "RunnerApprovalRequest": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        },
+        "prompt": {
+          "type": "object",
+          "properties": {
+            "promptId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "attemptId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "filename": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "mediaType": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 128
+            },
+            "byteSize": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2097152
+            },
+            "contentSha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "parametersSha256": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "promptId",
+            "generation",
+            "attemptId",
+            "filename",
+            "mediaType",
+            "byteSize",
+            "contentSha256",
+            "parametersSha256"
+          ],
+          "additionalProperties": false
+        },
+        "received_command_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "build_id",
+        "binding",
+        "native_run_id"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "prompt",
+          "received_command_id"
+        ]
+      }
+    },
+    "RunnerApprovalReceipt": {
+      "type": "object",
+      "properties": {
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        },
+        "dispatch": {
+          "type": "object",
+          "properties": {
+            "commandId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "deny"
+              ]
+            },
+            "expiresAtMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "promptId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "parametersSha256": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "commandId",
+            "decision",
+            "expiresAtMs",
+            "promptId",
+            "generation",
+            "parametersSha256"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "native_run_id"
+      ],
+      "additionalProperties": false
     }
   }
 }

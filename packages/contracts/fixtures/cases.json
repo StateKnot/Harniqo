@@ -7129,6 +7129,87 @@
         ]
       },
       "expected_keyword": "enum"
+    },
+    {
+      "id": "valid-RunnerApprovalRequest",
+      "schema": "RunnerApprovalRequest",
+      "valid": true,
+      "instance": {
+        "build_id": "runner",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prompt": {
+          "promptId": "dddddddddddddddddddddddddddddddd",
+          "generation": 2,
+          "parametersSha256": "2f966b04902e8cf054466006de5ce39c8565077bfd2a35995589f7b464d08de6",
+          "attemptId": "00000000-0000-4000-8000-000000000005",
+          "filename": "a.txt",
+          "mediaType": "text/plain",
+          "byteSize": 1,
+          "contentSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      }
+    },
+    {
+      "id": "deny-RunnerApprovalRequest",
+      "schema": "RunnerApprovalRequest",
+      "valid": false,
+      "instance": {
+        "build_id": "runner",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prompt": {
+          "promptId": "dddddddddddddddddddddddddddddddd",
+          "generation": 2,
+          "parametersSha256": "2f966b04902e8cf054466006de5ce39c8565077bfd2a35995589f7b464d08de6",
+          "attemptId": "00000000-0000-4000-8000-000000000005",
+          "filename": "a.txt",
+          "mediaType": "text/plain",
+          "byteSize": 1,
+          "contentSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "received_command_id": "00000000-0000-4000-8000-000000000005"
+      },
+      "expected_keyword": "not"
+    },
+    {
+      "id": "valid-RunnerApprovalReceipt",
+      "schema": "RunnerApprovalReceipt",
+      "valid": true,
+      "instance": {
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dispatch": {
+          "promptId": "dddddddddddddddddddddddddddddddd",
+          "generation": 2,
+          "parametersSha256": "2f966b04902e8cf054466006de5ce39c8565077bfd2a35995589f7b464d08de6",
+          "commandId": "00000000-0000-4000-8000-000000000005",
+          "decision": "deny",
+          "expiresAtMs": 1800000000000
+        }
+      }
+    },
+    {
+      "id": "deny-RunnerApprovalReceipt",
+      "schema": "RunnerApprovalReceipt",
+      "valid": false,
+      "instance": {
+        "native_run_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dispatch": {
+          "promptId": "dddddddddddddddddddddddddddddddd",
+          "generation": 2,
+          "parametersSha256": "2f966b04902e8cf054466006de5ce39c8565077bfd2a35995589f7b464d08de6",
+          "commandId": "00000000-0000-4000-8000-000000000005",
+          "decision": "always",
+          "expiresAtMs": 1800000000000
+        }
+      },
+      "expected_keyword": "enum"
     }
   ]
 }
