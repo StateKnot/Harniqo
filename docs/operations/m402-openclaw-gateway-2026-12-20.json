@@ -1,0 +1,31 @@
+{
+  "task": "M4-02",
+  "source": "187ecfde68402fa04869104e58ef119661a37a64",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台和任务中心按个人部署区分 OpenClaw 与 Hermes。预绑定 OpenClaw 通过独立 mTLS 路径、设备密钥和原生会话收发指令，记录文字增量、取消、文件和单轮用量。提供受限容器启动入口，未支持的强制审批、澄清与强停止在提交前拒绝。",
+  "checks": [
+    "本机 macOS arm64、PostgreSQL 17.11、HTTPS/JWT、pg-boss、mTLS 及受控 Gateway 完成两轮指令，核对同一原生会话、任务、独立用量和跨账号拒绝。",
+    "首次受控回归未提供写入进程退出证明，任务保持协调中。补充测试替身的空闲及完成检查与模拟退出证明后通过，未将其当作真实容器退出证据。",
+    "控制面、桌面端类型检查及隐藏 Electron 回归通过。覆盖 46 项客户端测试、348 个契约样例、15 个状态转换、13 项连接器相关测试及专用启动配置测试。修正测试诊断字段的类型后编译通过。回环测试与数据库端口冲突后分开执行通过。"
+  ],
+  "private_report_sha256": {
+    "m402-contract.json": "538d46863b90db9d390b1f6668937719ef78ab311dd1e52e3d0e7ce9c68188b4",
+    "m402-connector-final.log": "3c095a0d87d59bed121b36c0ec62b4c75d08a6abf31c365d023b557c776be8c8",
+    "m402-connector-b.log": "b7d9f185bb1f31cb6ba90216f305dafa56591ed9cc5a23706b0fff7862f3794b",
+    "m402-types-final.log": "486163b6aa37138b9390e652ae9f5cb9b80660b7b5fca39b464a40fb8a88923a",
+    "m402-types-b.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-m402-a.json": "ba22a745c3bc1070a94846b2b26e145c52242f995ce1c59af40bd10054ca9d4c",
+    "m201-supervisor-http/route-m402-b.json": "b4b3cbc8d0533f1d7abd4653bfbb569751030fb213c18e35eee6315e6019959b",
+    "m201-supervisor-http/route-m402-final.json": "d4e5d8a081ae97838a17b7147446a655627f2c744ee198f14508118ce042af09",
+    "m402-ipc.log": "c58338daf8ddfd949c03cdaf8768b7c51cc719423fa7adfed1bbcf954917311d",
+    "m402-desktop2.log": "5037d4606ebb3729f382971a439f598339a7ff144da5f3e658de00fcb0f8215a",
+    "m402-ui.log": "8618a57d104664ac44441b39ecb23ecb20b0f779580cd687c090dc9a58e74f36",
+    "m402-entry.log": "b761a0fe33d388e3ccee59e7f3a6c7ed436a1d032fcc22f247c21391feac2905"
+  },
+  "remaining": [
+    "待开发原生工具事件、审批与缺失终态协调，补齐专用实例授权和部署流程。丢失发送回执不重发，连接重建不证明原生断点恢复。",
+    "本次为受控 WebSocket 替身，未使用付费模型。11 服务器的局域网及转发 SSH 均未能连接，本次未部署。M0 的原生资格结果不代表新版实装通过。",
+    "集中验收需要生产部署、真实 Gateway 和模型、安装版三端、跨租户与设备权限、恢复、取消、文件、用量及原任务全部退出条件。"
+  ]
+}
