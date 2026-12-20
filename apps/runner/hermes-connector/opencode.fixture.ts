@@ -10,6 +10,9 @@ export class OpenCodeFixture {
   readonly prompts:Json[]=[];
   version='1.19.5';
   session?:Json;
+  pending?:Json;
+  readonly decisions:string[]=[];
+  loseApproval=false;
   active=false;
   authDisabled=false;
   lose=false;
@@ -27,7 +30,14 @@ export class OpenCodeFixture {
     for await (const chunk of req) raw+=chunk;
     const body=JSON.parse(raw || '{}');
     const path='/session/'+this.id;
+    if (this.pending && req.method==='POST' && req.url==='/permission/'+this.pending.id+'/reply') {
+      this.decisions.push(body.reply);
+      delete this.pending;
+      if (this.loseApproval) {res.destroy();return;}
+      return reply(true);
+    }
     switch (req.method+' '+req.url) {
+      case 'GET /permission':return reply(this.pending?[this.pending]:[]);
       case 'GET /global/health':return reply({healthy:true,version:this.version});
       case 'GET /project/current':return reply({id:'global',worktree:'/'});
       case 'POST /session':
@@ -57,12 +67,31 @@ export class OpenCodeFixture {
     });
     return {binding,password:this.password,model:this.model,origin:'http://127.0.0.1:'+port};
   }
+  requestWrite(filePath:string,content:string) {
+    const messageID='msg_'+randomBytes(13).toString('hex'),sessionID=this.id;
+    const callID='call_'+randomBytes(6).toString('hex');
+    const state={status:'running',time:{start:Date.now()},input:{filePath,content}};
+    this.messages.push({info:{id:messageID,sessionID,role:'assistant',parentID:this.prompts.at(-1)?.messageID,
+      agent:'build',providerID:'harniqo',modelID:this.model,path:{cwd:'/data/workspace'},time:{}},
+      parts:[{id:'prt_'+randomBytes(13).toString('hex'),type:'tool',messageID,sessionID,callID,tool:'write',state}]});
+    this.pending={id:'per_'+randomBytes(13).toString('hex'),sessionID,permission:'edit',patterns:['data/workspace/'+filePath],
+      metadata:{filepath:'/data/workspace/'+filePath,diff:'never-send'},tool:{callID,messageID},always:['*']};
+    return state;
+  }
   finish(text:string,total:number,modelID=this.model) {
+    const last=this.messages.at(-1);
+    if (last?.info.role==='assistant' && !last.info.finish) {
+      const state=last.parts[0]!.state as Json;
+      state.status=this.decisions.at(-1)==='once'?'completed':'error';
+      (state.time as Json).end=Date.now();
+      Object.assign(last.info,{finish:'tool-calls',time:{completed:Date.now()},tokens:{total:1}});
+      total--;
+    }
     const messageID='msg_'+randomBytes(13).toString('hex'),sessionID=this.id;
     this.messages.push({info:{id:messageID,sessionID,role:'assistant',parentID:this.prompts.at(-1)?.messageID,
       agent:'build',providerID:'harniqo',modelID,path:{cwd:'/data/workspace'},time:{completed:Date.now()},
       tokens:{total},finish:'stop'},parts:[{messageID,sessionID,type:'reasoning',text:'never-send'},
-        {messageID,sessionID,type:'text',text}]});
+        {id:'prt_'+randomBytes(13).toString('hex'),messageID,sessionID,type:'text',text}]});
     this.active=false;
   }
   close() {this.server.close();}

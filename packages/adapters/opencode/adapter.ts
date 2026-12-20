@@ -2,10 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { HermesCompletedRun, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
+import { MessageEvents } from './events.ts';
+import { OutputApprovals } from './approvals.ts';
+import type { HermesApproval, HermesCompletedRun, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
 import { hash, list, object, OpenCodeServer, sessionId, uuid, workspace, type Json, type ServerOptions } from './server.ts';
 
-type Options=ServerOptions & {stateDirectory:string;nativeSessionId:string};
+type Options=ServerOptions & {stateDirectory:string;nativeSessionId:string;workspaceDirectory?:string};
 type Turn={id:string;message:string;prompt:string;accepted:number;outcome:string|null};
 const attemptId=(key:string)=>{
   if (!uuid.test(key)) throw Error('opencode_invalid_attempt');
@@ -58,12 +60,17 @@ function metering(assistants:Json[]) {
 export class OpenCodeAdapter {
   readonly #server:OpenCodeServer;
   readonly #session:string;
+  readonly #events:MessageEvents;
+  readonly #approvals?:OutputApprovals;
   readonly #db:DatabaseSync;
   constructor(options:Options) {
     if (!sessionId.test(options.nativeSessionId)) throw Error('opencode_invalid_session');
+    if (options.outputApproval && !options.workspaceDirectory) throw Error('opencode_missing_workspace');
     this.#server=new OpenCodeServer(options);
     this.#session=options.nativeSessionId;
     this.#db=ledger(options.stateDirectory,hash(this.#server.owner+this.#session));
+    this.#events=new MessageEvents(this.#db);
+    if (options.outputApproval) this.#approvals=new OutputApprovals(this.#db,this.#server,options.workspaceDirectory!);
   }
   get model() {return this.#server.model;}
   #check(id:string) {
@@ -186,13 +193,18 @@ export class OpenCodeAdapter {
     if (turn.outcome) return JSON.parse(turn.outcome) as HermesRun;
     const identity={nativeRunId:id,nativeSessionId:session};
     const replies=await this.#history(turn,signal);
-    if (await this.#busy(signal)) return {...identity,status:'running'};
+    const busy=await this.#busy(signal);
+    if (replies?.some(({info:m})=>m.providerID!=='harniqo' || m.modelID!==this.model || m.agent!=='build'
+      || object(m.path).cwd!==workspace)) return this.#save({...identity,status:'failed'});
+    if (replies) this.#events.observe(id,replies);
+    if (busy) {
+      const pending=replies && await this.#approvals?.pending(id,session,replies,signal);
+      return pending?{...identity,status:'waiting_for_approval',approval:pending.prompt}:{...identity,status:'running'};
+    }
     signal.throwIfAborted();
     const last=replies?.at(-1);
     if (!replies || !last) return {...identity,status:'unknown'};
     const assistants=replies.map(m=>m.info);
-    if (assistants.some(m=>m.providerID!=='harniqo' || m.modelID!==this.model || m.agent!=='build'
-      || object(m.path).cwd!==workspace)) return this.#save({...identity,status:'failed'});
     if (assistants.some(m=>m.error)) {
       return this.#save({...identity,status:last.info.error && object(last.info.error).name==='MessageAbortedError'?'cancelled':'failed'});
     }
@@ -205,6 +217,27 @@ export class OpenCodeAdapter {
       return this.#save({...identity,status:'failed'});
     }
     return this.#save({...identity,status:'completed',output,model:this.model,...metering(assistants)});
+  }
+  followEvents(id:string,after:number|null,signal=AbortSignal.timeout(8000),onOpen?:()=>void) {
+    this.#require(id,this.#session);
+    return this.#events.follow(id,after,signal,onOpen);
+  }
+  get outputApproval() {return !!this.#approvals;}
+  async respondApproval(id:string,session:string,expected:HermesApproval,decision:'allow'|'deny',deadline:number,
+    signal=AbortSignal.timeout(8000)) {
+    const turn=this.#require(id,session);
+    if (turn.outcome || !this.#approvals || !Number.isSafeInteger(deadline) || deadline<=Date.now()) {
+      throw Error('opencode_approval_unavailable');
+    }
+    await this.ready(signal);
+    const replies=await this.#history(turn,signal);
+    if (!replies || !await this.#busy(signal) || replies.some(({info:m})=>m.providerID!=='harniqo'
+      || m.modelID!==this.model || m.agent!=='build' || object(m.path).cwd!==workspace)) throw Error('opencode_approval_stale');
+    const pending=await this.#approvals.pending(id,session,replies,signal);
+    return this.#approvals.decide(id,pending,expected,decision,deadline,signal);
+  }
+  approvedFile(attempt:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
+    return this.#approvals?.approvedFile(attempt,file)??false;
   }
   async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
     signal?.throwIfAborted();

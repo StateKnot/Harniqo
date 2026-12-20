@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,31 +8,37 @@ import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts'
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
 import { OpenCodeFixture } from '../../runner/hermes-connector/opencode.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment) {
-  const server=new OpenCodeFixture();
-  try {
-    await exercise(owner,env,server);
-  } finally { server.close(); }
+  for (const approval of [false,true]) {
+    const server=new OpenCodeFixture();
+    try {
+      await exercise(owner,env,server,approval);
+    } finally { server.close(); }
+  }
 }
 
-async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture) {
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,approval:boolean) {
   const {organizationId,http,bearer}=env;
   const target=targetFixture(env);
   const {b,projectId,sid,deployment}=target;
-  const options=await server.listen(b,10086);
+  const profile=approval?{outputApproval:true as const}:{};
+  const options={...await server.listen(b,10086),...profile};
+  const workspace=join(env.temp,'opencode-workspace-'+sid);
+  await mkdir(workspace,{mode:0o700});
+  const files=approval?{workspaceDirectory:workspace}:{};
   const {model}=options;
   const session=await new OpenCodeServer(options).createSession(AbortSignal.timeout(5000));
-  await publishTarget(owner,env,target,{harness:'opencode',session});
+  await publishTarget(owner,env,target,{harness:'opencode',session,approval});
   const dir=join(env.temp,'opencode-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
-  const native=new OpenCodeAdapter({...options,stateDirectory:dir,nativeSessionId:session});
+  const native=new OpenCodeAdapter({...options,...files,stateDirectory:dir,nativeSessionId:session});
   const cert=await readFile(env.certPath), key=await readFile(env.keyPath);
   const grant=async()=>({expiresAt:Date.now()+30000});
-  const connector=openHermesConnector({tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'opencode',hermes:native,
+  const connector=openHermesConnector({...files,tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'opencode',hermes:native,
     controllerFingerprint256:new X509Certificate(cert).fingerprint256,authority:{
       ready:signal=>native.ready(signal),authorize:grant,authorizeInteraction:grant,authorizeStop:grant,requestStop:async(identity,nativeRunId,signal)=>{
         const result=await native.inspect(nativeRunId,identity.nativeSessionId,signal);
@@ -51,7 +57,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       connector.server.listen(10079,'127.0.0.1',resolve);
     });
     const configPath=join(env.temp,'opencode-worker.json');
-    await writeFile(configPath,JSON.stringify({targets:[{binding:b,harness:'opencode',origin:'https://127.0.0.1:10079',
+    await writeFile(configPath,JSON.stringify({targets:[{...profile,binding:b,harness:'opencode',origin:'https://127.0.0.1:10079',
       caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
     worker=await loadHermesWorker(configPath,env.workerDatabase);
     const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
@@ -60,18 +66,52 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     const targets=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
     assert.equal(targets.deployments.find(t=>t.id===deployment)?.harness,'opencode');
     const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
-      input_snapshot_id:b.inputSnapshotId,budget_policy_id:b.budgetPolicyId,prompt:'test'};
+      input_snapshot_id:b.inputSnapshotId as string,budget_policy_id:b.budgetPolicyId,prompt:'test'};
+    const input=Buffer.from('本轮输入资料');
+    let inputId:string|undefined;
+    if (approval) {
+      const proof={size_bytes:input.length,sha256:createHash('sha256').update(input).digest('hex')};
+      const upload=await http(path+'/uploads',bearer,{...proof,filename:'source.txt',media_type:'text/plain',purpose:'input'},randomUUID());
+      assert.equal(upload.status,201);
+      const ticket=await upload.json() as {upload_path:string;upload_id:string};
+      const transfer=new URL(ticket.upload_path,upload.url);
+      assert.equal(transfer.origin,new URL(upload.url).origin);
+      assert.equal((await fetch(transfer,{method:'PUT',redirect:'error',headers:{authorization:'Bearer '+bearer,
+        'content-type':'application/octet-stream'},body:new Uint8Array(input)})).status,204);
+      const complete=await http(path+'/uploads/'+ticket.upload_id+'/complete',bearer,proof);
+      assert.equal(complete.status,200);
+      inputId=(await complete.json() as {file:{file_object_id:string}}).file.file_object_id;
+      const snapshot=await http(path+'/input-snapshots',bearer,{upload_ids:[inputId]},randomUUID());
+      assert.equal(snapshot.status,201);
+      request.input_snapshot_id=(await snapshot.json() as {id:string}).id;
+    }
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
-    for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
+    if (!approval) for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
     for (const n of [1,2]) {
-      const response=await send('相同指令',n===1?['new_session']:['native_resume']);
+      const response=await send('相同指令',[n===1?'new_session':'native_resume',...(approval?['files','tool_approval']:[])]);
       assert.equal(response.status,202);
       const {run_id}=await response.json() as {run_id:string};
       const run=path+'/runs/'+run_id;
       const deadline=Date.now()+12000;
       while (!server.active && Date.now()<deadline) await delay(50);
       assert.ok(server.active,'OpenCode command did not reach Server');
-      assert.deepEqual(server.prompts[n-1]?.parts,[{type:'text',text:'相同指令'}]);
+      const content='文件内容 '+n;
+      if (approval) {
+        const prompt=(server.prompts[n-1]?.parts as {text:string}[])[0]!.text;
+        assert.ok(prompt.startsWith('相同指令'));
+        const match=/filePath=(harniqo-run-[0-9a-f-]{36}\/outputs\/)<filename>/u.exec(prompt);
+        assert.ok(match);
+        const root=join(workspace,match[1]!,'..');
+        const manifest=JSON.parse(await readFile(join(root,'manifest.json'),'utf8'));
+        assert.equal(manifest.snapshotId,request.input_snapshot_id);
+        assert.equal(manifest.files[0].uploadId,inputId);
+        assert.deepEqual(await readFile(join(root,'inputs',inputId!)),input);
+        const file=match[1]+'result.txt';
+        server.requestWrite(file,content);
+        await respondToOutput(env,path,run_id,n,deadline,server.decisions);
+        assert.equal(server.decisions[n-1],n===1?'reject':'once');
+        if (n===2) await writeFile(join(workspace,file),content,{mode:0o600,flag:'wx'});
+      } else assert.deepEqual(server.prompts[n-1]?.parts,[{type:'text',text:'相同指令'}]);
       assert.deepEqual(server.prompts[n-1]?.model,{providerID:'harniqo',modelID:model});
       const text='已处理第'+n+'轮';
       server.finish(text,n*10);
@@ -91,6 +131,22 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       }
       assert.partialDeepStrictEqual(await (await http(run+'/usage',bearer)).json(),
         {records:[{source:'opencode_message_usage',tokens:{total:n*10}}]});
+      if (approval) {
+        const page=await (await http(run+'/events?after=0&limit=32&include_native=true',bearer)).json() as {
+          events:{source?:{type:string;payload:unknown}}[]};
+        assert.equal(page.events.filter(e=>e.source?.type==='tool.started').length,1);
+        assert.partialDeepStrictEqual(page.events.find(e=>e.source?.type==='tool.completed')?.source?.payload,
+          {outcome:n===1?'failed':'succeeded'});
+        assert.ok(!JSON.stringify(page).includes('never-send'));
+        assert.ok(!JSON.stringify(page).includes(content));
+        const {artifacts}=await (await http(run+'/artifacts',bearer)).json() as {artifacts:{id:string}[]};
+        assert.equal(artifacts.length,n-1);
+        if (n===2) {
+          const file=path+'/artifacts/'+artifacts[0]!.id+'/content';
+          assert.equal(await (await http(file,bearer)).text(),content);
+          assert.equal((await http(file,env.other)).status,403);
+        }
+      }
       const page=await (await http('/v1/workbench/tasks',bearer)).json() as {items:{id:string;target:{harness:string}}[]};
       assert.equal(page.items.find(item=>item.id===run_id)?.target.harness,'opencode');
     }

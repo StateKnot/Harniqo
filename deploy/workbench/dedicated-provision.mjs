@@ -59,7 +59,7 @@ export function containerArgs(plan,pairing) {
 
 async function inspectStopped(config,options) {
   const adapter=config.opencodeSessionId
-    ? {opencode:new OpenCodeAdapter({...options,nativeSessionId:config.opencodeSessionId,password:options.token})}
+    ? {opencode:new OpenCodeAdapter({...options,workspaceDirectory:config.workspaceDirectory,nativeSessionId:config.opencodeSessionId,password:options.token})}
     : {openclaw:new OpenClawAdapter(options)};
   let authority;
   try {
@@ -165,7 +165,7 @@ export async function publish(harness,root,directory) {
     'TARGET_BINDING_MISMATCH');
   const client=await loadHermesConnector(target);
   const status=await client.ready(AbortSignal.timeout(5000));
-  requireValue(status.ready && (code?!status.acceptsInputs:(status.acceptsInputs && status.supportsNativeEvents))
+  requireValue(status.ready && status.supportsNativeEvents && (code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)
     && isDeepStrictEqual(status.binding,target.binding),'TARGET_NOT_READY');
   await publishWorkerTarget(directory,target);
   return {runtimeInstanceId:p.runtimeInstanceId,registered:true};

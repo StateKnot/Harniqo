@@ -39,7 +39,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
-    ...(persistent && input.openclawModel && input.outputApproval===true ? ['outputApproval'] : []),
+    ...(persistent && (input.openclawModel || input.opencodeModel) && input.outputApproval===true ? ['outputApproval'] : []),
     ...(persistent && Object.hasOwn(input, 'opencodeModel') ? ['opencodeModel','opencodeSessionId'] : []),
     ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
@@ -73,6 +73,7 @@ async function start(): Promise<HermesConnector> {
     || !files.workspaceDirectory)) throw Error('invalid_opencode_profile');
   const opencode = typeof config.opencodeModel === 'string' ? new (await import('../../../packages/adapters/opencode/adapter.ts')).OpenCodeAdapter({
     binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    ...(config.outputApproval===true?{outputApproval:true,...files}:{}),
     password:nativeToken, model:config.opencodeModel, nativeSessionId:config.opencodeSessionId as string,
   }) : undefined;
   const openclaw = typeof config.openclawModel === 'string' ? new (await import('../../../packages/adapters/openclaw/adapter.ts')).OpenClawAdapter({
@@ -103,7 +104,7 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...(opencode ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    stateDirectory: config.stateDirectory, binding, authority, ...(opencode && !opencode.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
     hermes: opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),

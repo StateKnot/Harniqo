@@ -7,7 +7,7 @@ import { sql, type Kysely } from 'kysely';
 import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { Transcript, token, model } from '../../runner/hermes-connector/openclaw.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
@@ -72,26 +72,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
       }
       if (approval) {
         const pending=gateway.requireOutput();
-        type Pending={id:string;run_id:string;attempt_id:string;parameters_sha256:string;binding:unknown;action_summary:string};
-        let item:Pending|undefined;
-        while (!item && Date.now()<deadline) {
-          const inbox=await (await http('/v1/workbench/approvals',bearer)).json() as {items:{request:Pending}[]};
-          item=inbox.items.find(i=>i.request.run_id===run_id)?.request;
-          if (!item) await delay(80);
-        }
-        assert.ok(item,'native output approval did not reach inbox');
-        assert.match(item.action_summary,/result\.txt/u);
-        const url=path+'/approvals/'+item.id+'/responses';
-        const answer={attempt_id:item.attempt_id,binding:item.binding,parameters_sha256:item.parameters_sha256,
-          expected_request_revision:1,decision:n===1?'deny':'allow'};
-        assert.equal((await http(url,env.other,answer,randomUUID())).status,403);
-        assert.equal((await http(url,bearer,{...answer,parameters_sha256:'0'.repeat(64)},randomUUID())).status,410);
-        assert.equal(gateway.decisions.length,n-1);
-        const requestKey=randomUUID();
-        assert.equal((await http(url,bearer,answer,requestKey)).status,202);
-        assert.equal((await http(url,bearer,answer,requestKey)).status,202);
-        while (gateway.decisions.length<n && Date.now()<deadline) await delay(80);
-        assert.equal(gateway.decisions.length,n);
+        await respondToOutput(env,path,run_id,n,deadline,gateway.decisions);
         assert.deepEqual(gateway.decisions[n-1],{id:pending.id,decision:n===1?'deny':'allow-once'});
       }
       const text='已处理第'+n+'轮';

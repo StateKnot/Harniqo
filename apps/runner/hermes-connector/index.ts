@@ -126,8 +126,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     throw new HermesConnectorError('invalid_configuration');
   }
   const outputApproval=options.hermes.outputApproval===true;
-  if (outputApproval && (options.harness!=='openclaw' || !options.hermes.approvedFile || !options.hermes.respondApproval
+  if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode') || !options.hermes.approvedFile || !options.hermes.respondApproval
     || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
+  if (options.harness==='opencode' && outputApproval!==!!options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
   const journal = new ConnectorJournal(options.stateDirectory);
   const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
     outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined) : undefined;

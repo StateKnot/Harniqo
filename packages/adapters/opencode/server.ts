@@ -17,15 +17,16 @@ export type Scope={
   deploymentRevisionId:string;configurationRevisionId:string;budgetPolicyId:string;runtimeInstanceId:string;
   harnessReleaseId:string;platformEpoch:string;instanceGeneration:number;
 };
-export type ServerOptions={binding:Scope;origin:string;password:string;model:string};
+export type ServerOptions={outputApproval?:true;binding:Scope;origin:string;password:string;model:string};
 export const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 export const sessionId=/^ses_[A-Za-z0-9]{26}$/u;
 export const workspace='/data/workspace';
 
-const permission=[{permission:'*',pattern:'*',action:'deny'},{permission:'read',pattern:'*',action:'allow'}];
+const readOnly=[{permission:'*',pattern:'*',action:'deny'},{permission:'read',pattern:'*',action:'allow'}];
 
 export class OpenCodeServer {
   readonly owner:string;
+  readonly #permission:typeof readOnly;
   readonly model:string;
   readonly #origin:string;
   readonly #authorization:string;
@@ -38,7 +39,8 @@ export class OpenCodeServer {
       || b.instanceGeneration<1 || !/^http:\/\/127\.0\.0\.1:(?:100\d\d|10100)$/u.test(o.origin)
       || o.origin.endsWith(':10023') || !/^[A-Za-z0-9_-]{32,256}$/u.test(o.password)
       || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/u.test(o.model)) throw Error('opencode_invalid_binding');
-    this.owner=hash(JSON.stringify([...scope,b.instanceGeneration,o.origin,o.model]));
+    this.#permission=o.outputApproval?[...readOnly,{permission:'edit',pattern:'*',action:'ask'}]:readOnly;
+    this.owner=hash(JSON.stringify([...scope,b.instanceGeneration,o.origin,o.model,...(o.outputApproval?['approved-write-v1']:[])]));
     this.model=o.model;
     this.#origin=o.origin;
     this.#authorization='Basic '+Buffer.from('opencode:'+o.password).toString('base64');
@@ -107,7 +109,7 @@ export class OpenCodeServer {
     if (typeof s.id!=='string' || !sessionId.test(s.id) || (expected && s.id!==expected) || s.projectID!==projectId
       || s.directory!==workspace || s.parentID || s.revert || s.share || object(s.metadata).harniqo!==this.owner
       || object(s.time).archived) throw Error('opencode_session_mismatch');
-    if (!isDeepStrictEqual(s.permission,permission)) throw Error('opencode_permission_mismatch');
+    if (!isDeepStrictEqual(s.permission,this.#permission)) throw Error('opencode_permission_mismatch');
     if (!s.model || object(s.model).id!==this.model || object(s.model).providerID!=='harniqo') {
       throw Error('opencode_model_mismatch');
     }
@@ -123,7 +125,7 @@ export class OpenCodeServer {
     }
     const {status,data}=await this.#request('/session',signal,{title:'Harniqo',metadata:{harniqo:this.owner},
       model:{id:this.model,providerID:'harniqo'},agent:'build',
-      permission});
+      permission:this.#permission});
     if (![200,201].includes(status)) throw Error('opencode_creation_unconfirmed');
     const id=this.checkSession(data,project);
     this.checkSession(await this.call('/session/'+id,signal),project,id);

@@ -176,11 +176,13 @@ test('deployment refuses reserved port, admin scope and never publishes unverifi
   for (const name of ['connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
 });
 
-for (const stopped of [true,false]) test('OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped,async t=>{
+for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
+  'OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped+', approval='+approval,async t=>{
   const {root,run,spec,put,calls,secret}=await setup(t,false);
   const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
   const seed=await load('seed.json');
   seed.profile.harness='opencode';
+  if (approval) seed.profile.outputApproval=true;
   await rename(join(root,'seed.json'),join(root,'seed-input.json'));
   await put('seed-input.json',JSON.stringify(seed));
   spec.imageId=openCodeImage;
@@ -230,6 +232,8 @@ for (const stopped of [true,false]) test('OpenCode provisions a single Session a
   assert.deepEqual(calls.map(c=>c[0]),['image','network','create','start','stop','inspect']);
   await assert.rejects(code.provision(root,{run:docker,verify}),/ALREADY_INITIALIZED/u);
   const config=await load('connector.json');
+  assert.equal(!!config.outputApproval,approval);
+  assert.equal(server.session.permission.some(p=>p.permission==='edit' && p.action==='ask'),approval);
   const adapter=new OpenCodeAdapter({...config,origin:config.nativeOrigin,model:config.opencodeModel,
     nativeSessionId:config.opencodeSessionId,password:server.password});
   await adapter.attach(server.id);
@@ -238,13 +242,15 @@ for (const stopped of [true,false]) test('OpenCode provisions a single Session a
   const registry=join(root,'registry');
   await mkdir(registry,{mode:0o700});
   const refuse=async()=>{throw Error('no execution during publication');};
-  const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
+  const service=openHermesConnector({...(approval?{workspaceDirectory:config.workspaceDirectory}:{}),binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
     stateDirectory:config.stateDirectory,hermes:adapter,harness:'opencode',authority:{ready:async()=>true,authorize:refuse,
       authorizeStop:refuse,requestStop:refuse,confirmTerminal:refuse,authorizeInteraction:refuse,hasNativeSession:refuse}});
   try {
     await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
     assert.equal((await code.publish(root,registry)).registered,true);
-    assert.equal((await load('registry/'+result.runtimeInstanceId+'.json')).harness,'opencode');
+    const target=await load('registry/'+result.runtimeInstanceId+'.json');
+    assert.equal(target.harness,'opencode');
+    assert.equal(!!target.outputApproval,approval);
     seed.profile.opencodeSessionId='ses_'+'a'.repeat(26);
     await put('seed.json',JSON.stringify(seed));
     await assert.rejects(code.publish(root,registry),/TARGET_BINDING_MISMATCH/u);

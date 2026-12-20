@@ -50,7 +50,7 @@ async function hashFile(path: string, expected: ExecutionFile, signal: AbortSign
   } finally { await file.close(); }
 }
 
-// OpenClaw's native write creates ordinary files. Bind each name to this
+// A native workspace write creates ordinary files. Bind each name to this
 // attempt and compute its hash from the frozen bytes, never from a sidecar.
 async function workspaceFile(attempt:string,dir:string,filename:string):Promise<ExecutionFile> {
   const hex=createHash('sha256').update(JSON.stringify([attempt,filename])).digest('hex');
@@ -66,10 +66,12 @@ export class ConnectorFiles {
   readonly workspaceDirectory: string;
   readonly #state: string;
   readonly #workspaceTools:boolean;
+  readonly #opencode:boolean;
   readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
   constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'='hermes',
     approved?:(attempt:string,file:ExecutionFile)=>boolean) {
     this.#approved=approved;
+    this.#opencode=harness==='opencode';
     this.#workspaceTools=harness==='openclaw' || harness==='opencode';
     if (!workspaceDirectory.startsWith('/') || resolve(workspaceDirectory) !== workspaceDirectory) throw denied();
     this.workspaceDirectory = workspaceDirectory; this.#state = resolve(stateDirectory);
@@ -166,7 +168,9 @@ export class ConnectorFiles {
       const root='harniqo-run-'+a.attemptId;
       return '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '
         +'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. '
-        +(this.#approved?'Publish UTF-8 files with harniqo_write_output using attempt_id='+a.attemptId+', filename and content. Each write requires approval.'
+        +(this.#opencode?'Use write with filePath='+root+'/outputs/<filename> and UTF-8 content to create a new downloadable file. '
+          +'Each write needs one approval. Do not use edit, subdirectories, or overwrite a file.'
+          :this.#approved?'Publish UTF-8 files with harniqo_write_output using attempt_id='+a.attemptId+', filename and content. Each write requires approval.'
           :'Use write to place downloadable outputs directly in '+root+'/outputs/ as regular files, without subdirectories.');
     }
     return `\n\nHarniqo file context: attempt_id=${a.attemptId}; input_snapshot_id=${a.inputSnapshotId}. `

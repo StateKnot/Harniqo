@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
@@ -16,11 +18,11 @@ export function targetFixture({organizationId,principalId,epoch}:DedicatedEnviro
 }
 
 export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  options:{harness:'openclaw';approval:boolean}|{harness:'opencode';session:string}) {
+  options:{harness:'openclaw';approval:boolean}|{harness:'opencode';session:string;approval?:boolean}) {
   const {organizationId,principalId,epoch}=env;
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
-  const approval=options.harness==='openclaw' && options.approval;
+  const approval=options.approval===true;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
     await sql`INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_approve)
@@ -41,4 +43,28 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
     image_digest:harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',
     [organizationId,projectId,sid,b.deploymentRevisionId],harness);
+}
+
+export async function respondToOutput(env:DedicatedEnvironment,path:string,run_id:string,n:number,deadline:number,decisions:unknown[]) {
+  const {http,bearer}=env;
+  type Pending={id:string;run_id:string;attempt_id:string;parameters_sha256:string;binding:unknown;action_summary:string};
+  let item:Pending|undefined;
+  while (!item && Date.now()<deadline) {
+    const inbox=await (await http('/v1/workbench/approvals',bearer)).json() as {items:{request:Pending}[]};
+    item=inbox.items.find(i=>i.request.run_id===run_id)?.request;
+    if (!item) await delay(80);
+  }
+  assert.ok(item,'native output approval did not reach inbox');
+  assert.match(item.action_summary,/result\.txt/u);
+  const url=path+'/approvals/'+item.id+'/responses';
+  const answer={attempt_id:item.attempt_id,binding:item.binding,parameters_sha256:item.parameters_sha256,
+    expected_request_revision:1,decision:n===1?'deny':'allow'};
+  assert.equal((await http(url,env.other,answer,randomUUID())).status,403);
+  assert.equal((await http(url,bearer,{...answer,parameters_sha256:'0'.repeat(64)},randomUUID())).status,410);
+  assert.equal(decisions.length,n-1);
+  const requestKey=randomUUID();
+  assert.equal((await http(url,bearer,answer,requestKey)).status,202);
+  assert.equal((await http(url,bearer,answer,requestKey)).status,202);
+  while (decisions.length<n && Date.now()<deadline) await delay(80);
+  assert.equal(decisions.length,n);
 }

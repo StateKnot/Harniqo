@@ -9,6 +9,7 @@ import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
 export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'='hermes',outputApproval=false) {
   if (outputApproval) {
+    if (harness==='opencode') return {command:'/connector/v1/opencode/approved',ready:'/connector/v1/opencode/approved/ready'};
     if (harness!=='openclaw') throw Error('invalid_approval_profile');
     return {command:'/connector/v1/openclaw/approved',ready:'/connector/v1/openclaw/approved/ready'};
   }

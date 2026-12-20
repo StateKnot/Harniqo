@@ -1,10 +1,19 @@
 # OpenCode Server 1.19.5 dedicated development profile
 
-M4-03 currently supports text commands, same-session follow-up and native message totals. Admission keeps file transfer, tool approval, branching and strong stop disabled. The [pinned runtime](../qualification/opencode/README.md) and host process fencing still need consolidated Linux and model acceptance.
+M4-03 supports text commands, same-session follow-up, visible text and tool events, and native message totals. A separate opt-in profile accepts attachments and requests one-time approval for each new output. Branching and strong stop remain disabled. The [pinned runtime](../qualification/opencode/README.md) and host process fencing still need consolidated Linux and model acceptance.
+
+## Choose the file policy
+
+Keep `profile.outputApproval` absent for text-only operation. To use files, add `"outputApproval": true` to the new seed profile. Use a Worker with its approved object store configuration (`HARNIQO_ASSETS_FILE`) and grant the project Approver permission to a designated member. The release needs verified tool approval and file capabilities. A change of policy requires a fresh deployment with a separate Session. Each policy has its own mTLS route.
+
+* The connector seals the inputs and supplies the native `read` tool with a manifest path for this Attempt. Uploaded names are data.
+* OpenCode requests an edit permission for a native `write`. The adapter correlates it to the Session, user turn, assistant message, call, exact output directory and content digest. It accepts requests for new files directly under `harniqo-run-<attempt>/outputs/` up to 2 MiB each. It rejects other changes, links, replacements and wildcard paths. Approvers can allow once or reject. No standing grant is issued.
+* A missing approval receipt prevents publication. After writer exit the connector verifies frozen file hashes against confirmed approvals before handing the bytes to the artifact publisher.
+* Visible message deltas and tool start and completion events are derived from the bound message history. The private SQLite ledger supplies replay cursors. Rewrites mark a gap. Tool arguments, internal reasoning and raw permission metadata stay out of these events.
 
 ## Prepare a single target
 
-Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 056 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
+Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 057 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
 
 Set `private` to a fresh physical directory with mode 0700 outside the checkout. Place these single-link 0600 files there, owned by the service account.
 

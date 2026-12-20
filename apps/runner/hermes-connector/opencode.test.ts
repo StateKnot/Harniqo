@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -8,19 +8,30 @@ import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts'
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
 import { OpenCodeFixture } from './opencode.fixture.ts';
 
-async function fixture(t:TestContext) {
+async function collect<T>(events:AsyncIterable<T>) {
+  const rows:T[]=[];
+  for await (const event of events) rows.push(event);
+  return rows;
+}
+
+async function fixture(t:TestContext,approval=false) {
   const server=new OpenCodeFixture();
   const stateDirectory=realpathSync(mkdtempSync(join(tmpdir(),'opencode-')));
   const binding={organizationId:randomUUID(),projectId:randomUUID(),principalId:randomUUID(),workspaceId:randomUUID(),
     executionTargetId:randomUUID(),deploymentRevisionId:randomUUID(),configurationRevisionId:randomUUID(),
     budgetPolicyId:randomUUID(),runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),instanceGeneration:1};
-  const adapterOptions={...await server.listen(binding),nativeSessionId:server.id,stateDirectory};
+  const input={nativeSessionId:server.id,text:'给出结果',idempotencyKey:randomUUID()};
+  const relative='harniqo-run-'+input.idempotencyKey+'/outputs/';
+  const workspaceDirectory=join(stateDirectory,'workspace');
+  const profile=approval?{outputApproval:true as const,workspaceDirectory}:{};
+  if (approval) mkdirSync(join(workspaceDirectory,relative),{recursive:true});
+  const adapterOptions={...await server.listen(binding),nativeSessionId:server.id,stateDirectory,...profile};
   const signal=AbortSignal.timeout(10000);
   let client:OpenCodeAdapter|undefined;
   t.after(()=>{client?.close();server.close();rmSync(stateDirectory,{recursive:true,force:true});});
   return {server,adapterOptions,signal,api:new OpenCodeServer(adapterOptions),
     open:()=>{client?.close();return client=new OpenCodeAdapter(adapterOptions);},
-    input:{nativeSessionId:server.id,text:'给出结果',idempotencyKey:randomUUID()}};
+    input,relative};
 }
 
 test('provisioning requires enforced credentials, pinned version, bound session and unchanged permissions',async t=>{
@@ -87,4 +98,87 @@ test('a previous turn cannot abort a new command, and model substitution cannot 
   assert.equal((await client.inspect(next.nativeRunId,server.id)).status,'running');
   server.finish('private',2,'other');
   assert.deepEqual(await client.inspect(next.nativeRunId,server.id),{nativeRunId:next.nativeRunId,nativeSessionId:server.id,status:'failed'});
+});
+
+test('approval binds the exact Attempt, path, tool, bytes and decision across restarts',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  const state=server.requestWrite(relative+'result.txt','输出');
+  const observed=await client.inspect(id,server.id);
+  assert.ok(observed.status==='waiting_for_approval' && observed.approval);
+  const {approval}=observed;
+  assert.equal(approval.filename,'result.txt');
+  assert.equal(approval.byteSize,6);
+  const restarted=open();
+  const approve=(deadline=Date.now()+5000)=>restarted.respondApproval(id,server.id,approval,'allow',deadline,signal);
+  await assert.rejects(approve(Date.now()-1));
+  state.input.content='different';
+  await assert.rejects(approve(),/approval_changed/u);
+  state.input.content='输出';
+  assert.deepEqual(server.decisions,[]);
+  await approve();
+  await assert.rejects(approve());
+  assert.deepEqual(server.decisions,['once']);
+  const file={...approval,sha256:approval.contentSha256};
+  assert.equal(restarted.approvedFile(input.idempotencyKey,file),true);
+  assert.equal(restarted.approvedFile(randomUUID(),file),false);
+  assert.equal(restarted.approvedFile(input.idempotencyKey,{...file,sha256:'0'.repeat(64)}),false);
+});
+
+test('unsupported paths and tools are rejected and a lost allow receipt cannot publish bytes',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  for (const path of ['other.txt',relative+'../other.txt',relative+'*.txt',relative+'nested/file']) {
+    server.requestWrite(path,'sensitive');
+    assert.equal((await client.inspect(id,server.id)).status,'running');
+  }
+  server.requestWrite(relative+'edit.txt','sensitive');
+  server.messages.at(-1)!.parts[0]!.tool='edit';
+  await client.inspect(id,server.id);
+  assert.deepEqual(server.decisions,Array(5).fill('reject'));
+  server.requestWrite(relative+'a.txt','sensitive');
+  const observed=await client.inspect(id,server.id);
+  assert.ok(observed.status==='waiting_for_approval' && observed.approval);
+  const {approval}=observed;
+  server.loseApproval=true;
+  await assert.rejects(client.respondApproval(id,server.id,approval,'allow',Date.now()+5000,signal));
+  const restarted=open();
+  await assert.rejects(restarted.respondApproval(id,server.id,approval,'allow',Date.now()+5000,signal));
+  assert.equal(server.decisions.filter(d=>d==='once').length,1);
+  assert.equal(restarted.approvedFile(input.idempotencyKey,{...approval,sha256:approval.contentSha256}),false);
+});
+
+test('native history projects only visible text deltas and deduplicates replay across adapter restart',async t=>{
+  const {api,server,signal,input,open}=await fixture(t);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  server.finish('你好',5);
+  server.active=true;
+  await client.inspect(id,server.id);
+  await client.inspect(id,server.id);
+  const restarted=open();
+  server.messages.at(-1)!.parts.at(-1)!.text='你好，世界';
+  server.active=false;
+  const result=await restarted.inspect(id,server.id);
+  assert.equal(result.status,'completed');
+  const all=await collect(restarted.followEvents(id,null,signal));
+  assert.deepEqual(all,[{run_id:id,seq:0,event:'message.delta',delta:'你好'},
+    {run_id:id,seq:1,event:'message.delta',delta:'，世界'}]);
+  assert.deepEqual(await collect(restarted.followEvents(id,0,signal)),all.slice(1));
+});
+
+test('a rewritten native text prefix marks a gap while retaining the confirmed final reply',async t=>{
+  const {api,server,signal,input,open}=await fixture(t);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  server.finish('初稿',5);
+  server.active=true;
+  await client.inspect(id,server.id);
+  server.messages.at(-1)!.parts.at(-1)!.text='终稿';
+  server.active=false;
+  const result=await client.inspect(id,server.id);
+  assert.ok(result.status==='completed' && result.output==='终稿');
+  await assert.rejects(collect(client.followEvents(id,0,signal)),/event_gap/u);
 });
