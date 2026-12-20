@@ -37,6 +37,11 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
       id: deployment, name: 'Hermes', harness: 'hermes', ...scope, session_id: session, deployment_revision_id: revisionId,
       configuration_revision_id: revisionId, input_snapshot_id: revisionId, budget_policy_id: revisionId,
     }] });
+    if (url.pathname.endsWith(`/sessions/${session}/runs`) && url.searchParams.has('cursor')) {
+      return Response.json({ runs: Array.from({ length: 20 }, () => ({
+        id: randomUUID(), state: 'succeeded', accepted_at: '2026-12-09T00:00:00Z', deployment_revision_id: revisionId, prompt_preview: '较早任务',
+      })), next_cursor: null });
+    }
     if (url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({ runs: [{
       id: runId, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revisionId, prompt_preview: '任务',
     }], next_cursor: null });
@@ -52,6 +57,20 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
   assert.ok((await workbench.history(deployment, undefined)).ok);
   return workbench;
 }
+
+test('the selected terminal Run stays addressable beyond the location cache until its reader leaves', async () => {
+  const client = await fixture(() => Response.json(snapshot('succeeded', 2, 2, '完成')));
+  const browse = async () => {
+    for (let i = 0; i < 8; i++) assert.ok((await client.history(deployment, 'older' + i)).ok);
+  };
+  assert.ok((await client.follow(runId, reader)).ok);
+  await browse();
+  assert.ok((await client.follow(runId, reader)).ok);
+  client.unfollow(reader);
+  await browse();
+  assert.deepEqual(await client.follow(runId, reader), { ok: false, error: 'invalid_workbench_input' });
+  client.close();
+});
 
 test('live run renders deltas, reconnects at the validated sequence, and deduplicates overlap', async () => {
   const first = delta(3, '开始');

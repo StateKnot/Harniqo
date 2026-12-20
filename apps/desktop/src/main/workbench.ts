@@ -429,6 +429,9 @@ export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private targets = new Map<string, Target>();
   private readonly follows = new Map<string, Follow>();
+  // A terminal reader no longer needs a stream, but its detail, files and
+  // usage still depend on the scoped location until the renderer leaves.
+  private readonly terminalReaders = new Map<string, string>();
   private readonly managedTargets = new Map<string, string>();
   private readonly changingAdmission = new Set<string>();
   private readonly runs = new Map<string, RunLocation>();
@@ -467,6 +470,7 @@ export class DesktopWorkbench {
     this.projectScopes.clear();
     this.managementPage = undefined;
     this.runs.clear();
+    this.terminalReaders.clear();
     this.submissions.clear();
     this.acceptedSubmissions.clear();
     this.stops.clear();
@@ -906,6 +910,7 @@ export class DesktopWorkbench {
     this.runs.set(id, location);
     if (this.runs.size > maxRuns) {
       const active = new Set([...this.follows.values()].map(follow => follow.runId));
+      for (const id of this.terminalReaders.values()) active.add(id);
       const oldest = [...this.runs.keys()].find(runId => !active.has(runId));
       if (oldest) this.runs.delete(oldest);
     }
@@ -1350,6 +1355,7 @@ export class DesktopWorkbench {
       let follow = this.follows.get(key);
       if (!follow) {
         if (this.follows.size >= 2) throw new WorkbenchError('invalid_workbench_input');
+        this.terminalReaders.delete(key);
         follow = { runId, after: 0, controller: new AbortController(), busy: false, recent: new Map(), reconcile: false };
         this.follows.set(key, follow);
       }
@@ -1359,7 +1365,11 @@ export class DesktopWorkbench {
       try {
         const run = await this.nextUpdate(path, location, follow);
         follow.controller.signal.throwIfAborted();
-        if (['succeeded', 'failed', 'cancelled'].includes(run.state)) this.unfollow(key);
+        if (['succeeded', 'failed', 'cancelled'].includes(run.state)) {
+          this.unfollow(key);
+          this.terminalReaders.set(key, runId);
+          if (this.terminalReaders.size > 2) this.terminalReaders.delete(this.terminalReaders.keys().next().value!);
+        }
         return { run: { ...run } };
       } catch (error) {
         if (follow.frames) {
@@ -1376,6 +1386,7 @@ export class DesktopWorkbench {
 
   unfollow(key: unknown): void {
     if (typeof key !== 'string') return;
+    this.terminalReaders.delete(key);
     const follow = this.follows.get(key);
     if (!follow) return;
     this.follows.delete(key);

@@ -5,12 +5,12 @@ import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
+import { RunHistory, runDate } from './run-history';
 import { RunActivity } from './run-activity';
 
 const maxInputLength = 16_384;
 const initialReconnectInterval = 1_000;
 const maxReconnectInterval = 10_000;
-const runDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 
 const errors: Record<string, string> = {
   files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
@@ -165,7 +165,6 @@ export function Workbench() {
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
   const [historyAttempt, setHistoryAttempt] = useState(0);
-  const [pages, setPages] = useState<(string | null)[]>([null]);
   const [selection, setSelection] = useState<RunSelection>();
   const [trackedRun, setTrackedRun] = useState<RunSelection>();
   const [stops, setStops] = useState<Record<string, StopOperation>>({});
@@ -176,7 +175,6 @@ export function Workbench() {
     setCatalog(current => current.status === 'loaded'
       ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? fresh : item) } : current);
   });
-  const cursor = pages.at(-1) ?? undefined;
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
   const active = useRunDetail(trackedRun);
   const historical = useRunDetail(selectedIsTracked ? undefined : selection);
@@ -227,31 +225,23 @@ export function Workbench() {
     if (!deploymentId) return;
     let current = true;
     const timer = window.setTimeout(async () => {
-      const page = await window.harniqo.listHarnessRuns(deploymentId, cursor)
+      const page = await window.harniqo.listHarnessRuns(deploymentId)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
       if (!page.ok) {
-        setHistory({ status: 'error', error: page.error });
-        if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(page.error)) {
-          setSelection(undefined);
-          setTrackedRun(undefined);
-        }
+        historyError(page.error);
         return;
       }
       setHistory({ status: 'loaded', runs: page.runs, nextCursor: page.nextCursor });
-      if (!cursor) {
-        const outstanding = page.runs.find(item => !isTerminal(item.state));
-        if (outstanding) {
-          setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
-        }
-        setSelection(previous => previous ?? outstanding ?? page.runs[0]);
-      }
+      const outstanding = page.runs.find(item => !isTerminal(item.state));
+      if (outstanding) setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
+      setSelection(previous => previous ?? outstanding ?? page.runs[0]);
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [deploymentId, cursor, historyAttempt]);
+  }, [deploymentId, historyAttempt]);
 
   async function changeDeployment(id: string) {
     if (id === deploymentId || fileBusy) return;
@@ -266,12 +256,19 @@ export function Workbench() {
     setDraft('');
     setSelection(undefined);
     setTrackedRun(undefined);
-    selectPage([null]);
+    refreshHistory();
   }
 
-  function selectPage(nextPages: (string | null)[]) {
+  function historyError(error: string) {
+    setHistory({ status: 'error', error });
+    if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(error)) {
+      setSelection(undefined);
+      setTrackedRun(undefined);
+    }
+  }
+
+  function refreshHistory() {
     setHistory({ status: 'loading' });
-    setPages(nextPages);
     setHistoryAttempt(attempt => attempt + 1);
   }
 
@@ -300,7 +297,7 @@ export function Workbench() {
         setSelection(submitted);
         setTrackedRun(submitted);
         setExecution({ status: 'idle' });
-        selectPage([null]);
+        refreshHistory();
       } else if (result.error === 'business_unavailable' || result.error === 'invalid_workbench_response'
         || (confirming && result.error === 'sign_in_required')) {
         const status = command.handles.length ? await window.harniqo.readHarnessUpload(command.key).catch(() => null) : null;
@@ -374,7 +371,7 @@ export function Workbench() {
       // A receipt acknowledges the request. Only the persisted Run snapshot drives the terminal UI.
       active.retry();
       historical.retry();
-      if (result.ok) setHistoryAttempt(value => value + 1);
+      if (result.ok) refreshHistory();
     } finally {
       stopping.current.delete(command.runId);
     }
@@ -438,30 +435,15 @@ export function Workbench() {
         <section className="workbench-history" aria-labelledby="history-title" data-history-state={history.status}>
           <div className="workbench-heading">
             <h3 id="history-title">运行历史</h3>
-            <button type="button" disabled={history.status === 'loading'} onClick={() => selectPage(pages)}>刷新历史</button>
+            <button type="button" disabled={history.status === 'loading'} onClick={refreshHistory}>刷新历史</button>
           </div>
           {history.status === 'loading' && <p role="status">正在读取运行历史…</p>}
           {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
-          {history.status === 'loaded' && (history.runs.length > 0 ? <ul className="workbench-history-list">
-            {history.runs.map(item => <li key={item.id}>
-              <button type="button" data-history-run-id={item.id} aria-pressed={selection?.id === item.id}
-                onClick={() => setSelection(item)}>
-                <span className="workbench-history-preview">{item.promptPreview}</span>
-                <span className="workbench-history-meta">
-                  <time dateTime={item.acceptedAt}>{runDate.format(new Date(item.acceptedAt))}</time>
-                  <span>{statusLabels[active.detail?.run?.id === item.id ? active.detail.run.state : item.state]}</span>
-                </span>
-              </button>
-            </li>)}
-          </ul> : <p>此页没有运行记录。</p>)}
-          {(pages.length > 1 || history.status === 'loaded' && history.nextCursor) && <div className="workbench-history-pages">
-            {pages.length > 1 && <>
-              <button type="button" onClick={() => selectPage(pages.slice(0, -1))}>较新记录</button>
-              <button type="button" onClick={() => selectPage([null])}>回到最新</button>
-            </>}
-            {history.status === 'loaded' && history.nextCursor && <button type="button"
-              onClick={() => selectPage([...pages, history.nextCursor])}>较早记录</button>}
-          </div>}
+          {history.status === 'loaded' && (history.runs.length > 0 ?
+            <RunHistory key={deployment.id + '/' + historyAttempt} deploymentId={deployment.id} first={history}
+              selected={selection?.id} active={active.detail?.run} labels={statusLabels} onSelect={setSelection}
+              onReset={refreshHistory} onDenied={historyError} errorMessage={errorMessage} />
+            : <p>此页没有运行记录。</p>)}
         </section>
         {selection && <section className="workbench-run" aria-labelledby="run-title"
           data-run-state={run?.state} data-run-id={selection.id}

@@ -1,3 +1,4 @@
+import '../../src/renderer/style.css';
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { RunActivity } from '../../src/renderer/run-activity';
@@ -158,7 +159,8 @@ async function run() {
   const uploadRecovery=await interruptedUpload();
   const allocation=await environmentUsage();
   const activity = await retainedActivity();
-  return { activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const history = await longHistory();
+  return { history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -348,6 +350,74 @@ async function retainedActivity() {
   await until('unknown capture', () => textIncludes('无法确认全部工具调用'));
   tree.render(<RunActivity run={{ ...run, activityState: 'closed' }} />);
   await until('no warning for a complete empty record', () => root.textContent === '');
+  tree.unmount();
+  return true;
+}
+
+async function longHistory() {
+  const runs = Array.from({length: 161}, (_, index) => ({
+    id: crypto.randomUUID(), acceptedAt: new Date(1700000000000 - index * 1000).toISOString(),
+    state: index ? 'succeeded' as const : 'running' as const, promptPreview: '历史指令-' + index,
+  }));
+  const reads: number[] = [];
+  let live = 0, revoked = false, lost = false;
+  const extra: Partial<DesktopInterface> = {
+    readProjectRunBudget: async () => denied,
+    listHarnessRuns: async (id, cursor) => {
+      if (id !== deploymentId) throw Error('wrong history scope');
+      const start = Number(cursor ?? 0);
+      reads.push(start);
+      if (revoked) return denied;
+      if (start === 40 && !lost) {
+        lost = true;
+        return { ok: false, error: 'business_unavailable' };
+      }
+      return { ok: true, runs: runs.slice(start, start + 20), nextCursor: start + 20 < runs.length ? String(start + 20) : null };
+    },
+    followHarnessRun: async id => {
+      const item = runs.find(run => run.id === id)!;
+      if (item.state === 'running' && live++) return new Promise(() => {});
+      return {ok:true,run:{...item, deploymentId, prompt:item.promptPreview, ...(item.state==='succeeded' && {reply:'历史回复'})}};
+    },
+    unfollowHarnessRun: async () => {},
+    listHarnessArtifacts: async () => ({ok:true, artifacts:[]}),
+  };
+  Object.assign(api, extra);
+  const tree = createRoot(root);
+  tree.render(<Workbench />);
+  const row = (i:number) => root.querySelector<HTMLButtonElement>('[data-history-run-id="' + runs[i]!.id + '"]');
+  const list = () => root.querySelector<HTMLElement>('.workbench-history-list')!;
+  const last = () => { list().scrollTop = list().scrollHeight; };
+  await until('live selection on entry', () => !!row(0) && live === 2);
+  row(1)!.click();
+  await until('historical selection retains current run', () => textIncludes('历史回复') && textIncludes('查看当前运行'));
+  last();
+  await until('scroll loads older records', () => !!row(20));
+  last();
+  await until('failed continuation keeps current selection', () => textIncludes('重试加载') && textIncludes('历史回复'));
+  click('重试加载');
+  await until('retry resumes at exact cursor', () => !!row(40));
+  for (let i=60; i<=160; i+=20) {
+    last();
+    await until('earlier page ' + i, () => !!row(i));
+    if (root.querySelectorAll('[data-history-run-id]').length > 14 || !textIncludes('历史回复')) throw Error('unbounded history or lost selection');
+  }
+  if (reads.join() !== '0,20,40,40,60,80,100,120,140,160' || live !== 2) throw Error('redundant requests ' + reads.join());
+  row(160)!.focus();
+  row(160)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowUp',bubbles:true}));
+  await until('keyboard crosses page boundary', () => document.activeElement === row(159));
+  list().scrollTop = 0;
+  await until('reverse scroll restores evicted page', () => !!row(119));
+  row(119)!.focus();
+  row(119)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',bubbles:true}));
+  await until('keyboard moves back to retained page', () => document.activeElement === row(120));
+  click('回到最新');
+  await until('latest restored with selection preserved', () => !!row(0) && textIncludes('历史回复'));
+  click('查看当前运行');
+  await until('live detail restored', () => row(0)?.getAttribute('aria-pressed') === 'true' && !textIncludes('历史回复'));
+  revoked = true;
+  last();
+  await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));
   tree.unmount();
   return true;
 }
