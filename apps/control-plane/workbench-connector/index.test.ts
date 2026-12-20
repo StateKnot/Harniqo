@@ -92,7 +92,7 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
       ack_artifacts: { acknowledged: true, reclaimed: false },
       open: { allowed: true }, assert_live: { live: true }, has_native_session: { exists: true },
       attach: { nativeSessionId: identity.nativeSessionId }, start: { nativeRunId, replayed: false },
-      lookup_start: { nativeRunId }, respond_approval: { resolved: true },
+      lookup_start: { nativeRunId }, respond_approval: { resolved: true }, answer_question: { resolved: true },
       read_native_events: { nativeRunId, page: { events: [], state: 'closed' } },
       inspect: { nativeRunId, nativeSessionId: identity.nativeSessionId, status: 'completed', output: answer },
       read_reply: { reply: answer }, confirm_terminal: { proof: { nativeRunId, writerExited: true, servedModel: 'fixture-model' } },

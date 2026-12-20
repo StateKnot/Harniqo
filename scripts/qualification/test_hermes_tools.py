@@ -123,6 +123,19 @@ class ProfileToolTests(unittest.TestCase):
             write(args)
         self.assertTrue((self.workspace / self.tools.RESULT).exists())
 
+    def test_inline_clarify_charges_a_step_and_preserves_the_native_callback(self):
+        ask = self.tools.harniqo_clarify
+        questions = [{"question": "交付格式？", "choices": ["PDF", "文本"]}]
+        module = types.SimpleNamespace(_normalize_questions=lambda q: (q, None),
+                                       clarify_tool=lambda q, callback: callback(q))
+        with patch.dict("sys.modules", {"tools.clarify_tool": module}), patch.object(self.tools, "_authorize_step") as step:
+            step.return_value = False
+            self.assertEqual(json.loads(ask(questions))["error"], "workspace_step_denied")
+            step.return_value = True
+            self.assertEqual(ask(questions, callback=lambda q: q[0]["question"]), "交付格式？")
+            self.assertIn("error", json.loads(ask([{"question": "test", "choices": ["a", "a"]}])))
+            self.assertEqual(step.call_count, 3)
+
     def test_step_rpc_uses_only_vm_gateway_and_never_sends_tool_arguments(self):
         config = {"base_url": "https://10.0.0.1:10070/v1", "model": "fixture"}
         def read(path, require_read_only):

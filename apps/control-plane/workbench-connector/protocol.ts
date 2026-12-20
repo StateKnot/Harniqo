@@ -2,8 +2,8 @@ import { validManifest, validChunk, validOffset, validArtifacts } from './file-p
 import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
 import { validNativeCursor, validNativeEventPage } from './event-protocol.ts';
 import type { NativeEventPage } from './event-protocol.ts';
-import { validOutputApproval } from '../../../packages/adapters/hermes/adapter.ts';
-import type { HermesApproval, HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
+import { validOutputApproval, validQuestion, validAnswer } from '../../../packages/adapters/hermes/adapter.ts';
+import type { HermesQuestion, HermesApproval, HermesCompletedRun, HermesRun } from '@harniqo/hermes-adapter';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
@@ -36,6 +36,8 @@ export type ConnectorRequest = {
   | { operation: 'read_artifact'; payload: { uploadId: string; offset: number } }
   | { operation: 'ack_artifacts'; payload: { files: ExecutionFile[] } }
   | { operation: 'lookup_start'; payload: { requestSha256: string } }
+  | { operation: 'answer_question'; payload: { nativeRunId: string; nativeSessionId: string;
+      question: HermesQuestion; answer: string | string[]; expiresAtMs: number } }
   | { operation: 'respond_approval'; payload: { nativeRunId: string; nativeSessionId: string;
       approval: HermesApproval; decision: 'allow' | 'deny'; expiresAtMs: number } }
   | { operation: 'inspect'; payload: { nativeRunId: string; nativeSessionId: string } }
@@ -60,6 +62,7 @@ export type ConnectorResults = {
   start: { nativeRunId: string; replayed: boolean };
   lookup_start: { nativeRunId: string | null };
   inspect: HermesRun;
+  answer_question: { resolved: true };
   respond_approval: { resolved: true };
   read_native_events: { nativeRunId: string; page: NativeEventPage };
   read_reply: { reply: string | null };
@@ -106,10 +109,11 @@ export function sameAssignment(expected: AssignmentIdentity, received: Assignmen
 
 function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | undefined {
   const run = connectorObject(value);
-  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens', 'approval'])
+  if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens', 'approval', 'question'])
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
   if (run.model !== undefined && (typeof run.model !== 'string' || !modelId.test(run.model) || run.model.includes('://'))) return;
+  if (Object.hasOwn(run, 'question') && (run.status !== 'running' || !validQuestion(run.question))) return;
   if (Object.hasOwn(run, 'approval') && (run.status !== 'waiting_for_approval'
     || !validOutputApproval(run.approval) || run.approval.attemptId !== assignment.attemptId)) return;
   if (run.tokens !== undefined) {
@@ -167,6 +171,13 @@ export function parseConnectorRequest(value: unknown): ConnectorRequest {
         && typeof payload.text === 'string' && !!payload.text.trim() && payload.text.isWellFormed()
         && Buffer.byteLength(JSON.stringify({ session_id: payload.nativeSessionId, input: payload.text })) <= 64 * 1024;
       break;
+    case 'answer_question':
+      valid = exactKeys(payload, ['nativeRunId', 'nativeSessionId', 'question', 'answer', 'expiresAtMs'])
+        && payload.nativeSessionId === assignment.nativeSessionId && typeof payload.nativeRunId === 'string'
+        && runId.test(payload.nativeRunId) && validQuestion(payload.question) && validAnswer(payload.question, payload.answer)
+        && typeof payload.expiresAtMs === 'number' && Number.isSafeInteger(payload.expiresAtMs)
+        && payload.expiresAtMs > Date.now() && payload.expiresAtMs <= Date.now() + 60_000;
+      break;
     case 'respond_approval':
       valid = exactKeys(payload, ['nativeRunId', 'nativeSessionId', 'approval', 'decision', 'expiresAtMs'])
         && payload.nativeSessionId === assignment.nativeSessionId && typeof payload.nativeRunId === 'string'
@@ -216,6 +227,7 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!result) throw new HermesConnectorError('invalid_response');
   let valid = false;
   switch (request.operation) {
+    case 'answer_question':
     case 'respond_approval':
       valid = exactKeys(result, ['resolved']) && result.resolved === true;
       break;

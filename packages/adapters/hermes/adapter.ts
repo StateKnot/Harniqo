@@ -54,7 +54,41 @@ const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses
 export type HermesTokens = Readonly<{ input?: number; output?: number; total?: number }>;
 type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string; tokens?: HermesTokens }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
-export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; approval?: HermesApproval }>);
+export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; approval?: HermesApproval; question?: HermesQuestion }>);
+
+export type HermesQuestion = Readonly<{
+  promptId: string; generation: number; question: string; choices: string[]; multiple: boolean;
+}>;
+
+function readable(value: unknown, max: number): value is string {
+  return typeof value === 'string' && !!value.trim() && [...value].length <= max
+    && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/[\r\n\t]/gu, ''));
+}
+
+export function validQuestion(value: unknown): value is HermesQuestion {
+  const q = object(value);
+  return !!q && Object.keys(q).length === 5 && typeof q.promptId === 'string' && /^(?:[a-f0-9]{10}|[a-f0-9]{32})$/u.test(q.promptId)
+    && typeof q.generation === 'number' && Number.isSafeInteger(q.generation) && q.generation > 0
+    && readable(q.question, 4096) && typeof q.multiple === 'boolean' && Array.isArray(q.choices)
+    && (q.choices.length === 0 ? !q.multiple : q.choices.length >= 2 && q.choices.length <= 4)
+    && q.choices.every(c => readable(c, 256)) && new Set(q.choices).size === q.choices.length;
+}
+
+export function validAnswer(q: HermesQuestion, answer: unknown): answer is string | string[] {
+  if (!q.choices.length) return readable(answer, 8192);
+  if (!q.multiple) return typeof answer === 'string' && q.choices.includes(answer);
+  return Array.isArray(answer) && answer.length > 0 && answer.length <= q.choices.length
+    && new Set(answer).size === answer.length && answer.every(a => q.choices.includes(a));
+}
+
+function pendingQuestion(body: Record<string, unknown>): HermesQuestion | undefined {
+  const controls = body.pending_controls;
+  const p = Array.isArray(controls) && controls.length === 1 && object(controls[0]);
+  if (!p || p.kind !== 'clarify' || p.execution_generation !== body.execution_generation) return;
+  const question = { promptId: p.prompt_id, generation: p.execution_generation,
+    question: p.question, choices: p.choices, multiple: p.multi_select };
+  if (validQuestion(question)) return question;
+}
 
 export type HermesApproval = Readonly<{
   promptId: string; generation: number; attemptId: string; filename: string; mediaType: string;
@@ -312,8 +346,31 @@ export class HermesAdapter {
       return { ...identity, status: 'completed', output: body.output };
     }
     if (!nonCompletedStatusSet.has(body.status)) throw new HermesAdapterError('invalid_response', 200);
+    // Authority keeps the Run "running" during a blocking clarify call.
+    const question = body.status === 'running' ? pendingQuestion(body) : undefined;
+    if (question) return { ...identity, status: 'running', question };
     const approval = body.status === 'waiting_for_approval' ? pendingOutput(body) : undefined;
     return { ...identity, status: body.status as NonCompletedStatus, ...(approval ? { approval } : {}) };
+  }
+
+  async answerQuestion(nativeRunId: string, nativeSessionId: string, expected: HermesQuestion,
+    answer: string | string[], expiresAtMs: number, signal?: AbortSignal): Promise<{ resolved: true }> {
+    if (!validQuestion(expected) || !validAnswer(expected, answer) || !Number.isSafeInteger(expiresAtMs)
+      || expiresAtMs <= Date.now() || expiresAtMs > Date.now() + 60_000) throw new HermesAdapterError('invalid_input');
+    const deadline = AbortSignal.timeout(Math.max(1, expiresAtMs - Date.now()));
+    const operation = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+    const run = await this.inspect(nativeRunId, nativeSessionId, operation);
+    const q = run.status === 'running' && run.question;
+    if (!q || q.promptId !== expected.promptId || q.generation !== expected.generation || q.question !== expected.question
+      || q.multiple !== expected.multiple || JSON.stringify(q.choices) !== JSON.stringify(expected.choices)
+      || Date.now() >= expiresAtMs) throw new HermesAdapterError('conflict');
+    const { body } = await this.#json(`/v1/runs/${nativeRunId}/clarify`, [200], operation,
+      { request_id: q.promptId, execution_generation: q.generation, answer: text });
+    if (body.status !== 'resolved' || body.run_id !== nativeRunId || body.prompt_id !== q.promptId) {
+      throw new HermesAdapterError('identity_mismatch', 200);
+    }
+    return { resolved: true };
   }
 
   async respondApproval(nativeRunId: string, nativeSessionId: string, expected: HermesApproval,

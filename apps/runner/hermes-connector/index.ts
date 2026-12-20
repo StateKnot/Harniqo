@@ -1,4 +1,5 @@
 import { ConnectorFiles } from './files.ts';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
@@ -48,7 +49,7 @@ export type HermesConnectorOptions = {
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
-  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval'>>;
+  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -282,23 +283,35 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         && completed.observedRun?.status === 'completed' && completed.observedRun.output === message.payload.run.output
         && completed.reply !== undefined) return { reply: completed.reply };
     }
-    if (message.operation === 'respond_approval') {
-      const { nativeRunId, nativeSessionId, approval, decision, expiresAtMs } = message.payload;
+    if (message.operation === 'respond_approval' || message.operation === 'answer_question') {
+      const { nativeRunId, nativeSessionId, expiresAtMs } = message.payload;
       const seen = completed?.observedRun;
       if (completed?.phase !== 'running' || completed.stopRequested || completed.nativeRunId !== nativeRunId
-        || seen?.status !== 'waiting_for_approval' || seen.nativeRunId !== nativeRunId || seen.nativeSessionId !== nativeSessionId
-        || seen.approval?.promptId !== approval.promptId || seen.approval.generation !== approval.generation
-        || seen.approval.parametersSha256 !== approval.parametersSha256 || !options.hermes.respondApproval) {
+        || !seen || seen.nativeRunId !== nativeRunId || seen.nativeSessionId !== nativeSessionId
+        || (seen.status !== 'waiting_for_approval' && seen.status !== 'running')) {
         throw new HermesConnectorError('access_denied');
       }
       const grant = await options.authority.authorizeInteraction?.(assignment, signal);
       const deadline = Math.min(expiresAtMs, grant?.expiresAt ?? 0);
       if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) throw new HermesConnectorError('access_denied');
       signal.throwIfAborted();
-      const resolved = await options.hermes.respondApproval(nativeRunId, nativeSessionId, approval, decision, deadline, signal);
+      let resolved;
+      if (message.operation === 'respond_approval') {
+        const { approval, decision } = message.payload;
+        if (seen.status !== 'waiting_for_approval' || !isDeepStrictEqual(seen.approval, approval) || !options.hermes.respondApproval) {
+          throw new HermesConnectorError('access_denied');
+        }
+        resolved = await options.hermes.respondApproval(nativeRunId, nativeSessionId, approval, decision, deadline, signal);
+      } else {
+        const { question, answer } = message.payload;
+        if (seen.status !== 'running' || !isDeepStrictEqual(seen.question, question) || !options.hermes.answerQuestion) {
+          throw new HermesConnectorError('access_denied');
+        }
+        resolved = await options.hermes.answerQuestion(nativeRunId, nativeSessionId, question, answer, deadline, signal);
+      }
       // A new observation is required before another decision. Hermes also
       // consumes the exact prompt id once, including on loss of this receipt.
-      const { approval: _consumed, ...cleared } = seen;
+      const { approval: _consumed, question: _answered, ...cleared } = seen;
       journal.update({ ...completed, observedRun: cleared });
       return resolved;
     }

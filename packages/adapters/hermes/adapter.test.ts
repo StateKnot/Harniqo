@@ -40,6 +40,32 @@ test('output approval binds exact live parameters and generation, never session-
   await assert.rejects(respond('allow'), { code: 'identity_mismatch' });
 });
 
+test('clarify binds every answer to the current question, generation, choices and Run', async () => {
+  const prompt = { kind: 'clarify', prompt_id: 'f'.repeat(32), execution_generation: 7, question: '选择格式',
+    choices: ['文本', 'PDF'], multi_select: true };
+  const pending = (patch = {}) => ({ status: 200, data: { run_id: nativeRunId, session_id: nativeSessionId,
+    status: 'running', execution_generation: 7, pending_controls: [{ ...prompt, ...patch }] } });
+  const receipt = { status: 200, data: { status: 'resolved', run_id: nativeRunId, prompt_id: prompt.prompt_id } };
+  const { requests, adapter } = harness(pending(), pending({ question: 'another question' }), pending({ execution_generation: 9 }),
+    pending({ choices: ['PDF', '文本'] }), pending({ prompt_id: 'e'.repeat(32) }), pending(), receipt,
+    pending({ choices: [], multi_select: false }), pending({ choices: [], multi_select: false }), receipt);
+  const run = await adapter.inspect(nativeRunId, nativeSessionId);
+  assert.ok(run.status === 'running' && run.question);
+  const expected = run.question;
+  const answer = (value: string | string[], expires = Date.now() + 20_000) =>
+    adapter.answerQuestion(nativeRunId, nativeSessionId, expected, value, expires);
+  for (const invalid of [[], '文本', ['PDF','PDF'], ['other']]) await assert.rejects(answer(invalid), { code: 'invalid_input' });
+  await assert.rejects(answer(['PDF'], Date.now() - 1), { code: 'invalid_input' });
+  for (let i = 0; i < 4; i++) await assert.rejects(answer(['PDF']), { code: 'conflict' });
+  assert.equal(requests.filter(r => r.method === 'POST').length, 0);
+  assert.deepEqual(await answer(['文本','PDF']), { resolved: true });
+  assert.equal(requests.at(-1)?.path, '/v1/runs/' + nativeRunId + '/clarify');
+  assert.deepEqual(requests.at(-1)?.body, { request_id: prompt.prompt_id, execution_generation: 7, answer: '["文本","PDF"]' });
+  const open = await adapter.inspect(nativeRunId, nativeSessionId);
+  assert.ok(open.status === 'running' && open.question);
+  assert.deepEqual(await adapter.answerQuestion(nativeRunId, nativeSessionId, open.question, '简体中文', Date.now() + 5000), { resolved: true });
+});
+
 type NativeResponse = { status: number; data?: unknown; raw?: Buffer; hold?: boolean; sse?: (string | Buffer)[] };
 const nativeSessionId = 'harniqo_0123456789abcdef';
 const nativeRunId = 'run_0123456789abcdef0123456789abcdef';

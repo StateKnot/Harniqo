@@ -65,6 +65,17 @@ COPY --chmod=0444 transport_audit.py /opt/hermes/transport_audit.py
 # Each native managed worker discovers this reviewed builtin through the
 # upstream registry; parent-process registration would not survive worker exec.
 COPY --chmod=0444 entrypoint.py /opt/hermes/tools/harniqo_qualification.py
+# Hermes calls clarify inline (outside registry handlers). Preserve the live
+# callback and charge the same workspace step before a question can block.
+RUN python3 - <<'PY'
+from pathlib import Path
+path = Path('agent/inline_tool_executors.py')
+source = path.read_text()
+target = '"tools.clarify_tool", "clarify_tool", ("questions", "questions")'
+if source.count(target) != 1:
+    raise RuntimeError("Unknown inline clarify dispatcher")
+path.write_text(source.replace(target, '"tools.harniqo_qualification", "harniqo_clarify", ("questions", "questions")'))
+PY
 ENV PATH=/opt/hermes/.venv/bin:$PATH PYTHONPATH=/opt/hermes \
     HOME=/data/hermes HERMES_HOME=/data/hermes \
     HERMES_WRITE_SAFE_ROOT=/data/workspace HERMES_SAFE_MODE=1 \

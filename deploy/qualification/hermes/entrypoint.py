@@ -438,6 +438,22 @@ registry.register(
     check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=55)
 
 
+@_metered
+def harniqo_clarify(questions, callback=None):
+    from tools.clarify_tool import clarify_tool, _normalize_questions
+    normalized, error = _normalize_questions(questions)
+    if error:
+        return _tool_error()
+    for item in normalized:
+        labels = item["choices"] or []
+        if (len(item["question"]) > 4096 or len(labels) == 1 or len(labels) != len(set(labels))
+                or any(len(label) > 256 for label in labels)
+                or any(unicodedata.category(c) in {"Cc", "Cf", "Cs"} and c not in "\n\r\t"
+                       for field in [item["question"], *labels] for c in field)):
+            return json.dumps({"error": "Ask a short question with no choices or 2-4 distinct short labels."})
+    return clarify_tool(questions, callback=callback)
+
+
 def _prepare_home(config):
     for directory in (HOME, WORKSPACE):
         metadata = directory.lstat()
@@ -483,11 +499,11 @@ def main():
     _prepare_home({
         "model": {"default": model, "provider": "custom", "base_url": base_url,
                   "key_env": "HARNIQO_MODEL_API_KEY", "api_mode": "chat_completions", "streaming": True},
-        "agent": {"max_turns": 4, "run_budget_seconds": 90, "api_max_retries": 1, "coding_context": "off",
+        "agent": {"max_turns": 4, "clarify_timeout": 60, "run_budget_seconds": 90, "api_max_retries": 1, "coding_context": "off",
                   "auto_recovery_cycles": 0}, "terminal": {"cwd": str(WORKSPACE)},
         "auxiliary": {"title_generation": {"enabled": False}},
         "tools": {"tool_search": {"enabled": "off"}},
-        "platform_toolsets": {"api_server": [TOOLSET]}, "mcp_servers": {},
+        "platform_toolsets": {"api_server": [TOOLSET, "clarify"]}, "mcp_servers": {},
         "platforms": {"api_server": {"enabled": True, "host": "0.0.0.0", "port": 8642,
                                      "model_name": "hermes-agent", "cors_origins": []}},
         "plugins": {"enabled": []}, "security": {"allow_lazy_installs": False},
