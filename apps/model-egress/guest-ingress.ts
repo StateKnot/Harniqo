@@ -32,7 +32,7 @@ export type ExecutionPermit = Readonly<{
   revoked: AbortSignal;
   /** Chat completions only. The listener may only add or tighten this ceiling. */
   completionTokens?: number;
-  responseReceived?: () => Promise<void>;
+  responseReceived?: (status: number | null) => Promise<void>;
   /** Checks the same decision against current authority before sending bytes. */
   confirmCurrent: (signal: AbortSignal) => Promise<boolean>;
 }>;
@@ -235,7 +235,7 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       phase = 'upstream';
       downstream = new PassThrough();
       const sink = downstream;
-      await transport.exchange({ routeId, method, path, headers: forwarded, body }, {
+      const receipt = await transport.exchange({ routeId, method, path, headers: forwarded, body }, {
         body: sink,
         onHeaders(status, headers) {
           response.writeHead(status, { ...headers, connection: 'close', 'cache-control': 'no-store' });
@@ -251,7 +251,7 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       if (permit.responseReceived) {
         // A failed receipt write leaves the request unresolved. The HTTP
         // response has already been delivered and must not be replayed.
-        try { await permit.responseReceived(); }
+        try { await permit.responseReceived(receipt.upstreamStatus); }
         catch { console.error('Model response receipt unavailable'); }
       }
     } catch (error) {

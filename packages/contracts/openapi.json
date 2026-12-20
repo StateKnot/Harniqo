@@ -4250,6 +4250,87 @@
           }
         }
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/rerun": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "run_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "rerunFailed",
+        "responses": {
+          "202": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedRun"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerunRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -7412,6 +7493,9 @@
               "native_session_unavailable",
               "native_session_binding_changed"
             ]
+          },
+          "recovery": {
+            "$ref": "#/components/schemas/RunRecovery"
           }
         },
         "required": [
@@ -11148,6 +11232,58 @@
           "items",
           "unread_count",
           "alerts"
+        ],
+        "additionalProperties": false
+      },
+      "RerunRequest": {
+        "type": "object",
+        "properties": {
+          "expected_run_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "acknowledge_side_effects": {
+            "const": true
+          }
+        },
+        "required": [
+          "expected_run_revision",
+          "acknowledge_side_effects"
+        ],
+        "additionalProperties": false
+      },
+      "RunRecovery": {
+        "type": "object",
+        "properties": {
+          "previous_run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "next_run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "can_rerun": {
+            "type": "boolean"
+          },
+          "last_event_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "execution",
+              "model",
+              "model_authorization",
+              "model_rate_limit",
+              "authorization",
+              "budget",
+              "continuation",
+              "uncertain"
+            ]
+          }
+        },
+        "required": [
+          "can_rerun"
         ],
         "additionalProperties": false
       }

@@ -339,12 +339,13 @@ test('tool step requests terminate locally, including denials and authority erro
 });
 
 test('chat caps reach the TLS upstream and denied requests never produce a transport receipt', async t => {
-  let authorized = 0, received = 0;
+  let authorized = 0;
+  const received:(number|null)[]=[];
   const ingress = await listenGuestEgress({ host: '127.0.0.1', port: guestPort, key: keyBytes, cert: ca,
     transport: transport(), normalizeJson: true, authorize: async invocation => {
       const completionTokens = completionCeiling(JSON.parse(invocation.body.toString()), 7);
       return completionTokens ? { routeId: 'fixture', expiresAtMs: Date.now() + 5000, revoked: new AbortController().signal,
-        completionTokens, confirmCurrent: async () => ++authorized <= 3, responseReceived: async () => { received++; } } : null;
+        completionTokens, confirmCurrent: async () => ++authorized <= 4, responseReceived: async status => { received.push(status); } } : null;
     } });
   t.after(() => ingress.close());
   const start = seen.length;
@@ -354,9 +355,10 @@ test('chat caps reach the TLS upstream and denied requests never produce a trans
   assert.deepEqual(JSON.parse((await invoke({})).body.toString()),{model:'test',max_tokens:7});
   assert.deepEqual(JSON.parse((await invoke({max_tokens:2})).body.toString()),{model:'test',max_tokens:2});
   assert.deepEqual(JSON.parse((await invoke({max_completion_tokens:90})).body.toString()),{model:'test',max_completion_tokens:7});
+  assert.equal((await guestRequest('/error',{authorization:'Bearer '+guestToken},Buffer.from('{"model":"test"}'))).status,429);
   assert.equal((await invoke({})).status,403);
-  assert.equal(seen.length-start,3);
-  assert.equal(received,3);
+  assert.equal(seen.length-start,4);
+  assert.deepEqual(received,[200,200,200,429]);
 });
 
 test('guest ingress fails closed on expired permits and current authority failures', async t => {

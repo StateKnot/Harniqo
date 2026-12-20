@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
-import { TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -39,7 +39,7 @@ type RunLocation = {
   deploymentRevisionId: string;
   reply?: { last: number; after: number; text: string; revision: number };
   textRead?: Promise<void>;
-  snapshot?: { revision: number; state: HarnessRun['state'] };
+  snapshot?: { revision: number; state: HarnessRun['state']; canRerun?: boolean };
 };
 type Upload = { file: FrozenFile; key: string; prepared?: { id: string; path: string }; transferred?: boolean; fileId?: string };
 type Submission = { target: Target; input: string; sending: boolean; handles: string[]; uploads: Upload[];
@@ -825,7 +825,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
-      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/read')) throw new WorkbenchError('task_changed');
+      if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
       if (response.status === 409 && preparationRoute) {
@@ -1922,9 +1922,23 @@ export class DesktopWorkbench {
       run.configuration = { revisionId: identifier(raw.configuration_revision_id),
         deploymentRevisionId: location.deploymentRevisionId, sha256: raw.configuration_sha256 };
     }
+    if (snapshot.recovery !== undefined) {
+      const info = object(snapshot.recovery);
+      const category = RECOVERY_CATEGORIES.find(name=>name===info.category);
+      const lastEventAt = usageTime(info.last_event_at);
+      if (typeof info.can_rerun!=='boolean' || (info.last_event_at!==undefined && !lastEventAt)
+        || (info.category!==undefined && !category) || (!!category !== ['failed','reconciling'].includes(state))
+        || ((category==='uncertain') !== (state==='reconciling'))
+        || (info.can_rerun && (state!=='failed' || category==='continuation' || info.next_run_id!==undefined))) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      run.recovery = {canRerun:info.can_rerun,...(category && {category}),...(lastEventAt && {lastEventAt}),
+        ...(info.previous_run_id!==undefined && {previousRunId:identifier(info.previous_run_id)}),
+        ...(info.next_run_id!==undefined && {nextRunId:identifier(info.next_run_id)})};
+    }
     if (snapshot.activity !== undefined) restoreActivity(run, snapshot.activity);
     // Concurrent detail readers must not replace a newer revision with an older response.
-    if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
+    if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state, canRerun:run.recovery?.canRerun===true };
     if (['succeeded', 'failed', 'cancelled'].includes(state)) {
       for (const [key, command] of this.stops) if (command.runId === runId) this.stops.delete(key);
     }
@@ -2134,6 +2148,11 @@ export class DesktopWorkbench {
     }
     if (revision > run.revision!) {
       Object.assign(run, { revision, state });
+      // Only the previous Run link survives a state change. A diagnosis and
+      // its permission to execute are valid only for the original revision.
+      const previousRunId = run.recovery?.previousRunId;
+      if (previousRunId && !['failed','reconciling'].includes(state)) run.recovery = {previousRunId,canRerun:false};
+      else delete run.recovery;
       if (state === 'failed' && (payload.reason === 'native_session_binding_changed' || payload.reason === 'native_session_unavailable')) {
         run.message = refusalMessage(payload.reason);
       }
@@ -2206,6 +2225,28 @@ export class DesktopWorkbench {
     }
     run.generating = true;
     return true;
+  }
+
+  rerun(runId:unknown, revision:unknown, key:unknown) {
+    return this.result(async () => {
+      if (typeof runId!=='string' || !uuid.test(runId) || typeof revision!=='number' || !Number.isSafeInteger(revision)
+        || revision<1 || typeof key!=='string' || !idempotencyKey.test(key)) throw new WorkbenchError('invalid_workbench_input');
+      const location=this.runs.get(runId);
+      if (!location?.snapshot?.canRerun || location.snapshot.state!=='failed' || location.snapshot.revision!==revision) {
+        throw new WorkbenchError('task_changed');
+      }
+      const receipt=await this.request(`${projectPath(location.target)}/runs/${runId}/rerun`,202,{
+        method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
+        body:JSON.stringify({expected_run_revision:revision,acknowledge_side_effects:true}),
+      });
+      const next=identifier(receipt.run_id);
+      identifier(receipt.command_id);
+      const acceptedAt=usageTime(receipt.accepted_at);
+      if (receipt.initial_state!=='accepted' || runId===next || !acceptedAt) throw new WorkbenchError('invalid_workbench_response');
+      location.snapshot.canRerun=false;
+      this.rememberRun(next,location.target,location.deploymentRevisionId);
+      return {runId:next,acceptedAt};
+    });
   }
 
   stop(runId: unknown, revision: unknown, key: unknown): Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>> {

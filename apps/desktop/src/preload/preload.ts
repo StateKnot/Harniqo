@@ -39,6 +39,7 @@ const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJEC
 const readRunEventsChannel: typeof import('../shared/interface').READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
 const readRunUsageChannel: typeof import('../shared/interface').READ_HARNESS_RUN_USAGE_CHANNEL = 'harniqo:read-harness-run-usage';
 const readHarnessRunChannel: typeof import('../shared/interface').READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
+const rerunHarnessRunChannel: typeof import('../shared/interface').RERUN_HARNESS_RUN_CHANNEL = 'harniqo:rerun-harness-run';
 const stopHarnessRunChannel: typeof import('../shared/interface').STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 const readHarnessUploadChannel: typeof import('../shared/interface').READ_HARNESS_UPLOAD_CHANNEL = 'harniqo:read-harness-upload';
 const editHarnessUploadChannel: typeof import('../shared/interface').EDIT_HARNESS_UPLOAD_CHANNEL = 'harniqo:edit-harness-upload';
@@ -151,6 +152,10 @@ const desktop: DesktopInterface = Object.freeze({
   followHarnessRun: (runId: string, reader: string) => ipcRenderer.invoke(followChannel, runId, reader),
   unfollowHarnessRun: (reader: string) => ipcRenderer.invoke(unfollowChannel, reader),
   readHarnessRun: (runId: string, projection?: 'identity') => ipcRenderer.invoke(readHarnessRunChannel, runId, projection),
+  rerunHarnessRun: async (runId:string,revision:number,key:string) => {
+    if (!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(rerunHarnessRunChannel,runId,revision,key);
+  },
   stopHarnessRun: async (runId: string, revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(stopHarnessRunChannel, runId, revision, key);

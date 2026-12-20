@@ -775,6 +775,8 @@ async function taskCenter() {
   let offline = false, revoked = false;
   const markers: string[] = [];
   const cleaning: string[] = [];
+  const attempts:string[]=[];
+  const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
   const extra: Partial<DesktopInterface> = {
@@ -794,7 +796,14 @@ async function taskCenter() {
       return {ok:true,revision};
     },
     readHarnessRun:async id=>id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',reply:'旧会话真实结果字段'}}
-      : {ok:true,run:{id,deploymentId,state:'failed',message:'任务失败原因'}},
+      : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
+        recovery:{canRerun:true,category:'model_rate_limit'}}},
+    rerunHarnessRun:async (id,revision,key)=>{
+      if (id!==first.id || revision!==3) throw Error('wrong retry');
+      attempts.push(key);
+      if (attempts.length===1) return {ok:false,error:'business_unavailable'};
+      return {ok:true,runId:successor,acceptedAt:new Date().toISOString()};
+    },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
     readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),
@@ -835,6 +844,16 @@ async function taskCenter() {
   if (cleaning.length) throw Error('early cleanup');
   click('确认清理实例');
   await until('cleanup acknowledged',()=>textIncludes('清理完成') && cleaning.length===1);
+  await until('typed failure',()=>textIncludes('模型请求受到限流'));
+  click('再次执行');
+  await until('warn about external effects',()=>textIncludes('可能重复写入'));
+  if (attempts.length) throw Error('unconfirmed rerun');
+  click('确认再次执行');
+  await until('ambiguous receipt',()=>textIncludes('提交回执未确认') && textIncludes('重新确认原请求'));
+  if (attempts.slice().length!==1) throw Error('automatically repeated');
+  click('重新确认原请求');
+  await until('new logical run',()=>textIncludes(successor));
+  if (attempts.slice().length!==2 || attempts[0]!==attempts[1]) throw Error('changed rerun key');
   offline=true;
   click('刷新任务');
   await until('last known state',()=>textIncludes('仅显示上次同步状态') && textIncludes('报表任务'));

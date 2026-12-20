@@ -72,6 +72,7 @@ export interface DesktopInterface {
   readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly rerunHarnessRun: (runId:string,revision:number,key:string) => Promise<WorkspaceResult<{runId:string;acceptedAt:string}>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
 
@@ -314,7 +315,18 @@ export interface RunIdentity {
   };
 }
 
+export const RECOVERY_CATEGORIES = ['execution','model','model_rate_limit','model_authorization','authorization',
+  'budget','continuation','uncertain'] as const;
+export type RunRecovery = {
+  category?: typeof RECOVERY_CATEGORIES[number];
+  canRerun: boolean;
+  previousRunId?: string;
+  nextRunId?: string;
+  lastEventAt?: string;
+};
+
 export interface HarnessRun {
+  recovery?: RunRecovery;
   identity?: RunIdentity;
   configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string };
   id: string;
@@ -415,6 +427,7 @@ export const READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget'
 export const READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
 export const READ_HARNESS_RUN_USAGE_CHANNEL = 'harniqo:read-harness-run-usage';
 export const READ_HARNESS_RUN_CHANNEL = 'harniqo:read-harness-run';
+export const RERUN_HARNESS_RUN_CHANNEL = 'harniqo:rerun-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 
 /** Opaque native-dialog selection; renderer never sees a filesystem path. */

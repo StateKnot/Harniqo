@@ -5,6 +5,7 @@ import { PageButtons, usePages } from './directory-pages';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 import { RunUsage } from './run-usage';
 import { ArtifactList, type Baseline } from './artifact-list';
+import { RunRecoveryPanel } from './run-recovery';
 import { runDate } from './run-history';
 
 type Labels = Record<HarnessRun['state'],string>;
@@ -73,7 +74,8 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
   </div>;
 }
 
-function TaskDetail({task,labels,message,changed,offline}: {
+type Actions = {stopControls:(run:HarnessRun)=>ReactNode; refreshHistory:()=>void};
+function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory}: Actions & {
   task:WorkTask; labels:Labels; message:Message; changed:()=>void; offline:boolean;
 }) {
   const [run,setRun] = useState<HarnessRun>();
@@ -102,6 +104,8 @@ function TaskDetail({task,labels,message,changed,offline}: {
       <div className="workbench-turn"><h4>下发指令</h4><p>{run.prompt ?? task.promptPreview}</p></div>
       {run.message && <p>{run.message}</p>}
       <RunActivity run={run} />
+      {stopControls(run)}
+      <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />
       <RunUsage runId={run.id} terminal={!!terminal} failed={run.state==='failed'} />
@@ -112,7 +116,7 @@ function TaskDetail({task,labels,message,changed,offline}: {
   </section>;
 }
 
-export function TaskCenter({labels,message,children,changed}: {
+export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory}: Actions & {
   labels:Labels; message:Message; children:ReactNode; changed:()=>void;
 }) {
   const [expanded,setExpanded] = useState(false);
@@ -210,7 +214,7 @@ export function TaskCenter({labels,message,children,changed}: {
           </button>
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
-          {current?.id===task.id && <TaskDetail key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
+          {current?.id===task.id && <TaskDetail stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}

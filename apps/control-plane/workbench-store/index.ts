@@ -144,14 +144,34 @@ async function findCommand(tx: Tx, scope: ProjectPrincipal, key: string) {
   return rows[0];
 }
 
+type Rerun = {runId:string; revision:number};
+
+export async function rerunFailed(db:Db, scope:ProjectPrincipal, source:Rerun, key:string,
+  enqueue:ReserveAndEnqueue, epoch:string) {
+  // Never accept prompt, target or input overrides from the retrying client.
+  const original = await inScope(db,scope,async tx => {
+    await checkMembership(tx,scope,true);
+    const {rows} = await sql<SubmitRun & {session_id:string}>`
+      SELECT session_id,deployment_revision_id,configuration_revision_id,input_snapshot_id,
+        budget_policy_id,prompt,required_capabilities FROM harniqo.runs
+      WHERE (organization_id,project_id,principal_id,id) =
+        (${scope.organizationId},${scope.projectId},${scope.principalId},${source.runId})`.execute(tx);
+    if (!rows[0]) throw new RunStoreError('NOT_FOUND');
+    return rows[0];
+  });
+  const {session_id,...request} = original;
+  return acceptRun(db,scope,session_id,key,request,enqueue,epoch,source);
+}
+
 export function acceptRun(
   db: Db, scope: ProjectPrincipal, sessionId: string, key: string, request: SubmitRun,
-  reserveAndEnqueue: ReserveAndEnqueue, currentEpoch?: string,
+  reserveAndEnqueue: ReserveAndEnqueue, currentEpoch?: string, source?:Rerun,
 ): Promise<AcceptedRun> {
   const sha256 = createHash('sha256').update(JSON.stringify([
     sessionId.toLowerCase(), request.deployment_revision_id.toLowerCase(),
     request.configuration_revision_id.toLowerCase(), request.input_snapshot_id.toLowerCase(),
     request.budget_policy_id.toLowerCase(), request.prompt, [...request.required_capabilities].sort(),
+    ...(source ? ['explicit_rerun',source.runId,source.revision] : []),
   ])).digest('hex');
   return inScope(db, scope, async (tx) => {
     if (currentEpoch) await sql`SELECT set_config('app.platform_epoch', ${currentEpoch}, true)`.execute(tx);
@@ -186,6 +206,16 @@ export function acceptRun(
       ${scope.projectId}::uuid,${sessionId}::uuid,${target.deployment_id}::uuid) AS mode`.execute(tx);
     if (admission.rows[0]?.mode === 'draining') throw new RunStoreError('DEPLOYMENT_DRAINING');
     if (admission.rows[0]?.mode !== 'accepting') throw new RunStoreError('NOT_FOUND');
+    // Serialize ordinary submissions with explicit retries before checking
+    // that the failed turn is still the latest turn of this session.
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${sessionId.toLowerCase()}, 1))`.execute(tx);
+    if (source) {
+      const allowed = await sql`SELECT 1 FROM harniqo.runs r WHERE
+        (r.organization_id,r.project_id,r.principal_id,r.id,r.session_id,r.revision)=
+        (${scope.organizationId},${scope.projectId},${scope.principalId},${source.runId},${sessionId},${source.revision})
+        AND harniqo.run_recovery(r.id)->>'can_rerun'='true'`.execute(tx);
+      if (!allowed.rows.length) throw new RunStoreError('REVISION_CONFLICT');
+    }
     if (target.input_snapshot_id === request.input_snapshot_id) {
       await sql`INSERT INTO harniqo.input_snapshots (organization_id,project_id,principal_id,id)
         VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${target.input_snapshot_id}) ON CONFLICT DO NOTHING`.execute(tx);
@@ -203,13 +233,13 @@ export function acceptRun(
     const inserted = await sql<{ id: string }>`INSERT INTO harniqo.runs (
       organization_id, project_id, principal_id, id, session_id, workspace_id, deployment_revision_id,
       configuration_revision_id, input_snapshot_id, budget_policy_id, execution_target_id,
-      required_capabilities, prompt, state, revision, last_seq, accepted_at
+      required_capabilities, prompt, state, revision, last_seq, accepted_at ${source ? sql`,rerun_of` : sql``}
     ) VALUES (
       ${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${runId},
       ${target.session_id}, ${target.workspace_id}, ${target.deployment_revision_id},
       ${target.configuration_revision_id}, ${target.input_snapshot_id}, ${target.budget_policy_id},
       ${target.execution_target_id}, ${request.required_capabilities},
-      ${request.prompt}, 'accepted', 1, 1, ${acceptedAt}
+      ${request.prompt}, 'accepted', 1, 1, ${acceptedAt} ${source ? sql`,${source.runId}` : sql``}
     ) ON CONFLICT (session_id) WHERE ended_at IS NULL DO NOTHING
     RETURNING id`.execute(tx).catch((error: unknown) => {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'HQ017') throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
@@ -404,7 +434,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
         ELSE '{}'::jsonb END` : sql``}
       ${includePrompt || includeOutput ? sql`|| ${terminalActivity}
         || jsonb_strip_nulls(jsonb_build_object('execution',harniqo.run_execution_reference(r.id),
-          'continuation_refusal',r.continuation_refusal))` : sql``} AS snapshot
+          'continuation_refusal',r.continuation_refusal,'recovery',harniqo.run_recovery(r.id)))` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);

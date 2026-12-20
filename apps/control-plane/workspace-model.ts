@@ -22,8 +22,8 @@ export function modelDispatch(pool: Pool, resourceId: string) {
       "SELECT harniqo.reserve_workspace_action($1,$2,$3,'model',$4,$5) AS ok",[resourceId,attempt,request,input,output])).rows[0]!.ok,
     step: async (attempt: string, id: string) => (await pool.query<{ok: boolean}>(
       "SELECT harniqo.reserve_workspace_action($1,$2,$3,'step',NULL,NULL) AS ok",[resourceId,attempt,id])).rows[0]!.ok,
-    confirm: async (attempt: string, request: string) => {
-      await pool.query('SELECT harniqo.confirm_model_response($1,$2,$3)',[resourceId,attempt,request]);
+    confirm: async (attempt: string, request: string, status: number | null) => {
+      await pool.query('SELECT harniqo.confirm_model_response($1,$2,$3,$4)',[resourceId,attempt,request,status]);
     },
   };
 }
@@ -88,7 +88,7 @@ export function authorizeModel(route: Route, key: Buffer, budget: ReturnType<typ
     return { routeId: route.endpointRef, expiresAtMs: Date.now()+120000, revoked: revoked.signal, completionTokens,
       confirmCurrent: async pending => !pending.aborted && !revoked.signal.aborted && !!(await check())
         && await budget.reserve(initial.attemptId, requestId, inputUnits, completionTokens),
-      responseReceived: () => budget.confirm(initial.attemptId, requestId) };
+      responseReceived: status => budget.confirm(initial.attemptId, requestId,status) };
   };
 }
 

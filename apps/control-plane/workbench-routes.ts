@@ -8,7 +8,7 @@ import semver from 'semver';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  RunStoreError, interactionInbox, respondInteraction, acceptRun, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
+  RunStoreError, interactionInbox, respondInteraction, acceptRun, rerunFailed, listRunTargets, listSessionRuns, lookupRunSubmission, readRunEvents, readRunSnapshot,
   readProjectBudget, readRunUsage, requestRunStop,
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
@@ -35,6 +35,7 @@ const validateIdentifier = contractValidator<string>('Identifier');
 const validateTimestamp = contractValidator<string>('Timestamp');
 type TaskQuery = {text:string;filter?:string;cursor?:string;limit?:number};
 const validateTaskSearch = contractValidator<TaskQuery>('TaskSearch');
+const validateRerun = contractValidator<{expected_run_revision:number;acknowledge_side_effects:true}>('RerunRequest');
 const validateTaskRead = contractValidator<{revision:number}>('TaskRead');
 const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
@@ -530,6 +531,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope = scopeFor(principal(request), request.params);
     const result = await lookupRunSubmission(db, scope, identifier(request.params.sessionId), idempotencyKey(request));
     return sendContract(reply, 'AcceptedRun', result);
+  });
+  server.post<ConfigurationRequest>(runRoute+'/rerun',{bodyLimit:1024},async (request,reply)=>{
+    if (Object.keys(request.query).length || !validateRerun(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const scope=scopeFor(principal(request),request.params);
+    return sendContract(reply,'AcceptedRun',await rerunFailed(db,scope,{
+      runId:identifier(request.params.runId),revision:request.body.expected_run_revision,
+    },idempotencyKey(request),reserveAndEnqueue,platform.platform_epoch),202);
   });
   server.post<{ Params: RouteParams }>(runRoute + '/stop', { bodyLimit: 8192 }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

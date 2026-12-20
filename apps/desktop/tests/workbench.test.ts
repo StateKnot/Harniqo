@@ -591,3 +591,44 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
   client.close();
   assert.ok(closed);
 });
+
+test('a failure requires an authorized recovery snapshot and retries bind only the source revision', async () => {
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run;
+  const acceptedAt='2026-12-19T22:11:11.100100Z';
+  const commands:string[]=[];
+  let category='uncertain', state='reconciling', canRerun=false;
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') return Response.json({items:[{id:run,revision:3,state,accepted_at:acceptedAt,
+      prompt_preview:'private',unread:true,target:{id:deployment,name:'Hermes',harness:'hermes',can_submit:false,
+        organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+        deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}}],unread_count:1,alerts:[]});
+    if (url.pathname===path) return Response.json({run:{id:run,state,revision:3,session_id:firstSession,
+      scope:{organization_id:org,project_id:project},deployment_revision_id:revision},
+      recovery:{category,can_rerun:canRerun,last_event_at:acceptedAt}});
+    assert.equal(url.pathname,path+'/rerun');
+    assert.equal(init?.method,'POST');
+    assert.deepEqual(JSON.parse(String(init.body)),{expected_run_revision:3,acknowledge_side_effects:true});
+    commands.push(new Headers(init.headers).get('idempotency-key')!);
+    if (commands.length===1) throw Error('lost receipt');
+    return Response.json({initial_state:'accepted',accepted_at:acceptedAt,run_id:otherSession,command_id:revision},{status:202});
+  },build);
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.ok((await client.read(run)).ok);
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  canRerun=true;
+  assert.deepEqual(await client.read(run),{ok:false,error:'invalid_workbench_response'});
+  state='failed';
+  category='model_authorization';
+  const failed=await client.read(run);
+  assert.ok(failed.ok && failed.run.recovery?.category===category);
+  assert.equal((await client.rerun(run,2,key)).ok,false);
+  assert.deepEqual(commands,[]);
+  assert.deepEqual(await client.rerun(run,3,key),{ok:false,error:'business_unavailable'});
+  assert.deepEqual(await client.rerun(run,3,key),{ok:true,runId:otherSession,acceptedAt});
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  assert.deepEqual(commands,[key,key]);
+  client.close();
+});

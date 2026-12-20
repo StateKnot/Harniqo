@@ -103,7 +103,8 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
             sessions.add(input.nativeSessionId);
             return { nativeRunId:'run_' + randomBytes(16).toString('hex'), replayed:false };
           },
-          inspect: async (nativeRunId,nativeSessionId) => ({nativeRunId,nativeSessionId,status:'completed',output:answer}),
+          inspect: async (nativeRunId,nativeSessionId) => starts===3 ? {nativeRunId,nativeSessionId,status:'failed'}
+            : {nativeRunId,nativeSessionId,status:'completed',output:answer},
           readReply: async () => answer,
         },
       });
@@ -264,6 +265,48 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.equal(cleaned.child,undefined);
     assert.equal((await request(childUrl+'/branch')).target.can_submit,false);
     assert.deepEqual((await request(catalogUrl)).deployments,[target]);
+    const submit = {deployment_revision_id:target.deployment_revision_id,configuration_revision_id:target.configuration_revision_id,
+      budget_policy_id:target.budget_policy_id,input_snapshot_id:target.input_snapshot_id,
+      prompt:'explicit retry fixture',required_capabilities:[]};
+    const failed = await request(env.projectUrl+'/sessions/'+target.session_id+'/runs',submit,202);
+    const waitTerminal = async (id:string) => {
+      const until=Date.now()+8000;
+      for (;;) {
+        const snapshot=await request(env.projectUrl+'/runs/'+id+'?include_prompt=true&include_output=true');
+        if (snapshot.run.ended_at) return snapshot;
+        assert.ok(Date.now()<until,'recovery state '+snapshot.run.state);
+        await delay(50);
+      }
+    };
+    const prior=await waitTerminal(failed.run_id);
+    assert.equal(prior.run.state,'failed');
+    assert.equal(prior.recovery.category,'execution');
+    assert.equal(prior.recovery.can_rerun,true);
+    const retryUrl=env.projectUrl+'/runs/'+failed.run_id+'/rerun';
+    const command={expected_run_revision:prior.run.revision,acknowledge_side_effects:true};
+    const retryKey=randomUUID();
+    await request(retryUrl,{...command,acknowledge_side_effects:false},400);
+    await request(retryUrl,{...command,prompt:'override'},400);
+    await request(retryUrl,{...command,expected_run_revision:prior.run.revision+1},409);
+    await permissions(false,false);
+    await request(retryUrl,command,403);
+    await permissions(true,true);
+    assert.equal(starts,3);
+    const [receipt,again] = await Promise.all([request(retryUrl,command,202,retryKey),request(retryUrl,command,202,retryKey)]);
+    assert.deepEqual(receipt,again);
+    await request(retryUrl,command,409);
+    const successor=await waitTerminal(receipt.run_id);
+    assert.equal(successor.run.state,'succeeded');
+    assert.equal(successor.prompt,submit.prompt);
+    assert.equal(successor.run.input_snapshot_id,prior.run.input_snapshot_id);
+    assert.equal(successor.recovery.previous_run_id,failed.run_id);
+    assert.notEqual(successor.execution.attempt_id,prior.execution.attempt_id);
+    const saved=await waitTerminal(failed.run_id);
+    assert.deepEqual(saved.run,prior.run);
+    assert.equal(saved.recovery.next_run_id,receipt.run_id);
+    assert.equal(saved.recovery.can_rerun,false);
+    assert.deepEqual(await request(retryUrl,command,202,retryKey),receipt);
+    assert.equal(starts,4);
     // A missing native continuation cannot become a replacement conversation.
     // The first retirement proof is unavailable. Only the retry can release it.
     missing = true;
@@ -277,6 +320,8 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
       const state = await request(env.projectUrl+'/runs/'+refused.run_id+'?include_output=true');
       if (state.run.state==='failed') {
         assert.equal(state.continuation_refusal,'native_session_unavailable');
+        assert.equal(state.recovery.can_rerun,false);
+        assert.equal(state.recovery.category,'continuation');
         assert.equal(state.run.active_attempt_id,null);
         assert.equal(state.run.native_session,null);
         assert.equal(state.output.text,'');
@@ -286,7 +331,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
       await delay(75);
     }
     assert.equal(retired,2);
-    assert.equal(starts,2);
+    assert.equal(starts,4);
     const accepted = await request(operation+'/cleanup', { expected_revision: prepared.revision });
     assert.equal(accepted.state,'cleanup_queued');
     assert.equal(await reconcileOnePreparation(pool,scope,host,'fixture',registry,AbortSignal.timeout(3000),50),true);

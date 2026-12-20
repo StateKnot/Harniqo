@@ -7505,6 +7505,44 @@
         "revision": 1
       },
       "expected_keyword": "required"
+    },
+    {
+      "id": "valid-RerunRequest",
+      "schema": "RerunRequest",
+      "valid": true,
+      "instance": {
+        "expected_run_revision": 5,
+        "acknowledge_side_effects": true
+      }
+    },
+    {
+      "id": "invalid-RerunRequest",
+      "schema": "RerunRequest",
+      "valid": false,
+      "instance": {
+        "expected_run_revision": 5,
+        "acknowledge_side_effects": false
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "valid-RunRecovery",
+      "schema": "RunRecovery",
+      "valid": true,
+      "instance": {
+        "category": "model_rate_limit",
+        "can_rerun": true
+      }
+    },
+    {
+      "id": "invalid-RunRecovery",
+      "schema": "RunRecovery",
+      "valid": false,
+      "instance": {
+        "category": "untrusted",
+        "can_rerun": true
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

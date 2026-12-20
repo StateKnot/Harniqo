@@ -15,7 +15,7 @@ type Setup = {
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
   usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
-  history(run:string):Promise<{continuation_refusal?:string;run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
+  history(run:string):Promise<{recovery?:{category:string;can_rerun:boolean};continuation_refusal?:string;run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
 };
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
@@ -95,8 +95,10 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     assert.equal(permit.completionTokens,abandon?4:1);
     assert.equal(await permit.confirmCurrent(controller.signal),true);
     assert.equal(await permit.confirmCurrent(controller.signal),false,'cannot dispatch twice with one permit');
-    await permit.responseReceived!();
-    await permit.responseReceived!();
+    await permit.responseReceived!(429);
+    await permit.responseReceived!(200);
+    const statuses=await owner.query('SELECT upstream_status FROM harniqo.workspace_model_requests WHERE run_id=$1',[run_id]);
+    assert.deepEqual(statuses.rows,[{upstream_status:429}]);
     const more=await Promise.all([invoke({max_completion_tokens:20}),invoke({max_completion_tokens:20})]);
     const confirmations=await Promise.all(more.map(next=>next!.confirmCurrent(controller.signal)));
     assert.equal(confirmations.filter(Boolean).length,abandon?0:1);
@@ -161,6 +163,25 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     const item=await history(run_id);
     assert.equal(item.run.state,abandon?'failed':'succeeded');
     if (!abandon) assert.equal(item.output?.text,terminal.output_text);
+    else {
+      assert.equal(item.recovery?.category,'budget');
+      // Vary only the final provider receipt in a rolled-back fixture.
+      const tx=await owner.connect();
+      try {
+        await tx.query('BEGIN');
+        await tx.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",
+          [scope.organizationId,scope.principalId]);
+        await tx.query('UPDATE harniqo.run_model_budgets SET last_denial=NULL WHERE run_id=$1',[run_id]);
+        for (const [status,category] of [[429,'model_rate_limit'],[403,'model_authorization'],[503,'model'],[200,'execution']] as const) {
+          await tx.query('UPDATE harniqo.workspace_model_requests SET upstream_status=$2 WHERE run_id=$1',[run_id,status]);
+          const info=await tx.query('SELECT harniqo.run_recovery($1) AS info',[run_id]);
+          assert.equal(info.rows[0].info.category,category);
+        }
+      } finally {
+        await tx.query('ROLLBACK');
+        tx.release();
+      }
+    }
     assert.equal(await offer(),null);
   }
 

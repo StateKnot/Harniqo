@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { RunRecoveryPanel } from './run-recovery';
 import { TaskCenter } from './task-center';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
@@ -47,6 +48,8 @@ const errors: Record<string, string> = {
   quota_exceeded: '当前会话已有任务，或项目、组织的并发额度已用完。指令已保留。',
   budget_exceeded: '项目或组织的运行预算不足。指令已保留。',
   stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
+  task_changed: '任务状态已变化，请刷新详情后查看最新记录。',
+  user_action_required: '请在客户端手动确认操作。',
   run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
 
@@ -200,11 +203,7 @@ export function Workbench() {
   const hasDraft = !!(draft || files.length);
   const changedSession = hasDraft && draftSession !== deployment?.sessionId;
   const canSubmit = !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
-  const stop = selection ? stops[selection.id] : undefined;
-  const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
-    && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
-    && stop?.status !== 'accepted'
-    && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
+
 
   useEffect(() => {
     const terminalIds = [run, active.detail?.run].filter(item => item && isTerminal(item.state)).map(item => item!.id);
@@ -421,6 +420,29 @@ export function Workbench() {
     setFileBusy(false);
   }
 
+  function stopControls(run:HarnessRun,inTask:boolean) {
+    const target = inTask && catalog.status==='loaded' ? catalog.deployments.find(item=>item.id===run.deploymentId) : deployment;
+    if (!target?.canStop || target.id!==run.deploymentId || isTerminal(run.state)) return null;
+    const stop = stops[run.id];
+    const canStop = !!run.revision
+      && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
+      && stop?.status !== 'accepted'
+      && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
+    return <div className="workbench-notice">
+      {canStop && <button id={inTask ? 'task-stop' : 'harness-stop'} type="button" onClick={() => void requestStop({
+        key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
+      })}>取消运行</button>}
+      {stop?.status === 'sending' && <p role="status">正在请求取消…</p>}
+      {stop?.status === 'accepted' && <p role="status">取消请求已受理，正在读取实际执行结果。执行端确认前，任务仍可能继续运行。</p>}
+      {stop?.status === 'unconfirmed' && <>
+        <p role="alert">尚未确认服务器是否受理取消。任务可能继续运行。{errorMessage(stop.error)}</p>
+        <button type="button" onClick={() => void requestStop(stop.command)}>重新确认取消</button>
+      </>}
+      {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
+      {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
+    </div>;
+  }
+
   async function requestStop(command: StopCommand) {
     if (stopping.current.has(command.runId)) return;
     stopping.current.add(command.runId);
@@ -447,7 +469,7 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
-      <TaskCenter labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+      <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       </TaskCenter>
@@ -579,26 +601,21 @@ export function Workbench() {
               <p>{run.reply}</p>
             </div>}
           </div>
-          {run && !isTerminal(run.state) && deployment.canStop === true && <div className="workbench-notice">
-            {canStop && <button id="harness-stop" type="button" onClick={() => void requestStop({
-              key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
-            })}>取消运行</button>}
-            {stop?.status === 'sending' && <p role="status">正在请求取消…</p>}
-            {stop?.status === 'accepted' && <p role="status">取消请求已受理，正在读取实际执行结果。执行端确认前，任务仍可能继续运行。</p>}
-            {stop?.status === 'unconfirmed' && <>
-              <p role="alert">尚未确认服务器是否受理取消。任务可能继续运行。{errorMessage(stop.error)}</p>
-              <button type="button" onClick={() => void requestStop(stop.command)}>重新确认取消</button>
-            </>}
-            {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
-            {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
-          </div>}
+          {run && stopControls(run,false)}
+          {run && <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={!!detail?.issue} message={errorMessage}
+            accepted={(id,acceptedAt)=>{
+              const next:RunSelection={id,acceptedAt,state:'accepted',sessionId:selection.sessionId,promptPreview:run.prompt ?? selection.promptPreview};
+              setSelection(next);
+              setTrackedRun(next);
+              refreshHistory();
+            }}/>}
           {run && <RunTimeline key={'timeline-' + run.id} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
           {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state} runId={run.id} projectId={deployment.projectId}
             pin={setBaseline} baseline={baseline?.projectId === deployment.projectId ? baseline : undefined} message={errorMessage} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
-              {detail.issue === 'business_unavailable' ? '连接暂时中断，正在重新读取运行状态…' : errorMessage(detail.issue)}
+              {detail.issue === 'business_unavailable' ? '事件流暂时中断，正在重新读取运行状态。云端任务可能仍在执行。' : errorMessage(detail.issue)}
             </p>
             <button type="button" onClick={retry}>立即查看状态</button>
           </div>}

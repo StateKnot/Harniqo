@@ -426,3 +426,15 @@ test('restored history explains a refused continuation without displaying it as 
   assert.deepEqual(await client.read(runId),{ok:false,error:'invalid_workbench_response'});
   client.close();
 });
+
+test('a confirmed failure drops the earlier uncertain diagnosis until the new snapshot is read', async () => {
+  const workbench=await fixture(url=>url.pathname===path ?
+    Response.json({...snapshot('reconciling',3,3,''),recovery:{category:'uncertain',can_rerun:false}}) :
+    new Response(status(4,'failed',4),{headers}));
+  const pending=await workbench.follow(runId,reader);
+  assert.ok(pending.ok && pending.run.recovery?.category==='uncertain');
+  const terminal=await workbench.follow(runId,reader);
+  assert.ok(terminal.ok && terminal.run.state==='failed');
+  assert.equal(terminal.run.recovery,undefined);
+  workbench.close();
+});
