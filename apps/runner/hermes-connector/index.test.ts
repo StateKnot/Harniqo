@@ -194,6 +194,12 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await new Promise<void>((resolve, reject) => { source.once('error', reject); source.listen(10087, '127.0.0.1', resolve); });
     const nativeEvents = new HermesAdapter({ origin: 'http://127.0.0.1:10087', token: 'synthetic-event-token' });
     let nativeRunning = true;
+    let pending = false;
+    const decisions: string[] = [];
+    const details = [identity.attemptId, 'report.txt', 'text/plain', 1, 'f'.repeat(64)];
+    const approval = { attemptId: identity.attemptId, promptId: 'a'.repeat(32), generation: 3,
+      filename: 'report.txt', mediaType: 'text/plain', byteSize: 1, contentSha256: 'f'.repeat(64),
+      parametersSha256: createHash('sha256').update(JSON.stringify(details)).digest('hex') };
     let executionAllowed = true;
     let stopAllowed = true;
     let stopCalls = 0;
@@ -211,6 +217,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       ...profile, stateDirectory: stopState,
       authority: {
         async authorize() { authorizations++; return executionAllowed && nativeRunning ? { expiresAt: executionExpiresAt } : null; },
+        async authorizeInteraction() { return executionAllowed ? { expiresAt: executionExpiresAt } : null; },
         async authorizeStop() { stopAuthorizations++; return stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
         async hasNativeSession() { return true; },
         async confirmTerminal() { return { nativeRunId, writerExited: true }; },
@@ -231,9 +238,15 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
             operationSignal!.throwIfAborted();
             operationSignal!.addEventListener('abort', () => reject(new Error('native API stalled')), { once: true });
           });
+          if (pending) return { nativeRunId: id, nativeSessionId, status: 'waiting_for_approval', approval };
           if (nativeCancelled) return { nativeRunId: id, nativeSessionId, status: 'cancelled', tokens: metering, model: 'served' };
           return completes ? { nativeRunId: id, nativeSessionId, status: 'completed', output: 'finished before stop' }
             : { nativeRunId: id, nativeSessionId, status: 'running' };
+        },
+        async respondApproval(_id, _session, _approval, decision) {
+          decisions.push(decision);
+          pending = false;
+          return { resolved: true };
         },
         async readReply() { return 'finished before stop'; },
       },
@@ -302,6 +315,22 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }, { seq: 4 }, { seq: 5 }] });
     assert.deepEqual(eventCursors, [undefined, '2']);
     assert.equal(authorizations, beforeReading, 'event reads never create an execution grant');
+    pending = true;
+    const respond = (changes = {}, expires = Date.now() + 10_000) => stopping.hermes.respondApproval!(
+      nativeRunId, identity.nativeSessionId, { ...approval, ...changes }, 'deny', expires, signal);
+    await assert.rejects(respond(), { code: 'access_denied' });
+    const waiting = await stopping.hermes.inspect(nativeRunId, identity.nativeSessionId, signal);
+    assert.ok(waiting.status === 'waiting_for_approval');
+    assert.deepEqual(waiting.approval, approval);
+    await assert.rejects(respond({ filename: 'other.txt' }), { code: 'invalid_request' });
+    await assert.rejects(respond({ generation: 4 }), { code: 'access_denied' });
+    await assert.rejects(respond({}, Date.now() - 1), { code: 'invalid_request' });
+    executionAllowed = false;
+    await assert.rejects(respond(), { code: 'access_denied' });
+    executionAllowed = true;
+    assert.deepEqual(await respond(), { resolved: true });
+    await assert.rejects(respond(), { code: 'access_denied' });
+    assert.deepEqual(decisions, ['deny']);
     await assert.rejects(stopping.requestStop('run_' + 'b'.repeat(32), signal));
     assert.equal(stopCalls, 0);
     stopAllowed = false;

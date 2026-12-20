@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { PassThrough, Readable } from 'node:stream';
 import test from 'node:test';
 import { HermesAdapter } from './adapter.ts';
 import type { HermesAdapterOptions, HermesCompletedRun } from './adapter.ts';
+
+test('output approval binds exact live parameters and generation, never session-wide permission', async () => {
+  const attemptId = '01234567-1234-4234-b234-123456789abc';
+  const details = JSON.stringify([attemptId, '交付 文件.txt', 'text/plain', 7, 'f'.repeat(64)]);
+  const parametersSha256 = createHash('sha256').update(details).digest('hex');
+  const prompt = { kind: 'approval', prompt_id: 'a'.repeat(32), execution_generation: 5,
+    command: '<harniqo_write_output> (plugin approval rule)', choices: ['once', 'deny', 'always', 'session'],
+    description: 'harniqo.output.v1 ' + parametersSha256 + ' ' + details };
+  const pending = (...controls: unknown[]) => ({ status: 200, data: { run_id: nativeRunId,
+    session_id: nativeSessionId, execution_generation: 5, status: 'waiting_for_approval', pending_controls: controls } });
+  const receipt = { status: 200, data: { status: 'resolved', run_id: nativeRunId, prompt_id: prompt.prompt_id } };
+  const { requests, adapter } = harness(pending(prompt), pending(prompt), receipt, pending(prompt), receipt,
+    pending({ ...prompt, prompt_id: 'b'.repeat(32) }), pending({ ...prompt, execution_generation: 6 }),
+    pending({ ...prompt, description: prompt.description.replace('交付', 'redacted') }),
+    pending({ ...prompt, edit: {} }), pending(prompt, prompt), pending({ ...prompt, command: 'unrecognized' }),
+    pending(prompt), { status: 200, data: { ...receipt.data, prompt_id: 'b'.repeat(32) } });
+  const run = await adapter.inspect(nativeRunId, nativeSessionId);
+  assert.ok(run.status === 'waiting_for_approval' && run.approval);
+  const approval = run.approval;
+  assert.equal(approval.filename, '交付 文件.txt');
+  const respond = (decision: 'allow' | 'deny', expires = Date.now() + 10_000) =>
+    adapter.respondApproval(nativeRunId, nativeSessionId, approval, decision, expires);
+  await assert.rejects(respond('allow', Date.now() - 1), { code: 'invalid_input' });
+  for (const decision of ['allow', 'deny'] as const) {
+    assert.deepEqual(await respond(decision), { resolved: true });
+    assert.equal(requests.at(-1)?.path, '/v1/runs/' + nativeRunId + '/approval');
+    assert.deepEqual(requests.at(-1)?.body, { request_id: prompt.prompt_id, execution_generation: 5,
+      choice: decision === 'allow' ? 'once' : 'deny' });
+  }
+  for (let n = 0; n < 6; n++) await assert.rejects(respond('allow'), { code: 'conflict' });
+  assert.equal(requests.filter(r => r.method === 'POST').length, 2);
+  await assert.rejects(respond('allow'), { code: 'identity_mismatch' });
+});
 
 type NativeResponse = { status: number; data?: unknown; raw?: Buffer; hold?: boolean; sse?: (string | Buffer)[] };
 const nativeSessionId = 'harniqo_0123456789abcdef';

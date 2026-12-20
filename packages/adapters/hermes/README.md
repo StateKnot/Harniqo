@@ -12,6 +12,12 @@ Runner 持久化事件时，应让源事件与已消费原生序号的推进保�
 
 以上行为对应固定 Hermes 提交 `a382af23f4c067d23463b5781958684c2cda82bc` 的 `gateway/platforms/api_server_runs.py`（`_RunStream`、`_handle_run_events`）和 `gateway/platforms/api_server.py`（`_sse_frame`）。仓库内的准入探针覆盖断开后携带原生游标再次订阅的路径。[Hermes 准入探针](../../../scripts/qualification/probe_hermes.py)
 
+## 发布文件的一次性审批
+
+`harniqo_write_output` 在创建文件前请求人工审批。对锁定的 Hermes 版本，`inspect` 只投影唯一的已知发布动作，核对原生执行代次、调用标识、Attempt、目标文件、类型、解码后字节数及内容 SHA-256。提示脱敏改变摘要、出现多个并发提示或未知动作时不提供批准入口，原生等待超时后拒绝。
+
+`respondApproval` 重新读取同一原生 Run 的当前提示，核对参数、身份与期限后仅提交 `once` 或 `deny`。连接器要求活动执行授权，停止权限不足以响应。收到 `resolved` 只确认 Hermes 接受决定，文件实际发布仍以运行结果和产物校验为准。此处约束协作式工具调用，不能替代外部工具或产物出口自身的授权。
+
 ## 单次 Run 的模型用量
 
 `inspect` 从固定版本的 `GET /v1/runs/{id}` 读取已结算 admission 的用量。Adapter 核对 Run 和会话，再根据 `object=hermes.run`、32 位十六进制 `admission_id`、正整数 `execution_generation` 和终态识别这类回执。成功、失败、取消或中断的 Run 均可带有原生已报告的 token 数量。

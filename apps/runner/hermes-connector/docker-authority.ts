@@ -177,6 +177,10 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       if (options.stopOnly) throw new HermesConnectorError('access_denied');
       return deadlineGuard();
     },
+    async authorizeInteraction(actual, signal) {
+      if (options.stopOnly || !inGrant(actual, signal) || !(await inspect(signal)).running) return null;
+      return this.authorize(actual, signal);
+    },
     async authorizeStop(actual, signal) {
       signal.throwIfAborted();
       if (!sameAssignment(assignment, actual)) return null;

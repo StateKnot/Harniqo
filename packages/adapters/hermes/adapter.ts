@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -53,7 +54,44 @@ const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses
 export type HermesTokens = Readonly<{ input?: number; output?: number; total?: number }>;
 type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string; tokens?: HermesTokens }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
-export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus }>);
+export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; approval?: HermesApproval }>);
+
+export type HermesApproval = Readonly<{
+  promptId: string; generation: number; attemptId: string; filename: string; mediaType: string;
+  byteSize: number; contentSha256: string; parametersSha256: string;
+}>;
+
+export function validOutputApproval(value: unknown): value is HermesApproval {
+  const a = object(value);
+  if (!a || Object.keys(a).length !== 8 || typeof a.promptId !== 'string' || !/^[a-f0-9]{32}$/u.test(a.promptId)
+    || typeof a.generation !== 'number' || !Number.isSafeInteger(a.generation) || a.generation < 1
+    || typeof a.attemptId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(a.attemptId)
+    || typeof a.filename !== 'string' || /\p{Cs}/u.test(a.filename) || !a.filename || [...a.filename].length > 255
+    || /[\p{Cc}\p{Cf}/\\:]|[. ]$|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(a.filename)
+    || typeof a.mediaType !== 'string' || a.mediaType.length > 128
+    || !/^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*$/u.test(a.mediaType)
+    || typeof a.byteSize !== 'number' || !Number.isSafeInteger(a.byteSize) || a.byteSize < 0 || a.byteSize > 2 * 1024 * 1024
+    || typeof a.contentSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(a.contentSha256)) return false;
+  const details = JSON.stringify([a.attemptId, a.filename, a.mediaType, a.byteSize, a.contentSha256]);
+  return createHash('sha256').update(details).digest('hex') === a.parametersSha256;
+}
+
+function pendingOutput(body: Record<string, unknown>): HermesApproval | undefined {
+  const controls = body.pending_controls;
+  const p = Array.isArray(controls) && controls.length === 1 && object(controls[0]);
+  if (!p || p.kind !== 'approval' || p.execution_generation !== body.execution_generation || 'edit' in p
+    || p.command !== '<harniqo_write_output> (plugin approval rule)' || typeof p.description !== 'string'
+    || !Array.isArray(p.choices) || !p.choices.includes('once') || !p.choices.includes('deny')) return;
+  const parts = /^harniqo\.output\.v1 ([0-9a-f]{64}) (.{1,2048})$/su.exec(p.description);
+  if (!parts) return;
+  let details: unknown;
+  try { details = JSON.parse(parts[2]!); } catch { return; }
+  if (!Array.isArray(details) || details.length !== 5 || JSON.stringify(details) !== parts[2]) return;
+  const [attemptId, filename, mediaType, byteSize, contentSha256] = details;
+  const approval = { promptId: p.prompt_id, generation: p.execution_generation, attemptId,
+    filename, mediaType, byteSize, contentSha256, parametersSha256: parts[1] };
+  if (validOutputApproval(approval)) return approval;
+}
 export type HermesNativeEvent = Readonly<Record<string, unknown> & { run_id: string; seq: number; event: string }>;
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -274,7 +312,31 @@ export class HermesAdapter {
       return { ...identity, status: 'completed', output: body.output };
     }
     if (!nonCompletedStatusSet.has(body.status)) throw new HermesAdapterError('invalid_response', 200);
-    return { ...identity, status: body.status as NonCompletedStatus };
+    const approval = body.status === 'waiting_for_approval' ? pendingOutput(body) : undefined;
+    return { ...identity, status: body.status as NonCompletedStatus, ...(approval ? { approval } : {}) };
+  }
+
+  async respondApproval(nativeRunId: string, nativeSessionId: string, expected: HermesApproval,
+    decision: 'allow' | 'deny', expiresAtMs: number, signal?: AbortSignal): Promise<{ resolved: true }> {
+    if (!validOutputApproval(expected) || !['allow', 'deny'].includes(decision)
+      || !Number.isSafeInteger(expiresAtMs) || expiresAtMs <= Date.now() || expiresAtMs > Date.now() + 45_000) {
+      throw new HermesAdapterError('invalid_input');
+    }
+    const deadline = AbortSignal.timeout(Math.max(1, expiresAtMs - Date.now()));
+    const operation = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const run = await this.inspect(nativeRunId, nativeSessionId, operation);
+    const current = run.status === 'waiting_for_approval' && run.approval;
+    if (!current || current.promptId !== expected.promptId || current.generation !== expected.generation
+      || current.parametersSha256 !== expected.parametersSha256 || Date.now() >= expiresAtMs) {
+      throw new HermesAdapterError('conflict');
+    }
+    const { body } = await this.#json(`/v1/runs/${nativeRunId}/approval`, [200], operation, {
+      request_id: current.promptId, execution_generation: current.generation, choice: decision === 'allow' ? 'once' : 'deny',
+    });
+    if (body.status !== 'resolved' || body.run_id !== nativeRunId || body.prompt_id !== current.promptId) {
+      throw new HermesAdapterError('identity_mismatch', 200);
+    }
+    return { resolved: true };
   }
 
   /** Subscribe using the last durably recorded native seq. Null starts at the first event (seq 0). */

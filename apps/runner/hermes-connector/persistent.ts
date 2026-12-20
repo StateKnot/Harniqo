@@ -225,6 +225,10 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   }
 
   return {
+    async authorizeInteraction(actual, signal) {
+      if (closed || existing(actual)?.phase !== 'running') return null;
+      return this.authorize(actual, signal);
+    },
     async authorizeStop(actual, signal) {
       const current = stopAuthority(actual);
       return current ? current.authorizeStop(actual, signal) : null;

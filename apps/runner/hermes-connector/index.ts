@@ -29,6 +29,8 @@ export type ConnectorAuthority = {
   configurationDigest?(signal: AbortSignal): Promise<string | undefined>;
   ready?(signal: AbortSignal): Promise<boolean>;
   authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
+  // Existing writer only. May neither allocate a grant nor start a container.
+  authorizeInteraction?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
   authorizeStop(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   retireUnstarted?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
@@ -46,7 +48,7 @@ export type HermesConnectorOptions = {
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
-  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents'>>;
+  hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval'>>;
   authority: ConnectorAuthority;
 };
 
@@ -279,6 +281,26 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       if (message.operation === 'read_reply' && completed.nativeRunId === message.payload.run.nativeRunId
         && completed.observedRun?.status === 'completed' && completed.observedRun.output === message.payload.run.output
         && completed.reply !== undefined) return { reply: completed.reply };
+    }
+    if (message.operation === 'respond_approval') {
+      const { nativeRunId, nativeSessionId, approval, decision, expiresAtMs } = message.payload;
+      const seen = completed?.observedRun;
+      if (completed?.phase !== 'running' || completed.stopRequested || completed.nativeRunId !== nativeRunId
+        || seen?.status !== 'waiting_for_approval' || seen.nativeRunId !== nativeRunId || seen.nativeSessionId !== nativeSessionId
+        || seen.approval?.promptId !== approval.promptId || seen.approval.generation !== approval.generation
+        || seen.approval.parametersSha256 !== approval.parametersSha256 || !options.hermes.respondApproval) {
+        throw new HermesConnectorError('access_denied');
+      }
+      const grant = await options.authority.authorizeInteraction?.(assignment, signal);
+      const deadline = Math.min(expiresAtMs, grant?.expiresAt ?? 0);
+      if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) throw new HermesConnectorError('access_denied');
+      signal.throwIfAborted();
+      const resolved = await options.hermes.respondApproval(nativeRunId, nativeSessionId, approval, decision, deadline, signal);
+      // A new observation is required before another decision. Hermes also
+      // consumes the exact prompt id once, including on loss of this receipt.
+      const { approval: _consumed, ...cleared } = seen;
+      journal.update({ ...completed, observedRun: cleared });
+      return resolved;
     }
     const observation = !!completed?.nativeRunId && ['open', 'assert_live', 'inspect', 'read_reply',
       'confirm_terminal', 'list_artifacts', 'read_artifact'].includes(message.operation);

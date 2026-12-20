@@ -260,6 +260,25 @@ def harniqo_read_input(args, **_kwargs):
         return _tool_error()
 
 
+def _approve_output(attempt, filename, media_type, data):
+    # The upstream plugin gate can otherwise auto-allow in unattended or
+    # cached sessions. Only accept a fresh, interactive gateway decision.
+    try:
+        from tools.approval import _presence, _yolo_active, approval_context, request_tool_approval
+        _, _, gateway, ask = _presence()
+        if _yolo_active() or approval_context._get_approval_mode() != "manual" or not (gateway or ask):
+            return False
+        details = json.dumps([attempt, filename, media_type, len(data), hashlib.sha256(data).hexdigest()],
+                             ensure_ascii=False, separators=(",", ":"))
+        # Detect any native prompt redaction before displaying or granting it.
+        digest = hashlib.sha256(details.encode("utf-8")).hexdigest()
+        result = request_tool_approval("harniqo_write_output", f"harniqo.output.v1 {digest} {details}",
+                                       rule_key="harniqo_output_" + uuid.uuid4().hex)
+        return isinstance(result, dict) and result.get("approved") is True
+    except Exception:
+        return False
+
+
 def harniqo_write_output(args, **_kwargs):
     output = None
     temporary = None
@@ -281,9 +300,16 @@ def harniqo_write_output(args, **_kwargs):
             raise ValueError("Invalid encoding")
         if len(data) > 2 * 1024 * 1024:
             raise ValueError("Output exceeds 2 MiB tool limit")
-        with _attempt_files(args) as (root, _):
+        frozen = {"attempt_id": args["attempt_id"]}
+        with _attempt_files(frozen):
+            pass
+        if not _approve_output(frozen["attempt_id"], filename, media_type, data):
+            return json.dumps({"ok": False, "denied": True, "error": "output_not_approved"})
+        # Reopen the sealed workspace after the wait. Never retain an old
+        # directory handle or consult mutable tool arguments across approval.
+        with _attempt_files(frozen) as (root, _):
             output = os.open("outputs", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
-            identity = str(uuid.uuid5(uuid.NAMESPACE_URL, args["attempt_id"] + "/" + filename))
+            identity = str(uuid.uuid5(uuid.NAMESPACE_URL, frozen["attempt_id"] + "/" + filename))
             if len(os.listdir(output)) >= 32 and identity + ".json" not in os.listdir(output):
                 raise ValueError("Too many outputs")
             metadata = {"uploadId": identity, "filename": filename, "mediaType": media_type,
@@ -403,13 +429,13 @@ registry.register(
     check_fn=lambda: True, max_result_size_chars=100000, execution_timeout=5)
 registry.register(
     name="harniqo_write_output", toolset=TOOLSET, handler=_metered(harniqo_write_output),
-    schema={"name": "harniqo_write_output", "description": "Publish a downloadable output file for the current Harniqo attempt. Maximum 2 MiB per file, 16 files. Reusing a filename replaces that output before completion. Use base64 for binary files.",
+    schema={"name": "harniqo_write_output", "description": "Request one-time human approval to publish a downloadable output file for the current Harniqo attempt. Maximum 2 MiB per file, 16 files. Reusing a filename replaces that output before completion. Use base64 for binary files.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"attempt_id": {"type": "string"}, "filename": {"type": "string", "maxLength": 255},
                                           "content": {"type": "string"}, "media_type": {"type": "string"},
                                           "encoding": {"type": "string", "enum": ["utf8", "base64"]}},
                            "required": ["attempt_id", "filename", "content"]}},
-    check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=5)
+    check_fn=lambda: True, max_result_size_chars=4096, execution_timeout=55)
 
 
 def _prepare_home(config):

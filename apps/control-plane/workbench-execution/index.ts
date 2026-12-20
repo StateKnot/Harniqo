@@ -29,7 +29,7 @@ export type AuthorizedExecution = {
     acknowledgeArtifacts(files: ExecutionFile[], signal: AbortSignal): Promise<{ acknowledged: true; reclaimed: boolean }>;
   };
   readonly identity: Readonly<AssignmentIdentity>;
-  readonly hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'>;
+  readonly hermes: Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'respondApproval'>>;
   // Implemented by the authority for the isolated Runner or dedicated external deployment.
   // New execution requires a live grant. A persisted terminal handle may instead
   // authorize only observation/stop; attach/start must still check their own grant.

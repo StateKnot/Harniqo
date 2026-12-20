@@ -158,6 +158,8 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
         }, operationSignal),
         start: (input, operationSignal = signal) => invoke('start', input, operationSignal),
         inspect: (nativeRunId, nativeSessionId, operationSignal = signal) => invoke('inspect', { nativeRunId, nativeSessionId }, operationSignal),
+        respondApproval: (nativeRunId, nativeSessionId, approval, decision, expiresAtMs, operationSignal = signal) =>
+          invoke('respond_approval', { nativeRunId, nativeSessionId, approval, decision, expiresAtMs }, operationSignal),
         readReply: async ({ tokens: _tokens, ...run }, operationSignal = signal) => (await invoke('read_reply', { run }, operationSignal)).reply ?? undefined,
       },
     };

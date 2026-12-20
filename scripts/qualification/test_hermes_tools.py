@@ -172,7 +172,50 @@ class ProfileToolTests(unittest.TestCase):
         self.assertEqual(read["content"], data.decode())
         for malicious in ["../outside", str(uuid.uuid4())]:
             self.assertIn("error", json.loads(self.tools.harniqo_read_input({"attempt_id": attempt, "upload_id": malicious})))
-        written = json.loads(self.tools.harniqo_write_output({"attempt_id": attempt, "filename": "result.txt", "content": "real output"}))
+        args = {"attempt_id": attempt, "filename": "result.txt", "content": "real output"}
+        prompts = []
+        def request(tool, reason, rule_key):
+            prompts.append((tool, reason, rule_key))
+            return decision
+
+        gate = types.SimpleNamespace(_presence=lambda: (None, False, True, True), _yolo_active=lambda: False,
+                                     approval_context=types.SimpleNamespace(_get_approval_mode=lambda: "manual"),
+                                     request_tool_approval=request)
+        def write():
+            return json.loads(self.tools.harniqo_write_output(args))
+        with patch.dict("sys.modules", {"tools.approval": gate}):
+            for decision in (None, {}, {"approved": False}, {"approved": 1}):
+                self.assertTrue(write()["denied"])
+            decision = {"approved": True}
+            with patch.object(gate, "_presence", return_value=(None, True, False, False)):
+                self.assertTrue(write()["denied"])
+            with patch.object(gate, "_yolo_active", return_value=True):
+                self.assertTrue(write()["denied"])
+            with patch.object(gate.approval_context, "_get_approval_mode", return_value="off"):
+                self.assertTrue(write()["denied"])
+            with patch.object(gate, "request_tool_approval", side_effect=TimeoutError):
+                self.assertTrue(write()["denied"])
+            self.assertEqual(list((root / "outputs").iterdir()), [])
+            written = write()
+            self.assertEqual(len(set(p[2] for p in prompts)), 5)
+            tool, reason, _ = prompts[-1]
+            self.assertEqual(tool, "harniqo_write_output")
+            prefix, digest, details = reason.split(" ", 2)
+            self.assertEqual(prefix, "harniqo.output.v1")
+            self.assertEqual(digest, hashlib.sha256(details.encode()).hexdigest())
+            self.assertEqual(json.loads(details), [attempt, "result.txt", "text/plain", 11,
+                                                   hashlib.sha256(b"real output").hexdigest()])
+            args["content"] = "replacement"
+            decision = {"approved": False}
+            self.assertTrue(write()["denied"])
+            self.assertNotEqual(prompts[-1][1], reason)
+            def stale(*args, **kwargs):
+                active.chmod(0o600)
+                active.write_text(json.dumps({"attemptId": str(uuid.uuid4())}))
+                active.chmod(0o444)
+                return {"approved": True}
+            with patch.object(gate, "request_tool_approval", side_effect=stale):
+                self.assertIn("error", write())
         self.assertTrue(written["ok"])
         self.assertEqual((root / "outputs" / (written["uploadId"] + ".data")).read_bytes(), b"real output")
         for name in ["../escaped", "CON.txt", "trailing."]:
