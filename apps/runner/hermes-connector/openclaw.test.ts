@@ -224,3 +224,105 @@ test('approval profile rejects an untrusted tool owner before session creation',
   await assert.rejects(open().attach(session),/plugin_unavailable/u);
   assert.deepEqual(g.calls,['connect','tools.catalog']);
 });
+
+test('lost start acknowledgement requires the original device, session, intent and exact input receipt',async t=>{
+  for (const conflict of [false,true]) {
+    const {open,gateway:g}=fixture(t);
+    g.lose=!conflict;
+    g.mismatch=conflict;
+    const command=input(),client=open();
+    await client.attach(session);
+    await assert.rejects(client.start(command));
+    client.close();
+    const next=open(),lookup=(id=command.idempotencyKey)=>next.recoverStart(session,id,AbortSignal.timeout(1000));
+    assert.equal(await lookup(randomUUID()),undefined);
+    const proof=g.inputs[0]!;
+    for (const invalid of [[],[{...proof,runId:'another'}],[proof,proof],[{...proof,state:'pending',cancelled:true}]]) {
+      g.inputs=invalid;
+      assert.equal(await lookup(),undefined);
+    }
+    g.inputs=[proof];
+    assert.equal(await lookup(),conflict?undefined:g.runId);
+    if (!conflict) assert.equal((await next.inspect(g.runId,session)).status,'running');
+    await assert.rejects(next.start({...command,text:'not the original'}));
+    assert.equal(g.calls.filter(m=>m==='chat.send').length,1);
+  }
+});
+
+test('disconnected final reconciles exactly once after restart, retaining partial events and native usage',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.chat('delta',1,{deltaText:'一'});
+  g.close();
+  g.finish('一二',37);
+  client.close();
+  const next=open();
+  const observed=await next.inspect(g.runId,session);
+  assert.ok(observed.status==='completed');
+  assert.equal(await next.readReply(observed),'一二');
+  assert.deepEqual(observed.tokens,{total:37});
+  const page=await readNativeEventPage(next,g.runId,null,AbortSignal.timeout(1000));
+  assert.equal(page.state,'truncated');
+  assert.deepEqual(page.events.map(e=>e.text),['一']);
+  next.close();
+  g.messages=[];
+  assert.deepEqual(await open().inspect(g.runId,session),observed);
+  assert.equal(g.calls.filter(m=>m==='chat.send').length,1);
+  assert.equal(g.calls.filter(m=>m==='agent.wait').length,1);
+});
+
+test('recovery rejects identical stale inputs, competing native evidence and nonterminal receipts',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  const command=input();
+  await client.attach(session);
+  await client.start(command);
+  g.finish('旧回复');
+  g.chat('final',1);
+  assert.equal((await client.inspect(g.runId,session)).status,'completed');
+  await client.start({...input(),text:command.text});
+  g.close();
+  g.finish('新回复');
+  const turn=g.messages.splice(-2);
+  const read=async()=> (await client.inspect(g.runId,session)).status;
+  const wait=g.wait!;
+  g.wait={...wait,terminalReply:undefined};
+  assert.equal(await read(),'unknown');
+  g.messages.push(...turn);
+  for (const invalid of [{runId:'other'},{yielded:true},{pendingError:true},{stopReason:'aborted'},
+    {status:'pending'},{terminalReply:{disposition:'visible',text:'旧回复'}},
+    {terminalReceipt:{runId:g.runId,sessionId:'foreign'}},{endedAt:undefined}]) {
+    g.wait={...wait,...invalid};
+    assert.equal(await read(),'unknown');
+  }
+  g.wait=undefined;
+  assert.equal(await read(),'unknown');
+  g.messages.at(-1)!.__openclaw={runId:'other'};
+  assert.equal(await read(),'unknown');
+  g.messages.at(-1)!.__openclaw={runId:g.runId};
+  assert.equal(await read(),'completed');
+  assert.equal(g.calls.filter(m=>m==='chat.send').length,2);
+});
+
+test('only a linked terminal error can recover failure and a late result cannot replace a fenced writer',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.close();
+  g.active=false;
+  g.wait={runId:g.runId,status:'error',endedAt:Date.now(),stopReason:'error'};
+  const user=g.messages.at(-1)!;
+  user.__openclaw={idempotencyKey:'other:user'};
+  assert.equal((await client.inspect(g.runId,session)).status,'unknown');
+  user.__openclaw={id:g.inputs[0]!.consumedByEventId};
+  assert.equal((await client.inspect(g.runId,session)).status,'failed');
+  await client.attach(session);
+  await client.start(input());
+  g.close();
+  g.finish('late');
+  client.writerExited(g.runId,session);
+  assert.equal((await client.inspect(g.runId,session)).status,'cancelled');
+});

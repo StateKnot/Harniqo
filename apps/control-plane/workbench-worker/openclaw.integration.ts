@@ -82,14 +82,17 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:{
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
     if (!approval) assert.equal((await send('require approval',['tool_approval'])).status,422);
     for (const n of [1,2]) {
+      gateway.lose=!approval && n===1;
       const response=await send('第'+n+'轮',n===1?['new_session']:['native_resume']);
       assert.equal(response.status,202);
       const {run_id}=await response.json() as {run_id:string};
       const deadline=Date.now()+12000;
       while (!gateway.active && Date.now()<deadline) await delay(50);
       assert.ok(gateway.active,'OpenClaw command did not reach Gateway');
-      gateway.tool('start',1,1000,{args:{path:'never-send'}});
-      gateway.tool('result',2,1020,{isError:false,result:'never-send'});
+      if (!gateway.lose) {
+        gateway.tool('start',1,1000,{args:{path:'never-send'}});
+        gateway.tool('result',2,1020,{isError:false,result:'never-send'});
+      }
       if (approval) {
         const pending=gateway.requireOutput();
         type Pending={id:string;run_id:string;attempt_id:string;parameters_sha256:string;binding:unknown;action_summary:string};
@@ -116,10 +119,24 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:{
       }
       const text='已处理第'+n+'轮';
       gateway.chat('delta',1,{deltaText:text});
-      gateway.active=false;
-      gateway.messages.push({role:'assistant',model,provider:'harniqo',content:text,usage:{totalTokens:n*10}});
-      gateway.chat('final',2);
+      if (!approval) gateway.close();
+      gateway.finish(text,n*10);
+      if (approval) gateway.chat('final',2);
       const run=path+'/runs/'+run_id;
+      if (!approval && n===2) {
+        const receipt=gateway.wait;
+        gateway.wait=undefined;
+        for (;;) {
+          const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output?:unknown};
+          if (snapshot.run.state==='reconciling') {
+            assert.ok(!snapshot.output);
+            break;
+          }
+          assert.ok(Date.now()<deadline,'missing final did not enter reconciliation: '+snapshot.run.state);
+          await delay(50);
+        }
+        gateway.wait=receipt;
+      }
       for (;;) {
         const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output:{text:string}};
         if (snapshot.run.state==='succeeded') {
@@ -143,10 +160,14 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:{
       }
       const events=await (await http(run+'/events?after=0&limit=32&include_native=true',bearer)).json() as {
         events:{source?:{type:string;payload:unknown}}[]};
-      assert.deepEqual(events.events.find(e=>e.source?.type==='tool.started')?.source?.payload,
-        {tool_call_id:'call_read',tool_name:'read',parameters_observed:false});
-      assert.deepEqual(events.events.find(e=>e.source?.type==='tool.completed')?.source?.payload,
-        {tool_call_id:'call_read',outcome:'succeeded',elapsed_ms:20});
+      if (gateway.lose) {
+        assert.ok(!events.events.some(e=>e.source?.type==='tool.started'));
+      } else {
+        assert.deepEqual(events.events.find(e=>e.source?.type==='tool.started')?.source?.payload,
+          {tool_call_id:'call_read',tool_name:'read',parameters_observed:false});
+        assert.deepEqual(events.events.find(e=>e.source?.type==='tool.completed')?.source?.payload,
+          {tool_call_id:'call_read',outcome:'succeeded',elapsed_ms:20});
+      }
       assert.ok(!JSON.stringify(events).includes('never-send'));
       assert.partialDeepStrictEqual(await (await http(run+'/usage',bearer)).json(),
         {records:[{source:'openclaw_history_usage',tokens:{total:n*10}}]});

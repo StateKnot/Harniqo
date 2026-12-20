@@ -24,6 +24,13 @@ export class Transcript extends EventTarget {
   approveOutputs=false;
   pluginId='harniqo-output';
   lose=false;
+  wait:Json|undefined;
+  inputs:Json[]=[];
+  finish(text:string,totalTokens=10) {
+    this.active=false;
+    this.messages.push({role:'assistant',model,provider:'harniqo',content:text,stopReason:'stop',usage:{totalTokens}});
+    this.wait={runId:this.runId,status:'ok',endedAt:Date.now(),terminalReply:{disposition:'visible',text}};
+  }
   requireOutput(filename='result.txt',content='approved') {
     const attempt=this.runId.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/u,'$1-$2-$3-$4-$5');
     const encoded=Buffer.from(JSON.stringify([attempt,filename,'application/octet-stream',Buffer.byteLength(content),digest(content)])).toString('base64url');
@@ -69,7 +76,7 @@ export class Transcript extends EventTarget {
         if (this.device) assert.equal(d.id,this.device);
         this.device=d.id;
         response({type:'hello-ok',protocol:4,server:{version:this.version},auth:{scopes:this.scopes},
-          features:{methods:['sessions.create','chat.send','chat.history','chat.abort',...(this.approveOutputs?['tools.catalog','plugin.approval.list','plugin.approval.resolve']:[])]}});
+          features:{methods:['sessions.create','chat.send','chat.history','chat.abort','agent.wait',...(this.approveOutputs?['tools.catalog','plugin.approval.list','plugin.approval.resolve']:[])]}});
         break;
       }
       case 'tools.catalog': {
@@ -96,9 +103,14 @@ export class Transcript extends EventTarget {
         assert.equal(p.model,'harniqo/'+model);
         response({key,sessionId:this.sessionId});
         break;
+      case 'agent.wait':
+        assert.deepEqual(p,{runId:this.runId,timeoutMs:0});
+        response(this.wait??{runId:this.runId,status:'timeout'});
+        break;
       case 'chat.history':
+        if (p.inputRunIds) assert.deepEqual(p.inputRunIds,[this.runId]);
         assert.equal(p.sessionKey,key);
-        response({sessionKey:key,sessionId:this.sessionId,messages:this.messages,
+        response({sessionKey:key,sessionId:this.sessionId,messages:this.messages,...(p.inputRunIds?{inputReceipts:this.inputs}:{}),
           sessionInfo:{hasActiveRun:this.active,activeRunIds:this.active?[this.runId]:[]}});
         break;
       case 'chat.send':
@@ -108,7 +120,10 @@ export class Transcript extends EventTarget {
         assert.equal(p.deliver,false);
         this.runId=p.idempotencyKey;
         this.active=true;
-        this.messages.push({role:'user',content:[{type:'text',text:p.message}]});
+        this.wait=undefined;
+        const eventId=randomUUID();
+        this.inputs=[{runId:this.runId,state:'consumed',consumedByEventId:eventId}];
+        this.messages.push({role:'user',__openclaw:{idempotencyKey:this.runId+':user'},content:[{type:'text',text:p.message}]});
         if (this.lose) this.close();
         else response({runId:this.mismatch?randomUUID():this.runId});
         break;

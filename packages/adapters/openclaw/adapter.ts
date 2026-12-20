@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { decideOutput, pendingOutput, prepareApprovals } from './approvals.ts';
+import { HermesAdapterError } from '../hermes/adapter.ts';
 import type { HermesApproval, HermesCompletedRun, HermesNativeEvent, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
 import { digest, Gateway, object, type Json, type SocketFactory } from './gateway.ts';
 
@@ -76,12 +77,26 @@ function text(message:Json) {
   return message.content.map(object).map(part=>part.type==='text' && typeof part.text==='string'?part.text:'').join('');
 }
 
+function matchingTurn(messages:Json[],id:string,prompt:string) {
+  const last=messages.findLastIndex(m=>m.role==='user');
+  if (last<0 || digest(text(messages[last]!))!==prompt) return;
+  const turn=messages.slice(last);
+  const meta=turn.map(m=>object(m.__openclaw??{}));
+  if (meta.some(m=>m.runId!==undefined && m.runId!==id)) return;
+  const user=meta[0]!;
+  // OpenClaw buildRunUserTurnIdempotencyKey appends the role to the client Run ID.
+  const key=id+':user';
+  if ([user.idempotencyKey,turn[0]!.idempotencyKey].some(k=>k!==undefined && k!==key)) return;
+  const linked=user.runId===id || user.idempotencyKey===key || turn[0]!.idempotencyKey===key;
+  return {turn,user,linked,answerMeta:meta.at(-1)!};
+}
+
 // Count only this turn and only complete native measurements. In particular,
 // a missing intermediate tool-step receipt must not become zero usage.
-function completed(history:Json[], model:string, promptHash:string) {
-  const last=history.findLastIndex(m=>m.role==='user');
-  if (last<0 || digest(text(history[last]!))!==promptHash) throw Error('gateway_turn_mismatch');
-  const replies=history.slice(last+1).filter(m=>m.role==='assistant');
+function completed(history:Json[], model:string, promptHash:string,id:string) {
+  const match=matchingTurn(history,id,promptHash);
+  if (!match) throw Error('gateway_turn_mismatch');
+  const replies=match.turn.filter(m=>m.role==='assistant');
   const answer=replies.at(-1);
   if (!answer || answer.stopReason==='toolUse' || answer.stopReason==='error' || answer.stopReason==='aborted'
     || replies.some(m=>m.model!==model || m.provider!=='harniqo')) throw Error('gateway_model_or_answer_mismatch');
@@ -98,6 +113,49 @@ function completed(history:Json[], model:string, promptHash:string) {
   return {model,output,tokens:{total}};
 }
 
+type History = {id:string;info:Json;messages:Json[];receipt?:Json};
+function consumed(receipt:Json|undefined) {
+  return receipt?.state==='consumed' && typeof receipt.consumedByEventId==='string'
+    && !!receipt.consumedByEventId && !receipt.cancelled;
+}
+
+// An input receipt proves admission only. Require independent evidence of the
+// terminal outcome and identify this turn even when prompts are repeated.
+function reconcile(history:History,wait:Json|undefined,id:string,model:string,prompt:string) {
+  if (!consumed(history.receipt)) return;
+  const match=matchingTurn(history.messages,id,prompt);
+  if (!match) return;
+  const {turn,user,answerMeta}=match;
+  if (user.id!==undefined && user.id!==history.receipt!.consumedByEventId) return;
+  const linked=match.linked || user.id===history.receipt!.consumedByEventId;
+  const answer=turn.at(-1)!;
+  if (wait && (wait.runId!==id || wait.yielded || wait.pendingError || wait.providerStarted===false
+    || (wait.stopReason!==undefined && wait.stopReason!=='stop' && wait.stopReason!=='error'))) return;
+  const receipt=wait?.terminalReceipt===undefined?undefined:object(wait.terminalReceipt);
+  if (receipt && (receipt.runId!==id || receipt.sessionId!==history.id || receipt.rerouted!==false
+    || [object(receipt.requested),object(receipt.effective)].some(r=>r.provider!=='harniqo' || r.model!==model
+      || (r.responseModel!==undefined && r.responseModel!==model)))) return;
+  if (wait?.status==='error') {
+    if (linked && Number.isSafeInteger(wait.endedAt) && Number(wait.endedAt)>0 && !wait.terminalReply
+      && !receipt && (answer===turn[0] || answer.stopReason==='error')) return 'error';
+    return;
+  }
+  if (answer.role!=='assistant' || answer.stopReason!=='stop' || wait?.error || wait?.stopReason==='error'
+    || (receipt && receipt.terminalDisposition!=='visible')) return;
+  const reply=wait?.terminalReply===undefined?undefined:object(wait.terminalReply);
+  if (reply && (reply.disposition!=='visible' || reply.text!==text(answer))) return;
+  if (receipt?.assistantTranscriptIdempotencyKey!==undefined
+    && receipt.assistantTranscriptIdempotencyKey!==answerMeta.idempotencyKey) return;
+  // After a Gateway restart the in-memory job may be gone. A visible,
+  // explicitly Run-tagged durable final can still be recovered.
+  if (!wait || wait.status==='timeout') {
+    if (linked && answerMeta.runId===id && !reply && !receipt && !wait?.endedAt) return 'final';
+    return;
+  }
+  if (wait.status!=='ok' || !Number.isSafeInteger(wait.endedAt) || Number(wait.endedAt)<=0) return;
+  if (linked || answerMeta.runId===id || receipt?.assistantTranscriptIdempotencyKey) return 'final';
+}
+
 export class OpenClawAdapter {
   readonly #db:DatabaseSync;
   readonly #key:KeyObject;
@@ -106,6 +164,7 @@ export class OpenClawAdapter {
   #opening:Promise<Gateway>|undefined;
   #closed=false;
   #sendingSocket:Gateway|undefined;
+  #probeAt=0;
 
   constructor(options:Options) {
     const {db,key}=state(options);
@@ -133,17 +192,22 @@ export class OpenClawAdapter {
 
   #device() { return this.#db.prepare('SELECT session,upstream FROM device WHERE singleton=1').get()!; }
 
-  async #history(session:string, signal:AbortSignal) {
+  async #history(session:string, signal:AbortSignal,runId?:string):Promise<History> {
     const key=keyFor(session);
     const current=this.#device();
     if (current.session!==session) throw Error('gateway_session_mismatch');
     const response=await (await this.#connect(signal)).request('chat.history',
-      {sessionKey:key,limit:100,maxBytes:1024*1024},signal);
+      {sessionKey:key,limit:100,maxBytes:1024*1024,maxChars:262144,...(runId?{inputRunIds:[runId]}:{})},signal);
     const info=object(response.sessionInfo);
     const id=response.sessionId ?? info.sessionId;
     if (response.sessionKey!==key || typeof id!=='string' || !id || !Array.isArray(response.messages)
       || (current.upstream!==null && current.upstream!==id)) throw Error('gateway_history_mismatch');
-    return {id,info,messages:response.messages.map(object)};
+    if ((info.sessionId!==undefined && info.sessionId!==id) || (info.agentId!==undefined && info.agentId!=='main')) {
+      throw Error('gateway_history_mismatch');
+    }
+    const receipts=response.inputReceipts;
+    const receipt=runId && Array.isArray(receipts) && receipts.length===1 ? object(receipts[0]) : undefined;
+    return {id,info,messages:response.messages.map(object),...(receipt && receipt.runId===runId?{receipt}:{})};
   }
 
   async hasNativeSession(session:string,signal:AbortSignal) {
@@ -185,7 +249,7 @@ export class OpenClawAdapter {
     const id='run_'+idempotencyKey.replaceAll('-','');
     const existing=this.#db.prepare('SELECT prompt_sha,acknowledged FROM turns WHERE id=?').get(id);
     if (existing) {
-      if (existing.prompt_sha!==digest(message) || !existing.acknowledged) throw Error('gateway_start_unconfirmed');
+      if (existing.prompt_sha!==digest(message) || existing.acknowledged!==1) throw Error('gateway_start_unconfirmed');
       return {nativeRunId:id,replayed:true};
     }
     const rpc=await this.#connect(signal);
@@ -193,11 +257,29 @@ export class OpenClawAdapter {
     signal.throwIfAborted();
     this.#db.prepare('INSERT INTO turns(id,prompt_sha) VALUES(?,?)').run(id,digest(message));
     this.#sendingSocket=rpc;
+    this.#probeAt=performance.now()+5000;
     const receipt=await rpc.request('chat.send',{sessionKey:key,sessionId:device.upstream,message,idempotencyKey:id,
       thinking:'off',deliver:false,suppressCommandInterpretation:true,timeoutMs:this.#options.timeoutMs},signal);
-    if (receipt.runId!==id) throw Error('gateway_run_mismatch');
+    if (receipt.runId!==id) {
+      // A contradictory receipt must never be treated as a lost one.
+      this.#db.prepare('UPDATE turns SET acknowledged=-1 WHERE id=?').run(id);
+      throw Error('gateway_run_mismatch');
+    }
     this.#db.prepare('UPDATE turns SET acknowledged=1 WHERE id=?').run(id);
     return {nativeRunId:id,replayed:false};
+  }
+
+  async recoverStart(session:string,attempt:string,signal:AbortSignal) {
+    if (!uuid.test(attempt) || this.#device().session!==session) return;
+    const id='run_'+attempt.replaceAll('-','');
+    const row=this.#db.prepare('SELECT acknowledged FROM turns WHERE id=?').get(id);
+    if (row?.acknowledged===1) return id;
+    if (row?.acknowledged!==0) return;
+    const {receipt,info}=await this.#history(session,signal,id);
+    if (!consumed(receipt) && !(receipt?.state==='pending' && !receipt.cancelled
+      && Array.isArray(info.activeRunIds) && info.activeRunIds.includes(id))) return;
+    signal.throwIfAborted();
+    if (this.#db.prepare('UPDATE turns SET acknowledged=1,truncated=1 WHERE id=? AND acknowledged=0').run(id).changes===1) return id;
   }
 
   #event(event:string,payload:Json) {
@@ -282,23 +364,36 @@ export class OpenClawAdapter {
     const row=this.#turn(nativeRunId,nativeSessionId);
     if (typeof row.outcome==='string') return JSON.parse(row.outcome) as HermesRun;
     const identity={nativeRunId,nativeSessionId};
+    if (!row.terminal && !this.#sendingSocket?.connected) {
+      this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(nativeRunId);
+    }
     if (!row.terminal && this.#options.outputApproval) {
       const request=await pendingOutput(this.#db,await this.#connect(signal),nativeRunId,nativeSessionId,signal);
       const latest=this.#turn(nativeRunId,nativeSessionId);
       if (request && !latest.terminal && !latest.outcome) return {...identity,status:'waiting_for_approval',approval:request.prompt};
     }
-    if (!row.terminal && this.#sendingSocket?.connected) return {...identity,status:'running'};
-    const history=await this.#history(nativeSessionId,signal);
-    if (!row.terminal) {
+    const connected=this.#sendingSocket?.connected;
+    if (!row.terminal && connected && performance.now()<this.#probeAt) return {...identity,status:'running'};
+    const probe=!row.terminal;
+    const wait=probe?await (await this.#connect(signal)).lookup(nativeRunId,signal):undefined;
+    const history=await this.#history(nativeSessionId,signal,probe?nativeRunId:undefined);
+    signal.throwIfAborted();
+    // An event or the host's stop proof may have arrived during either read.
+    const current=this.#turn(nativeRunId,nativeSessionId);
+    if (typeof current.outcome==='string') return JSON.parse(current.outcome) as HermesRun;
+    if (!idle(history.info)) {
       const active=history.info.activeRunIds;
-      return {...identity,status:Array.isArray(active) && active.includes(nativeRunId)?'running':'unknown'};
+      if (connected) this.#probeAt=performance.now()+5000;
+      return {...identity,status:current.terminal || (Array.isArray(active) && active.includes(nativeRunId))?'running':'unknown'};
     }
-    if (!idle(history.info)) return {...identity,status:'running'};
-    const result:HermesRun=row.terminal==='final'
-      ? {...identity,status:'completed',...completed(history.messages,this.#options.model,String(row.prompt_sha))}
-      : {...identity,status:row.terminal==='aborted'?'cancelled':'failed'};
-    this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND outcome IS NULL').run(JSON.stringify(result),nativeRunId);
-    return result;
+    const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,String(current.prompt_sha));
+    if (!terminal) return {...identity,status:'unknown'};
+    const result:HermesRun=terminal==='final'
+      ? {...identity,status:'completed',...completed(history.messages,this.model,String(current.prompt_sha),nativeRunId)}
+      : {...identity,status:terminal==='aborted'?'cancelled':'failed'};
+    this.#db.prepare(`UPDATE turns SET outcome=?,terminal=?,truncated=CASE WHEN terminal IS NULL THEN 1 ELSE truncated END
+      WHERE id=? AND outcome IS NULL`).run(JSON.stringify(result),terminal,nativeRunId);
+    return JSON.parse(String(this.#turn(nativeRunId,nativeSessionId).outcome)) as HermesRun;
   }
 
   get model() { return this.#options.model; }
@@ -351,7 +446,7 @@ export class OpenClawAdapter {
         } else yield {run_id:id,seq:from,event:'message.delta',delta:String(row.delta)};
       }
       if (rows.length===32) continue;
-      if (turn.truncated) throw Error('gateway_preview_incomplete');
+      if (turn.truncated) throw new HermesAdapterError('event_gap');
       if (turn.outcome || turn.terminal) return;
       await sleep(50,undefined,{signal});
     }

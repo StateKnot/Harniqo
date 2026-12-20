@@ -12,7 +12,7 @@ export function digest(input: string | Buffer) {
 
 const approvalMethods=['tools.catalog','plugin.approval.list','plugin.approval.resolve'] as const;
 const methods = ['sessions.create','chat.send','chat.history','chat.abort'] as const;
-type Method = typeof methods[number] | typeof approvalMethods[number] | 'connect';
+type Method = typeof methods[number] | typeof approvalMethods[number] | 'connect' | 'agent.wait';
 type Pending = { receive: (frame: Json) => void; reject: () => void };
 type Receive = (event: string, payload: Json) => void;
 export type SocketFactory = (url: string) => WebSocket;
@@ -35,6 +35,7 @@ export class Gateway {
   readonly #socket: WebSocket;
   readonly #pending = new Map<string,Pending>();
   #live = false;
+  #canWait = false;
   #outputApproval = false;
   #closed = false;
   #receive: Receive;
@@ -90,6 +91,7 @@ export class Gateway {
         || !Array.isArray(advertised) || methods.some(m=>!advertised.includes(m))
         || (outputApproval && approvalMethods.some(m=>!advertised.includes(m)))) throw Error('gateway_identity_or_scope_mismatch');
       timeout.throwIfAborted();
+      rpc.#canWait=advertised.includes('agent.wait');
       rpc.#live=true;
       if (outputApproval) {
         const catalog=await rpc.request('tools.catalog',{agentId:'main',includePlugins:true},timeout);
@@ -104,6 +106,10 @@ export class Gateway {
       return rpc;
     } catch (error) { rpc.close(); throw error; }
     finally { timeout.removeEventListener('abort',close); }
+  }
+
+  async lookup(runId:string,signal:AbortSignal) {
+    if (this.#canWait) return this.request('agent.wait',{runId,timeoutMs:0},signal);
   }
 
   get connected() { return this.#live && !this.#closed; }

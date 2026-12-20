@@ -50,7 +50,9 @@ export type HermesConnectorOptions = {
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
-  hermes: {readonly outputApproval?:boolean;approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
+  hermes: {readonly outputApproval?:boolean;
+    recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
+    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -216,11 +218,23 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       const reclaimed = await reclaimFiles(assignment, signal);
       return { acknowledged: true, reclaimed };
     }
-    // A lost receipt is recovered only from durable evidence. Do not authorize,
-    // admit or contact the runtime: even an expired grant may still own a writer.
+    // Never admit or renew execution during a receipt lookup.
     if (message.operation === 'lookup_start') {
       if (completed?.startHash && completed.startHash !== message.payload.requestSha256) {
         throw new HermesConnectorError('identity_mismatch');
+      }
+      if (options.harness==='openclaw' && options.hermes.recoverStart && completed?.phase==='starting'
+        && completed.startHash===message.payload.requestSha256 && !completed.stopRequested && !completed.nativeRunId) {
+        const expiry=await grantExpiry(assignment,signal,true);
+        if (expiry===undefined) throw new HermesConnectorError('access_denied');
+        const authorized=AbortSignal.any([signal,AbortSignal.timeout(Math.max(0,expiry-Date.now()))]);
+        const nativeRunId=await options.hermes.recoverStart(assignment.nativeSessionId,assignment.attemptId,authorized);
+        authorized.throwIfAborted();
+        if (nativeRunId) {
+          if (nativeRunId!=='run_'+assignment.attemptId.replaceAll('-','')) throw new HermesConnectorError('identity_mismatch');
+          journal.update({...completed,phase:'running',nativeRunId});
+          return {nativeRunId};
+        }
       }
       return { nativeRunId: completed?.startHash === message.payload.requestSha256
         ? completed.nativeRunId ?? null : null };
