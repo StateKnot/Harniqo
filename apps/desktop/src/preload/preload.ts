@@ -44,6 +44,7 @@ const selectHarnessFilesChannel: typeof import('../shared/interface').SELECT_HAR
 const removeHarnessFileChannel: typeof import('../shared/interface').REMOVE_HARNESS_FILE_CHANNEL = 'harniqo:remove-harness-file';
 const clearHarnessFilesChannel: typeof import('../shared/interface').CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
 const listHarnessArtifactsChannel: typeof import('../shared/interface').LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
+const previewHarnessArtifactChannel: typeof import('../shared/interface').PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';
 const saveHarnessArtifactChannel: typeof import('../shared/interface').SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';
 const desktop: DesktopInterface = Object.freeze({
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
@@ -131,6 +132,10 @@ const desktop: DesktopInterface = Object.freeze({
   readHarnessRunEvents: (runId: string, after?: number) => ipcRenderer.invoke(readRunEventsChannel, runId, after),
   readHarnessRunUsage: (runId: string, cursor?: string) => ipcRenderer.invoke(readRunUsageChannel, runId, cursor),
   listHarnessArtifacts: (runId: string) => ipcRenderer.invoke(listHarnessArtifactsChannel, runId),
+  previewHarnessArtifact: async (runId: string, artifactId: string, sha256: string, page: number) => {
+    if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(previewHarnessArtifactChannel, runId, artifactId, sha256, page);
+  },
   saveHarnessArtifact: async (runId: string, artifactId: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(saveHarnessArtifactChannel, runId, artifactId);

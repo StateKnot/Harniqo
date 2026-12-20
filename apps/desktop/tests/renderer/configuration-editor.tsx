@@ -1,4 +1,5 @@
 import '../../src/renderer/style.css';
+import { ArtifactList, type Baseline } from '../../src/renderer/artifact-list';
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
@@ -171,7 +172,8 @@ async function run() {
   const branch = await branchSession();
   const approvals = await approveOutputs();
   const questions = await answerInputs();
-  return { questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const artifacts = await compareArtifacts();
+  return { artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -706,6 +708,58 @@ async function answerInputs() {
   click('接管并回答');
   await until('received and expired', () => textIncludes('执行端已接收回答') && textIncludes('已过期'));
   if (textIncludes('提交回答') || keys.length !== 3 || keys[2] === keys[0]) throw Error('expired or reused');
+  tree.unmount();
+  return true;
+}
+
+async function compareArtifacts() {
+  const tree = createRoot(root);
+  const before = { id:crypto.randomUUID(), runId:crypto.randomUUID(), name:'result.html', mediaType:'text/html',
+    sha256:'a'.repeat(64), sizeBytes:12, publishedAt:new Date().toISOString(), attemptId:crypto.randomUUID() };
+  const after = {...before,id:crypto.randomUUID(),runId:crypto.randomUUID(),sizeBytes:29,sha256:'b'.repeat(64)};
+  const earlier = {...before,id:crypto.randomUUID(),name:'previous.bin'};
+  const active = '<script>alert(1)</script><a href="https://example.invalid/">外链</a>';
+  let revoked = false;
+  let pinned: Baseline | undefined;
+  let saved = false;
+  const requests: string[] = [];
+  const extra: Partial<DesktopInterface> = {
+    listHarnessArtifacts: async id => revoked ? {ok:false,error:'access_denied'} :
+      {ok:true,artifacts:id===before.runId ? [before,earlier] : [after]},
+    previewHarnessArtifact:async(runId,id,hash,page)=>{
+      const file = id===before.id ? before : after;
+      if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page !== 1) throw Error('artifact identity');
+      requests.push(id);
+      return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
+    },
+    saveHarnessArtifact:async(runId,id)=>{
+      saved = runId===after.runId && id===after.id;
+      return {ok:true,saved};
+    },
+  };
+  Object.assign(api,extra);
+  function show(runId:string) {
+    tree.render(<ArtifactList key={runId} runId={runId} projectId={projectId} message={e=>e}
+      baseline={pinned} pin={value=>{pinned=value;show(runId);}}/>);
+  }
+  show(before.runId);
+  await until('file source',()=>textIncludes(before.sha256) && textIncludes('仅支持保存'));
+  click('设为基准');
+  await until('base confirmed',()=>textIncludes('比较基准') && !textIncludes('等待校验'));
+  show(after.runId);
+  await until('changed and removed',()=>textIncludes('已更改') && textIncludes(earlier.name) && textIncludes(after.sha256));
+  if (requests.length) throw Error('previewed without click');
+  click('预览');
+  await until('active source rendered as plain text',()=>textIncludes(active));
+  if (root.querySelector('script,iframe,a,object,embed,img')) throw Error('active markup');
+  click('与基准对比');
+  await until('line diff',()=>textIncludes('− 1  旧文本') && textIncludes('+ 1  '+active));
+  if (requests.join()!==[after.id,before.id].join()) throw Error('wrong comparison');
+  click('保存文件');
+  await until('save complete',()=>saved && textIncludes('文件已通过校验并保存'));
+  revoked=true;
+  click('刷新产物');
+  await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
   tree.unmount();
   return true;
 }

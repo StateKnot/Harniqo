@@ -166,3 +166,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .tool-approvals article p { margin: 6px 0; white-space: pre-wrap; }
 .tool-approvals summary { cursor: pointer; margin-top: 6px; }
 .tool-approvals article button:last-child { color: #fff; background: #1f3b37; }
+
+.artifact-buttons, .artifact-pages { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.artifact-pages { align-items: flex-start; }
+.artifact-page { flex: 1 1 310px; min-width: 0; }
+.artifact-page canvas { width: auto; max-width: 100%; height: auto; display: block; margin: 8px auto; background: white; }
+.workbench-artifacts pre { white-space: pre-wrap; overflow: auto; max-height: 440px; background: #f4f7f7; border: 1px solid #d4e2dc;
+  padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; unicode-bidi: plaintext; }
+.workbench-artifacts li { padding: 12px 0; border-top: 1px solid #dfe3e8; }
+.workbench-artifacts .artifact-buttons button { font-size: 14px; padding: 7px 12px; }

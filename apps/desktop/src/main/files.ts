@@ -17,6 +17,15 @@ export const safeFilename = (value: unknown): value is string => typeof value ==
   && Buffer.byteLength(value, 'utf8') <= 255 && value !== '.' && value !== '..' && !/[\\/:*?"<>|\p{Cc}\p{Cf}]/u.test(value)
   && !/[. ]$/.test(value) && !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(value);
 
+/** Avoid suggesting launchers, shell profiles or other auto-interpreted names to the save dialog. */
+export function suggestedDownload(name: string) {
+  if (!safeFilename(name) || name.startsWith('.') || /^desktop\.ini$/iu.test(name)
+    || /\.(?:exe|msi|msp|scr|pif|com|reg|bat|cmd|ps1|vbs|vbe|wsf|hta|js|jse|mjs|cjs|lnk|scf|url|webloc|inetloc|desktop|app|command|workflow|sh|bash|zsh|html?|svg)$/iu.test(name)) {
+    return 'download.bin';
+  }
+  return name;
+}
+
 /** Main-process only. Paths enter exclusively from the owning native file dialog. */
 export class FrozenFileStore {
   private directory: string | undefined;
@@ -111,7 +120,29 @@ export class FrozenFileStore {
   }
 }
 
-/** Publish only verified bytes at the exact native save-dialog choice; no active preview. */
+export async function verifiedContent(file: { sha256: string; sizeBytes: number },
+  download: () => Promise<Response>, signal: AbortSignal, consume: (bytes: Uint8Array) => Promise<void>) {
+  const hash = createHash('sha256');
+  let count = 0;
+  const response = await download();
+  if (!response.body) throw new FileInputError('download_integrity_failed');
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      count += value.byteLength;
+      if (count > file.sizeBytes) throw new FileInputError('download_integrity_failed');
+      hash.update(value);
+      await consume(value);
+    }
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  if (count !== file.sizeBytes || hash.digest('hex') !== file.sha256) throw new FileInputError('download_integrity_failed');
+  signal.throwIfAborted();
+}
+
+/** Publish only verified bytes at the exact native save-dialog choice. */
 export async function saveVerifiedDownload(destination: string, file: { sha256: string; sizeBytes: number },
   download: () => Promise<Response>, signal: AbortSignal): Promise<void> {
   let temporary: string | undefined;
@@ -128,25 +159,11 @@ export async function saveVerifiedDownload(destination: string, file: { sha256: 
     await chmod(temporary, 0o700);
     const staged = path.join(temporary, 'content');
     const output = await open(staged, 'wx', 0o600);
-    const hash = createHash('sha256');
-    let count = 0;
     try {
-      const response = await download();
-      if (!response.body) throw new FileInputError('download_integrity_failed');
-      const reader = response.body.getReader();
-      try {
-        for (;;) {
-          signal.throwIfAborted();
-          const { done, value } = await reader.read();
-          if (done) break;
-          count += value.byteLength;
-          if (count > file.sizeBytes) throw new FileInputError('download_integrity_failed');
-          hash.update(value);
-          let written = 0;
-          while (written < value.length) written += (await output.write(value, written, value.length - written)).bytesWritten;
-        }
-      } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-      if (count !== file.sizeBytes || hash.digest('hex') !== file.sha256) throw new FileInputError('download_integrity_failed');
+      await verifiedContent(file, download, signal, async value => {
+        let written = 0;
+        while (written < value.length) written += (await output.write(value, written, value.length - written)).bytesWritten;
+      });
       await output.sync();
     } finally { await output.close(); }
     signal.throwIfAborted();

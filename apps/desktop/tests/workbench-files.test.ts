@@ -163,13 +163,27 @@ test('artifact identity is checked before save; download reauthorizes and stores
   try {
     await workspace.list(); await workspace.start(deployment, 'text only', key);
     wrongOwner = true;
+    let renders = 0;
+    const preview = (sha = digest) => workspace.previewArtifact(runId,artifactId,sha,1,async (content,format,page) => {
+      renders++;
+      assert.equal(new TextDecoder().decode(content),bytes);
+      assert.equal(format,'text');
+      assert.equal(page,1);
+      return { kind:'text', text:bytes, label:'UTF-8', pages:1 };
+    });
+    assert.deepEqual(await preview(),{ok:false,error:'invalid_workbench_response'});
     assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => assert.fail('foreign artifact must never open save')), { ok: false, error: 'invalid_workbench_response' });
     wrongOwner = false;
+    assert.deepEqual(await preview('0'.repeat(64)),{ok:false,error:'history_not_found'});
+    assert.equal(downloads,0);
+    assert.deepEqual(await preview(),{ok:true,preview:{kind:'text',text:bytes,label:'UTF-8',pages:1}});
     assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async name => { assert.equal(name, 'result.txt'); return destination; }), { ok: true, saved: true });
     assert.equal(await readFile(destination, 'utf8'), bytes);
     corrupt = true;
+    assert.deepEqual(await preview(),{ok:false,error:'download_integrity_failed'});
+    assert.equal(renders,1);
     assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => destination), { ok: false, error: 'download_integrity_failed' });
-    assert.equal(await readFile(destination, 'utf8'), bytes); assert.equal(downloads, 2);
+    assert.equal(await readFile(destination, 'utf8'), bytes); assert.equal(downloads, 4);
   } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

@@ -64,6 +64,8 @@ export interface DesktopInterface {
   readonly readHarnessRunEvents: (runId: string, after?: number) => Promise<WorkspaceResult<RunEventsPage>>;
   readonly readHarnessRunUsage: (runId: string, cursor?: string) => Promise<WorkspaceResult<HarnessUsagePage>>;
   readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
+  readonly previewHarnessArtifact: (runId: string, artifactId: string, sha256: string, page: number) =>
+    Promise<WorkspaceResult<{ preview: import('./preview').Preview }>>;
   readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
   readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
@@ -419,4 +421,5 @@ export const SELECT_HARNESS_FILES_CHANNEL = 'harniqo:select-harness-files';
 export const REMOVE_HARNESS_FILE_CHANNEL = 'harniqo:remove-harness-file';
 export const CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
 export const LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
+export const PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';
 export const SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';

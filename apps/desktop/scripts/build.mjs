@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { buildPreview } from './build-preview.mjs';
 
 const require = createRequire(import.meta.url);
 const appDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,6 +61,7 @@ await build({
   base: './',
   build: { outDir: path.join(output, 'renderer'), emptyOutDir: true, sourcemap: false, target: 'es2023' },
 });
+await buildPreview(appDirectory, output);
 const manifest = {};
 for (const filename of await files(path.join(output, 'renderer'))) {
   const content = await readFile(filename);

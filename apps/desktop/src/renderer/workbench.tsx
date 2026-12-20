@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
-import type { BranchRequest, SessionBranch, HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+import type { BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
-import { RunHistory, runDate } from './run-history';
+import { ArtifactList, type Baseline } from './artifact-list';
+import { RunHistory } from './run-history';
 import { ExecutionIdentity } from './run-identity';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 
@@ -28,6 +29,7 @@ const errors: Record<string, string> = {
   file_selection_busy: '正在处理本次文件，请完成或确认提交后再修改。',
   upload_expired: '上传已过期，请移除并重新选择文件。',
   upload_integrity_failed: '上传内容校验失败，请重新选择文件。',
+  preview_unsupported: '该文件无法安全预览，可能是格式不符、内容损坏、加密或超过限制。可保存原文件。打开前请确认来源。',
   download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
@@ -176,6 +178,7 @@ export function Workbench() {
   const [stops, setStops] = useState<Record<string, StopOperation>>({});
   const stopping = useRef(new Set<string>());
   const sending = useRef(false);
+  const [baseline, setBaseline] = useState<Baseline>();
   const [branch, setBranch] = useState<SessionBranch>();
   const [switching, setSwitching] = useState(false);
   const [transfer, setTransfer] = useState(false);
@@ -588,7 +591,8 @@ export function Workbench() {
           </div>}
           {run && <RunTimeline key={'timeline-' + run.id} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
-          {run && <ArtifactList key={run.id} run={run} />}
+          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state} runId={run.id} projectId={deployment.projectId}
+            pin={setBaseline} baseline={baseline?.projectId === deployment.projectId ? baseline : undefined} message={errorMessage} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
               {detail.issue === 'business_unavailable' ? '连接暂时中断，正在重新读取运行状态…' : errorMessage(detail.issue)}
@@ -599,46 +603,4 @@ export function Workbench() {
       </div>}
     </section>
   );
-}
-
-function ArtifactList({ run }: { run: HarnessRun }) {
-  const [artifacts, setArtifacts] = useState<HarnessArtifact[]>();
-  const [issue, setIssue] = useState<string>();
-  const [attempt, setAttempt] = useState(0);
-  const [saving, setSaving] = useState<string>();
-  const [saved, setSaved] = useState<string>();
-  useEffect(() => {
-    let current = true;
-    void window.harniqo.listHarnessArtifacts(run.id).catch(() => ({ ok: false, error: 'business_unavailable' }) as const).then(result => {
-      if (!current) return;
-      if (result.ok) { setArtifacts(result.artifacts); setIssue(undefined); }
-      else { setArtifacts(undefined); setIssue(result.error); }
-    });
-    return () => { current = false; };
-  }, [run.id, run.state, attempt]);
-  async function save(artifact: HarnessArtifact) {
-    if (saving) return;
-    setSaving(artifact.id); setSaved(undefined); setIssue(undefined);
-    const result = await window.harniqo.saveHarnessArtifact(run.id, artifact.id)
-      .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-    setSaving(undefined);
-    if (!result.ok) setIssue(result.error);
-    else if (result.saved) setSaved(artifact.id);
-  }
-  return <section className="workbench-artifacts" aria-label="运行产物">
-    <h4>运行产物</h4>
-    <button type="button" disabled={!!saving} onClick={() => setAttempt(value => value + 1)}>刷新产物</button>
-    {issue && <p role="alert">{errorMessage(issue)}</p>}
-    {saving && <p role="status">正在下载并校验文件…</p>}
-    {saved && <p role="status">文件已通过校验并保存。</p>}
-    {artifacts?.length === 0 && <p>当前没有已发布的产物。</p>}
-    {artifacts && artifacts.length > 0 && <ul>{artifacts.map(artifact => <li key={artifact.id}>
-      <bdi>{artifact.name}</bdi> · {artifact.sizeBytes.toLocaleString()} 字节
-      <p><bdi>{artifact.mediaType}</bdi> · {runDate.format(new Date(artifact.publishedAt))}</p>
-      <p>来源任务 <bdi>{artifact.runId}</bdi></p>
-      <p>执行尝试 <bdi>{artifact.attemptId}</bdi></p>
-      <p>SHA-256 <code>{artifact.sha256}</code></p>
-      <button type="button" disabled={!!saving} onClick={() => void save(artifact)}>保存文件</button>
-    </li>)}</ul>}
-  </section>;
 }

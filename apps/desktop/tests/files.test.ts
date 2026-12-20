@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, stat, rm, symlink, open, readdir } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { FrozenFileStore, maxFileBytes, saveVerifiedDownload, safeFilename } from '../src/main/files';
+import { FrozenFileStore, maxFileBytes, saveVerifiedDownload, safeFilename, suggestedDownload } from '../src/main/files';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 test('native-selected bytes are frozen privately and opaque handles cannot cross scope', async () => {
@@ -58,6 +58,13 @@ test('cancelled selection preserves no files', async () => {
   await assert.rejects(files.add(['/not-read'], 'scope', controller.signal), /file_read_failed/);
   assert.deepEqual(files.list(), []);
   files.close();
+});
+
+test('the native save suggestion cannot silently select a launcher or shell profile', () => {
+  for (const name of ['document.pdf.lnk', 'index.HTML', '.bashrc', 'desktop.ini', 'setup.command', 'run.sh', 'show.desktop']) {
+    assert.equal(suggestedDownload(name),'download.bin');
+  }
+  assert.equal(suggestedDownload('对比结果.xlsx'),'对比结果.xlsx');
 });
 
 test('artifact save verifies content before replacing the selected destination and cleans failed bytes', async () => {

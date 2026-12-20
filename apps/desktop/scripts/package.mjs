@@ -25,8 +25,9 @@ await cp(path.join(directory, 'dist'), path.join(stage, 'dist'), { recursive: tr
 await cp(path.resolve(directory, '../../LICENSE'), path.join(stage, 'LICENSE'));
 await writeFile(path.join(stage, 'package.json'), JSON.stringify({ name: pkg.name, productName: build.appName, version: pkg.version, description: pkg.description, author: pkg.author, license: pkg.license, type: 'commonjs', main: pkg.main }, null, 2) + '\n');
 let licenses = 'Bundled JavaScript dependencies. Electron and Chromium notices are also included by Electron in the application bundle.\n';
-for (const name of ['react', 'react-dom', 'scheduler']) {
-  const packageFile = require.resolve(`${name}/package.json`, { paths: [path.dirname(require.resolve('react-dom/package.json'))] });
+for (const name of ['react', 'react-dom', 'scheduler', 'pdfjs-dist', 'fflate']) {
+  const packageFile = require.resolve(`${name}/package.json`, { paths: [directory, path.dirname(require.resolve('react-dom/package.json'))] });
+  if (name === 'pdfjs-dist') licenses += '\nPDF.js, Copyright 2024 Mozilla Foundation. Bundled for offline preview.\n';
   licenses += `\n===== ${name} =====\n${await readFile(path.join(path.dirname(packageFile), 'LICENSE'), 'utf8')}\n`;
 }
 await writeFile(path.join(stage, 'THIRD-PARTY-LICENSES.txt'), licenses);

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload } from './files';
+import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload, verifiedContent } from './files';
+import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
@@ -1626,6 +1627,34 @@ export class DesktopWorkbench {
     });
     if (new Set(artifacts.map(item => item.id)).size !== artifacts.length) throw new WorkbenchError('invalid_workbench_response');
     return artifacts;
+  }
+
+  previewArtifact(runId: unknown, artifactId: unknown, sha256: unknown, page: unknown,
+    render: (bytes: Uint8Array<ArrayBuffer>, format: Format, page: number, signal: AbortSignal) => Promise<Preview>) {
+    return this.result(async () => {
+      if (typeof artifactId !== 'string' || !uuid.test(artifactId) || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)
+        || typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 10000) throw new WorkbenchError('invalid_workbench_input');
+      if (this.downloading) throw new WorkbenchError('file_selection_busy');
+      this.downloading = true;
+      try {
+        const file = (await this.loadArtifacts(runId)).find(item => item.id === artifactId);
+        if (!file || file.sha256 !== sha256) throw new WorkbenchError('history_not_found');
+        const format = previewFormat(file.name);
+        if (!format || file.sizeBytes > previewLimit(format)) throw new WorkbenchError('preview_unsupported');
+        const location = this.runs.get(file.runId);
+        if (!location) throw new WorkbenchError('history_not_found');
+        const bytes = new Uint8Array(file.sizeBytes);
+        let offset = 0;
+        const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(45_000)]);
+        await verifiedContent(file, () => this.response(
+          `${projectPath(location.target)}/artifacts/${file.id}/content`, 200, undefined, signal, 45_000), signal, async part => {
+          bytes.set(part, offset);
+          offset += part.length;
+        });
+        const preview = await render(bytes, format, page, signal);
+        return { preview };
+      } finally { this.downloading = false; }
+    });
   }
 
   saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string) => Promise<string | undefined>) {

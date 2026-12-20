@@ -76,6 +76,17 @@ successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
 
+### 运行产物
+
+在工作台选中一次运行，展开「运行产物」即可查看发布时间、文件类型、大小、运行和执行尝试 ID 及 SHA-256。点击「预览」后，客户端重新读取同一运行的授权目录并核验文件摘要。点击「设为基准」后，可以在同一项目选择另一次运行，查看文件增删和同名文件的摘要差异。预览要比较的文件并点击「与基准对比」，可并排阅读、独立翻页，查看当前页的文字或像素变化。行号分别来自基准和当前文本。长文本超出计算上限时仅提供并排阅读。关闭工作台后清除基准。
+
+- UTF-8 文本最多 1 MiB。HTML、脚本、SVG 和 Markdown 按源码展示。
+- PNG、JPEG、PDF、DOCX、XLSX 和 PPTX 最多 12 MiB。图片上限 1600 万像素，单边最多 16384 像素。PDF 和图片只返回最长边 1800 像素的预览，禁用 PDF 批注、表单及外部资源。部分特殊字体或图片可能无法还原。
+- Office 仅提供正文、幻灯片文本或可见工作表原始值，不执行公式、宏和嵌入对象。仅读取本地 XML 部件，限制 2048 个归档条目、单个 XML 4 MiB、选中部件解压总量 16 MiB。显示内容可能省略布局、图表和批注。
+- 每页使用无登录凭据、无 preload 的独立沙箱窗口，限时 12 秒。预览失败、不支持的格式及超限文件可在权限允许时通过「保存文件」选择本机路径。脚本、快捷方式等文件默认建议保存为 download.bin。另存会重新核验原始字节，不会自动打开文件。
+
+开发检查使用 `pnpm --filter @harniqo/desktop test:preview` 与 `pnpm --filter @harniqo/desktop test:configuration-editor`。跨平台安装版、真实产物、撤权与下载一致性仍按 AC-11 和 AC-31 集中验收。
+
 登录后展开「项目部署管理」可分页查看当前账号获准管理的项目。选择项目后，
 从项目目录选择真实部署即可排空或恢复接单。此入口可独立于个人会话使用。
 项目和部署归属来自控制面授权目录，管理列表不会成为可执行目标。切换页面会

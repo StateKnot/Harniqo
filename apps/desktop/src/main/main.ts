@@ -13,12 +13,14 @@ import {
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
-  LIST_HARNESS_ARTIFACTS_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
+  LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
 import { signIn } from './oidc';
 import type { LoginMetadata } from './oidc';
 import { APP_URL, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
+import { suggestedDownload } from './files';
+import { createPreviewer } from './preview';
 import { inspectNativeWindow } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
@@ -63,7 +65,8 @@ async function configureAssets(): Promise<void> {
   if (build.appId !== 'org.harniqo.desktop' || build.appName !== 'Harniqo' || build.version !== app.getVersion() || !/^[a-f0-9]{40}$/.test(build.sourceCommit) || typeof build.sourceDirty !== 'boolean' || !/^[a-f0-9]{64}$/.test(build.sourceInputHash)) throw new Error('INVALID_BUILD_IDENTITY');
   runtime = Object.freeze({ ...build, appVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node });
   const manifest = JSON.parse(await readFile(path.join(root, 'renderer-manifest.json'), 'utf8')) as Record<string, { sha256: string; size: number; contentType: string }>;
-  const assets = new Set(Object.keys(manifest));
+  // The decoder is served only in its own session, never in the logged-in window.
+  const assets = new Set(Object.keys(manifest).filter(key => key !== '/preview.js'));
   if (!assets.has('/index.html') || [...assets].some((key) => resolveAssetPath(`harniqo://app${key}`, 'GET', assets) !== key)) throw new Error('INVALID_ASSET_MANIFEST');
   await protocol.handle('harniqo', async (request) => {
     const key = resolveAssetPath(request.url, request.method, assets);
@@ -351,12 +354,18 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
     return workbench?.artifacts(args[0]) ?? { ok: false, error: 'sign_in_required' };
   });
+  const renderPreview = createPreviewer(root, manifest['/preview.js']);
+  ipcMain.handle(PREVIEW_HARNESS_ARTIFACT_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 4);
+    return workbench?.previewArtifact(args[0], args[1], args[2], args[3], renderPreview) ?? { ok: false, error: 'sign_in_required' };
+  });
   ipcMain.handle(SAVE_HARNESS_ARTIFACT_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
     const owner = window;
     return workbench?.saveArtifact(args[0], args[1], async name => {
-      const result = await dialog.showSaveDialog(owner, { title: '保存运行产物', defaultPath: name, buttonLabel: '保存' });
+      const result = await dialog.showSaveDialog(owner, { title: '保存运行产物', defaultPath: suggestedDownload(name), buttonLabel: '保存' });
       return result.canceled || owner.isDestroyed() ? undefined : result.filePath;
     }) ?? { ok: false, error: 'sign_in_required' };
   });
