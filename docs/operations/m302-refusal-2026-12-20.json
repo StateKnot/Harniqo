@@ -1,0 +1,22 @@
+{
+  "task": "M3-02",
+  "source": "5df11f53cfcba7d876731657b4d8249216027734",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "专用执行路径核对原生会话及绑定。无法续聊时禁止自动新建替代会话。若已分配执行资源，先持久阻止启动并核对回收证明。未授权启动的指令以失败结束，工作台和历史详情说明拒绝原因。启动回执不明时保留原有协调保护。",
+  "checks": [
+    "PostgreSQL 17、HTTPS/JWT 和受控 Hermes 回收重试通过，连接器 9 项、桌面 40 项、类型及契约 308 项通过。",
+    "第一次回收无证明，重试取得确认后才释放；未调用新的原生 start。恢复的历史拒绝与回复分开。"
+  ],
+  "private_report_sha256": {
+    "m302-refusal-tsc2.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m302-refusal-contracts2.json": "4f92827db66015bcd7894972ad401c052b57404f40b714521eb6f9ba81248c16",
+    "m201-supervisor-http/route-m302-refusal.json": "fdd261a30915270ab90cdce62df44c38dd48ae7fa1df874d51197641136ec869",
+    "m302-refusal-connector.log": "17277085a794e7e4803eaffa87ad1a87d1eb137f646cfd82657716d5e9c9c913",
+    "m302-refusal-desk.log": "4f8170cf868423bd407efe14286657b86f12dac1aaaaa69cc96ed6ca2e7efe7e"
+  },
+  "remaining": [
+    "隔离 Runner 续聊拒绝的上报与恢复；跨类型传递依赖 M4。",
+    "集中验收真实模型、容器与 VM 回收、故障恢复和三端安装包。未更新服务器与安装包。"
+  ]
+}
