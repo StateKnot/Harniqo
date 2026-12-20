@@ -2,7 +2,7 @@ import '../../src/renderer/style.css';
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
-import { RunActivity, RunTimeline } from '../../src/renderer/run-activity';
+import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
@@ -343,6 +343,18 @@ async function environmentUsage() {
 async function retainedActivity() {
   const tree = createRoot(root);
   const run = { id: crypto.randomUUID(), deploymentId, state: 'succeeded' as const, reply: '独立回复' };
+  const live = { id:run.id, deploymentId, state:'running' as const };
+  const executing = { ...live, activeTools:[{callId:'call-1',name:'read_file'}], activeChildren:['sa-0'] };
+  tree.render(<RunProgress run={live} disconnected={false} label="执行中" />);
+  await until('waiting for progress', () => textIncludes('等待下一条进度'));
+  tree.render(<RunProgress run={{...live, generating:true}} disconnected={false} label="执行中" />);
+  await until('generating', () => textIncludes('正在生成回复'));
+  tree.render(<RunProgress run={executing} disconnected={false} label="执行中" />);
+  await until('parallel tool and child', () => textIncludes('正在执行工具') && textIncludes('read_file') && textIncludes('sa-0'));
+  tree.render(<RunProgress run={{...executing,state:'waiting_approval'}} disconnected={false} label="等待审批" />);
+  await until('approval overrides last observation', () => textIncludes('等待审批') && !textIncludes('read_file'));
+  tree.render(<RunProgress run={executing} disconnected label="执行中" />);
+  await until('disconnect suppresses stale activity', () => textIncludes('状态未知') && !textIncludes('read_file') && !textIncludes('sa-0'));
   tree.render(<RunActivity run={{ ...run, activityState: 'truncated', eventsPruned: true,
     tools: [{ callId: 'read_attachment', outcome: 'succeeded', elapsedMs: 15 }] }} />);
   await until('history gap and retained tools', () => textIncludes('记录有缺口') && textIncludes('已过保留期')

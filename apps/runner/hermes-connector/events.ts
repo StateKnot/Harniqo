@@ -1,12 +1,19 @@
 import type { HermesAdapter, HermesNativeEvent } from '../../../packages/adapters/hermes/adapter.ts';
 import { HermesAdapterError } from '../../../packages/adapters/hermes/adapter.ts';
-import { EVENT_PAGE_BYTES, EVENT_PAGE_LIMIT, validNativeText, validToolId } from '../../control-plane/workbench-connector/event-protocol.ts';
+import { childOutcome, EVENT_PAGE_BYTES, EVENT_PAGE_LIMIT, validNativeText, validToolId, validToolName } from '../../control-plane/workbench-connector/event-protocol.ts';
 import type { NativeEventPage } from '../../control-plane/workbench-connector/event-protocol.ts';
 import { HermesConnectorError } from '../../control-plane/workbench-connector/protocol.ts';
 
 function project(event: HermesNativeEvent): NativeEventPage['events'][number] | undefined {
   if (event.event === 'message.delta' && event.delta !== '') {
     return validNativeText(event.delta) ? { seq: event.seq, text: event.delta } : undefined;
+  }
+  if ((event.event === 'subagent.start' || event.event === 'subagent.complete') && validToolName(event.subagent_id)) {
+    return { seq: event.seq, child: { id: event.subagent_id,
+      status: event.event === 'subagent.start' ? 'started' : childOutcome(event.status) } };
+  }
+  if (event.event === 'tool.started' && validToolId(event.tool_call_id) && validToolName(event.tool)) {
+    return { seq: event.seq, start: { id: event.tool_call_id, name: event.tool } };
   }
   if (event.event === 'tool.completed' && validToolId(event.tool_call_id) && typeof event.error === 'boolean'
     && typeof event.duration === 'number' && Number.isFinite(event.duration) && event.duration >= 0 && event.duration <= 604800) {

@@ -6506,6 +6506,263 @@
         "events_pruned_through": -1
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "event-tool-start-observed-name-only",
+      "schema": "SourceEvent",
+      "valid": true,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "tool.started",
+        "payload": {
+          "tool_call_id": "read-1",
+          "tool_name": "read_file",
+          "parameters_observed": false
+        }
+      }
+    },
+    {
+      "id": "invalid-tool-start-parameters_sha256",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "tool.started",
+        "payload": {
+          "tool_call_id": "read-1",
+          "tool_name": "read_file",
+          "parameters_observed": false,
+          "parameters_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "invalid-tool-start-preview",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "tool.started",
+        "payload": {
+          "tool_call_id": "read-1",
+          "tool_name": "read_file",
+          "parameters_observed": false,
+          "preview": "private"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "invalid-tool-start-parameters_observed",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "tool.started",
+        "payload": {
+          "tool_call_id": "read-1",
+          "tool_name": "read_file",
+          "parameters_observed": true
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "invalid-tool-start-tool_name",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "tool.started",
+        "payload": {
+          "tool_call_id": "read-1",
+          "tool_name": "read file",
+          "parameters_observed": false
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "event-subtask-started",
+      "schema": "SourceEvent",
+      "valid": true,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "subtask.updated",
+        "payload": {
+          "subtask_id": "sa-0-abcd1234",
+          "status": "started"
+        }
+      }
+    },
+    {
+      "id": "event-subtask-closed",
+      "schema": "SourceEvent",
+      "valid": true,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "subtask.updated",
+        "payload": {
+          "subtask_id": "sa-0-abcd1234",
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "id": "event-subtask-private",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "subtask.updated",
+        "payload": {
+          "subtask_id": "sa-0-abcd1234",
+          "status": "started",
+          "summary": "private"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "event-subtask-invalid",
+      "schema": "SourceEvent",
+      "valid": false,
+      "instance": {
+        "contract_version": "0.1.0",
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000004",
+        "attempt_id": "00000000-0000-4000-8000-000000000005",
+        "runtime_instance_id": "00000000-0000-4000-8000-000000000009",
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000003",
+          "lease_generation": 1
+        },
+        "stream_id": "00000000-0000-4000-8000-000000000028",
+        "source_seq": 1,
+        "observed_at": "2026-10-29T00:00:00Z",
+        "type": "subtask.updated",
+        "payload": {
+          "subtask_id": "sa-0-abcd1234",
+          "status": "ok"
+        }
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

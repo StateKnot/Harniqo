@@ -8,15 +8,43 @@ const captureIssues = {
   unavailable: '未取得完整的执行过程记录，无法确认全部工具调用。',
 };
 
+const childStates = { started:'开始', completed:'完成', failed:'失败', timeout:'超时', cancelled:'已取消', unknown:'结果未知' };
+
+export function RunProgress({run, disconnected, label}: {run:HarnessRun; disconnected:boolean; label:string}) {
+  const tools = run.activeTools ?? [];
+  const children = run.activeChildren ?? [];
+  const live = !disconnected && run.state === 'running';
+  let status = label;
+  if (disconnected) status = '执行状态未知，正在重新连接';
+  else if (run.state === 'reconciling') status = '执行状态未知，正在核对';
+  else if (live) {
+    if (tools.length) status = '正在执行工具';
+    else if (children.length) status = '正在执行子任务';
+    else if (run.trackingLimited) status = '部分步骤状态未知';
+    else status = run.generating ? '正在生成回复' : '执行中，等待下一条进度';
+  }
+  return <>
+    <p className="workbench-run-status">{status}</p>
+    {live && (tools.length > 0 || children.length > 0) && <ul aria-label="当前执行步骤">
+      {tools.map(tool => <li key={'tool-' + tool.callId}><bdi>{tool.name}</bdi> · <bdi>{tool.callId}</bdi></li>)}
+      {children.map(id => <li key={'child-' + id}>子任务 · <bdi>{id}</bdi></li>)}
+    </ul>}
+    {live && run.trackingLimited && <p>并行步骤过多，部分进度仅在执行时间线中显示。</p>}
+  </>;
+}
+
 export function RunActivity({ run }: { run: HarnessRun }) {
   const state = run.activityState;
   const issue = state && state !== 'closed' ? captureIssues[state] : undefined;
-  if (!run.tools?.length && !run.eventsPruned && !issue) return null;
+  if (!run.tools?.length && !run.children?.length && !run.eventsPruned && !issue) return null;
   return <div className="workbench-turn">
     <h4>执行过程</h4>
     {issue && <p className="workbench-run-message">{issue}</p>}
     {run.eventsPruned && <p className="workbench-run-message">早期过程记录已过保留期。</p>}
     {(issue || run.eventsPruned) && run.reply && <p>下方是平台单独保存的最终回复。</p>}
+    {run.children?.length ? <ul aria-label="最近结束的子任务">{run.children.map((child, index) => <li key={index}>
+      子任务 <bdi>{child.id}</bdi> · {childStates[child.status]}
+    </li>)}</ul> : null}
     {run.hasEarlierTools && <p>仅展示最近 {run.tools?.length} 次工具调用。</p>}
     {run.tools?.length ? <ul>{run.tools.map((tool, index) => <li key={index}>
       <bdi>{tool.callId}</bdi> · {toolOutcomes[tool.outcome]} · {tool.elapsedMs} 毫秒
@@ -29,6 +57,7 @@ type StateNames = Partial<Record<HarnessRun['state'],string>>;
 
 function eventTitle(event: RunEvent, labels: StateNames) {
   if (event.state) return labels[event.state] ?? event.state;
+  if (event.child) return <>子任务{childStates[event.child.status]} · <bdi>{event.child.id}</bdi></>;
   if (event.start) return <>工具开始 · <bdi>{event.start.name}</bdi> · <bdi>{event.start.callId}</bdi></>;
   if (event.tool) return <>工具{toolOutcomes[event.tool.outcome]} · <bdi>{event.tool.callId}</bdi> · {event.tool.elapsedMs} 毫秒</>;
   if (event.characters !== undefined) return (event.type === 'text.preview_delta' ? '回复预览' : '回复正文') + ' · ' + event.characters + ' 个字符';

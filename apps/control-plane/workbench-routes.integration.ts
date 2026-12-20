@@ -145,6 +145,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/032-run-activity.sql', './workbench-store/033-vm-interruption.sql',
       './workbench-store/034-managed-workspace-vms.sql', './workbench-store/035-project-spend.sql',
       './workbench-store/036-workspace-execution-limits.sql', './workbench-store/037-run-execution-reference.sql',
+      './workbench-store/038-runner-tool-start.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -354,7 +355,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           assert.equal(writerStopped, false);
           const events = [
             { run_id: id, seq: 0, event: 'message.delta', delta: 'Inspecting input' },
-            { run_id: id, seq: 1, event: 'tool.completed', tool_call_id: 'call_read', error: false, duration: 0.05 },
+            { run_id: id, seq: 1, event: 'tool.started', tool_call_id: 'call_read', tool: 'read_file', preview: 'private' },
+            { run_id: id, seq: 2, event: 'tool.completed', tool_call_id: 'call_read', error: false, duration: 0.05 },
           ];
           for (const event of events) if (event.seq > (after ?? -1)) yield event;
         },
@@ -599,13 +601,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const finished = await http(projectPath + '/runs/' + receipt.run_id, bearer);
     assert.equal(finished.status, 200);
     assert.equal((await finished.json() as { run: { state: string } }).run.state, 'succeeded');
-    const finalPage = await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=8', bearer);
+    const finalPage = await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=16', bearer);
     assert.equal(finalPage.status, 200);
     const page = await finalPage.json() as { events: { source?: { type: string; payload: { text?: string } } }[] };
     assert.equal(page.events.find(event => event.source?.type === 'text.delta')?.source?.payload.text, fixtureReply);
     if (!liveCredentials) {
       assert.deepEqual(page.events.filter(event => event.source?.type === 'text.preview_delta')
         .map(event => event.source?.payload.text), ['Inspecting input']);
+      assert.deepEqual(page.events.find(event => event.source?.type === 'tool.started')?.source?.payload,
+        { tool_call_id: 'call_read', tool_name: 'read_file', parameters_observed: false });
       assert.deepEqual(page.events.find(event => event.source?.type === 'tool.completed')?.source?.payload,
         { tool_call_id: 'call_read', outcome: 'succeeded', elapsed_ms: 50 });
     }

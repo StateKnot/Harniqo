@@ -7,7 +7,7 @@ import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
 import { RunHistory, runDate } from './run-history';
 import { ExecutionIdentity } from './run-identity';
-import { RunActivity, RunTimeline } from './run-activity';
+import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 
 const maxInputLength = 16_384;
 const initialReconnectInterval = 1_000;
@@ -467,7 +467,7 @@ export function Workbench() {
           </div>}
           <div aria-live="polite">
             {!run && !detail?.issue && <p>正在读取运行详情…</p>}
-            {run && <p className="workbench-run-status">{statusLabels[run.state]}</p>}
+            {run && <RunProgress run={run} disconnected={detail?.issue === 'business_unavailable'} label={statusLabels[run.state]} />}
             {run?.message && <p className="workbench-run-message">{run.message}</p>}
             {run?.preview && !isTerminal(run.state) && <div className="workbench-turn">
               <h4>执行中的回复</h4>

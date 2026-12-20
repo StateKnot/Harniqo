@@ -5666,34 +5666,63 @@
         "additionalProperties": false
       },
       "ToolStartedPayload": {
-        "type": "object",
-        "properties": {
-          "tool_call_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "tool_call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "tool_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "parameters_sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            },
+            "required": [
+              "tool_call_id",
+              "tool_name",
+              "summary",
+              "parameters_sha256"
+            ],
+            "additionalProperties": false
           },
-          "tool_name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "summary": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "parameters_sha256": {
-            "$ref": "#/components/schemas/Sha256"
+          {
+            "type": "object",
+            "properties": {
+              "tool_call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "tool_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              "parameters_observed": {
+                "const": false
+              }
+            },
+            "required": [
+              "tool_call_id",
+              "tool_name",
+              "parameters_observed"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "tool_call_id",
-          "tool_name",
-          "summary",
-          "parameters_sha256"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ToolCompletedPayload": {
         "type": "object",
@@ -6313,6 +6342,60 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/UsagePayload"
+              }
+            },
+            "required": [
+              "contract_version",
+              "scope",
+              "run_id",
+              "attempt_id",
+              "runtime_instance_id",
+              "binding",
+              "stream_id",
+              "source_seq",
+              "observed_at",
+              "type",
+              "payload"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "contract_version": {
+                "$ref": "#/components/schemas/ContractVersion"
+              },
+              "scope": {
+                "$ref": "#/components/schemas/ProjectScope"
+              },
+              "run_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "attempt_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "runtime_instance_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "binding": {
+                "$ref": "#/components/schemas/LeaseBinding"
+              },
+              "stream_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "source_seq": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "observed_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "type": {
+                "const": "subtask.updated"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SubtaskPayload"
               }
             },
             "required": [
@@ -9371,6 +9454,30 @@
           "active_reservations",
           "organization_run_exhausted",
           "organization_concurrency_exhausted"
+        ],
+        "additionalProperties": false
+      },
+      "SubtaskPayload": {
+        "type": "object",
+        "properties": {
+          "subtask_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "completed",
+              "failed",
+              "timeout",
+              "cancelled",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "subtask_id",
+          "status"
         ],
         "additionalProperties": false
       }

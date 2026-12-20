@@ -137,9 +137,11 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
           cursors.push(after);
           if (after===null) {
             yield {run_id:id,seq:0,event:'message.delta',delta:'Reading attachment'};
-            yield {run_id:id,seq:1,event:'private',data:'unprojected'};
+            yield {run_id:id,seq:1,event:'tool.started',tool:'read_file',tool_call_id:'read_attachment',preview:'unprojected'};
             yield {run_id:id,seq:2,event:'tool.completed',tool_call_id:'read_attachment',error:false,duration:0.015};
-            for (let seq=3;seq<32;seq++) yield {run_id:id,seq,event:'private'};
+            yield {run_id:id,seq:3,event:'subagent.start',subagent_id:'sa-0-abcd1234',goal:'unprojected'};
+            yield {run_id:id,seq:4,event:'subagent.complete',subagent_id:'sa-0-abcd1234',status:'error',summary:'unprojected'};
+            for (let seq=5;seq<32;seq++) yield {run_id:id,seq,event:'private'};
           } else if (after===31) yield {run_id:id,seq:32,event:'message.delta',delta:' done'};
         },
         inspect:async(nativeRunId,nativeSessionId)=>nativeRunId===cancellableId && stopRequested
@@ -243,8 +245,12 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.deepEqual(cursors,[null,31]);
     assert.equal(receipts.length,3);
     assert.equal(receipts[0],receipts[1]);
-    assert.deepEqual(claimed.rows[0].terminal_result.event_follow,{cursor:32,source_seq:3,state:'closed'});
+    assert.deepEqual(claimed.rows[0].terminal_result.event_follow,{cursor:32,source_seq:6,state:'closed'});
     assert.deepEqual(feed.filter(e=>e.source?.type==='text.preview_delta').map(e=>e.source!.payload.text),['Reading attachment',' done']);
+    assert.deepEqual(feed.filter(e=>e.source?.type==='subtask.updated').map(e=>e.source!.payload),
+      [{subtask_id:'sa-0-abcd1234',status:'started'},{subtask_id:'sa-0-abcd1234',status:'failed'}]);
+    assert.deepEqual(feed.filter(e=>e.source?.type==='tool.started').map(e=>e.source!.payload),
+      [{tool_call_id:'read_attachment',tool_name:'read_file',parameters_observed:false}]);
     assert.deepEqual(feed.filter(e=>e.source?.type==='tool.completed').map(e=>e.source!.payload),
       [{tool_call_id:'read_attachment',elapsed_ms:15,outcome:'succeeded'}]);
     assert.ok(!JSON.stringify(feed).includes('unprojected'));

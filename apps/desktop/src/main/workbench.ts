@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -17,6 +17,7 @@ const maxResponseBytes = 2 * 1024 * 1024;
 const maxReplyLength = 256 * 1024;
 const maxPreviewUnits = 64 * 1024;
 const maxVisibleTools = 12;
+const maxActiveCalls = 64;
 const eventPageSize = 4;
 const maxEventPages = 256;
 const contractVersion = '0.1.0';
@@ -53,6 +54,9 @@ type Follow = {
   frames?: AsyncGenerator<RunStreamFrame[]>;
   recent: Map<number, string>;
   reconcile: boolean;
+  replayThrough?: number;
+  fromOutput?: boolean;
+  rebuilt?: boolean;
   legacy?: RunLocation;
 };
 
@@ -233,6 +237,20 @@ function runIdentity(raw: Record<string, unknown>, value: unknown): NonNullable<
   return identity;
 }
 
+function toolStart(payload: Record<string, unknown>) {
+  const callId = nativeIdentifier(payload.tool_call_id), name = nativeIdentifier(payload.tool_name);
+  if ([...callId].length > 256 || [...name].length > 128) throw new WorkbenchError('invalid_workbench_response');
+  return { callId, name };
+}
+
+function childUpdate(payload: Record<string, unknown>): ChildUpdate {
+  const id = nativeIdentifier(payload.subtask_id);
+  const states = ['started','completed','failed','timeout','cancelled','unknown'] as const;
+  const status = states.find(state => state === payload.status);
+  if (!status || !/^[A-Za-z0-9_.:-]{1,128}$/u.test(id)) throw new WorkbenchError('invalid_workbench_response');
+  return { id, status };
+}
+
 function toolSummary(value: unknown): HarnessToolResult {
   const item = object(value);
   const outcomes = ['succeeded', 'failed', 'denied', 'cancelled'] as const;
@@ -271,11 +289,8 @@ function journalEntry(value: unknown, target: Target, runId: string, seq: number
   entry.source = { attemptId: identifier(data.attempt_id), runtimeInstanceId: identifier(data.runtime_instance_id),
     streamId: identifier(data.stream_id), seq: configurationNumber(data.source_seq, 1) };
   if (type === 'tool.completed') entry.tool = toolSummary(payload);
-  if (type === 'tool.started') {
-    const callId = nativeIdentifier(payload.tool_call_id), name = nativeIdentifier(payload.tool_name);
-    if ([...callId].length > 256 || [...name].length > 128) throw new WorkbenchError('invalid_workbench_response');
-    entry.start = {callId, name};
-  }
+  if (type === 'tool.started') entry.start = toolStart(payload);
+  if (type === 'subtask.updated') entry.child = childUpdate(payload);
   if (type === 'text.delta' || type === 'text.preview_delta') {
     if (typeof payload.text !== 'string' || !payload.text.length || payload.text.length > 131072) {
       throw new WorkbenchError('invalid_workbench_response');
@@ -1525,9 +1540,21 @@ export class DesktopWorkbench {
           }
           run.reply = output.text;
           follow.after = last;
+          follow.fromOutput = true;
+          delete follow.replayThrough;
           follow.recent.clear();
         } else if (follow.reconcile) {
-          throw new WorkbenchError('invalid_workbench_response');
+          // Active runs have no durable output yet. Rebuild only from a complete
+          // retained prefix, never replace a verified snapshot with a partial one.
+          if (follow.fromOutput || follow.rebuilt || ['succeeded','failed','cancelled'].includes(run.state)
+            || (snapshot.events_pruned_through ?? 0) !== 0) throw new WorkbenchError('invalid_workbench_response');
+          follow.rebuilt = true;
+          follow.replayThrough = last;
+          follow.after = 0;
+          follow.recent.clear();
+          follow.run = run;
+          follow.reconcile = false;
+          continue;
         } else if (run.state === 'succeeded') {
           // Older completed Runs can have only retained event pages. Keep page progress across failed pulls.
           follow.legacy ??= { target: location.target, deploymentRevisionId: location.deploymentRevisionId };
@@ -1536,6 +1563,7 @@ export class DesktopWorkbench {
           run.revision = reply.revision;
         }
         if (run.state === 'succeeded' && !run.reply) run.message = '本次运行已结束，服务器未记录文本回复。';
+        if (!follow.fromOutput && !['succeeded','failed','cancelled'].includes(run.state)) follow.replayThrough = last;
         follow.reconcile = false;
         follow.run = run;
         return run;
@@ -1585,6 +1613,12 @@ export class DesktopWorkbench {
         if (follow.recent.size >= 128) follow.recent.delete(follow.recent.keys().next().value!);
         follow.recent.set(seq, eventId);
       }
+      if (follow.replayThrough !== undefined) {
+        if (follow.after < follow.replayThrough) continue;
+        delete follow.replayThrough;
+        changed ||= !!(follow.run.activeTools?.length || follow.run.activeChildren?.length || follow.run.generating
+          || follow.run.children?.length || follow.run.tools?.length);
+      }
       if (changed && !follow.reconcile) {
         if (follow.run.state === 'succeeded' && !follow.run.reply) follow.run.message = '本次运行已结束，服务器未记录文本回复。';
         return follow.run;
@@ -1610,6 +1644,10 @@ export class DesktopWorkbench {
       if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
       if (['succeeded', 'failed', 'cancelled'].includes(state)) {
         delete run.preview;
+        delete run.generating;
+        delete run.activeTools;
+        delete run.activeChildren;
+        delete run.trackingLimited;
         for (const [key, command] of this.stops) if (command.runId === run.id) this.stops.delete(key);
       }
       return true;
@@ -1623,8 +1661,32 @@ export class DesktopWorkbench {
     if (source.run_id !== run.id || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id) {
       throw new WorkbenchError('invalid_workbench_response');
     }
+    if (source.type === 'tool.started') {
+      const start = toolStart(object(source.payload));
+      const active = run.activeTools ?? [];
+      if (active.some(tool => tool.callId === start.callId)) return false;
+      delete run.generating;
+      if (active.length >= maxActiveCalls) run.trackingLimited = true;
+      else run.activeTools = [...active, start];
+      return true;
+    }
+    if (source.type === 'subtask.updated') {
+      const child = childUpdate(object(source.payload));
+      delete run.generating;
+      const active = (run.activeChildren ?? []).filter(id => id !== child.id);
+      if (child.status === 'started') {
+        if (active.length >= maxActiveCalls) run.trackingLimited = true;
+        else active.push(child.id);
+      } else {
+        run.children = [...(run.children ?? []).slice(1 - maxVisibleTools), child];
+      }
+      run.activeChildren = active;
+      return true;
+    }
     if (source.type === 'tool.completed') {
       const tool = toolSummary(source.payload);
+      delete run.generating;
+      if (run.activeTools) run.activeTools = run.activeTools.filter(entry => entry.callId !== tool.callId);
       if ((run.tools?.length ?? 0) >= maxVisibleTools) run.hasEarlierTools = true;
       run.tools = [...(run.tools ?? []).slice(1 - maxVisibleTools), tool];
       return true;
@@ -1646,6 +1708,7 @@ export class DesktopWorkbench {
       run.reply = body;
       delete run.preview;
     }
+    run.generating = true;
     return true;
   }
 

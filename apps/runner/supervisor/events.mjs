@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { contractValidator } from '../../../packages/contracts/validation.ts';
-import { validNativeEventPage } from '../../control-plane/workbench-connector/event-protocol.ts';
+import { nativeProgress, validNativeEventPage } from '../../control-plane/workbench-connector/event-protocol.ts';
 
 const receiptValid=contractValidator('EventBatchReceipt');
 const initial={cursor:-1,seq:0,bytes:0,state:'unobserved'};
@@ -47,11 +47,9 @@ export async function followProgress(context, execution, signal) {
     const bytes=frame.text ? Buffer.byteLength(frame.text) : 0;
     if (frame.seq>=32768 || next.seq>=4096 || next.bytes+bytes>limit) { next.state='limited'; break; }
     next.cursor=frame.seq;
-    if (!frame.tool && !frame.text) continue;
+    const event=nativeProgress(frame,a.owner.attempt_id);
+    if (!event) continue;
     next.bytes+=bytes;
-    const event=frame.tool
-      ? {type:'tool.completed',payload:{tool_call_id:frame.tool.id,outcome:frame.tool.outcome,elapsed_ms:frame.tool.elapsedMs}}
-      : {type:'text.preview_delta',payload:{block_id:a.owner.attempt_id,text:frame.text}};
     events.push({...base,source_seq:++next.seq,...event});
   }
   if (events.length) {

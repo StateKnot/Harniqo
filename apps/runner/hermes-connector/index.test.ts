@@ -175,9 +175,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       eventCursors.push(cursor);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': open\n\n');
-      const raw = [{ event: 'reasoning.available', text: 'private reasoning' },
+      const raw = [{ event: 'tool.started', tool: 'read_file', tool_call_id: 'call-1', preview: 'private' },
         { event: 'message.delta', delta: '正在读取', preview: 'private' },
         { event: 'tool.completed', tool_call_id: 'call-1', duration: 0.191, error: false, result: 'private' },
+        { event: 'tool.started', tool: 'private preview', tool_call_id: 'bad', preview: 'private' },
+        { event: 'reasoning.available', text: 'private reasoning' },
         { event: 'tool.completed', duration: 0.3, error: true, preview: 'private' }];
       for (const [seq, event] of raw.entries()) if (seq > Number(cursor ?? -1)) {
         res.write(`id: ${seq}\ndata: ${JSON.stringify({ run_id: nativeRunId, seq, ...event })}\n\n`);
@@ -288,9 +290,9 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await assert.rejects(stopping.readNativeEvents(nativeRunId, null, signal), { code: 'access_denied' });
     stopAllowed = true;
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, null, signal), { state: 'closed', events: [
-      { seq: 0 }, { seq: 1, text: '正在读取' },
-      { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' } }, { seq: 3 }] });
-    assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }] });
+      { seq: 0, start: { id: 'call-1', name: 'read_file' } }, { seq: 1, text: '正在读取' },
+      { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' } }, { seq: 3 }, { seq: 4 }, { seq: 5 }] });
+    assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }, { seq: 4 }, { seq: 5 }] });
     assert.deepEqual(eventCursors, [undefined, '2']);
     assert.equal(authorizations, beforeReading, 'event reads never create an execution grant');
     await assert.rejects(stopping.requestStop('run_' + 'b'.repeat(32), signal));

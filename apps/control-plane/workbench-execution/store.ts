@@ -1,4 +1,4 @@
-import type { NativeEventPage } from '../workbench-connector/event-protocol.ts';
+import { nativeProgress, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { recordAttemptModelUsage, type ModelTokens } from '../workbench-usage/index.ts';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
@@ -449,12 +449,8 @@ export function recordNativeEvents(db: Db, job: HermesJob, attemptId: string, na
         break;
       }
       cursor = item.seq;
-      if (!item.text && !item.tool) continue;
-      const event = item.tool
-        ? { type: 'tool.completed', payload: {
-          tool_call_id: item.tool.id, outcome: item.tool.outcome, elapsed_ms: item.tool.elapsedMs,
-        } }
-        : { type: 'text.preview_delta', payload: { block_id: attemptId, text: item.text } };
+      const event = nativeProgress(item, attemptId);
+      if (!event) continue;
       previewBytes += bytes;
       sourceSeq++;
       await appendEvent(tx, job, Number(run.last_seq) + sourceSeq - attempt.nativeSourceSeq, 'source',

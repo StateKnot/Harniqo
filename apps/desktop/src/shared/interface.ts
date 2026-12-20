@@ -204,6 +204,9 @@ export interface HarnessUsagePage {
   nextCursor: string | null;
 }
 
+export type ToolStart = { callId: string; name: string };
+export type ChildUpdate = { id: string; status: 'started' | 'completed' | 'failed' | 'timeout' | 'cancelled' | 'unknown' };
+
 export interface RunEvent {
   id: string;
   seq: number;
@@ -212,7 +215,8 @@ export interface RunEvent {
   source?: { attemptId: string; runtimeInstanceId: string; streamId: string; seq: number };
   state?: HarnessRun['state'];
   tool?: HarnessToolResult;
-  start?: { callId: string; name: string };
+  start?: ToolStart;
+  child?: ChildUpdate;
   characters?: number;
 }
 
@@ -256,6 +260,11 @@ export interface HarnessRun {
   prompt?: string;
   reply?: string;
   preview?: string;
+  generating?: true;
+  activeTools?: ToolStart[];
+  activeChildren?: string[];
+  trackingLimited?: true;
+  children?: ChildUpdate[];
   tools?: HarnessToolResult[];
   activityState?: 'closed' | 'limited' | 'truncated' | 'unavailable';
   eventsPruned?: boolean;

@@ -146,10 +146,77 @@ test('live run renders deltas, reconnects at the validated sequence, and dedupli
   const read = () => workbench.follow(runId, reader);
   const running = { id: runId, state: 'running', deploymentId: deployment, revision: 2, prompt: '任务' };
   assert.deepEqual(await read(), { ok: true, run: running });
-  assert.deepEqual(await read(), { ok: true, run: { ...running, reply: '开始' } });
+  assert.deepEqual(await read(), { ok: true, run: { ...running, reply: '开始', generating: true } });
   assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
   assert.deepEqual(await read(), { ok: true, run: { ...running, reply: '开始结束', revision: 3, state: 'succeeded' } });
   assert.deepEqual(cursors, ['?after=0', '?after=3']);
+  workbench.close();
+});
+
+test('tracks parallel tools and children, discards private fields and removes stale activity at termination', async () => {
+  const source = (seq:number, type:string, payload:object) => frame(seq,{source:{scope,run_id:runId,type,payload}});
+  const start = (seq:number, id:string) => source(seq,'tool.started',{tool_call_id:id,tool_name:'read_file',preview:'private'});
+  const child = (seq:number, status:string) => source(seq,'subtask.updated',{subtask_id:'sa-0',status,summary:'private'});
+  const first = start(3,'one');
+  const chunks = [first + first + start(4,'two') + child(5,'started'),
+    source(6,'tool.completed',{tool_call_id:'two',outcome:'failed',elapsed_ms:2}),
+    child(7,'completed') + source(8,'tool.completed',{tool_call_id:'one',outcome:'succeeded',elapsed_ms:8}),
+    delta(9,'继续'), start(10,'three') + child(11,'started'), status(12,'cancelled',3)];
+  const workbench = await fixture(url => url.pathname === path ? Response.json(snapshot('running',2,2,'')) :
+    new Response(new ReadableStream({start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    }}),{headers}));
+  const read = async () => {
+    const result = await workbench.follow(runId,reader);
+    assert.ok(result.ok);
+    assert.ok(!JSON.stringify(result).includes('private'));
+    return result.run;
+  };
+  await read();
+  const parallel = await read();
+  assert.deepEqual(parallel.activeTools?.map(t=>t.callId),['one','two']);
+  assert.deepEqual(parallel.activeChildren,['sa-0']);
+  const failed = await read();
+  assert.deepEqual(failed.activeTools,[{callId:'one',name:'read_file'}]);
+  assert.equal(failed.tools?.[0]?.outcome,'failed');
+  const waiting = await read();
+  assert.ok(!waiting.activeTools?.length && !waiting.activeChildren?.length && !waiting.generating);
+  assert.equal(waiting.children?.[0]?.status,'completed');
+  assert.equal((await read()).generating,true);
+  assert.ok(!(await read()).generating);
+  const terminal = await read();
+  assert.equal(terminal.state,'cancelled');
+  assert.ok(!terminal.activeTools && !terminal.activeChildren && !terminal.generating);
+  workbench.close();
+});
+
+test('a live gap rebuilds the full prefix once and hides obsolete tool starts during replay',async () => {
+  const start = frame(2,{source:{scope,run_id:runId,type:'tool.started',payload:{tool_call_id:'one',tool_name:'read_file'}}});
+  const end = frame(3,{source:{scope,run_id:runId,type:'tool.completed',payload:{tool_call_id:'one',outcome:'succeeded',elapsed_ms:1}}});
+  const accepted = status(1,'running',1);
+  let streams = 0;
+  const workbench = await fixture(url => {
+    if (url.pathname===path) return Response.json(snapshot('running',1,streams ? 4 : 1));
+    assert.equal(url.search,'?after=0');
+    const chunks = ++streams===1 ? [accepted+start,delta(4,'跳过')] : [accepted+start,end+delta(4,'恢复')];
+    return new Response(new ReadableStream({start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    }}),{headers});
+  });
+  const read = async () => {
+    const result = await workbench.follow(runId,reader);
+    assert.ok(result.ok);
+    return result.run;
+  };
+  await read();
+  assert.equal((await read()).activeTools?.length,1);
+  const rebuilt = await read();
+  assert.equal(rebuilt.reply,'恢复');
+  assert.ok(!rebuilt.activeTools?.length);
+  assert.equal(rebuilt.tools?.length,1);
+  assert.equal(streams,2);
   workbench.close();
 });
 
