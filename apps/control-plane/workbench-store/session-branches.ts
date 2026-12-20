@@ -56,7 +56,7 @@ export function readBranch(db:Db,scope:Scope,sessionId:string,assets:boolean) {
       transfer_snapshot_id:string|null;has_runs:boolean;target:object}>`
       SELECT ${reference(scope)} AS branch,t.workspace_id,b.summary,CASE WHEN b.include_prompt THEN r.prompt END AS source_prompt,
         b.transfer_snapshot_id, EXISTS(SELECT FROM harniqo.runs h WHERE h.session_id=t.session_id) AS has_runs,
-        jsonb_build_object('id',t.deployment_id,'name',t.deployment_name,'harness','hermes',
+        jsonb_build_object('id',t.deployment_id,'name',t.deployment_name,'harness',t.harness,
           'session_id',t.session_id,'organization_id',t.organization_id,'project_id',t.project_id,
           'configuration_revision_id',t.configuration_revision_id,'deployment_revision_id',t.deployment_revision_id,
           'input_snapshot_id',t.input_snapshot_id,'budget_policy_id',t.budget_policy_id,

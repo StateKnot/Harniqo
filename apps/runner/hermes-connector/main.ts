@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
+import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { HermesAdapter } from '../../../packages/adapters/hermes/adapter.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { createDockerHermesAuthority, openHermesConnector } from './index.ts';
@@ -39,6 +40,7 @@ async function start(): Promise<HermesConnector> {
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
+    ...(persistent && Object.hasOwn(input, 'openclawModel') ? ['openclawModel'] : []),
     ...(persistent && Object.hasOwn(input, 'configurationProfile') ? ['configurationProfile'] : []),
     ...(persistent && Object.hasOwn(input, 'workspaceModelKeyFile') ? ['workspaceModelKeyFile'] : []),
     ...(Object.hasOwn(input, 'workspaceDirectory') ? ['workspaceDirectory'] : []),
@@ -63,7 +65,14 @@ async function start(): Promise<HermesConnector> {
   const files = typeof config.workspaceDirectory === 'string' ? { workspaceDirectory: config.workspaceDirectory } : {};
   const configurationProfile = config.configurationProfile === undefined ? undefined : parseMaterialization(config.configurationProfile);
   if (configurationProfile && !files.workspaceDirectory) throw new Error('configured_workspace_required');
+  if (config.openclawModel !== undefined && (typeof config.openclawModel !== 'string' || configurationProfile
+    || config.workspaceModelKeyFile !== undefined || !files.workspaceDirectory)) throw Error('invalid_openclaw_profile');
+  const openclaw = typeof config.openclawModel === 'string' ? new OpenClawAdapter({
+    binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
+  }) : undefined;
   const common = {
+    ...(openclaw ? {openclaw} : {}),
     ...files,
     containerId: config.containerId, imageId: config.imageId,
     nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
@@ -86,7 +95,8 @@ async function start(): Promise<HermesConnector> {
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
     stateDirectory: config.stateDirectory, binding, authority, ...files, ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
-    hermes: new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
+    ...(openclaw ? {harness:'openclaw' as const} : {}),
+    hermes: openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {
     await new Promise<void>((resolve, reject) => {
@@ -95,7 +105,7 @@ async function start(): Promise<HermesConnector> {
     });
     connector.server.on('error', () => {
       process.exitCode = 1;
-      console.error('Harniqo Hermes connector listener failed.');
+      console.error('Harniqo connector listener failed.');
       void connector.close().catch(() => { process.exitCode = 1; });
     });
     let closing: Promise<void> | undefined;
@@ -115,8 +125,8 @@ try {
   const shutdown = () => { void connector.close().catch(() => { process.exitCode = 1; }); };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
-  console.log('Harniqo dedicated Hermes connector ready');
+  console.log('Harniqo dedicated connector ready');
 } catch {
-  console.error('Harniqo Hermes connector startup failed. Check its private configuration, runtime grant, existing ledger and certificates.');
+  console.error('Harniqo connector startup failed. Check its private configuration, runtime grant, existing ledger and certificates.');
   process.exitCode = 1;
 }

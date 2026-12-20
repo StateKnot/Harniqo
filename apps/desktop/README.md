@@ -4,7 +4,10 @@ The Electron/React desktop displays its build identity and lets the user test a
 platform HTTP or HTTPS origin. A configured platform lets the user sign in in
 the system browser and view the verified account in the current desktop session.
 For HTTP, enter the HTTPS issuer and public client ID supplied separately by the
-platform administrator. Harness sessions follow M2.
+platform administrator. After sign-in, choose a deployment in the workbench,
+send a prompt and continue in its Session. The workbench and task center use
+the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
+OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.
 
 From the repository root, use the pinned Node.js/pnpm versions and install with
 `pnpm install --frozen-lockfile`, then prepare Electron's native runtime and run:

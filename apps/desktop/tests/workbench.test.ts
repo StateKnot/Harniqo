@@ -557,7 +557,7 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
   const notices: string[] = [];
   let available = true, closed = false, polls = 0, reads = 0, cleanups = 0;
   const item = {id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11.100100Z',prompt_preview:'private body',
-    preparation_id:key,unread:true,target:{id:deployment,name:'private name',harness:'hermes',can_submit:false,
+    preparation_id:key,unread:true,target:{id:deployment,name:'private name',harness:'openclaw',can_submit:false,
       organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
       deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}};
   const page = {items:[item],unread_count:1,alerts:[{event_id:run,revision:3,state:'failed',run_id:run,project_id:project}]};
@@ -605,6 +605,7 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
   const tasks = await client.listTasks('all','');
   assert.ok(tasks.ok);
   assert.equal(tasks.items[0]?.sessionId,firstSession);
+  assert.equal(tasks.items[0]?.harness,'openclaw');
   assert.equal(tasks.unreadCount,1);
   assert.deepEqual(await client.listTasks('all',''),tasks);
   assert.deepEqual(notices,['项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · 执行失败']);

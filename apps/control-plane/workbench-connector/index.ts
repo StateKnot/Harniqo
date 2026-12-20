@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path';
 import { createSecureContext } from 'node:tls';
 import type { AssignmentIdentity, OpenAuthorizedExecution } from '../workbench-execution/index.ts';
 import {
-  HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, HermesConnectorError,
+  HERMES_CONNECTOR_MAX_BYTES, connectorPaths, HermesConnectorError,
   connectorObject, parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
 } from './protocol.ts';
 import type { ConnectorOperation, ConnectorResults } from './protocol.ts';
@@ -15,6 +15,7 @@ import { HERMES_EVENT_PROTOCOL_VERSION } from './event-protocol.ts';
 export { HermesConnectorError } from './protocol.ts';
 
 export type HermesConnectorOptions = {
+  harness?: 'hermes'|'openclaw';
   origin: string;
   ca: Buffer;
   cert: Buffer;
@@ -23,6 +24,7 @@ export type HermesConnectorOptions = {
 };
 
 export type HermesConnectorFiles = {
+  harness?: 'hermes'|'openclaw';
   origin: string;
   caFile: string;
   certFile: string;
@@ -67,6 +69,7 @@ export type HermesConnectorClient = OpenAuthorizedExecution & {
 
 export function createHermesConnector(options: HermesConnectorOptions): HermesConnectorClient {
   const origin = connectorOrigin(options.origin);
+  const endpoint=connectorPaths(options.harness);
   const tls = credentials(options);
   const timeoutMs = options.timeoutMs ?? 8000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 25_000) {
@@ -81,7 +84,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     const transportCode = () => signal.aborted ? 'aborted' : timeout.aborted ? 'timeout' : 'unavailable';
     return new Promise<unknown>((resolve, reject) => {
       if (effective.aborted) { reject(new HermesConnectorError(transportCode())); return; }
-      const outgoing = httpsRequest(new URL(data ? HERMES_CONNECTOR_PATH : '/connector/v1/ready', origin), {
+      const outgoing = httpsRequest(new URL(data ? endpoint.command : endpoint.ready, origin), {
         ...tls, rejectUnauthorized: true, method: data ? 'POST' : 'GET', agent: false, maxHeaderSize: 8192, signal: effective,
         headers: { 'content-type': 'application/json', accept: 'application/json', ...(data ? { 'content-length': data.length, 'x-harniqo-run-tokens': '1' }
           : { 'x-harniqo-configuration-proof': '1', 'x-harniqo-event-protocol': String(HERMES_EVENT_PROTOCOL_VERSION) }),
@@ -219,6 +222,7 @@ export async function loadHermesConnector(options: HermesConnectorFiles): Promis
       readCredential(options.caFile, false), readCredential(options.certFile, false), readCredential(options.keyFile, true),
     ]);
     return createHermesConnector({ origin: options.origin, ca, cert, key,
+      ...(options.harness===undefined?{}:{harness:options.harness}),
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
   } catch {
     throw new HermesConnectorError('invalid_configuration');

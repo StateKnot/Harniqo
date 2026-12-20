@@ -23,12 +23,12 @@ function Rates({ cost }: { cost: Cost }) {
 
 function Observation({ record }: { record: HarnessUsageRecord }) {
   const { measurement } = record;
-  const tokens = measurement.source === 'hermes_admission_usage' ? measurement.tokens : undefined;
+  const tokens = measurement.source !== 'unavailable' ? measurement.tokens : undefined;
   const format = (value?: number) => value === undefined ? '未知' : counts.format(value);
   return <li>
     <dl className="run-usage-fields">
       <div><dt>模型</dt><dd><bdi>{record.model ?? '未上报'}</bdi></dd></div>
-      <div><dt>用量来源</dt><dd>{measurement.source === 'hermes_admission_usage' ? 'Hermes 原生上报' : '未取得原生计数'}</dd></div>
+      <div><dt>用量来源</dt><dd>{measurement.source === 'hermes_admission_usage' ? 'Hermes 原生上报' : measurement.source === 'openclaw_history_usage' ? 'OpenClaw 本轮历史' : '未取得原生计数'}</dd></div>
       <div><dt>输入 tokens</dt><dd>{format(tokens?.input)}</dd></div>
       <div><dt>输出 tokens</dt><dd>{format(tokens?.output)}</dd></div>
       <div><dt>总 tokens</dt><dd>{format(tokens?.total)}</dd></div>

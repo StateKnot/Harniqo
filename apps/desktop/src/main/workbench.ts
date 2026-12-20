@@ -83,7 +83,7 @@ function identifier(value: unknown): string {
 
 function parseTarget(value: unknown): Target {
   const target = object(value);
-  if (target.harness !== 'hermes' || typeof target.name !== 'string' || !target.name.trim()
+  if ((target.harness !== 'hermes' && target.harness !== 'openclaw') || typeof target.name !== 'string' || !target.name.trim()
     || target.name.length > 128 || /[\p{Cc}\p{Cf}]/u.test(target.name)
     || (target.can_submit !== undefined && typeof target.can_submit !== 'boolean')
     || (target.has_previous_sessions !== undefined && typeof target.has_previous_sessions !== 'boolean')
@@ -418,7 +418,7 @@ function environmentCost(value: unknown, durationMs?: number): HarnessEnvironmen
 function modelCost(value: unknown, measurement: HarnessUsageRecord['measurement'], model: unknown): HarnessUsageRecord['cost'] {
   const cost = object(value);
   if (cost.precision === 'unknown' && Object.keys(cost).length === 1) return 'unknown';
-  if (!model || measurement.source !== 'hermes_admission_usage' || Object.keys(cost).length !== 7) {
+  if (!model || measurement.source === 'unavailable' || Object.keys(cost).length !== 7) {
     throw new WorkbenchError('invalid_workbench_response');
   }
   const { input, output, total } = measurement.tokens;
@@ -528,7 +528,7 @@ function usageRecord(value: unknown): HarnessUsageRecord {
   let measurement: HarnessUsageRecord['measurement'];
   if (raw.source === 'unavailable' && raw.precision === 'unknown' && raw.tokens === undefined) {
     measurement = { source: raw.source };
-  } else if (raw.source === 'hermes_admission_usage' && raw.precision === 'actual') {
+  } else if ((raw.source === 'hermes_admission_usage' || raw.source === 'openclaw_history_usage') && raw.precision === 'actual') {
     const fields = Object.entries(object(raw.tokens));
     if (!fields.length) throw new WorkbenchError('invalid_workbench_response');
     const tokens: { input?: number; output?: number; total?: number } = {};
@@ -670,7 +670,7 @@ function parseTask(value: unknown): TaskRecord {
   if (!state || !acceptedAt || typeof promptPreview !== 'string' || !promptPreview || [...promptPreview].length > 200
     || typeof unread !== 'boolean' || target.canSubmit !== false) throw new WorkbenchError('invalid_workbench_response');
   const item: WorkTask = { id: identifier(raw.id), sessionId: target.session_id, projectId: target.project_id,
-    deploymentId: target.id, deploymentName: target.name, revision: configurationNumber(raw.revision,1),
+    deploymentId: target.id, deploymentName: target.name, harness:target.harness, revision: configurationNumber(raw.revision,1),
     state, acceptedAt, promptPreview, unread };
   if (raw.preparation_id !== undefined) item.preparationId = identifier(raw.preparation_id);
   return { item, target };

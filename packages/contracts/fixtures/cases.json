@@ -7893,6 +7893,70 @@
       "valid": false,
       "instance": {},
       "expected_keyword": "required"
+    },
+    {
+      "id": "valid-WorkbenchDeploymentTarget-openclaw",
+      "schema": "WorkbenchDeploymentTarget",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000071",
+        "name": "Hermes fixture",
+        "harness": "openclaw",
+        "organization_id": "00000000-0000-4000-8000-000000000072",
+        "project_id": "00000000-0000-4000-8000-000000000073",
+        "session_id": "00000000-0000-4000-8000-000000000074",
+        "configuration_revision_id": "00000000-0000-4000-8000-000000000075",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000076",
+        "input_snapshot_id": "00000000-0000-4000-8000-000000000077",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000078"
+      }
+    },
+    {
+      "id": "valid-run-usage-page-openclaw",
+      "schema": "RunUsagePage",
+      "valid": true,
+      "instance": {
+        "run_id": "00000000-0000-4000-8000-000000000005",
+        "records": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000003",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "source_id": "run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "category": "model",
+            "precision": "actual",
+            "recorded_at": "2026-12-12T01:01:01Z",
+            "model": "fixture-model",
+            "tokens": {
+              "total": 128
+            },
+            "cost": {
+              "precision": "unknown"
+            },
+            "source": "openclaw_history_usage"
+          }
+        ],
+        "next_cursor": null,
+        "environments": [
+          {
+            "usage_id": "00000000-0000-4000-8000-000000000009",
+            "attempt_id": "00000000-0000-4000-8000-000000000005",
+            "category": "environment",
+            "source": "platform_allocation",
+            "precision": "actual",
+            "cost": {
+              "precision": "unknown"
+            },
+            "allocated_at": "2026-12-12T01:01:01.001Z",
+            "limits": {
+              "vcpus": 2,
+              "memory_mib": 2048,
+              "disk_mib": 4096
+            },
+            "released_at": "2026-12-12T01:01:02.020Z",
+            "duration_ms": 1019
+          }
+        ]
+      }
     }
   ]
 }

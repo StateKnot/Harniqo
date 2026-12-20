@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
 import type { HermesAdapter, HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
 import {
-  HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, HermesConnectorError,
+  HERMES_CONNECTOR_MAX_BYTES, connectorPaths, HermesConnectorError,
   parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
 } from '../../control-plane/workbench-connector/protocol.ts';
 import type {
@@ -43,6 +43,7 @@ export type ConnectorAuthority = {
 };
 
 export type HermesConnectorOptions = {
+  harness?: 'hermes'|'openclaw';
   tls: { key: string | Buffer; cert: string | Buffer; ca: string | Buffer };
   controllerFingerprint256: string;
   binding: ConnectorBinding;
@@ -123,7 +124,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     throw new HermesConnectorError('invalid_configuration');
   }
   const journal = new ConnectorJournal(options.stateDirectory);
-  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory) : undefined;
+  const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness) : undefined;
   const outputLimit = options.maxOutputBytes === undefined ? undefined :
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
   const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
@@ -483,6 +484,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
   }
 
+  const endpoint = connectorPaths(options.harness);
   const server = createServer({
     ...options.tls, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.2',
     handshakeTimeout: 5000, maxHeaderSize: 8192, headersTimeout: 5000,
@@ -494,7 +496,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       response(reply, 403, { error: 'access_denied' });
       return;
     }
-    if (request.method === 'GET' && request.url === '/connector/v1/ready') {
+    if (request.method === 'GET' && request.url === endpoint.ready) {
       scheduleReclamation();
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
       void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
@@ -508,7 +510,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       ).catch(() => response(reply, 503, { error: 'unavailable' }));
       return;
     }
-    if (request.method !== 'POST' || request.url !== HERMES_CONNECTOR_PATH) {
+    if (request.method !== 'POST' || request.url !== endpoint.command) {
       response(reply, 404, { error: 'not_found' });
       return;
     }

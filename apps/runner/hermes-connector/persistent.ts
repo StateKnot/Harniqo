@@ -19,6 +19,7 @@ type Grant = { assignment: AssignmentIdentity; expiresAt: number; phase: 'prepar
 type DockerAuthority = ReturnType<typeof createDockerHermesAuthority>;
 
 export type PersistentDockerOptions = {
+  openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   binding: ConnectorBinding;
   configurationProfile?: import('./configuration.ts').MaterializedConfiguration;
   runDeadlineMs: number;
@@ -129,6 +130,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
 
   async function healthy(signal: AbortSignal): Promise<boolean> {
     try {
+      if (options.openclaw) return await options.openclaw.ready(signal);
       const response = await fetch(new URL('/health', options.nativeOrigin), {
         signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]), redirect: 'error', credentials: 'omit',
       });
@@ -282,6 +284,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
         return state.running && await healthy(signal);
       } catch { return false; }
     },
-    close() { if (!closed) { closed = true; db.close(); } },
+    close() {
+      options.openclaw?.close();
+      if (!closed) { closed = true; db.close(); }
+    },
   };
 }

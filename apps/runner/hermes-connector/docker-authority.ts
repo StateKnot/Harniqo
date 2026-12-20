@@ -25,6 +25,7 @@ import { gatewayEnvironment, verifyMaterialization } from './configuration.ts';
 import type { MaterializedConfiguration } from './configuration.ts';
 
 export type DockerHermesAuthorityOptions = {
+  openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   assignment: AssignmentIdentity;
   expiresAt: number;
   containerId: string;
@@ -52,6 +53,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
   const assignment = Object.freeze(parseAssignmentIdentity(options.assignment));
   const origin = URL.parse(options.nativeOrigin);
   if (process.platform !== 'linux' || !containerIdPattern.test(options.containerId) || !imageIdPattern.test(options.imageId)
+    || (options.openclaw && options.imageId!=='sha256:27b4542156d3701cbfd013c538ec2548545973c13cc714144350ae80125d425c')
     || !Number.isSafeInteger(options.expiresAt) || options.expiresAt <= 0
     || (!options.stopOnly && options.expiresAt <= Date.now())
     || options.expiresAt > Date.now() + 120_000
@@ -71,7 +73,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     assignment, containerId, imageId: expectedImage, expiresAt, dockerBinary: docker,
     ...(options.awaitStart ? { awaitStart: true } : {}),
   });
-  const native = new HermesAdapter({ origin: origin.origin, token: options.nativeToken, timeoutMs: 5000 });
+  const native = options.openclaw ?? new HermesAdapter({ origin: origin.origin, token: options.nativeToken, timeoutMs: 5000 });
   const nativeToken = options.nativeToken;
   const hostPort = origin.port;
   const labels = Object.entries(labelKeys).map(([field, label]) =>
@@ -87,7 +89,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     + (options.configurationProfile ? '"entrypoint":{{json .Config.Entrypoint}},"cmd":{{json .Config.Cmd}},'
       + '"environment":{{json .Config.Env}},"workdir":{{json .Config.WorkingDir}},"user":{{json .Config.User}},'
       + '"tmpfs":{{json .HostConfig.Tmpfs}},' : '')
-    + `"published":{{json (index .HostConfig.PortBindings "8642/tcp")}},"labels":{${labels}}}`;
+    + `"published":{{json (index .HostConfig.PortBindings "${options.openclaw ? 18789 : 8642}/tcp")}},"labels":{${labels}}}`;
 
   async function inspect(signal: AbortSignal): Promise<ContainerState> {
     let output: string;
@@ -193,10 +195,16 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     async requestStop(actual, nativeRunId, signal) {
       signal.throwIfAborted();
       if (!sameAssignment(assignment, actual) || !/^run_[0-9a-f]{32}$/u.test(nativeRunId)) return null;
+      if (options.openclaw && (await inspect(signal)).running) {
+        // A native abort is best effort. Only the dedicated host can fence the writer.
+        await options.openclaw.abort(nativeRunId,actual.nativeSessionId,
+          AbortSignal.any([signal,AbortSignal.timeout(1500)])).catch(()=>false);
+      }
       // The connector verified the persisted native ID and recorded stop intent.
       // This authority only controls the immutable, assigned host container.
       if (!await stopContainer(signal)) return null;
-      return { nativeRunId, writerExited: true };
+      const servedModel=options.openclaw?.writerExited(nativeRunId,actual.nativeSessionId);
+      return { nativeRunId, writerExited: true, ...(servedModel ? { servedModel } : {}) };
     },
     async authorize(actual, signal) {
       if (!inGrant(actual, signal)) return null;
@@ -207,6 +215,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
     },
     async hasNativeSession(actual, signal) {
       if (!inGrant(actual, signal) || !(await inspect(signal)).running) throw new HermesConnectorError('unavailable');
+      if (options.openclaw) return options.openclaw.hasNativeSession(actual.nativeSessionId,signal);
       const body = await new Promise<{ status: number; text: string }>((resolve, reject) => {
         const outgoing = request(new URL('/api/sessions/' + encodeURIComponent(actual.nativeSessionId), origin), {
           method: 'GET', headers: { authorization: 'Bearer ' + nativeToken, accept: 'application/json' },
@@ -257,6 +266,7 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
       servedModel ??= observed?.model;
       if (!inGrant(actual, signal)) return null;
       if (!await stopContainer(signal)) return null;
+      options.openclaw?.writerExited(nativeRunId,actual.nativeSessionId);
       return { nativeRunId, writerExited: true, ...(servedModel ? { servedModel } : {}) };
     },
   };

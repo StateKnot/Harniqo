@@ -72,7 +72,8 @@ export async function manageRuntime(client,args,privateText) {
       JOIN harniqo.hermes_execution_bindings b USING(organization_id,project_id,principal_id,workspace_id,execution_target_id,deployment_revision_id)
       JOIN harniqo.runtime_releases c ON c.manifest->>'harness_release_id'=b.harness_release_id::text
       WHERE (t.organization_id,t.project_id,t.session_id,t.deployment_revision_id,c.id)=($1,$2,$3,$4,$5)
-        AND c.retired_at IS NULL AND c.manifest->>'harness'='hermes' AND c.manifest->>'integration_mode'='managed_native'
+        AND c.retired_at IS NULL AND c.manifest->>'harness'=t.harness AND c.manifest->>'integration_mode'='managed_native'
+        AND (t.harness='hermes' OR c.manifest->>'profile'='dedicated')
         AND NOT EXISTS(SELECT FROM harniqo.deployment_configuration_revisions r WHERE r.deployment_revision_id=t.deployment_revision_id)
       ON CONFLICT(session_id) DO UPDATE SET release_id=excluded.release_id
         WHERE legacy_runtime_links.deployment_revision_id=excluded.deployment_revision_id AND

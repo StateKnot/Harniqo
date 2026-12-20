@@ -7,6 +7,11 @@ import type { HermesQuestion, HermesApproval, HermesCompletedRun, HermesRun } fr
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
+export function connectorPaths(harness:'hermes'|'openclaw'='hermes') {
+  if (harness==='openclaw') return {command:'/connector/v1/openclaw',ready:'/connector/v1/openclaw/ready'};
+  if (harness!=='hermes') throw Error('invalid_connector_harness');
+  return {command:HERMES_CONNECTOR_PATH,ready:'/connector/v1/ready'};
+}
 export const HERMES_CONNECTOR_MAX_BYTES = 2 * 1024 * 1024;
 export const HERMES_CONNECTOR_REPLY_LIMIT = 256 * 1024;
 

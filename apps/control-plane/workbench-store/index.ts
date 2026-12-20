@@ -23,7 +23,7 @@ export type RunTarget = {
 type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_target_id' | 'deployment_id' | 'deployment_name'> & {
   id: string;
   name: string;
-  harness: 'hermes';
+  harness: 'hermes'|'openclaw';
   can_submit?: boolean;
   can_stop?: boolean;
   can_upload?: boolean;
@@ -103,7 +103,7 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
     const ready = currentEpoch ? sql`harniqo.hermes_execution_ready(t.organization_id, t.project_id, t.principal_id,
       t.execution_target_id, t.deployment_revision_id, t.workspace_id, ${currentEpoch}::uuid)` : sql`true`;
     const { rows } = await sql<WorkbenchDeploymentTarget>`
-      SELECT t.deployment_id AS id, t.deployment_name AS name, 'hermes' AS harness,
+      SELECT t.deployment_id AS id, t.deployment_name AS name, t.harness,
         t.organization_id, t.project_id, t.session_id, t.deployment_revision_id,
         t.configuration_revision_id, t.input_snapshot_id, t.budget_policy_id
         ${includeHistory ? sql`, (m.can_submit AND a.mode='accepting' AND ${ready}) AS can_submit, (m.can_read AND m.can_submit) AS can_stop,

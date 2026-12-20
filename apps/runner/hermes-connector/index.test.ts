@@ -12,6 +12,8 @@ import { createHermesConnector } from '../../control-plane/workbench-connector/i
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import { initializeConnectorState, openHermesConnector } from './index.ts';
 import type { ConnectorBinding, ConnectorAuthority, HermesConnectorOptions } from './index.ts';
+import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
+import { Transcript, token, model, session as gatewaySession } from './openclaw.fixture.ts';
 import { ConnectorJournal } from './journal.ts';
 import { HermesAdapter, HermesAdapterError } from '../../../packages/adapters/hermes/adapter.ts';
 import { readNativeEventPage } from './events.ts';
@@ -166,6 +168,54 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const ledger = new ConnectorJournal(state);
     assert.equal(ledger.read(other), undefined, 'unknown lookup must not admit an assignment');
     ledger.close();
+    await t.test('OpenClaw mTLS route isolates Hermes and projects a native turn, attachment and frozen output',async()=>{
+      const dir=material('openclaw-state'), workspace=material('openclaw-workspace');
+      await mkdir(dir,{mode:0o700});
+      await mkdir(workspace,{mode:0o700});
+      initializeConnectorState(dir);
+      const source=new Transcript();
+      const adapter=new OpenClawAdapter({binding,stateDirectory:dir,origin:'http://127.0.0.1:10016',token,model,
+        timeoutMs:90000,socket:source.create});
+      const grant=async()=>({expiresAt:Date.now()+30000});
+      const server=openHermesConnector({...profile,stateDirectory:dir,workspaceDirectory:workspace,harness:'openclaw',hermes:adapter,
+        authority:{...authority,ready:async()=>true,authorize:grant,authorizeStop:grant}});
+      try {
+        await new Promise<void>(resolve=>server.server.listen(10085,'127.0.0.1',resolve));
+        const oc=createHermesConnector({origin:'https://127.0.0.1:10085',ca:ca!,cert:clientCert!,key:clientKey!,harness:'openclaw'});
+        await assert.rejects(open.ready(signal));
+        assert.equal((await oc.ready(signal)).acceptsInputs,true);
+        const assignment={...identity,nativeSessionId:gatewaySession};
+        assert.equal(await oc({...assignment,principalId:randomUUID()},signal),null);
+        const execution=await oc(assignment,signal);
+        assert.ok(execution?.files && execution.readNativeEvents);
+        const uploadId=randomUUID();
+        await execution.files.prepare({snapshotId:identity.inputSnapshotId,files:[{uploadId,filename:'test.txt',byteSize:1,
+          mediaType:'text/plain',sha256:createHash('sha256').update('x').digest('hex')}]},signal);
+        await execution.files.write(uploadId,0,'eA==',signal);
+        await execution.files.seal(signal);
+        await execution.hermes.attach(gatewaySession,undefined,signal);
+        const command={nativeSessionId:gatewaySession,text:'整理附件',idempotencyKey:identity.attemptId};
+        const {nativeRunId}=await execution.hermes.start(command,signal);
+        const attempt=join(workspace,'harniqo-run-'+identity.attemptId);
+        assert.equal(await readFile(join(attempt,'inputs',uploadId),'utf8'),'x');
+        assert.match(JSON.stringify(source.messages),/manifest\.json/u);
+        assert.doesNotMatch(JSON.stringify(source.messages),/harniqo_write_output/u);
+        await writeFile(join(attempt,'outputs','结果.txt'),'receipt');
+        source.chat('delta',1,{deltaText:'已整理'});
+        source.chat('final',2);
+        source.active=false;
+        source.messages.push({role:'assistant',provider:'harniqo',model,content:'已整理',usage:{totalTokens:5}});
+        const observed=await execution.hermes.inspect(nativeRunId,gatewaySession,signal);
+        assert.ok(observed.status==='completed');
+        assert.equal(observed.tokens?.total,5);
+        assert.equal(await execution.hermes.readReply(observed,signal),'已整理');
+        assert.equal((await execution.readNativeEvents(nativeRunId,null,signal)).events[0]?.text,'已整理');
+        const {files}=await execution.files.listArtifacts(signal);
+        assert.equal(files[0]?.filename,'结果.txt');
+        assert.equal(files[0]?.sha256,createHash('sha256').update('receipt').digest('hex'));
+        assert.equal((await execution.files.readArtifact(files[0]!.uploadId,0,signal)).data,Buffer.from('receipt').toString('base64'));
+      } finally { await server.close(); adapter.close(); }
+    });
     const stopState = material('stop-state');
     await mkdir(stopState, { mode: 0o700 });
     initializeConnectorState(stopState);

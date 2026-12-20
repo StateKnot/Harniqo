@@ -345,7 +345,9 @@ async function environmentUsage() {
     readHarnessRunUsage: async id => {
       if (id !== runId) throw Error('wrong usage scope');
       reads++;
-      return { ok: true, records: [], nextCursor: null,
+      return { ok: true, records: reads===1 ? [] : [{ id:crypto.randomUUID(),attemptId:claim.attemptId,
+        recordedAt:claim.allocatedAt,nativeRunId:'run_'+'a'.repeat(32),cost:'unknown',model:'fixture',
+        measurement:{source:'openclaw_history_usage',tokens:{total:11}} }], nextCursor: null,
         spend: reads === 1 ? { state:'awaiting_bill',currency:'CNY',originalHold:'5' }
           : { state:'settled',currency:'CNY',originalHold:'5',totalAmount:'3.5',modelAmount:'3',environmentAmount:'0.5',settledAt:'2026-12-12T01:01:02.000Z' },
         gateway: {
@@ -365,7 +367,7 @@ async function environmentUsage() {
     && textIncludes('响应未确认1') && textIncludes('已预留输出 tokens5 / 6') && textIncludes('已达调用次数上限')
     && textIncludes('2 vCPU') && textIncludes('环境费用未知') && textIncludes('待结算，仍预留 5 CNY') && !textIncludes('0 毫秒'));
   click('刷新用量');
-  await until('released allocation', () => textIncludes('973 毫秒') && !textIncludes('等待释放')
+  await until('released allocation', () => textIncludes('OpenClaw 本轮历史') && textIncludes('973 毫秒') && !textIncludes('等待释放')
     && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
     && textIncludes('已达工具步数上限') && textIncludes('已授权工具步数3 / 3')
     && textIncludes('已预留输入 tokens（估算）300 / 500') && textIncludes('UTF-8 字节数')
@@ -521,7 +523,7 @@ async function replaceSession() {
   const next = crypto.randomUUID();
   const sent:string[] = [];
   const extra:Partial<DesktopInterface> = {
-    listHarnessDeployments:async()=>({ok:true,deployments:[{id:available,name:'Hermes',harness:'hermes',sessionId:current,projectId}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     startHarnessRun:async(_deployment,input,_key,_handles,expected)=>{
       sent.push(expected + '/' + input);
@@ -531,7 +533,7 @@ async function replaceSession() {
   Object.assign(api,extra);
   tree.render(<Workbench />);
   const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
-  await until('session target shown',()=>textIncludes(sessionId) && textIncludes(projectId));
+  await until('session target shown',()=>textIncludes(sessionId) && textIncludes(projectId) && textIncludes('办公助手 · OpenClaw'));
   const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'保留草稿');
   input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -794,7 +796,7 @@ async function compareArtifacts() {
 
 async function taskCenter() {
   const tree = createRoot(root);
-  const first = {id:crypto.randomUUID(),deploymentId,deploymentName:'个人执行器',sessionId,projectId,revision:3,
+  const first = {id:crypto.randomUUID(),deploymentId,deploymentName:'个人执行器',harness:'openclaw' as const,sessionId,projectId,revision:3,
     state:'failed' as const,promptPreview:'报表任务',acceptedAt:new Date().toISOString(),unread:true,preparationId};
   const second = {...first,id:crypto.randomUUID(),sessionId:priorSessionId,promptPreview:'旧会话任务',state:'succeeded' as const};
   const waiting = {...first,id:crypto.randomUUID(),state:'waiting_input' as const,unread:false,promptPreview:'等待补充'};

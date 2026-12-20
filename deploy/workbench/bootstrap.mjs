@@ -97,10 +97,11 @@ export function validateSeed(seed) {
     'organizationId', 'projectId', 'principalId', 'sessionId', 'workspaceId', 'deploymentId',
     'executionTargetId', 'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch',
     'deploymentRevisionId', 'configurationRevisionId', 'inputSnapshotId', 'budgetPolicyId', 'name',
+    ...(seed?.profile?.harness==='openclaw' || seed?.profile?.harness==='hermes' ? ['harness'] : []),
   ];
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
   if (!fields(seed, ['profile', 'identities', 'budget']) || !fields(seed.profile, profileFields)
-    || !profileFields.filter(key => key !== 'name').every(key => uuid.test(seed.profile[key]))
+    || !profileFields.filter(key => key !== 'name' && key !== 'harness').every(key => uuid.test(seed.profile[key]))
     || (!projectOnly && (typeof seed.profile.name !== 'string' || !seed.profile.name.trim() || seed.profile.name.length > 128))
     || !Array.isArray(seed.identities) || seed.identities.length < 1 || seed.identities.length > 32
     || !fields(seed.budget, ['organizationRunLimit', 'projectRunLimit', 'concurrentLimit'])
@@ -181,7 +182,7 @@ export async function seedDatabase(client, seed) {
   await insertExact(client, 'run_targets', {
     organization_id: p.organizationId, project_id: p.projectId, principal_id: p.principalId,
     session_id: p.sessionId, workspace_id: p.workspaceId, deployment_id: p.deploymentId,
-    deployment_name: p.name, deployment_revision_id: p.deploymentRevisionId,
+    deployment_name: p.name, harness:p.harness ?? 'hermes', deployment_revision_id: p.deploymentRevisionId,
     configuration_revision_id: p.configurationRevisionId, input_snapshot_id: p.inputSnapshotId,
     budget_policy_id: p.budgetPolicyId, execution_target_id: p.executionTargetId, enabled: true,
   }, ['organization_id', 'project_id', 'principal_id', 'session_id']);

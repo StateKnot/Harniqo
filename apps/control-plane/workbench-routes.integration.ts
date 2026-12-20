@@ -29,6 +29,7 @@ import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
 import { verifySupervisorHttp } from './runner-registration/supervisor-http.integration.ts';
 import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
 import { registerFixture } from './workbench-store/runtime-catalog.integration.ts';
+import { verifyOpenClaw } from './workbench-worker/openclaw.integration.ts';
 import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
 import { verifyAdmissionHttp } from './workbench-store/deployment-admission.integration.ts';
 
@@ -152,7 +153,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
       './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
       './workbench-store/048-clarifications.sql','./workbench-store/049-task-center.sql','./workbench-store/050-run-recovery.sql',
-      './workbench-store/051-runtime-catalog.sql',
+      './workbench-store/051-runtime-catalog.sql','./workbench-store/052-target-harness.sql','./workbench-store/053-openclaw.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -1152,6 +1153,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
           certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
+      await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+        bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
       server = undefined;
     }

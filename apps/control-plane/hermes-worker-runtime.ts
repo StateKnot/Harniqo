@@ -34,7 +34,7 @@ function parseConfiguration(value: unknown): WorkerConfig {
 
 export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding'],
   status: { ready: boolean; acceptsInputs: boolean; configurationSha256?: string; binding: Record<string, unknown> } | undefined,
-  assetsAvailable: boolean): Promise<void> {
+  assetsAvailable: boolean, harness: 'hermes'|'openclaw'='hermes'): Promise<void> {
   const healthy = !!status?.ready && bindingKeys.every(key => status.binding[key] === b[key])
     && (!status.configurationSha256 || (assetsAvailable && status.acceptsInputs));
   const acceptsInputs = healthy && !!status?.acceptsInputs && assetsAvailable;
@@ -43,7 +43,11 @@ export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding
     await sql`SELECT set_config('app.organization_id', ${b.organizationId}, true),
       set_config('app.project_id', ${b.projectId}, true), set_config('app.principal_id', ${b.principalId}, true)`.execute(tx);
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until =
-      CASE WHEN ${healthy} AND (expected_configuration_sha256 IS NULL OR expected_configuration_sha256=${digest}) THEN statement_timestamp() + interval '10 seconds' END,
+      CASE WHEN ${healthy} AND EXISTS (SELECT FROM harniqo.run_targets t
+        WHERE t.organization_id=${b.organizationId} AND t.project_id=${b.projectId} AND t.principal_id=${b.principalId}
+          AND t.deployment_revision_id=${b.deploymentRevisionId} AND t.workspace_id=${b.workspaceId}
+          AND t.configuration_revision_id=${b.configurationRevisionId} AND t.harness=${harness})
+        AND (expected_configuration_sha256 IS NULL OR expected_configuration_sha256=${digest}) THEN statement_timestamp() + interval '10 seconds' END,
       configuration_confirmed_until=CASE WHEN ${healthy} AND expected_configuration_sha256=${digest}
         THEN statement_timestamp() + interval '10 seconds' END
       WHERE organization_id = ${b.organizationId} AND project_id = ${b.projectId} AND principal_id = ${b.principalId}
@@ -65,7 +69,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
   const config = parseConfiguration(JSON.parse(await readFile(configPath, 'utf8')));
   const loadTarget = async (spec: Target) => ({
     spec, binding: spec.binding,
-    open: await loadHermesConnector({ origin: spec.origin, caFile: spec.caFile, certFile: spec.certFile, keyFile: spec.keyFile }),
+    open: await loadHermesConnector({ harness:spec.harness ?? 'hermes', origin: spec.origin, caFile: spec.caFile, certFile: spec.certFile, keyFile: spec.keyFile }),
   });
   const fixed = await Promise.all(config.targets.map(loadTarget));
   let targets = fixed;
@@ -95,12 +99,28 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     reportedRegistryIssue = hasIssue;
     targets = updated;
   };
+  // A worker configuration change must not redirect an existing Attempt to
+  // a different protocol, even during the previous ready lease.
+  async function matchingTarget(assignment:Parameters<OpenAuthorizedExecution>[0]) {
+    const target=targets.find(candidate=>bindingKeys.every(key=>assignment[key]===candidate.binding[key]));
+    if (!target) return;
+    return db.transaction().execute(async tx=>{
+      const a=assignment;
+      await sql`SELECT set_config('app.organization_id',${a.organizationId},true),
+        set_config('app.project_id',${a.projectId},true),set_config('app.principal_id',${a.principalId},true)`.execute(tx);
+      const {rows}=await sql`SELECT 1 FROM harniqo.runs r JOIN harniqo.run_targets t
+        USING(organization_id,project_id,principal_id,session_id)
+        WHERE r.organization_id=${a.organizationId} AND r.project_id=${a.projectId} AND r.principal_id=${a.principalId}
+          AND r.id=${a.runId} AND r.active_attempt_id=${a.attemptId} AND t.harness=${target.spec.harness ?? 'hermes'}`.execute(tx);
+      return rows.length ? target : undefined;
+    });
+  }
   const open: OpenAuthorizedExecution = async (assignment, signal) => {
-    const target = targets.find(candidate => bindingKeys.every(key => assignment[key] === candidate.binding[key]));
+    const target = await matchingTarget(assignment);
     return target ? target.open(assignment, signal) : null;
   };
   open.lookupStart = async (assignment, requestSha256, signal) => {
-    const target = targets.find(candidate => bindingKeys.every(key => assignment[key] === candidate.binding[key]));
+    const target = await matchingTarget(assignment);
     return target ? target.open.lookupStart(assignment, requestSha256, signal) : { nativeRunId: null };
   };
   const connectionString = await databaseConnectionString(databasePath);
@@ -134,7 +154,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
       await Promise.all(targets.map(async target => {
         const b = target.binding;
         const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)])).catch(() => undefined);
-        await renewHermesBinding(db, b, healthStopping.signal.aborted ? undefined : status, !!assets);
+        await renewHermesBinding(db, b, healthStopping.signal.aborted ? undefined : status, !!assets,target.spec.harness);
       }));
     };
     await refreshManagedTargets();

@@ -3573,7 +3573,10 @@
           "maxLength": 128
         },
         "harness": {
-          "const": "hermes"
+          "enum": [
+            "hermes",
+            "openclaw"
+          ]
         },
         "organization_id": {
           "$ref": "#/$defs/Identifier"
@@ -3921,6 +3924,7 @@
         "source": {
           "enum": [
             "hermes_admission_usage",
+            "openclaw_history_usage",
             "unavailable"
           ]
         }
@@ -3949,7 +3953,10 @@
         ],
         "properties": {
           "source": {
-            "const": "hermes_admission_usage"
+            "enum": [
+              "hermes_admission_usage",
+              "openclaw_history_usage"
+            ]
           }
         }
       },

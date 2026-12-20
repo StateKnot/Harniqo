@@ -1,0 +1,316 @@
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { HermesCompletedRun, HermesNativeEvent, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
+import { digest, Gateway, object, type Json, type SocketFactory } from './gateway.ts';
+
+type Binding = {
+  organizationId:string; projectId:string; principalId:string; workspaceId:string;
+  deploymentRevisionId:string; configurationRevisionId:string; executionTargetId:string;
+  runtimeInstanceId:string; harnessReleaseId:string; platformEpoch:string; instanceGeneration:number;
+};
+type Options = { binding:Binding; stateDirectory:string; origin:string; token:string; model:string;
+  timeoutMs:number; socket?:SocketFactory };
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
+
+function state(options:Options) {
+  const dir=options.stateDirectory;
+  const info=lstatSync(dir);
+  if (realpathSync(dir)!==dir || !info.isDirectory() || info.uid!==process.getuid?.() || (info.mode & 0o077)
+    || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(options.model)
+    || !Number.isSafeInteger(options.timeoutMs) || options.timeoutMs<1000 || options.timeoutMs>120000) throw Error('invalid_runtime');
+  const b=options.binding;
+  const scope=[b.organizationId,b.projectId,b.principalId,b.workspaceId,b.deploymentRevisionId,b.configurationRevisionId,
+    b.executionTargetId,b.runtimeInstanceId,b.harnessReleaseId,b.platformEpoch];
+  if (!scope.every(id=>typeof id==='string' && uuid.test(id)) || !Number.isSafeInteger(b.instanceGeneration)
+    || b.instanceGeneration<1) throw Error('invalid_binding');
+  const owner=digest(JSON.stringify([...scope,b.instanceGeneration,options.model,options.origin]));
+  const path=join(dir,'openclaw.sqlite');
+  const fresh=!existsSync(path);
+  if (fresh) closeSync(openSync(path,'wx',0o600));
+  const file=lstatSync(path);
+  if (!file.isFile() || file.uid!==process.getuid?.() || file.nlink!==1 || (file.mode & 0o077)) throw Error('unsafe_gateway_state');
+  const db=new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;');
+    if (fresh) {
+      db.exec(`BEGIN IMMEDIATE;
+        CREATE TABLE device(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL,key TEXT NOT NULL,
+          session TEXT,upstream TEXT);
+        CREATE TABLE turns(id TEXT PRIMARY KEY, prompt_sha TEXT NOT NULL, acknowledged INTEGER NOT NULL DEFAULT 0,
+          terminal TEXT, outcome TEXT, last_seq INTEGER NOT NULL DEFAULT -1,
+          preview TEXT NOT NULL DEFAULT '', truncated INTEGER NOT NULL DEFAULT 0);
+        CREATE UNIQUE INDEX active ON turns((1)) WHERE outcome IS NULL;
+        CREATE TABLE deltas(turn TEXT NOT NULL REFERENCES turns(id), seq INTEGER NOT NULL, delta TEXT NOT NULL, PRIMARY KEY(turn,seq));`);
+      const key=generateKeyPairSync('ed25519').privateKey.export({format:'pem',type:'pkcs8'});
+      db.prepare('INSERT INTO device(singleton,owner,key) VALUES(1,?,?)').run(owner,key);
+      db.exec('COMMIT');
+    }
+    const row=db.prepare('SELECT owner,key FROM device WHERE singleton=1').get();
+    if (row?.owner!==owner || typeof row.key!=='string') throw Error('gateway_binding_mismatch');
+    return {db,key:createPrivateKey(row.key)};
+  } catch (error) { db.close(); throw error; }
+}
+
+function keyFor(session:string) {
+  const prefix='agent:main:harniqo-';
+  if (!session.startsWith(prefix) || !uuid.test(session.slice(prefix.length))) throw Error('invalid_session');
+  return session;
+}
+function idle(info:Json) {
+  if ('hasActiveRun' in info && info.hasActiveRun!==false) return false;
+  if ('activeRunIds' in info && (!Array.isArray(info.activeRunIds) || info.activeRunIds.length)) return false;
+  return info.hasActiveRun===false || Array.isArray(info.activeRunIds);
+}
+function text(message:Json) {
+  if (typeof message.content==='string') return message.content;
+  if (!Array.isArray(message.content)) return '';
+  return message.content.map(object).map(part=>part.type==='text' && typeof part.text==='string'?part.text:'').join('');
+}
+
+// Count only this turn and only complete native measurements. In particular,
+// a missing intermediate tool-step receipt must not become zero usage.
+function completed(history:Json[], model:string, promptHash:string) {
+  const last=history.findLastIndex(m=>m.role==='user');
+  if (last<0 || digest(text(history[last]!))!==promptHash) throw Error('gateway_turn_mismatch');
+  const replies=history.slice(last+1).filter(m=>m.role==='assistant');
+  const answer=replies.at(-1);
+  if (!answer || answer.stopReason==='toolUse' || answer.stopReason==='error' || answer.stopReason==='aborted'
+    || replies.some(m=>m.model!==model || m.provider!=='harniqo')) throw Error('gateway_model_or_answer_mismatch');
+  const output=text(answer);
+  if (!output.trim() || !output.isWellFormed() || output.includes('\0') || Buffer.byteLength(output)>256*1024) {
+    throw Error('invalid_gateway_reply');
+  }
+  let total=0;
+  for (const reply of replies) {
+    const n=reply.usage && object(reply.usage).totalTokens;
+    if (typeof n!=='number' || !Number.isSafeInteger(n) || n<=0 || !Number.isSafeInteger(total+n)) return {model,output};
+    total+=n;
+  }
+  return {model,output,tokens:{total}};
+}
+
+export class OpenClawAdapter {
+  readonly #db:DatabaseSync;
+  readonly #key:KeyObject;
+  readonly #options:Options;
+  #rpc:Gateway|undefined;
+  #opening:Promise<Gateway>|undefined;
+  #closed=false;
+  #sendingSocket:Gateway|undefined;
+
+  constructor(options:Options) {
+    const {db,key}=state(options);
+    this.#db=db;
+    this.#key=key;
+    this.#options={...options};
+  }
+
+  async #connect(signal:AbortSignal) {
+    signal.throwIfAborted();
+    if (this.#closed) throw Error('gateway_closed');
+    if (this.#rpc?.connected) return this.#rpc;
+    if (!this.#opening) {
+      const o=this.#options;
+      this.#opening=Gateway.open(o.origin,o.token,this.#key,(event,payload)=>this.#event(event,payload),signal,o.socket)
+        .then(rpc=>{
+          if (this.#closed) { rpc.close(); throw Error('gateway_closed'); }
+          return this.#rpc=rpc;
+        }).finally(()=>{this.#opening=undefined;});
+    }
+    return this.#opening;
+  }
+
+  async ready(signal:AbortSignal) { return (await this.#connect(signal)).connected; }
+
+  #device() { return this.#db.prepare('SELECT session,upstream FROM device WHERE singleton=1').get()!; }
+
+  async #history(session:string, signal:AbortSignal) {
+    const key=keyFor(session);
+    const current=this.#device();
+    if (current.session!==session) throw Error('gateway_session_mismatch');
+    const response=await (await this.#connect(signal)).request('chat.history',
+      {sessionKey:key,limit:100,maxBytes:1024*1024},signal);
+    const info=object(response.sessionInfo);
+    const id=response.sessionId ?? info.sessionId;
+    if (response.sessionKey!==key || typeof id!=='string' || !id || !Array.isArray(response.messages)
+      || (current.upstream!==null && current.upstream!==id)) throw Error('gateway_history_mismatch');
+    return {id,info,messages:response.messages.map(object)};
+  }
+
+  async hasNativeSession(session:string,signal:AbortSignal) {
+    const current=this.#device();
+    if (!current.session) return false;
+    if (!current.upstream || current.session!==session) throw Error('gateway_session_mismatch');
+    const history=await this.#history(session,signal);
+    return history.messages.some(m=>m.role==='user');
+  }
+
+  async attach(nativeSessionId:string,_title?:string,signal=AbortSignal.timeout(8000)) {
+    const key=keyFor(nativeSessionId);
+    const current=this.#device();
+    if (current.session===null) {
+      const rpc=await this.#connect(signal);
+      if (this.#db.prepare('UPDATE device SET session=? WHERE singleton=1 AND session IS NULL').run(nativeSessionId).changes!==1) {
+        throw Error('gateway_session_conflict');
+      }
+      const created=await rpc.request('sessions.create',{key,idempotencyKey:nativeSessionId,agentId:'main',
+        displayName:'Harniqo',model:'harniqo/'+this.#options.model,thinkingLevel:'off',cwd:'/data/workspace'},signal);
+      const history=await this.#history(nativeSessionId,signal);
+      if (created.key!==key || (created.sessionId!==undefined && created.sessionId!==history.id)
+        || history.messages.length || !idle(history.info)) throw Error('gateway_session_not_fresh');
+      this.#db.prepare('UPDATE device SET upstream=? WHERE singleton=1').run(history.id);
+    } else {
+      if (current.session!==nativeSessionId || !current.upstream) throw Error('gateway_session_mismatch');
+      const history=await this.#history(nativeSessionId,signal);
+      if (!idle(history.info)) throw Error('gateway_session_busy');
+    }
+    return {nativeSessionId};
+  }
+
+  async start(input:HermesStartInput,signal=AbortSignal.timeout(8000)) {
+    const {nativeSessionId:session,idempotencyKey,text:message}=input;
+    const key=keyFor(session);
+    const device=this.#device();
+    if (!uuid.test(idempotencyKey) || !message.trim() || Buffer.byteLength(message)>65536 ||
+      device.session!==session || !device.upstream) throw Error('gateway_start_rejected');
+    const id='run_'+idempotencyKey.replaceAll('-','');
+    const existing=this.#db.prepare('SELECT prompt_sha,acknowledged FROM turns WHERE id=?').get(id);
+    if (existing) {
+      if (existing.prompt_sha!==digest(message) || !existing.acknowledged) throw Error('gateway_start_unconfirmed');
+      return {nativeRunId:id,replayed:true};
+    }
+    const rpc=await this.#connect(signal);
+    // Commit before sending. A lost acknowledgement can never trigger a second chat.send.
+    signal.throwIfAborted();
+    this.#db.prepare('INSERT INTO turns(id,prompt_sha) VALUES(?,?)').run(id,digest(message));
+    this.#sendingSocket=rpc;
+    const receipt=await rpc.request('chat.send',{sessionKey:key,sessionId:device.upstream,message,idempotencyKey:id,
+      thinking:'off',deliver:false,suppressCommandInterpretation:true,timeoutMs:this.#options.timeoutMs},signal);
+    if (receipt.runId!==id) throw Error('gateway_run_mismatch');
+    this.#db.prepare('UPDATE turns SET acknowledged=1 WHERE id=?').run(id);
+    return {nativeRunId:id,replayed:false};
+  }
+
+  #event(event:string,payload:Json) {
+    if (this.#closed || event!=='chat' || typeof payload.runId!=='string' || typeof payload.state!=='string'
+      || ('agentId' in payload && payload.agentId!=='main')) return;
+    const session=this.#device().session;
+    if (typeof session!=='string' || payload.sessionKey!==keyFor(session)) return;
+    const id=payload.runId;
+    const turn=this.#db.prepare('SELECT last_seq,preview,truncated FROM turns WHERE id=? AND terminal IS NULL AND outcome IS NULL').get(id);
+    if (!turn || typeof payload.seq!=='number' || !Number.isSafeInteger(payload.seq) || payload.seq<=Number(turn.last_seq)) return;
+    if (['aborted','final','error'].includes(payload.state) && payload.yielded!==true) {
+      this.#db.prepare('UPDATE turns SET terminal=?,last_seq=? WHERE id=?').run(payload.state,payload.seq,id);
+      return;
+    }
+    if (payload.state!=='delta' || turn.truncated || typeof payload.deltaText!=='string') return;
+    const prior=String(turn.preview);
+    const chunk=payload.deltaText;
+    const delta=payload.replace===true ? chunk.slice(prior.length) : chunk;
+    if ((payload.replace===true && !chunk.startsWith(prior)) || !delta.isWellFormed() || delta.includes('\0')
+      || Buffer.byteLength(prior+delta)>256*1024 || Buffer.byteLength(delta)>65536) {
+      this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(id);
+      return;
+    }
+    if (!delta) return;
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const seq=this.#db.prepare('SELECT coalesce(max(seq)+1,0) AS n FROM deltas WHERE turn=?').get(id)!.n;
+      if (typeof seq!=='number' || seq>=32768) {
+        this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(id);
+      } else {
+        this.#db.prepare('INSERT INTO deltas VALUES(?,?,?)').run(id,seq,delta);
+        this.#db.prepare('UPDATE turns SET preview=?,last_seq=? WHERE id=?').run(prior+delta,payload.seq,id);
+      }
+      this.#db.exec('COMMIT');
+    } catch (error) { this.#db.exec('ROLLBACK'); throw error; }
+  }
+
+  #turn(id:string,session:string) {
+    if (session!==this.#device().session) throw Error('gateway_session_mismatch');
+    const row=this.#db.prepare('SELECT * FROM turns WHERE id=? AND acknowledged=1').get(id);
+    if (!row) throw Error('unknown_gateway_turn');
+    return row;
+  }
+
+  async inspect(nativeRunId:string,nativeSessionId:string,signal=AbortSignal.timeout(8000)):Promise<HermesRun> {
+    const row=this.#turn(nativeRunId,nativeSessionId);
+    if (typeof row.outcome==='string') return JSON.parse(row.outcome) as HermesRun;
+    const identity={nativeRunId,nativeSessionId};
+    if (!row.terminal && this.#sendingSocket?.connected) return {...identity,status:'running'};
+    const history=await this.#history(nativeSessionId,signal);
+    if (!row.terminal) {
+      const active=history.info.activeRunIds;
+      return {...identity,status:Array.isArray(active) && active.includes(nativeRunId)?'running':'unknown'};
+    }
+    if (!idle(history.info)) return {...identity,status:'running'};
+    const result:HermesRun=row.terminal==='final'
+      ? {...identity,status:'completed',...completed(history.messages,this.#options.model,String(row.prompt_sha))}
+      : {...identity,status:row.terminal==='aborted'?'cancelled':'failed'};
+    this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND outcome IS NULL').run(JSON.stringify(result),nativeRunId);
+    return result;
+  }
+
+  async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
+    signal?.throwIfAborted();
+    const row=this.#turn(run.nativeRunId,run.nativeSessionId);
+    if (typeof row.outcome!=='string') return;
+    const current=JSON.parse(row.outcome) as HermesRun;
+    if (current.status==='completed' && current.output===run.output) return current.output;
+  }
+
+  async *followEvents(id:string,after:number|null,signal=AbortSignal.timeout(8000),onOpen?:()=>void):AsyncGenerator<HermesNativeEvent> {
+    let from=after??-1;
+    if (!Number.isSafeInteger(from) || from< -1) throw Error('invalid_gateway_cursor');
+    const session=this.#device().session;
+    if (typeof session!=='string') throw Error('gateway_session_mismatch');
+    this.#turn(id,session);
+    onOpen?.();
+    while (true) {
+      signal.throwIfAborted();
+      const turn=this.#turn(id,session);
+      const rows=this.#db.prepare('SELECT seq,delta FROM deltas WHERE turn=? AND seq>? ORDER BY seq LIMIT 32').all(id,from);
+      for (const row of rows) {
+        from=Number(row.seq);
+        yield {run_id:id,seq:from,event:'message.delta',delta:String(row.delta)};
+      }
+      if (rows.length===32) continue;
+      if (turn.truncated) throw Error('gateway_preview_incomplete');
+      if (turn.outcome || turn.terminal) return;
+      await sleep(50,undefined,{signal});
+    }
+  }
+
+  async abort(id:string,session:string,signal:AbortSignal) {
+    if (this.#turn(id,session).outcome) return false;
+    const rpc=await this.#connect(signal);
+    const result=await rpc.request('chat.abort',{sessionKey:keyFor(session),runId:id,preserveSideRuns:true},signal);
+    if (result.aborted!==true || !Array.isArray(result.runIds) || !result.runIds.includes(id)) return false;
+    while (!signal.aborted) {
+      const observed=await this.inspect(id,session,signal);
+      if (observed.status!=='running') return observed.status==='cancelled';
+      await sleep(50,undefined,{signal});
+    }
+    return false;
+  }
+
+  // Only a dedicated container's authority can settle an uncertain turn after PID 0.
+  writerExited(id:string,session:string) {
+    const prior=this.#turn(id,session);
+    this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND outcome IS NULL')
+      .run(JSON.stringify({nativeSessionId:session,nativeRunId:id,status:'cancelled'}),id);
+    this.#rpc?.close();
+    const observed=typeof prior.outcome==='string'?JSON.parse(prior.outcome) as HermesRun:undefined;
+    return observed?.status==='completed' ? observed.model : undefined;
+  }
+
+  close() {
+    if (this.#closed) return;
+    this.#closed=true;
+    this.#rpc?.close();
+    this.#db.close();
+  }
+}

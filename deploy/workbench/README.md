@@ -1,4 +1,6 @@
-# Persistent Hermes workbench
+# Persistent workbench
+
+For the OpenClaw development profile, see [dedicated Gateway setup](openclaw.md). Migrations 052 and 053 bind the Harness to each personal target and enforce runtime-specific admission and usage attribution. Existing targets retain Hermes.
 
 The dedicated deployment uses a persistent PostgreSQL 17 volume and separate user services for the HTTPS API, trusted control worker and dedicated Hermes connector. The existing HTTP discovery and identity service can serve the same desktop client. Use the approved server port range and an immutable source checkout for all three services.
 
@@ -57,7 +59,7 @@ To withdraw a project template use `configuration-option withdraw "$ORG_ID" "$PR
 
 ## Answer a running Harness
 
-Apply migrations through 051. Upgrade the control plane, worker or Runner, connector, desktop and pinned Hermes image together after draining active writers. The image enables the metered native `clarify` tool. Its private profile differs from older images. Start a new deployment with a fresh dedicated home or migrate an offline backed-up profile to the exact new configuration before resuming. Preserve original homes, workspaces and history. A mismatched profile fails startup.
+Apply migrations through 053. Upgrade the control plane, worker or Runner, connector, desktop and pinned Hermes image together after draining active writers. The image enables the metered native `clarify` tool. Its private profile differs from older images. Start a new deployment with a fresh dedicated home or migrate an offline backed-up profile to the exact new configuration before resuming. Preserve original homes, workspaces and history. A mismatched profile fails startup.
 
 Open **Harness 工作台 → 运行提问**. Match the project, Run and Attempt before answering. The submitter may answer directly. Project maintainers answering on behalf of a submitter must enter an audited reason. An approval grant alone cannot answer. The question uses the Run's existing input snapshot. Attach new files to a new instruction. Pending cards can be read again after reconnect. Unsent answers stay in desktop memory during transient failures and expire with the prompt or sign-out.
 
@@ -65,7 +67,7 @@ The platform allows at most 55 seconds from observation. Native timeout, stoppin
 
 ## Approve output files
 
-Apply migrations through 051 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
+Apply migrations through 053 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
 
 Project maintainers with deployment management permission can decide. To grant a separate approver access to the project inbox without giving them session or deployment management rights, use the existing bootstrap on the deployment host.
 
@@ -135,7 +137,7 @@ The desktop marks these amounts as estimates. It uses the actual served model on
 
 ## Project spending and reconciliation
 
-Apply migrations through 051 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
+Apply migrations through 053 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
 
 Use the existing migrator account through bootstrap. Keep each input in an owner-only file. These commands write Harniqo accounting records only. They do not initiate payment or retrieve invoices.
 
@@ -277,6 +279,6 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `051-runtime-catalog.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `053-openclaw.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.

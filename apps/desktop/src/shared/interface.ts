@@ -85,7 +85,7 @@ export interface DesktopInterface {
 export const TASK_FILTERS = ['all','active','waiting','attention','completed','unread'] as const;
 export type TaskFilter = typeof TASK_FILTERS[number];
 export type WorkTask = HarnessRunHistoryItem & {
-  projectId: string; deploymentId: string; deploymentName: string; revision: number; unread: boolean;
+  projectId: string; deploymentId: string; deploymentName: string; harness:HarnessDeployment['harness']; revision: number; unread: boolean;
   preparationId?: string;
 };
 export type TaskPage = {
@@ -192,7 +192,7 @@ export interface HarnessDeployment {
   projectId: string;
   id: string;
   name: string;
-  harness: 'hermes';
+  harness: 'hermes'|'openclaw';
   canSubmit?: boolean;
   canStop?: boolean;
   canUpload?: boolean;
@@ -238,7 +238,7 @@ export interface HarnessUsageRecord {
   model?: string;
   cost: 'unknown' | (RateEstimate & { inputPerMillion: string; outputPerMillion: string });
   measurement:
-    | { source: 'hermes_admission_usage'; tokens: { input?: number; output?: number; total?: number } }
+    | { source: 'hermes_admission_usage'|'openclaw_history_usage'; tokens: { input?: number; output?: number; total?: number } }
     | { source: 'unavailable' };
 }
 export interface HarnessEnvironmentUsage {

@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 051 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 053 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -9,7 +9,7 @@ Run as the operator with the pinned Node runtime and the private bootstrap direc
 1. Build a UTF-8 JSON [RuntimeRelease](../../packages/contracts/schemas/contract.schema.json) manifest (maximum 48 KiB). Give each declaration its own UUID. Match the Harness and Adapter release IDs and image digest to the installed option. Keep the stage, integration mode, execution profile, stop guarantee and all 13 feature entries explicit. Only include metadata safe to show to all authenticated users. Never put credentials, private hostnames, signed links or raw output in the manifest.
 2. For each evidence UUID place the original UTF-8 report in `<uuid>.json` beside the manifest (maximum 1 MiB). The JSON object must include `subject` equal to the manifest excluding exactly `features`, `evidence` and `stage`, plus `suite`, UTC `tested_at`, ordered `passed` feature names and `result` equal to `passed`. Record the same suite, timestamp and passed list in the evidence entry along with the lowercase SHA-256 of the complete file bytes, including the final newline if present. Keep reports in private storage for review.
 3. Reference at least one matching successful report for each supported feature. Use empty references for unknown or unsupported features. The operator is responsible for the origin and validity of these tests. Import checks the scope, references, timestamp and digest. Test fixtures have no standing as production evidence.
-4. A stable declaration requires creation, history, reliable stop, artifacts, identity attribution and model configuration. Preview permits a smaller set. Incompatible releases are visible for diagnosis. Execution additionally requires a matching installed integration. This revision enables managed Hermes only.
+4. A stable declaration requires creation, history, reliable stop, artifacts, identity attribution and model configuration. Preview permits a smaller set. Incompatible releases are visible for diagnosis. Execution additionally requires a matching installed integration. Managed Hermes and [dedicated pre-bound OpenClaw](openclaw.md) have separate execution paths. OpenClaw requires the pinned 2026.10.8 release. The managed publisher still provisions Hermes only.
 
 ```sh
 private=/absolute/private/workbench
