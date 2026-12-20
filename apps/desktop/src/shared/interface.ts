@@ -58,7 +58,7 @@ export interface DesktopInterface {
   readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
   readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
-  readonly readHarnessRun: (runId: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
 
@@ -209,7 +209,23 @@ export interface HarnessToolResult {
   elapsedMs: number;
 }
 
+export interface RunIdentity {
+  sessionId: string;
+  workspaceId: string;
+  inputSnapshotId: string;
+  attemptId?: string;
+  nativeRunId?: string;
+  native?: {
+    sessionId: string;
+    harnessReleaseId: string;
+    runtimeInstanceId: string;
+    generation: number;
+    recovery: 'new' | 'native_resume' | 'checkpoint_resume' | 'connection_replay';
+  };
+}
+
 export interface HarnessRun {
+  identity?: RunIdentity;
   configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string };
   id: string;
   deploymentId: string;

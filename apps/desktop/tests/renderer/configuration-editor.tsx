@@ -1,6 +1,7 @@
 import '../../src/renderer/style.css';
 import { createRoot } from 'react-dom/client';
 import type { DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Workbench } from '../../src/renderer/workbench';
@@ -160,7 +161,8 @@ async function run() {
   const allocation=await environmentUsage();
   const activity = await retainedActivity();
   const history = await longHistory();
-  return { history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const identity = await executionIdentity();
+  return { identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -418,6 +420,39 @@ async function longHistory() {
   revoked = true;
   last();
   await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));
+  tree.unmount();
+  return true;
+}
+
+async function executionIdentity() {
+  const tree = createRoot(root);
+  const identity = {sessionId:crypto.randomUUID(), workspaceId:crypto.randomUUID(), inputSnapshotId:crypto.randomUUID(),
+    attemptId:crypto.randomUUID(), native:{sessionId:'native-session', runtimeInstanceId:crypto.randomUUID(),
+      harnessReleaseId:crypto.randomUUID(),generation:2,recovery:'native_resume' as const}};
+  const run = {id:crypto.randomUUID(),deploymentId,state:'provisioning' as const,revision:1};
+  let calls=0;
+  const extra: Partial<DesktopInterface> = {
+    readHarnessRun:async(id,projection)=>{
+      if (id!==run.id || projection!=='identity') throw Error('unexpected identity scope');
+      calls++;
+      if (calls===3) return denied;
+      return {ok:true,run:{...run,identity:calls===1 ? identity : {...identity,nativeRunId:'native-run'}}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<ExecutionIdentity run={run} />);
+  await until('identity summary',()=>!!root.querySelector('.execution-identity summary'));
+  root.querySelector<HTMLElement>('.execution-identity summary')!.click();
+  await until('assigned session is unconfirmed',()=>textIncludes('已分配的原生会话') && !textIncludes('沿用原生会话'));
+  tree.render(<ExecutionIdentity run={{...run,state:'running',revision:2}} />);
+  await until('ack updates open identity',()=>textIncludes('沿用原生会话') && textIncludes('native-run')
+    && textIncludes(identity.attemptId) && textIncludes(identity.inputSnapshotId));
+  click('刷新运行身份');
+  await until('revoked identity cleared',()=>textIncludes('无法查看运行身份') && !textIncludes('native-run'));
+  tree.render(<ExecutionIdentity run={{...run,state:'succeeded',revision:3,identity:{...identity,nativeRunId:'stored-run',
+    native:{...identity.native,recovery:'new'}}}} />);
+  await until('stored receipt does not require a fresh read',()=>textIncludes('新建原生会话') && textIncludes('stored-run'));
+  if (calls!==3) throw Error('redundant identity request');
   tree.unmount();
   return true;
 }

@@ -96,7 +96,8 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       verifyDeploymentDirectory(admin, runtime!));
     await admin.transaction().execute(async tx => {
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
-      for (const file of ['./016-deployment-configuration.sql','./017-configured-execution.sql','./018-managed-preparations.sql']) {
+      for (const file of ['./016-deployment-configuration.sql','./017-configured-execution.sql','./018-managed-preparations.sql',
+        './012-native-event-follow.sql','./032-run-activity.sql','./037-run-execution-reference.sql']) {
         await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
       }
     });

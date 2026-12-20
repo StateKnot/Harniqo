@@ -45,7 +45,7 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
     if (url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({ runs: [{
       id: runId, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revisionId, prompt_preview: '任务',
     }], next_cursor: null });
-    if (url.pathname === path) assert.equal(url.search, '?include_prompt=true&include_output=true');
+    if (url.pathname === path) assert.ok(['?include_prompt=true','?include_prompt=true&include_output=true'].includes(url.search));
     else {
       assert.equal(url.pathname, path + '/stream');
       assert.equal(new Headers(init.headers).get('accept'), 'text/event-stream');
@@ -57,6 +57,34 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
   assert.ok((await workbench.history(deployment, undefined)).ok);
   return workbench;
 }
+
+test('identity projection preserves native receipts without loading event output, rejects conflicting scopes', async () => {
+  const workspace = randomUUID(), attempt = randomUUID(), native = {
+    native_id: 'fixture-session', workspace_id: workspace, harness_release_id: randomUUID(),
+    runtime_instance_id: randomUUID(), instance_generation: 3, recovery_kind: 'native_resume',
+  };
+  const input = randomUUID();
+  const reference = {attempt_id: attempt, native_run_id: 'fixture-run'};
+  const data = snapshot('succeeded', 7, 10);
+  const raw = {...data.run, workspace_id:workspace, input_snapshot_id:input, native_session:native, active_attempt_id:null};
+  let body:object = {...data,run:raw,execution:reference};
+  const client = await fixture(() => Response.json(body));
+  const read = () => client.read(runId,'identity');
+  const result = await read();
+  assert.ok(result.ok);
+  assert.deepEqual(result.run.identity, {sessionId:session, workspaceId:workspace, inputSnapshotId:input, attemptId:attempt,
+    nativeRunId:'fixture-run', native:{sessionId:'fixture-session', harnessReleaseId:native.harness_release_id,
+      runtimeInstanceId:native.runtime_instance_id, generation:3, recovery:'native_resume'}});
+  assert.equal(result.run.prompt,undefined);
+  assert.equal(result.run.reply,undefined);
+  for (const change of [{active_attempt_id:randomUUID()}, {native_session:null}, {workspace_id:randomUUID()},
+    {native_session:{...native,recovery_kind:'other'}},{native_session:{...native,native_id:'spoof\n'}}]) {
+    body={...data,run:{...raw,...change},execution:reference};
+    assert.deepEqual(await read(),{ok:false,error:'invalid_workbench_response'});
+  }
+  assert.deepEqual(await client.read(runId,'private'),{ok:false,error:'invalid_workbench_input'});
+  client.close();
+});
 
 test('the selected terminal Run stays addressable beyond the location cache until its reader leaves', async () => {
   const client = await fixture(() => Response.json(snapshot('succeeded', 2, 2, '完成')));

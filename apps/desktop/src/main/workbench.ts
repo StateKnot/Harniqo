@@ -199,6 +199,40 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage };
 }
 
+function nativeIdentifier(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 1024 || [...value].length > 512 || /[\p{Cc}\p{Cf}]/u.test(value)) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  return value;
+}
+
+function runIdentity(raw: Record<string, unknown>, value: unknown): NonNullable<HarnessRun['identity']> {
+  const identity: NonNullable<HarnessRun['identity']> = {
+    sessionId: identifier(raw.session_id), workspaceId: identifier(raw.workspace_id), inputSnapshotId: identifier(raw.input_snapshot_id),
+  };
+  if (raw.active_attempt_id != null) identity.attemptId = identifier(raw.active_attempt_id);
+  if (raw.native_session != null) {
+    const entry = object(raw.native_session);
+    const recovery = entry.recovery_kind;
+    if (entry.workspace_id !== identity.workspaceId || (recovery !== 'new' && recovery !== 'native_resume'
+      && recovery !== 'checkpoint_resume' && recovery !== 'connection_replay')) throw new WorkbenchError('invalid_workbench_response');
+    identity.native = {
+      sessionId: nativeIdentifier(entry.native_id), harnessReleaseId: identifier(entry.harness_release_id),
+      runtimeInstanceId: identifier(entry.runtime_instance_id), generation: configurationNumber(entry.instance_generation, 1), recovery,
+    };
+  }
+  if (value !== undefined) {
+    const execution = object(value);
+    if (identity.attemptId && identity.attemptId !== execution.attempt_id) throw new WorkbenchError('invalid_workbench_response');
+    identity.attemptId = identifier(execution.attempt_id);
+    if (execution.native_run_id !== undefined) {
+      if (!identity.native) throw new WorkbenchError('invalid_workbench_response');
+      identity.nativeRunId = nativeIdentifier(execution.native_run_id);
+    }
+  }
+  return identity;
+}
+
 function toolSummary(value: unknown): HarnessToolResult {
   const item = object(value);
   const outcomes = ['succeeded', 'failed', 'denied', 'cancelled'] as const;
@@ -1300,6 +1334,9 @@ export class DesktopWorkbench {
     }
     const revision = Number(raw.revision);
     const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+    if (raw.workspace_id !== undefined || snapshot.execution !== undefined || raw.native_session != null) {
+      run.identity = runIdentity(raw, snapshot.execution);
+    }
     if (raw.configuration_sha256 !== undefined) {
       if (typeof raw.configuration_sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.configuration_sha256)) {
         throw new WorkbenchError('invalid_workbench_response');
@@ -1321,15 +1358,22 @@ export class DesktopWorkbench {
     return run;
   }
 
-  read(runId: unknown) {
+  read(runId: unknown, projection?: unknown) {
     return this.result(async () => {
-      if (typeof runId !== 'string' || !uuid.test(runId)) throw new WorkbenchError('invalid_workbench_input');
+      if (typeof runId !== 'string' || !uuid.test(runId) || (projection !== undefined && projection !== 'identity')) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
       const location = this.runs.get(runId);
       if (!location) throw new WorkbenchError('invalid_workbench_input');
       const { target } = location;
       const path = `${projectPath(target)}/runs/${runId}`;
       const snapshot = await this.request(`${path}?include_prompt=true`, 200);
       const run = this.snapshotRun(runId, location, snapshot);
+      if (projection === 'identity') {
+        const { id, deploymentId, state, identity } = run;
+        const summary: HarnessRun = { id, deploymentId, state, ...(identity && { identity }) };
+        return { run: summary };
+      }
       const { state, revision } = run;
       if (state === 'succeeded') {
         const last = snapshot.last_seq;

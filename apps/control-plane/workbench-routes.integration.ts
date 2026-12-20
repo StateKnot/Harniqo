@@ -144,7 +144,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/030-project-run-budget.sql', './workbench-store/031-workspace-model-budgets.sql',
       './workbench-store/032-run-activity.sql', './workbench-store/033-vm-interruption.sql',
       './workbench-store/034-managed-workspace-vms.sql', './workbench-store/035-project-spend.sql',
-      './workbench-store/036-workspace-execution-limits.sql',
+      './workbench-store/036-workspace-execution-limits.sql', './workbench-store/037-run-execution-reference.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -728,6 +728,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const outputSnapshot = await outputResponse.json() as {
       run: { id: string; state: string }; prompt: string; last_seq: number; output: { text: string; through_seq: number };
     };
+    const bound = await sql<{attempt_id:string;native_run_id:string;native_session_id:string}>`
+      SELECT attempt_id,native_run_id,native_session_id FROM harniqo.hermes_attempts
+      WHERE run_id=${receipt.run_id}::uuid`.execute(owner);
+    const {attempt_id,native_run_id,native_session_id} = bound.rows[0]!;
+    assert.ok(native_run_id && native_session_id);
+    assert.deepEqual((outputSnapshot as {execution?:object}).execution,{attempt_id,native_run_id});
+    assert.partialDeepStrictEqual(outputSnapshot.run,{native_session:{native_id:native_session_id}});
     assert.partialDeepStrictEqual(outputSnapshot, {
       run: { id: receipt.run_id, state: 'succeeded' }, prompt: submission.prompt,
       output: { text: fixtureReply, through_seq: outputSnapshot.last_seq },

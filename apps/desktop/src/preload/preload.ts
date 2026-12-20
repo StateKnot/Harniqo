@@ -110,7 +110,7 @@ const desktop: DesktopInterface = Object.freeze({
   },
   followHarnessRun: (runId: string, reader: string) => ipcRenderer.invoke(followChannel, runId, reader),
   unfollowHarnessRun: (reader: string) => ipcRenderer.invoke(unfollowChannel, reader),
-  readHarnessRun: (runId: string) => ipcRenderer.invoke(readHarnessRunChannel, runId),
+  readHarnessRun: (runId: string, projection?: 'identity') => ipcRenderer.invoke(readHarnessRunChannel, runId, projection),
   stopHarnessRun: async (runId: string, revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(stopHarnessRunChannel, runId, revision, key);

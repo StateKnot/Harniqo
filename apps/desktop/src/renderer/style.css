@@ -63,6 +63,8 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workbench-run h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .workbench-run p.workbench-run-id { margin-top: 4px; color: #536171; font-size: 12px; }
 .workbench-run-id bdi { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.execution-identity dl { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 8px 14px; margin: 10px 0; }
+.execution-identity dd { font-size: 12px; overflow-wrap: anywhere; }
 .workbench-run-status { color: #1f3b37; font-weight: 600; }
 .workbench-run-message { color: #536171; }
 .workbench-turn { margin-top: 14px; padding: 12px 16px; border: 1px solid #dce1e6; border-radius: 8px; background: #f5f6f8; }

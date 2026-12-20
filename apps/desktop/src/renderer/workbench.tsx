@@ -6,6 +6,7 @@ import { AdmissionControls, useDeploymentAdmission } from './deployment-admissio
 import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
 import { RunHistory, runDate } from './run-history';
+import { ExecutionIdentity } from './run-identity';
 import { RunActivity } from './run-activity';
 
 const maxInputLength = 16_384;
@@ -451,6 +452,7 @@ export function Workbench() {
             : detail?.run ? 'loaded' : 'loading'}>
           <h3 id="run-title">{deployment.name}</h3>
           <p className="workbench-run-id">运行编号 <bdi>{selection.id}</bdi></p>
+          {run && <ExecutionIdentity key={run.id} run={run} />}
           {run?.configuration && <details className="workbench-run-id">
             <summary>本次运行的配置</summary>
             <dl>

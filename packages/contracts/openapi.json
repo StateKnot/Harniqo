@@ -6568,6 +6568,23 @@
               "tools"
             ],
             "additionalProperties": false
+          },
+          "execution": {
+            "type": "object",
+            "properties": {
+              "attempt_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "native_run_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "attempt_id"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

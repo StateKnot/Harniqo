@@ -67,10 +67,14 @@ export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, cont
     await assert.rejects(readDeploymentConfiguration(control, scope, randomUUID()), {code:'NOT_FOUND'});
     await assert.rejects(publishDeploymentRevision(control, scope, deployment, randomUUID(), {expected_revision:0}), {code:'CONFIGURATION_UNAVAILABLE'});
     await assert.rejects(changeOption('approve', {...first, model:'https://invalid.example'}), {message:'INVALID_CONFIGURATION_OPTION'});
-    await assert.rejects(changeOption('approve', {...first, limits:{...first.limits,vcpus:129}}), {code:'23514'});
+    await assert.rejects(changeOption('approve', {...first, limits:{...first.limits,vcpus:129}}), {message:'INVALID_CONFIGURATION_LIMITS'});
     await assert.rejects(changeOption('approve', {...first,budget_policy_id:randomUUID()}), {message:'CONFIGURATION_UNAVAILABLE'});
     await assert.rejects(changeOption('approve', {...first,limits:{...first.limits,wall_time_seconds:121}}), {message:'HERMES_DEADLINE_OUT_OF_RANGE'});
     const approved = await changeOption('approve', first);
+    // The CLI rejects invalid limits before SQL. Exercise the storage constraint independently.
+    await assert.rejects(migrate(client => client.query(`INSERT INTO harniqo.deployment_configuration_options
+      SELECT (jsonb_populate_record(o,'{"vcpus":129}'::jsonb)).*
+      FROM harniqo.deployment_configuration_options o WHERE option_id=$1`, [first.option_id])), {code:'23514'});
     assert.deepEqual(await changeOption('approve', first), approved);
     await assert.rejects(changeOption('approve', {...first, endpoint_ref:randomUUID()}), {message:'EXISTING_OPTION_DIFFERS'});
     await changeOption('approve', second);
