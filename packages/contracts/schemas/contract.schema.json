@@ -1308,6 +1308,9 @@
           "minItems": 2,
           "maxItems": 64,
           "uniqueItems": true
+        },
+        "multiple": {
+          "const": true
         }
       },
       "required": [
@@ -1332,8 +1335,17 @@
           },
           "else": {
             "not": {
-              "required": [
-                "choices"
+              "anyOf": [
+                {
+                  "required": [
+                    "choices"
+                  ]
+                },
+                {
+                  "required": [
+                    "multiple"
+                  ]
+                }
               ]
             }
           }
@@ -1432,6 +1444,17 @@
                   },
                   {
                     "type": "boolean"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true
                   }
                 ]
               }
@@ -1444,6 +1467,11 @@
           },
           "minItems": 1,
           "maxItems": 32
+        },
+        "takeover_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       },
       "required": [
@@ -6485,6 +6513,191 @@
             "promptId",
             "generation",
             "parametersSha256"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "native_run_id"
+      ],
+      "additionalProperties": false
+    },
+    "InputInbox": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "request": {
+                "$ref": "#/$defs/InputRequest"
+              },
+              "takeover": {
+                "type": "boolean"
+              },
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "accepted",
+                  "unconfirmed",
+                  "received",
+                  "invalidated"
+                ]
+              },
+              "responded_by": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "responded_at": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            },
+            "required": [
+              "request",
+              "takeover",
+              "delivery"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerQuestionRequest": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        },
+        "prompt": {
+          "type": "object",
+          "properties": {
+            "promptId": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{10}|[0-9a-f]{32})$"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "question": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "choices": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "maxItems": 4,
+              "uniqueItems": true
+            },
+            "multiple": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "promptId",
+            "generation",
+            "question",
+            "choices",
+            "multiple"
+          ],
+          "additionalProperties": false
+        },
+        "received_command_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "build_id",
+        "binding",
+        "native_run_id"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "prompt",
+          "received_command_id"
+        ]
+      }
+    },
+    "RunnerQuestionReceipt": {
+      "type": "object",
+      "properties": {
+        "native_run_id": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        },
+        "dispatch": {
+          "type": "object",
+          "properties": {
+            "commandId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "answer": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "minItems": 1,
+                  "maxItems": 4,
+                  "uniqueItems": true
+                }
+              ]
+            },
+            "expiresAtMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "promptId": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{10}|[0-9a-f]{32})$"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "commandId",
+            "answer",
+            "expiresAtMs",
+            "promptId",
+            "generation"
           ],
           "additionalProperties": false
         }

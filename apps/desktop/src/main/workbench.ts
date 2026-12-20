@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -571,6 +571,48 @@ async function jsonResponse(response: Response): Promise<Record<string, unknown>
   }
 }
 
+function readableInput(value: unknown, limit: number): value is string {
+  return typeof value === 'string' && value.length <= limit && !!value.trim()
+    && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/[\r\n\t]/gu, ''));
+}
+
+function parseQuestion(raw: unknown) {
+  const row = object(raw);
+  const request = object(row.request);
+  const scope = object(request.scope);
+  const lease = object(request.binding);
+  const delivery = row.delivery;
+  const expiresAt = usageTime(request.expires_at);
+  if (!expiresAt || typeof row.takeover !== 'boolean' || !Array.isArray(request.questions) || request.questions.length !== 1
+    || (delivery !== 'waiting' && delivery !== 'received' && delivery !== 'accepted'
+      && delivery !== 'unconfirmed' && delivery !== 'invalidated')
+    || (delivery === 'waiting') !== (request.state === 'pending')) throw new WorkbenchError('invalid_workbench_response');
+  const question = object(request.questions[0]);
+  const choices = question.choices;
+  if (!readableInput(question.prompt, 4096) || (question.kind === 'text'
+    ? choices !== undefined || question.multiple !== undefined
+    : question.kind !== 'select' || !Array.isArray(choices) || choices.length < 2 || choices.length > 4
+      || !choices.every(v => readableInput(v, 256)) || new Set(choices).size !== choices.length
+      || (question.multiple !== undefined && typeof question.multiple !== 'boolean'))) {
+    throw new WorkbenchError('invalid_workbench_response');
+  }
+  const item: WorkQuestion = {
+    id: identifier(request.id), questionId: identifier(question.id), projectId: identifier(scope.project_id),
+    attemptId: identifier(request.attempt_id), runId: identifier(request.run_id), expiresAt, delivery,
+    prompt: question.prompt, choices: Array.isArray(choices) ? choices : [], multiple: question.multiple === true,
+    takeover: row.takeover,
+  };
+  if (row.responded_by !== undefined) {
+    const when = usageTime(row.responded_at);
+    if (!when || delivery === 'waiting') throw new WorkbenchError('invalid_workbench_response');
+    item.respondedBy = identifier(row.responded_by);
+    item.respondedAt = when;
+  } else if (delivery !== 'waiting' && delivery !== 'invalidated') throw new WorkbenchError('invalid_workbench_response');
+  const path = '/v1/organizations/' + identifier(scope.organization_id) + '/projects/' + item.projectId + '/input-requests/' + item.id + '/responses';
+  return { item, path, revision: configurationNumber(request.revision, 1),
+    binding: { platform_epoch: identifier(lease.platform_epoch), lease_generation: configurationNumber(lease.lease_generation, 1) } };
+}
+
 function parseApproval(raw: unknown) {
   const row = object(raw);
   const request = object(row.request);
@@ -621,6 +663,8 @@ export class DesktopWorkbench {
   private readonly terminalReaders = new Map<string, string>();
   private approvals = new Map<string, { item: ToolApproval; path: string; revision: number;
     binding: { platform_epoch: string; lease_generation: number } }>();
+  private questions = new Map<string, ReturnType<typeof parseQuestion>>();
+  private questionRead = 0;
   private approvalRead = 0;
   private readonly managedTargets = new Map<string, string>();
   private readonly changingAdmission = new Set<string>();
@@ -657,6 +701,7 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.targets.clear();
     this.branches.clear();
+    this.questions.clear();
     this.approvals.clear();
     this.managedTargets.clear();
     this.projectScopes.clear();
@@ -681,6 +726,10 @@ export class DesktopWorkbench {
       cache: 'no-store',
     });
     if (response.status === expectedStatus) return response;
+    if (response.status === 410 && path.includes('/input-requests/')) {
+      await response.body?.cancel();
+      throw new WorkbenchError('input_expired');
+    }
     if (response.status === 410 && path.includes('/approvals/')) {
       await response.body?.cancel();
       throw new WorkbenchError('approval_expired');
@@ -1127,6 +1176,50 @@ export class DesktopWorkbench {
     const branch = typeof expected === 'string' ? this.branches.get(expected)?.target : undefined;
     if (!branch || branch.id !== id || projectPath(branch) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
     return branch;
+  }
+
+  listQuestions(cursor: unknown) {
+    return this.result(async () => {
+      const read = ++this.questionRead;
+      await this.negotiate();
+      const data = await this.request('/v1/workbench/input-requests?' + directoryQuery(cursor), 200);
+      if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
+      const page = new Map<string, ReturnType<typeof parseQuestion>>();
+      const items = data.items.map(raw => {
+        const entry = parseQuestion(raw);
+        page.set(entry.item.id, entry);
+        return entry.item;
+      });
+      const nextCursor = directoryCursor(cursor, items.map(a => a.id), data.next_cursor ?? null);
+      if (read !== this.questionRead || this.signal.signal.aborted) throw new WorkbenchError('input_expired');
+      this.questions = page;
+      return { items, nextCursor };
+    });
+  }
+
+  answerQuestion(id: unknown, questionId: unknown, answer: unknown, reason: unknown, key: unknown) {
+    return this.result(async () => {
+      const entry = typeof id === 'string' ? this.questions.get(id) : undefined;
+      if (!entry || entry.item.delivery !== 'waiting' || entry.item.questionId !== questionId
+        || Date.parse(entry.item.expiresAt) <= Date.now()) throw new WorkbenchError('input_expired');
+      const { choices, multiple, takeover } = entry.item;
+      const valid = !choices.length ? readableInput(answer, 8192) : multiple
+        ? Array.isArray(answer) && answer.length > 0 && answer.length <= choices.length
+          && new Set(answer).size === answer.length && answer.every(v => choices.includes(v))
+        : typeof answer === 'string' && choices.includes(answer);
+      if (!valid || (takeover ? !readableInput(reason, 512) : reason !== '')) throw new WorkbenchError('invalid_input');
+      const receipt = await this.request(entry.path, 202, {
+        method: 'POST', headers: { 'idempotency-key': identifier(key), 'content-type': 'application/json' },
+        body: JSON.stringify({ attempt_id: entry.item.attemptId, binding: entry.binding,
+          expected_request_revision: entry.revision, answers: [{ question_id: questionId, value: answer }],
+          ...(takeover ? { takeover_reason: reason } : {}) }),
+      });
+      if (receipt.interaction_id !== id || receipt.run_id !== entry.item.runId || receipt.decision_status !== 'accepted'
+        || !usageTime(receipt.accepted_at)) throw new WorkbenchError('invalid_workbench_response');
+      const commandId = identifier(receipt.command_id);
+      this.questions.delete(entry.item.id);
+      return { commandId };
+    });
   }
 
   listApprovals(cursor: unknown) {

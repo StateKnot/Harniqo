@@ -472,3 +472,45 @@ test('approval IPC only responds to a read, unexpired item and binds the exact d
   assert.equal(posts, 2);
   client.close();
 });
+
+test('question answers stay bound to the selected prompt and reuse the receipt key on transport failure', async () => {
+  const binding = { platform_epoch: revision, lease_generation: 7 };
+  let posts = 0;
+  let live = true;
+  const transport: typeof fetch = async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (pathname === '/v1/workbench/input-requests') return Response.json({ items: [{ delivery: 'waiting', takeover: true, request: {
+      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+      revision: 2, runtime_instance_id: deployment, expires_at: new Date(Date.now() + (live ? 20_000 : -10)).toISOString(),
+      questions: [{id: otherSession, kind: 'select', choices: ['A','B'], prompt: '格式'}], state: 'pending',
+    } }] });
+    posts++;
+    assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/input-requests/' + key + '/responses');
+    assert.equal(init?.method, 'POST');
+    assert.equal(new Headers(init?.headers).get('idempotency-key'), deployment);
+    assert.deepEqual(JSON.parse(String(init?.body)), { binding, attempt_id: firstSession, expected_request_revision: 2,
+      answers: [{question_id: otherSession, value: 'A'}], takeover_reason: '交接' });
+    if (posts === 1) throw Error('lost response');
+    return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+      accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+  };
+  const client = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, transport, build);
+  const send = (answer = 'A', reason = '交接', id = otherSession) => client.answerQuestion(key,id,answer,reason,deployment);
+  const expired = { ok: false, error: 'input_expired' };
+  assert.deepEqual(await send(),expired);
+  assert.equal((await client.listQuestions(undefined)).ok,true);
+  assert.deepEqual(await send('A','交接',firstSession),expired);
+  assert.equal((await send('X')).ok,false);
+  assert.equal((await send('B',' ')).ok,false);
+  assert.equal(posts,0);
+  assert.equal((await send()).ok,false);
+  assert.deepEqual(await send(),{ok:true,commandId:otherSession});
+  assert.deepEqual(await send(),expired);
+  live=false;
+  assert.equal((await client.listQuestions(undefined)).ok,true);
+  assert.deepEqual(await send(),expired);
+  assert.equal(posts,2);
+  client.close();
+});

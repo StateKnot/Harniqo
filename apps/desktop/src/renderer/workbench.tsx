@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
 import type { BranchRequest, SessionBranch, HarnessUploadProgress, HarnessArtifact, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
@@ -192,7 +193,8 @@ export function Workbench() {
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
   const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
-  const changedSession = !!(draft || files.length) && draftSession !== deployment?.sessionId;
+  const hasDraft = !!(draft || files.length);
+  const changedSession = hasDraft && draftSession !== deployment?.sessionId;
   const canSubmit = !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
   const stop = selection ? stops[selection.id] : undefined;
   const canStop = deployment?.canStop === true && !!run?.revision && !isTerminal(run.state)
@@ -222,15 +224,18 @@ export function Workbench() {
       }
       const { deployments } = result;
       setCatalog({ status: 'loaded', deployments });
-      const selected = deployments.some(item => item.id === deploymentId) ? deploymentId
-        : deployments.length === 1 ? deployments[0]?.id ?? '' : '';
-      if (selected !== deploymentId) changeDeployment(selected);
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
   }, [catalogAttempt]);
+
+  useEffect(() => {
+    if (catalog.status !== 'loaded' || hasDraft || submitting || root || switching || fileBusy) return;
+    const selected = catalog.deployments.length === 1 ? catalog.deployments[0]!.id : '';
+    if (selected !== deploymentId) void changeDeployment(selected);
+  }, [catalog]);
 
   useEffect(() => {
     if (!deploymentId || !deployment) return;
@@ -255,7 +260,7 @@ export function Workbench() {
   }, [deploymentId, deployment?.sessionId, historyAttempt]);
 
   async function changeDeployment(id: string) {
-    if (id === deploymentId || fileBusy) return;
+    if (id === deploymentId || fileBusy || submitting) return;
     setFileBusy(true);
     const cleared = await window.harniqo.clearHarnessFiles().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
     setFileBusy(false);
@@ -438,17 +443,26 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
       <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
+        <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
+        <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
+        {files.map(file => <bdi key={file.handle}>{file.name}</bdi>)}
+        {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+        <button type="button" disabled={fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
+      </div>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form">
         <label htmlFor="harness-deployment">Harness 部署</label>
-        <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || !!(branch && (draft || files.length))} required onChange={event => changeDeployment(event.currentTarget.value)}>
+        <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
           {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
+        {hasDraft && deployment && <small>切换部署前请先提交或清空草稿和附件。</small>}
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
         {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
           rejected={execution.status === 'rejected'} />}

@@ -1,5 +1,5 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
-import { validOutputApproval, type HermesApproval } from '../../../packages/adapters/hermes/adapter.ts';
+import { validOutputApproval, validQuestion, type HermesQuestion, type HermesApproval } from '../../../packages/adapters/hermes/adapter.ts';
 import { Readable } from 'node:stream';
 import { type ObjectStore, ObjectStoreError } from '../workbench-assets/object-store.ts';
 import { checkedBytes } from '../workbench-assets/store.ts';
@@ -34,6 +34,10 @@ const artifactDeclaration=contractValidator<LeaseRequest & {files:ExecutionFile[
 const artifactReceipt=contractValidator('RunnerArtifactReceipt');
 const runnerComplete = contractValidator<LeaseRequest & { result: Parameters<typeof completeAssignment>[7] }>('RunnerCompleteRequest');
 const runnerStarted = contractValidator<LeaseRequest & { native_run_id: string; native_session_id: string }>('RunnerStartedRequest');
+const questionRequest = contractValidator<LeaseRequest & {
+  native_run_id: string; prompt?: HermesQuestion; received_command_id?: string;
+}>('RunnerQuestionRequest');
+const questionReceipt = contractValidator('RunnerQuestionReceipt');
 const approvalRequest = contractValidator<LeaseRequest & {
   native_run_id: string; prompt?: HermesApproval; received_command_id?: string;
 }>('RunnerApprovalRequest');
@@ -239,6 +243,16 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
         .upload(assets,id(req.params,'file_id'),req.body as AsyncIterable<Uint8Array>,size,signal);
       return reply.code(204).send();
     });
+  });
+  app.post(path + 'question', { bodyLimit: 65536 }, async req => {
+    const b = req.body;
+    if (!questionRequest(b) || (b.prompt && !validQuestion(b.prompt))) fail('VALIDATION_FAILED');
+    const { rows } = await db.query<{ receipt: unknown }>(
+      'SELECT harniqo.runner_question($1,$2,$3,$4,$5,$6,$7,$8,$9) AS receipt',
+      [peer(req), epoch, b.build_id, policy, id(req.params), JSON.stringify(b.binding), b.native_run_id,
+        b.prompt ? JSON.stringify(b.prompt) : null, b.received_command_id ?? null]);
+    const receipt = rows[0]?.receipt;
+    return questionReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
   });
   app.post(path + 'approval', { bodyLimit: 8192 }, async req => {
     const b = req.body;

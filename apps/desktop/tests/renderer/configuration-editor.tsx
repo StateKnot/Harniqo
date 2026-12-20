@@ -35,8 +35,9 @@ let startKey = '';
 let starts = 0;
 let readyOnRead = false;
 let cleanupCalls = 0;
-const api: Pick<DesktopInterface, 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+const api: Pick<DesktopInterface, 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
   listPreparationMembers: async () => ({ ok: true, members: [member], nextCursor: null }),
   listDeploymentPreparations: async () => ({ ok: true, preparations: [], nextCursor: null }), // Newly allocated UUID is outside this page.
@@ -169,7 +170,8 @@ async function run() {
   const sessionRefresh = await replaceSession();
   const branch = await branchSession();
   const approvals = await approveOutputs();
-  return { approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const questions = await answerInputs();
+  return { questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -484,11 +486,12 @@ async function executionIdentity() {
 
 async function replaceSession() {
   const tree = createRoot(root);
+  let available = deploymentId;
   let current = sessionId;
   const next = crypto.randomUUID();
   const sent:string[] = [];
   const extra:Partial<DesktopInterface> = {
-    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',sessionId:current,projectId}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{id:available,name:'Hermes',harness:'hermes',sessionId:current,projectId}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     startHarnessRun:async(_deployment,input,_key,_handles,expected)=>{
       sent.push(expected + '/' + input);
@@ -503,6 +506,11 @@ async function replaceSession() {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'保留草稿');
   input.dispatchEvent(new Event('input',{bubbles:true}));
   await until('draft bound to session',enabled);
+  available=crypto.randomUUID();
+  click('刷新部署');
+  await until('lost deployment keeps draft',()=>textIncludes('原部署已不可用') &&
+    root.querySelector<HTMLTextAreaElement>('[aria-label="原部署草稿"]')?.value==='保留草稿' && !enabled());
+  available=deploymentId;
   current=next;
   click('刷新部署');
   await until('session replacement blocks stale draft',()=>textIncludes(next) && textIncludes('当前会话已变更') && !enabled());
@@ -647,6 +655,57 @@ async function approveOutputs() {
   click('仅允许本次写入');
   await until('native receipt and expiry', () => textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
   if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
+  tree.unmount();
+  return true;
+}
+
+async function answerInputs() {
+  const tree = createRoot(root);
+  const first = { id: crypto.randomUUID(), questionId: crypto.randomUUID(), runId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(), projectId, expiresAt: new Date(Date.now() + 35_000).toISOString(),
+    prompt: '请填写标题', choices: [], multiple: false, takeover: false, delivery: 'waiting' as const };
+  const second = { ...first, id: crypto.randomUUID(), questionId: crypto.randomUUID(),
+    prompt: '请选择格式', choices: ['文本','PDF'], multiple: true, takeover: true };
+  const keys: string[] = [];
+  const extra: Partial<DesktopInterface> = {
+    listQuestions: async () => ({ ok: true, nextCursor: null, items: keys.length < 2 ? [first] :
+      keys.length === 2 ? [second] : [{ ...second, delivery: 'received', respondedBy: member },
+        { ...first, expiresAt: new Date(Date.now() - 1000).toISOString() }] }),
+    answerQuestion: async (id, questionId, value, reason, key) => {
+      if (keys.length < 2) {
+        if (id !== first.id || questionId !== first.questionId || value !== '分析结果' || reason) throw Error('text scope');
+      } else if (id !== second.id || questionId !== second.questionId || JSON.stringify(value) !== '["文本","PDF"]'
+        || reason !== '值班交接') throw Error('takeover');
+      keys.push(key);
+      if (keys.length === 1) return { ok: false, error: 'business_unavailable' };
+      return { ok: true, commandId: crypto.randomUUID() };
+    },
+  };
+  Object.assign(api, extra);
+  tree.render(<Workbench />);
+  const enabled = (label: string) => Array.from(root.querySelectorAll('button')).some(b => b.textContent === label && !b.disabled);
+  const fill = (label: string, value: string) => {
+    const input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="'+label+'"]')!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  await until('question shown', () => textIncludes(first.prompt) && textIncludes(first.runId));
+  if (enabled('提交回答')) throw Error('empty response allowed');
+  fill('回答内容','分析结果');
+  await until('answer enabled', () => enabled('提交回答'));
+  click('提交回答');
+  await until('answer retained', () => enabled('提交回答') && textIncludes('已保留草稿')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  click('提交回答');
+  await until('separate takeover', () => textIncludes(second.prompt) && !textIncludes(first.prompt));
+  if (keys[0] !== keys[1]) throw Error('duplicate submission');
+  root.querySelectorAll<HTMLInputElement>('.question-answer input').forEach(input => input.click());
+  if (enabled('接管并回答')) throw Error('reason required');
+  fill('接管理由','值班交接');
+  await until('takeover enabled', () => enabled('接管并回答'));
+  click('接管并回答');
+  await until('received and expired', () => textIncludes('执行端已接收回答') && textIncludes('已过期'));
+  if (textIncludes('提交回答') || keys.length !== 3 || keys[2] === keys[0]) throw Error('expired or reused');
   tree.unmount();
   return true;
 }

@@ -150,6 +150,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
       './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
       './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
+      './workbench-store/048-clarifications.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -251,6 +252,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await mkdir(stateDirectory, { mode: 0o700 });
     initializeConnectorState(stateDirectory);
     let starts = 0;
+    let question: import('@harniqo/hermes-adapter').HermesQuestion | undefined = {
+      promptId: randomBytes(16).toString('hex'), generation: 1, question: '选择格式', choices: ['PDF','文本'], multiple: true };
     let waiting: import('@harniqo/hermes-adapter').HermesApproval | undefined;
     const deliveries: string[] = [];
     const nativeRunId = 'run_' + randomBytes(16).toString('hex');
@@ -372,7 +375,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           }
           return { resolved: true };
         },
+        async answerQuestion(id, _session, prompt, answer) {
+          assert.equal(id,nativeRunId);
+          assert.deepEqual(prompt,question);
+          assert.deepEqual(answer,['文本','PDF']);
+          question=undefined;
+          return {resolved:true};
+        },
         async inspect(id, nativeSessionId) {
+          if (question) return {nativeRunId:id,nativeSessionId,status:'running',question};
           assert.equal(writerStopped, false, 'stopped native API is unavailable; use its durable result');
           if (waiting) return { nativeRunId: id, nativeSessionId, status: 'waiting_for_approval', approval: waiting };
           return { nativeRunId: id, nativeSessionId, status: 'completed', output: fixtureReply };
@@ -577,7 +588,79 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         }
         throw new Error('approval_missing');
       };
+      const inputInbox='/v1/workbench/input-requests';
+      const getQuestions=async(token:string)=>{
+        const page=await http(inputInbox,token);
+        assert.equal(page.status,200);
+        return (await page.json() as {items:{request:Pick<Pending,'id'|'attempt_id'|'binding'|'revision'> &
+          {questions:[{id:string}]};delivery:string;takeover:boolean}[]}).items;
+      };
+      for(let i=0;i<90 && !(await getQuestions(bearer)).length;i++) await new Promise(resolve=>setTimeout(resolve,100));
+      const current=(await getQuestions(bearer))[0]!;
+      assert.ok(current,'question missing');
+      await stopWorkerProcess('SIGKILL');
+      const q=current.request;
+      assert.equal(current.takeover,false);
+      assert.deepEqual(await getQuestions(otherPrincipal),[]);
+      assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),
+        {run:{state:'waiting_input'},pending_inputs:[q]});
+      const respond=projectPath+'/input-requests/'+q.id+'/responses';
+      const response={attempt_id:q.attempt_id,binding:q.binding,expected_request_revision:q.revision,
+        answers:[{question_id:q.questions[0].id,value:['文本','PDF']}]};
+      assert.equal((await http(respond,otherPrincipal,response,randomUUID())).status,403);
+      const manage=async(enabled:boolean)=>sql`UPDATE harniqo.project_memberships SET can_manage_deployments=${enabled}
+        WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(owner);
+      await manage(true);
+      assert.equal((await getQuestions(otherPrincipal))[0]!.takeover,true);
+      assert.equal((await http(respond,otherPrincipal,response,randomUUID())).status,400);
+      // Keep the worker offline while checking takeover and invalidation against the same question.
+      await owner.transaction().execute(async tx => {
+        await sql`SELECT set_config('app.organization_id',${organizationId},true),
+          set_config('app.principal_id',${otherPrincipalId},true)`.execute(tx);
+        for (const scenario of ['expiry','revocation','changed','stop','takeover']) {
+          await sql`SAVEPOINT question_fence`.execute(tx);
+          if (scenario === 'expiry') await sql`UPDATE harniqo.input_requests SET expires_at=clock_timestamp()-interval '1 second'
+            WHERE id=${q.id}`.execute(tx);
+          const payload = JSON.stringify({...response,takeover_reason:'值班交接'});
+          const result = await sql<{value:unknown}>`SELECT harniqo.answer_input(${projectId},${q.id},
+            ${randomUUID()},${payload}::jsonb) AS value`.execute(tx);
+          if (scenario === 'expiry') assert.equal(result.rows[0]!.value,'INTERACTION_EXPIRED');
+          else {
+            assert.partialDeepStrictEqual(result.rows[0]!.value,{decision_status:'accepted'});
+            if (scenario === 'revocation') {
+              for (const value of [false,true]) await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=${value}
+                WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(tx);
+            }
+            if (scenario === 'stop') await sql`UPDATE harniqo.runs SET state='stopping' WHERE id=${receipt.run_id}`.execute(tx);
+          }
+          const observed = scenario === 'changed' ? {...question,choices:['PDF','CSV']} : question;
+          const dispatch = async () => (await sql<{value:unknown}>`SELECT harniqo.sync_input(${receipt.run_id},
+            ${q.attempt_id},${nativeRunId},${JSON.stringify(observed)}::jsonb,NULL) AS value`.execute(tx)).rows[0]!.value;
+          if (scenario === 'takeover') {
+            assert.partialDeepStrictEqual(await dispatch(),{answer:['文本','PDF']});
+            const audit = await sql<{actor:string;takeover_reason:string}>`SELECT actor,takeover_reason FROM harniqo.input_audit
+              WHERE request_id=${q.id} AND action='dispatched'`.execute(tx);
+            assert.deepEqual(audit.rows,[{actor:otherPrincipalId,takeover_reason:'值班交接'}]);
+          }
+          assert.equal(await dispatch(),null);
+          await sql`ROLLBACK TO SAVEPOINT question_fence`.execute(tx);
+        }
+      });
+      await manage(false);
+      for(const mismatch of [{attempt_id:randomUUID()},{binding:{...q.binding,lease_generation:q.binding.lease_generation+1}},
+          {answers:[{question_id:randomUUID(),value:['PDF']}]}])
+        assert.equal((await http(respond,bearer,{...response,...mismatch},randomUUID())).status,410);
+      for(const value of ['文本',['invalid'],['PDF','PDF']])
+        assert.equal((await http(respond,bearer,{...response,answers:[{question_id:q.questions[0].id,value}]},randomUUID())).status,400);
+      const inputKey=randomUUID();
+      const accepted=await http(respond,bearer,response,inputKey);
+      assert.equal(accepted.status,202);
+      assert.deepEqual(await (await http(respond,bearer,response,inputKey)).json(),await accepted.json());
+      assert.equal((await http(respond,bearer,response,randomUUID())).status,410);
+      assert.equal((await getQuestions(bearer))[0]!.delivery,'accepted');
+      startWorkerProcess();
       const firstApproval = await pollApproval();
+      assert.equal((await getQuestions(bearer))[0]!.delivery,'received');
       await stopWorkerProcess('SIGKILL');
       assert.deepEqual(await pollApproval(), firstApproval);
       assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });

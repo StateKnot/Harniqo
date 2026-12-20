@@ -102,6 +102,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const nativeId='run_'+randomBytes(16).toString('hex');
     const cancellableId='run_'+randomBytes(16).toString('hex');
     let starts=0,stops=0,cancelProofRequests=0;
+    let question: import('@harniqo/hermes-adapter').HermesQuestion | undefined={
+      promptId:randomBytes(16).toString('hex'),generation:1,question:'输入标题',choices:[],multiple:false};
     let approval: import('@harniqo/hermes-adapter').HermesApproval | undefined;
     const decisions: string[] = [];
     let confirmCancelledWriter=false,allowCompletion=false,stopRequested=false;
@@ -160,7 +162,15 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
           approval=undefined;
           return {resolved:true};
         },
+        answerQuestion:async(id,_session,prompt,value)=>{
+          assert.equal(id,nativeId);
+          assert.deepEqual(prompt,question);
+          assert.equal(value,'明细');
+          question=undefined;
+          return {resolved:true};
+        },
         inspect:async(nativeRunId,nativeSessionId)=>approval ? {nativeRunId,nativeSessionId,status:'waiting_for_approval',approval}
+          : question ? {nativeRunId,nativeSessionId,status:'running',question}
           : nativeRunId===cancellableId && stopRequested
           ? {nativeRunId,nativeSessionId,status:'cancelled',tokens:{input:7}}
           : nativeRunId===cancellableId || !allowCompletion ? {nativeRunId,nativeSessionId,status:'running'}
@@ -235,12 +245,21 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       [scope.organizationId,scope.projectId,scope.principalId]);
     await client(env.projectUrl+'/approvals/'+requestApproval.id+'/responses',{decision:'allow',attempt_id:requestApproval.attempt_id,
       parameters_sha256:requestApproval.parameters_sha256,expected_request_revision:requestApproval.revision,binding:requestApproval.binding},202);
+    await progress('Runner asks a question',async()=>(await client(runUrl)).run.state==='waiting_input');
+    const [inputRequest]=(await client(runUrl)).pending_inputs;
+    assert.equal(inputRequest.questions[0].prompt,'输入标题');
+    await client(env.projectUrl+'/input-requests/'+inputRequest.id+'/responses',{attempt_id:inputRequest.attempt_id,
+      binding:inputRequest.binding,expected_request_revision:inputRequest.revision,
+      answers:[{question_id:inputRequest.questions[0].id,value:'明细'}]},202);
     await progress('in-progress tool and text before native completion',async()=>{
       const events=(await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100')).events;
       return events.some((e:{source?:{type:string}})=>e.source?.type==='tool.completed');
     });
     assert.equal((await client(runUrl)).run.state,'running');
     assert.deepEqual(decisions,['allow']);
+    assert.equal(question,undefined);
+    const answered=await owner.query('SELECT action FROM harniqo.input_audit WHERE request_id=$1 ORDER BY seq',[inputRequest.id]);
+    assert.deepEqual(answered.rows.map(x=>x.action),['pending','answered','dispatched','received']);
     const audit=await owner.query('SELECT action FROM harniqo.output_approval_audit WHERE approval_id=$1 ORDER BY seq',[requestApproval.id]);
     assert.deepEqual(audit.rows.map(x=>x.action),['pending','allowed','dispatched','received']);
     await owner.query('UPDATE harniqo.project_memberships SET can_approve=false WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3',

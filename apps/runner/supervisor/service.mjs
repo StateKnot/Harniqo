@@ -11,6 +11,7 @@ import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
 const validateMetadata = contractValidator('PlatformMetadata');
+const validateQuestion = contractValidator('RunnerQuestionReceipt');
 const validateApproval = contractValidator('RunnerApprovalReceipt');
 const validateAssignment = contractValidator('Assignment');
 const contractVersion = '0.1.0';
@@ -125,6 +126,11 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
           if (pending.length && (await missing()).length) throw Error('artifact_ack_unconfirmed');
         },
         input:()=>call(base+'input',leaseRequest,{signal:op}),
+        question:async(native_run_id,prompt,received_command_id)=>{
+          const receipt=await call(base+'question',{...leaseRequest,native_run_id,prompt,received_command_id},{signal:op});
+          if (!validateQuestion(receipt) || receipt.native_run_id!==native_run_id) throw Error('invalid_question_ack');
+          return receipt.dispatch;
+        },
         approval:async(native_run_id,prompt,received_command_id)=>{
           const receipt=await call(base+'approval',{...leaseRequest,native_run_id,prompt,received_command_id},{signal:op});
           if (!validateApproval(receipt) || receipt.native_run_id!==native_run_id) throw Error('invalid_approval_ack');

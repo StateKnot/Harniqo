@@ -103,7 +103,7 @@ export async function acknowledgePublishedArtifacts(config, a, local, connector,
 
 // Perform at most one durable native transition. Native start is preceded by a durable intent;
 // a lost response is recovered read-only from the existing connector's per-Attempt journal.
-export async function stepHermes({config, a, local, save, input, readInputFile, publish, sendEvents, started, approval, connector, signal, stopping=false}) {
+export async function stepHermes({config, a, local, save, input, readInputFile, publish, sendEvents, started, approval, question, connector, signal, stopping=false}) {
   const progress={a,local,send:sendEvents,save};
   if (!stopping && local.pendingEvents) await flushProgress(progress);
   const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
@@ -188,6 +188,11 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
     return;
   }
   const run=await execution.hermes.inspect(local.nativeRunId,id.nativeSessionId,signal);
+  if (local.awaitingInput && !run.question) {
+    await question(local.nativeRunId);
+    delete local.awaitingInput;
+    save(local);
+  }
   if (run.status==='waiting_for_approval' && run.approval && execution.hermes.respondApproval) {
     // Persist only the need to reconcile. Never spool an allow for replay.
     if (!local.awaitingApproval) { local.awaitingApproval=true; save(local); }
@@ -208,6 +213,19 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
     save(local);
   }
   if (run.status==='waiting_for_approval') return;
+  if (run.status==='running' && run.question) {
+    if (!execution.hermes.answerQuestion) throw Error('invalid_question_ack');
+    if (!local.awaitingInput) { local.awaitingInput=true; save(local); }
+    const prompt=run.question;
+    const dispatch=await question(local.nativeRunId,prompt);
+    if (!dispatch) return;
+    if (dispatch.promptId!==prompt.promptId || dispatch.generation!==prompt.generation ||
+        Date.now()>=dispatch.expiresAtMs) throw Error('invalid_question_ack');
+    const result=await execution.hermes.answerQuestion(local.nativeRunId,id.nativeSessionId,prompt,
+      dispatch.answer,dispatch.expiresAtMs,signal);
+    if (result.resolved) await question(local.nativeRunId,undefined,dispatch.commandId);
+    return;
+  }
   if (await followProgress(progress,execution,signal)) return;
   if (run.status !== 'completed' && run.status !== 'failed') return;
   local.result=await naturalResult(a,local,execution,run,signal,publish);

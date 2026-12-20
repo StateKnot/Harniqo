@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { HermesAdapter, HermesRun } from '@harniqo/hermes-adapter';
 import {
   authorizeStart, beginProvisioning, cancelUnstartedAssignment, HermesExecutionError, isHermesJob, markReconciling, readAssignedRun,
-  syncApproval, recordStarted, recordTerminal, recordNativeEvents, refuseMissingSession,
+  syncQuestion, syncApproval, recordStarted, recordTerminal, recordNativeEvents, refuseMissingSession,
 } from './store.ts';
 import type { AssignmentIdentity, Db } from './store.ts';
 
@@ -191,6 +191,10 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
       return reconcile('native_run_identity_mismatch');
     }
     if (run.stop_requested && native.status !== 'completed' && native.status !== 'failed') return await stop(native);
+    if (run.state === 'waiting_input' && (native.status !== 'running' || !native.question)) {
+      await syncQuestion(db, identity, run.nativeRunId);
+      return 'pending';
+    }
     if (native.status === 'waiting_for_approval') {
       if (!native.approval || !hermes.respondApproval) {
         if (run.state === 'waiting_approval') await syncApproval(db, identity, run.nativeRunId);
@@ -208,6 +212,18 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     }
     if (run.state === 'waiting_approval') {
       await syncApproval(db, identity, run.nativeRunId);
+      return 'pending';
+    }
+    if (native.status === 'running' && native.question) {
+      if (!hermes.answerQuestion) return 'pending';
+      const dispatch = await syncQuestion(db, identity, run.nativeRunId, native.question);
+      if (dispatch && dispatch.promptId === native.question.promptId && dispatch.generation === native.question.generation) {
+        try {
+          const ack = await hermes.answerQuestion(run.nativeRunId, identity.nativeSessionId,
+            native.question, dispatch.answer, dispatch.expiresAtMs, operation);
+          if (ack.resolved) await syncQuestion(db, identity, run.nativeRunId, undefined, dispatch.commandId);
+        } catch { /* A missing receipt is not permission to answer again. */ }
+      }
       return 'pending';
     }
     if (execution.readNativeEvents && !run.stop_requested
