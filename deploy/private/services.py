@@ -183,8 +183,8 @@ def provision(root, site, admin):
         print(f"{policy} TTL {auth['lease_duration']}s")
 
 
-def model(root, site, admin, route, action):
-    require(action in ('model-import', 'model-grant'), 'unsupported model action')
+def model(root, site, admin, route, action, certificate=None):
+    require(action in ('model-import', 'model-grant', 'model-bind', 'model-unbind'), 'unsupported model action')
     fields = {'providerBase', 'endpointRef', 'secretRef'}
     require(set(route) == (fields | {'key'} if action == 'model-import' else fields), 'unexpected model fields')
     base = route['providerBase']
@@ -197,6 +197,21 @@ def model(root, site, admin, route, action):
         ids[key] = route[key]
     suffix = 'harniqo/models/'+'/'.join(ids.values())
     path = 'secret/data/'+suffix
+    if action in ('model-bind', 'model-unbind'):
+        require(isinstance(certificate, bytes) and re.fullmatch(
+            rb'-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?', certificate),
+            'expected one public gateway certificate')
+        pem = certificate.decode('ascii')
+        fingerprint = sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+        binding = sha256((path+'/'+fingerprint).encode()).hexdigest()
+        role = 'auth/harniqo-gateway/certs/'+binding
+        if action == 'model-unbind':
+            request(root, site, role, admin, method='DELETE')
+            return
+        check = subprocess.run(['openssl', 'x509', '-noout', '-checkend', '60', '-ext', 'basicConstraints,extendedKeyUsage'],
+                               env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, input=certificate,
+                               check=True, stdout=subprocess.PIPE).stdout
+        require(b'CA:FALSE' in check and b'TLS Web Client Authentication' in check, 'client leaf required')
     config = request(root, site, 'secret/config', admin)['data']
     require(config['cas_required'] and config['max_versions'] == 1, 'expected dedicated KV v2')
     if action == 'model-import':
@@ -212,6 +227,23 @@ def model(root, site, admin, route, action):
     policy = 'harniqo-model-'+sha256(path.encode()).hexdigest()
     acl = {'path': {path: {'capabilities': ['read']}}}
     request(root, site, 'sys/policies/acl/'+policy, admin, dict(policy=json.dumps(acl)))
+    if action == 'model-bind':
+        mounts = request(root, site, 'sys/auth', admin)['data']
+        mount = 'harniqo-gateway/'
+        if mount not in mounts:
+            request(root, site, 'sys/auth/harniqo-gateway', admin, dict(type='cert'))
+        else:
+            require(mounts[mount]['type'] == 'cert', 'gateway auth path already occupied')
+        request(root, site, role, admin, dict(certificate=pem, token_policies=[policy],
+                token_no_default_policy=True, token_num_uses=1, token_ttl='60s', token_max_ttl='60s'))
+        public = dict(kind='harniqo.openbao.gateway.v1', **ids, providerBase=base, origin=origin(site),
+                      ca=(root/'bao.pem').read_text(), fingerprint=fingerprint, binding=binding)
+        with tempfile.NamedTemporaryFile(dir=root, delete=False) as file:
+            file.write(json.dumps(public, indent=2).encode())
+        name = binding+'.binding.json'
+        os.replace(file.name, root/name)
+        print(name)
+        return
     auth = request(root, site, 'auth/token/create-orphan', admin, dict(
         policies=[policy], no_default_policy=True, ttl='1h', renewable=False, display_name=policy))['auth']
     grant = dict(kind='harniqo.openbao.model.v1', **ids, providerBase=base, origin=origin(site),

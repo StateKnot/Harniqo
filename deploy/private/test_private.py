@@ -11,6 +11,7 @@ from uuid import uuid4
 from unittest.mock import patch
 import bundle
 import control
+import gateway
 
 HERE = Path(__file__).resolve().parent
 
@@ -118,6 +119,27 @@ class Installation(unittest.TestCase):
         self.assertNotEqual(subprocess.run([*cmd, 'execution'], timeout=10).returncode, 0)
         self.assertEqual((self.root/'ticket').read_bytes(), ticket)
         self.assertFalse((self.root/'state').exists())
+
+    def test_gateway_link(self):
+        unit = gateway.link('192.0.2.10', 22, 'harniqo_link', 10091, 10052)
+        for port in (10091, 10052):
+            self.assertIn(f'-L 127.0.0.1:{port}:127.0.0.1:{port}', unit)
+        self.assertIn('StrictHostKeyChecking=yes', unit)
+        self.assertIn('ExitOnForwardFailure=yes', unit)
+        for host, user, port in [('0.0.0.0','user',10091), ('192.0.2.10','root',10091),
+                                 ('192.0.2.10','user\nExecStart=',10091),('192.0.2.10','user',10052),
+                                 ('192.0.2.10','user',10023),('192.0.2.10','user',10101)]:
+            with self.assertRaises(ValueError):
+                gateway.link(host, 22, user, port, 10052)
+        if sys.platform == 'linux' and shutil.which('systemd-analyze'):
+            path = self.root/'harniqo-private-link.service'
+            path.write_text(unit+'\n')
+            subprocess.run(['systemd-analyze','verify','--man=no',path],check=True)
+        if shutil.which('ssh'):
+            command = next(line for line in unit.splitlines() if line.startswith('ExecStart='))[10:]
+            checked = subprocess.run(['ssh','-G',*command.replace('%d', '/run/credentials').split()[1:]],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            self.assertEqual(checked.stdout.count(b'localforward '), 2)
 
     def test_configuration_scope(self):
         for overrides in ({'objects': {'port': 10051, 'bucket': 'abc'}},

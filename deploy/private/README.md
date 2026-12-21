@@ -2,7 +2,7 @@
 
 M7-01 开发中的安装入口。适用于客户边界内的单控制节点、独立受控 Linux 执行节点和独立评分身份。各节点使用 Ubuntu 24.04 x86_64。控制节点提供 PostgreSQL 17、数据库队列、API、Harbor 批测调度、Runner mTLS API、可选 HTTP 发现和可选独立 Keycloak。数据保留在客户环境。此拓扑存在单节点故障窗口。
 
-默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。当前 OpenBao 接入覆盖本机 MCP 成员授权和宿主模型网关的短期授权。跨主机投放、自动换发和执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
+默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。OpenBao 覆盖本机 MCP 成员授权和宿主模型网关的按需授权。独立网关可经受限 SSH 转发访问控制节点。执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
 
 ## 组装和传递
 
@@ -83,10 +83,10 @@ python3 -B deploy/private/control.py diagnose
 
 ### 授权模型网关
 
-适用于能在本机回环访问本站 OpenBao 的受信任宿主网关。先完成 `bao-provision` 和项目模型配置审批。以下操作只在站点控制机执行。使用获批的操作员令牌文件。导入需要读取专用 KV 配置及创建目标密钥的权限，签发另需读取该密钥的元数据、配置对应 ACL 和创建受限孤立令牌的权限。分开保管这些权限和网关授权。禁止把操作员令牌交给网关。
+宿主网关可直接使用控制机回环地址，也可以使用下文的跨机链路。先完成 `bao-provision` 和项目模型配置审批。以下操作只在站点控制机执行。使用获批的操作员令牌文件。导入需要读取专用 KV 配置及创建目标密钥的权限，签发另需读取该密钥的元数据、配置对应 ACL 和创建受限孤立令牌的权限。分开保管这些权限和网关授权。禁止把操作员令牌交给网关。
 
 1. 在受保护介质上准备 `route.json`，只含三个字符串字段。`endpointRef`、`secretRef` 分别为已批准的 endpoint_ref 和新 secret_ref 的小写 UUID，`providerBase` 为对应的 HTTPS 模型地址，以 `/v1` 结尾。`import.json` 复制这三个字段并增加 `key`，值为模型 API Key。两份文件和操作员令牌文件均为 root 所有的 0600 普通文件，放在站点目录之外。
-2. 在 `/opt/harniqo` 执行以下命令。导入以 CAS 0 写入本站组织和项目下的新引用，同一引用不允许覆盖。确认写入后按客户流程移除明文导入文件。换模型密钥需重新审批新引用。
+2. 在 `/opt/harniqo` 执行 `model-import`。长期运行的网关随后使用下节的证书绑定，临时网关才需要下面的 `model-grant`。导入以 CAS 0 写入本站组织和项目下的新引用，同一引用不允许覆盖。确认写入后按客户流程移除明文导入文件。换模型密钥需重新审批新引用。
 
 ```sh
 python3 -B deploy/private/control.py model-import --input /mnt/custody/import.json --admin-file /mnt/custody/import-operator
@@ -94,7 +94,57 @@ python3 -B deploy/private/control.py model-grant --input /mnt/custody/route.json
 ```
 
 3. `model-grant` 在 `/etc/harniqo-private` 生成 `<endpointRef>.<secretRef>.grant.json`。它包含单条 KV 路径的只读令牌和信任证书，须当作敏感凭据保管。将其安全投放到对应网关账号独占的目录，以 0600 保存。该网关路由用 `providerGrantFile` 指向其绝对路径，与原 `providerTokenFile` 二选一。连接检查和实际转发都会核对端点、引用、地址和 KV 第一版，访问被拒时停止调用。只向模型供应商发送模型凭据，禁止将上述文件交给客户桌面端、Runner 进程或虚机。
-4. 授权有效期至多一小时，以命令输出为准。提前使用 `model-grant` 换发，原子替换网关读取的文件，按站点流程撤销旧授权。当前无自动续期。一个授权文件不适用于其他服务或其他项目。执行机没有同一受信回环路径时，不要复制该文件或对外发布密钥端口。
+4. 授权有效期至多一小时，以命令输出为准。提前使用 `model-grant` 换发，原子替换网关读取的文件，按站点流程撤销旧授权。此手动模式无自动续期。一个授权文件不适用于其他服务或其他项目。执行机没有同一受信回环路径时，不要复制该文件或对外发布密钥端口。
+
+### 跨机连接和按需签发
+
+受信任的宿主模型网关与 Runner Supervisor 使用不同的账号。下列命令均在 `/opt/harniqo` 执行，路径按实际站点替换。仅将模型网关的数据库角色文件 `model_gateway.database-url` 交给宿主网关账号。不能把该文件或证书私钥给 Runner、虚机、客户端或转发账号。
+
+**建立受限连接**。同机网关跳过本步骤。异机时，控制机为 SSH 专用非特权账号启用公钥认证，限制来源、禁止登录会话、隧道设备、远程转发、Unix socket 转发和代理转发。可在 SSH 服务端定向使用以下限制，先由管理员检查有效配置。示例内两个目标端口来自本站 site.json。若网关已有合规的数据库链路，移除 10052 转发。
+
+```text
+Match User harniqo_link
+    AuthenticationMethods publickey
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:10091 127.0.0.1:10052
+    AllowStreamLocalForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    PermitTTY no
+    MaxSessions 0
+Match all
+```
+
+在独立执行机上，将专用 SSH 私钥和通过独立渠道核验的控制机 SSH 主机密钥记录放到 `/etc/harniqo-link/link.key` 和 `/etc/harniqo-link/known_hosts`，分别以 root 0600 保存，父目录 0700。用实际 IP 与 SSH 端口替换示例。非默认 SSH 端口在 known_hosts 中用 `[IP]:端口`。SSH 服务使用已有管理入口。只在专用执行机上使用该链路，保证转发端口没有其他监听者。
+
+```sh
+python3 -B deploy/private/gateway.py link --host 192.0.2.10 --ssh-port 22 \
+  --account harniqo_link --bao-port 10091 --database-port 10052 \
+  > /etc/systemd/system/harniqo-private-link.service
+systemd-analyze verify /etc/systemd/system/harniqo-private-link.service
+systemctl daemon-reload
+systemctl enable --now harniqo-private-link.service
+```
+
+该单元只在独立机 IPv4 回环转发所选端口，校验 SSH 主机密钥并在连接中断后重连。控制机不公开数据库或 OpenBao 端口。网关启动应排在该单元之后。退役先排空并停止网关，再停用转发单元和撤销专用公钥。
+
+**绑定证书**。网关账号在自己独占的 0700 目录下执行以下命令，新目录必须不存在。将 `gateway.pem` 公钥证书安全送到控制机，独立核对命令输出的 SHA-256 指纹。私钥 `gateway.key` 保留在生成它的账号和节点上。
+
+```sh
+python3 -B deploy/private/gateway.py identity /var/lib/harniqo-model/client-a
+```
+
+控制机以 root 0600 保存收到的公钥证书。导入模型后按项目、端点、密钥引用和证书登记绑定。操作员需有查询和初始化本站专用 `harniqo-gateway` 证书认证挂载、管理角色和模型读取策略、检查 KV 元数据及配置的权限。用已建立的认证挂载时无需初始化权限。
+
+```sh
+python3 -B deploy/private/control.py model-bind --input /mnt/custody/route.json \
+  --certificate /mnt/custody/gateway.pem --admin-file /mnt/custody/bind-operator
+```
+
+将 `/etc/harniqo-private/` 下命令输出的 `*.binding.json` 经认证通道投放到网关的 `client-a` 目录，文件和同目录下的密钥对均归网关账号所有，权限 0600。只指定路由的 `providerGrantFile` 为这个绑定的绝对路径，并使用与导入时完全一致的 `endpointRef`、`secretRef` 和 `providerBase`。绑定仅含公开信息，不含密钥或授权令牌。首次接入和更新后检查客户端的模型连通性。
+
+网关在每次读取前使用 [OpenBao 客户端证书认证](https://openbao.org/docs/auth/cert/)，新授权只能读取一次指定 KV 路径，最长 60 秒。过期或拒绝时停止本次调用。证书有效期 90 天，轮换时用新目录生成新证书，完成绑定和路由切换后用原命令参数执行 `model-unbind` 撤销旧绑定。撤销后旧证书不能换取新授权，已签发的未消费授权最晚 60 秒失效。服务器 TLS 证书变更后须重新投放带新信任证书的绑定。每次轮换还要独立管理 SSH 身份、数据库凭据和模型供应商密钥。
 
 ## 接入独立执行节点
 

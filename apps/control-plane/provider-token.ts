@@ -1,3 +1,6 @@
+import { createHash, X509Certificate } from 'node:crypto';
+import { request } from 'node:https';
+import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { UpstreamTransport } from '../model-egress/transport.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
@@ -8,6 +11,41 @@ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 
 function valid(value:unknown):asserts value {
   if (!value) throw Error('invalid_provider_credential');
+}
+
+// The private key and client certificate stay on the gateway host. The
+// binding sent from the control node contains only public deployment data.
+async function login(file:string, path:string, origin:string, ca:string, fingerprint:string,
+  binding:string, signal?:AbortSignal):Promise<string> {
+  const [cert,key]=await Promise.all(['gateway.pem','gateway.key'].map(
+    name=>readServiceFile(join(dirname(file),name),true)));
+  valid(cert && key && createHash('sha256').update(new X509Certificate(cert).raw).digest('hex')===fingerprint);
+  const scope=path.slice('/v1/'.length);
+  valid(createHash('sha256').update(scope+'/'+fingerprint).digest('hex')===binding);
+  const timer=AbortSignal.timeout(5000);
+  const response=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
+    const req=request({host:'127.0.0.1', port:Number(new URL(origin).port), servername:'localhost',
+      path:'/v1/auth/harniqo-gateway/login', method:'POST', agent:false, ca, cert, key, rejectUnauthorized:true,
+      signal:signal?AbortSignal.any([signal,timer]):timer, maxHeaderSize:16384,
+      headers:{host:new URL(origin).host,'content-type':'application/json',accept:'application/json'}},resolve);
+    req.once('error',reject);
+    req.end(JSON.stringify({name:binding}));
+  });
+  const chunks:Buffer[]=[];
+  let length=0;
+  try {
+    valid(response.statusCode===200);
+    for await(const chunk of response) {
+      length+=chunk.length;
+      valid(length<=32768);
+      chunks.push(chunk);
+    }
+  } finally {response.destroy();}
+  const {auth}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const expected='harniqo-model-'+createHash('sha256').update(scope).digest('hex');
+  valid(auth.policies?.length===1 && auth.policies[0]===expected &&
+    Number.isInteger(auth.lease_duration) && auth.lease_duration>0 && auth.lease_duration<=60);
+  return auth.client_token;
 }
 
 // Only a trusted host reads the grant. Never interpret a missing or rejected
@@ -23,14 +61,18 @@ export async function providerToken(provider:Provider, ref:Reference, signal?:Ab
   valid(providerTokenFile===undefined && typeof providerGrantFile==='string');
   try {
     const grant=JSON.parse((await readServiceFile(providerGrantFile,true)).toString('utf8'));
-    const {organizationId,projectId,endpointRef,secretRef,origin,ca,token}=grant;
-    valid(grant.kind==='harniqo.openbao.model.v1' && grant.providerBase===providerBase &&
+    const {organizationId,projectId,endpointRef,secretRef,origin,ca}=grant;
+    valid(grant.providerBase===providerBase &&
       ref.endpointRef===endpointRef && ref.secretRef===secretRef &&
       [organizationId,projectId,endpointRef,secretRef].every(id=>typeof id==='string' && uuid.test(id)) &&
-      typeof token==='string' && /^[!-~]{1,4096}$/u.test(token) && typeof ca==='string' && ca.length>0 &&
+      typeof ca==='string' && ca.length>0 &&
       typeof origin==='string' && /^https:\/\/localhost:(?:100[0-9]{2}|10100)$/u.test(origin) &&
       new URL(origin).port!=='10023');
     const path='/v1/secret/data/harniqo/models/'+[organizationId,projectId,endpointRef,secretRef].join('/');
+    const automatic=grant.kind==='harniqo.openbao.gateway.v1';
+    valid(automatic ? grant.token===undefined : grant.kind==='harniqo.openbao.model.v1');
+    const token=automatic ? await login(providerGrantFile,path,origin,ca,grant.fingerprint,grant.binding,signal) : grant.token;
+    valid(typeof token==='string' && /^[!-~]{1,4096}$/u.test(token));
     const transport=new UpstreamTransport({
       routes:[{id:'model-grant',origin,operations:[{method:'GET',path}],secretRef,ca,
         privateAddressExceptions:['127.0.0.1']}],
