@@ -253,3 +253,23 @@ export type ExperimentProgress={
 };
 export const validExperimentCommand=contractValidator<ExperimentCommand>('ExperimentCommand');
 export const validExperimentProgress=contractValidator<ExperimentProgress>('ExperimentProgress');
+
+type ExperimentCosts={model:string|null;environment:string|null};
+export type ExperimentAttemptUsage=ExperimentCosts & {
+  attempt_id:string;retry:boolean;input_tokens:number|null;output_tokens:number|null;total_tokens:number|null;environment_ms:number|null;
+  estimate:(ExperimentCosts & {currency:string;price_version:string})|null;
+};
+export type ExperimentTrialUsage={
+  ordinal:number;run_id:string|null;billing:'no_run'|'unpriced'|'reserved'|'awaiting_bill'|'released'|'settled';
+  held:string|null;amount:string|null;settlement_id:string|null;previous_amount:string|null;attempts:ExperimentAttemptUsage[];
+};
+export type ExperimentUsage={
+  experiment_id:string;sha256:string;as_of:string;planned:number;admitted:number;currency:string|null;
+  billing:ExperimentCosts & {reserved:number;awaiting_bill:number;released:number;settled:number;corrected:number;unpriced:number;
+    held:string|null;pending_hold:string|null;amount:string|null;over_limit:boolean|null};
+  usage:{attempts:number;retries:number;input_tokens:string|null;output_tokens:string|null;total_tokens:string|null;
+    environment_ms:string|null;inputs_known:number;outputs_known:number;tokens_known:number;duration_known:number};
+  estimates:(ExperimentCosts & {currency:string;models:number;environments:number})[];
+  items:ExperimentTrialUsage[];
+};
+export const validExperimentUsage=contractValidator<ExperimentUsage>('ExperimentUsage');

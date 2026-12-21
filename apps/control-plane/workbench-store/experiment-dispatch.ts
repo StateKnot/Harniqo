@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sql,type Kysely,type Transaction } from 'kysely';
-import type { DatasetImport,ExperimentCommand,ExperimentManifest,ExperimentProgress } from '@harniqo/client/runtime';
+import type { DatasetImport,ExperimentCommand,ExperimentManifest,ExperimentProgress,ExperimentUsage } from '@harniqo/client/runtime';
 import { prepareUpload,transferUpload,completeUpload,createInputSnapshot } from '../workbench-assets/store.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { admitExecution,manifestHash,snapshotFiles } from './execution-manifest.ts';
@@ -18,6 +18,16 @@ async function progress(tx:Tx,pid:string,id:string) {
   const result=(await sql<{value:ExperimentProgress|null}>`SELECT harniqo.experiment_execution(${pid},${id}) AS value`.execute(tx)).rows[0]?.value;
   if(!result) throw new RunStoreError('NOT_FOUND');
   return result;
+}
+
+export function experimentUsage(db:Db,scope:ProjectPrincipal,id:string,after:number) {
+  return inScope(db,scope,async tx=>{
+    await checkMembership(tx,scope,false);
+    const result=(await sql<{value:ExperimentUsage|null}>`SELECT harniqo.experiment_usage(
+      ${scope.projectId},${id},${after}) AS value`.execute(tx)).rows[0]?.value;
+    if(!result) throw new RunStoreError('NOT_FOUND');
+    return result;
+  });
 }
 
 export function experimentExecution(db:Db,scope:ProjectPrincipal,id:string,epoch:string,

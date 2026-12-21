@@ -6488,6 +6488,76 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/usage": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "experiment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "after",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4095
+          },
+          "description": "Exclusive trial ordinal. Each page contains up to 30 planned trials."
+        }
+      ],
+      "get": {
+        "operationId": "readExperimentUsage",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent usage, holds and current statements. Excludes independent scoring.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentUsage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
+      }
     }
   },
   "components": {

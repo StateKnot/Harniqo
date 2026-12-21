@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 088 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 089 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 

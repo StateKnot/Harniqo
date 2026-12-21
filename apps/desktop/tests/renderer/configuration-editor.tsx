@@ -7,7 +7,7 @@ import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-ac
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture } from '../comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1316,9 +1316,11 @@ async function configureDatasets() {
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false;
   experiment.manifest.draft.retry_undispatched=true;
+  experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'120'};
   let execution=executionFixture(experiment.manifest,'planned',0);
   const extra:Partial<DesktopInterface>={
     experiment:async action=>{
+      if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       if(action.action==='progress') return {ok:true,progress:execution};
       if(action.action==='control') {
         const c=action.command;
@@ -1434,6 +1436,13 @@ async function configureDatasets() {
   await until('cancel confirmation',()=>textIncludes('确认取消实验'));
   click('确认取消实验');
   await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
+  click('查看实验用量与费用');
+  await until('adjusted charge',()=>textIncludes('已结算 1 项 · 0.14 USD')&&textIncludes('更正前 0.75 USD')
+    &&textIncludes('环境占用（毫秒） 901')&&textIncludes('模型 0 USD')&&textIncludes('总 token 未知'));
+  click('下一页费用');
+  await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
+    &&!textIncludes('更正前 0.75 USD'));
+  click('收起费用');
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();

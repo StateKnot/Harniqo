@@ -1,5 +1,5 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
-import { dispatchTrial,experimentExecution } from './workbench-store/experiment-dispatch.ts';
+import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
 import type { CreateExperiment,ExperimentDraft,ExperimentCommand } from '@harniqo/client/runtime';
 import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
@@ -108,6 +108,7 @@ const responseValidators = {
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   ExperimentManifest:contractValidator('ExperimentManifest'),
+  ExperimentUsage:contractValidator('ExperimentUsage'),
   ExperimentProgress:contractValidator('ExperimentProgress'),
   ExperimentPage:contractValidator('ExperimentPage'),
   Experiment:contractValidator('Experiment'),
@@ -506,6 +507,12 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope=scopeFor(principal(request),request.params);
     if(!validateCreateExperiment(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'Experiment',await createExperiment(db,scope,idempotencyKey(request),request.body,platform.platform_epoch));
+  });
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(experiments+'/:experimentId/usage',async(request,reply)=>{
+    if(Object.keys(request.query).some(k=>k!=='after')) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const after=queryInteger(request.query.after,0,0,4095);
+    return sendContract(reply,'ExperimentUsage',await experimentUsage(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),after));
   });
   const experimentExecutionPath=experiments+'/:experimentId/execution';
   server.get<{Params:RouteParams}>(experimentExecutionPath,async(request,reply)=>{

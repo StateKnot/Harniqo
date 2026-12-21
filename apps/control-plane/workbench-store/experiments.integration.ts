@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type { Client } from 'pg';
-import type { Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
+import type { ExperimentUsage,Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment } from '../workbench-worker/dedicated-fixture.integration.ts';
 import { manifestHash } from './execution-manifest.ts';
 import { checkPool,configurePool } from './trial-capacity.integration.ts';
@@ -96,6 +96,17 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(url.replace(project,randomUUID()),bearer)).status,403);
     assert.equal((await http(url.replace(org,randomUUID()),bearer)).status,403);
     assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
+    const usage=(after=0)=>read<ExperimentUsage>(http(url+'/usage?after='+after,bearer));
+    const empty=await usage();
+    assert.equal(empty.planned,180);
+    assert.equal(empty.admitted,0);
+    assert.equal(empty.billing.amount,null);
+    assert.equal(empty.items.length,30);
+    assert.ok(empty.items.every(x=>x.billing==='no_run' && !x.attempts.length));
+    assert.equal((await http(url+'/usage?after=-1',bearer)).status,400);
+    assert.equal((await http(url+'/usage?after=4096',bearer)).status,400);
+    assert.equal((await http(url+'/usage',other)).status,403);
+    assert.equal((await http(url.replace(project,randomUUID())+'/usage',bearer)).status,403);
     const execution=url+'/execution';
     const status=(token=bearer)=>read<ExperimentProgress>(http(execution,token));
     const command=(action:string,revision:number,k:string=randomUUID(),token=bearer)=>
@@ -123,6 +134,17 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const first=live.items[0]!;
     assert.ok(first.run_id,JSON.stringify(first));
     assert.equal(first.session_id,isolated);
+    const ledger=await usage();
+    assert.equal(ledger.items[0]?.run_id,first.run_id);
+    assert.equal(ledger.admitted,1);
+    assert.equal(ledger.billing.unpriced,1);
+    assert.equal(ledger.billing.amount,null);
+    assert.equal(ledger.usage.environment_ms,null);
+    assert.doesNotMatch(JSON.stringify(ledger),/orders\.txt|East=|secret_ref|base64/);
+    const last=await usage(150);
+    assert.equal(last.items[0]?.ordinal,151);
+    assert.equal(last.items.at(-1)?.ordinal,180);
+    assert.deepEqual(last.billing,ledger.billing);
     assert.equal(live.items.filter(i=>i.run_id).length,1);
     assert.equal(live.items[1]?.issue,'EXPERIMENT_CONCURRENCY');
     const capacity=async()=> (await db.query('SELECT free::int,trial_free::int FROM harniqo.provider_capacity WHERE id=$1',[pool])).rows[0];
@@ -189,6 +211,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
       cancelled:120,incompatible:60,admitted:1,modelCalls:0}));
     return async()=>{
       assert.deepEqual(await status(other),{...done,can_control:false});
+      assert.equal((await http(url+'/usage',other)).status,404);
       assert.equal((await command('cancel',3,cancelKey,other)).status,403);
       assert.deepEqual(await read<Experiment>(http(url,other)),a);
       assert.equal((await preview({},other)).status,403);

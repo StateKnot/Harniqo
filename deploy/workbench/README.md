@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `088-trial-retries.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `089-experiment-usage.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -355,7 +355,7 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `088-trial-retries.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `089-experiment-usage.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.
 
@@ -513,3 +513,9 @@ Trials rotate among eligible organizations, then projects, then experiments usin
 Drain Runner claims and apply `088-trial-retries.sql` after 087 before upgrading the control plane and desktop. This migration rebuilds the Attempt primary key and keeps the original Run and workspace writer fences. The new progress field requires a matching desktop before enabling retries. Do not roll back to a single-Attempt schema after a retry.
 
 An experiment may opt in to one remote Runner retry before dispatch. A VM requires the Broker's signed `libvirt_absent_without_dispatch` proof. A non-VM assignment must expire without ever receiving start authority. Expiry after authorization still requires reconciliation. A cancellation or prior gateway activity prevents retry. Pausing stops new Trial admission while admitted Runs retain their original reservation and continue. Inspect both environment allocations under the same Run in usage. The existing per-Run hold is not a final invoice.
+
+### Experiment usage
+
+Apply `089-experiment-usage.sql` after 088. The desktop reads the author's execution costs on demand. Operators continue using the existing [project settlement and adjustment commands](#project-spending-and-reconciliation). Submit all released attempts in a single statement, including the first attempt after a retry. Adjustments replace the current bill in reports while preserving prior evidence. Missing or partial bills never clear a hold.
+
+Each page carries a new timestamp and whole-experiment totals. Use the latest summary once, never sum summaries across pages. Prices come from frozen rate snapshots, grouped by currency, and estimates disappear when the corresponding Run settles. The execution ledger excludes storage and verification charges.

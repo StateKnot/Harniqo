@@ -3,7 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -796,10 +796,10 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
-  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;eligible:boolean[]}>();
+  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[]}>();
   private rememberExperiment(plan:ExperimentManifest) {
     this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
-      retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)});
+      currency:plan.budget.spend?.currency??null,retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)});
   }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
@@ -1969,10 +1969,37 @@ export class DesktopWorkbench {
         this.rememberExperiment(experiment.manifest);
         return {experiment};
       }
-      if(request.action==='progress'||request.action==='control') {
+      if(request.action==='progress'||request.action==='control'||request.action==='usage') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const plan=this.reviewedExperiments.get(request.id);
         if(!plan||plan.project!==projectPath(scope)) throw invalid();
+        if(request.action==='usage') {
+          const after=request.after;
+          if(typeof after!=='number'||!Number.isInteger(after)||after<0||after>=plan.eligible.length) throw invalid();
+          const page=await this.request(path+'/'+request.id+'/usage?after='+after,200);
+          if(!validExperimentUsage(page)||page.experiment_id!==request.id||page.sha256!==plan.sha256
+            ||page.planned!==plan.eligible.length||page.currency!==plan.currency||page.items.length!==Math.min(30,page.planned-after)
+            ||page.admitted>plan.eligible.filter(Boolean).length||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+          const {billing:b,usage:u}=page;
+          if(b.reserved+b.awaiting_bill+b.released+b.settled+b.unpriced!==page.admitted||b.corrected>b.settled
+            ||(b.amount!==null)!==(b.settled>0)||(b.held!==null)!==(b.reserved+b.awaiting_bill>0)
+            ||(b.pending_hold!==null)!==(b.awaiting_bill>0)||(!page.currency && b.unpriced!==page.admitted)
+            ||u.retries>page.admitted||(!plan.retry&&u.retries>0)||u.attempts>page.admitted+u.retries||u.retries*2>u.attempts
+            ||Math.max(u.inputs_known,u.outputs_known,u.tokens_known,u.duration_known)>u.attempts) throw bad();
+          const ids=new Set<string>();
+          for(const [i,t] of page.items.entries()) {
+            if(t.ordinal!==after+i+1 || (t.run_id===null)!==(t.billing==='no_run') || (t.run_id&&!plan.eligible[after+i])
+              ||(!t.run_id&&t.attempts.length) || (t.billing==='settled')!==(t.amount!==null)
+              ||(t.billing==='settled')!==(t.settlement_id!==null) || (t.previous_amount!==null&&t.amount===null)
+              ||(t.held!==null)!==['reserved','awaiting_bill'].includes(t.billing)) throw bad();
+            for(const [n,a] of t.attempts.entries()) {
+              if(a.retry!==(n>0)||(!plan.retry&&a.retry)||ids.has(a.attempt_id)
+                ||(t.amount!==null && a.estimate!==null)||(t.amount===null && (a.model!==null||a.environment!==null))) throw bad();
+              ids.add(a.attempt_id);
+            }
+          }
+          return {usage:page};
+        }
         const url=path+'/'+request.id+'/execution';
         let progress:unknown;
         if(request.action==='control') {

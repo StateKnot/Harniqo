@@ -84,3 +84,20 @@ export function executionFixture(m:import('@harniqo/client/runtime').ExperimentM
     items:m.trials.map(t=>({ordinal:t.ordinal,state:t.issues.length?'incompatible':state==='cancelled'?'cancelled':'pending',
       issue:t.issues[0]??null,session_id:null,run_id:null,attempt_id:null}))};
 }
+
+export function usageFixture(m:import('@harniqo/client/runtime').ExperimentManifest,after:number):
+  import('@harniqo/client/runtime').ExperimentUsage {
+  const first=m.dataset.id,second=m.candidates[0]!.session_id;
+  const attempt={attempt_id:first,retry:false,input_tokens:null,output_tokens:null,total_tokens:null,environment_ms:450,
+    model:'0',environment:'0.02',estimate:null};
+  return {experiment_id:m.draft.experiment_id,sha256:m.sha256,as_of:'2026-12-21T00:00:00.000Z',
+    planned:m.trials.length,admitted:1,currency:'USD',
+    billing:{reserved:0,awaiting_bill:0,released:0,settled:1,corrected:1,unpriced:0,held:null,pending_hold:null,amount:'0.14',
+      model:'0',environment:'0.14',over_limit:null},
+    usage:{attempts:2,retries:1,input_tokens:null,output_tokens:null,total_tokens:null,environment_ms:'901',
+      inputs_known:0,outputs_known:0,tokens_known:0,duration_known:2},estimates:[],
+    items:m.trials.slice(after,after+30).map(({ordinal})=>ordinal===1?{
+      ordinal,run_id:m.draft.experiment_id,billing:'settled',held:null,amount:'0.14',previous_amount:'0.75',
+      settlement_id:m.platform_epoch,attempts:[attempt,{...attempt,attempt_id:second,retry:true,environment_ms:451,environment:'0.12'}]
+    }:{ordinal,run_id:null,billing:'no_run',held:null,amount:null,previous_amount:null,settlement_id:null,attempts:[]})};
+}

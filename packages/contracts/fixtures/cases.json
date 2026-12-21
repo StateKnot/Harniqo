@@ -10610,6 +10610,200 @@
         ]
       },
       "expected_keyword": "enum"
+    },
+    {
+      "id": "experiment-usage-correction",
+      "schema": "ExperimentUsage",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "as_of": "2026-12-21T01:00:00.000Z",
+        "planned": 1,
+        "admitted": 1,
+        "currency": "USD",
+        "billing": {
+          "reserved": 0,
+          "awaiting_bill": 0,
+          "released": 0,
+          "settled": 1,
+          "corrected": 1,
+          "unpriced": 0,
+          "held": null,
+          "pending_hold": null,
+          "amount": "0.02",
+          "model": "0",
+          "environment": "0.02",
+          "over_limit": false
+        },
+        "usage": {
+          "attempts": 1,
+          "retries": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": null,
+          "environment_ms": "23",
+          "inputs_known": 0,
+          "outputs_known": 0,
+          "tokens_known": 0,
+          "duration_known": 1
+        },
+        "estimates": [],
+        "items": [
+          {
+            "ordinal": 1,
+            "run_id": "00000000-0000-4000-8000-000000000001",
+            "billing": "settled",
+            "held": null,
+            "amount": "0.02",
+            "settlement_id": "00000000-0000-4000-8000-000000000001",
+            "previous_amount": "0.03",
+            "attempts": [
+              {
+                "attempt_id": "00000000-0000-4000-8000-000000000001",
+                "retry": false,
+                "input_tokens": null,
+                "output_tokens": null,
+                "total_tokens": null,
+                "environment_ms": 23,
+                "model": "0",
+                "environment": "0.02",
+                "estimate": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "experiment-usage-trial",
+      "schema": "ExperimentTrialUsage",
+      "valid": true,
+      "instance": {
+        "ordinal": 1,
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "billing": "settled",
+        "held": null,
+        "amount": "0.02",
+        "settlement_id": "00000000-0000-4000-8000-000000000001",
+        "previous_amount": "0.03",
+        "attempts": [
+          {
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "retry": false,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "environment_ms": 23,
+            "model": "0",
+            "environment": "0.02",
+            "estimate": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "experiment-usage-attempt",
+      "schema": "ExperimentAttemptUsage",
+      "valid": true,
+      "instance": {
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "retry": false,
+        "input_tokens": null,
+        "output_tokens": null,
+        "total_tokens": null,
+        "environment_ms": 23,
+        "model": "0",
+        "environment": "0.02",
+        "estimate": null
+      }
+    },
+    {
+      "id": "experiment-usage-negative",
+      "schema": "ExperimentTrialUsage",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "billing": "settled",
+        "held": "-1",
+        "amount": "0.02",
+        "settlement_id": "00000000-0000-4000-8000-000000000001",
+        "previous_amount": "0.03",
+        "attempts": [
+          {
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "retry": false,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "environment_ms": 23,
+            "model": "0",
+            "environment": "0.02",
+            "estimate": null
+          }
+        ]
+      },
+      "expected_keyword": "anyOf"
+    },
+    {
+      "id": "experiment-usage-float",
+      "schema": "ExperimentAttemptUsage",
+      "valid": false,
+      "instance": {
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "retry": false,
+        "input_tokens": null,
+        "output_tokens": null,
+        "total_tokens": null,
+        "environment_ms": 23,
+        "model": 0.1,
+        "environment": "0.02",
+        "estimate": null
+      },
+      "expected_keyword": "anyOf"
+    },
+    {
+      "id": "experiment-usage-overflow",
+      "schema": "ExperimentUsage",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "as_of": "2026-12-21T01:00:00.000Z",
+        "planned": 1,
+        "admitted": 1,
+        "currency": "USD",
+        "billing": {
+          "reserved": 0,
+          "awaiting_bill": 0,
+          "released": 0,
+          "settled": 1,
+          "corrected": 1,
+          "unpriced": 0,
+          "held": null,
+          "pending_hold": null,
+          "amount": "0.02",
+          "model": "0",
+          "environment": "0.02",
+          "over_limit": false
+        },
+        "usage": {
+          "attempts": 8193,
+          "retries": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": null,
+          "environment_ms": "23",
+          "inputs_known": 0,
+          "outputs_known": 0,
+          "tokens_known": 0,
+          "duration_known": 1
+        },
+        "estimates": [],
+        "items": []
+      },
+      "expected_keyword": "maximum"
     }
   ]
 }

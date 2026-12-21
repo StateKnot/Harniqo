@@ -1,7 +1,55 @@
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool,PoolClient } from 'pg';
+import { validExperimentUsage,type ExperimentUsage } from '@harniqo/client/runtime';
 import { acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, reconcileRunnerAssignments, renewAssignment } from './dispatch.ts';
+
+// Exercise the operator settlement and correction path on both released attempts.
+async function checkRetryCosts(c:PoolClient,org:string,project:string,id:string,eid:string) {
+  const {manageSpend}=await import(new URL('../../../deploy/workbench/spend.mjs',import.meta.url).href);
+  const rule=randomUUID();
+  const scope={organization_id:org,project_id:project,currency:'USD'};
+  const policy=(await c.query('SELECT budget_policy_id FROM harniqo.runs WHERE id=$1',[id])).rows[0].budget_policy_id;
+  await manageSpend(c,'publish',{...scope,budget_policy_id:policy,previous_revision_id:null,revision_id:rule,
+    amount_limit:'100',per_run_hold:'3'});
+  await c.query("INSERT INTO harniqo.run_spend_holds(run_id,revision_id,state) VALUES($1,$2,'awaiting_bill')",[id,rule]);
+  await c.query('UPDATE harniqo.project_spend_accounts SET held=3,awaiting_bills=1 WHERE revision_id=$1',[rule]);
+  const read=async()=>{
+    const u=(await c.query<{value:ExperimentUsage}>('SELECT harniqo.experiment_usage($1,$2,0) AS value',[project,eid])).rows[0]!.value;
+    assert.ok(validExperimentUsage(u),JSON.stringify(u));
+    assert.equal(u.usage.attempts,2);
+    assert.equal(u.usage.retries,1);
+    assert.equal(u.usage.duration_known,2);
+    assert.equal(u.usage.total_tokens,null);
+    assert.equal(u.items[0]?.attempts.length,2);
+    return u;
+  };
+  const open=await read();
+  assert.equal(open.billing.held,'3');
+  assert.equal(open.billing.pending_hold,'3');
+  assert.equal(open.billing.amount,null);
+  const attempts=open.items[0]!.attempts.map((a,i)=>({attempt_id:a.attempt_id,model:'0',environment:i?'1.12':'0.02'}));
+  const bill={...scope,run_id:id,evidence_sha256:'a'.repeat(64),settlement_id:randomUUID(),attempts};
+  await assert.rejects(manageSpend(c,'settle',{...bill,attempts:attempts.slice(1)}),/SPEND_NOT_FINAL/);
+  await manageSpend(c,'settle',bill);
+  const first=await read();
+  assert.equal(first.billing.amount,'1.14');
+  assert.equal(first.billing.held,null);
+  assert.equal(first.billing.model,'0');
+  assert.equal(first.billing.over_limit,false);
+  attempts[1]!.environment='3.000000000001';
+  const changed={...bill,previous_settlement_id:bill.settlement_id,settlement_id:randomUUID(),evidence_sha256:'b'.repeat(64)};
+  await manageSpend(c,'adjust',changed);
+  await manageSpend(c,'adjust',changed);
+  const adjusted=await read();
+  assert.equal(adjusted.billing.amount,'3.020000000001');
+  assert.equal(adjusted.billing.environment,adjusted.billing.amount);
+  assert.equal(adjusted.billing.over_limit,true);
+  assert.equal(adjusted.billing.corrected,1);
+  assert.equal(adjusted.items[0]?.previous_amount,'1.14');
+  assert.equal(adjusted.items[0]?.attempts[0]?.environment,'0.02');
+  assert.equal(adjusted.items[0]?.attempts[1]?.environment,'3.000000000001');
+}
 
 // The plan/dispatch integration uses independent workspaces. Here bind one
 // accepted HTTP Run to a frozen Trial to exercise the real Runner role and fences.
@@ -15,7 +63,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
   await owner.query(`INSERT INTO harniqo.experiment_manifests
     (organization_id,project_id,author_id,id,dataset_id,request_key,manifest)
     VALUES($1,$2,$3,$4,$5,$6,$7)`,[org,project,actor,eid,dataset,randomUUID(),{
-      sha256:'a'.repeat(64),platform_epoch:epoch,draft:{experiment_id:eid,concurrency:1,retry_undispatched:true},
+      sha256:'a'.repeat(64),platform_epoch:epoch,budget:{spend:{currency:'USD'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
       dataset:{id:dataset},candidates:[{}],trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]}]);
   await owner.query(`INSERT INTO harniqo.experiment_commands VALUES($1,$2,$3,$4,$5,'{"action":"start"}',1)`,
     [org,project,actor,eid,randomUUID()]);
@@ -34,6 +82,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
       assert.equal(item.retry.attempt_id,rows[0].ref.attempt_id);
       assert.equal(rows[0].finalized_at===null,rows[0].progress.state==='running');
       assert.ok(Number.isSafeInteger(item.retry.first_environment_ms));
+      if(item.state==='failed' && item.retry.reason==='not_dispatched') await checkRetryCosts(c,org,project,id,eid);
       return item;
     } finally {await c.query('ROLLBACK');c.release();}
   };

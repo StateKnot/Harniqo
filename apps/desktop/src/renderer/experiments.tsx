@@ -1,4 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
+import { UsagePanel } from './experiment-usage';
 import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
@@ -104,6 +105,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       </div>
       {active&&<p>暂停仅阻止新试验准入。已受理的运行继续执行，停止和核对期间仍占用名额。</p>}
     </section>
+    <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
     <Matrix plan={plan} progress={progress}/>
   </>;
 }

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture } from './comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -1021,6 +1021,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const experiment=experimentFixture(org,project,revision,run,roots,ids);
   const {manifest}=experiment;
   manifest.draft.retry_undispatched=true;
+  manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'120'};
   let retryProgress:ReturnType<typeof executionFixture>|undefined;
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
   const keys:string[]=[];
@@ -1042,6 +1043,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
+      const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
+      if(broken) report.items[0]!.attempts.reverse();
+      return Response.json(report);
+    }
     if(p===path+'/'+manifest.draft.experiment_id+'/execution') {
       if(init?.method!=='POST') return Response.json(retryProgress??executionFixture(manifest,'planned',0));
       commandKeys.push(new Headers(init.headers).get('idempotency-key')!);
@@ -1100,6 +1106,14 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   trial.attempt_id=org;
   assert.equal((await client.experiment(read)).ok,false);
   retryProgress=undefined;
+  const usage={...read,action:'usage',after:0};
+  assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
+  assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});
+  assert.equal((await client.experiment({...usage,after:180})).ok,false);
+  assert.equal((await client.experiment({...usage,id:revision})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(usage)).ok,false);
+  broken=false;
   allowed=false;
   await client.dataset(directory);
   assert.equal((await client.experiment(preview)).ok,false);

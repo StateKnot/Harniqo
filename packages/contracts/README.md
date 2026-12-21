@@ -282,3 +282,11 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 `ExperimentDraft.retry_undispatched` 可选，缺省关闭，随实验清单一起固定。启用后，远程 Runner 在首次未获启动授权即过期，或 Broker 签名确认 VM 从未下发且没有执行记录时，最多再尝试一次。已授权执行仅发生超时不能触发重试。原 Trial、Run、预算预留和网关计数保持不变。
 
 触发后，进度项保留 `retry`。`first_attempt_id` 和 `attempt_id` 分别指向首次及第二次尝试，`reason` 区分 `never_authorized` 和 `not_dispatched`，`first_environment_ms` 为首次环境占用毫秒数。外层 `attempt_id` 仍只表示当前活跃尝试，终态时为空。两次尝试都可按 Run 查询环境用量。
+
+### 实验执行费用
+
+`GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/usage?after=0` 仅限仍有项目读取权限的实验作者。`after` 是不含自身的试验序号，默认 0，最大 4095。每次最多读取接下来的 30 项，保留未准入与不兼容项。每页的 `as_of`、汇总和明细来自同一数据库快照。翻页会重新核对完整实验，不能跨页累加汇总。
+
+`billing.held` 包含执行中和待结算的预留，`pending_hold` 为其中待结算的部分。`amount`、`model` 和 `environment` 只计当前生效的结算单。更正后明细的 `previous_amount` 保存上一版金额。未设置金额策略的运行记为 `unpriced`，未生成运行的试验记为 `no_run`。金额以精确十进制字符串返回，`null` 表示没有对应记录，`"0"` 表示已记录为零。未结算估价按冻结价格和币种单列。
+
+`usage` 仅累计有记录的字段，总量用整数字符串，以免超过 JavaScript 安全整数上限。各字段的 `*_known` 表示记录覆盖的尝试数。环境时间来自已记录的分配与释放，单位为毫秒。`items[].attempts` 按租约代次保留首次和重试的用量及费用。此接口只覆盖执行阶段的模型和环境费用，独立评分和存储费用尚未接入。
