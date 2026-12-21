@@ -249,7 +249,13 @@ async function run() {
         members:1,ready_members:0,requires_data_check:true,data_checked:false};
     } else if (cmd && job) {
       if (cmd.job_id!==job.id || cmd.expected_state!==job.state) throw Error('wrong rollout identity');
-      job={...job,state:cmd.action==='advance'?'awaiting_data':'cancelled'};
+      if (cmd.action==='recover') {
+        if (cmd.source_revision_id!==job.source_revision_id || cmd.target_revision_id!==job.target_revision_id)
+          throw Error('incorrect rollback revisions');
+        head={...head,draft:option,revision:6};
+        job={...job,id:crypto.randomUUID(),recovery_of:cmd.job_id,state:'draining',option_id:option.option_id,
+          source_revision_id:cmd.target_revision_id,rollback_revision_id:cmd.source_revision_id,target_revision_id:null};
+      } else job={...job,state:cmd.action==='advance'?'awaiting_data':'cancelled'};
     }
     return {ok:true,rollout:{deployment_id:deploymentId,job}};
   };
@@ -264,6 +270,22 @@ async function run() {
     throw Error('missing data check allowed publication');
   click('取消切换');
   await until('cancelled rollout',()=>textIncludes('作业已取消'));
+  const stalled=crypto.randomUUID(), failedVersion=crypto.randomUUID();
+  job={id:stalled,state:'preparing',source_revision_id:initial.published!.deployment_revision_id,
+    option_id:next.option_id,configuration_sha256:'a'.repeat(64),rollback_revision_id:null,target_revision_id:failedVersion,
+    members:2,ready_members:1,requires_data_check:false,data_checked:false};
+  head={...head,draft:null,revision:5,published:{...initial.published!,option:next,deployment_revision_id:failedVersion}};
+  click('刷新配置与绑定状态');
+  await until('partial upgrade',()=>textIncludes('成员就绪 1 / 2') && textIncludes('回退到切换前版本'));
+  click('回退到切换前版本');
+  await until('confirm recovery',()=>textIncludes('确认创建回退作业'));
+  click('继续等待实例');
+  await until('still preparing',()=>!textIncludes('确认创建回退作业') && textIncludes(stalled));
+  click('回退到切换前版本');
+  await until('reopen recovery',()=>textIncludes('确认创建回退作业'));
+  click('确认创建回退作业');
+  await until('recovery draft',()=>textIncludes('正在恢复的作业') && textIncludes(stalled)
+    && textIncludes('取消回退并继续准备原版本') && textIncludes('测试草稿模型连接'));
   Object.assign(api,{deploymentRollout:originalRollout});
   head=initial;
   const beforeWithdrawal = catalogRefreshes;

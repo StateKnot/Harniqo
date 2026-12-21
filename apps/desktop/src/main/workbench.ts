@@ -1177,9 +1177,16 @@ export class DesktopWorkbench {
       const raw = await this.request(path + '/configuration/rollouts', 200, typeof key === 'string' ? {
         method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' }, body: JSON.stringify(command),
       } : undefined);
-      if (!validRolloutStatus(raw) || raw.deployment_id !== id || (validRolloutCommand(command) &&
-        (!raw.job || (command.action === 'start' ? raw.job.option_id !== command.option_id || raw.job.state !== 'draining'
-          : raw.job.id !== command.job_id)))) throw new WorkbenchError('invalid_workbench_response');
+      if (!validRolloutStatus(raw) || raw.deployment_id !== id) throw new WorkbenchError('invalid_workbench_response');
+      if (validRolloutCommand(command)) {
+        const job = raw.job;
+        if (!job) throw new WorkbenchError('invalid_workbench_response');
+        const matches = command.action === 'start' ? job.option_id === command.option_id && job.state === 'draining'
+          : command.action === 'recover' ? job.recovery_of === command.job_id && job.state === 'draining'
+            && job.source_revision_id === command.target_revision_id && job.rollback_revision_id === command.source_revision_id
+          : job.id === command.job_id;
+        if (!matches) throw new WorkbenchError('invalid_workbench_response');
+      }
       return { rollout: raw };
     });
   }

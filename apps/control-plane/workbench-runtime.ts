@@ -91,6 +91,7 @@ export async function loadWorkbench(
           AND attname='mcp' AND NOT attisdropped)
         AND to_regprocedure('harniqo.deployment_lifecycle(uuid,uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.change_rollout(uuid,uuid,text,jsonb,uuid)') IS NOT NULL
+        AND to_regprocedure('harniqo.transition_rollout(uuid,uuid,text,jsonb,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.mcp_consent(uuid,uuid,uuid,uuid,text,text,uuid,text)') IS NOT NULL
         AND to_regprocedure('harniqo.skill_documents(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.disabled_tools(jsonb)') IS NOT NULL

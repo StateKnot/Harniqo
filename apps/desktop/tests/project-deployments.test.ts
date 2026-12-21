@@ -57,6 +57,32 @@ test('rollouts keep the exact managed scope, command and receipt identities', as
   client.close();
 });
 
+test('recovery requires both revisions and an exact superseded rollout ID in the receipt', async () => {
+  const action = {action:'recover', expected_state:'preparing', job_id:randomUUID(),
+    source_revision_id:randomUUID(), target_revision_id:randomUUID()};
+  const job = {id:randomUUID(), state:'draining', recovery_of:action.job_id,
+    source_revision_id:action.target_revision_id, rollback_revision_id:action.source_revision_id,
+    option_id:randomUUID(), configuration_sha256:'c'.repeat(64), target_revision_id:null,
+    members:2, ready_members:0, requires_data_check:false, data_checked:false};
+  let patch = {};
+  const client = fixture((url, init) => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname === projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    assert.deepEqual(JSON.parse(String(init.body)),action);
+    return Response.json({deployment_id:firstDeployment,job:{...job,...patch}});
+  });
+  await client.managementProjects(undefined);
+  await client.projectDeployments(first,undefined);
+  assert.deepEqual(await client.deploymentRollout(first,firstDeployment,action,randomUUID()),{
+    ok:true,rollout:{deployment_id:firstDeployment,job}});
+  for (patch of [{recovery_of:randomUUID()}, {id:action.job_id}, {source_revision_id:randomUUID()},
+    {rollback_revision_id:randomUUID()}, {rollback_revision_id:null}]) {
+    assert.deepEqual(await client.deploymentRollout(first,firstDeployment,action,randomUUID()),
+      {ok:false,error:'invalid_workbench_response'});
+  }
+  client.close();
+});
+
 test('deployment status is manager scoped and rejects mismatched pins, counts and private fields', async () => {
   const good = { ...deploymentRow(firstDeployment), kind: 'external', deployment_revision_id: randomUUID(),
     external_release_id: randomUUID(), active_runs: 0, unreleased_attempts: 1, enabled_targets: 1, ready_targets: 0,

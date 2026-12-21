@@ -20,9 +20,11 @@ export function validMcpPins(value:unknown):value is McpPin[] {
 }
 export type RolloutPhase='draining'|'awaiting_data'|'preparing';
 export type RolloutCommand={action:'start';option_id:string;expected_revision:number}
+  |{action:'recover';job_id:string;expected_state:'preparing';source_revision_id:string;target_revision_id:string}
   |{action:'advance'|'cancel';job_id:string;expected_state:RolloutPhase};
 export type RolloutStatus={deployment_id:string;job:null|{
   id:string;state:RolloutPhase|'completed'|'cancelled';source_revision_id:string;option_id:string;configuration_sha256:string;
+  recovery_of?:string;resumed_from?:string;
   rollback_revision_id:string|null;target_revision_id:string|null;members:number;ready_members:number;
   requires_data_check:boolean;data_checked:boolean;
 }};
@@ -32,6 +34,8 @@ export function validRolloutStatus(raw:unknown):raw is RolloutStatus {
   if(!checkRollout(raw)) return false;
   const j=raw.job;
   return !j || (j.ready_members<=j.members && (j.state==='preparing'||j.state==='completed')===(j.target_revision_id!==null)
+    && (!j.recovery_of || (j.recovery_of!==j.id && j.source_revision_id!==j.rollback_revision_id))
+    && (!j.resumed_from || (j.resumed_from!==j.id && j.target_revision_id!==null))
     && j.target_revision_id!==j.source_revision_id && (j.state!=='awaiting_data'||j.requires_data_check));
 }
 

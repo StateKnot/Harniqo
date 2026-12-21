@@ -9318,6 +9318,90 @@
         "force": true
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "recover-preparing",
+      "schema": "RolloutCommand",
+      "valid": true,
+      "instance": {
+        "action": "recover",
+        "expected_state": "preparing",
+        "job_id": "00000000-0000-4000-8000-000000000001",
+        "source_revision_id": "00000000-0000-4000-8000-000000000002",
+        "target_revision_id": "00000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "reject-foreign-recovery-option",
+      "schema": "RolloutCommand",
+      "valid": false,
+      "instance": {
+        "action": "recover",
+        "expected_state": "preparing",
+        "job_id": "00000000-0000-4000-8000-000000000001",
+        "source_revision_id": "00000000-0000-4000-8000-000000000002",
+        "target_revision_id": "00000000-0000-4000-8000-000000000003",
+        "option_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "reject-unpublished-recovery",
+      "schema": "RolloutCommand",
+      "valid": false,
+      "instance": {
+        "action": "recover",
+        "expected_state": "draining",
+        "job_id": "00000000-0000-4000-8000-000000000001",
+        "source_revision_id": "00000000-0000-4000-8000-000000000002",
+        "target_revision_id": "00000000-0000-4000-8000-000000000003"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "recovery-link",
+      "schema": "RolloutStatus",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "state": "draining",
+          "source_revision_id": "00000000-0000-4000-8000-000000000003",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": "00000000-0000-4000-8000-000000000002",
+          "target_revision_id": null,
+          "members": 1,
+          "ready_members": 0,
+          "requires_data_check": true,
+          "data_checked": false,
+          "recovery_of": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "recovery-needs-source",
+      "schema": "RolloutStatus",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "state": "draining",
+          "source_revision_id": "00000000-0000-4000-8000-000000000003",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": null,
+          "target_revision_id": null,
+          "members": 1,
+          "ready_members": 0,
+          "requires_data_check": true,
+          "data_checked": false,
+          "recovery_of": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

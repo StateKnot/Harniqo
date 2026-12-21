@@ -8202,6 +8202,34 @@
             "expected_state"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "recover"
+            },
+            "expected_state": {
+              "const": "preparing"
+            },
+            "job_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "source_revision_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "target_revision_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "action",
+            "expected_state",
+            "job_id",
+            "source_revision_id",
+            "target_revision_id"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -8273,6 +8301,12 @@
                 },
                 "data_checked": {
                   "type": "boolean"
+                },
+                "recovery_of": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "resumed_from": {
+                  "$ref": "#/$defs/Identifier"
                 }
               },
               "required": [
@@ -8288,7 +8322,19 @@
                 "requires_data_check",
                 "data_checked"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "if": {
+                "required": [
+                  "recovery_of"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "rollback_revision_id": {
+                    "$ref": "#/$defs/Identifier"
+                  }
+                }
+              }
             },
             {
               "type": "null"

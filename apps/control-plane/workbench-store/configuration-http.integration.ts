@@ -459,6 +459,88 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.equal((await getRequest(jobs,resumeJob,randomUUID(),409)).code,'CONFIGURATION_UNAVAILABLE');
   assert.deepEqual((await get(await request(config,managerToken))).published,latest.published);
   await getRequest(jobs,{...resumeJob,action:'cancel'},randomUUID());
+  // Fail after publication on the deployment with an existing member. The
+  // recovery must fence stale leases, but preserve its original workspace.
+  const upgraded={...template,option_id:randomUUID(),limits:{...template.limits,max_output_bytes:4096}};
+  const admin=new Client({connectionString:ownerUrl.href});
+  const worker=new Client({connectionString:provisionerUrl.href});
+  await admin.connect();
+  await worker.connect();
+  try {
+    await manageConfigurationOption(admin,['approve',org,project,created.deployment_id,'private'],async()=>JSON.stringify(upgraded));
+    const base=path+'/configuration',rollouts=base+'/rollouts';
+    const getJob=async()=>(await get(await request(rollouts,managerToken))).job;
+    const claim=async()=>(await worker.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS item',
+      [org,project,template.execution_target_id,platformEpoch])).rows[0].item;
+    const finish=async(p:{preparation_id:string;lease_token:string},action:string)=>(await worker.query(
+      'SELECT harniqo.advance_preparation($1,$2,$3,NULL) AS ok',[p.preparation_id,p.lease_token,action])).rows[0].ok;
+    const snapshot=async()=>(await admin.query('SELECT session_id,workspace_id,principal_id,deployment_revision_id FROM harniqo.run_targets WHERE deployment_id=$1 AND enabled',
+      [created.deployment_id])).rows;
+    const source=await snapshot();
+    assert.equal(source.length,1);
+    const draft={option_id:upgraded.option_id,expected_revision:2};
+    await get(await request(base+'/draft',managerToken,'PUT',draft,randomUUID()));
+    await verifyDraft(base,project,upgraded.option_id,3);
+    const job=(await getRequest(rollouts,{...draft,expected_revision:3,action:'start'},randomUUID())).job;
+    const advanceJob=(job_id:string,expected_state:string,status=200)=>
+      getRequest(rollouts,{action:'advance',job_id,expected_state},randomUUID(),status);
+    const changing=(await advanceJob(job.id,'draining')).job;
+    assert.partialDeepStrictEqual(changing,{state:'preparing',members:1,ready_members:0});
+    const lease=await claim();
+    assert.equal(lease.binding.deploymentRevisionId,changing.target_revision_id);
+    const recover={action:'recover',expected_state:'preparing',job_id:changing.id,
+      source_revision_id:changing.source_revision_id,target_revision_id:changing.target_revision_id};
+    const recoverKey=randomUUID();
+    await get(await request(rollouts,readerToken,'POST',recover,recoverKey),403);
+    await getRequest(jobs,recover,recoverKey,409);
+    await getRequest(rollouts,{...recover,source_revision_id:randomUUID()},recoverKey,409);
+    await getRequest(rollouts,{...recover,target_revision_id:randomUUID()},recoverKey,409);
+    const submitRecovery=()=>getRequest(rollouts,recover,recoverKey);
+    const [firstRecovery,secondRecovery]=await Promise.all([submitRecovery(),submitRecovery()]);
+    assert.deepEqual(firstRecovery,secondRecovery);
+    assert.partialDeepStrictEqual(firstRecovery.job,{state:'draining',recovery_of:changing.id,
+      source_revision_id:changing.target_revision_id,rollback_revision_id:changing.source_revision_id,
+      configuration_sha256:revision.published.configuration_sha256});
+    assert.equal(await finish(lease,'bind'),false);
+    assert.equal((await get(await request(path+'/preparations/'+lease.preparation_id,managerToken))).diagnostic_code,'configuration_changed');
+    assert.deepEqual(await snapshot(),source);
+    const abort={action:'cancel',expected_state:'draining',job_id:firstRecovery.job.id};
+    const abortKey=randomUUID();
+    const receipt=await getRequest(rollouts,abort,abortKey);
+    assert.equal(receipt.job.state,'cancelled');
+    const resumed=await getJob();
+    assert.partialDeepStrictEqual(resumed,{state:'preparing',resumed_from:changing.id,target_revision_id:changing.target_revision_id});
+    assert.deepEqual(await getRequest(rollouts,abort,abortKey),receipt);
+    assert.deepEqual(await getJob(),resumed);
+    await advanceJob(changing.id,'preparing',409);
+    assert.deepEqual(await submitRecovery(),firstRecovery);
+    const policy=await get(await request(path+'/admission',managerToken));
+    assert.equal(policy.mode,'draining');
+    await get(await request(path+'/admission',managerToken,'PUT',{mode:'accepting',expected_revision:policy.revision},randomUUID()),409);
+    const retry=(await getRequest(rollouts,{...recover,job_id:resumed.id},randomUUID())).job;
+    assert.equal((await advanceJob(retry.id,'draining',409)).code,'MODEL_CHECK_REQUIRED');
+    const frozen=await get(await request(base,managerToken));
+    assert.deepEqual(frozen.draft,template);
+    await verifyDraft(base,project,template.option_id,frozen.revision);
+    const installing=(await advanceJob(retry.id,'draining')).job;
+    assert.equal(installing.recovery_of,resumed.id);
+    assert.notEqual(installing.target_revision_id,changing.source_revision_id);
+    const fresh=await claim();
+    assert.equal(fresh.binding.deploymentRevisionId,installing.target_revision_id);
+    assert.equal(await finish(fresh,'bind'),true);
+    await advanceJob(retry.id,'preparing',409);
+    await admin.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute',configuration_confirmed_until=now()+interval '1 minute' WHERE runtime_instance_id=$1",
+      [fresh.binding.runtimeInstanceId]);
+    assert.equal(await finish(fresh,'ready'),true);
+    const done=await advanceJob(retry.id,'preparing');
+    assert.partialDeepStrictEqual(done.job,{state:'completed',members:1,ready_members:1});
+    assert.equal((await get(await request(path+'/admission',managerToken))).mode,'draining');
+    const old=await admin.query('SELECT session_id,workspace_id,principal_id,deployment_revision_id FROM harniqo.run_targets WHERE session_id=$1 AND superseded',[source[0].session_id]);
+    assert.deepEqual(old.rows,source);
+    assert.notEqual((await snapshot())[0].workspace_id,source[0].workspace_id);
+  } finally {
+    await Promise.all([admin.end(),worker.end()]);
+  }
   await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=false
     WHERE (organization_id,project_id,principal_id)=(${org},${project},${manager.principalId})`.execute(owner);
   await getRequest(firstPath,grant,grantKey,403);

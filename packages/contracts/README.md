@@ -59,6 +59,8 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 - `advance` 与 `cancel` 需要 `job_id` 和 `expected_state`。发布前允许取消。处于 `draining` 时，活动任务和未释放执行都会阻止继续。发行包、适配器或镜像变更进入 `awaiting_data`，项目管理员无法自证数据兼容。缺少匹配记录时保留原配置，拒绝继续。
 - 发布时复核模型验证、权限与配置。每次发布生成新修订，按当前获准的非分支成员创建实例准备记录。进入 `preparing` 后，必须核对新修订的所有适用成员均就绪，才能完成作业。取消或完成后保持暂停接单，由管理员单独恢复。
 
+实例未全部就绪时，可向同一作业接口提交 `action=recover`、`job_id`、`expected_state=preparing`、`source_revision_id` 与 `target_revision_id`。服务端从原始修订恢复草稿，返回关联原作业的 `recovery_of`。原作业不再接受新命令，迟到的准备租约不能绑定已放弃的版本。恢复作业发布前若取消，取消回执仍描述被取消的作业，重新读取可获得带 `resumed_from` 的新准备作业。两种操作均保持暂停接单，原会话归属不变。
+
 管理员通过 `POST /configuration/checks` 提交已保存草稿的 `option_id`、`expected_revision` 和请求头 `Idempotency-Key`，明确授权一次可能计费的固定模型请求。回执不明确时按原键重试。以 `GET /configuration` 中最新的 `model_check` 为准，`pending` 时只读轮询。检查限时 45 秒，每项目每分钟最多 10 次，已领取的请求不自动重发。草稿、平台代次和执行授权均匹配且最新检查在 10 分钟有效期内通过时才允许发布。验证缺失、失效或失败时，发布接口返回 `409 MODEL_CHECK_REQUIRED`。运行包能力和执行绑定仍独立核对。
 
 管理员可通过 `GET /configuration/revisions` 按发布时间倒序读取不可变快照、发布人、时间与弃用记录，使用上页返回的部署修订 ID 作为 `cursor`。通过 `POST /configuration/retirements` 提交 `option_id`、`expected_revision` 及请求头 `Idempotency-Key`，永久弃用本部署曾经发布的组合。当前发布和草稿引用的组合须先替换。弃用递增编辑版本，保留发布快照、已有执行绑定和历史 Run。所有引用该组合的旧版本显示同一弃用记录。重新同步项目模板后，本部署仍禁止选择或再次发布它。其他部署的选项独立。

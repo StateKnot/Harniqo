@@ -161,6 +161,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const [history, setHistory] = useState(false);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<Command>();
+  const [confirmRecovery, setConfirmRecovery] = useState<string>();
   const [rollout, setRollout] = useState<RolloutStatus>();
   const job = rollout?.job;
   const openJob = job && job.state !== 'completed' && job.state !== 'cancelled';
@@ -204,6 +205,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       onLost();
       return;
     }
+    setConfirmRecovery(undefined);
     setRollout(jobs.ok ? jobs.rollout : undefined);
     setHead(configuration);
     setPage(options);
@@ -299,6 +301,8 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
         <h5>{job.rollback_revision_id ? '回退' : '升级'}作业</h5>
         <p>作业编号 <code>{job.id}</code></p>
         <p>来源版本 <code>{job.source_revision_id}</code></p>
+        {job.recovery_of && <p>正在恢复的作业 <code>{job.recovery_of}</code></p>}
+        {job.resumed_from && <p>已取消回退，继续准备原作业 <code>{job.resumed_from}</code> 的版本。</p>}
         {job.rollback_revision_id && <p>回退依据 <code>{job.rollback_revision_id}</code></p>}
         {job.target_revision_id && <p>新版本 <code>{job.target_revision_id}</code></p>}
         <p role="status">{job.state === 'draining' ? '已暂停接单。等待活动任务与执行资源排空。'
@@ -313,7 +317,20 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
               : !job.requires_data_check && status !== 'passed')}
             onClick={() => changeVersion('advance')}>{job.state === 'preparing' ? '核对并完成切换'
               : job.state === 'draining' && job.requires_data_check ? '排空后检查数据' : '排空后发布并准备实例'}</button>
-          {!job.target_revision_id && <button type="button" disabled={busy || !!pending} onClick={() => changeVersion('cancel')}>取消切换</button>}
+          {job.state === 'preparing' && job.ready_members < job.members && job.target_revision_id &&
+            job.target_revision_id === published?.deployment_revision_id && (confirmRecovery === job.id ? <>
+              <p role="alert">将停止准备此版本，按切换前版本 {job.source_revision_id} 建立回退草稿。旧会话保留，重新验证并发布前将保持暂停接单。</p>
+              <button type="button" disabled={busy || !!pending} onClick={() => {
+                if (!job.target_revision_id) return;
+                void synchronize(cursors, { revision: current.revision, key: crypto.randomUUID(), rollout: {
+                  action: 'recover', expected_state: 'preparing', job_id: job.id,
+                  source_revision_id: job.source_revision_id, target_revision_id: job.target_revision_id,
+                }});
+              }}>确认创建回退作业</button>
+              <button type="button" disabled={busy || !!pending} onClick={() => setConfirmRecovery(undefined)}>继续等待实例</button>
+            </> : <button type="button" disabled={busy || !!pending} onClick={() => setConfirmRecovery(job.id)}>回退到切换前版本</button>)}
+          {!job.target_revision_id && <button type="button" disabled={busy || !!pending} onClick={() => changeVersion('cancel')}>
+            {job.recovery_of ? '取消回退并继续准备原版本' : '取消切换'}</button>}
         </>}
       </section>}
       {(!newlyCreated || published) && <PreparationPanel firstGrant={newlyCreated===true} projectId={projectId} deploymentId={deploymentId}

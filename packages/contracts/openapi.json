@@ -13194,6 +13194,34 @@
               "expected_state"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "recover"
+              },
+              "expected_state": {
+                "const": "preparing"
+              },
+              "job_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "source_revision_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "target_revision_id": {
+                "$ref": "#/components/schemas/Identifier"
+              }
+            },
+            "required": [
+              "action",
+              "expected_state",
+              "job_id",
+              "source_revision_id",
+              "target_revision_id"
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -13265,6 +13293,12 @@
                   },
                   "data_checked": {
                     "type": "boolean"
+                  },
+                  "recovery_of": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "resumed_from": {
+                    "$ref": "#/components/schemas/Identifier"
                   }
                 },
                 "required": [
@@ -13280,7 +13314,19 @@
                   "requires_data_check",
                   "data_checked"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "if": {
+                  "required": [
+                    "recovery_of"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "rollback_revision_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    }
+                  }
+                }
               },
               {
                 "type": "null"
