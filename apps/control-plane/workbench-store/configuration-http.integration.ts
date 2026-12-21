@@ -192,9 +192,11 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await ops.seedDatabase(bootstrap,seed);
     await bootstrap.query('COMMIT');
   } finally {await bootstrap.end();}
-  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget,
+  const content='---\nname: outline\ndescription: Summarize the request\n---\nReturn a numbered outline.';
+  const skill={name:'outline',version:'1.0.0',sha256:createHash('sha256').update(content).digest('hex')};
+  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget,skills:[skill],
     tool_policy:{read_inputs:false,write_output:'disabled',clarify:false}};
-  const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
+  const {manageConfigurationOption,installSkill}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
   const configure=async (action:string)=>{
     const db=new Client({connectionString:ownerUrl.href});
     await db.connect();
@@ -205,6 +207,18 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
       await db.query('COMMIT');
     } finally {await db.end();}
   };
+  const installer=new Client({connectionString:ownerUrl.href});
+  await installer.connect();
+  try {
+    const install=(pid:string,body=content,hash=skill.sha256)=>installSkill(installer,
+      [org,pid,skill.name,skill.version,hash,'private'],async()=>body);
+    await assert.rejects(install(project,content+'!'),/SKILL_HASH_MISMATCH/);
+    await install(manager.projectId);
+    await assert.rejects(configure('approve'),/unavailable project skill/);
+    assert.deepEqual(await install(project),skill);
+    assert.deepEqual(await install(project),skill);
+    await assert.rejects(install(project,content+'!',createHash('sha256').update(content+'!').digest('hex')),/SKILL_VERSION_CONFLICT/);
+  } finally {await installer.end();}
   await configure('approve');
   assert.deepEqual(await get(await request(empty,managerToken)),{deployments:[],next_cursor:null});
   const label={name:'研发助手'},createKey=randomUUID();
@@ -228,10 +242,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   const revision=await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID());
   assert.deepEqual(revision.published.option,template);
   const o=template, limits=o.limits;
-  assert.equal(revision.published.configuration_sha256,createHash('sha256').update(['harniqo.configuration.v2',
+  assert.equal(revision.published.configuration_sha256,createHash('sha256').update(['harniqo.configuration.v3',
     org,project,created.deployment_id,o.option_id,o.execution_target_id,o.harness_release_id,o.adapter_release_id,
     o.image_digest,o.model,o.endpoint_ref,o.secret_ref,budget,limits.vcpus,limits.memory_mib,limits.disk_mib,
-    limits.wall_time_seconds,limits.max_output_bytes,false,'disabled',false].join('\n')).digest('hex'));
+    limits.wall_time_seconds,limits.max_output_bytes,false,'disabled',false,'outline@1.0.0:'+skill.sha256].join('\n')).digest('hex'));
   const grant={principal_id:readerId,deployment_revision_id:revision.published.deployment_revision_id};
   assert.deepEqual((await get(await request(firstPath,managerToken))).members,[{principal_id:readerId}]);
   await get(await request(firstPath,readerToken),403);
@@ -258,6 +272,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const claim=(await host.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS item',
       [org,project,template.execution_target_id,platformEpoch])).rows[0].item;
     assert.equal(claim.preparation_id,queued.preparation_id);
+    assert.deepEqual(claim.skill_documents,[{...skill,content}]);
     assert.equal(claim.binding.runtimeInstanceId,queued.runtime_instance_id);
     const advance=async (action:string)=>(await host.query('SELECT harniqo.advance_preparation($1,$2,$3,NULL) AS ok',
       [queued.preparation_id,claim.lease_token,action])).rows[0].ok;
@@ -284,16 +299,21 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   const before=await getRequest(versions,{expected_revision:1},randomUUID());
   await getRequest(retire,{expected_revision:2,option_id:template.option_id},randomUUID(),409);
   const replacement=randomUUID();
-  await sql`INSERT INTO harniqo.deployment_configuration_options
-    (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
-     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
-    SELECT organization_id,project_id,deployment_id,${replacement},execution_target_id,harness_release_id,adapter_release_id,
-      image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,4096
-      FROM harniqo.deployment_configuration_options WHERE deployment_id=${separate.deployment_id} AND option_id=${template.option_id}`.execute(owner);
+  const update=content+'\nUse short headings.';
+  const nextSkill={...skill,version:'2.0.0',sha256:createHash('sha256').update(update).digest('hex')};
+  const operator=new Client({connectionString:ownerUrl.href});
+  await operator.connect();
+  try {
+    await installSkill(operator,[org,project,nextSkill.name,nextSkill.version,nextSkill.sha256,'private'],async()=>update);
+    await manageConfigurationOption(operator,['approve',org,project,separate.deployment_id,'private'],
+      async()=>JSON.stringify({...template,option_id:replacement,skills:[nextSkill],limits:{...template.limits,max_output_bytes:4096}}));
+  } finally {await operator.end();}
   await save(replacement,2);
   await getRequest(versions,{expected_revision:3},randomUUID(),409);
   await verifyDraft(config,project,replacement,3);
   const after=await getRequest(versions,{expected_revision:3},randomUUID());
+  assert.deepEqual(after.published.option.skills,[nextSkill]);
+  assert.deepEqual(before.published.option.skills,[skill]);
   const page=await get(await request(versions+'?limit=1',managerToken));
   assert.equal(page.next_cursor,after.published.deployment_revision_id);
   assert.partialDeepStrictEqual(page.revisions,[{...after.published,retirement:null}]);

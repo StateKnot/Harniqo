@@ -1,5 +1,7 @@
 # Hermes 原生接口准入组合
 
+启用[受管技能](../../workbench/README.md#install-and-pin-hermes-instruction-skills)时，启动器校验只读模型文件中的技能正文，固定预加载顺序。镜像构建时检查锁定版本的 Runs 入口，在每轮原生 `ephemeral_system_prompt` 中加入技能说明，保留原请求指令。仅处理审核过的单文件 Markdown，工具权限独立生效。升级后须使用新镜像摘要重新准入。
+
 受管部署可在只读 `/run/config/model.json` 中固定[工具策略](../../workbench/README.md#limit-tools-on-a-managed-hermes-deployment)。显式策略关闭所有资格测试工具，按组合授权输入、澄清和逐次审批写入。工具发现与直接调用分别检查权限。运行原有资格测试时使用未指定策略的独立测试配置。启用新策略前须重建镜像并登记对应版本及能力证据。
 
 这是 M0-03 的 **可信原生接口准入容器组合**，身份固定为源码 `a382af23f4c067d23463b5781958684c2cda82bc` 加 Harniqo 受控工具 profile；不是上游完整产品镜像，也不是 SaaS 隔离通过的证据。生产时相同运行包仍须进入已授权 KVM，另验身份、网络、文件、资源、取消和恢复边界。

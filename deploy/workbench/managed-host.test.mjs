@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projections, reconcileManagedHost, attestTarget } from './managed-materialization.mjs';
-import { validateProfile } from './managed-host.mjs';
+import { encodePreparationJob, readPreparationJob, validateProfile } from './managed-host.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 test('prepare resumes the same container and workspace; cleanup fences running, replaced and already-cleaned instances',async t=>{
@@ -16,18 +16,21 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
   const ids=Object.fromEntries(['organizationId','projectId','deploymentId','deploymentRevisionId','principalId',
     'sessionId','workspaceId','runtimeInstanceId','inputSnapshotId','platformEpoch'].map(k=>[k,uid()]));
   const lim={vcpus:1,memory_mib:512,disk_mib:10485760,wall_time_seconds:60,max_output_bytes:4096};
-  const o={option_id:uid(),execution_target_id:uid(),harness_release_id:uid(),adapter_release_id:uid(),endpoint_ref:uid(),
+  const content='---\nname: outline\ndescription: Outline\n---\n列出要点。';
+  const skill={name:'outline',version:'1.0.0',sha256:hash(content)};
+  const o={skills:[skill],option_id:uid(),execution_target_id:uid(),harness_release_id:uid(),adapter_release_id:uid(),endpoint_ref:uid(),
     tool_policy:{read_inputs:false,write_output:'approval',clarify:true},
     secret_ref:uid(),budget_policy_id:uid(),model:'example/model',image_digest:'sha256:'+'e'.repeat(64),limits:lim};
-  const c={preparation_id:uid(),option:o,configuration_revision_id:uid(),binding:ids,
-    configuration_sha256:hash(['harniqo.configuration.v2',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
+  const c={skill_documents:[{...skill,content}],preparation_id:uid(),option:o,configuration_revision_id:uid(),binding:ids,
+    configuration_sha256:hash(['harniqo.configuration.v3',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
       o.execution_target_id,o.harness_release_id,o.adapter_release_id,o.image_digest,o.model,o.endpoint_ref,o.secret_ref,o.budget_policy_id,
-      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes,false,'approval',true].join('\n'))};
+      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes,false,'approval',true,'outline@1.0.0:'+skill.sha256].join('\n'))};
   const p={organizationId:ids.organizationId,projectId:ids.projectId,executionTargetId:o.execution_target_id,networkId:'3'.repeat(64),
     stateRoot:join(tmp,'state'),referenceDirectory:join(tmp,'refs'),caFile:join(tmp,'ca.crt'),controllerCertFile:join(tmp,'ctrl.crt'),
     controllerKeyFile:join(tmp,'ctrl.key'),slots:[{name:'one',storageRoot:join(tmp,'slot'),serverCertFile:join(tmp,'s.crt'),
       serverKeyFile:join(tmp,'s.key'),nativePort:10084,connectorPort:10085}]};
   validateProfile(p);
+  assert.throws(()=>projections(p,{...c,skill_documents:[{...skill,content:'changed'}]}),{code:'configuration_unavailable'});
   assert.deepEqual(projections(p,c).configurationProfile.toolPolicy,o.tool_policy);
   assert.throws(()=>projections(p,{...c,option:{...o,tool_policy:{...o.tool_policy,write_output:'automatic'}}}),
     {code:'configuration_unavailable'});
@@ -70,12 +73,20 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
     },
     loadConnector:async target=>({ready:async()=>({ready:true,binding:target.binding,configurationSha256:c.configuration_sha256})})
   };
-  const prepare=()=>reconcileManagedHost('prepare',p,c,effects);
+  const bytes=Buffer.from(encodePreparationJob({...c,lease_token:'never forward'}));
+  const cut=bytes.indexOf('列')+1;
+  assert.ok(cut>0);
+  const job=await readPreparationJob([bytes.subarray(0,cut),bytes.subarray(cut)]);
+  assert.deepEqual(job,c);
+  await assert.rejects(readPreparationJob([Buffer.alloc(65537)]),{code:'configuration_unavailable'});
+  const prepare=()=>reconcileManagedHost('prepare',p,job,effects);
   const cleanup=()=>reconcileManagedHost('cleanup',p,c,effects);
   await assert.rejects(prepare(),/lost receipt/);
   const target=await prepare();
   assert.equal(target.origin,'https://127.0.0.1:10085');
   const config=JSON.parse(await readFile(join(unit,'..','connector.json'),'utf8'));
+  assert.deepEqual(config.configurationProfile.skills,[skill]);
+  assert.deepEqual(JSON.parse(await readFile(join(endpoint,o.option_id+'.json'),'utf8')).skills,c.skill_documents);
   await writeFile(join(config.workspaceDirectory,'retained'),'test');
   assert.deepEqual(await prepare(),target); assert.equal(creates,1);
   assert.equal(await readFile(join(config.workspaceDirectory,'retained'),'utf8'),'test');

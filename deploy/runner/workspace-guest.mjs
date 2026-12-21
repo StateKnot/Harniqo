@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readServiceFile } from '../../apps/control-plane/runner-registration/authority.ts';
-import { configurationDigest, parseMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
+import { configurationDigest, parseMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
 import { parseAssignmentIdentity } from '../../apps/control-plane/workbench-connector/protocol.ts';
 import { privateDirectory, privateJson, uuid } from '../workbench/managed-host.mjs';
 import { docker, dockerCreateArgs, findOwnedContainer, initializeHermesWorkspace, writeAtomic } from '../workbench/managed-materialization.mjs';
@@ -18,12 +18,13 @@ const only = (value, names) => value && Object.keys(value).length===names.length
 export function guestPlan(spec, referenceDirectory) {
   const { resourceId, network:n, model, modelPath, profile }=spec;
   const { binding:b, imageId, runDeadlineMs }=profile;
-  if (!only(spec,['resourceId','network','model','modelPath','adapterSha256','profile'])
+  if (!only(spec,['resourceId','network','model','modelPath','adapterSha256','profile',...(profile.configurationProfile.skills ? ['skillDocuments'] : [])])
     || !only(profile,['binding','imageId','runDeadlineMs','configurationProfile'])
     || !only(n,['guest_ip','gateway_ip','connector_port','model_port'])
     || Object.hasOwn(profile.configurationProfile,'referenceDirectory') || Object.keys(b).length!==12
     || !/^[a-f0-9]{64}$/u.test(spec.adapterSha256)) throw conflict();
   const p=parseMaterialization({...profile.configurationProfile,referenceDirectory});
+  verifySkillDocuments(p.skills,spec.skillDocuments);
   const guest=n.guest_ip.split('.').map(Number), gateway=n.gateway_ip.split('.').map(Number);
   if (!uuid.test(resourceId) || !isIPv4(n.guest_ip) || !isIPv4(n.gateway_ip)
     || !/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/u.test(n.guest_ip)
@@ -84,7 +85,7 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
     }
     await writeAtomic(join(endpoint,'base-url'),baseUrl);
     await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1,
-      tool_policy:p.toolPolicy}));
+      tool_policy:p.toolPolicy,skills:spec.skillDocuments}));
     await writeAtomic(join(ref,'adapters',p.adapterReleaseId),spec.adapterSha256);
     await writeAtomic(join(ref,'gateway-ca.pem'),gateway.toString());
     // This sentinel can never authenticate. The connector replaces it before start.

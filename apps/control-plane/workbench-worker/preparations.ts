@@ -16,6 +16,7 @@ type VmReceipt = {
 };
 type Claim = {
   vm?: VmReservation;
+  skill_documents?: Array<NonNullable<ConfigurationOption['skills']>[number] & { content: string }>;
   preparation_id: string; lease_token: string; state: 'preparing' | 'awaiting_binding' | 'cleaning';
   option: ConfigurationOption; configuration_sha256: string; configuration_revision_id: string;
   binding: { organizationId: string; projectId: string; deploymentId: string; principalId: string;

@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `065-tool-policy.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `066-skills.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 063 adds publication history and permanent, deployment-local option retirement. Replace the current publication and any draft using that option first. In the desktop deployment configuration, select **查看发布历史** to review the changes, then **弃用此组合** and **确认弃用组合**. This preserves runtime bindings and historical snapshots. To stop new commands use deployment draining.
 
@@ -67,7 +67,7 @@ To withdraw a project template use `configuration-option withdraw "$ORG_ID" "$PR
 
 ## Answer a running Harness
 
-Apply migrations through 065. Upgrade the control plane, worker or Runner, connector, desktop and pinned Hermes image together after draining active writers. The image enables the metered native `clarify` tool. Its private profile differs from older images. Start a new deployment with a fresh dedicated home or migrate an offline backed-up profile to the exact new configuration before resuming. Preserve original homes, workspaces and history. A mismatched profile fails startup.
+Apply migrations through 066. Upgrade the control plane, worker or Runner, connector, desktop and pinned Hermes image together after draining active writers. The image enables the metered native `clarify` tool. Its private profile differs from older images. Start a new deployment with a fresh dedicated home or migrate an offline backed-up profile to the exact new configuration before resuming. Preserve original homes, workspaces and history. A mismatched profile fails startup.
 
 Open **Harness 工作台 → 运行提问**. Match the project, Run and Attempt before answering. The submitter may answer directly. Project maintainers answering on behalf of a submitter must enter an audited reason. An approval grant alone cannot answer. The question uses the Run's existing input snapshot. Attach new files to a new instruction. Pending cards can be read again after reconnect. Unsent answers stay in desktop memory during transient failures and expire with the prompt or sign-out.
 
@@ -75,7 +75,7 @@ The platform allows at most 55 seconds from observation. Native timeout, stoppin
 
 ## Approve output files
 
-Apply migrations through 065 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
+Apply migrations through 066 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
 
 Project maintainers with deployment management permission can decide. To grant a separate approver access to the project inbox without giving them session or deployment management rights, use the existing bootstrap on the deployment host.
 
@@ -105,7 +105,7 @@ Draining closes admission for new instructions. Already accepted Runs keep their
 
 ## Approve deployment configuration options
 
-After migrating through 065, the deployment administrator imports an executable combination for a specific project deployment. Prepare an owner-only JSON file such as `/absolute/private/workbench/option.json`. Its fields are `option_id`, `execution_target_id`, `harness_release_id`, `adapter_release_id`, `image_digest`, `model`, `endpoint_ref`, `secret_ref`, `budget_policy_id` and `limits`. The IDs and references are UUIDs. Use the verified image digest in `sha256:<64 lowercase hex digits>` format and the connector's exact model identifier. Endpoint and credential references identify the corresponding operator-owned configuration. The five integer limits are `vcpus`, `memory_mib`, `disk_mib`, `wall_time_seconds` and `max_output_bytes`. The current Hermes connector accepts a whole-second deadline of 1–120 seconds. Supply the active budget policy UUID provisioned for this organization and project. Approval, draft changes and publication check this policy. The deployable option schema and limits are in the [API contract](../../packages/contracts/openapi.json).
+After migrating through 066, the deployment administrator imports an executable combination for a specific project deployment. Prepare an owner-only JSON file such as `/absolute/private/workbench/option.json`. Its fields are `option_id`, `execution_target_id`, `harness_release_id`, `adapter_release_id`, `image_digest`, `model`, `endpoint_ref`, `secret_ref`, `budget_policy_id` and `limits`. The IDs and references are UUIDs. Use the verified image digest in `sha256:<64 lowercase hex digits>` format and the connector's exact model identifier. Endpoint and credential references identify the corresponding operator-owned configuration. The five integer limits are `vcpus`, `memory_mib`, `disk_mib`, `wall_time_seconds` and `max_output_bytes`. The current Hermes connector accepts a whole-second deadline of 1–120 seconds. Supply the active budget policy UUID provisioned for this organization and project. Approval, draft changes and publication check this policy. The deployable option schema and limits are in the [API contract](../../packages/contracts/openapi.json).
 
 ```sh
 node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
@@ -128,6 +128,31 @@ Add an optional `tool_policy` object to the approved option or project template.
 All three keys are required when specifying a policy. Set `write_output` to `disabled` to prohibit publishing files. There is no automatic approval mode. Explicit policies exclude synthetic qualification tools. A policy that conflicts with deployment requirements or lacks matching release evidence blocks publication.
 
 For a new policy, use a fresh option ID and the digest of a rebuilt Hermes image with this entrypoint. Upgrade the preparer, connector, VM guest and desktop together. In **项目部署管理** select the approved combination, inspect **工具与审批**, save the draft, run the model check and publish. Start a new preparation for the intended member. The deployment history shows which settings changed. Options without this field retain the previous tool set and v1 digest. Adding a policy to an existing option ID is forbidden.
+
+### Install and pin Hermes instruction skills
+
+Migration 066 stores reviewed UTF-8 Markdown in an immutable, project-scoped registry. The platform operator installs a version from a private regular file. A deployment manager then chooses an approved combination in the desktop. Only include content that the project may send to its configured model. Keep credentials out of the document.
+
+1. Prepare a single `SKILL.md` with permissions `0600`. Use the following header order and a nonempty body. Each file is at most 8 KiB. The installer treats the description and body as plain text. Scripts, directories, extra front matter and remote dependencies are unsupported.
+2. Verify the file against the reviewed SHA-256. Supply the expected lowercase hex digest and a numeric three-part version. The name must start with a lowercase letter and contain at most 63 lowercase letters, digits or hyphens.
+3. Install with the existing private migrator profile. Repeating the same installation is safe. A changed document requires a fresh version.
+
+```markdown
+---
+name: outline
+description: Organize a technical summary
+---
+Group findings by topic and include open questions at the end.
+```
+
+```sh
+node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
+  install-skill "$ORG_ID" "$PROJECT_ID" outline 1.0.0 "$REVIEWED_SHA256" /absolute/private/outline/SKILL.md
+```
+
+Copy the returned `name`, `version` and `sha256` fields into one object in the option's `skills` array. Use up to eight distinct names and 16 KiB total content, ordered by intended preload order. Include an explicit [tool policy](#limit-tools-on-a-managed-hermes-deployment). Use a new option ID and a verified image containing the skill loader. Upgrade the preparation service, connector, VM base and desktop together. Approve the combination as above. In **项目部署管理** check **预加载技能**, the versions and their digests before saving, testing the model and publishing. Prepare a new instance. The history view retains old references after replacement and retirement.
+
+The catalog and revision APIs expose only the references. A scoped preparation claim resolves the ordered documents. The connector verifies the read-only model file against the references and v3 configuration digest. The launcher applies the instruction blocks in each native Runs request without granting additional tools. Unlisted skills are never loaded by this mechanism. Remove the `skills` field from a new combination to stop preloading. Prior instances retain their original revisions.
 
 ### Verify a saved model draft
 
@@ -165,7 +190,7 @@ The desktop marks these amounts as estimates. It uses the actual served model on
 
 ## Project spending and reconciliation
 
-Apply migrations through 065 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
+Apply migrations through 066 before starting this version. Migration 045 persists Runner refusals only for a matching previous native Session and retired assignment. VM execution also requires the recorded broker stop proof. Migration 044 retains a refused continuation separately from model output. Upgrade the connector and worker together. A negative native Session lookup requires confirmation that the unstarted assignment was retired. Migrations 041–043 keep one primary Session per personal deployment and allocate separate workspaces for explicit branches. Upgrade the control plane and provisioning tools together before enabling branch creation. Branches consume managed host capacity until cleaned up via their preparation IDs. Migrations 039 and 040 retain scoped, redacted native log records alongside the associated events. Migration 038 enables tool and child progress. Migration 037 exposes the scoped execution reference for Run details. For VM workloads, follow the [gateway and image upgrade instructions](runner-api.md) before resuming intake. Projects without a spend policy retain their run and concurrency limits. Drain outstanding Runs before activating a project's first monetary policy. Earlier completed Runs stay outside the policy. Publishing later revisions preserves all prior obligations.
 
 Use the existing migrator account through bootstrap. Keep each input in an owner-only file. These commands write Harniqo accounting records only. They do not initiate payment or retrieve invoices.
 
@@ -264,7 +289,7 @@ Run this operation from the pinned checkout on the deployment host after migrati
 
 1. Create an owner-only `binding.json` with exactly ten UUID strings. Copy `organizationId`, `projectId`, `deploymentId` and the published `deploymentRevisionId` from this deployment. Use the submitting member's `principalId` and the current platform's `platformEpoch`. Allocate fresh `sessionId`, `workspaceId`, `runtimeInstanceId` and `inputSnapshotId`. Reuse this file when retrying the same bind.
 2. Run the command below. The receipt contains `binding`, `imageId`, `runDeadlineMs` and `configurationProfile`. The transaction checks the current publication, the option, the submitting member and the project budget. The private Session appears in the member's history while readiness awaits a worker heartbeat. Replaying identical input returns the binding. A newer selected Session supersedes the previous one. Keep the previous worker entry, runtime, grants and state directory until its accepted Runs have finished or been stopped.
-3. On the connector host, create a private absolute reference directory owned by the connector account. Directories use mode 0700. Use regular owner-only files without links. Store the endpoint URL at `endpoints/<endpoint_ref>/base-url` and an exact JSON object with `base_url` and `model` at `endpoints/<endpoint_ref>/<option_id>.json`. For a v2 option, also include the exact approved `tool_policy` object in that file. Use the approved model and the exact same URL. Store the model key at `secrets/<secret_ref>`. Store the SHA-256 hex of the deployed `packages/adapters/hermes/adapter.ts` at `adapters/<adapter_release_id>` after verifying the approved release. Keep these references immutable for running containers. Use a new option and private files when switching model or credentials.
+3. On the connector host, create a private absolute reference directory owned by the connector account. Directories use mode 0700. Use regular owner-only files without links. Store the endpoint URL at `endpoints/<endpoint_ref>/base-url` and an exact JSON object with `base_url` and `model` at `endpoints/<endpoint_ref>/<option_id>.json`. For v2 and v3 options include the exact approved `tool_policy` object. For a manual v3 binding include `skills` in the same order as the option, adding the original UTF-8 `content` to each reference. The automated preparer supplies this file directly. Use the approved model and the exact same URL. Store the model key at `secrets/<secret_ref>`. Store the SHA-256 hex of the deployed `packages/adapters/hermes/adapter.ts` at `adapters/<adapter_release_id>` after verifying the approved release. Keep these references immutable for running containers. Use a new option and private files when switching model or credentials.
 4. Follow the [Hermes container setup](../qualification/hermes/README.md) using the receipt's immutable image, assigned runtime labels and fresh workspace. Use the approved CPU count, set Docker memory and memory-swap to the same memory cap, and give the writable home and Workspace bind mounts bounded filesystems with a combined capacity within `disk_mib`. The reference model file and key must be the exact read-only bind sources of `/run/config/model.json` and `/run/secrets/model-api-key`. Keep the pinned image's entrypoint, arguments, working directory and environment. The image runs under a numeric non-root UID. Keep the host API port on loopback. The connector checks live mounted file identities under the runtime PID's Linux mount namespace. Its account must be able to stat those mounts.
 5. Initialize a new [connector state directory and private configuration](../../apps/runner/hermes-connector/README.md). Set its `binding`, `imageId` and `runDeadlineMs` from the receipt, and point `containerId` and `workspaceDirectory` at that dedicated stopped container and Workspace. Copy the returned `configurationProfile` and add the absolute `referenceDirectory` from step 3. The persistent connector supports deadlines of 1–120 seconds. Each Run reserves up to one quarter of the output limit for live text preview (capped at 256 KiB), with the balance available for terminal output and artifact content. An oversized terminal result records a failed Run.
 6. Add the same `binding` to a worker target with that connector's mTLS origin and private CA/certificate/key file paths. Configure the worker's object store, then start the connector and reload the worker with both the current and previously active targets. Only a live matching proof and platform epoch open submission. On a startup failure, correct the failing mount, limit or identity and restart using the same IDs, configuration and ledgers. Existing Run recovery uses its captured configuration digest and previous runtime.
@@ -307,6 +332,6 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `065-tool-policy.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `066-skills.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.

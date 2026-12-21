@@ -108,6 +108,23 @@ class ProfileToolTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_frozen_skill_instructions_keep_native_history_and_tool_permissions_separate(self):
+        body = "---\nname: outline\ndescription: Summarize\n---\n列出要点。"
+        ref = dict(name="outline", version="1.2.0", content=body, sha256=hashlib.sha256(body.encode()).hexdigest())
+        policy = dict(read_inputs=False, write_output="disabled", clarify=False)
+        preload = self.tools._skill_instructions
+        self.assertIsNone(preload({})(None))
+        for invalid in ({"skills": [ref]}, {"tool_policy": policy, "skills": [ref, ref]},
+                        {"tool_policy": policy, "skills": [dict(ref, content=body+"!")]},
+                        {"tool_policy": policy, "skills": [dict(ref, path="/private")]}):
+            with self.assertRaises(ValueError):
+                preload(invalid)
+        frozen = preload({"tool_policy": policy, "skills": [ref]})
+        ref["content"] = "changed"
+        self.assertEqual(frozen(None), "[Deployment skill outline@1.2.0]\nSummarize\n列出要点。")
+        self.assertEqual(frozen("prior"), frozen(None)+"\n\nprior")
+        self.assertFalse(self.tools._allowed("harniqo_write_output", policy))
+
     def test_policy_filters_discovery_and_denies_direct_dispatch_before_gateway(self):
         policy = {"read_inputs": True, "write_output": "disabled", "clarify": False}
         config = {"tool_policy": policy, "tool_step_protocol": 1}
@@ -158,7 +175,7 @@ class ProfileToolTests(unittest.TestCase):
 
     def test_step_rpc_uses_only_vm_gateway_and_never_sends_tool_arguments(self):
         config = {"base_url": "https://10.0.0.1:10070/v1", "model": "fixture"}
-        def read(path, require_read_only):
+        def read(path, require_read_only, maximum=16384):
             self.assertTrue(require_read_only)
             return json.dumps(config).encode() if path.endswith("model.json") else b"a" * 64
         with patch.object(self.tools, "_read_private_file", side_effect=read), \

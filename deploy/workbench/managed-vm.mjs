@@ -51,7 +51,7 @@ export function planVm(p,c) {
   const route=p.routes.find(r=>r.endpointRef===o.endpoint_ref && r.secretRef===o.secret_ref);
   if (!route || o.limits.vcpus!==1 || o.limits.memory_mib!==1024 || o.limits.disk_mib!==8192) fail();
   delete configurationProfile.referenceDirectory;
-  const guest={resourceId:c.preparation_id,model:o.model,modelPath:route.modelPath,adapterSha256:p.adapterSha256,
+  const guest={...(o.skills ? {skillDocuments:c.skill_documents} : {}),resourceId:c.preparation_id,model:o.model,modelPath:route.modelPath,adapterSha256:p.adapterSha256,
     network:{guest_ip:slot.guestIp,gateway_ip:slot.gatewayIp,connector_port:slot.connectorPort,model_port:slot.modelPort},
     profile:{binding,configurationProfile,imageId:p.imageId,runDeadlineMs:o.limits.wall_time_seconds*1000}};
   try { guestPlan(guest,'/run/harniqo-guest/references'); } catch { fail(); }

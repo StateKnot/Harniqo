@@ -10,7 +10,9 @@ const denied = () => new HermesConnectorError('invalid_configuration');
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const sha = /^[a-f0-9]{64}$/u;
 const MiB = 1024 * 1024;
+type Skill = Readonly<{ name: string; version: string; sha256: string }>;
 export type MaterializedConfiguration = {
+  skills?: readonly Skill[];
   toolPolicy?: Readonly<{ read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean }>;
   deploymentId: string; optionId: string; endpointRef: string; secretRef: string; adapterReleaseId: string;
   referenceDirectory: string; configurationSha256: string; diskMiB: number; maxOutputBytes: number;
@@ -24,12 +26,33 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
   if (policy !== undefined && (!policy || typeof policy !== 'object' || Array.isArray(policy)
       || Object.keys(policy).length !== 3 || typeof policy.read_inputs !== 'boolean'
       || typeof policy.clarify !== 'boolean' || !['disabled','approval'].includes(policy.write_output))) throw denied();
-  if (Object.keys(p).length !== (policy ? 10 : 9) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
+  const skills = p.skills;
+  if (skills !== undefined && (!policy || !Array.isArray(skills) || skills.length < 1 || skills.length > 8
+      || skills.some(s => !s || typeof s !== 'object' || Object.keys(s).length !== 3
+        || typeof s.name !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/u.test(s.name)
+        || typeof s.version !== 'string' || !/^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u.test(s.version)
+        || typeof s.sha256 !== 'string' || !sha.test(s.sha256))
+      || new Set(skills.map(s=>s.name)).size !== skills.length)) throw denied();
+  if (Object.keys(p).length !== 9 + Number(!!policy) + Number(!!skills) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
       || typeof p.referenceDirectory !== 'string' || !isAbsolute(p.referenceDirectory)
       || typeof p.configurationSha256 !== 'string' || !sha.test(p.configurationSha256)
       || !Number.isSafeInteger(p.diskMiB) || p.diskMiB < 1024 || p.diskMiB > 10485760
       || !Number.isSafeInteger(p.maxOutputBytes) || p.maxOutputBytes < 1 || p.maxOutputBytes > 1099511627776) throw denied();
-  return Object.freeze({ ...p, ...(policy ? {toolPolicy:Object.freeze({...policy})} : {}) });
+  return Object.freeze({ ...p, ...(policy ? {toolPolicy:Object.freeze({...policy})} : {}),
+    ...(skills ? {skills:Object.freeze(skills.map(s=>Object.freeze({...s})))} : {}) });
+}
+
+export function verifySkillDocuments(refs: readonly Skill[] | undefined, documents: unknown) {
+  if (!refs && documents === undefined) return;
+  if (!refs || !Array.isArray(documents) || refs.length !== documents.length) throw denied();
+  let bytes=0;
+  for (const [i,ref] of refs.entries()) {
+    const doc=documents[i];
+    if (!doc || typeof doc.content !== 'string' || !isDeepStrictEqual(doc,{...ref,content:doc.content})
+      || Buffer.byteLength(doc.content)>8192 || createHash('sha256').update(doc.content).digest('hex')!==ref.sha256) throw denied();
+    bytes+=Buffer.byteLength(doc.content);
+  }
+  if (bytes>16384) throw denied();
 }
 
 // Keep the framing in sync with harniqo.configuration_digest. Both host and guest
@@ -37,19 +60,20 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
 export function configurationDigest(p: MaterializedConfiguration, b: ConnectorBinding,
   image: string, model: string, cpu: number, memory: number, deadlineSeconds: number): string {
   const t = p.toolPolicy;
-  return createHash('sha256').update([t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
+  return createHash('sha256').update([p.skills ? 'harniqo.configuration.v3' : t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
     b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,b.harnessReleaseId,
     p.adapterReleaseId,image,model,p.endpointRef,p.secretRef,b.budgetPolicyId,cpu,memory,p.diskMiB,
-    deadlineSeconds,p.maxOutputBytes,...(t ? [t.read_inputs,t.write_output,t.clarify] : [])].join('\n')).digest('hex');
+    deadlineSeconds,p.maxOutputBytes,...(t ? [t.read_inputs,t.write_output,t.clarify] : []),
+    ...(p.skills ?? []).map(s=>s.name+'@'+s.version+':'+s.sha256)].join('\n')).digest('hex');
 }
 
-async function privateFile(path: string, read: boolean) {
+async function privateFile(path: string, read: boolean, maximum = 8192) {
   if (await realpath(path) !== path) throw denied();
   const f = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await f.stat();
     if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.() || (stat.mode & 0o077)
-        || stat.size < 1 || stat.size > 8192) throw denied();
+        || stat.size < 1 || stat.size > maximum) throw denied();
     return read ? await f.readFile('utf8') : '';
   } finally { await f.close(); }
 }
@@ -91,18 +115,19 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     }
   }
   const [modelText, base, adapter, adapterSource] = await Promise.all([
-    privateFile(modelFile, true), privateFile(join(endpoint, 'base-url'), true),
+    privateFile(modelFile, true, p.skills ? 49152 : 8192), privateFile(join(endpoint, 'base-url'), true),
     privateFile(join(reference, 'adapters', p.adapterReleaseId), true),
     readFile(new URL('../../../packages/adapters/hermes/adapter.ts', import.meta.url)),
     privateFile(keyFile, false),
   ]);
   const model = JSON.parse(modelText) as Record<string, unknown>;
-  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0)
+  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0) + (p.skills ? 1 : 0)
       || !isDeepStrictEqual(model.tool_policy,p.toolPolicy) || typeof facts.image !== 'string'
       || (workspaceGateway && model.tool_step_protocol !== 1) || typeof model.model !== 'string'
       || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(model.model) || model.model.includes('://')
       || model.base_url !== base.trim() || typeof model.base_url !== 'string'
       || createHash('sha256').update(adapterSource).digest('hex') !== adapter.trim()) throw denied();
+  verifySkillDocuments(p.skills,model.skills);
   const url = new URL(model.base_url);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw denied();
   // A read-only root plus bounded filesystems for every writable bind. Multiple

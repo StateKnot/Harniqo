@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bindConfiguration } from './configuration-binding.mjs';
-import { manageConfigurationOption } from './configuration-option.mjs';
+import { installSkill, manageConfigurationOption } from './configuration-option.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -271,6 +271,10 @@ async function main() {
     const { manageSpend } = await import('./spend.mjs');
     const spec = JSON.parse(await privateText(args[1]));
     return withMigrator(directory, client => manageSpend(client, args[0], spec));
+  }
+  if (seedPath === 'install-skill') {
+    stage = seedPath;
+    return withMigrator(directory, client => installSkill(client,args,privateText));
   }
   if (seedPath === 'runtime') {
     stage = seedPath;

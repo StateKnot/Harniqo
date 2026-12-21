@@ -340,6 +340,40 @@ def harniqo_write_output(args, **_kwargs):
 GATEWAY_CA = "/run/config/gateway-ca.pem"
 
 
+def _model_configuration():
+    return json.loads(_read_private_file("/run/config/model.json", maximum=49152, require_read_only=True))
+
+
+def _skill_instructions(config):
+    """Freeze verified Markdown for the native per-turn instructions field."""
+    if "skills" not in config:
+        return lambda original: original
+    skills = config["skills"]
+    if _tool_policy(config) is None or not isinstance(skills, list) or not 1 <= len(skills) <= 8:
+        raise ValueError("Invalid skill configuration")
+    blocks = []
+    names = set()
+    total = 0
+    for doc in skills:
+        if (not isinstance(doc, dict) or set(doc) != {"name", "version", "sha256", "content"}
+                or not all(isinstance(value, str) for value in doc.values())
+                or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", doc["name"]) or doc["name"] in names
+                or not re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", doc["version"])):
+            raise ValueError("Invalid skill identity")
+        data = doc["content"].encode()
+        total += len(data)
+        if len(data) > 8192 or total > 16384 or hashlib.sha256(data).hexdigest() != doc["sha256"]:
+            raise ValueError("Invalid skill digest")
+        text = doc["content"].replace("\r\n", "\n")
+        header = re.fullmatch(r"---\nname: ([a-z][a-z0-9-]{0,62})\ndescription: ([^\r\n]{1,512})\n---\n(.+)", text, re.S)
+        if not header or header[1] != doc["name"] or not header[2].strip() or not header[3].strip():
+            raise ValueError("Invalid skill document")
+        names.add(doc["name"])
+        blocks.append(f'[Deployment skill {doc["name"]}@{doc["version"]}]\n{header[2]}\n{header[3]}')
+    frozen = "\n\n".join(blocks)
+    return lambda original: frozen + ("\n\n" + original if original else "")
+
+
 def _tool_policy(config):
     if not isinstance(config, dict):
         raise ValueError("Invalid configuration")
@@ -367,7 +401,7 @@ def _allowed(name, policy):
 
 def _visible(name):
     try:
-        config = json.loads(_read_private_file("/run/config/model.json", require_read_only=True))
+        config = _model_configuration()
         return _allowed(name, _tool_policy(config))
     except (OSError, ValueError, TypeError):
         return False
@@ -376,7 +410,7 @@ def _visible(name):
 def _authorize_step(name):
     # Workers are separate processes. Reopen the sealed attempt mounts instead
     # of relying on process-local counters or inheritable environment flags.
-    config = json.loads(_read_private_file("/run/config/model.json", require_read_only=True))
+    config = _model_configuration()
     if not _allowed(name, _tool_policy(config)):
         return False
     if "tool_step_protocol" not in config:
@@ -509,12 +543,15 @@ def _prepare_home(config):
 
 def main():
     os.umask(0o077)
-    config = json.loads(_read_private_file("/run/config/model.json", require_read_only=True))
+    config = _model_configuration()
     managed = Path(GATEWAY_CA).exists()
     fields = {"base_url", "model", "tool_step_protocol"} if managed else {"base_url", "model"}
     policy = _tool_policy(config)
     if policy is not None:
         fields.add("tool_policy")
+    if "skills" in config:
+        fields.add("skills")
+    instructions = _skill_instructions(config)
     if set(config) != fields or (managed and config["tool_step_protocol"] != 1):
         raise ValueError("Incompatible model or workspace step configuration")
     base_url, model = config["base_url"], config["model"]
@@ -548,7 +585,9 @@ def main():
         "approvals": {"mode": "manual", "timeout": 45, "unattended_mode": "deny"},
         "gateway": {"multiplex_profiles": False},
     })
+    from gateway.platforms import api_server_runs
     from gateway.run import start_gateway
+    api_server_runs._harniqo_instructions = instructions
     result = asyncio.run(start_gateway(verbosity=0, replace=False))
     return 0 if result else 1
 

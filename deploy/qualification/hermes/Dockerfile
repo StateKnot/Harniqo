@@ -75,6 +75,14 @@ target = '"tools.clarify_tool", "clarify_tool", ("questions", "questions")'
 if source.count(target) != 1:
     raise RuntimeError("Unknown inline clarify dispatcher")
 path.write_text(source.replace(target, '"tools.harniqo_qualification", "harniqo_clarify", ("questions", "questions")'))
+# Keep the task input and history intact. Apply the launcher's frozen instructions
+# through the native per-turn system prompt, including resumed API sessions.
+path = Path('gateway/platforms/api_server_runs.py')
+source = path.read_text()
+target = 'ephemeral_system_prompt=instructions, session_id=session_id, gateway_session_key=gateway_session_key,'
+if source.count(target) != 1:
+    raise RuntimeError("Unknown native Runs prompt binding")
+path.write_text(source.replace(target, target.replace('=instructions,', '=_harniqo_instructions(instructions),')))
 PY
 ENV PATH=/opt/hermes/.venv/bin:$PATH PYTHONPATH=/opt/hermes \
     HOME=/data/hermes HERMES_HOME=/data/hermes \

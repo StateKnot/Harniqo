@@ -161,10 +161,23 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
       || (t.write_output !== 'disabled' && t.write_output !== 'approval')) throw new WorkbenchError('invalid_workbench_response');
     policy = { read_inputs:t.read_inputs, write_output:t.write_output, clarify:t.clarify };
   }
+  let skills: DeploymentConfigurationOption['skills'];
+  if (option.skills !== undefined) {
+    if (!policy || !Array.isArray(option.skills) || !option.skills.length || option.skills.length > 8)
+      throw new WorkbenchError('invalid_workbench_response');
+    skills = option.skills.map(value => {
+      const s = object(value);
+      if (Object.keys(s).length !== 3) throw new WorkbenchError('invalid_workbench_response');
+      return { name: configurationText(s.name, /^[a-z][a-z0-9-]{0,62}$/u),
+        version: configurationText(s.version, /^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u),
+        sha256: configurationText(s.sha256, /^[a-f0-9]{64}$/u) };
+    });
+    if (new Set(skills.map(s => s.name)).size !== skills.length) throw new WorkbenchError('invalid_workbench_response');
+  }
   const model = configurationText(option.model, /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u);
   if (model.includes('://')) throw new WorkbenchError('invalid_workbench_response');
   return {
-    ...(policy ? {tool_policy:policy} : {}),
+    ...(policy ? {tool_policy:policy} : {}), ...(skills ? {skills} : {}),
     option_id: identifier(option.option_id),
     execution_target_id: identifier(option.execution_target_id),
     harness_release_id: identifier(option.harness_release_id),

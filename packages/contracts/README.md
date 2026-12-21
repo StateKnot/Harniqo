@@ -1,5 +1,7 @@
 # Harniqo contracts
 
+M4-05 的 `ConfigurationOption.skills` 是有序的项目内技能引用列表，每项仅包含 `name`、`version`、`sha256`。同名技能只能选择一个版本。指定技能时必须同时指定 `tool_policy`。版本和顺序进入 v3 配置摘要，旧组合维持原有摘要。技能正文由准备服务领取，不经工作台配置 API 分发。
+
 M4-05 的 Hermes 配置组合支持可选的 `tool_policy`。指定时须同时提供布尔值 `read_inputs`、`clarify` 和枚举 `write_output`（`disabled` 或 `approval`）。客户端只提交已授权的组合 ID。会话的 `disabled_by_policy` 单列部署禁用项，保留原始版本能力证据。`missing` 只包含本次必需能力中无法满足的项。旧组合省略策略字段，沿用 v1 摘要。
 
 M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确定的生命周期。M1-06 已实现公开的身份发现，其他接口按任务清单交付。[契约 manifest](manifest.json) · [控制面身份发现](../../apps/control-plane/README.md)

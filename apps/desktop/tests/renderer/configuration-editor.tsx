@@ -14,6 +14,7 @@ const sessionId = crypto.randomUUID();
 const priorSessionId = crypto.randomUUID();
 const deploymentId = crypto.randomUUID();
 const option: DeploymentConfigurationOption = {
+  skills:[{name:'outline',version:'1.2.0',sha256:'c'.repeat(64)}],
   tool_policy:{ read_inputs:true, write_output:'approval', clarify:false },
   option_id: crypto.randomUUID(), execution_target_id: crypto.randomUUID(), harness_release_id: crypto.randomUUID(),
   adapter_release_id: crypto.randomUUID(), model: 'fixture-model', endpoint_ref: crypto.randomUUID(), secret_ref: crypto.randomUUID(),
@@ -94,7 +95,7 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
     if (!head.published) return denied;
     return {ok:true,nextCursor:null,revisions:[
       {...head.published,...metadata,retirement:null},
-      {...head.published,...metadata,option:{...option,model:'older/model',tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
+      {...head.published,...metadata,option:{...option,model:'older/model',skills:[{name:'outline',version:'1.0.0',sha256:'d'.repeat(64)}],tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
         configuration_revision_id:oldConfig,retirement:retired ? {principal_id:projectId,recorded_at:'2026-12-21T08:10:00Z'} : null},
     ]};
   },
@@ -175,6 +176,7 @@ async function run() {
   select.value = option.option_id;
   select.dispatchEvent(new Event('change', { bubbles: true }));
   await until('approved option selected', () => textIncludes(option.execution_target_id)
+    && textIncludes('outline@1.2.0') && textIncludes('c'.repeat(64))
     && textIncludes('可读取输入 · 禁止发起澄清 · 写入产物需逐次审批'));
   click('保存草稿');
   await until('saved draft', () => textIncludes('草稿保存已确认。'));
@@ -186,7 +188,7 @@ async function run() {
   if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
 
   click('查看发布历史');
-  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、产物审批') && textIncludes(oldRelease));
+  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、产物审批、技能版本或顺序') && textIncludes('outline@1.0.0') && textIncludes(oldRelease));
   if (Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='弃用此组合').length!==1) throw Error('current option exposed');
   click('弃用此组合');
   await until('inspect retirement scope',()=>textIncludes('确认弃用组合'));

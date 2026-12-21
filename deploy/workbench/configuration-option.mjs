@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const idFields = ['option_id', 'execution_target_id', 'harness_release_id', 'adapter_release_id', 'endpoint_ref', 'secret_ref', 'budget_policy_id'];
 const limitFields = ['vcpus', 'memory_mib', 'disk_mib', 'wall_time_seconds', 'max_output_bytes'];
@@ -7,12 +9,42 @@ function hasFields(value, fields) {
     && Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
 }
 
+function validSkill(ref) {
+  return hasFields(ref,['name','version','sha256'])
+    && typeof ref.name==='string' && /^[a-z][a-z0-9-]{0,62}$/u.test(ref.name)
+    && typeof ref.version==='string' && /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/u.test(ref.version)
+    && typeof ref.sha256==='string' && /^[a-f0-9]{64}$/u.test(ref.sha256);
+}
+
+// Only reviewed instruction documents are supported. No YAML expansion, scripts or external files.
+export async function installSkill(client,args,privateText) {
+  const [org,project,name,version,sha256,path]=args;
+  const ref={name,version,sha256};
+  if (args.length!==6 || !uuid.test(org) || !uuid.test(project) || !validSkill(ref)) throw Error('INVALID_SKILL_IDENTITY');
+  const content=await privateText(path,8192);
+  if (createHash('sha256').update(content).digest('hex')!==sha256) throw Error('SKILL_HASH_MISMATCH');
+  const header=/^---\r?\nname: ([a-z][a-z0-9-]{0,62})\r?\ndescription: ([^\r\n]{1,512})\r?\n---\r?\n([\s\S]+)$/u.exec(content);
+  if (header?.[1]!==name || !header[2].trim() || !header[3].trim() || Buffer.byteLength(content)>8192
+    || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\uFFFD]/u.test(content)) throw Error('INVALID_SKILL_DOCUMENT');
+  const values=[org,project,name,version,sha256,content];
+  await client.query(`INSERT INTO harniqo.project_skills(organization_id,project_id,name,version,sha256,content)
+    SELECT $1::uuid,$2::uuid,$3,$4,$5,$6 WHERE EXISTS(SELECT FROM harniqo.workbench_project_budgets
+      WHERE organization_id=$1 AND project_id=$2) ON CONFLICT DO NOTHING`,values);
+  const found=await client.query(`SELECT 1 FROM harniqo.project_skills
+    WHERE (organization_id,project_id,name,version,sha256)=($1,$2,$3,$4,$5)`,values.slice(0,5));
+  if (!found.rowCount) throw Error('SKILL_VERSION_CONFLICT_OR_PROJECT_UNAVAILABLE');
+  return ref;
+}
+
 export function validateConfigurationOption(option) {
   const policy=option?.tool_policy;
   if (policy !== undefined && (!hasFields(policy,['read_inputs','write_output','clarify'])
     || typeof policy.read_inputs!=='boolean' || typeof policy.clarify!=='boolean'
     || !['disabled','approval'].includes(policy.write_output))) throw Error('INVALID_TOOL_POLICY');
-  if (!hasFields(option, [...idFields, 'model', 'image_digest', 'limits', ...(policy ? ['tool_policy'] : [])])
+  const skills=option?.skills;
+  if (skills!==undefined && (!policy || !Array.isArray(skills) || !skills.length || skills.length>8
+      || !skills.every(validSkill) || new Set(skills.map(s=>s.name)).size!==skills.length)) throw Error('INVALID_SKILLS');
+  if (!hasFields(option, [...idFields, 'model', 'image_digest', 'limits', ...(policy ? ['tool_policy'] : []), ...(skills ? ['skills'] : [])])
     || !idFields.every(key => typeof option[key] === 'string' && uuid.test(option[key]))
     || typeof option.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(option.model)
     || option.model.includes('://') || typeof option.image_digest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(option.image_digest)
@@ -50,12 +82,12 @@ export async function manageConfigurationOption(client, args, privateText) {
   if (!budget.rowCount) throw new Error('CONFIGURATION_UNAVAILABLE');
   const { rowCount } = await client.query(`INSERT INTO harniqo.deployment_configuration_options AS existing (
     organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
-    endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes${option.tool_policy ? ',tool_policy' : ''})
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17${option.tool_policy ? ',$19::jsonb' : ''})
+    endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes${option.tool_policy ? ',tool_policy' : ''}${option.skills ? ',skills' : ''})
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17${option.tool_policy ? ",$18::jsonb->'tool_policy'" : ''}${option.skills ? ",$18::jsonb->'skills'" : ''})
     ON CONFLICT (organization_id,project_id,deployment_id,option_id) DO UPDATE SET enabled=true
       WHERE (to_jsonb(existing)->>'project_template_id') IS NULL AND harniqo.configuration_option_snapshot(existing)=$18::jsonb`,
   [...scope, ...idFields.map(key => option[key]), option.model, option.image_digest,
-    ...limitFields.map(key => option.limits[key]), JSON.stringify(option), ...(option.tool_policy ? [JSON.stringify(option.tool_policy)] : [])]);
+    ...limitFields.map(key => option.limits[key]), JSON.stringify(option)]);
   if (rowCount !== 1) throw new Error('EXISTING_OPTION_DIFFERS');
   return { organizationId, projectId, deploymentId, optionId: option.option_id, enabled: true };
 }

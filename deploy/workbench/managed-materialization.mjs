@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadHermesConnector } from '../../apps/control-plane/workbench-connector/index.ts';
 import { hostError, privateDirectory, privateJson, uuid } from './managed-host.mjs';
 import { validateConfigurationOption } from './configuration-option.mjs';
-import { gatewayEnvironment, verifyMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
+import { gatewayEnvironment, verifyMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
 import { initializeConnectorState } from '../../apps/runner/hermes-connector/journal.ts';
 import { initializePersistentDockerState } from '../../apps/runner/hermes-connector/persistent.ts';
 
@@ -33,7 +33,7 @@ async function ensurePrivateDir(path) {
 const inspectIds = ['organizationId','projectId','deploymentId','deploymentRevisionId','principalId','sessionId','workspaceId','runtimeInstanceId','inputSnapshotId','platformEpoch'];
 export function projections(p,c) {
   const b=c?.binding, o=c?.option;
-  try { validateConfigurationOption(o); } catch { throw hostError('configuration_unavailable'); }
+  try { validateConfigurationOption(o); verifySkillDocuments(o.skills,c.skill_documents); } catch { throw hostError('configuration_unavailable'); }
   if (!b || ![c.preparation_id,c.configuration_revision_id,...inspectIds.map(key=>b[key])].every(id=>typeof id==='string' && uuid.test(id))
       || !/^[a-f0-9]{64}$/u.test(c.configuration_sha256) || b.organizationId!==p.organizationId || b.projectId!==p.projectId ||
       o.execution_target_id!==p.executionTargetId) throw hostError('configuration_unavailable');
@@ -46,7 +46,7 @@ export function projections(p,c) {
     budgetPolicyId:o.budget_policy_id,runtimeInstanceId:b.runtimeInstanceId,harnessReleaseId:o.harness_release_id,
     platformEpoch:b.platformEpoch,instanceGeneration:1};
   const configurationProfile={deploymentId:b.deploymentId,optionId:o.option_id,endpointRef:o.endpoint_ref,secretRef:o.secret_ref,
-    ...(o.tool_policy ? {toolPolicy:o.tool_policy} : {}),
+    ...(o.tool_policy ? {toolPolicy:o.tool_policy} : {}), ...(o.skills ? {skills:o.skills} : {}),
     adapterReleaseId:o.adapter_release_id,diskMiB:limits.disk_mib,maxOutputBytes:limits.max_output_bytes,
     configurationSha256:c.configuration_sha256,referenceDirectory:p.referenceDirectory};
   return {binding,configurationProfile};
@@ -163,7 +163,7 @@ async function modelFile(p,c) {
   if (await absent(path)) {
     const staging=join(dir,'.model-'+randomBytes(12).toString('hex'));
     const file=await open(staging,'wx',0o600);
-    try { await file.writeFile(JSON.stringify({base_url:base,model:c.option.model,tool_policy:c.option.tool_policy})); await file.sync(); }
+    try { await file.writeFile(JSON.stringify({base_url:base,model:c.option.model,tool_policy:c.option.tool_policy,skills:c.skill_documents})); await file.sync(); }
     finally { await file.close(); }
     // The approved operator profile owns this directory. Only the prepared model file
     // may be created here. A competing host never overwrites an existing version.

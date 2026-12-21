@@ -35,6 +35,20 @@ function fixture() {
   return {p,c};
 }
 
+test('VM placement binds the exact approved skill order and bytes to the seed',()=>{
+  const {p,c}=fixture(),o=c.option,b=c.binding;
+  const content='---\nname: outline\ndescription: Summarize\n---\nReturn headings.';
+  const ref={name:'outline',version:'1.0.0',sha256:sha(content)};
+  o.skills=[ref];
+  o.tool_policy={read_inputs:false,write_output:'disabled',clarify:false};
+  c.skill_documents=[{...ref,content}];
+  c.configuration_sha256=sha(['harniqo.configuration.v3',b.organizationId,b.projectId,b.deploymentId,o.option_id,
+    o.execution_target_id,o.harness_release_id,o.adapter_release_id,o.image_digest,o.model,o.endpoint_ref,o.secret_ref,
+    o.budget_policy_id,...Object.values(o.limits),false,'disabled',false,'outline@1.0.0:'+ref.sha256].join('\n'));
+  assert.deepEqual(planVm(p,c).guest.skillDocuments,c.skill_documents);
+  assert.throws(()=>planVm(p,{...c,skill_documents:[]}),/configuration_unavailable/);
+});
+
 test('a placement can only select its registered runner, scoped release, network and approved model route',()=>{
   const {p,c}=fixture();
   const plan=planVm(p,c);

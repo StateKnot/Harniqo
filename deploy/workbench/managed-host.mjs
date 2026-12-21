@@ -51,16 +51,33 @@ export async function loadProfile(file) {
   return validateProfile(p);
 }
 
+const jobLimit=65536;
+
+// Only pass the projection the materializer consumes. Lease tokens stay in the daemon.
+export function encodePreparationJob({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents}) {
+  const input=JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents});
+  if (Buffer.byteLength(input)>jobLimit) throw hostError('configuration_unavailable');
+  return input;
+}
+
+export async function readPreparationJob(stream) {
+  const chunks=[];
+  let length=0;
+  for await (const bytes of stream) {
+    length+=bytes.length;
+    if (length>jobLimit) throw hostError('configuration_unavailable');
+    chunks.push(bytes);
+  }
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+}
+
 async function locked(action, profilePath, claim, signal) {
   signal?.throwIfAborted();
   if (process.platform !== 'linux' || !process.getuid()) throw hostError('host_unavailable');
   const profile = await loadProfile(profilePath);
   if ((profile.kind==='workspace-vm')!==!!claim.vm) throw hostError('configuration_unavailable');
   await privateDirectory(profile.stateRoot);
-  // Only pass the projection the materializer consumes. Lease tokens stay in the daemon.
-  const {preparation_id,option,configuration_revision_id,configuration_sha256,binding} = claim;
-  const input = JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm:claim.vm});
-  if (input.length > 20000) throw hostError('configuration_unavailable');
+  const input=encodePreparationJob(claim);
   const run = spawn('/usr/bin/flock',['--exclusive','--no-fork',profile.stateRoot,process.execPath,self,
     action,profilePath,profile.stateRoot],{stdio:['pipe','pipe','ignore']});
   // After dispatch the leased command is reconciled by stable identity. Let the lock owner finish
