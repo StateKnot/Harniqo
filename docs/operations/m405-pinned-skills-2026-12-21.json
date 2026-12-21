@@ -1,0 +1,26 @@
+{
+  "task": "M4-05",
+  "source": "268e9ae0b6376babca0c845db9ce1e3ff5309971",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运维人员安装已审核的单文件 SKILL.md，按项目、名称、版本及摘要固定正文。部署管理员选择已批准的组合，查看技能版本、顺序与摘要。发布检查授权和版本，专用实例与 VM 领取后校验内容，Hermes 通过每轮系统提示加载技能，工具权限独立生效。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、mTLS 受控回归通过，覆盖跨项目拒绝、摘要不符、重复安装、同版本替换拒绝、模板及部署单独授权、准备领取和升级后历史保留。",
+    "macOS arm64、Node 24.22.1，控制面及客户端类型检查、9 项桌面测试、Electron 隔离界面、7 项执行端测试、20 项 Python 组件用例及 371 个契约样例通过。覆盖中文进程间传输和内容变化拒绝。",
+    "对本地锁定的 Hermes a382af23 两个源码文件应用构建配方补丁并编译，核对 Runs 系统提示绑定。未构建或运行镜像，无付费模型调用。"
+  ],
+  "private_report_sha256": {
+    "m405-skills-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m405-skills-desktop.log": "63589dc0e73ab58ae0a938ceac00aa2c2a77d8cc52192bf46f5971492bdecf6c",
+    "m405-skills-contract.json": "7dc0eef715c6f260cdbbf193a8f8ff5743b85414bd7e55feb24bb1f033b92198",
+    "m201-supervisor-http/route-m405-skills.json": "f76a40f28a8a4de0fafb465ed39d286f0df572b4f67cdf9c2013f24846469140",
+    "m405-skills-runner.log": "ea7b4be96810ac0e4d87268f311b41049d0730116237fe1779ce902572dd9372",
+    "m405-skills-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177",
+    "m405-skills-native.log": "418f7496d10ef1b0ddbbf6e64a181c10200954bdfda2e8c01ada473210e842aa",
+    "m405-skills-pinned.log": "46a1adefde6f9dfba14c7693ff03d0f195395a80b0054ccb26020490feda19ad"
+  },
+  "remaining": [
+    "技能目前支持经审核的纯 Markdown 指令，最多 8 个，每个不超过 8 KiB，合计 16 KiB。M4-05 记忆、MCP 依赖与安装验证、OAuth 范围及受控挂载仍须开发。",
+    "集中验收时应用 066，重建并准入受管镜像和 VM 基础盘，验证真实技能指令在首轮及续接中生效、跨项目隔离、旧版本恢复、审批及失败处理。本轮未更新安装包或常驻服务。"
+  ]
+}
