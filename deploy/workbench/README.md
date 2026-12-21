@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `099-verification-archives.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `101-verification-spend.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -234,11 +234,12 @@ The publish input contains the following fields. Substitute actual UUIDs for the
   "previous_revision_id": null,
   "currency": "CNY",
   "amount_limit": "1000",
-  "per_run_hold": "10"
+  "per_run_hold": "10",
+  "per_verification_hold": "2"
 }
 ```
 
-Use unsigned decimal strings with at most 24 integer and 12 fractional digits. Both limits must be positive. Choose the per-Run hold to cover the expected model and execution exposure including outstanding requests. Admission fails when the new hold plus existing holds and confirmed charges exceed the project limit. Every accepted Run retains its original terms. Rates on the usage page are estimates and never release funds. A confirmed bill may exceed a hold. That excess reduces subsequent availability. This controls admission and cannot bound actual provider charges.
+Use unsigned decimal strings with at most 24 integer and 12 fractional digits. Limits and holds must be positive. A monetary policy for experiments also requires `per_verification_hold`. Choose the per-Run hold to cover the expected model and execution exposure including outstanding requests. Admission fails when the new hold plus existing holds and confirmed charges exceed the project limit. Every accepted Run retains its original terms. Rates on the usage page are estimates and never release funds. A confirmed bill may exceed a hold. That excess reduces subsequent availability. This controls admission and cannot bound actual provider charges.
 
 A Run ending without an Attempt releases the hold immediately. Once an Attempt exists, cancellation, a lost receipt and a terminal status all leave that amount held until the final charges are known. To locate pending Runs under the migration owner, bind organization and project UUIDs to $1 and $2 in this query. Keep the result private.
 
@@ -492,7 +493,7 @@ Drain old control-plane replicas before applying `086-trial-execution.sql`. This
 
 In **查看项目实验**, open the saved plan. Its author with project submit permission can select **启动实验** and confirm the eligible count. Each Trial requires an independent managed workspace or a fresh dedicated slot registered with `add-comparison-worker`. Attachment tasks also need the configured object store. A missing dedicated slot reports `ISOLATED_WORKSPACE_UNAVAILABLE` and yields to other ready Trials. Check the per-Trial state and Run identifier in the plan. **暂停派发** stops new admissions. **取消实验** cancels pending Trials and requests stops for admitted Runs. Reopen the plan after reconnecting to read the current state.
 
-This development slice covers admission and control. Additional Attempts, verification costs and consolidated recovery qualification remain pending. Do not treat an execution success as a verified score.
+For retries and verification charges see the usage sections below. Consolidated recovery qualification remains pending. Do not treat an execution success as a verified score.
 
 ## Shared model service capacity
 
@@ -531,7 +532,49 @@ An experiment may opt in to one remote Runner retry before dispatch. A VM requir
 
 Apply `089-experiment-usage.sql` after 088. The desktop reads the author's execution costs on demand. Operators continue using the existing [project settlement and adjustment commands](#project-spending-and-reconciliation). Submit all released attempts in a single statement, including the first attempt after a retry. Adjustments replace the current bill in reports while preserving prior evidence. Missing or partial bills never clear a hold.
 
-Each page carries a new timestamp and whole-experiment totals. Use the latest summary once, never sum summaries across pages. Prices come from frozen rate snapshots, grouped by currency, and estimates disappear when the corresponding Run settles. The execution ledger excludes storage and verification charges.
+Each page carries a new timestamp and whole-experiment totals. Use the latest summary once, never sum summaries across pages. Prices come from frozen rate snapshots, grouped by currency, and estimates disappear when the corresponding Run settles. The execution ledger excludes storage. The independent grading ledger appears beside it. Use the combined totals once.
+
+### Verification billing
+
+Pause experiment admission, grading and invoice import during the upgrade. Apply `100-grading-policy.sql` and `101-verification-spend.sql` after 099. Upgrade the control plane, operator commands and desktop together. Include `verification_spend_holds` and `verification_spend_statements` in the same backup and restore as project accounts, Run statements, Trials, grading and evidence. Previously admitted unpriced grades stay unpriced. Never apply new rates retroactively.
+
+For a project using monetary admission, publish a new policy revision with `per_verification_hold` before previewing a new experiment. Cover a single grading environment and the potential Judge request including outstanding provider charges. Recreate older monetary plans under the new terms before further admission. Projects without monetary policies can still run experiments without a monetary cap. Usage remains visible with unknown charges.
+
+A successful Run binds each grading hold to its own verification ID. An undispatched native retry does not allocate another hold. An unsuccessful final Run or a verified grading stop without dispatch releases unused grading holds. All other grading attempts retain their holds until the operator confirms the full cost, including failed attempts. Keep unresolved leases and unknown charges pending. Only use zero for a confirmed zero. Do not include verification charges in the Run invoice.
+
+Use these private queries as migration owner. Bind the organization UUID to $1 and the project UUID to $2 in the itemized query. Group organization balances by currency. Project balances already include both execution and grading.
+
+```sql
+SELECT h.verification_id, h.run_id, h.judge, h.state, v.currency, v.per_verification_hold, h.settlement_id
+FROM harniqo.verification_spend_holds h
+JOIN harniqo.project_spend_revisions v USING (revision_id)
+WHERE v.organization_id=$1 AND v.project_id=$2 AND h.state IN ('reserved','awaiting_bill','settled');
+
+SELECT currency, sum(held) AS held, sum(settled) AS settled, sum(awaiting_bills) AS awaiting
+FROM harniqo.project_spend_accounts WHERE organization_id=$1 GROUP BY currency;
+```
+
+For `awaiting_bill`, store the supporting invoice privately and pass its SHA-256. The digest identifies the invoice, separate from the grading evidence digest. Set `model` to `"0"` for an objective verifier. Use decimal strings and the original currency.
+
+```json
+{
+  "organization_id": "<organization UUID>",
+  "project_id": "<project UUID>",
+  "verification_id": "<verification UUID>",
+  "settlement_id": "<new statement UUID>",
+  "currency": "CNY",
+  "evidence_sha256": "<64 lowercase hex digits>",
+  "model": "0.2",
+  "environment": "0.01"
+}
+```
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget settle-verification "$PRIVATE/grade.json"
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget adjust-verification "$PRIVATE/grade-correction.json"
+```
+
+Retry a lost acknowledgment with identical values. To correct an invoice, include the current `previous_settlement_id`, a fresh `settlement_id`, updated evidence and the full replacement amounts. Corrections preserve earlier evidence and can put the project or experiment over its limit.
 
 ### Independent grading
 

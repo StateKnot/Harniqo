@@ -501,6 +501,11 @@ function scaled(value: string, places: number): bigint {
   return BigInt(whole + fraction.padEnd(places, '0'));
 }
 
+function matchesSum(total:string|null,a:string|null,b:string|null) {
+  if(a===null&&b===null) return total===null;
+  return total!==null && scaled(total,24)===scaled(a??'0',24)+scaled(b??'0',24);
+}
+
 function estimate(cost: Record<string, unknown>, units: bigint): RateEstimate {
   const amount = configurationText(cost.amount, /^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,12})?$/u);
   if (cost.precision !== 'estimated' || cost.source !== 'operator_rate_card' || scaled(amount, 12) !== units) {
@@ -561,7 +566,8 @@ function projectSpend(value: unknown, admittedRuns: number): NonNullable<Project
   const currency = configurationText(raw.currency, /^[A-Z]{3}$/u);
   const amountLimit = money(raw.amount_limit), perRunHold = money(raw.per_run_hold);
   const held = money(raw.held), settled = money(raw.settled);
-  const awaitingBills = configurationNumber(raw.awaiting_bills, 0, admittedRuns);
+  // One native bill plus at most one objective grade and one Judge per admitted Run.
+  const awaitingBills = configurationNumber(raw.awaiting_bills, 0, Math.min(2_147_483_647, 3 * admittedRuns));
   const single = scaled(perRunHold, 12);
   if (single === 0n || single > scaled(amountLimit, 12) || (awaitingBills && scaled(held, 12) === 0n)) {
     throw new WorkbenchError('invalid_workbench_response');
@@ -2088,6 +2094,25 @@ export class DesktopWorkbench {
                 ||(t.amount!==null && a.estimate!==null)||(t.amount===null && (a.model!==null||a.environment!==null))) throw bad();
               ids.add(a.attempt_id);
             }
+          }
+          const g=page.grading;
+          if(g.corrected>g.settled || g.reserved+g.awaiting_bill+g.released+g.unpriced+g.settled>page.admitted*2
+            || (g.held!==null)!==(g.reserved+g.awaiting_bill>0) || (g.amount!==null)!==(g.settled>0)
+            || (!page.currency && g.reserved+g.awaiting_bill+g.released+g.settled>0)
+            || (g.settled>0 && (g.model===null || g.environment===null))
+            || !matchesSum(b.amount,b.model,b.environment) || !matchesSum(g.amount,g.model,g.environment) || !matchesSum(g.combined_amount,b.amount,g.amount)
+            || !matchesSum(g.combined_held,b.held,g.held)) throw bad();
+          const grades=new Set<string>();
+          for(const charge of g.items) {
+            const trial=page.items[charge.ordinal-after-1];
+            const judge=plan.judges[charge.ordinal-1];
+            const key=charge.ordinal+'-'+charge.judge;
+            if(!trial?.run_id || (charge.billing!=='unpriced' && !page.currency) || grades.has(key) || (charge.judge?!judge:judge?.primary)
+              || (charge.verification_id && ids.has(charge.verification_id))
+              || !matchesSum(charge.amount,charge.model,charge.environment)
+              || (charge.input_tokens===null)!==(charge.output_tokens===null)) throw bad();
+            grades.add(key);
+            if(charge.verification_id) ids.add(charge.verification_id);
           }
           return {usage:page};
         }

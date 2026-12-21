@@ -10672,7 +10672,37 @@
               }
             ]
           }
-        ]
+        ],
+        "grading": {
+          "reserved": 0,
+          "awaiting_bill": 0,
+          "settled": 1,
+          "corrected": 1,
+          "released": 0,
+          "unpriced": 0,
+          "held": null,
+          "amount": "0.03",
+          "model": "0.02",
+          "environment": "0.01",
+          "combined_amount": "0.05",
+          "combined_held": null,
+          "items": [
+            {
+              "ordinal": 1,
+              "judge": true,
+              "verification_id": "00000000-0000-4000-8000-000000000022",
+              "billing": "settled",
+              "held": null,
+              "amount": "0.03",
+              "previous_amount": "0.04",
+              "settlement_id": "00000000-0000-4000-8000-000000000023",
+              "model": "0.02",
+              "environment": "0.01",
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          ]
+        }
       }
     },
     {
@@ -10801,7 +10831,37 @@
           "duration_known": 1
         },
         "estimates": [],
-        "items": []
+        "items": [],
+        "grading": {
+          "reserved": 0,
+          "awaiting_bill": 0,
+          "settled": 1,
+          "corrected": 1,
+          "released": 0,
+          "unpriced": 0,
+          "held": null,
+          "amount": "0.03",
+          "model": "0.02",
+          "environment": "0.01",
+          "combined_amount": "0.05",
+          "combined_held": null,
+          "items": [
+            {
+              "ordinal": 1,
+              "judge": true,
+              "verification_id": "00000000-0000-4000-8000-000000000022",
+              "billing": "settled",
+              "held": null,
+              "amount": "0.03",
+              "previous_amount": "0.04",
+              "settlement_id": "00000000-0000-4000-8000-000000000023",
+              "model": "0.02",
+              "environment": "0.01",
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          ]
+        }
       },
       "expected_keyword": "maximum"
     },
@@ -12085,6 +12145,66 @@
         ]
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "verification-charge-objective-model",
+      "schema": "VerificationCharge",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "judge": false,
+        "verification_id": "00000000-0000-4000-8000-000000000022",
+        "billing": "settled",
+        "held": null,
+        "amount": "0.03",
+        "previous_amount": "0.04",
+        "settlement_id": "00000000-0000-4000-8000-000000000023",
+        "model": "0.02",
+        "environment": "0.01",
+        "input_tokens": null,
+        "output_tokens": null
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "verification-charge-missing-owner",
+      "schema": "VerificationCharge",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "judge": true,
+        "verification_id": null,
+        "billing": "settled",
+        "held": null,
+        "amount": "0.03",
+        "previous_amount": "0.04",
+        "settlement_id": "00000000-0000-4000-8000-000000000023",
+        "model": "0.02",
+        "environment": "0.01",
+        "input_tokens": 10,
+        "output_tokens": 5
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "verification-charge-pending-billed",
+      "schema": "VerificationCharge",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "judge": true,
+        "verification_id": "00000000-0000-4000-8000-000000000022",
+        "billing": "awaiting_bill",
+        "held": null,
+        "amount": "0.03",
+        "previous_amount": "0.04",
+        "settlement_id": "00000000-0000-4000-8000-000000000023",
+        "model": "0.02",
+        "environment": "0.01",
+        "input_tokens": 10,
+        "output_tokens": 5
+      },
+      "expected_keyword": "type"
     }
   ]
 }

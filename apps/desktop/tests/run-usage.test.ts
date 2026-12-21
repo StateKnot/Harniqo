@@ -246,8 +246,11 @@ test('project budget is read only through a known deployment, validates its poli
   assert.ok(paid.ok);
   assert.deepEqual(paid.spend,{currency:'CNY',amountLimit:'10',perRunHold:'0.1',held:'1.000000000001',
     settled:'8.9',awaitingBills:1,remaining:'0.099999999999',exhausted:true});
+  response=Response.json({...valid,admitted_runs:1,active_reservations:0,spend:{...spend,awaiting_bills:3}});
+  const graded=await workspace.projectBudget(deployment);
+  assert.ok(graded.ok && graded.spend?.awaitingBills===3);
   for (const patch of [{spend:{...spend,held:0}},{spend:{...spend,settled:'-1'}},{spend:{...spend,currency:'cny'}},
-    {spend:{...spend,per_run_hold:'0'}},{spend:{...spend,awaiting_bills:7}},
+    {spend:{...spend,per_run_hold:'0'}},{spend:{...spend,awaiting_bills:19}},
     { project_id: randomUUID() }, { organization_id: randomUUID() }, { budget_policy_id: randomUUID() },
     { admitted_runs: 9 }, { active_reservations: 7 }, { run_limit: '8' }, { concurrent_limit: 0 }, { observed_at: undefined },
     { organization_run_exhausted: 1 }, { organization_concurrency_exhausted: undefined }]) {

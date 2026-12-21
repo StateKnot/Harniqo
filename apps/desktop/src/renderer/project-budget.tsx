@@ -20,7 +20,7 @@ function BudgetSummary({ budget }: { budget: ProjectRunBudget }) {
         <div><dt>已预留</dt><dd>{spend.held} {spend.currency}</dd></div>
         <div><dt>已结算</dt><dd>{spend.settled} {spend.currency}</dd></div>
       </dl>
-      <p>项目上限 {spend.amountLimit} {spend.currency}，每次预留 {spend.perRunHold} {spend.currency}。待结算 {count.format(spend.awaitingBills)} 次。</p>
+      <p>项目上限 {spend.amountLimit} {spend.currency}，每次运行预留 {spend.perRunHold} {spend.currency}，独立评分另计。执行与评分合计待结算 {count.format(spend.awaitingBills)} 次。</p>
       {spend.exhausted && <p role="status">可用金额不足以预留下次运行费用。</p>}
     </>}
     {!left && <p role="status">项目运行次数已用完。</p>}

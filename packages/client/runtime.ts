@@ -240,7 +240,7 @@ export type ExperimentCandidate={
 export type PlannedTrial={ordinal:number;task:number;candidate:number;repetition:number;issues:TrialIssue[]};
 export type ExperimentBudget={
   budget_policy_id:string;project_remaining:number;organization_remaining:number;concurrent_limit:number;
-  spend:{revision_id:string;currency:string;remaining:string;per_run_hold:string;planned_hold:string}|null;
+  spend:{revision_id:string;currency:string;remaining:string;per_run_hold:string;planned_hold:string;per_verification_hold?:string;verification_count?:number}|null;
 };
 export type ExperimentManifest={
   format:'harniqo.experiment.v1';draft:ExperimentDraft;platform_epoch:string;initial_memory:'empty';
@@ -315,7 +315,14 @@ export type ExperimentTrialUsage={
   ordinal:number;run_id:string|null;billing:'no_run'|'unpriced'|'reserved'|'awaiting_bill'|'released'|'settled';
   held:string|null;amount:string|null;settlement_id:string|null;previous_amount:string|null;attempts:ExperimentAttemptUsage[];
 };
+export type VerificationCharge=ExperimentCosts & {
+  ordinal:number;judge:boolean;verification_id:string|null;billing:Exclude<ExperimentTrialUsage['billing'],'no_run'>;
+  held:string|null;amount:string|null;previous_amount:string|null;settlement_id:string|null;
+  input_tokens:number|null;output_tokens:number|null;
+};
 export type ExperimentUsage={
+  grading:ExperimentCosts & {reserved:number;awaiting_bill:number;released:number;settled:number;corrected:number;unpriced:number;
+    held:string|null;amount:string|null;combined_amount:string|null;combined_held:string|null;items:VerificationCharge[]};
   experiment_id:string;sha256:string;as_of:string;planned:number;admitted:number;currency:string|null;
   billing:ExperimentCosts & {reserved:number;awaiting_bill:number;released:number;settled:number;corrected:number;unpriced:number;
     held:string|null;pending_hold:string|null;amount:string|null;over_limit:boolean|null};

@@ -92,6 +92,11 @@ export function usageFixture(m:import('@harniqo/client/runtime').ExperimentManif
     model:'0',environment:'0.02',estimate:null};
   return {experiment_id:m.draft.experiment_id,sha256:m.sha256,as_of:'2026-12-21T00:00:00.000Z',
     planned:m.trials.length,admitted:1,currency:'USD',
+    grading:{reserved:0,awaiting_bill:0,released:0,unpriced:0,settled:1,corrected:1,
+      held:null,amount:'0.03',model:'0',environment:'0.03',combined_amount:'0.17',combined_held:null,
+      items:after?[]:[{ordinal:1,judge:false,verification_id:'00000000-0000-4000-8000-000000000032',billing:'settled',
+        settlement_id:m.candidates[2]!.session_id,held:null,amount:'0.03',previous_amount:'0.08',
+        model:'0',environment:'0.03',input_tokens:null,output_tokens:null}]},
     billing:{reserved:0,awaiting_bill:0,released:0,settled:1,corrected:1,unpriced:0,held:null,pending_hold:null,amount:'0.14',
       model:'0',environment:'0.14',over_limit:null},
     usage:{attempts:2,retries:1,input_tokens:null,output_tokens:null,total_tokens:null,environment_ms:'901',

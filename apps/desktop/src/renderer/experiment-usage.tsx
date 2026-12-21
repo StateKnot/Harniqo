@@ -6,7 +6,7 @@ const labels:Record<ExperimentTrialUsage['billing'],string>={
 };
 const money=(value:string|null,currency:string|null)=>value===null||!currency?'未知':value+' '+currency;
 
-function TrialBill({item,currency}:{item:ExperimentTrialUsage;currency:string|null}) {
+function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;currency:string|null;grades:ExperimentUsage['grading']['items']}) {
   const {run_id,settlement_id,amount,previous_amount,held,billing,attempts}=item;
   return <tr>
     <td>{item.ordinal}</td><td>{labels[billing]}</td>
@@ -24,27 +24,42 @@ function TrialBill({item,currency}:{item:ExperimentTrialUsage;currency:string|nu
         {a.estimate&&<p>估算 · 模型 {money(a.estimate.model,a.estimate.currency)} · 环境 {money(a.estimate.environment,a.estimate.currency)}
           <br/>价格版本 {a.estimate.price_version}</p>}
       </div>)}
-    </details>:'—'}</td>
+    </details>:'—'}
+    {grades.map(g=><details key={String(g.judge)}>
+      <summary>{g.judge?'模型评审':'客观评分'} · {labels[g.billing]} {g.amount!==null?money(g.amount,currency):''}</summary>
+      {g.verification_id&&<p>评分 ID · {g.verification_id}</p>}
+      {g.held!==null&&<p>预留 {money(g.held,currency)}</p>}
+      {g.settlement_id&&<p>账单 {g.settlement_id}</p>}
+      {g.billing!=='released'&&<>
+        {g.judge&&<p>输入 {g.input_tokens??'未知'} · 输出 {g.output_tokens??'未知'} token</p>}
+        <p>结算 · {g.judge&&'模型 '+money(g.model,currency)+' · '}环境 {money(g.environment,currency)}</p>
+      </>}
+      {g.previous_amount!==null&&<p>更正前 {money(g.previous_amount,currency)}</p>}
+    </details>)}</td>
   </tr>;
 }
 
 function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifest}) {
-  const {currency,billing:b,usage:u}=page;
+  const {currency,billing:b,usage:u,grading:g}=page;
   const known=(value:string|null,n:number)=>(value??'未知')+'（'+n+'/'+u.attempts+' 次有记录）';
   return <>
     <p>更新于 {new Date(page.as_of).toLocaleString()} · 计划 {page.planned} 项 · 已受理 {page.admitted} 项 · 尝试 {u.attempts} 次，含重试 {u.retries} 次</p>
-    <p><strong>已结算 {b.settled} 项 · {money(b.amount,currency)}</strong>（模型 {money(b.model,currency)} · 环境 {money(b.environment,currency)}）
+    <p><strong>执行及评分已结算合计 {money(g.combined_amount,currency)}</strong> · 合计预留 {g.combined_held===null?'无':money(g.combined_held,currency)}</p>
+    <p><strong>执行已结算 {b.settled} 项 · {money(b.amount,currency)}</strong>（模型 {money(b.model,currency)} · 环境 {money(b.environment,currency)}）
       · 含更正 {b.corrected} 项</p>
     <p>预留中 {b.reserved} 项 · 待结算 {b.awaiting_bill} 项 · 已释放 {b.released} 项 · 未设置金额策略 {b.unpriced} 项</p>
     {currency&&<p>当前占用 {b.held===null?'无':money(b.held,currency)}
       {b.pending_hold!==null&&'，其中待结算预留 '+money(b.pending_hold,currency)}
       {plan.draft.max_spend!==null&&' · 实验上限 '+money(plan.draft.max_spend,currency)}</p>}
+    <p><strong>评分已结算 {g.settled} 项 · {money(g.amount,currency)}</strong>（模型 {money(g.model,currency)} · 环境 {money(g.environment,currency)}） · 含更正 {g.corrected} 项</p>
+    <p>评分预留中 {g.reserved} 项 · 待结算 {g.awaiting_bill} 项 · 已释放 {g.released} 项 · 未定价 {g.unpriced} 项
+      {g.held!==null&&' · 占用 '+money(g.held,currency)}</p>
     {b.over_limit&&<p role="alert">已结算与预留合计超过实验金额上限。</p>}
     <p>输入 {known(u.input_tokens,u.inputs_known)} · 输出 {known(u.output_tokens,u.outputs_known)} · 总 token {known(u.total_tokens,u.tokens_known)}</p>
     <p>环境占用（毫秒） {known(u.environment_ms,u.duration_known)}</p>
     {page.estimates.map(e=><p key={e.currency}>未结算估算 · 模型 {money(e.model,e.currency)}（{e.models} 次）
       · 环境 {money(e.environment,e.currency)}（{e.environments} 次）</p>)}
-    <p>仅统计执行阶段。已结算金额只取最新账单，估算和预留单列。缺失用量不按零计算，评分和存储费用暂未计入。</p>
+    <p>合计只含已对账的最新金额，待结算和未知费用未计入。执行估算和预留单列，存储费用暂未计入。</p>
   </>;
 }
 
@@ -84,8 +99,8 @@ export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:Experiment
         <span>试验 {after+1}–{after+page.items.length} / {page.planned}</span>
         <button disabled={busy||after+30>=page.planned} type="button" onClick={()=>void load(after+30)}>下一页费用</button>
       </div>
-      <table><thead><tr><th>序号</th><th>账单状态</th><th>预留</th><th>已结算</th><th>用量明细</th></tr></thead>
-        <tbody>{page.items.map(item=><TrialBill key={item.ordinal} item={item} currency={page.currency}/>)}</tbody></table>
+      <table><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
+        <tbody>{page.items.map(item=><TrialBill key={item.ordinal} item={item} currency={page.currency} grades={page.grading.items.filter(g=>g.ordinal===item.ordinal)}/>)}</tbody></table>
     </>}
   </section>;
 }

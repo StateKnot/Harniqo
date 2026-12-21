@@ -18413,6 +18413,15 @@
                       "planned_hold": {
                         "type": "string",
                         "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                      },
+                      "per_verification_hold": {
+                        "type": "string",
+                        "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                      },
+                      "verification_count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8192
                       }
                     },
                     "required": [
@@ -18422,7 +18431,15 @@
                       "per_run_hold",
                       "planned_hold"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "dependentRequired": {
+                      "per_verification_hold": [
+                        "verification_count"
+                      ],
+                      "verification_count": [
+                        "per_verification_hold"
+                      ]
+                    }
                   },
                   {
                     "type": "null"
@@ -19328,6 +19345,136 @@
             },
             "minItems": 0,
             "maxItems": 30
+          },
+          "grading": {
+            "type": "object",
+            "properties": {
+              "reserved": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "awaiting_bill": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "released": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "unpriced": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "settled": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "corrected": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "held": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environment": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "combined_amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "combined_held": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                    "maxLength": 75
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "$ref": "#/components/schemas/VerificationCharge"
+                }
+              }
+            },
+            "required": [
+              "reserved",
+              "awaiting_bill",
+              "released",
+              "unpriced",
+              "settled",
+              "corrected",
+              "held",
+              "amount",
+              "model",
+              "environment",
+              "combined_amount",
+              "combined_held",
+              "items"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -19340,7 +19487,8 @@
           "billing",
           "usage",
           "estimates",
-          "items"
+          "items",
+          "grading"
         ],
         "additionalProperties": false
       },
@@ -21159,6 +21307,335 @@
           "sha256"
         ],
         "additionalProperties": false
+      },
+      "VerificationCharge": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "judge": {
+            "type": "boolean"
+          },
+          "verification_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billing": {
+            "enum": [
+              "unpriced",
+              "reserved",
+              "awaiting_bill",
+              "released",
+              "settled"
+            ]
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                "maxLength": 75
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                "maxLength": 75
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                "maxLength": 75
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settlement_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                "maxLength": 75
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,49})(\\.[0-9]{1,24})?$",
+                "maxLength": 75
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ordinal",
+          "judge",
+          "verification_id",
+          "billing",
+          "held",
+          "amount",
+          "previous_amount",
+          "settlement_id",
+          "model",
+          "environment",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "billing": {
+                  "const": "unpriced"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "null"
+                },
+                "environment": {
+                  "type": "null"
+                },
+                "model": {
+                  "type": "null"
+                },
+                "settlement_id": {
+                  "type": "null"
+                },
+                "held": {
+                  "type": "null"
+                },
+                "previous_amount": {
+                  "type": "null"
+                },
+                "verification_id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "billing": {
+                  "const": "reserved"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "null"
+                },
+                "environment": {
+                  "type": "null"
+                },
+                "model": {
+                  "type": "null"
+                },
+                "settlement_id": {
+                  "type": "null"
+                },
+                "held": {
+                  "type": "string"
+                },
+                "previous_amount": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "billing": {
+                  "const": "awaiting_bill"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "null"
+                },
+                "environment": {
+                  "type": "null"
+                },
+                "model": {
+                  "type": "null"
+                },
+                "settlement_id": {
+                  "type": "null"
+                },
+                "held": {
+                  "type": "string"
+                },
+                "previous_amount": {
+                  "type": "null"
+                },
+                "verification_id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "billing": {
+                  "const": "released"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "null"
+                },
+                "environment": {
+                  "type": "null"
+                },
+                "model": {
+                  "type": "null"
+                },
+                "settlement_id": {
+                  "type": "null"
+                },
+                "held": {
+                  "type": "null"
+                },
+                "previous_amount": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "billing": {
+                  "const": "settled"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "string"
+                },
+                "environment": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "settlement_id": {
+                  "type": "string"
+                },
+                "held": {
+                  "type": "null"
+                },
+                "verification_id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "judge": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input_tokens": {
+                  "type": "null"
+                },
+                "output_tokens": {
+                  "type": "null"
+                },
+                "model": {
+                  "enum": [
+                    null,
+                    "0"
+                  ]
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },

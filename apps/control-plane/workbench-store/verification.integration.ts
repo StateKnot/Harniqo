@@ -5,7 +5,7 @@ import {claimVerification,verificationMaterial,finishVerification,type GradingRu
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import type {Pool} from 'pg';
-import {verificationDocument} from '@harniqo/client/runtime';
+import {verificationDocument,validExperimentUsage} from '@harniqo/client/runtime';
 import {contractValidator} from '@harniqo/contracts/validation';
 import {manifestHash} from './execution-manifest.ts';
 
@@ -105,6 +105,9 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       OR has_table_privilege(rolname,'harniqo.score_results','SELECT,INSERT,UPDATE')
       OR has_table_privilege(rolname,'harniqo.verification_archives','INSERT,UPDATE,DELETE')
       OR (rolname<>'harniqo_control' AND has_table_privilege(rolname,'harniqo.verification_archives','SELECT'))
+      OR has_table_privilege(rolname,'harniqo.verification_spend_holds','SELECT,INSERT,UPDATE')
+      OR has_table_privilege(rolname,'harniqo.verification_spend_statements','SELECT,INSERT,UPDATE')
+      OR has_function_privilege(rolname,'harniqo.reserve_grading(uuid)','EXECUTE')
       OR has_function_privilege(rolname,'harniqo.archive_verification(uuid)','EXECUTE')
       OR has_function_privilege(rolname,'harniqo.verification_material(uuid)','EXECUTE')
       OR has_function_privilege(rolname,'harniqo.record_verification(uuid,jsonb)','EXECUTE'))`);
@@ -151,6 +154,14 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       assert.equal(result.items[0]!.attempt_id,attemptId);
       return secondary?result.items[0]!.judge:result.items[0]!.verification;
     };
+    const ledger=async()=>{
+      const result=(await tx.query('SELECT harniqo.experiment_usage($1,$2,0) AS page',[project,eid])).rows[0].page;
+      assert.ok(validExperimentUsage(result),JSON.stringify(result));
+      return result;
+    };
+    const noTerms=await ledger();
+    assert.equal(noTerms.grading.unpriced,1);
+    assert.equal(noTerms.grading.combined_amount,null);
     assert.deepEqual(await progress(),{id,state:'running'});
     // Reuse a synthetic Trial with two separately published outputs, each rolled back.
     for(const policy of [
@@ -213,7 +224,54 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       version_id:browserPin.id,version_sha256:browserPin.program_sha256};
     await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0}',$2::jsonb)
       WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,booking]);
-    await tx.query("UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{tasks,0}',$2::jsonb) WHERE id=$1",[eid,reference]);
+    // Attach a priced plan only inside this rolled-back fixture. Exercise
+    // the same reservation function used by the production admission trigger.
+    const {manageSpend}=await import(new URL('../../../deploy/workbench/spend.mjs',import.meta.url).href);
+    const scope={organization_id:org,project_id:project,currency:'USD'};
+    const terms={...scope,revision_id:randomUUID(),previous_revision_id:randomUUID(),per_run_hold:'3',amount_limit:'5',
+      per_verification_hold:'0.25',budget_policy_id:(await tx.query('SELECT budget_policy_id FROM harniqo.runs WHERE id=$1',[runId])).rows[0].budget_policy_id};
+    // Other native Runs in this fixture are still active. Seed the earlier
+    // revision, then publish the grading terms as an upgrade.
+    await tx.query(`INSERT INTO harniqo.project_spend_revisions
+      (organization_id,project_id,budget_policy_id,revision_id,currency,amount_limit,per_run_hold)
+      VALUES($1,$2,$3,$4,'USD',5,3)`,[org,project,terms.budget_policy_id,terms.previous_revision_id]);
+    await tx.query(`INSERT INTO harniqo.project_spend_accounts(organization_id,project_id,currency,revision_id)
+      VALUES($1,$2,'USD',$3)`,[org,project,terms.previous_revision_id]);
+    await manageSpend(tx,'publish',terms);
+    await manageSpend(tx,'publish',terms);
+    await assert.rejects(manageSpend(tx,'publish',{...terms,per_verification_hold:'0.26'}),/REVISION_CONFLICT/);
+    const priced=(await tx.query('SELECT harniqo.grading_budget($1,1,2) AS plan',[project])).rows[0].plan;
+    assert.equal(priced.spend.planned_hold,'3.5');
+    assert.equal(priced.spend.verification_count,2);
+    await tx.query(`UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(jsonb_set(jsonb_set(
+      manifest,'{tasks,0}',$2::jsonb),'{budget}',$3::jsonb),'{draft,max_spend}','"3.49"') WHERE id=$1`,[eid,reference,priced]);
+    await tx.query("INSERT INTO harniqo.run_spend_holds(run_id,revision_id,state) VALUES($1,$2,'awaiting_bill')",[runId,terms.revision_id]);
+    await tx.query('UPDATE harniqo.project_spend_accounts SET held=3,awaiting_bills=1 WHERE revision_id=$1',[terms.revision_id]);
+    const account=async()=>(await tx.query(`SELECT trim_scale(held)::text AS held,trim_scale(settled)::text AS settled,awaiting_bills
+      FROM harniqo.project_spend_accounts WHERE revision_id=$1`,[terms.revision_id])).rows[0];
+    const reserve=()=>tx.query('SELECT harniqo.reserve_grading($1)',[runId]);
+    await tx.query('SAVEPOINT over_cap');
+    await assert.rejects(reserve(),{code:'HQ402',message:'experiment_spend_exhausted'});
+    await tx.query('ROLLBACK TO over_cap');
+    assert.equal((await account()).held,'3');
+    await tx.query(`UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{draft,max_spend}','"3.5"') WHERE id=$1`,[eid]);
+    await tx.query('SAVEPOINT over_project');
+    await tx.query('UPDATE harniqo.project_spend_accounts SET settled=2 WHERE revision_id=$1',[terms.revision_id]);
+    await assert.rejects(reserve(),{code:'HQ402',message:'project_spend_exhausted'});
+    await tx.query('ROLLBACK TO over_project');
+    await reserve();
+    const reserved=await ledger();
+    assert.equal(reserved.grading.reserved,2);
+    assert.equal(reserved.grading.combined_held,'3.5');
+    assert.equal(reserved.billing.over_limit,false);
+    assert.equal((await account()).held,'3.5');
+    await tx.query('SAVEPOINT no_grade');
+    // A non-success terminal Harbor exchange releases both unbound holds.
+    await tx.query("UPDATE harniqo.harbor_exchanges SET disposition=NULL,receipt=NULL WHERE attempt_id=$1",[attemptId]);
+    await tx.query("UPDATE harniqo.harbor_exchanges SET disposition='no_attempt' WHERE attempt_id=$1",[attemptId]);
+    assert.equal((await ledger()).grading.released,2);
+    assert.equal((await account()).held,'3');
+    await tx.query('ROLLBACK TO no_grade');
     await tx.query('CREATE TEMP TABLE receipt AS SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WITH NO DATA');
     await tx.query('CREATE TRIGGER grade AFTER INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION harniqo.request_verification()');
     await tx.query('INSERT INTO receipt SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WHERE attempt_id=$1',[attemptId]);
@@ -273,6 +331,9 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.doesNotMatch(JSON.stringify(evidence),/page_base64|hidden-title|"expected"|"base64"/);
     // Exercise the archive projection for a paired Judge using a synthetic
     // lease inside a rolled-back fixture. The real stop path is exercised below.
+    const bill={...scope,verification_id:judgeId,settlement_id:randomUUID(),model:'0.2',environment:'0.01',evidence_sha256:'a'.repeat(64)};
+    const settle=(spec:object)=>manageSpend(tx,'settle-verification',spec);
+    await assert.rejects(settle(bill),/SPEND_NOT_FINAL/);
     await tx.query('SAVEPOINT judge_archive');
     await tx.query(`UPDATE harniqo.verification_leases SET verification_attempt_id=$2,stop_proof=$3,
       finished_at=clock_timestamp() WHERE verification_attempt_id=$1`,[id,judgeId,{...proof,attempt_id:judgeId}]);
@@ -281,6 +342,26 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.deepEqual(judged?.judge,{profile_id:policy.profile_id,model:policy.model,criteria:2,usage});
     assert.deepEqual(judged?.verification,await progress(true));
     assert.doesNotMatch(JSON.stringify(judged),/rubric|page_base64|signature|workspace_id|private-condition/);
+    const pending=await ledger();
+    assert.equal(pending.grading.awaiting_bill,1);
+    assert.equal(pending.grading.items.find(x=>x.judge)?.input_tokens,10);
+    assert.equal(pending.grading.amount,null);
+    await assert.rejects(settle({...bill,project_id:randomUUID()}),/SPEND_NOT_FINAL/);
+    await settle(bill);
+    await settle(bill);
+    await assert.rejects(settle({...bill,environment:'1'}),/SPEND_SETTLEMENT_CONFLICT/);
+    assert.deepEqual(await account(),{held:'3.25',settled:'0.21',awaiting_bills:1});
+    const adjustment={...bill,previous_settlement_id:bill.settlement_id,settlement_id:randomUUID(),model:'0.300000000001'};
+    await manageSpend(tx,'adjust-verification',adjustment);
+    await manageSpend(tx,'adjust-verification',adjustment);
+    await settle(bill);
+    await assert.rejects(manageSpend(tx,'adjust-verification',{...adjustment,settlement_id:randomUUID()}),/SPEND_SETTLEMENT_CONFLICT/);
+    const adjusted=await ledger();
+    assert.equal(adjusted.grading.corrected,1);
+    assert.equal(adjusted.grading.items.find(x=>x.judge)?.previous_amount,'0.21');
+    assert.equal(adjusted.grading.combined_amount,'0.310000000001');
+    assert.equal(adjusted.billing.over_limit,true);
+    assert.deepEqual(await account(),{held:'3.25',settled:'0.310000000001',awaiting_bills:1});
     await tx.query('ROLLBACK TO judge_archive');
     await assert.rejects(recordJudge({...receipt,usage:{...usage,completion_tokens:3}}),{code:'HQ409'});
     await tx.query('ROLLBACK TO browser');
@@ -325,6 +406,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await archive(),files);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',archiveReplay:true,archiveError:true,archiveJudge:true,judgeConflictPreserved:true,pairedReviewEvidence:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',gradingBudget:true,gradingCorrection:true,archiveReplay:true,archiveError:true,archiveJudge:true,judgeConflictPreserved:true,pairedReviewEvidence:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

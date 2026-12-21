@@ -12,7 +12,7 @@ const labels:Record<TrialIssue,string>={
 };
 const blockers:Record<ExperimentManifest['blockers'][number],string>={
   no_eligible:'没有可执行的试验',concurrency:'并发超过平台上限',quota:'项目或组织剩余次数不足',
-  max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'部分费用尚未定价，无法保证金额上限',
+  max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'请先配置项目金额策略和单次评分预留额度',
 };
 const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
 const perPage=30;
@@ -200,6 +200,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <p>预检时剩余次数 · 项目 {budget.project_remaining} · 组织 {budget.organization_remaining}</p>
     {budget.spend?<p>预计预留 {budget.spend.planned_hold} {budget.spend.currency} · 可用 {budget.spend.remaining}
       {' · 实验金额上限 '+(draft.max_spend??'沿用项目预算')}。预留金额不代表最终账单。</p>:<p>项目未设置金额预留。实际费用未知。</p>}
+    {budget.spend?.per_verification_hold && <p>预计预留含 {budget.spend.verification_count} 次独立评分，每次 {budget.spend.per_verification_hold} {budget.spend.currency}。客观评分和模型评审分别占用额度。</p>}
     {draft.estimate && <p>按每次运行输入 {draft.estimate.input_tokens}、输出 {draft.estimate.output_tokens} 个 token 和环境 {draft.estimate.seconds} 秒估算。评分与重试费用另计。</p>}
     {plan.blockers.length>0 && <p role="alert">{plan.blockers.map(b=>blockers[b]).join('，')}。请调整条件后重新预检。</p>}
     {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{

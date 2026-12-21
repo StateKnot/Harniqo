@@ -92,16 +92,18 @@ async function plan(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft,epoch:str
   if(!policy) throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
   for(const [i,c] of candidates.entries()) if(sources.rows[i]!.policy!==policy) c.issues.push('budget_policy');
   const {trials,counts,eligible}=planTrials(draft,tasks,candidates);
-  const budget=(await sql<{b:ExperimentBudget}>`SELECT harniqo.experiment_budget(${pid},${eligible}) AS b`.execute(tx)).rows[0]?.b;
+  const grades=eligible+trials.filter(t=>{
+    const task=tasks[t.task-1]!;
+    return !t.issues.length && task.verifier!=='judge' && task.judge;
+  }).length;
+  const budget=(await sql<{b:ExperimentBudget}>`SELECT harniqo.grading_budget(${pid},${eligible},${grades}) AS b`.execute(tx)).rows[0]?.b;
   if(!budget || budget.budget_policy_id!==policy) throw new RunStoreError('REVISION_CONFLICT');
   const blockers:ExperimentManifest['blockers']=[];
   if(!eligible) blockers.push('no_eligible');
   if(draft.concurrency>budget.concurrent_limit) blockers.push('concurrency');
   if(eligible>Math.min(budget.project_remaining,budget.organization_remaining)) blockers.push('quota');
   if(eligible>draft.max_runs) blockers.push('max_runs');
-  // Until Judge holds are priced, never admit a billable call outside a monetary cap.
-  if((draft.max_spend!==null && !budget.spend) ||
-     ((draft.max_spend!==null || budget.spend) && trials.some(t=>!t.issues.length && tasks[t.task-1]!.judge)))
+  if((draft.max_spend!==null && !budget.spend) || (eligible && budget.spend && !budget.spend.per_verification_hold))
     blockers.push('unpriced_budget');
   const spend=budget.spend;
   if(spend && (decimal(spend.planned_hold)>decimal(spend.remaining) ||

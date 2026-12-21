@@ -1316,7 +1316,7 @@ async function configureDatasets() {
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false;
   experiment.manifest.draft.retry_undispatched=true;
-  experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'120'};
+  experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let execution=executionFixture(experiment.manifest,'planned',0);
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
@@ -1444,7 +1444,7 @@ async function configureDatasets() {
   if(retry.checked) throw Error('retry must be opt-in');
   retry.click();
   click('预检实验');
-  await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('确认保存实验'));
+  await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('含 120 次独立评分，每次 0.25 USD') && textIncludes('确认保存实验'));
   const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
@@ -1519,10 +1519,11 @@ async function configureDatasets() {
   await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
   click('查看实验用量与费用');
   await until('adjusted charge',()=>textIncludes('已结算 1 项 · 0.14 USD')&&textIncludes('更正前 0.75 USD')
+    &&textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('客观评分 · 已结算 0.03 USD')&&textIncludes('更正前 0.08 USD')
     &&textIncludes('环境占用（毫秒） 901')&&textIncludes('模型 0 USD')&&textIncludes('总 token 未知'));
   click('下一页费用');
   await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
-    &&!textIncludes('更正前 0.75 USD'));
+    &&textIncludes('评分已结算 1 项 · 0.03 USD')&&!textIncludes('更正前 0.08 USD')&&!textIncludes('更正前 0.75 USD'));
   click('收起费用');
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));

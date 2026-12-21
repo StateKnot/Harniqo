@@ -73,6 +73,7 @@ test('PostgreSQL 17 commits or rolls back authentic pg-boss jobs with the workbe
       readFile(new URL('../workbench-execution/004-hermes-execution.sql', import.meta.url), 'utf8'),
       readFile(new URL('../workbench-store/030-project-run-budget.sql', import.meta.url), 'utf8'),
       readFile(new URL('../workbench-store/035-project-spend.sql', import.meta.url), 'utf8'),
+      readFile(new URL('../workbench-store/100-grading-policy.sql', import.meta.url), 'utf8'),
       readFile(new URL('../workbench-store/009-files.sql', import.meta.url), 'utf8'),
       readFile(new URL('../workbench-store/014-deployment-admission.sql', import.meta.url), 'utf8'),
     ]);

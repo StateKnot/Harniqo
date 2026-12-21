@@ -266,7 +266,7 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 - `baseline` 只允许稳定集成参与。`reliability` 单列可靠性实验，`exploratory` 允许预览阶段候选。用途进入清单摘要。
 - 每个候选固定发布身份、模型端点引用、参数、工具和网络策略、环境与资源版本，初始记忆为空。可选的全体审批要求只能加强任务已有要求。文本匹配、产物摘要、文档结构、Python 用例和浏览器重放按各自的程序版本固定，外部评分版本保留 ID、材料哈希和评分条件摘要。在独立评分服务确认可用性前标为 `verifier`，不可执行。
-- `max_runs` 和 `max_spend` 是实验限额。金额为项目币种十进制字符串，最多 12 位小数。规划预留只计算兼容项，每项按项目固定预留额计一次。确认清单不扣费也不启动任务。实际准入仍须复核并预留。
+- `max_runs` 和 `max_spend` 是实验限额。金额为项目币种十进制字符串，最多 12 位小数。规划预留只计算兼容项。启用金额策略后，`planned_hold` 为兼容项数乘 `per_run_hold`，再加 `verification_count` 乘 `per_verification_hold`。客观评分与模型评审分别计一次，只有模型评审的任务也只计一次。旧清单可以缺少这两个评分字段。有金额策略但未发布评分额度时，新实验预检返回 `unpriced_budget`。确认清单不扣费也不启动任务。实际准入仍须复核并预留。
 - `estimate` 为每次运行的输入输出 token 和环境秒数假设，未填时为 null。候选费用按本候选兼容次数及冻结费率计算，模型和环境分别显示。无报价的部分为未知。不同币种不合并。此估算不包含评分和重试费用。
 ## 实验执行
 
@@ -289,7 +289,11 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 `billing.held` 包含执行中和待结算的预留，`pending_hold` 为其中待结算的部分。`amount`、`model` 和 `environment` 只计当前生效的结算单。更正后明细的 `previous_amount` 保存上一版金额。未设置金额策略的运行记为 `unpriced`，未生成运行的试验记为 `no_run`。金额以精确十进制字符串返回，`null` 表示没有对应记录，`"0"` 表示已记录为零。未结算估价按冻结价格和币种单列。
 
-`usage` 仅累计有记录的字段，总量用整数字符串，以免超过 JavaScript 安全整数上限。各字段的 `*_known` 表示记录覆盖的尝试数。环境时间来自已记录的分配与释放，单位为毫秒。`items[].attempts` 按租约代次保留首次和重试的用量及费用。此接口只覆盖执行阶段的模型和环境费用，独立评分和存储费用尚未接入。
+`usage` 仅累计有记录的字段，总量用整数字符串，以免超过 JavaScript 安全整数上限。各字段的 `*_known` 表示记录覆盖的尝试数。环境时间来自已记录的分配与释放，单位为毫秒。`items[].attempts` 按租约代次保留首次和重试的用量及费用。存储费用另计。
+
+`grading` 单列独立评分次数、预留、结算与更正，`grading.items` 只含当前页的评分明细。通过 `ordinal` 关联试验，`judge` 区分模型评审和客观评分。准入后、尚未产生评分尝试时 `verification_id` 可为空，产生后采用同一评分证据 ID。模型 token 来源于评审回执，无法观测时为 null。客观评分仅产生环境费用，结算时模型金额为已确认的零。评分金额由运维核对实际账单后录入。
+
+`grading.combined_amount` 是执行与评分已结算金额之和，`grading.combined_held` 是两类在途预留之和。没有相应记录时为 null。两者共同决定 `billing.over_limit`。这些合计覆盖整个实验，不能再加上执行明细或累加各页。项目额度的 `awaiting_bills` 包含两类待结算记录，每次运行最多一张执行账单和两张评分账单。
 
 ### 模型评审
 

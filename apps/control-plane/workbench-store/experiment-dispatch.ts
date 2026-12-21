@@ -166,7 +166,7 @@ export async function dispatchTrial(db:Db,epoch:string,enqueue:ReserveAndEnqueue
     await inScope(db,scope,tx=>admit(tx,scope,j,epoch,enqueue,snapshot,input,manifest));
   } catch(error) {
     const code=error instanceof Error && 'code' in error?String(error.code):'';
-    const reason=error instanceof RunStoreError || ['BUDGET_EXCEEDED','QUOTA_EXCEEDED','FORBIDDEN'].includes(code)?code:'ADMISSION_FAILED';
+    const reason=code==='HQ402'?'BUDGET_EXCEEDED':code==='HQ409'?'REVISION_CONFLICT':error instanceof RunStoreError || ['BUDGET_EXCEEDED','QUOTA_EXCEEDED','FORBIDDEN'].includes(code)?code:'ADMISSION_FAILED';
     const retry=['40P01','40001','QUOTA_EXCEEDED','UPSTREAM_UNAVAILABLE','ARTIFACT_NOT_READY'].includes(code);
     if(!retry && reason==='ADMISSION_FAILED') console.error('Trial admission failed',j.experiment_id,j.ordinal,/^[A-Z0-9]{5}$/.test(code)?code:'unknown');
     await inScope(db,scope,async tx=>{
