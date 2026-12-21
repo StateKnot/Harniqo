@@ -14,6 +14,7 @@ const sessionId = crypto.randomUUID();
 const priorSessionId = crypto.randomUUID();
 const deploymentId = crypto.randomUUID();
 const option: DeploymentConfigurationOption = {
+  mcp:[{name:'reports',version:'1.0.0',installation_id:crypto.randomUUID(),manifest_sha256:'f'.repeat(64),tools:['lookup']}],
   memory_policy:'workspace',
   skills:[{name:'outline',version:'1.2.0',sha256:'c'.repeat(64)}],
   tool_policy:{ read_inputs:true, write_output:'approval', clarify:false },
@@ -46,19 +47,19 @@ const fixtureRelease:RuntimeRelease={
   id:crypto.randomUUID(),harness:'hermes',harness_version:'fixture-h1',harness_release_id:option.harness_release_id,
   adapter_release_id:option.adapter_release_id,adapter_version:'fixture-a1',image_digest:option.image_digest,
   harness_source:'https://example.invalid/h',adapter_source:'https://example.invalid/a',image_source:'https://example.invalid/i',
-  license:'MIT',stage:'preview',configuration_schema:'ConfigurationOption',profile:'dedicated',integration_mode:'managed_native',
-  stop_guarantee:'logical_turn',features:{workspace_memory:yes,new_session:yes,files:yes,reliable_stop:yes,tool_approval:unknown,usage:unknown,
+  license:'MIT',stage:'preview',configuration_schema:'ConfigurationOption',profile:'workspace_vm',integration_mode:'managed_native',
+  stop_guarantee:'logical_turn',features:{mcp_tools:yes,workspace_memory:yes,new_session:yes,files:yes,reliable_stop:yes,tool_approval:unknown,usage:unknown,
     event_history:unknown,artifacts:unknown,identity_attribution:unknown,native_resume:unknown,checkpoint_resume:unknown,
     clarification:unknown,branching:unknown,model_configuration:unknown},
   evidence:[{id:proofId,suite:'fixture-suite',report_sha256:'f'.repeat(64),tested_at:'2026-10-01T00:00:00Z',
-    passed:['new_session','files','reliable_stop','workspace_memory']}],
+    passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools']}],
 };
 const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
-    memory_policy:'workspace',required_capabilities:['new_session','workspace_memory'],missing:[],disabled_by_policy:['clarification']}}),
+    mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],missing:[],disabled_by_policy:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -177,7 +178,7 @@ async function run() {
   select.value = option.option_id;
   select.dispatchEvent(new Event('change', { bubbles: true }));
   await until('approved option selected', () => textIncludes(option.execution_target_id)
-    && textIncludes('仅当前工作区保留笔记') && textIncludes('outline@1.2.0') && textIncludes('c'.repeat(64))
+    && textIncludes('lookup') && textIncludes('发布后，获准执行的成员') && textIncludes('仅当前工作区保留笔记') && textIncludes('outline@1.2.0') && textIncludes('c'.repeat(64))
     && textIncludes('可读取输入 · 禁止发起澄清 · 写入产物需逐次审批'));
   click('保存草稿');
   await until('saved draft', () => textIncludes('草稿保存已确认。'));
@@ -384,6 +385,8 @@ async function interruptedUpload() {
   await until('input ready',()=>enabled('下发指令'));
   click('查看运行时目录');
   await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
+  const mcp=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='MCP 工具')?.querySelector('input');
+  if (!mcp?.checked || !mcp.disabled || !textIncludes('按部署授权，可由助手调用')) throw Error('MCP authorization missing');
   const note=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='工作区记忆')?.querySelector('input');
   if (!note?.checked || !note.disabled || !textIncludes('当前工作区保留笔记')) throw Error('memory policy missing');
   const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');

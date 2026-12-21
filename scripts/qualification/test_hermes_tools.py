@@ -108,6 +108,40 @@ class ProfileToolTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_mcp_pins_and_gateway_call(self):
+        handler = next(r for r in self.registrations if r["name"] == "harniqo_mcp")
+        config = dict(base_url="https://gateway.invalid:10089/v1", tool_step_protocol=1,
+                      tool_policy=dict(read_inputs=False, write_output="disabled", clarify=False))
+        pin = dict(installation_id="00000000-0000-4000-8000-000000000001", manifest_sha256="c"*64,
+                   name="reports", version="1.0", tools=["lookup"])
+        invoke = lambda **a: json.loads(handler["handler"](a))
+        with patch.object(self.tools, "_model_configuration", return_value=config), \
+                patch.object(self.tools, "_read_private_file", return_value=b"a"*64), \
+                patch.object(self.tools.ssl, "create_default_context"), \
+                patch.object(self.tools.http.client, "HTTPSConnection") as connect:
+            self.assertFalse(handler["check_fn"]())
+            config["mcp"] = [pin]
+            self.assertTrue(handler["check_fn"]())
+            for invalid in [dict(service=0, tool="lookup"), dict(service=True, tool="lookup"),
+                            dict(service=1, tool="admin"), dict(service=1, tool="lookup", endpoint="other")]:
+                self.assertIn("error", invoke(action="call", arguments={}, **invalid))
+            connect.assert_not_called()
+            client = connect.return_value
+            response = client.getresponse.return_value
+            response.status = 204
+            self.assertEqual(invoke(action="list")["services"][0]["tools"], ["lookup"])
+            response.status = 200
+            response.read.return_value = b'{"content":[{"type":"text","text":"ok"}]}'
+            self.assertEqual(invoke(action="call", service=1, tool="lookup", arguments={"n": 1})["content"][0]["text"], "ok")
+            self.assertEqual(client.request.call_count, 2)
+            method, path, body, headers = client.request.call_args.args
+            self.assertEqual((method,path), ("POST","/harniqo/v1/mcp"))
+            self.assertEqual(json.loads(body)["installation_id"], pin["installation_id"])
+            self.assertEqual(headers["Authorization"], "Bearer "+"a"*64)
+            client.request.side_effect = TimeoutError()
+            self.assertEqual(invoke(action="call", service=1, tool="lookup", arguments={})["error"], "mcp_result_unconfirmed")
+            self.assertEqual(client.request.call_count, 3)
+
     def test_workspace_memory_restart_concurrency_clear_and_scope(self):
         from concurrent.futures import ThreadPoolExecutor
         policy = dict(read_inputs=False, write_output="disabled", clarify=False)
@@ -338,7 +372,7 @@ class ProfileToolTests(unittest.TestCase):
 
     def test_registration_and_real_write_read_receipt_hash(self):
         self.assertEqual([r["name"] for r in self.registrations], list(PROBE.TOOLS) +
-                         ["qualification_wait", "qualification_approved_write", "harniqo_list_inputs", "harniqo_read_input", "harniqo_write_output", "harniqo_memory"])
+                         ["qualification_wait", "qualification_approved_write", "harniqo_list_inputs", "harniqo_read_input", "harniqo_write_output", "harniqo_memory", "harniqo_mcp"])
         written, read, raw = self.loop()
         self.assertTrue(written["ok"])
         self.assertRegex(written["receipt"], r"^[0-9a-f]{48}$")

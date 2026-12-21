@@ -1,6 +1,6 @@
 import type { RuntimeRelease, SessionCapabilities, RequiredCapability } from '@harniqo/client/runtime';
 export type { RuntimeRelease, SessionCapabilities, RequiredCapability };
-export const REQUIREMENTS = ['new_session','tool_approval','files','strong_stop','clarification','native_resume','usage','workspace_memory'] as const;
+export const REQUIREMENTS = ['new_session','tool_approval','files','strong_stop','clarification','native_resume','usage','workspace_memory','mcp_tools'] as const;
 
 /** Read-only desktop metadata. */
 export interface BuildInfo {
@@ -111,6 +111,7 @@ export type ToolApproval = {
 export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface DeploymentConfigurationOption {
+  mcp?: import('@harniqo/client/runtime').McpPin[];
   memory_policy?: 'disabled' | 'workspace';
   skills?: { name: string; version: string; sha256: string }[];
   tool_policy?: { read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean };

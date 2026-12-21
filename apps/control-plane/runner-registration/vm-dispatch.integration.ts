@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { workspaceModelCredential } from '../../runner/hermes-connector/workspace-credential.ts';
+import { configurationDigest } from '../../runner/hermes-connector/configuration.ts';
+import { mcpAuthority } from '../workspace-mcp.ts';
 import { authorizeModel, authorizeStep, modelDispatch } from '../workspace-model.ts';
 import { commitRunnerEvents, claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
@@ -9,9 +11,9 @@ import { assignmentArtifacts } from './artifacts.ts';
 import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
-  owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
+  installation:string; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
-  published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string}};
+  published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
   usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
@@ -20,7 +22,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -37,13 +39,17 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
   const admin = await owner.connect();
   try {
     await admin.query('BEGIN');
-    await bindConfiguration(admin,{organizationId,projectId,deploymentId,principalId,deploymentRevisionId:published.deployment_revision_id,
+    const bound=await bindConfiguration(admin,{organizationId,projectId,deploymentId,principalId,deploymentRevisionId:published.deployment_revision_id,
       runtimeInstanceId,sessionId:session,workspaceId:workspace,inputSnapshotId:snapshot,platformEpoch:epoch});
+    const {vcpus,memory_mib}=published.option.limits;
+    assert.equal(configurationDigest(bound.configurationProfile,bound.binding,bound.imageId,published.option.model,
+      vcpus,memory_mib,bound.runDeadlineMs/1000),published.configuration_sha256);
     await manageVmRoute(admin,'runner-vm-route',{organization_id:organizationId,project_id:projectId,session_id:session,
       pool_id:pool,platform_epoch:epoch,runner_id:reg.runner_id,...slot,image_digest:published.option.image_digest,
       issuer_id:issuer,recovery_generation:1,model_limits:limits});
     await admin.query('COMMIT');
   } catch(error) { await admin.query('ROLLBACK'); throw error; } finally { admin.release(); }
+  const lookup=mcpAuthority(gateway,slot.resource_id);
   const current=modelDispatch(gateway,slot.resource_id).current;
   await assert.rejects(gateway.query('SELECT harniqo.current_workspace_model($1::uuid)',[slot.resource_id]),{code:'42883'});
   await assert.rejects(gateway.query('SELECT harniqo.workspace_model_authority($1)',[slot.resource_id]),{code:'42501'});
@@ -79,6 +85,10 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     await assert.rejects(readAssignmentInput(...args,a.id,{...a.binding,lease_generation:a.binding.lease_generation+1}),{code:'HQ409'});
     const modelKey=randomBytes(32);
     const credential=workspaceModelCredential(modelKey,assignment);
+    assert.equal((await lookup(assignment.attemptId,installation,'lookup'))?.manifest.name,'reports');
+    assert.equal(await lookup(randomUUID(),installation,'lookup'),null);
+    assert.equal(await lookup(assignment.attemptId,randomUUID(),'lookup'),null);
+    assert.equal(await lookup(assignment.attemptId,installation,'admin'),null);
     const guest='10.11.12.2', path='/v1/chat/completions';
     const authorize=authorizeModel({guest,path,endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref},modelKey,modelDispatch(gateway,slot.resource_id));
     const controller=new AbortController();
@@ -150,6 +160,7 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
     await assert.rejects(publisher.declare([output]),{code:'HQ409'});
     controller.abort();
     assert.equal(await current(),null);
+    assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
     if (!abandon) {
       await assert.rejects(completeAssignment(...args,...target,{...terminal,
         model_usage:{tokens:{input:1,output:2,total:4}}}),{code:'22023'});
@@ -227,6 +238,19 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
         contract_version:'0.1.0',scope:{organization_id:organizationId,project_id:projectId},run_id,
         attempt_id:assignment.attemptId,runtime_instance_id:runtimeInstanceId,binding:a.binding,stream_id:a.id,
         source_seq:1,observed_at:new Date().toISOString(),type:'text.preview_delta',payload:{block_id:assignment.attemptId,text:'partial'}}]});
+    }
+    if (mode==='crash') {
+      assert.ok(await lookup(assignment.attemptId,installation,'lookup'));
+      const reserve=modelDispatch(gateway,slot.resource_id).mcpStep;
+      const step=randomUUID();
+      assert.equal(await reserve(assignment.attemptId,step,installation,'admin','call'),false);
+      assert.equal(await reserve(assignment.attemptId,step,installation,'lookup','call'),true);
+      assert.equal(await reserve(assignment.attemptId,step,installation,'lookup','call'),false);
+      assert.deepEqual((await owner.query('SELECT mcp_installation_id,mcp_tool,mcp_action FROM harniqo.workspace_tool_steps WHERE step_id=$1',
+        [step])).rows,[{mcp_installation_id:installation,mcp_tool:'lookup',mcp_action:'call'}]);
+      await owner.query('UPDATE harniqo.mcp_installations SET revoked_at=now(),revoked_by=current_user WHERE installation_id=$1',[installation]);
+      assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
+      assert.equal(await reserve(assignment.attemptId,randomUUID(),installation,'lookup','call'),false);
     }
     const dispatch=modelDispatch(gateway,slot.resource_id);
     if (mode==='known' || mode==='late') {

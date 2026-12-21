@@ -8775,6 +8775,132 @@
         "next_cursor": null
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-McpPins",
+      "schema": "McpPins",
+      "valid": true,
+      "instance": [
+        {
+          "name": "reports",
+          "version": "1.0.0",
+          "installation_id": "00000000-0000-4000-8000-000000000004",
+          "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "tools": [
+            "lookup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deny-McpPins",
+      "schema": "McpPins",
+      "valid": false,
+      "instance": [
+        {
+          "name": "reports",
+          "version": "1.0.0",
+          "installation_id": "00000000-0000-4000-8000-000000000004",
+          "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "tools": [
+            "lookup"
+          ],
+          "token": "synthetic"
+        }
+      ],
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "duplicate-mcp-tools",
+      "schema": "McpPins",
+      "valid": false,
+      "instance": [
+        {
+          "name": "reports",
+          "version": "1.0.0",
+          "installation_id": "00000000-0000-4000-8000-000000000004",
+          "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "tools": [
+            "lookup",
+            "lookup"
+          ]
+        }
+      ],
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "valid-McpOption",
+      "schema": "ConfigurationOption",
+      "valid": true,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "tool_policy": {
+          "read_inputs": true,
+          "write_output": "approval",
+          "clarify": false
+        },
+        "mcp": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000004",
+            "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "tools": [
+              "lookup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-policy-mcp",
+      "schema": "ConfigurationOption",
+      "valid": false,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "mcp": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000004",
+            "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "tools": [
+              "lookup"
+            ]
+          }
+        ]
+      },
+      "expected_keyword": "dependentRequired"
     }
   ]
 }

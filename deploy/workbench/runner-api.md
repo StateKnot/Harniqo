@@ -117,3 +117,11 @@ A committed receipt covers the exact contiguous batch. Reuse its ID and content 
 ## Attempt model usage
 
 Migration 027 records an optional model and attributable Hermes token counters in the terminal transaction. Only counters observed for the same native Run are eligible. The connector ignores unverified session totals and placeholder zeros. If the writer stops during cancellation, the Supervisor checks the frozen cancellation record for available counters. Missing dimensions and prices remain unknown. A conflicting report aborts the transaction. The authenticated workbench usage route returns the existing Attempt receipt on replay.
+
+### Managed MCP dispatch
+
+Migration 069 binds MCP installations into configuration digest v5. The guest receives public pins and uses its current Attempt credential on the existing TLS gateway. There is no additional public port. List reads the local pins after a tool-step grant. Describe and call use `POST /harniqo/v1/mcp` with `step_id`, `installation_id`, `tool` and `action`. Only call takes an `arguments` object. The normalized envelope is limited to 24 KiB.
+
+The gateway resolves a current Run grant through `workspace_mcp_authority` and reserves a single step with `reserve_workspace_mcp`. A charged step records the installation, operation and tool on `workspace_tool_steps`. The record proves authorization only. It contains no input or response. The immutable deployment snapshot and installation manifest identify the dependency and credential versions. Active scope, credential projection, service identity, descriptor digest and revocation are checked before sending a tool call. Lost grants remain charged. A new step ID is a new action.
+
+A denied request returns HTTP 403. A failed discovery or unavailable projection yields `mcp_unavailable`. If the operation may have been sent but a verified response cannot be returned, the broker returns `mcp_result_unconfirmed`. There is no automatic retry. The private installation and gateway profiles are described in the [operator guide](README.md#bind-mcp-tools-to-a-managed-hermes-vm).

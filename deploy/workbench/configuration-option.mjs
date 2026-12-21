@@ -1,3 +1,4 @@
+import { validMcpPins } from '../../apps/runner/hermes-connector/configuration.ts';
 import { createHash } from 'node:crypto';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -41,13 +42,15 @@ export function validateConfigurationOption(option) {
   if (policy !== undefined && (!hasFields(policy,['read_inputs','write_output','clarify'])
     || typeof policy.read_inputs!=='boolean' || typeof policy.clarify!=='boolean'
     || !['disabled','approval'].includes(policy.write_output))) throw Error('INVALID_TOOL_POLICY');
+  const mcp=option?.mcp;
+  if (mcp!==undefined && (!policy || !validMcpPins(mcp))) throw Error('INVALID_MCP_PINS');
   const memory=option?.memory_policy;
   if (memory!==undefined && (!policy || !['disabled','workspace'].includes(memory))) throw Error('INVALID_MEMORY_POLICY');
   const skills=option?.skills;
   if (skills!==undefined && (!policy || !Array.isArray(skills) || !skills.length || skills.length>8
       || !skills.every(validSkill) || new Set(skills.map(s=>s.name)).size!==skills.length)) throw Error('INVALID_SKILLS');
   if (!hasFields(option, [...idFields, 'model', 'image_digest', 'limits', ...(policy ? ['tool_policy'] : []), ...(skills ? ['skills'] : []),
-    ...(memory ? ['memory_policy'] : [])])
+    ...(memory ? ['memory_policy'] : []), ...(mcp ? ['mcp'] : [])])
     || !idFields.every(key => typeof option[key] === 'string' && uuid.test(option[key]))
     || typeof option.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(option.model)
     || option.model.includes('://') || typeof option.image_digest !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(option.image_digest)
@@ -85,8 +88,8 @@ export async function manageConfigurationOption(client, args, privateText) {
   if (!budget.rowCount) throw new Error('CONFIGURATION_UNAVAILABLE');
   const { rowCount } = await client.query(`INSERT INTO harniqo.deployment_configuration_options AS existing (
     organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
-    endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes${option.tool_policy ? ',tool_policy' : ''}${option.skills ? ',skills' : ''}${option.memory_policy ? ',memory_policy' : ''})
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17${option.tool_policy ? ",$18::jsonb->'tool_policy'" : ''}${option.skills ? ",$18::jsonb->'skills'" : ''}${option.memory_policy ? ",$18::jsonb->>'memory_policy'" : ''})
+    endpoint_ref,secret_ref,budget_policy_id,model,image_digest,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes${option.tool_policy ? ',tool_policy' : ''}${option.skills ? ',skills' : ''}${option.memory_policy ? ',memory_policy' : ''}${option.mcp ? ',mcp' : ''})
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17${option.tool_policy ? ",$18::jsonb->'tool_policy'" : ''}${option.skills ? ",$18::jsonb->'skills'" : ''}${option.memory_policy ? ",$18::jsonb->>'memory_policy'" : ''}${option.mcp ? ",$18::jsonb->'mcp'" : ''})
     ON CONFLICT (organization_id,project_id,deployment_id,option_id) DO UPDATE SET enabled=true
       WHERE (to_jsonb(existing)->>'project_template_id') IS NULL AND harniqo.configuration_option_snapshot(existing)=$18::jsonb`,
   [...scope, ...idFields.map(key => option[key]), option.model, option.image_digest,

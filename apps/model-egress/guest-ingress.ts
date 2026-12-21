@@ -45,6 +45,7 @@ export type GuestIngressOptions = Readonly<{
   transport: UpstreamTransport;
   normalizeJson?: boolean;
   /** Local-only workspace control. Never forwarded, including when disabled. */
+  invokeMcp?: (invocation: GuestInvocation, signal: AbortSignal) => Promise<Buffer | null>;
   reserveToolStep?: (invocation: GuestInvocation, signal: AbortSignal) => Promise<boolean>;
   /** Returns a fresh decision for this exact invocation or null if it is denied. */
   authorize: (invocation: GuestInvocation, signal: AbortSignal) => Promise<ExecutionPermit | null>;
@@ -206,6 +207,15 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       // The authority sees a copy. Only the bounded chat completion cap can change.
       const invocation: GuestInvocation = { credential, peerAddress, method, path,
         headers: Object.freeze(forwarded), body: Buffer.from(body) };
+      if (path === '/harniqo/v1/mcp') {
+        if (method !== 'POST' || !options.normalizeJson || body.length > 24576 || !options.invokeMcp) throw new RequestError(403);
+        const result = await options.invokeMcp(invocation, abort.signal);
+        if (!result || result.length > 65536) throw new RequestError(403);
+        abort.signal.throwIfAborted();
+        response.writeHead(200, { 'content-type':'application/json', connection:'close', 'cache-control':'no-store' });
+        response.end(result);
+        return;
+      }
       if (path === '/harniqo/v1/tool-steps') {
         if (method !== 'POST' || !options.normalizeJson || body.length > 128 ||
             await options.reserveToolStep?.(invocation, abort.signal) !== true) throw new RequestError(403);

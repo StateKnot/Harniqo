@@ -11,7 +11,23 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const sha = /^[a-f0-9]{64}$/u;
 const MiB = 1024 * 1024;
 type Skill = Readonly<{ name: string; version: string; sha256: string }>;
+export type McpPin = Readonly<{ installation_id: string; manifest_sha256: string; name: string; version: string; tools: readonly string[] }>;
+
+export function validMcpPins(value: unknown): value is readonly McpPin[] {
+  return Array.isArray(value) && value.length >= 1 && value.length <= 4
+    && value.every(p => p && typeof p === 'object' && Object.keys(p).length === 5
+      && typeof p.installation_id === 'string' && uuid.test(p.installation_id)
+      && typeof p.manifest_sha256 === 'string' && sha.test(p.manifest_sha256)
+      && typeof p.name === 'string' && /^[A-Za-z0-9_@][A-Za-z0-9_@./-]{0,95}$/u.test(p.name)
+      && typeof p.version === 'string' && /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/u.test(p.version)
+      && Array.isArray(p.tools) && p.tools.length >= 1 && p.tools.length <= 32
+      && p.tools.every((t: unknown) => typeof t === 'string' && /^[A-Za-z0-9_.-]{1,128}$/u.test(t))
+      && new Set(p.tools).size === p.tools.length)
+    && new Set(value.map(p => p.installation_id)).size === value.length;
+}
+
 export type MaterializedConfiguration = {
+  mcp?: readonly McpPin[];
   memoryPolicy?: 'disabled' | 'workspace';
   skills?: readonly Skill[];
   toolPolicy?: Readonly<{ read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean }>;
@@ -28,6 +44,7 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
       || Object.keys(policy).length !== 3 || typeof policy.read_inputs !== 'boolean'
       || typeof policy.clarify !== 'boolean' || !['disabled','approval'].includes(policy.write_output))) throw denied();
   if (p.memoryPolicy !== undefined && (!policy || !['disabled','workspace'].includes(p.memoryPolicy))) throw denied();
+  if (p.mcp !== undefined && (!policy || !validMcpPins(p.mcp))) throw denied();
   const skills = p.skills;
   if (skills !== undefined && (!policy || !Array.isArray(skills) || skills.length < 1 || skills.length > 8
       || skills.some(s => !s || typeof s !== 'object' || Object.keys(s).length !== 3
@@ -35,12 +52,14 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
         || typeof s.version !== 'string' || !/^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u.test(s.version)
         || typeof s.sha256 !== 'string' || !sha.test(s.sha256))
       || new Set(skills.map(s=>s.name)).size !== skills.length)) throw denied();
-  if (Object.keys(p).length !== 9 + Number(!!policy) + Number(!!skills) + Number(!!p.memoryPolicy) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
+  if (Object.keys(p).length !== 9 + Number(!!policy) + Number(!!skills) + Number(!!p.memoryPolicy) + Number(!!p.mcp) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
       || typeof p.referenceDirectory !== 'string' || !isAbsolute(p.referenceDirectory)
       || typeof p.configurationSha256 !== 'string' || !sha.test(p.configurationSha256)
       || !Number.isSafeInteger(p.diskMiB) || p.diskMiB < 1024 || p.diskMiB > 10485760
       || !Number.isSafeInteger(p.maxOutputBytes) || p.maxOutputBytes < 1 || p.maxOutputBytes > 1099511627776) throw denied();
-  return Object.freeze({ ...p, ...(policy ? {toolPolicy:Object.freeze({...policy})} : {}),
+  return Object.freeze({ ...p,
+    ...(p.mcp ? { mcp:Object.freeze(p.mcp.map(s=>Object.freeze({...s, tools:Object.freeze([...s.tools])}))) } : {}),
+    ...(policy ? {toolPolicy:Object.freeze({...policy})} : {}),
     ...(skills ? {skills:Object.freeze(skills.map(s=>Object.freeze({...s})))} : {}) });
 }
 
@@ -62,11 +81,12 @@ export function verifySkillDocuments(refs: readonly Skill[] | undefined, documen
 export function configurationDigest(p: MaterializedConfiguration, b: ConnectorBinding,
   image: string, model: string, cpu: number, memory: number, deadlineSeconds: number): string {
   const t = p.toolPolicy;
-  return createHash('sha256').update([p.memoryPolicy ? 'harniqo.configuration.v4' : p.skills ? 'harniqo.configuration.v3' : t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
+  return createHash('sha256').update([p.mcp ? 'harniqo.configuration.v5' : p.memoryPolicy ? 'harniqo.configuration.v4' : p.skills ? 'harniqo.configuration.v3' : t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
     b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,b.harnessReleaseId,
     p.adapterReleaseId,image,model,p.endpointRef,p.secretRef,b.budgetPolicyId,cpu,memory,p.diskMiB,
     deadlineSeconds,p.maxOutputBytes,...(t ? [t.read_inputs,t.write_output,t.clarify] : []),
-    ...(p.skills ?? []).map(s=>s.name+'@'+s.version+':'+s.sha256),...(p.memoryPolicy ? [p.memoryPolicy] : [])].join('\n')).digest('hex');
+    ...(p.skills ?? []).map(s=>s.name+'@'+s.version+':'+s.sha256),...(p.memoryPolicy ? [p.memoryPolicy] : []),
+    ...(p.mcp ?? []).map(s=>[s.installation_id,s.manifest_sha256,s.name,s.version,s.tools.join(',')].join(':'))].join('\n')).digest('hex');
 }
 
 type MemoryBinding = Pick<ConnectorBinding,'organizationId'|'projectId'|'principalId'|'workspaceId'|'deploymentRevisionId'>;
@@ -133,13 +153,14 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     }
   }
   const [modelText, base, adapter, adapterSource] = await Promise.all([
-    privateFile(modelFile, true, p.skills ? 49152 : 8192), privateFile(join(endpoint, 'base-url'), true),
+    privateFile(modelFile, true, p.mcp ? 131072 : p.skills ? 49152 : 8192), privateFile(join(endpoint, 'base-url'), true),
     privateFile(join(reference, 'adapters', p.adapterReleaseId), true),
     readFile(new URL('../../../packages/adapters/hermes/adapter.ts', import.meta.url)),
     privateFile(keyFile, false),
   ]);
   const model = JSON.parse(modelText) as Record<string, unknown>;
-  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0) + (p.skills ? 1 : 0) + (p.memoryPolicy ? 1 : 0)
+  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0) + (p.skills ? 1 : 0) + (p.memoryPolicy ? 1 : 0) + (p.mcp ? 1 : 0)
+      || (p.mcp && !workspaceGateway) || !isDeepStrictEqual(model.mcp,p.mcp)
       || !isDeepStrictEqual(model.memory,memoryBinding(p.memoryPolicy,b))
       || !isDeepStrictEqual(model.tool_policy,p.toolPolicy) || typeof facts.image !== 'string'
       || (workspaceGateway && model.tool_step_protocol !== 1) || typeof model.model !== 'string'

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mcpDigest } from './mcp.ts';
 import { after, before, test } from 'node:test';
 import { createServer, request as httpsRequest } from 'node:https';
-import { mkdtemp, readFile, rm, chmod } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, writeFile, rm, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -53,6 +53,10 @@ before(async () => {
           const tool = { name:message.params.cursor ? 'lookup' : 'export', description:'private tool text',inputSchema:{type:'object'} };
           response.writeHead(200, { 'content-type':'text/event-stream; charset=utf-8' });
           response.end('event: message\r\ndata: ' + reply({ tools:[tool], ...(!message.params.cursor && {nextCursor:'more'}) }) + '\r\n\r\n');
+        } else if (message.method==='tools/call') {
+          if (message.params.arguments.drop) { response.destroy(); return; }
+          response.writeHead(200,{'content-type':'application/json'});
+          response.end(reply({content:[{type:'text',text:'found'}],_meta:{private:'ignored'}}));
         } else { response.writeHead(400); response.end(); }
         return;
       }
@@ -509,4 +513,62 @@ test('MCP installation rechecks scoped credentials, paged descriptors and server
   await assert.rejects(inspect(approved,{...binding,token:'invalid'}),/MCP_CREDENTIAL_REJECTED/);
   await assert.rejects(inspect({...approved,version:'1.1.0'}),/MCP_SERVER_MISMATCH/);
   await assert.rejects(inspect({...approved,tools:[{...pin,sha256:'f'.repeat(64)}]}),/MCP_TOOL_CHANGED/);
+});
+
+test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation, and never retries an uncertain call', async t => {
+  const {authorizeMcp}=await import(new URL('../control-plane/workspace-mcp.ts',import.meta.url).href);
+  const {workspaceModelCredential}=await import(new URL('../runner/hermes-connector/workspace-credential.ts',import.meta.url).href);
+  const dir=await realpath(folder);
+  const route={guest:'127.0.0.1',endpointRef:randomUUID(),secretRef:randomUUID()};
+  const key=Buffer.alloc(32,6);
+  const org=randomUUID(), project=randomUUID(), installation=randomUUID();
+  const scope={...route,organizationId:org,workspaceId:randomUUID(),runId:randomUUID(),attemptId:randomUUID(),
+    runtimeInstanceId:randomUUID(),platformEpoch:randomUUID(),leaseGeneration:1,configurationSha256:'e'.repeat(64),expiresAtMs:Date.now()+60000};
+  const credential=workspaceModelCredential(key,scope);
+  const binding={organization_id:org,project_id:project,endpoint_ref:randomUUID(),secret_ref:randomUUID(),secret_version:1,
+    url:'https://localhost:'+port+'/mcp',ca:ca.toString(),private_addresses:['127.0.0.1','::1']};
+  const path=join(dir,binding.secret_ref+'.1.json');
+  await writeFile(path,JSON.stringify({...binding,token:'test-only'}),{mode:0o600});
+  const tool={name:'lookup',description:'private tool text',inputSchema:{type:'object'}};
+  const spec={name:'reports',version:'1.0.0',protocol:'2025-11-25',route_sha256:mcpDigest(binding),
+    endpoint_ref:binding.endpoint_ref,secret_ref:binding.secret_ref,secret_version:1,tools:[{name:tool.name,sha256:mcpDigest(tool)}]};
+  const steps = new Set<string>();
+  const budget={current:async()=>scope,mcpStep:async(attempt:string,id:string)=>{
+    if(attempt!==scope.attemptId || steps.has(id)) return false;
+    steps.add(id);return true;
+  }};
+  const calls=()=>seen.filter(r=>r.path==='/mcp' && JSON.parse(r.body.toString()).method==='tools/call');
+  let revokeAfter=Infinity;
+  const check=async(attempt:string,id:string,name:string)=>attempt===scope.attemptId && id===installation
+    && name==='lookup' && seen.length<revokeAfter ? {organizationId:org,projectId:project,manifest:{...spec,manifest_sha256:mcpDigest(spec)}} : null;
+  const gateway=await listenGuestEgress({host:route.guest,port:guestPort,key:keyBytes,cert:ca,transport:transport(),normalizeJson:true,
+    authorize:async()=>{throw Error('unexpected model dispatch');},invokeMcp:authorizeMcp(route,key,budget,check,dir)});
+  t.after(()=>gateway.close());
+  const send=(changes:object={},token=credential)=>guestRequest('/harniqo/v1/mcp',{authorization:'Bearer '+token},
+    Buffer.from(JSON.stringify({step_id:randomUUID(),installation_id:installation,tool:'lookup',action:'call',arguments:{n:1},...changes})));
+  for(const invalid of [{tool:'export'},{installation_id:randomUUID()},{url:'https://other.invalid'}]) assert.equal((await send(invalid)).status,403);
+  assert.equal((await send({},'a'.repeat(64))).status,403);
+  assert.equal(steps.size,0);
+  const info=await send({action:'describe',arguments:undefined});
+  assert.deepEqual(JSON.parse(info.body.toString()),tool);
+  const step_id=randomUUID();
+  const result=await send({step_id});
+  assert.deepEqual(JSON.parse(result.body.toString()),{isError:false,content:[{type:'text',text:'found'}]});
+  assert.equal(calls().length,1);
+  assert.equal(calls()[0]!.headers.authorization,'Bearer test-only');
+  assert.deepEqual(JSON.parse(calls()[0]!.body.toString()).params,{name:'lookup',arguments:{n:1}});
+  assert.equal((await send({step_id})).status,403);
+  revokeAfter=seen.length+4; // Just after the last page of discovery.
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  assert.equal(calls().length,1);
+  revokeAfter=Infinity;
+  spec.tools[0]!.sha256='0'.repeat(64);
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  assert.equal(calls().length,1);
+  spec.tools[0]!.sha256=mcpDigest(tool);
+  assert.equal(JSON.parse((await send({arguments:{drop:true}})).body.toString()).error,'mcp_result_unconfirmed');
+  assert.equal(calls().length,2);
+  scope.leaseGeneration++;
+  assert.equal((await send()).status,403);
+  assert.equal(calls().length,2);
 });

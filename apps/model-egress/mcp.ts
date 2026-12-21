@@ -42,14 +42,14 @@ function response(body: Buffer, type: unknown, id: number): Document {
   return result;
 }
 
-// Each verification owns one bounded session. No tool calls, resource reads or server-initiated requests.
-export async function inspectMcp(connection: McpConnection, expected: { name: string; version: string },
+// Discovery and an optional, single approved call share one short-lived session.
+async function openMcp(connection: McpConnection, expected: { name: string; version: string },
   signal: AbortSignal = AbortSignal.timeout(25000)) {
   const { path, token, current, ...route } = connection;
   let session: string | undefined;
   let next = 0;
   const transport = new UpstreamTransport({ routes: [{ ...route, operations: [{ method: 'POST', path }] }],
-    limits: { maxResponseBytes: 256 * 1024, maxRequestBytes: 8192, totalTimeoutMs: 8000, idleTimeoutMs: 4000 },
+    limits: { maxResponseBytes: 256 * 1024, maxRequestBytes: 32768, totalTimeoutMs: 8000, idleTimeoutMs: 4000 },
     getSecret: async () => {
       const bearer = await token();
       if (!/^[A-Za-z0-9._~+/-]{1,4096}={0,2}$/u.test(bearer)) throw Error('MCP_CREDENTIAL_INVALID');
@@ -57,7 +57,7 @@ export async function inspectMcp(connection: McpConnection, expected: { name: st
         ...(session ? { 'mcp-session-id': session } : {}) };
     },
   });
-  async function exchange(method: string, params: Document) {
+  async function exchange(method: string, params: Document, dispatch?: () => void) {
     const notify = method === 'notifications/initialized';
     const id = ++next;
     const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id }), method, params }));
@@ -67,7 +67,11 @@ export async function inspectMcp(connection: McpConnection, expected: { name: st
       headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, body },
     { onHeaders: (_, h) => { headers = h; }, body: new Writable({
       write(chunk: Buffer, _encoding, done) { chunks.push(Buffer.from(chunk)); done(); },
-    }) }, signal, current);
+    }) }, signal, async () => {
+      if (!await current() || signal.aborted) return false;
+      dispatch?.();
+      return true;
+    });
     const status = receipt.upstreamStatus;
     if (status === 401 || status === 403) throw Error('MCP_CREDENTIAL_REJECTED');
     if (status !== (notify ? 202 : 200)) throw Error('MCP_HTTP_FAILURE');
@@ -91,6 +95,7 @@ export async function inspectMcp(connection: McpConnection, expected: { name: st
   }
   await exchange('notifications/initialized', {});
   const tools = new Map<string,string>();
+  const descriptors = new Map<string,Document>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -102,6 +107,7 @@ export async function inspectMcp(connection: McpConnection, expected: { name: st
         throw Error('MCP_INVALID_TOOLS');
       }
       tools.set(tool.name, mcpDigest(tool));
+      descriptors.set(tool.name, tool);
     }
     if (page.nextCursor === undefined) break;
     if (typeof page.nextCursor !== 'string' || !page.nextCursor || page.nextCursor.length > 1024
@@ -110,5 +116,34 @@ export async function inspectMcp(connection: McpConnection, expected: { name: st
     cursors.add(cursor);
   } while (cursor);
   if (!tools.size) throw Error('MCP_NO_TOOLS');
+  return { tools, descriptors, exchange };
+}
+
+export async function inspectMcp(connection: McpConnection, expected: { name: string; version: string }, signal?: AbortSignal) {
+  const { tools } = await openMcp(connection,expected,signal);
   return { protocol, tools: [...tools].map(([name,sha256]) => ({ name, sha256 })) };
+}
+
+export type McpCommand = { tool: string; action: 'describe' } | { tool: string; action: 'call'; arguments: Document };
+
+export async function invokeMcp(connection: McpConnection, expected: {
+  name:string; version:string; tools:{name:string;sha256:string}[];
+}, command:McpCommand, signal:AbortSignal, dispatch:()=>void) {
+  const name = command.tool;
+  const pin = expected.tools.find(t => t.name === name);
+  if (!pin) throw Error('MCP_TOOL_DENIED');
+  const { tools, descriptors, exchange } = await openMcp(connection,expected,signal);
+  const tool = descriptors.get(name);
+  if (!tool || tools.get(name) !== pin.sha256) throw Error('MCP_TOOL_CHANGED');
+  if (command.action === 'describe') {
+    return { name, inputSchema:tool.inputSchema, ...(typeof tool.description==='string' ? { description:tool.description } : {}) };
+  }
+  if (command.action !== 'call' || !document(command.arguments)) throw Error('MCP_INVALID_COMMAND');
+  // Never retry a write or forward response metadata, embedded resources or links.
+  const result = await exchange('tools/call', { name, arguments:command.arguments },dispatch);
+  if (!Array.isArray(result.content) || result.content.some(c => !document(c) || c.type !== 'text' || typeof c.text !== 'string')
+    || ('isError' in result && typeof result.isError !== 'boolean')
+    || ('structuredContent' in result && !document(result.structuredContent))) throw Error('MCP_RESULT_UNSUPPORTED');
+  return { isError:result.isError === true, content:result.content.map(c => ({type:'text',text:c.text})),
+    ...(result.structuredContent ? {structuredContent:result.structuredContent} : {}) };
 }

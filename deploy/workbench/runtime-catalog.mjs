@@ -5,12 +5,14 @@ import { contractValidator } from '../../packages/contracts/validation.ts';
 
 const valid = contractValidator('RuntimeRelease');
 const identifier = contractValidator('Identifier');
-const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage','workspace_memory']);
+const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage','workspace_memory','mcp_tools']);
 const core = ['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration'];
 export async function verifyRelease(doc, readReport) {
   if (!valid(doc) || Buffer.byteLength(JSON.stringify(doc))>49152) throw Error('INVALID_RUNTIME_RELEASE');
   const {features,evidence,stage,...subject}=doc;
   const managed=doc.integration_mode==='managed_native';
+  if (features.mcp_tools?.status==='supported' && (doc.harness!=='hermes' || doc.profile!=='workspace_vm'))
+    throw Error('INVALID_RELEASE_GUARANTEES');
   if (managed===(doc.profile==='external') || (doc.stop_guarantee==='workspace_vm' && doc.profile!=='workspace_vm')
     || (doc.stop_guarantee==='process_tree' && doc.profile!=='dedicated')
     || (features.reliable_stop.status==='supported') !== !['none','request_acknowledged'].includes(doc.stop_guarantee)

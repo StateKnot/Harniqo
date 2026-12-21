@@ -396,10 +396,43 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
-      await verifyVmDispatch({owner,runner,gateway,assets,scope,published,
+      // Publish a VM-only tool set after the dedicated Runs. Keep both revisions readable.
+      const {registerInstallation}=await import(new URL('../../../deploy/workbench/mcp.mjs',import.meta.url).href);
+      const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
+      const {mcpDigest}=await import('../../model-egress/mcp.ts');
+      const spec={name:'reports',version:'1.0',secret_ref:randomUUID(),secret_version:1,endpoint_ref:randomUUID(),
+        tools:[{name:'lookup',sha256:'f'.repeat(64)}],route_sha256:'d'.repeat(64),skills:[],protocol:'2025-11-25'};
+      const {organizationId:org,projectId:proj,deploymentId:dep}=scope;
+      const manifest_sha256=mcpDigest(spec);
+      const {installation_id}=await registerInstallation(owner,org,proj,{...spec,manifest_sha256});
+      const pin={installation_id,manifest_sha256,name:spec.name,version:spec.version,tools:['lookup']};
+      const option_id=randomUUID();
+      const configure=(ref:object)=>manageConfigurationOption(owner,['approve',org,proj,dep,'option'],
+        async()=>JSON.stringify({...published.option,option_id,mcp:[ref]}));
+      for (const invalid of [{tools:['admin']},{installation_id:randomUUID()},{manifest_sha256:'1'.repeat(64)}])
+        await assert.rejects(configure({...pin,...invalid}),/MCP_BINDING_UNAVAILABLE/);
+      await configure(pin);
+      const endpoint=env.projectUrl+'/deployments/'+dep+'/configuration';
+      const {revision}=await client(endpoint);
+      const draft=await fetch(endpoint+'/draft',{method:'PUT',headers:{authorization:'Bearer '+env.token,
+        'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({expected_revision:revision,option_id})});
+      assert.equal(draft.status,200);
+      assert.deepEqual((await draft.json()).draft.mcp,[pin]);
+      const check=await client(endpoint+'/checks',{expected_revision:revision+1,option_id});
+      const host=(await owner.query('SELECT runner_id FROM harniqo.vm_preparation_hosts WHERE organization_id=$1 AND project_id=$2 AND execution_target_id=$3',
+        [org,proj,scope.executionTargetId])).rows[0];
+      const claim=(await gateway.query('SELECT harniqo.claim_model_check(NULL,NULL,NULL,NULL,$1) AS job',[host.runner_id])).rows[0].job;
+      assert.equal(claim.id,check.id);
+      assert.equal((await gateway.query("SELECT harniqo.confirm_model_check($1,$2,'passed') AS ok",[check.id,claim.lease])).rows[0].ok,true);
+      const vm=(await client(endpoint+'/revisions',{expected_revision:revision+1})).published;
+      assert.deepEqual(vm.option.mcp,[pin]);
+      assert.notEqual(vm.configuration_sha256,published.configuration_sha256);
+      assert.equal((await client(runUrl)).run.configuration_revision_id,published.configuration_revision_id);
+      await verifyVmDispatch({owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
-        submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot},202),
+        submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot,
+          deployment_revision_id:vm.deployment_revision_id,configuration_revision_id:vm.configuration_revision_id},202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     } finally { await gateway.end(); }
   } finally {

@@ -49,6 +49,22 @@ test('VM placement binds the exact approved skill order and bytes to the seed',(
   assert.throws(()=>planVm(p,{...c,skill_documents:[]}),/configuration_unavailable/);
 });
 
+test('MCP authorization is part of the immutable VM seed and never carries a long-lived secret',()=>{
+  const {p,c}=fixture(),o=c.option,b=c.binding;
+  const pin={name:'reports',version:'1.0',installation_id:id(),manifest_sha256:sha('manifest'),tools:['lookup','search']};
+  o.mcp=[pin];
+  o.tool_policy={read_inputs:false,write_output:'disabled',clarify:false};
+  c.configuration_sha256=sha(['harniqo.configuration.v5',b.organizationId,b.projectId,b.deploymentId,o.option_id,
+    o.execution_target_id,o.harness_release_id,o.adapter_release_id,o.image_digest,o.model,o.endpoint_ref,o.secret_ref,
+    o.budget_policy_id,...Object.values(o.limits),false,'disabled',false,
+    [pin.installation_id,pin.manifest_sha256,pin.name,pin.version,'lookup,search'].join(':')].join('\n'));
+  assert.deepEqual(planVm(p,c).guest.profile.configurationProfile.mcp,[pin]);
+  for (const invalid of [{tools:['admin']},{token:'synthetic'},{tools:['lookup','lookup']},{manifest_sha256:sha('other')}]) {
+    o.mcp=[{...pin,...invalid}];
+    assert.throws(()=>planVm(p,c));
+  }
+});
+
 test('a placement can only select its registered runner, scoped release, network and approved model route',()=>{
   const {p,c}=fixture();
   const plan=planVm(p,c);

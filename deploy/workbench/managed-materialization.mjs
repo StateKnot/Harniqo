@@ -46,7 +46,7 @@ export function projections(p,c) {
     budgetPolicyId:o.budget_policy_id,runtimeInstanceId:b.runtimeInstanceId,harnessReleaseId:o.harness_release_id,
     platformEpoch:b.platformEpoch,instanceGeneration:1};
   const configurationProfile={deploymentId:b.deploymentId,optionId:o.option_id,endpointRef:o.endpoint_ref,secretRef:o.secret_ref,
-    ...(o.memory_policy ? {memoryPolicy:o.memory_policy} : {}),
+    ...(o.mcp ? {mcp:o.mcp} : {}), ...(o.memory_policy ? {memoryPolicy:o.memory_policy} : {}),
     ...(o.tool_policy ? {toolPolicy:o.tool_policy} : {}), ...(o.skills ? {skills:o.skills} : {}),
     adapterReleaseId:o.adapter_release_id,diskMiB:limits.disk_mib,maxOutputBytes:limits.max_output_bytes,
     configurationSha256:c.configuration_sha256,referenceDirectory:p.referenceDirectory};

@@ -61,6 +61,10 @@ function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
       {option.memory_policy === 'disabled' && <div>仍可查看并续接已有对话。</div>}</dd>
     <dt>预加载技能</dt><dd>{skillSummary(option)}
       {option.skills?.map(s => <div key={s.name}><bdi>{s.name}</bdi> · SHA-256 <code>{s.sha256}</code></div>)}</dd>
+    <dt>MCP 工具</dt><dd>{!option.mcp && '未挂载'}{option.mcp?.map(pin => <div key={pin.installation_id}>
+      <bdi>{pin.name}</bdi> · {pin.version} · {pin.tools.join('、')}
+      <div>安装 ID <code>{pin.installation_id}</code></div><div>清单 SHA-256 <code>{pin.manifest_sha256}</code></div>
+    </div>)}{option.mcp && <strong>发布后，获准执行的成员可让助手直接调用上述工具。请先确认数据范围和写入权限。</strong>}</dd>
     <dt>工具与审批</dt><dd>{toolSummary(option)}</dd>
     <dt>执行目标</dt><dd>{option.execution_target_id}</dd>
     <dt>模型端点引用</dt><dd>{option.endpoint_ref}</dd>
@@ -86,6 +90,8 @@ function differences(previous: DeploymentConfigurationOption, current: Deploymen
   if (previous.tool_policy?.write_output !== current.tool_policy?.write_output) changed.push('产物审批');
   if (skillSummary(previous) !== skillSummary(current)
     || previous.skills?.some((s,i) => s.sha256 !== current.skills?.[i]?.sha256)) changed.push('技能版本或顺序');
+  if ((previous.mcp ?? []).map(p=>p.installation_id).join() !== (current.mcp ?? []).map(p=>p.installation_id).join())
+    changed.push('MCP 工具授权');
   if (previous.memory_policy !== current.memory_policy) changed.push('记忆策略');
   return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
 }

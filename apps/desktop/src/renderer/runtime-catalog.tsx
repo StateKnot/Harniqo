@@ -7,7 +7,7 @@ const names={
   new_session:'创建会话',event_history:'事件历史',reliable_stop:'可靠停止',artifacts:'产物',
   identity_attribution:'执行身份归属',native_resume:'原生续接',checkpoint_resume:'断点恢复',
   tool_approval:'工具审批',clarification:'澄清提问',files:'文件输入',branching:'会话分支',
-  workspace_memory:'工作区记忆',model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
+  mcp_tools:'MCP 工具',workspace_memory:'工作区记忆',model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
 };
 const stages={stable:'正式',preview:'预览',incompatible:'不兼容'};
 const modes={managed_native:'平台托管',external_native:'外部服务',delegated_composition:'委派组合'};
@@ -93,6 +93,7 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   if (hasFiles) mandatory.add('files');
   const required=REQUIREMENTS.filter(key=>mandatory.has(key)||chosen.includes(key));
   const blocked=new Set(info?.disabled_by_policy ?? []);
+  if (!info?.mcp) blocked.add('mcp_tools');
   if (info?.memory_policy !== 'workspace') blocked.add('workspace_memory');
   const missing=required.filter(key=>{
     if (!release || release.stage==='incompatible' || blocked.has(key) || info?.missing.includes(key)) return true;
@@ -112,6 +113,10 @@ export function CapabilityChecks({checks,disabled,message}:{
     <legend>本次任务必需能力</legend>
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
+      {data.capabilities.mcp?.map(pin => <p key={pin.installation_id}>
+        MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
+        {data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
+      </p>)}
       {data.capabilities.memory_policy==='workspace' && <p>当前工作区保留笔记，可要求助手读取、更新或清空。请勿保存密钥。</p>}
       <div>{REQUIREMENTS.map(key=><label key={key}>
         <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.has(key) && !required.includes(key))} onChange={event=>{

@@ -18,10 +18,11 @@ export async function registerFixture(ownerUrl:URL, option:{memory_policy?:strin
   if (harness==='octop') passed.splice(1,5,'native_resume','files','tool_approval','usage');
   if (!legacy) passed.push('tool_approval');
   if (option.memory_policy==='workspace') passed.push('workspace_memory');
+  if (profile==='workspace_vm' && harness==='hermes') passed.push('mcp_tools');
   const report=JSON.stringify({subject,suite,passed,tested_at,result:'passed'});
   const evidence=[{id,suite,tested_at,passed,report_sha256:createHash('sha256').update(report).digest('hex')}];
   const features=Object.fromEntries([...contract.$defs.RuntimeFeatures.required,
-    ...(option.memory_policy==='workspace'?['workspace_memory']:[])].map(name=>[name,{
+    ...(option.memory_policy==='workspace'?['workspace_memory']:[]),...(passed.includes('mcp_tools')?['mcp_tools']:[])].map(name=>[name,{
     status:passed.includes(name)?'supported':name==='usage'?'unsupported':'unknown',
     limitations:[],evidence_ids:passed.includes(name)?[id]:[]}]));
   const doc={...subject,stage:'preview',features,evidence};

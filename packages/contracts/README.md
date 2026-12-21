@@ -182,3 +182,7 @@ Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of
 ### 项目 MCP 安装目录
 
 部署管理员通过 `GET /v1/organizations/{organization_id}/projects/{project_id}/mcp-installations` 分页读取本项目的安装记录。按 `installation_id` 排序，使用 UUID 游标，每页 1–50 条。返回服务版本、协议、工具及依赖技能摘要、路由与清单摘要、端点和版本化凭据引用、初次验证与撤销时间。已撤销记录保留供历史追溯。安装目录不授予运行权限。服务端操作见[安装与撤销](../../deploy/workbench/README.md#register-a-remote-mcp-service-for-one-project)。
+
+### MCP 运行授权
+
+`ConfigurationOption.mcp` 可绑定一至四份不同的已验证安装记录，要求显式 `tool_policy`。每份记录固定安装 ID、清单摘要、服务名、版本和工具名顺序。部署需包含安装依赖的全部技能版本。带 MCP 的配置使用 v5 摘要，旧组合保持原摘要且不自动获得权限。发布要求受管 Hermes VM 提供 `mcp_tools` 通过证据。客户端从 `SessionCapabilities.mcp` 读取授权范围，缺少证据或安装已撤销时禁止下发。凭据及真实服务地址仅由宿主网关解析。

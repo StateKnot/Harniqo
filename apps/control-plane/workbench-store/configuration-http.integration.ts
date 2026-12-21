@@ -146,7 +146,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   });
   const capabilities=()=>request(projectUrl+'/sessions/'+newSession+'/capabilities',readerToken).then(r=>get(r));
   const session=await capabilities();
-  assert.deepEqual(session.disabled_by_policy,['clarification']);
+  assert.deepEqual(session.disabled_by_policy,['clarification','mcp_tools']);
   assert.equal(session.memory_policy,'workspace');
   assert.deepEqual(session.required_capabilities,['new_session','workspace_memory']);
   await requireClarification(true);

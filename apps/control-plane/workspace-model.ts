@@ -1,3 +1,4 @@
+import { authorizeMcp, mcpAuthority } from './workspace-mcp.ts';
 import { createHash, createHmac, randomUUID, X509Certificate } from 'node:crypto';
 import { acknowledgeSlot, readManagedSlot } from './managed-workspace.ts';
 import { isIPv4 } from 'node:net';
@@ -12,7 +13,7 @@ import { readServiceFile } from './runner-registration/authority.ts';
 
 type Current = ModelAttempt & { maxRequestTokens: number; remainingOutputTokens: number; model: string; endpointRef: string; secretRef: string; expiresAtMs: number };
 type Route = { guest: string; path: string; endpointRef: string; secretRef: string };
-type Config = Omit<Route,'path'> & { host: string; port: number; resourceId: string; providerBase: string;
+type Config = Omit<Route,'path'> & { mcpDirectory?:string; host: string; port: number; resourceId: string; providerBase: string;
   certFile: string; keyFile: string; modelKeyFile: string; providerTokenFile: string; databaseFile: string };
 
 export function modelDispatch(pool: Pool, resourceId: string) {
@@ -21,6 +22,9 @@ export function modelDispatch(pool: Pool, resourceId: string) {
       'SELECT harniqo.bounded_workspace_model($1) AS scope',[resourceId])).rows[0]!.scope,
     reserve: async (attempt: string, request: string, input: number, output: number) => (await pool.query<{ok: boolean}>(
       "SELECT harniqo.reserve_workspace_action($1,$2,$3,'model',$4,$5) AS ok",[resourceId,attempt,request,input,output])).rows[0]!.ok,
+    mcpStep: async (attempt:string, step:string, installation:string, tool:string, action:string) =>
+      (await pool.query<{ok:boolean}>('SELECT harniqo.reserve_workspace_mcp($1,$2,$3,$4,$5,$6) AS ok',
+        [resourceId,attempt,step,installation,tool,action])).rows[0]!.ok,
     step: async (attempt: string, id: string) => (await pool.query<{ok: boolean}>(
       "SELECT harniqo.reserve_workspace_action($1,$2,$3,'step',NULL,NULL) AS ok",[resourceId,attempt,id])).rows[0]!.ok,
     confirm: async (attempt: string, request: string, status: number | null) => {
@@ -158,6 +162,7 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
     await budget.current();
     const route = { guest, path:operation, endpointRef, secretRef };
     const gateway = await listenGuestEgress({host,port,key,cert,transport,normalizeJson:true,
+      ...(config.mcpDirectory ? { invokeMcp:authorizeMcp(route,modelKey,budget,mcpAuthority(pool,resourceId),config.mcpDirectory) } : {}),
       reserveToolStep:authorizeStep(route,modelKey,budget), authorize:authorizeModel(route,modelKey,budget)});
     return async () => { await gateway.close(); await pool.end(); };
   } catch (error) { await pool.end(); throw error; }

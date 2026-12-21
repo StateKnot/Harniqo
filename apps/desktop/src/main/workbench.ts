@@ -5,7 +5,7 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
-import { validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import { validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
@@ -197,6 +197,8 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
       || (t.write_output !== 'disabled' && t.write_output !== 'approval')) throw new WorkbenchError('invalid_workbench_response');
     policy = { read_inputs:t.read_inputs, write_output:t.write_output, clarify:t.clarify };
   }
+  const mcp = option.mcp;
+  if (mcp !== undefined && (!policy || !validMcpPins(mcp))) throw new WorkbenchError('invalid_workbench_response');
   const memory = option.memory_policy;
   if (memory !== undefined && (!policy || (memory !== 'disabled' && memory !== 'workspace')))
     throw new WorkbenchError('invalid_workbench_response');
@@ -209,7 +211,7 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
   const model = configurationText(option.model, /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u);
   if (model.includes('://')) throw new WorkbenchError('invalid_workbench_response');
   return {
-    ...(memory ? {memory_policy:memory} : {}),
+    ...(mcp ? {mcp} : {}), ...(memory ? {memory_policy:memory} : {}),
     ...(policy ? {tool_policy:policy} : {}), ...(skills ? {skills} : {}),
     option_id: identifier(option.option_id),
     execution_target_id: identifier(option.execution_target_id),

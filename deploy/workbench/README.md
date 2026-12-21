@@ -353,7 +353,7 @@ Interactive reruns share the normal admission, budget, queue, native-session and
 
 ### Register a remote MCP service for one project
 
-Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Runtime mounting and OAuth delegation are still pending.
+Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Managed Hermes workspace VMs can use [explicit deployment pins](#bind-mcp-tools-to-a-managed-hermes-vm). OAuth delegation is still pending.
 
 The verifier uses the [2025-11-25 Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded POST exchange. It negotiates the exact protocol and server identity, sends the initialized notification, then reads up to 16 pages and 256 tools. JSON and finite SSE replies are supported. Each response is limited to 256 KiB and the full probe to 25 seconds. There are no tool calls, subprocesses, redirects, automatic credential discovery or server-initiated requests. The desktop's HTTP/HTTPS platform setting is independent of this credential-bearing HTTPS route.
 
@@ -396,3 +396,30 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp install "$ORG_ID" "$PROJECT_I
 ```sh
 node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp revoke "$ORG_ID" "$PROJECT_ID" "$INSTALLATION_ID"
 ```
+
+### Bind MCP tools to a managed Hermes VM
+
+Apply migrations 068 and 069. Upgrade the control plane, model gateway, preparer, connector, guest and desktop together. Rebuild the Hermes image and VM base with the MCP launcher. Only register `mcp_tools` as supported on the verified Hermes `workspace_vm` release with passing evidence. Dedicated connectors have no broker for this operation.
+
+1. Install one reviewed tool set per intended grant. Each set is a direct authorization for all members who can execute the deployment. Use a narrowly scoped service credential. Exclude tools that require individual consent, per-call review or user OAuth until those workflows are in place. To narrow a tool set, register a separate installation containing just the approved tools.
+2. In the private gateway profile set `mcpDirectory` to an absolute directory readable by the gateway identity. Project the same versioned credential JSON as in the installation step into `<secret_ref>.<secret_version>.json`. Use a private regular file owned by that identity with mode 0600. Never mount it in the VM. Apply the profile to every eligible gateway and restart those gateway processes before provisioning. A gateway without this setting denies MCP requests.
+3. Use a fresh configuration option ID and an explicit tool policy. Add the following `mcp` field. Copy the installation ID, manifest digest, service name, version and **ordered** tool names from each receipt. Include all referenced skill pins in the option's `skills` list. Use one to four distinct installations. The example contains placeholders.
+
+```json
+{
+  "mcp": [
+    {
+      "installation_id": "<installation UUID>",
+      "manifest_sha256": "<64 lowercase hexadecimal characters>",
+      "name": "reports",
+      "version": "1.0.0",
+      "tools": ["lookup"]
+    }
+  ]
+}
+```
+
+4. Approve the combination for the deployment. In **项目部署管理**, check the services, installation IDs and tools in the draft. Run the model check, publish, then prepare the new member workspace. Check the session's mandatory capabilities before submitting. A task such as “请用 reports 的 lookup 工具查询我指定的报告” lets Hermes discover the service, inspect its input schema and invoke the tool. Each operation consumes one tool step. Allow enough steps for all three.
+5. Revoke a compromised installation with the operator command above. New calls check the grant before dispatch. A revocation cannot undo work already received by a remote service. Publish a new option without that installation or with its reviewed replacement. Older Runs keep their original configuration and grant records.
+
+The gateway handles only the approved tool descriptor and bounded JSON input. Results are limited to 64 KiB of JSON containing text or structured data. No upstream resources or protocol metadata are forwarded. Treat an unconfirmed call as potentially applied. Check the remote system before repeating it. See [gateway behavior](runner-api.md#managed-mcp-dispatch).

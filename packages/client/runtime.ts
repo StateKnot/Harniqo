@@ -1,6 +1,6 @@
 import { contractValidator } from '@harniqo/contracts/validation';
 
-export type RequiredCapability='new_session'|'native_resume'|'tool_approval'|'clarification'|'files'|'strong_stop'|'usage'|'workspace_memory';
+export type RequiredCapability='new_session'|'native_resume'|'tool_approval'|'clarification'|'files'|'strong_stop'|'usage'|'workspace_memory'|'mcp_tools';
 type FeatureName=Exclude<RequiredCapability,'strong_stop'>|'event_history'|'reliable_stop'|'artifacts'|'identity_attribution'
   |'checkpoint_resume'|'branching'|'model_configuration';
 type Feature={status:'supported'|'unsupported'|'unknown';evidence_ids:string[];limitations:string[]};
@@ -9,11 +9,17 @@ export type RuntimeRelease={
   adapter_release_id:string; adapter_version:string; adapter_source:string; image_digest:string; image_source:string;
   integration_mode:'managed_native'|'external_native'|'delegated_composition'; profile:'dedicated'|'workspace_vm'|'external';
   stage:'stable'|'preview'|'incompatible'; configuration_schema:'ConfigurationOption';
-  features:Record<Exclude<FeatureName,'workspace_memory'>,Feature> & { workspace_memory?:Feature };
+  features:Record<Exclude<FeatureName,'workspace_memory'|'mcp_tools'>,Feature> & { workspace_memory?:Feature; mcp_tools?:Feature };
   stop_guarantee:'none'|'request_acknowledged'|'logical_turn'|'process_tree'|'workspace_vm';
   evidence:{id:string;report_sha256:string;tested_at:string;suite:string;passed:FeatureName[]}[];
 };
+export type McpPin={installation_id:string; manifest_sha256:string; name:string; version:string; tools:string[]};
+const checkPins=contractValidator<McpPin[]>('McpPins');
+export function validMcpPins(value:unknown):value is McpPin[] {
+  return checkPins(value) && new Set(value.map(p=>p.installation_id)).size===value.length;
+}
 export type SessionCapabilities={
+  mcp?: McpPin[];
   memory_policy?: 'disabled'|'workspace';
   disabled_by_policy?: RequiredCapability[];
   deployment_revision_id:string;release:RuntimeRelease|null;required_capabilities:RequiredCapability[];missing:RequiredCapability[];
@@ -32,6 +38,7 @@ export function validRuntimePage(value:unknown):value is Page {
 }
 export function validSessionCapabilities(value:unknown):value is SessionCapabilities {
   return validSession(value) && value.required_capabilities.includes('new_session') &&
+    (!value.mcp || (validMcpPins(value.mcp) && value.required_capabilities.includes('mcp_tools'))) &&
     (value.memory_policy!=='workspace' || (value.required_capabilities.includes('workspace_memory')
       && !value.disabled_by_policy?.includes('workspace_memory'))) &&
     (value.release===null ? value.missing.includes('new_session') : consistent(value.release));
