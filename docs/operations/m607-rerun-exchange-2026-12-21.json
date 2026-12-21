@@ -1,0 +1,36 @@
+{
+  "task": "M6-07",
+  "source": "76a28b05d4c1817bc3e571f9c8939b63d6a70dd1",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "实验作者可预检并保存关联原清单的新实验。控制面重新检查冻结条件和当前预算，条件变化时阻止提交。桌面按部署对齐历史结果，单独比较可靠性实验，可导出脱敏清单、报告和终态轨迹。提供 JSON Schema 与离线读取工具。",
+  "checks": [
+    "macOS arm64 上 539 个契约样例、控制面和桌面类型检查、临时 PostgreSQL 集成、主进程文件回读、隔离 Electron 与离线互操作回归通过。",
+    "临时 PostgreSQL 17.11 与 HTTPS 控制面生成原实验及重跑各 180 个计划项，共 360 个独立 Trial。确认原清单不变，新计划未启动，重试返回同一实验。覆盖候选能力变化、非法来源、用途改写、额度变化及未授权请求，不调用真实模型。",
+    "桌面主进程拒绝摘要错配、来源条件偷换、异项目或非作者不可读报告、错误尝试及断页。保存窗口期间撤权不写文件。用真实临时文件和读取工具串联受控 180 项报告与 17 个保留事件，另验轨迹断号、原始字段、统计不符及归属错误。",
+    "隔离 Electron 覆盖历史条件差异、可靠性实验筛选、导出操作、重跑阻塞、取消预检和新计划。界面按钮测试类型及桌面草稿类型导入曾未通过编译，已修复复查。仍有 Vite 分块超过 500 kB 提示。",
+    "已保存日志并清理本次五个临时主进程编译目录，df 可用空间增加 2724 KiB。保留 Node 工具链和 M6-04 评分环境。"
+  ],
+  "private_report_sha256": {
+    "m607-exchange-contract.json": "4138920b145c82f5e78b12310f5c1c41d74a13520869d2e6806c6dbf3f0eb941",
+    "m607-exchange-main.log": "ea3b5cff4be66aa3cf94881f49a1be198d4d625c0a7fab25febd03ec910c7a42",
+    "m607-exchange-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m607-history-selector-types.log": "f7e9d3739e1f408a41d6c15657cd62bfb751472e54542f129f4dde8f9b02c5aa",
+    "m607-history-main.log": "1e9af23fde74f1ddb3dd1b79c224dc0478bdf1f17f31bf78a34df4896267615f",
+    "m607-history-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m607-rerun-contract.json": "60e39e2cc5b126e97e48fed1f6d28fae35a0c48f5430d0a46a46f4190c0dab3f",
+    "m607-rerun-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m607-rerun-db.log": "5778dcae64aad1a76ad41704265ec09683a8a3b0918fd6587d05c922e3ef536e",
+    "m607-rerun-desktop-types.log": "3fd1a5dc78e44a72e0ddb24670b7c6bde4ec7265179fc89feecf406eec376b07",
+    "m607-rerun2-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m607-rerun-main.log": "15fa4cebe8540773999ddb68d9076b62c6f81cff6904424ea351ec0b9de1bf96",
+    "m607-rerun-main2.log": "246864fed03741633fc0eb3186641e02217d8c4009c1f597ac0f1e60a33ef1dd",
+    "m607-rerun-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m607-reader.log": "a5b2b84d6044c7fe7bcc4e9a501069394e0dc7d8254252c493335e8916b94069",
+    "m607-interoperation-main.log": "7558dd8ae4eec50105b07c852f2073a642b5515f7b3f77a3d061cc6888a33738"
+  },
+  "remaining": [
+    "集中验收 AC-18 至 AC-21。指定环境下验证安装版、原生多候选的真实输入与环境重建、模型执行、故障及重跑归属、费用和三端文件交换。本轮未执行生产级规模基线。",
+    "依赖平台继续保留并授权原部署、数据、配置和镜像。条件不匹配时阻止重跑，不会自动恢复已下线版本。交换文件用于分析，包含内部 ID、摘要、时间与金额。每份文件上限 64 MiB，每条轨迹至多 25 万个保留事件。"
+  ]
+}
