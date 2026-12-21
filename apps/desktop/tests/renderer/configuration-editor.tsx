@@ -259,6 +259,12 @@ async function emptyProject() {
   let createKey='',firstGrants=0;
   const extra:Partial<DesktopInterface>={
     listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
+    listMcpInstallations:async()=>({ok:true,nextCursor:null,installations:[{
+      installation_id:crypto.randomUUID(),name:'fixture-mcp',version:'1.0.0',protocol:'2025-11-25',
+      endpoint_ref:option.endpoint_ref,secret_ref:option.secret_ref,secret_version:7,route_sha256:'b'.repeat(64),
+      manifest_sha256:'a'.repeat(64),tools:[{name:'lookup',sha256:'a'.repeat(64)}],skills:option.skills!,
+      verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
+    }]}),
     listProjectDeployments:async()=>({ok:true,deployments:[],nextCursor:null}),
     readDeploymentAdmission:async()=>({ok:true,admission:{id:deploymentId,mode:'accepting',revision:1,canManage:true}}),
     createProjectDeployment:async(project,name,key)=>{
@@ -294,6 +300,13 @@ async function emptyProject() {
     select.dispatchEvent(new Event('change',{bubbles:true}));
   }
   await choose(projectId);
+  await until('MCP directory',()=>textIncludes('MCP 服务与工具'));
+  const directory = [...root.querySelectorAll('summary')].find(s=>s.textContent==='MCP 服务与工具')!;
+  directory.click();
+  await until('revoked MCP',()=>textIncludes('已撤销') && textIncludes('lookup'));
+  directory.parentElement!.querySelector<HTMLElement>('details summary')!.click();
+  await until('MCP dependencies',()=>textIncludes('outline@1.2.0') && textIncludes('版本 7'));
+  directory.click();
   await until('create form',()=>!!root.querySelector('.create-deployment input'));
   const input=root.querySelector<HTMLInputElement>('.create-deployment input')!;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'研发助手');

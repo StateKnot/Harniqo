@@ -223,6 +223,38 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await assert.rejects(install(project,content+'!'),/SKILL_HASH_MISMATCH/);
     await install(manager.projectId);
     await assert.rejects(configure('approve'),/unavailable project skill/);
+    const {registerInstallation,manageMcp}=await import(new URL('../../../deploy/workbench/mcp.mjs',import.meta.url).href);
+    const {mcpDigest}=await import('../../model-egress/mcp.ts');
+    const metadata={name:'reports',version:'1.2.0',skills:[skill],endpoint_ref:randomUUID(),secret_ref:randomUUID(),
+      secret_version:1,route_sha256:'b'.repeat(64),protocol:'2025-11-25',tools:[{name:'lookup',sha256:'c'.repeat(64)}]};
+    const manifest={...metadata,manifest_sha256:mcpDigest(metadata)};
+    const directory=empty.replace(/deployments$/u,'mcp-installations');
+    await assert.rejects(registerInstallation(installer,org,project,manifest),/unavailable project skill/);
+    assert.deepEqual(await install(project),skill);
+    const record=await registerInstallation(installer,org,project,manifest);
+    assert.deepEqual(await registerInstallation(installer,org,project,manifest),record);
+    assert.equal((await request(directory,readerToken)).status,403);
+    assert.deepEqual(await get(await request(projectUrl+'/mcp-installations',managerToken)),{installations:[],next_cursor:null});
+    const one=await get(await request(directory,managerToken));
+    assert.deepEqual(one.installations,[{...manifest,installation_id:record.installation_id,
+      verified_at:one.installations[0].verified_at,revoked_at:null}]);
+    const rotated={...metadata,secret_version:2,route_sha256:'a'.repeat(64)};
+    const newer=await registerInstallation(installer,org,project,{...rotated,manifest_sha256:mcpDigest(rotated)});
+    const page=await get(await request(directory+'?limit=1',managerToken));
+    assert.equal(page.installations.length,1);
+    assert.equal(page.next_cursor,page.installations[0].installation_id);
+    const last=await get(await request(directory+'?cursor='+page.next_cursor,managerToken));
+    assert.equal(last.next_cursor,null);
+    assert.deepEqual([page.next_cursor,last.installations[0].installation_id],[record.installation_id,newer.installation_id].sort());
+    const revoke=(pid:string)=>manageMcp(['revoke',org,pid,record.installation_id],null,(fn:Function)=>fn(installer));
+    await assert.rejects(revoke(manager.projectId),/MCP_INSTALLATION_UNAVAILABLE/);
+    assert.deepEqual(await revoke(project),await revoke(project));
+    await assert.rejects(registerInstallation(installer,org,project,manifest),/MCP_REVOKED/);
+    await assert.rejects(installer.query('UPDATE harniqo.mcp_installations SET revoked_at=NULL,revoked_by=NULL WHERE installation_id=$1',
+      [record.installation_id]),/immutable MCP/);
+    const rows=(await get(await request(directory,managerToken))).installations;
+    assert.ok(rows.find((row:{secret_version:number})=>row.secret_version===1).revoked_at);
+    assert.equal(rows.find((row:{secret_version:number})=>row.secret_version===2).revoked_at,null);
     assert.deepEqual(await install(project),skill);
     assert.deepEqual(await install(project),skill);
     await assert.rejects(install(project,content+'!',createHash('sha256').update(content+'!').digest('hex')),/SKILL_VERSION_CONFLICT/);

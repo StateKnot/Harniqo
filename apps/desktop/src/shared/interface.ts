@@ -35,6 +35,7 @@ export interface DesktopInterface {
   readonly signOut: () => Promise<void>;
   readonly listManagementProjects: (cursor?: string) => Promise<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>;
   readonly createProjectDeployment: (projectId: string, name: string, key: string) => Promise<WorkspaceResult<{ deployment: { id: string; name: string } }>>;
+  readonly listMcpInstallations: (projectId: string, cursor?: string) => Promise<WorkspaceResult<{ installations: McpInstallation[]; nextCursor: string | null }>>;
   readonly listProjectDeployments: (projectId: string, cursor?: string) => Promise<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>;
   readonly readDeploymentConfiguration: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
@@ -175,6 +176,14 @@ export interface DeploymentAdmission {
   revision: number;
   canManage: boolean;
 }
+export interface McpInstallation {
+  installation_id: string; name: string; version: string; protocol: '2025-11-25';
+  endpoint_ref: string; secret_ref: string; secret_version: number;
+  route_sha256: string; manifest_sha256: string; verified_at: string; revoked_at: string | null;
+  tools: { name: string; sha256: string }[];
+  skills: NonNullable<DeploymentConfigurationOption['skills']>;
+}
+
 export interface ManagedDeployment {
   id: string;
   name: string;
@@ -433,6 +442,7 @@ export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 export const CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
+export const LIST_MCP_INSTALLATIONS_CHANNEL = 'harniqo:list-mcp-installations';
 export const LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
 export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';

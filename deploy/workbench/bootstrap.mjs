@@ -272,6 +272,11 @@ async function main() {
     const spec = JSON.parse(await privateText(args[1]));
     return withMigrator(directory, client => manageSpend(client, args[0], spec));
   }
+  if (seedPath === 'mcp') {
+    stage = seedPath;
+    const { manageMcp } = await import('./mcp.mjs');
+    return manageMcp(args, privateText, operation => withMigrator(directory, operation));
+  }
   if (seedPath === 'install-skill') {
     stage = seedPath;
     return withMigrator(directory, client => installSkill(client,args,privateText));

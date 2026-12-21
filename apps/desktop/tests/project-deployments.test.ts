@@ -360,3 +360,24 @@ test('model checks bind to the saved option and revision and strip provider data
   assert.deepEqual(await client.publishConfiguration(first,firstDeployment,1,key),{ok:false,error:'model_check_required'});
   client.close();
 });
+
+test('MCP directory only opens under a discovered project and rejects unknown secret fields or duplicate tools', async () => {
+  const record = { installation_id: randomUUID(), name: 'fixture-mcp', version: '1.0.0', protocol: '2025-11-25',
+    endpoint_ref: randomUUID(), secret_ref: randomUUID(), secret_version: 3, route_sha256: 'a'.repeat(64),
+    manifest_sha256: 'b'.repeat(64), tools: [{ name: 'lookup', sha256: 'a'.repeat(64) }], skills: [],
+    verified_at: '2026-12-18T00:00:00Z', revoked_at: null };
+  let item: object = record;
+  const client = fixture(url => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    assert.equal(url.pathname, '/v1/organizations/' + org + '/projects/' + first + '/mcp-installations');
+    return Response.json({ installations: [item], next_cursor: null });
+  });
+  const read = () => client.mcpInstallations(first, undefined);
+  assert.deepEqual(await read(), { ok: false, error: 'access_denied' });
+  assert.ok((await client.managementProjects(undefined)).ok);
+  assert.deepEqual(await read(), { ok: true, installations: [record], nextCursor: null });
+  for (const extra of [{ token: 'fake' }, { tools: [...record.tools, ...record.tools] }, { secret_version: 0 }]) {
+    item = { ...record, ...extra };
+    assert.deepEqual(await read(), { ok: false, error: 'invalid_workbench_response' });
+  }
+});

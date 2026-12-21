@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mcpDigest } from './mcp.ts';
 import { after, before, test } from 'node:test';
 import { createServer, request as httpsRequest } from 'node:https';
 import { mkdtemp, readFile, rm, chmod } from 'node:fs/promises';
@@ -38,13 +40,29 @@ before(async () => {
     request.on('data', chunk => parts.push(Buffer.from(chunk)));
     request.on('end', () => {
       seen.push({ method: request.method, path: request.url, body: Buffer.concat(parts), headers: request.headers, socket: request.socket });
+      if (request.url === '/mcp') {
+        const message = JSON.parse(Buffer.concat(parts).toString('utf8'));
+        const reply = (result: object) => JSON.stringify({ jsonrpc:'2.0', id:message.id, result });
+        if (request.headers.authorization !== 'Bearer test-only') { response.writeHead(401); response.end(); return; }
+        if (message.method === 'initialize') {
+          response.writeHead(200, { 'content-type':'application/json', 'mcp-session-id':'local-session' });
+          response.end(reply({ serverInfo:{name:'reports',version:'1.0.0'},protocolVersion:'2025-11-25',capabilities:{tools:{}} }));
+        } else if (message.method === 'notifications/initialized') {
+          response.writeHead(202); response.end();
+        } else if (message.method === 'tools/list') {
+          const tool = { name:message.params.cursor ? 'lookup' : 'export', description:'private tool text',inputSchema:{type:'object'} };
+          response.writeHead(200, { 'content-type':'text/event-stream; charset=utf-8' });
+          response.end('event: message\r\ndata: ' + reply({ tools:[tool], ...(!message.params.cursor && {nextCursor:'more'}) }) + '\r\n\r\n');
+        } else { response.writeHead(400); response.end(); }
+        return;
+      }
       if (request.url === '/redirect') { response.writeHead(302, { location: 'https://elsewhere.invalid/ok' }); response.end('redirect'); }
       else if (request.url === '/error') {
         response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '3',
           connection: 'keep-alive, x-hop', 'x-hop': 'removed', 'set-cookie': 'removed', 'x-api-key': 'removed' });
         response.end('{"error":"rate_limit"}');
       } else if (request.url === '/sse') {
-        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id':'private' });
         response.write('data: first\n\n');
         setTimeout(() => response.end('data: [DONE]\n\n'), 15);
       } else if (request.url === '/large') { response.writeHead(200, { 'content-length': '128' }); response.end('x'.repeat(128)); }
@@ -98,13 +116,14 @@ test('real TLS preserves exact request/SSE bytes, hostname and fresh provider cr
   const second = destination(10); await client.exchange(input('/sse'), second);
   assert.equal(Buffer.concat(second.chunks).toString(), 'data: first\n\ndata: [DONE]\n\n');
   assert.equal(seen.at(-1)?.headers.authorization, 'Bearer version-2'); assert.notEqual(seen.at(-1)?.socket, socket);
+  assert.equal(second.headers['mcp-session-id'], undefined);
   assert.equal(second.body.writableFinished, true);
 });
 
 test('request operation/body/header rejection happens before DNS or provider access', async () => {
   let calls = 0;
   const client = transport({ maxRequestBytes: 8 }, { resolve: async () => { calls++; return []; }, getSecret: async () => { calls++; return {}; } });
-  for (const header of ['authorization', 'host', 'connection', 'proxy-authorization', 'x-unknown']) {
+  for (const header of ['authorization', 'host', 'connection', 'proxy-authorization', 'mcp-session-id', 'mcp-protocol-version', 'x-unknown']) {
     await errorCode(client.exchange({ ...input(), headers: { [header]: 'not-forwarded' } }, destination()), 'request_header_rejected');
   }
   await errorCode(client.exchange(input('/ok', Buffer.alloc(9)), destination()), 'request_body_too_large');
@@ -457,4 +476,37 @@ test('guest revocation terminates an active TLS stream and rejects the old permi
   assert.equal((await truncated).toString(), 'first');
   assert.equal((await guestRequest('/stream-idle', { authorization: 'Bearer ' + guestToken })).status, 403);
   assert.equal(seen.length, start + 1);
+});
+
+test('MCP installation rechecks scoped credentials, paged descriptors and server identity over pinned TLS', async () => {
+  const { verifyInstallation } = await import(new URL('../../deploy/workbench/mcp.mjs',import.meta.url).href);
+  const org=randomUUID(), project=randomUUID();
+  const binding={organization_id:org, project_id:project, endpoint_ref:randomUUID(), secret_ref:randomUUID(),
+    secret_version:1, url:'https://localhost:'+port+'/mcp', ca:ca.toString(), private_addresses:['127.0.0.1','::1'], token:'test-only'};
+  const spec={name:'reports',version:'1.0.0',credential_file:'private',skills:[]};
+  const inspect=(specification:object, credential=binding, preview=false) =>
+    verifyInstallation(org,project,'spec',async (file:string) => JSON.stringify(file==='spec' ? specification : credential),preview);
+  const start=seen.length;
+  const preview=await inspect(spec,binding,true);
+  assert.deepEqual(preview.tools.map((t:{name:string})=>t.name),['export','lookup']);
+  const pin=preview.tools[1];
+  assert.equal(pin.sha256,mcpDigest({inputSchema:{type:'object'},name:'lookup',description:'private tool text'}));
+  const approved={...spec,tools:[pin],route_sha256:preview.route_sha256};
+  const manifest=await inspect(approved);
+  assert.deepEqual(manifest.tools,[pin]);
+  assert.doesNotMatch(JSON.stringify(manifest),/test-only|local-session|private tool text|localhost|CERTIFICATE/u);
+  const handshake=['initialize','notifications/initialized','tools/list','tools/list'];
+  assert.deepEqual(seen.slice(start).map(r=>JSON.parse(r.body.toString()).method),handshake.concat(handshake));
+  for (const [i,r] of seen.slice(start).entries()) {
+    assert.equal(r.headers['mcp-protocol-version'],'2025-11-25');
+    assert.equal(r.headers['mcp-session-id'],i%4 ? 'local-session' : undefined);
+    assert.equal(r.headers.accept,'application/json, text/event-stream');
+  }
+  await assert.rejects(inspect(approved,{...binding,project_id:randomUUID()}),/MCP_ROUTE_UNAVAILABLE/);
+  await assert.rejects(inspect(approved,{...binding,secret_version:2}),/MCP_ROUTE_CHANGED/);
+  await assert.rejects(inspect({...approved,tools:[pin,pin]}),/INVALID_MCP_TOOL_PINS/);
+  assert.equal(seen.length,start+8);
+  await assert.rejects(inspect(approved,{...binding,token:'invalid'}),/MCP_CREDENTIAL_REJECTED/);
+  await assert.rejects(inspect({...approved,version:'1.1.0'}),/MCP_SERVER_MISMATCH/);
+  await assert.rejects(inspect({...approved,tools:[{...pin,sha256:'f'.repeat(64)}]}),/MCP_TOOL_CHANGED/);
 });

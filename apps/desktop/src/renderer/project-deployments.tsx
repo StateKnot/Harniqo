@@ -108,10 +108,63 @@ function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { 
   </>;
 }
 
+function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => void }) {
+  const pages = usePages();
+  const [page, setPage] = useState<Awaited<ReturnType<typeof window.harniqo.listMcpInstallations>>>();
+  const [open, setOpen] = useState(false);
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  useEffect(() => {
+    setPage(undefined);
+    if (!open) return;
+    let active = true;
+    void window.harniqo.listMcpInstallations(projectId, pages.cursor ?? undefined).catch(unavailable).then(result => {
+      if (!active) return;
+      if (!result.ok && result.error === 'access_denied') lost.current();
+      else setPage(result);
+    });
+    return () => { active = false; };
+  }, [open, projectId, pages.key]);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>MCP 服务与工具</summary>
+    {open && <>
+      <p>此处显示项目安装记录。安装不会自动向会话授予工具权限。</p>
+      <button type="button" onClick={pages.reload}>刷新 MCP 目录</button>
+      {!page && <p role="status">正在读取安装记录…</p>}
+      {page && !page.ok && <p role="alert">无法读取安装记录，请检查平台版本和项目权限后刷新。</p>}
+      {page?.ok && <>
+        {!page.installations.length && <p>此页没有安装记录。管理员可在服务端使用 bootstrap.mjs mcp 预览并安装。</p>}
+        {page.installations.map(row => <article key={row.installation_id}>
+          <h5><bdi>{row.name}</bdi> · {row.version} · {row.revoked_at ? '已撤销' : '已验证安装'}</h5>
+          <p>工具清单 {row.tools.map(t => t.name).join('、')}</p>
+          <p>验证于 {new Date(row.verified_at).toLocaleString()}
+            {row.revoked_at && <> · 撤销于 {new Date(row.revoked_at).toLocaleString()}</>}</p>
+          <details><summary>版本、依赖和凭据引用</summary>
+            <dl className="configuration-facts">
+              <dt>安装 ID</dt><dd>{row.installation_id}</dd>
+              <dt>MCP 协议</dt><dd>{row.protocol}</dd>
+              <dt>服务端点引用</dt><dd>{row.endpoint_ref}</dd>
+              <dt>凭据引用</dt><dd>{row.secret_ref} · 版本 {row.secret_version}</dd>
+              <dt>依赖技能</dt><dd>{!row.skills.length && '无'}{row.skills.map(s =>
+                <div key={s.name}>{s.name}@{s.version} · <code>{s.sha256}</code></div>)}</dd>
+              <dt>工具 SHA-256</dt><dd>{row.tools.map(t =>
+                <div key={t.name}>{t.name} · <code>{t.sha256}</code></div>)}</dd>
+              <dt>路由 SHA-256</dt><dd><code>{row.route_sha256}</code></dd>
+              <dt>清单 SHA-256</dt><dd><code>{row.manifest_sha256}</code></dd>
+            </dl>
+          </details>
+        </article>)}
+        <PageButtons pages={pages} next={page.nextCursor} />
+      </>}
+    </>}
+  </details>;
+}
+
 function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string; onLost: () => void } & ChangeListener) {
   const pages = usePages();
   return <section aria-label="项目部署">
     <div className="workbench-heading"><h4>项目部署</h4><button type="button" onClick={pages.reload}>刷新项目部署</button></div>
+    <McpDirectory projectId={id} onLost={onLost} />
     <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} onPublished={onPublished} />
   </section>;
 }

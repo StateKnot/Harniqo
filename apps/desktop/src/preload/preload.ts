@@ -8,6 +8,7 @@ const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'har
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 const createProjectDeploymentChannel: typeof import('../shared/interface').CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
+const mcpInstallationsChannel: typeof import('../shared/interface').LIST_MCP_INSTALLATIONS_CHANNEL = 'harniqo:list-mcp-installations';
 const projectDeploymentsChannel: typeof import('../shared/interface').LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 const readDeploymentConfigurationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
 const listDeploymentConfigurationOptionsChannel: typeof import('../shared/interface').LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
@@ -75,6 +76,7 @@ const desktop: DesktopInterface = Object.freeze({
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(createProjectDeploymentChannel, projectId, name, key);
   },
+  listMcpInstallations: (projectId: string, cursor?: string) => ipcRenderer.invoke(mcpInstallationsChannel, projectId, cursor),
   listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),
   listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string, first = false) => ipcRenderer.invoke(listPreparationMembersChannel, projectId, deploymentId, cursor, first),
   listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => ipcRenderer.invoke(listDeploymentPreparationsChannel, projectId, deploymentId, cursor),

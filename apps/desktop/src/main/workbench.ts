@@ -7,7 +7,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -151,6 +151,42 @@ function configurationText(value: unknown, pattern: RegExp): string {
   return value;
 }
 
+function skillPins(values: unknown[]) {
+  const skills = values.map(value => {
+    const s = object(value);
+    if (Object.keys(s).length !== 3) throw new WorkbenchError('invalid_workbench_response');
+    return { name: configurationText(s.name, /^[a-z][a-z0-9-]{0,62}$/u),
+      version: configurationText(s.version, /^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u),
+      sha256: configurationText(s.sha256, /^[a-f0-9]{64}$/u) };
+  });
+  if (new Set(skills.map(s => s.name)).size !== skills.length) throw new WorkbenchError('invalid_workbench_response');
+  return skills;
+}
+
+function mcpInstallation(value: unknown): McpInstallation {
+  const row = object(value);
+  const verified_at = usageTime(row.verified_at);
+  const revoked_at = row.revoked_at === null ? null : usageTime(row.revoked_at);
+  if (Object.keys(row).length !== 13 || !verified_at || revoked_at === undefined || row.protocol !== '2025-11-25'
+    || !Array.isArray(row.skills) || row.skills.length > 8 || !Array.isArray(row.tools) || !row.tools.length || row.tools.length > 32)
+    throw new WorkbenchError('invalid_workbench_response');
+  const hash = (input: unknown) => configurationText(input, /^[0-9a-f]{64}$/u);
+  const tools = row.tools.map(item => {
+    const pin = object(item);
+    if (Object.keys(pin).length !== 2) throw new WorkbenchError('invalid_workbench_response');
+    return { name: configurationText(pin.name, /^[A-Za-z0-9_.-]{1,128}$/u), sha256: hash(pin.sha256) };
+  });
+  if (new Set(tools.map(t => t.name)).size !== tools.length) throw new WorkbenchError('invalid_workbench_response');
+  return {
+    installation_id: identifier(row.installation_id), endpoint_ref: identifier(row.endpoint_ref),
+    secret_ref: identifier(row.secret_ref), secret_version: configurationNumber(row.secret_version, 1),
+    name: configurationText(row.name, /^[a-zA-Z0-9_@][a-zA-Z0-9_@./-]{0,95}$/u),
+    version: configurationText(row.version, /^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$/u),
+    protocol: row.protocol, manifest_sha256: hash(row.manifest_sha256), route_sha256: hash(row.route_sha256),
+    tools, skills: skillPins(row.skills), verified_at, revoked_at,
+  };
+}
+
 function configurationOption(value: unknown): DeploymentConfigurationOption {
   const option = object(value);
   const limits = object(option.limits);
@@ -168,14 +204,7 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
   if (option.skills !== undefined) {
     if (!policy || !Array.isArray(option.skills) || !option.skills.length || option.skills.length > 8)
       throw new WorkbenchError('invalid_workbench_response');
-    skills = option.skills.map(value => {
-      const s = object(value);
-      if (Object.keys(s).length !== 3) throw new WorkbenchError('invalid_workbench_response');
-      return { name: configurationText(s.name, /^[a-z][a-z0-9-]{0,62}$/u),
-        version: configurationText(s.version, /^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u),
-        sha256: configurationText(s.sha256, /^[a-f0-9]{64}$/u) };
-    });
-    if (new Set(skills.map(s => s.name)).size !== skills.length) throw new WorkbenchError('invalid_workbench_response');
+    skills = skillPins(option.skills);
   }
   const model = configurationText(option.model, /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u);
   if (model.includes('://')) throw new WorkbenchError('invalid_workbench_response');
@@ -1017,6 +1046,23 @@ export class DesktopWorkbench {
       this.signal.signal.throwIfAborted();
       this.projectScopes = scopes;
       return { projects, nextCursor };
+    });
+  }
+
+  mcpInstallations(projectId: unknown, cursor: unknown) {
+    return this.result(async () => {
+      const query = directoryQuery(cursor);
+      if (typeof projectId !== 'string' || !uuid.test(projectId)) throw new WorkbenchError('invalid_workbench_input');
+      const scope = this.projectScopes.get(projectId);
+      if (!scope) throw new WorkbenchError('access_denied');
+      const ticket = this.projectRead;
+      const raw = await this.request(`${scope}/mcp-installations?${query}`, 200);
+      if (ticket !== this.projectRead || this.projectScopes.get(projectId) !== scope) throw new WorkbenchError('deployment_changed');
+      this.signal.signal.throwIfAborted();
+      if (!Array.isArray(raw.installations) || raw.installations.length > directoryLimit)
+        throw new WorkbenchError('invalid_workbench_response');
+      const installations = raw.installations.map(mcpInstallation);
+      return { installations, nextCursor: directoryCursor(cursor, installations.map(row => row.installation_id), raw.next_cursor) };
     });
   }
 

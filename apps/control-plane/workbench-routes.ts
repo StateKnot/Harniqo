@@ -14,7 +14,7 @@ import {
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { branchInputs, createBranch, listBranches, readBranch, type BranchRequest } from './workbench-store/session-branches.ts';
-import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
+import { createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
   requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
@@ -82,6 +82,7 @@ const responseValidators = {
   ConfigurationHistoryPage: contractValidator('ConfigurationHistoryPage'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
+  McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
@@ -402,6 +403,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope = scopeFor(principal(request), request.params);
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'ProjectRunBudget', await readProjectBudget(db, scope));
+  });
+  server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/mcp-installations', async (request, reply) => {
+    const scope = scopeFor(principal(request), request.params);
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'McpInstallationPage', await listMcpInstallations(db, scope, cursor, limit));
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/deployments', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);

@@ -350,3 +350,49 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 Apply migrations through `067-memory-policy.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.
+
+### Register a remote MCP service for one project
+
+Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Runtime mounting and OAuth delegation are still pending.
+
+The verifier uses the [2025-11-25 Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded POST exchange. It negotiates the exact protocol and server identity, sends the initialized notification, then reads up to 16 pages and 256 tools. JSON and finite SSE replies are supported. Each response is limited to 256 KiB and the full probe to 25 seconds. There are no tool calls, subprocesses, redirects, automatic credential discovery or server-initiated requests. The desktop's HTTP/HTTPS platform setting is independent of this credential-bearing HTTPS route.
+
+1. Project a separate versioned bearer credential from the approved secret store into a private, absolute-path file owned by the operator (0600). Use the following shape, replacing all placeholders privately. Authorize a DNS hostname with a fixed path and no query. Use a PEM trust bundle in `ca` for a private CA, or null for bundled roots. An empty `private_addresses` list permits no private IPs. Add only reviewed exact addresses for a private service. Keep the endpoint and credential together under operator control. Change the secret version on rotation.
+
+```json
+{
+  "organization_id": "<organization UUID>",
+  "project_id": "<project UUID>",
+  "endpoint_ref": "<endpoint UUID>",
+  "secret_ref": "<credential UUID>",
+  "secret_version": 1,
+  "url": "https://reports.example.invalid/mcp",
+  "private_addresses": [],
+  "ca": null,
+  "token": "<projected bearer value>"
+}
+```
+
+2. Prepare a private inspection file with the expected server identity and optional project skill pins in the [same format as the skill installer](#install-and-pin-hermes-instruction-skills). Every dependency must already exist in this project at installation time.
+
+```json
+{
+  "name": "reports",
+  "version": "1.0.0",
+  "credential_file": "/absolute/private/reports-credential.json",
+  "skills": []
+}
+```
+
+3. Inspect the service. Review the intended tools against the trusted service release. In a copy of the inspection file, add the exact `route_sha256` and a `tools` array containing only the approved name and SHA-256 pairs from the preview (1–32 distinct tools). Each digest covers the entire descriptor, recursively sorting object keys and preserving array order. The route digest covers the projection metadata excluding the bearer value. No endpoint URL, certificate, session header, raw description or key is stored in the catalog.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp inspect "$ORG_ID" "$PROJECT_ID" "$PRIVATE/inspect.json"
+node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp install "$ORG_ID" "$PROJECT_ID" "$PRIVATE/approved.json"
+```
+
+4. Installation repeats discovery before any database write. Changed routes, version mismatches, missing pins or changed tool descriptors require a fresh review. An identical request returns the original installation and verification timestamp. To permanently withdraw this installation, use its ID. Revocation preserves the record and blocks reinstalling that exact manifest. Revoke the upstream credential separately if needed.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp revoke "$ORG_ID" "$PROJECT_ID" "$INSTALLATION_ID"
+```

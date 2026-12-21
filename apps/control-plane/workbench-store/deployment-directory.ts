@@ -62,3 +62,14 @@ export function createProjectDeployment(db: Kysely<unknown>, scope: ProjectPrinc
     return result;
   });
 }
+
+export function listMcpInstallations(db: Kysely<unknown>, scope: ProjectPrincipal, after: string | null, limit: number) {
+  checkLimit(limit);
+  return inScope(db, scope, async tx => {
+    const { rows } = await sql<{ result: { error: RunStoreError['code'] } | { installations: object[]; next_cursor: string | null } }>`
+      SELECT harniqo.list_mcp_installations(${scope.projectId}::uuid,${after}::uuid,${limit}::integer) AS result`.execute(tx);
+    const page = rows[0]!.result;
+    if ('error' in page) throw new RunStoreError(page.error);
+    return page;
+  });
+}

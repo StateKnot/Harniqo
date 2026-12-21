@@ -178,3 +178,7 @@ Runner 登记使用一次性票据和本机签发请求。握手、容量心跳�
 ### Runtime discovery
 
 Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of non-secret release manifests and the ConfigurationOption schema as inert JSON text. `GET /v1/organizations/{organization_id}/projects/{project_id}/sessions/{session_id}/capabilities` requires project read access and personal Session ownership. A null release indicates no matching declaration. The server recomputes effective requirements on submission, combining the deployment policy, file snapshot and command's required_capabilities. See [catalog administration](../../deploy/workbench/runtime-catalog.md).
+
+### 项目 MCP 安装目录
+
+部署管理员通过 `GET /v1/organizations/{organization_id}/projects/{project_id}/mcp-installations` 分页读取本项目的安装记录。按 `installation_id` 排序，使用 UUID 游标，每页 1–50 条。返回服务版本、协议、工具及依赖技能摘要、路由与清单摘要、端点和版本化凭据引用、初次验证与撤销时间。已撤销记录保留供历史追溯。安装目录不授予运行权限。服务端操作见[安装与撤销](../../deploy/workbench/README.md#register-a-remote-mcp-service-for-one-project)。

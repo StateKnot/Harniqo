@@ -8656,6 +8656,125 @@
         "memory_policy": "workspace"
       },
       "expected_keyword": "dependentRequired"
+    },
+    {
+      "id": "valid-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": true,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": false,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null,
+            "token": "synthetic"
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "no-tools-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": false,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "minItems"
+    },
+    {
+      "id": "bad-secret-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": false,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 0,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }

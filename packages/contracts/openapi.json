@@ -4660,6 +4660,78 @@
           }
         }
       ]
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/mcp-installations": {
+      "get": {
+        "operationId": "listMcpInstallations",
+        "responses": {
+          "200": {
+            "description": "Verified and revoked MCP installations visible to project deployment managers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpInstallationPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -12294,6 +12366,149 @@
             }
           }
         ]
+      },
+      "McpInstallationPage": {
+        "type": "object",
+        "properties": {
+          "installations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installation_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "endpoint_ref": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "secret_ref": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_@][a-zA-Z0-9_@./-]{0,95}$"
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$"
+                },
+                "secret_version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "route_sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                },
+                "manifest_sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                },
+                "protocol": {
+                  "type": "string",
+                  "const": "2025-11-25"
+                },
+                "skills": {
+                  "type": "array",
+                  "minItems": 0,
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "sha256"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    }
+                  }
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                      },
+                      "sha256": {
+                        "$ref": "#/components/schemas/Sha256"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "sha256"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "uniqueItems": true
+                },
+                "verified_at": {
+                  "$ref": "#/components/schemas/Timestamp"
+                },
+                "revoked_at": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Timestamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "installation_id",
+                "endpoint_ref",
+                "secret_ref",
+                "name",
+                "version",
+                "secret_version",
+                "route_sha256",
+                "manifest_sha256",
+                "protocol",
+                "skills",
+                "tools",
+                "verified_at",
+                "revoked_at"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "installations",
+          "next_cursor"
+        ],
+        "additionalProperties": false
       }
     }
   },
