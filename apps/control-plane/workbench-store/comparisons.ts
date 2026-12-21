@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
-import type { Comparison, ComparisonCandidate, ComparisonDraft, ComparisonPlan } from '@harniqo/client/runtime';
+import { checkOrigin } from './comparison-reuse.ts';
+import { comparisonExecution } from './comparison-dispatch.ts';
+import type { ComparisonOrigin,Comparison, ComparisonCandidate, ComparisonDraft, ComparisonPlan } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPrincipal } from './index.ts';
 
@@ -77,40 +79,50 @@ export function previewComparison(db:Kysely<unknown>,scope:ProjectPrincipal,draf
   });
 }
 
+function comparisonRow(row:Comparison):Comparison {
+  return row.origin ? row : {id:row.id,created_at:row.created_at,plan:row.plan};
+}
+
 export function createComparison(db:Kysely<unknown>,scope:ProjectPrincipal,key:string,
-  request:{draft:ComparisonDraft;snapshot_sha256:string},epoch:string) {
+  request:{draft:ComparisonDraft;snapshot_sha256:string;origin?:ComparisonOrigin},epoch:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,true);
     const {organizationId:org,projectId:pid,principalId:actor}=scope;
     const old=async()=>{
-      const {rows}=await sql<Comparison>`SELECT ${projection},plan FROM harniqo.comparisons
+      const {rows}=await sql<Comparison>`SELECT ${projection},plan,origin FROM harniqo.comparisons
         WHERE (organization_id,project_id,principal_id,request_key)=(${org},${pid},${actor},${key})`.execute(tx);
       const prior=rows[0];
-      if (prior && (prior.plan.snapshot_sha256!==request.snapshot_sha256 || !isDeepStrictEqual(prior.plan.draft,request.draft)))
+      if (prior && (!isDeepStrictEqual(prior.origin??undefined,request.origin) || prior.plan.snapshot_sha256!==request.snapshot_sha256 || !isDeepStrictEqual(prior.plan.draft,request.draft)))
         throw new RunStoreError('IDEMPOTENCY_CONFLICT');
-      return prior;
+      return prior && comparisonRow(prior);
     };
     const prior=await old();
     if(prior) return prior;
     const plan=await planFor(tx,scope,request.draft,epoch);
     if (plan.snapshot_sha256!==request.snapshot_sha256) throw new RunStoreError('REVISION_CONFLICT');
     if (plan.blockers.length) throw new RunStoreError('CAPABILITY_UNSUPPORTED');
-    const {rows}=await sql<Comparison>`INSERT INTO harniqo.comparisons(organization_id,project_id,principal_id,request_key,plan)
-      VALUES(${org},${pid},${actor},${key},${JSON.stringify(plan)}::jsonb) ON CONFLICT DO NOTHING
-      RETURNING ${projection},plan`.execute(tx);
+    if(request.origin) await checkOrigin(tx,scope,request.origin,plan);
+    const {rows}=await sql<Comparison>`INSERT INTO harniqo.comparisons(organization_id,project_id,principal_id,request_key,plan,origin)
+      VALUES(${org},${pid},${actor},${key},${JSON.stringify(plan)}::jsonb,${request.origin?JSON.stringify(request.origin):null}::jsonb)
+      ON CONFLICT DO NOTHING RETURNING ${projection},plan,origin`.execute(tx);
     const result=rows[0]??await old();
     if(!result) throw new RunStoreError('REVISION_CONFLICT');
-    return result;
+    if(rows[0] && request.origin?.kind==='rerun') {
+      await comparisonExecution(tx,scope,result.id,epoch,{
+        body:{action:'start',snapshot_sha256:plan.snapshot_sha256},key:'rerun:'+result.id,
+      });
+    }
+    return comparisonRow(result);
   });
 }
 
 export function readComparison(db:Kysely<unknown>,scope:ProjectPrincipal,id:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
-    const {rows}=await sql<Comparison>`SELECT ${projection},plan FROM harniqo.comparisons
+    const {rows}=await sql<Comparison>`SELECT ${projection},plan,origin FROM harniqo.comparisons
       WHERE (organization_id,project_id,id)=(${scope.organizationId},${scope.projectId},${id})`.execute(tx);
     if(!rows[0]) throw new RunStoreError('NOT_FOUND');
-    return rows[0];
+    return comparisonRow(rows[0]);
   });
 }
 

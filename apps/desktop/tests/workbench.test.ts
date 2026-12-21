@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonAnalysis, comparisonPlan, comparisonRun } from './comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -23,7 +24,17 @@ test('comparison saves only a matching same-project preview and verifies the ret
   const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
   const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
   const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
+  const preset=comparisonPreset(plan,run,revision);
+  const report:import('@harniqo/client/runtime').ComparisonReport={
+    format:'harniqo.comparison.v1',report_id:revision,created_at:saved.created_at,organization_id:org,project_id:project,
+    comparison_id:run,snapshot_sha256:plan.snapshot_sha256,input_sha256:plan.input_sha256,origin:null,
+    items:plan.candidates.map((c,i)=>({root_id:c.session_id,deployment_id:c.deployment_id,
+      deployment_revision_id:c.deployment_revision_id,configuration_sha256:c.configuration_sha256,release_id:c.release_id,
+      harness:c.harness,integration_mode:c.integration_mode,state:i?'pending':'running',run_id:i?null:key,attempt_id:null,
+      output_sha256:null,artifact_count:0,artifacts_sha256:null,choices:0,notes:0,metrics:null})),
+  };
   const posted:unknown[]=[];
+  let reports=0;
   let corrupt=false;
   const transport:typeof fetch=async(url,init)=>{
     const p=new URL(String(url)).pathname;
@@ -36,6 +47,12 @@ test('comparison saves only a matching same-project preview and verifies the ret
     if(p==='/v1/workbench/comparisons') return Response.json({items:[{
       organization_id:org,project_id:project,id:run,created_at:saved.created_at,prompt_preview:draft.prompt,candidates:2,
     }],next_cursor:null});
+    if(p===path+'/'+run+'/report') {
+      reports++;
+      return Response.json(corrupt?{...report,prompt:'must not be written'}:report);
+    }
+    if(p===path.replace('/comparisons','/comparison-presets')) return Response.json(init?.method==='POST'?preset:
+      {items:[preset],next_cursor:null,can_publish:true,can_submit:true});
     if(p===path+'/'+run+'/reviews') {
       if(init?.method==='POST'){
         const review=JSON.parse(String(init.body));
@@ -54,7 +71,9 @@ test('comparison saves only a matching same-project preview and verifies the ret
     }
     if(p===path+'/'+run) return Response.json(saved);
     assert.equal(p,path);
-    posted.push(JSON.parse(String(init?.body)));
+    const submission=JSON.parse(String(init?.body));
+    posted.push(submission);
+    if(submission.origin) return Response.json({...saved,id:key,origin:corrupt?null:submission.origin});
     return Response.json(corrupt?{...saved,plan:{...plan,initial_memory:'inherited'}}:saved);
   };
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
@@ -95,6 +114,44 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
   assert.equal((await viewer.comparison('',detail)).ok,true);
   assert.equal((await viewer.comparison('',preview)).ok,false);
+  const publish={action:'publish',id:run,key,rootId:otherSession,name:preset.source.name,previousId:null};
+  assert.equal((await viewer.comparison('',publish)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'presets',id:run,cursor:null})).ok,true);
+  assert.deepEqual(await viewer.comparison('',publish),{ok:true,published:preset});
+  const download={action:'export',id:run};
+  assert.deepEqual(await viewer.comparison('',download,async()=>undefined),{ok:true,exported:false});
+  assert.equal(reports,0);
+  const tmp=mkdtempSync(resolve(tmpdir(),'harniqo-report-'));
+  try {
+    const output=resolve(tmp,'report.json');
+    assert.deepEqual(await viewer.comparison('',download,async()=>output),{ok:true,exported:true});
+    assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),report);
+    corrupt=true;
+    assert.equal((await viewer.comparison('',download,async()=>resolve(tmp,'unsafe.json'))).ok,false);
+    assert.throws(()=>readFileSync(resolve(tmp,'unsafe.json')),{code:'ENOENT'});
+    corrupt=false;
+  } finally {rmSync(tmp,{recursive:true,force:true});}
+  const derive={action:'derive',kind:'copy',id:run,key,digest:plan.snapshot_sha256};
+  assert.equal((await viewer.comparison('',derive)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'copyPreview',id:run,prompt:draft.prompt,concurrency:1})).ok,true);
+  corrupt=true;
+  assert.equal((await viewer.comparison('',derive)).ok,false);
+  corrupt=false;
+  const source={comparison_id:run,snapshot_sha256:plan.snapshot_sha256};
+  assert.deepEqual(await viewer.comparison('',derive),{ok:true,comparison:{...saved,id:key,origin:{...source,kind:'copy'}}});
+  assert.equal((await viewer.comparison('',{...derive,kind:'rerun'})).ok,false);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,true);
+  assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
+  assert.deepEqual(await viewer.comparison('',{...derive,kind:'rerun'}),
+    {ok:true,comparison:{...saved,id:key,origin:{...source,kind:'rerun'}}});
+  const pinned={...preview,presetId:revision};
+  assert.equal((await viewer.list()).ok,true);
+  assert.equal((await viewer.comparison(deployment,pinned)).ok,false);
+  assert.equal((await viewer.comparison(deployment,{action:'presets',cursor:null})).ok,true);
+  assert.equal((await viewer.comparison(deployment,pinned)).ok,true);
+  assert.equal((await viewer.comparison(deployment,save)).ok,false);
+  assert.deepEqual(await viewer.comparison(deployment,{...save,presetId:revision}),
+    {ok:true,comparison:{...saved,id:key,origin:{...source,kind:'preset',preset_id:revision}}});
   corrupt=true;
   assert.equal((await client.comparison(deployment,note)).ok,false);
   assert.equal((await client.comparison(deployment,analysis)).ok,false);

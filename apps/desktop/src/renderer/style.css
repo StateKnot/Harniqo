@@ -230,3 +230,9 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison-editor summary { color: #1f3b37; font-weight: 650; }
 .comparison-editor input, .comparison-editor textarea { width: 100%; padding: 9px; font: inherit; border: 1px solid #87969f; border-radius: 6px; }
 .comparison-reviews article, .comparison-reviews > button { margin: 10px 8px 0 0; }
+.comparison-reuse { margin: 14px 0; padding: 12px; background: #f4f7f6; border-radius: 8px; }
+.comparison-reuse fieldset { margin: 12px 0; background: #fff; }
+.comparison-reuse summary { color: #1f3b37; font-weight: 650; }
+.comparison-reuse input:not([type="checkbox"]), .comparison-reuse textarea { display: block; width: 100%; padding: 10px; font: inherit; border: 1px solid #87969f; border-radius: 6px; }
+.comparison select { max-width: 100%; }
+.comparison fieldset button { margin: 8px 6px 8px 0; }

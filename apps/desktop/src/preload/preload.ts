@@ -167,7 +167,8 @@ const desktop: DesktopInterface = Object.freeze({
   removeHarnessFile: (handle: string) => ipcRenderer.invoke(removeHarnessFileChannel, handle),
   clearHarnessFiles: () => ipcRenderer.invoke(clearHarnessFilesChannel),
   comparison: async (deploymentId:string, request:import('../shared/interface').ComparisonAction)=>{
-    if ((request.action==='command'||request.action==='review'||request.action==='save'||request.action==='preview') && !navigator.userActivation.isActive)
+    if (['command','review','save','preview','publish','copyPreview','derive','export'].includes(request.action)
+        && !navigator.userActivation.isActive)
       return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(comparisonChannel,deploymentId,request);
   },

@@ -1,8 +1,9 @@
+import { validComparisonReport,validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
 import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import type { ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload, verifiedContent } from './files';
@@ -792,8 +793,10 @@ function parseAlert(value: unknown) {
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
-  private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress;canReview?:boolean}>();
+  private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress;canReview?:boolean;canPublish?:boolean;copy?:ComparisonPlan}>();
   private comparisonPreview:ComparisonPlan|undefined;
+  private comparisonPin:Extract<ComparisonOrigin,{kind:'preset'}>|undefined;
+  private presetPage=new Map<string,ComparisonPreset[]>();
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
   private readonly branches = new Map<string, { target: Target; transferId?: string; handoffSource?: string }>();
@@ -846,6 +849,8 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.openedComparisons.clear();
     this.comparisonScopes.clear();
+    this.presetPage.clear();
+    this.comparisonPin=undefined;
     this.comparisonPreview=undefined;
     this.comparisonInputs=undefined;
     this.targets.clear();
@@ -938,7 +943,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
-      if (path.includes('/comparisons') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
+      if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
       if (response.status === 409 && preparationRoute) {
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('preparation_conflict');
@@ -1912,7 +1917,7 @@ export class DesktopWorkbench {
     command.snapshotId = identifier(snapshot.id);
   }
 
-  comparison(deploymentId:unknown,value:unknown):Promise<WorkspaceResult<ComparisonResult>> {
+  comparison(deploymentId:unknown,value:unknown,picker?:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<ComparisonResult>> {
     return this.result<ComparisonResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
       const bad=()=>new WorkbenchError('invalid_workbench_response');
@@ -1937,6 +1942,93 @@ export class DesktopWorkbench {
       const scoped=(plan:ComparisonPlan)=>plan.organization_id===scope.organization_id && plan.project_id===scope.project_id
         && plan.candidates.length===plan.draft.session_ids.length
         && plan.candidates.every((c,i)=>c.session_id===plan.draft.session_ids[i]);
+      const presetPath=projectPath(scope)+'/comparison-presets';
+      if(request.action==='presets') {
+        const {cursor}=request;
+        if((request.id!==undefined && (!opened || opened.saved.id!==request.id)) ||
+          (cursor!==null && (typeof cursor!=='string'||!uuid.test(cursor)))) throw invalid();
+        const presets=await this.request(presetPath+(cursor?'?cursor='+cursor:''),200);
+        if(!validComparisonPresets(presets)) throw bad();
+        if(opened && opened.saved.id===request.id) opened.canPublish=presets.can_publish;
+        if(!request.id && target) this.presetPage.set(deploymentId,presets.items);
+        return {presets};
+      }
+      if(request.action==='publish'||request.action==='copyPreview'||request.action==='derive'||request.action==='export') {
+        if(!opened || opened.saved.id!==request.id || !scoped(opened.saved.plan)) throw invalid();
+        const {id,plan}=opened.saved;
+        const source={comparison_id:id,snapshot_sha256:plan.snapshot_sha256};
+        if(request.action==='export') {
+          if(!picker) throw invalid();
+          if(this.downloading) throw new WorkbenchError('file_selection_busy');
+          this.downloading=true;
+          try {
+            const destination=await picker('harniqo-'+id+'.json');
+            if(!destination) return {exported:false};
+            if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+            const report=await this.request(path+'/'+id+'/report',200);
+            if(!validComparisonReport(report)||report.comparison_id!==id||report.snapshot_sha256!==plan.snapshot_sha256
+              || report.organization_id!==plan.organization_id || report.project_id!==plan.project_id
+              || !isDeepStrictEqual(report.origin,opened.saved.origin??null) || report.input_sha256!==plan.input_sha256
+              || report.items.length!==plan.candidates.length || report.items.some((item,i)=>{
+                const candidate=plan.candidates[i]!;
+                const harness=['hermes','opencode','openclaw','octop'].includes(candidate.harness)?candidate.harness:'other';
+                const known=opened.progress?.items.find(entry=>entry.root_id===item.root_id)?.run_id;
+                return item.harness!==harness || (!!known && item.run_id!==known)
+                  || item.root_id!==candidate.session_id || item.deployment_id!==candidate.deployment_id
+                  || item.deployment_revision_id!==candidate.deployment_revision_id
+                  || item.configuration_sha256!==candidate.configuration_sha256 || item.release_id!==candidate.release_id
+                  || item.integration_mode!==candidate.integration_mode
+                  || (item.metrics && (item.metrics.root_id!==item.root_id || item.metrics.run_id!==item.run_id
+                    || item.metrics.attempt_id!==item.attempt_id));
+              })) throw bad();
+            const bytes=Buffer.from(JSON.stringify(report,null,2)+'\n');
+            await saveVerifiedDownload(destination,{sha256:createHash('sha256').update(bytes).digest('hex'),sizeBytes:bytes.length},
+              async()=>new Response(bytes),this.signal.signal);
+            return {exported:true};
+          } finally {this.downloading=false;}
+        }
+        if(request.action==='copyPreview') {
+          const {prompt,concurrency}=request;
+          if(typeof prompt!=='string'||!prompt.trim()||prompt.length>65536||typeof concurrency!=='number'
+            || !Number.isInteger(concurrency)||concurrency<1||concurrency>plan.candidates.length) throw invalid();
+          delete opened.copy;
+          const sessions=plan.candidates.map(c=>this.targets.get(c.deployment_id)).map((t,i)=>
+            t && projectPath(t)===projectPath(scope) ? t.session_id : plan.draft.session_ids[i]!);
+          const draft={...plan.draft,prompt,concurrency,session_ids:sessions};
+          const copy=await post('/preview',draft,randomUUID());
+          if(!validComparisonPlan(copy)||!scoped(copy)||!isDeepStrictEqual(copy.draft,draft)
+            || !isDeepStrictEqual(copy.files,plan.files)
+            || copy.candidates.some((c,i)=>c.deployment_id!==plan.candidates[i]?.deployment_id)) throw bad();
+          opened.copy=copy;
+          return {plan:copy};
+        }
+        const {key}=request;
+        if(typeof key!=='string'||!idempotencyKey.test(key)) throw invalid();
+        if(request.action==='publish') {
+          const {name,previousId,rootId}=request;
+          const c=plan.candidates.find(c=>c.session_id===rootId);
+          if(!opened.canPublish||!c||typeof name!=='string'||!name.trim()||name!==name.trim()||name.length>80
+            || (previousId!==null && (typeof previousId!=='string'||!uuid.test(previousId)))) throw invalid();
+          const body={...source,name,previous_id:previousId,root_id:c.session_id};
+          const published=await this.request(presetPath,200,{method:'POST',headers:{'content-type':'application/json',
+            'idempotency-key':key},body:JSON.stringify(body)});
+          if(!validComparisonPreset(published)||!isDeepStrictEqual(published.source,body)
+            ||published.deployment_id!==c.deployment_id||published.deployment_revision_id!==c.deployment_revision_id
+            ||published.configuration_sha256!==c.configuration_sha256||published.release_id!==c.release_id) throw bad();
+          return {published};
+        }
+        const {kind}=request;
+        if(kind!=='copy'&&kind!=='rerun') throw invalid();
+        const desired=kind==='copy'?opened.copy:plan;
+        if(!desired || desired.blockers.length || request.digest!==desired.snapshot_sha256 ||
+          (kind==='rerun' && (!opened.progress?.can_control || !opened.progress.items.length))) throw invalid();
+        const origin={kind,...source};
+        const comparison=await post('',{draft:desired.draft,snapshot_sha256:desired.snapshot_sha256,origin},key);
+        if(!validComparison(comparison)||comparison.id===id||!isDeepStrictEqual(comparison.origin,origin)
+          ||!isDeepStrictEqual(comparison.plan,desired)) throw bad();
+        this.openedComparisons.set(deploymentId,{saved:comparison});
+        return {comparison};
+      }
       if(request.action==='analysis'||request.action==='review') {
         if(!opened?.progress || request.id!==opened.saved.id || !scoped(opened.saved.plan)) throw invalid();
         const {id,plan}=opened.saved;
@@ -2034,12 +2126,16 @@ export class DesktopWorkbench {
         const plan=this.comparisonPreview;
         if(!plan || !scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
           || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
-        const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},request.key);
-        if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)) throw bad();
+        const origin=this.comparisonPin;
+        if(request.presetId!==origin?.preset_id) throw invalid();
+        const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256,origin},request.key);
+        if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)||!isDeepStrictEqual(comparison.origin,origin)) throw bad();
         this.openedComparisons.set(deploymentId,{saved:comparison});
         return {comparison};
       }
-      const {draft,handles}=request;
+      const {draft,handles,presetId}=request;
+      const preset=this.presetPage.get(deploymentId)?.find(p=>p.id===presetId);
+      if(presetId!==undefined&&!preset) throw invalid();
       if(request.action!=='preview'||!validComparisonDraft(draft)||draft.input_snapshot_id!==null
         || !draft.prompt.trim()||draft.prompt.length>16384||draft.session_ids[0]!==target.session_id
         || draft.concurrency>draft.session_ids.length||!Array.isArray(handles)||handles.length>maxFiles
@@ -2061,6 +2157,11 @@ export class DesktopWorkbench {
         ||plan.files.length!==handles.length||plan.files.some((f,i)=>f.id!==submission.uploads[i]?.fileId || f.sha256!==submission.uploads[i]?.file.sha256)
         ||plan.candidates.some((c,i)=>c.deployment_id!==candidates[i]?.id||c.harness!==candidates[i]?.harness||c.configuration_revision_id!==candidates[i]?.configuration_revision_id
           ||c.deployment_revision_id!==candidates[i]?.deployment_revision_id)) throw bad();
+      if(preset && !plan.candidates.some(c=>c.deployment_id===preset.deployment_id
+        &&c.configuration_sha256===preset.configuration_sha256&&c.release_id===preset.release_id
+        &&c.deployment_revision_id===preset.deployment_revision_id)) throw new WorkbenchError('comparison_changed');
+      this.comparisonPin=preset?{kind:'preset',comparison_id:preset.source.comparison_id,
+        snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
       this.comparisonPreview=plan;
       return {plan};
     });

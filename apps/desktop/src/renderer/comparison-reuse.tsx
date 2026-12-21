@@ -1,0 +1,114 @@
+import { useRef,useState } from 'react';
+import type { ReactNode } from 'react';
+import type { Comparison,ComparisonPlan,ComparisonPresets,ComparisonProgress } from '@harniqo/client/runtime';
+import type { ComparisonAction } from '../shared/interface';
+
+type Props={
+  deploymentId:string;saved:Comparison;progress:ComparisonProgress|undefined;
+  open:(next:Comparison)=>void;denied:()=>void;errorMessage:(code:string)=>string;
+  renderPlan:(plan:ComparisonPlan)=>ReactNode;
+};
+
+export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMessage,renderPlan}:Props) {
+  const {id,plan}=saved;
+  const [presets,setPresets]=useState<ComparisonPresets>();
+  const [root,setRoot]=useState(plan.candidates[0]!.session_id);
+  const [name,setName]=useState('');
+  const [previous,setPrevious]=useState('');
+  const [prompt,setPrompt]=useState(plan.draft.prompt);
+  const [limit,setLimit]=useState(plan.draft.concurrency);
+  const [preview,setPreview]=useState<ComparisonPlan>();
+  const [confirm,setConfirm]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [notice,setNotice]=useState('');
+  const pending=useRef(new Map<string,string>());
+  const selected=presets?.items.find(p=>p.id===previous);
+  const label=selected?.source.name??name.trim();
+  const ready=preview?.draft.prompt===prompt && preview.draft.concurrency===limit ? preview : undefined;
+  const changed=ready?.candidates.some((c,i)=>c.configuration_sha256!==plan.candidates[i]?.configuration_sha256
+    ||c.deployment_revision_id!==plan.candidates[i]?.deployment_revision_id || c.release_id!==plan.candidates[i]?.release_id);
+  function key(action:string) {
+    let value=pending.current.get(action);
+    if(!value){value=crypto.randomUUID();pending.current.set(action,value);}
+    return value;
+  }
+  async function act(action:ComparisonAction) {
+    if(busy) return;
+    setBusy(true);setIssue('');setNotice('');
+    if(action.action==='copyPreview') setPreview(undefined);
+    try {
+      const result=await window.harniqo.comparison(deploymentId,action);
+      if(!result.ok) {
+        if(result.error==='sign_in_required' || (result.error==='access_denied' && (action.action==='export'||action.action==='presets'))) {
+          denied();return;
+        }
+        if(result.error==='comparison_changed') {
+          setIssue(action.action==='publish'?'预设版本冲突。刷新后选择当前版本再发布。':'原配置、输入或预算已变化，请重新预览副本。');
+          setPreview(undefined);
+        } else if(result.error==='history_not_found' && action.action==='copyPreview') {
+          setIssue('未找到可复用的个人部署或附件。可在单任务对比中使用项目预设并自行提供输入。');
+        } else setIssue(errorMessage(result.error));
+      } else if('presets' in result) {
+        setPresets(result.presets);setPrevious('');
+      } else if('published' in result) {
+        const p=result.published;
+        setPresets(old=>old&&{...old,items:[p,...old.items.filter(item=>item.id!==p.id)]});
+        setPrevious(p.id);
+        setNotice('已发布项目预设 '+p.source.name+' · v'+p.version);
+      } else if('plan' in result) setPreview(result.plan);
+      else if('comparison' in result) open(result.comparison);
+      else if('exported' in result) setNotice(result.exported?'已保存对比结果摘要。':'已取消导出。');
+    } catch {setIssue('未收到回执，请保持内容不变后重试。');}
+    finally {setBusy(false);}
+  }
+  const load=(cursor:string|null)=>void act({action:'presets',id,cursor});
+  return <details className="comparison-reuse" onToggle={event=>{
+    if(event.target===event.currentTarget && event.currentTarget.open && !presets) load(null);
+  }}>
+    <summary>复用、重跑与导出</summary>
+    {issue && <p role="alert">{issue}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {busy && <p role="status">处理中…</p>}
+    <button type="button" disabled={busy} onClick={()=>load(null)}>刷新预设与权限</button>
+    {presets?.can_publish && <fieldset disabled={busy}>
+      <legend>发布项目预设</legend>
+      <label>固定候选配置<select value={root} onChange={e=>setRoot(e.currentTarget.value)}>
+        {plan.candidates.map(c=><option key={c.session_id} value={c.session_id}>{c.name} · {c.harness} · {c.model}</option>)}
+      </select></label>
+      <label>版本来源<select value={previous} onChange={e=>setPrevious(e.currentTarget.value)}>
+        <option value="">新预设</option>
+        {presets.items.map(p=><option key={p.id} value={p.id}>{p.source.name} · 从 v{p.version} 发布新版</option>)}
+      </select></label>
+      {presets.next_cursor && <button type="button" onClick={()=>load(presets.next_cursor)}>更早预设</button>}
+      {!selected && <label>预设名称<input maxLength={80} value={name} onChange={e=>setName(e.currentTarget.value)}/></label>}
+      <p>只固定选中的配置版本。其他成员使用自己的部署和输入，原有对比不变。</p>
+      <button type="button" disabled={!label} onClick={()=>void act({action:'publish',id,name:label,rootId:root,
+        previousId:previous||null,key:key(JSON.stringify(['publish',label,root,previous]))})}>发布预设</button>
+    </fieldset>}
+    {presets?.can_submit && <fieldset disabled={busy}>
+      <legend>复制为新对比</legend>
+      <label>副本指令<textarea rows={3} maxLength={65536} value={prompt} onChange={e=>setPrompt(e.currentTarget.value)}/></label>
+      <label>副本最大并发<select value={limit} onChange={e=>setLimit(Number(e.currentTarget.value))}>
+        {plan.candidates.map((c,i)=><option value={i+1} key={c.session_id}>{i+1}</option>)}
+      </select></label>
+      <p>复用原附件，重新核对当前已发布配置。副本保存后需另行启动。</p>
+      <button type="button" disabled={!prompt.trim()} onClick={()=>void act({action:'copyPreview',id,prompt,concurrency:limit})}>预览副本</button>
+      {ready && <>
+        {changed && <p role="alert">候选版本与原对比不同，请核对下方配置。</p>}
+        {renderPlan(ready)}
+        <button type="button" disabled={!!ready.blockers.length} onClick={()=>void act({action:'derive',id,kind:'copy',
+          digest:ready.snapshot_sha256,key:key('copy:'+ready.snapshot_sha256)})}>保存副本</button>
+      </>}
+    </fieldset>}
+    {progress?.can_control && progress.items.length>0 && <fieldset disabled={busy}>
+      <legend>按原快照重跑</legend>
+      <p>新建对比并立即调度 {plan.candidates.length} 个候选，重新占用预算。条件改变时会停止提交。</p>
+      <label><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.currentTarget.checked)}/> 确认启动新的执行</label>
+      <button type="button" disabled={!confirm} onClick={()=>void act({action:'derive',id,kind:'rerun',
+        digest:plan.snapshot_sha256,key:key('rerun')})}>新建并重跑</button>
+    </fieldset>}
+    <p>JSON 摘要包含运行身份、状态、指标、选择次数和内容摘要。指令、回复、文件名及人工备注不写入文件。</p>
+    <button type="button" disabled={busy} onClick={()=>void act({action:'export',id})}>导出结果摘要</button>
+  </details>;
+}

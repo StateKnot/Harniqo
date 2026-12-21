@@ -48,3 +48,11 @@ export function comparisonAnalysis(plan:ComparisonPlan,id:string,run:string,peer
     })),
   };
 }
+
+export function comparisonPreset(plan:ComparisonPlan,id:string,presetId:string):import('@harniqo/client/runtime').ComparisonPreset {
+  const c=plan.candidates[1]!;
+  return {id:presetId,version:1,created_at:'2026-12-21T00:00:00.000Z',author_id:plan.organization_id,
+    source:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,root_id:c.session_id,name:'My preset',previous_id:null},
+    deployment_id:c.deployment_id,deployment_revision_id:c.deployment_revision_id,
+    configuration_sha256:c.configuration_sha256,release_id:c.release_id};
+}

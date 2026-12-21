@@ -423,7 +423,12 @@ async function configureAssets(): Promise<void> {
   ipcMain.handle(COMPARISON_CHANNEL,(event,...args:unknown[])=>{
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event,args,window.webContents,window.webContents.mainFrame,2);
-    return workbench?.comparison(args[0],args[1]) ?? {ok:false,error:'sign_in_required'};
+    const owner=window;
+    return workbench?.comparison(args[0],args[1],async name=>{
+      const result=await dialog.showSaveDialog(owner,{title:'保存对比结果摘要',defaultPath:suggestedDownload(name),
+        filters:[{name:'JSON',extensions:['json']}],buttonLabel:'保存'});
+      return result.canceled||owner.isDestroyed()?undefined:result.filePath;
+    }) ?? {ok:false,error:'sign_in_required'};
   });
   ipcMain.handle(READ_PROJECT_RUN_BUDGET_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

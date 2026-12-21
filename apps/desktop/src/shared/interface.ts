@@ -29,17 +29,25 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ComparisonAction =
+  | {action:'presets';id?:string;cursor:string|null}
+  | {action:'publish';id:string;rootId:string;name:string;previousId:string|null;key:string}
+  | {action:'copyPreview';id:string;prompt:string;concurrency:number}
+  | {action:'derive';id:string;kind:'copy'|'rerun';digest:string;key:string}
+  | {action:'export';id:string}
   | {action:'analysis';id:string;cursor:string|null}
   | {action:'review';id:string;body:import('@harniqo/client/runtime').ComparisonReviewDraft;key:string}
   | {action:'directory';cursor:string|null}
   | {action:'result';id:string;runId:string;before:number|null}
   | {action:'progress';id:string}
   | {action:'command';id:string;body:import('@harniqo/client/runtime').ComparisonCommand;key:string}
-  | {action:'preview';draft:import('@harniqo/client/runtime').ComparisonDraft;handles:string[]}
-  | {action:'save';digest:string;key:string}
+  | {action:'preview';draft:import('@harniqo/client/runtime').ComparisonDraft;handles:string[];presetId?:string}
+  | {action:'save';digest:string;key:string;presetId?:string}
   | {action:'read';id:string}
   | {action:'list';cursor:string|null};
 export type ComparisonResult =
+  | {presets:import('@harniqo/client/runtime').ComparisonPresets}
+  | {published:import('@harniqo/client/runtime').ComparisonPreset}
+  | {exported:boolean}
   | {analysis:import('@harniqo/client/runtime').ComparisonAnalysis}
   | {receipt:import('@harniqo/client/runtime').ComparisonReview}
   | {directory:import('@harniqo/client/runtime').ComparisonDirectory}

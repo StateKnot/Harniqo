@@ -8409,6 +8409,9 @@
         },
         "snapshot_sha256": {
           "$ref": "#/$defs/Sha256"
+        },
+        "origin": {
+          "$ref": "#/$defs/ComparisonOrigin"
         }
       },
       "required": [
@@ -8936,6 +8939,9 @@
         },
         "plan": {
           "$ref": "#/$defs/ComparisonPlan"
+        },
+        "origin": {
+          "$ref": "#/$defs/ComparisonOrigin"
         }
       },
       "required": [
@@ -9894,6 +9900,374 @@
         "metrics",
         "items",
         "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonOrigin": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "copy",
+                "rerun"
+              ]
+            },
+            "comparison_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "snapshot_sha256": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "kind",
+            "comparison_id",
+            "snapshot_sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "preset"
+              ]
+            },
+            "comparison_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "snapshot_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "preset_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "comparison_id",
+            "snapshot_sha256",
+            "preset_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PublishComparisonPreset": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        },
+        "comparison_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "root_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "comparison_id",
+        "snapshot_sha256",
+        "root_id",
+        "previous_id"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonPreset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "author_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source": {
+          "$ref": "#/$defs/PublishComparisonPreset"
+        },
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "release_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "created_at",
+        "author_id",
+        "source",
+        "deployment_id",
+        "deployment_revision_id",
+        "configuration_sha256",
+        "release_id"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonPresets": {
+      "type": "object",
+      "properties": {
+        "can_publish": {
+          "type": "boolean"
+        },
+        "can_submit": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComparisonPreset"
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "can_publish",
+        "can_submit",
+        "items",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonReport": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "harniqo.comparison.v1"
+        },
+        "report_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "comparison_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "root_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "deployment_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "deployment_revision_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "configuration_sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "release_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "harness": {
+                "type": "string",
+                "enum": [
+                  "hermes",
+                  "openclaw",
+                  "opencode",
+                  "octop",
+                  "other"
+                ]
+              },
+              "integration_mode": {
+                "$ref": "#/$defs/IntegrationMode"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "not_started",
+                  "pending",
+                  "preparing",
+                  "accepted",
+                  "queued",
+                  "provisioning",
+                  "running",
+                  "waiting_approval",
+                  "waiting_input",
+                  "stopping",
+                  "reconciling",
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempt_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "output_sha256": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "artifact_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "artifacts_sha256": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "choices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "notes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "metrics": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ComparisonMeasurement"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "root_id",
+              "deployment_id",
+              "deployment_revision_id",
+              "configuration_sha256",
+              "release_id",
+              "harness",
+              "integration_mode",
+              "state",
+              "run_id",
+              "attempt_id",
+              "output_sha256",
+              "artifact_count",
+              "artifacts_sha256",
+              "choices",
+              "notes",
+              "metrics"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "format",
+        "report_id",
+        "created_at",
+        "organization_id",
+        "project_id",
+        "comparison_id",
+        "snapshot_sha256",
+        "input_sha256",
+        "origin",
+        "items"
       ],
       "additionalProperties": false
     }

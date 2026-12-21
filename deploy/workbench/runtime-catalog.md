@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 082 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 083 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -164,3 +164,9 @@ Migration 081 enables project readers to reopen comparisons through the desktop 
 Migration 082 adds the comparison metrics and project review history. Operators can annotate a queued or admitted candidate. A choice identifies an ended Run. Both actions append a task scope and reason to the comparison without changing deployment defaults. Project readers can read the history and measurements without gaining control of the execution. Use a new idempotency key for a new record. Retry a lost acknowledgement with the same body and key.
 
 Waiting includes pre-admission preparation until the exclusive allocation. Startup spans allocation to the recorded Run start. Execution continues through input and approval waits until the Run ends. Active phases use the database observation time. Missing boundaries remain unknown. The tool counts cover retained observations, and human counts cover recorded approval decisions and submitted answers. Model and environment charges use the frozen rates and complete matching measurements until reconciliation. The current reconciled statement supersedes both estimates, including on cancelled and failed Runs. A hold is never a charge. Refresh the latest records to include late statements.
+
+Migration 083 adds versioned project presets, comparison lineage and export receipts. Maintainers publish one candidate per preset version. Supply the previous version ID to publish a successor. A saved reference keeps its original version. Operators use their own sessions and inputs. A changed deployment or release requires a new matching preset or an unpinned preview.
+
+Copying keeps the candidate deployments and rechecks current conditions before saving an idle comparison. A direct rerun checks the exact original snapshot and starts a separate comparison in the same transaction. Retry a lost response with the same request key. Both paths preserve the old results. Personal attachments still require input access.
+
+Project readers can export a JSON summary of current run identities, states, measurements, review counts and content hashes. The server records issuance, actor and a digest of the database JSON representation in comparison_exports. This digest is independent of desktop file formatting. Issuance does not establish that the file was saved. The report excludes raw prompts, replies, attachment names, review text and endpoint configuration.

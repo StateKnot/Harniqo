@@ -106,7 +106,7 @@ export type ComparisonPlan={
   budget:{budget_policy_id:string;run_limit:number;concurrent_limit:number;planned_runs:number;
     spend:null|{revision_id:string;currency:string;amount_limit:string;per_run_hold:string;planned_hold:string}};
 };
-export type Comparison={id:string;created_at:string;plan:ComparisonPlan};
+export type Comparison={id:string;created_at:string;plan:ComparisonPlan;origin?:ComparisonOrigin};
 export type ComparisonPage={items:{id:string;created_at:string;prompt_preview:string;candidates:number}[];next_cursor:string|null};
 export const validComparisonDraft=contractValidator<ComparisonDraft>('ComparisonDraft');
 export const validComparisonPlan=contractValidator<ComparisonPlan>('ComparisonPlan');
@@ -165,3 +165,25 @@ export type ComparisonAnalysis={
 export const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 export const validComparisonReview=contractValidator<ComparisonReview>('ComparisonReview');
 export const validComparisonAnalysis=contractValidator<ComparisonAnalysis>('ComparisonAnalysis');
+export type ComparisonOrigin={comparison_id:string;snapshot_sha256:string}&(
+  {kind:'copy'|'rerun'}|{kind:'preset';preset_id:string});
+export type PublishComparisonPreset={
+  name:string;comparison_id:string;snapshot_sha256:string;root_id:string;previous_id:string|null;
+};
+export type ComparisonPreset={
+  id:string;version:number;created_at:string;author_id:string;source:PublishComparisonPreset;
+  deployment_id:string;deployment_revision_id:string;configuration_sha256:string;release_id:string;
+};
+export type ComparisonPresets={items:ComparisonPreset[];can_publish:boolean;can_submit:boolean;next_cursor:string|null};
+export type ComparisonReport={
+  format:'harniqo.comparison.v1';report_id:string;created_at:string;organization_id:string;project_id:string;
+  comparison_id:string;snapshot_sha256:string;input_sha256:string;origin:ComparisonOrigin|null;
+  items:{root_id:string;deployment_id:string;deployment_revision_id:string;configuration_sha256:string;
+    release_id:string;harness:string;integration_mode:ComparisonCandidate['integration_mode'];
+    state:'not_started'|ComparisonProgress['items'][number]['state'];run_id:string|null;attempt_id:string|null;
+    output_sha256:string|null;artifact_count:number;artifacts_sha256:string|null;choices:number;notes:number;
+    metrics:ComparisonMeasurement|null}[];
+};
+export const validComparisonPreset=contractValidator<ComparisonPreset>('ComparisonPreset');
+export const validComparisonPresets=contractValidator<ComparisonPresets>('ComparisonPresets');
+export const validComparisonReport=contractValidator<ComparisonReport>('ComparisonReport');

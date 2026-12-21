@@ -1,7 +1,8 @@
+import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
 import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
 import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
 import { comparisonExecution,dispatchComparison } from './workbench-store/comparison-dispatch.ts';
-import type { ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
+import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
@@ -51,7 +52,8 @@ const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'drainin
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
-const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string}>('CreateComparison');
+const validatePreset=contractValidator<PublishComparisonPreset>('PublishComparisonPreset');
+const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string;origin?:ComparisonOrigin}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
 const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
@@ -95,6 +97,9 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ComparisonPreset: contractValidator('ComparisonPreset'),
+  ComparisonPresets: contractValidator('ComparisonPresets'),
+  ComparisonReport: contractValidator('ComparisonReport'),
   ComparisonAnalysis: contractValidator('ComparisonAnalysis'),
   ComparisonReview: contractValidator('ComparisonReview'),
   ComparisonDirectory: contractValidator('ComparisonDirectory'),
@@ -477,6 +482,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       return sendContract(reply,'ComparisonRun',await comparisonRun(db,scopeFor(principal(request),request.params),
         identifier(request.params.comparisonId),identifier(request.params.runId),before===undefined?null:Number(before)));
     });
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(projectRoute+'/comparison-presets',async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'ComparisonPresets',await comparisonPresets(db,scopeFor(principal(request),request.params),cursor,limit));
+  });
+  server.post<{Params:RouteParams}>(projectRoute+'/comparison-presets',{bodyLimit:4096},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validatePreset(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'ComparisonPreset',await publishComparisonPreset(db,scope,idempotencyKey(request),request.body));
+  });
+  server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId/report',async(request,reply)=>{
+    return sendContract(reply,'ComparisonReport',await comparisonReport(db,scopeFor(principal(request),request.params),
+      identifier(request.params.comparisonId)));
+  });
   const reviewPath=projectRoute+'/comparisons/:comparisonId/reviews';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(reviewPath,async(request,reply)=>{
     const {cursor,limit}=idPage(request.query);

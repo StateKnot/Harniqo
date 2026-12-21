@@ -6,7 +6,7 @@ import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonAnalysis, comparisonPlan, comparisonRun } from '../comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1097,6 +1097,10 @@ async function configureComparison() {
   const tree=createRoot(root);
   const current={sessionId,id:deploymentId,projectId,name:'A',harness:'hermes' as const};
   const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
+  const fill=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
@@ -1106,10 +1110,27 @@ async function configureComparison() {
   const peer=crypto.randomUUID();
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
+  const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
+  let pinned=false;
   const extra:Partial<DesktopInterface>={
     comparison:async(context,action)=>{
+      if(action.action==='presets') return {ok:true,presets:{items:[comparisonPreset(plan,id,runtimeId)],
+        can_publish:!!context,can_submit:!!context,next_cursor:null}};
+      if(action.action==='publish'){
+        if(action.name!=='Example' || action.rootId!==sessionId) throw Error('publish wrong target');
+        const published=comparisonPreset(plan,id,member);
+        published.source.name=action.name;
+        return {ok:true,published};
+      }
+      if(action.action==='export') return {ok:true,exported:true};
+      if(action.action==='copyPreview') return {ok:true,plan};
+      if(action.action==='derive') {
+        if(action.digest!==plan.snapshot_sha256 || action.id!==(action.kind==='copy'?rerunId:id)) throw Error('derive wrong source');
+        return {ok:true,comparison:{plan,id:action.kind==='rerun'?rerunId:copyId,created_at:new Date().toISOString(),
+          origin:{kind:action.kind,comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256}}};
+      }
       if(action.action==='analysis') {
-        const analysis=comparisonAnalysis(plan,id,run,context?null:peer);
+        const analysis=comparisonAnalysis(plan,action.id,run,context?null:peer);
         analysis.can_review=canReview;
         if(record) analysis.items=[record];
         return {ok:true,analysis};
@@ -1142,6 +1163,7 @@ async function configureComparison() {
             session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?'failed':'succeeded'}))}};
       }
       if(action.action==='preview') {
+        pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
         return {ok:true,plan};
       }
@@ -1153,11 +1175,12 @@ async function configureComparison() {
           else if(body.root_id===current.sessionId) cancelled=true;
           else throw Error('wrong candidate');
         }
-        return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+        return {ok:true,progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
           items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
             session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':'running'})):[]}};
       }
       if(action.action==='save') {
+        if(!pinned || action.presetId!==runtimeId) throw Error('missing preset');
         keys.push(action.key);
         if(keys.length===1) return {ok:false,error:'interrupted'};
       }
@@ -1181,6 +1204,12 @@ async function configureComparison() {
   mode.value='configuration';
   mode.dispatchEvent(new Event('change',{bubbles:true}));
   await until('mode invalidates preview',()=>!button('保存对比'));
+  click('查看项目预设');
+  await until('available presets',()=>textIncludes('My preset'));
+  const selector=root.querySelector<HTMLOptionElement>('option[value="'+runtimeId+'"]')!.closest('select')!;
+  selector.value=runtimeId;
+  selector.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('preset bound',()=>textIncludes('固定预设 My preset'));
   click('预览条件与预算');
   await until('combination preview',()=>button('保存对比')?.disabled===false);
   render('edited');
@@ -1199,6 +1228,24 @@ async function configureComparison() {
   await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
   click('刷新执行状态');
   await until('reload durable state',()=>textIncludes(run) && textIncludes('正在停止'));
+  const showReuse=()=>root.querySelector<HTMLElement>('.comparison-reuse > summary')!.click();
+  showReuse();
+  await until('publish form',()=>!!button('发布预设'));
+  fill(root.querySelector<HTMLInputElement>('.comparison-reuse input:not([type=checkbox])')!,'Example');
+  await until('publish enabled',()=>button('发布预设')?.disabled===false);
+  click('发布预设');
+  await until('version visible',()=>textIncludes('已发布项目预设 Example · v1'));
+  if(!button('新建并重跑')?.disabled) throw Error('rerun without confirmation');
+  root.querySelector<HTMLInputElement>('.comparison-reuse input[type=checkbox]')!.click();
+  await until('confirmed',()=>button('新建并重跑')?.disabled===false);
+  click('新建并重跑');
+  await until('new execution',()=>textIncludes(rerunId) && textIncludes('已提交重跑'));
+  showReuse();
+  await until('copy controls',()=>!!button('预览副本'));
+  click('预览副本');
+  await until('copy preview',()=>button('保存副本')?.disabled===false);
+  click('保存副本');
+  await until('copy linked',()=>textIncludes(copyId) && textIncludes('复制自') && textIncludes(rerunId));
   tree.render(<ComparisonHistory errorMessage={code=>code}/>);
   await until('independent comparison history',()=>textIncludes('对比记录'));
   root.querySelector('summary')!.click();
@@ -1213,15 +1260,16 @@ async function configureComparison() {
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
+  showReuse();
+  await until('reader export',()=>button('导出结果摘要')?.disabled===false);
+  click('导出结果摘要');
+  await until('saved summary',()=>textIncludes('已保存对比结果摘要'));
+  if(button('预览副本')||button('发布预设')||button('新建并重跑')) throw Error('reader mutation controls');
   canReview=true;
   click('刷新指标与最新记录');
   await until('write access',()=>!!button('选择此候选')?.disabled);
   const editor=root.querySelector<HTMLDetailsElement>('.comparison-editor')!;
   editor.open=true;
-  const fill=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,value);
-    field.dispatchEvent(new Event('input',{bubbles:true}));
-  };
   fill(editor.querySelector('textarea')!,'fewer corrections');
   if(!button('选择此候选')?.disabled) throw Error('missing scope');
   fill(editor.querySelector('input')!,'contract extraction');

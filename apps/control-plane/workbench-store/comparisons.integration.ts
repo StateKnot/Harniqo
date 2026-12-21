@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import type { ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
+import type { ComparisonReport,ComparisonPreset,ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
 export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
@@ -77,6 +77,44 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     const saved=await a.json() as Comparison;
     assert.deepEqual(await b.json(),saved);
     assert.deepEqual(saved.plan,combination);
+    const presets=path.replace('/comparisons','/comparison-presets');
+    const origin={comparison_id:saved.id,snapshot_sha256:saved.plan.snapshot_sha256};
+    const pin={...origin,name:'report extractor',root_id:second.sid,previous_id:null};
+    assert.equal((await http(presets,other)).status,403);
+    await db.query('UPDATE harniqo.project_memberships SET can_manage_deployments=false WHERE project_id=$1 AND principal_id=$2',[project,env.principalId]);
+    assert.equal((await http(presets,bearer,pin,randomUUID())).status,403);
+    await db.query('UPDATE harniqo.project_memberships SET can_manage_deployments=true WHERE project_id=$1 AND principal_id=$2',[project,env.principalId]);
+    const pubKey=randomUUID();
+    const publish=async(body:object,k=pubKey)=>{
+      const res=await http(presets,bearer,body,k);
+      assert.equal(res.status,200,await res.clone().text());
+      return await res.json() as ComparisonPreset;
+    };
+    const v1=await publish(pin);
+    assert.equal(v1.version,1);
+    assert.deepEqual(await publish(pin),v1);
+    assert.equal((await http(presets,bearer,{...pin,name:'changed'},pubKey)).status,409);
+    const update={...pin,root_id:source.target.sid,previous_id:v1.id};
+    const v2=await publish(update,randomUUID());
+    assert.equal(v2.version,2);
+    assert.equal((await http(presets,bearer,update,randomUUID())).status,409);
+    assert.deepEqual(await (await http(presets+'?limit=1',bearer)).json(),{can_publish:true,can_submit:true,items:[v2],next_cursor:v2.id});
+    const clonePlan=await send({...combination.draft,prompt:'copy with private edits'},200);
+    const cloneBody={draft:clonePlan.draft,snapshot_sha256:clonePlan.snapshot_sha256,origin:{...origin,kind:'copy'}};
+    const cloneKey=randomUUID();
+    const clone=await (await http(path,bearer,cloneBody,cloneKey)).json() as Comparison;
+    assert.notEqual(clone.id,saved.id);
+    assert.deepEqual(clone.origin,cloneBody.origin);
+    assert.deepEqual(clone.plan,clonePlan);
+    assert.equal((await http(path,bearer,{...cloneBody,origin:{...origin,kind:'rerun'}},randomUUID())).status,409);
+    const fromPreset={...cloneBody,origin:{...origin,kind:'preset',preset_id:v1.id}};
+    assert.equal((await http(path,bearer,fromPreset,cloneKey)).status,409);
+    assert.equal((await http(path,bearer,{...fromPreset,origin:{...fromPreset.origin,preset_id:randomUUID()}},randomUUID())).status,404);
+    const applied=await (await http(path,bearer,fromPreset,randomUUID())).json() as Comparison;
+    assert.deepEqual(applied.origin,fromPreset.origin);
+    assert.deepEqual((await (await http(path+'/'+applied.id+'/execution',bearer)).json() as ComparisonProgress).items,[]);
+    const reportPath=path+'/'+saved.id+'/report';
+    assert.equal((await http(reportPath,other)).status,403);
     const claim=async(cid:string,root:string)=>(await db.query(
       'SELECT harniqo.claim_comparison_workspace($1,$2,$3,$4) AS result',[project,cid,root,env.epoch])).rows[0].result;
     await db.query("SELECT set_config('app.organization_id',$1,false),set_config('app.principal_id',$2,false)",[organizationId,randomUUID()]);
@@ -224,6 +262,18 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     try {
       assert.equal(await directory(other),true);
       const visible=await analysis(other);
+      const exported=await http(reportPath,other);
+      assert.equal(exported.status,200,await exported.clone().text());
+      const report=await exported.json() as ComparisonReport;
+      assert.equal(report.items[0]!.state,'cancelled');
+      assert.equal(report.items[1]!.run_id,next.run_id);
+      assert.equal(report.items[1]!.artifact_count,1);
+      assert.equal(report.items[1]!.choices,1);
+      assert.equal(report.items[1]!.metrics?.tool_starts,25);
+      assert.match(report.items[1]!.output_sha256!,/^[a-f0-9]{64}$/);
+      assert.doesNotMatch(JSON.stringify(report),/private-args|partial reply|report.txt|endpoint_ref|few edits|compare this task/);
+      assert.equal((await db.query('SELECT actor FROM harniqo.comparison_exports WHERE report_id=$1',[report.report_id])).rows[0].actor,viewer.rows[0].principal_id);
+      assert.equal((await http(presets,other,pin,randomUUID())).status,403);
       assert.equal(visible.can_review,false);
       assert.equal(visible.items.length,2);
       assert.equal((await http(reviews,other,review,randomUUID())).status,403);
@@ -256,6 +306,7 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal((await http(resultPath,other)).status,403);
     await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=2,run_limit=run_limit+8 WHERE project_id=$1',[project]);
     await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=greatest(concurrent_limit,2),run_limit=run_limit+8 WHERE organization_id=$1',[organizationId]);
+    assert.equal((await http(reportPath,other)).status,403);
     const launch=async(concurrency:number)=>{
       const plan=await send({...draft,mode:'configuration',concurrency,input_snapshot_id:null},200);
       const fresh=await (await create(plan)).json() as Comparison;
@@ -275,10 +326,22 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal((await status()).items[1]?.run_id,right.run_id);
     await finish(right.run_id);
     await provision.get(second.sid)!();
-    await launch(2);
+    const prior=await (await http(execution.replace('/execution',''),bearer)).json() as Comparison;
+    const rerun={draft:prior.plan.draft,snapshot_sha256:prior.plan.snapshot_sha256,
+      origin:{kind:'rerun',comparison_id:prior.id,snapshot_sha256:prior.plan.snapshot_sha256}};
+    const rerunKey=randomUUID();
+    const repeat=await http(path,bearer,rerun,rerunKey);
+    assert.equal(repeat.status,200,await repeat.clone().text());
+    const fresh=await repeat.json() as Comparison;
+    assert.deepEqual(fresh.origin,rerun.origin);
+    assert.notEqual(fresh.id,prior.id);
+    assert.deepEqual(await (await http(path,bearer,rerun,rerunKey)).json(),fresh);
+    assert.deepEqual(await (await http(path+'/'+fresh.id,bearer)).json(),fresh);
+    assert.equal((await status()).items[1]!.run_id,right.run_id);
+    execution=path+'/'+fresh.id+'/execution';
     assert.equal((await wait(0)).issue,'ISOLATED_WORKSPACE_UNAVAILABLE');
     const surviving=await wait(1);
-    assert.ok(surviving.run_id);
+    assert.ok(surviving.run_id && surviving.run_id!==right.run_id && surviving.session_id!==right.session_id);
     await finish(surviving.run_id);
     await provision.get(source.target.sid)!();
     const single=await launch(1);

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { ComparisonReuse } from './comparison-reuse';
 import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
 import { CandidateResult } from './comparison-results';
 import type { Baseline } from './artifact-list';
-import type { ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
+import type { ComparisonPresets, ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
 import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
 
 const reasons: Record<string,string> = {
@@ -63,12 +64,15 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
   const [preview,setPreview]=useState<{signature:string;plan:ComparisonPlan;key:string}>();
   const [saved,setSaved]=useState<Comparison>();
   const [page,setPage]=useState<ComparisonPage>();
+  const [presets,setPresets]=useState<ComparisonPresets>();
+  const [presetId,setPresetId]=useState('');
+  const preset=presets?.items.find(p=>p.id===presetId);
   const options=targets.filter(t=>t.projectId===target.projectId && t.id!==target.id);
   const others=selected.filter(id=>options.some(t=>t.sessionId===id));
   const sessions=[target.sessionId,...others];
   const concurrency=Math.min(limit,sessions.length);
   const handles=files.map(f=>f.handle);
-  const signature=JSON.stringify([sessions,combination,approval,concurrency,prompt,handles]);
+  const signature=JSON.stringify([sessions,combination,approval,concurrency,prompt,handles,presetId]);
   const current=preview?.signature===signature ? preview : undefined;
   const blocked=busy || disabled;
   async function act(action:ComparisonAction) {
@@ -81,6 +85,8 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       if (!result.ok) {
         setIssue(errorMessage(result.error));
         if(result.error==='comparison_changed') setPreview(undefined);
+      } else if ('presets' in result) {
+        setPresets(result.presets);setPresetId('');
       } else if ('page' in result) setPage(result.page);
       else if ('comparison' in result) {
         setSaved(result.comparison);
@@ -96,9 +102,30 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     <p>使用上方指令和附件。预览会上传附件，保存后项目成员可查看。此步骤不会执行任务。</p>
     <fieldset disabled={blocked || target.canSubmit===false}>
       <legend>选择同项目的 2 至 16 个部署</legend>
+      <button type="button" onClick={()=>void act({action:'presets',cursor:null})}>查看项目预设</button>
+      {presets && <>
+        {!presets.items.length && <p>暂无项目预设。</p>}
+        <label>复用已发布候选<select value={presetId} onChange={e=>{
+          const id=e.currentTarget.value;
+          setPresetId(id);
+          const pin=presets.items.find(p=>p.id===id);
+          const candidate=options.find(t=>t.id===pin?.deployment_id);
+          if(candidate && !others.includes(candidate.sessionId)) setSelected([...others,candidate.sessionId]);
+        }}>
+          <option value="">不使用预设</option>
+          {presets.items.map(p=>{
+            const t=targets.find(t=>t.projectId===target.projectId && t.id===p.deployment_id);
+            return <option key={p.id} value={p.id} disabled={!t||t.canSubmit===false||t.handoffMode==='reserved'
+              ||(t.id!==target.id && others.length>=15 && !others.includes(t.sessionId))}>
+              {p.source.name} · v{p.version} · {t?.name??'缺少个人部署'} · {p.configuration_sha256.slice(0,12)}</option>;
+          })}
+        </select></label>
+        {presets.next_cursor && <button type="button" onClick={()=>void act({action:'presets',cursor:presets.next_cursor})}>下一页预设</button>}
+        {preset && <p>固定预设 {preset.source.name} · v{preset.version}，发布版本变化时将阻止保存。</p>}
+      </>}
       <label><input type="checkbox" checked disabled/> {target.name} · {HARNESS_LABELS[target.harness]}（当前）</label>
       {options.map(t=><label key={t.sessionId}><input type="checkbox" checked={others.includes(t.sessionId)}
-        disabled={t.canSubmit===false || t.handoffMode==='reserved' || (others.length>=15 && !others.includes(t.sessionId))}
+        disabled={t.id===preset?.deployment_id || t.canSubmit===false || t.handoffMode==='reserved' || (others.length>=15 && !others.includes(t.sessionId))}
         onChange={e=>setSelected(e.currentTarget.checked?[...others,t.sessionId]:others.filter(id=>id!==t.sessionId))}/>
         {' '}{t.name} · {HARNESS_LABELS[t.harness]}</label>)}
       {!options.length && <p>此项目还需要一个已发布的部署。</p>}
@@ -109,7 +136,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         {sessions.map((id,i)=><option key={id} value={i+1}>{i+1}</option>)}
       </select></label>
       <label><input type="checkbox" checked={approval} onChange={e=>setApproval(e.currentTarget.checked)}/> 要求所有候选支持工具审批</label>
-      <button type="button" disabled={!others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,
+      <button type="button" disabled={!others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
         draft:{mode:combination?'configuration':'harness',prompt,session_ids:sessions,concurrency,require_approval:approval,input_snapshot_id:null}})}>
         预览条件与预算</button>
     </fieldset>
@@ -118,9 +145,9 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     {current && <>
       <Snapshot plan={current.plan}/>
       <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
-        onClick={()=>void act({action:'save',digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
+        onClick={()=>void act({action:'save',...(presetId?{presetId}:{}),digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
     </>}
-    {open && saved && <SavedComparison key={saved.id} deploymentId={target.id} saved={saved} errorMessage={errorMessage}
+    {open && saved && <SavedComparison key={saved.id} deploymentId={target.id} saved={saved} open={next=>{setPage(undefined);setSaved(next);}} errorMessage={errorMessage}
       denied={()=>{setSaved(undefined);setPage(undefined);setIssue('该对比已不可访问。');}}/>}
     <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:null})}>查看项目对比</button>
     {page && <div className="comparison-history">
@@ -142,16 +169,18 @@ const failures:Record<string,string>={
   ISOLATED_WORKSPACE_UNAVAILABLE:'没有可用的独立实例',BUDGET_EXCEEDED:'预算不足',
   DEPLOYMENT_DRAINING:'部署已暂停接收任务',ADMISSION_FAILED:'运行未能入队',UPSTREAM_UNAVAILABLE:'执行端暂不可用',
 };
-type SavedProps={deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage'];denied:()=>void};
+type SavedProps={open:(next:Comparison)=>void;deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage'];denied:()=>void};
 function SavedComparison(props:SavedProps) {
   return <>
     <p role="status">已保存的对比 · {props.saved.id}</p>
+    {props.saved.origin && <p>来源 · {props.saved.origin.kind==='preset'?'预设 '+props.saved.origin.preset_id
+      :props.saved.origin.kind==='rerun'?'已提交重跑':'复制自'} · 对比 {props.saved.origin.comparison_id} · 原快照 {props.saved.origin.snapshot_sha256}</p>}
     <details><summary>查看任务、附件与候选配置</summary><Snapshot plan={props.saved.plan}/></details>
     <Execution {...props}/>
   </>;
 }
 
-function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
+function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   const [expanded,setExpanded]=useState<string>();
   const [baseline,pin]=useState<Baseline>();
   const [progress,setProgress]=useState<ComparisonProgress>();
@@ -205,6 +234,7 @@ function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
   },[progress,busy,refresh,issue]);
 
   return <section aria-label="候选执行" className="comparison-execution">
+    <ComparisonReuse {...context} progress={progress} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
     <h3>候选执行</h3>
     {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
     {progress && !progress.items.length && <>
@@ -269,7 +299,7 @@ export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {
     {issue && <p role="alert">{issue}</p>}
     {saved ? <>
       <button type="button" onClick={()=>{setSaved(undefined);first();}}>返回对比记录</button>
-      {open && <SavedComparison key={saved.id} saved={saved} deploymentId="" errorMessage={errorMessage} denied={denied}/>}
+      {open && <SavedComparison key={saved.id} saved={saved} open={setSaved} deploymentId="" errorMessage={errorMessage} denied={denied}/>}
     </> : <div className="comparison-history">
       {page && !page.items.length && <p>暂无可查看的对比。</p>}
       {page?.items.map(item=><button type="button" key={item.id} disabled={busy} onClick={()=>void load({action:'read',id:item.id})}>

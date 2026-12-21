@@ -5074,7 +5074,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Create a private project comparison only if the reviewed plan is still current.",
+            "description": "Save a reviewed comparison. An explicit rerun origin atomically starts a new comparison matching the original snapshot. Copies and preset-based comparisons remain idle.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5094,7 +5094,7 @@
             }
           }
         },
-        "description": "Create a private project comparison only if the reviewed plan is still current.",
+        "description": "Save a reviewed comparison. An explicit rerun origin atomically starts a new comparison matching the original snapshot. Copies and preset-based comparisons remain idle.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5613,6 +5613,192 @@
             }
           }
         ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/comparison-presets": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "publishComparisonPreset",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Maintainers publish a pinned candidate from a saved comparison. Updates must identify the previous version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonPreset"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Maintainers publish a pinned candidate from a saved comparison. Updates must identify the previous version.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishComparisonPreset"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listComparisonPresets",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List immutable project candidate preset versions, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonPresets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "List immutable project candidate preset versions, newest first.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/comparisons/{comparison_id}/report": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "comparison_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "exportComparisonReport",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Create an audited, project-scoped results summary with digests instead of free text, filenames or credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create an audited, project-scoped results summary with digests instead of free text, filenames or credentials."
       }
     }
   },
@@ -14044,6 +14230,9 @@
           },
           "snapshot_sha256": {
             "$ref": "#/components/schemas/Sha256"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ComparisonOrigin"
           }
         },
         "required": [
@@ -14571,6 +14760,9 @@
           },
           "plan": {
             "$ref": "#/components/schemas/ComparisonPlan"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ComparisonOrigin"
           }
         },
         "required": [
@@ -15529,6 +15721,374 @@
           "metrics",
           "items",
           "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ComparisonOrigin": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "copy",
+                  "rerun"
+                ]
+              },
+              "comparison_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "snapshot_sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            },
+            "required": [
+              "kind",
+              "comparison_id",
+              "snapshot_sha256"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "preset"
+                ]
+              },
+              "comparison_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "snapshot_sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              },
+              "preset_id": {
+                "$ref": "#/components/schemas/Identifier"
+              }
+            },
+            "required": [
+              "kind",
+              "comparison_id",
+              "snapshot_sha256",
+              "preset_id"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PublishComparisonPreset": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S"
+          },
+          "comparison_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "snapshot_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "root_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "previous_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "comparison_id",
+          "snapshot_sha256",
+          "root_id",
+          "previous_id"
+        ],
+        "additionalProperties": false
+      },
+      "ComparisonPreset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "author_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PublishComparisonPreset"
+          },
+          "deployment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "deployment_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "configuration_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "release_id": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "created_at",
+          "author_id",
+          "source",
+          "deployment_id",
+          "deployment_revision_id",
+          "configuration_sha256",
+          "release_id"
+        ],
+        "additionalProperties": false
+      },
+      "ComparisonPresets": {
+        "type": "object",
+        "properties": {
+          "can_publish": {
+            "type": "boolean"
+          },
+          "can_submit": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComparisonPreset"
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "can_publish",
+          "can_submit",
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ComparisonReport": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "harniqo.comparison.v1"
+          },
+          "report_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "comparison_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "snapshot_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "input_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "root_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "deployment_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "deployment_revision_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "configuration_sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                },
+                "release_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "harness": {
+                  "type": "string",
+                  "enum": [
+                    "hermes",
+                    "openclaw",
+                    "opencode",
+                    "octop",
+                    "other"
+                  ]
+                },
+                "integration_mode": {
+                  "$ref": "#/components/schemas/IntegrationMode"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "not_started",
+                    "pending",
+                    "preparing",
+                    "accepted",
+                    "queued",
+                    "provisioning",
+                    "running",
+                    "waiting_approval",
+                    "waiting_input",
+                    "stopping",
+                    "reconciling",
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ]
+                },
+                "run_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "attempt_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "output_sha256": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Sha256"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "artifact_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "artifacts_sha256": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Sha256"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "choices": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "notes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "metrics": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ComparisonMeasurement"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "root_id",
+                "deployment_id",
+                "deployment_revision_id",
+                "configuration_sha256",
+                "release_id",
+                "harness",
+                "integration_mode",
+                "state",
+                "run_id",
+                "attempt_id",
+                "output_sha256",
+                "artifact_count",
+                "artifacts_sha256",
+                "choices",
+                "notes",
+                "metrics"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 2,
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "format",
+          "report_id",
+          "created_at",
+          "organization_id",
+          "project_id",
+          "comparison_id",
+          "snapshot_sha256",
+          "input_sha256",
+          "origin",
+          "items"
         ],
         "additionalProperties": false
       }
