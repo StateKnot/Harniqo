@@ -94,7 +94,7 @@ def capture(target, containers, image):
     return digest(target/'clusters.json')
 
 
-def restore(source, expected, identity, image):
+def audit(source, expected, identity):
     private(source)
     manifest = source/'clusters.json'
     require(manifest.is_file() and not manifest.is_symlink() and digest(manifest) == expected,
@@ -107,6 +107,11 @@ def restore(source, expected, identity, image):
         archive = source/(name + '.tar')
         require(archive.is_file() and not archive.is_symlink() and archive.stat().st_size == entry['size']
                 and digest(archive) == entry['sha256'], 'database archive mismatch')
+    return meta
+
+
+def restore(source, expected, identity, image):
+    meta = audit(source, expected, identity)
     volumes = {}
     try:
         for name in meta['clusters']:

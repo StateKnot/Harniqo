@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 import secrets
+import shutil
+from uuid import uuid4
 import subprocess
 import sys
 import tempfile
@@ -41,7 +43,27 @@ def stop(servers):
     servers.clear()
 
 
-def exercise(root, image):
+def roundtrip(root, binary, servers, image):
+    from test_vault import fixture
+    from vault import Vault
+    platform = str(uuid4())
+    source, target = root/'site', root/'recovered'
+    fixture(source, platform)
+    shutil.rmtree(source/'postgres')
+    capture(source/'postgres', servers, image)
+    password = root/'password'
+    password.write_text(secrets.token_hex(32))
+    vault = Vault(binary, str(root/'repo'), password, platform)
+    vault.run('init')
+    receipt = vault.publish(source)
+    stop(servers)
+    shutil.rmtree(source)
+    vault.recover(receipt, target)
+    print('recovered physical archives from encrypted repository without original volumes or staging')
+    return target/'postgres', receipt['database']
+
+
+def exercise(root, image, binary=None):
     servers, volumes, expected = {}, {}, {}
     target = root/'snapshot'
     try:
@@ -52,9 +74,11 @@ def exercise(root, image):
                 CREATE TABLE probe(id text PRIMARY KEY);
                 INSERT INTO probe VALUES ('{expected[name]}');
                 GRANT SELECT ON probe TO reader;""")
-        sha = capture(target, servers, image)
-        print('both live clusters captured with WAL and SHA256', flush=True)
-        stop(servers)
+        if binary:
+            target, sha = roundtrip(root, binary, servers, image)
+        else:
+            sha = capture(target, servers, image)
+            stop(servers)
         volumes = restore(target, sha, 'standalone', image)
         for name, volume in volumes.items():
             servers[name] = start(image, *CLUSTERS[name], volume)
@@ -85,4 +109,4 @@ if __name__ == '__main__':
     os.umask(0o077)
     os.environ['POSTGRES_PASSWORD'] = secrets.token_hex(24)
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp).resolve(), sys.argv[1])
+        exercise(Path(temp).resolve(), sys.argv[1], Path(sys.argv[2]) if len(sys.argv) > 2 else None)
