@@ -211,7 +211,7 @@ async function removeOwnedTree(path,mounts) {
 }
 // Only the preparer writes the top level of this slot. HOME and Workspace
 // are the two separate container mounts. Publish the pair in one rename.
-async function installWorkspace(p,c,root,mounts,prepared,created) {
+export async function installWorkspace(p,c,root,mounts,prepared,created) {
   const spec=c.installation, a=spec.archive;
   const {checkMoves}=await import('./rollout-data.mjs');
   checkMoves(spec.moves,spec.procedure);

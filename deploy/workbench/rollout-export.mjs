@@ -67,6 +67,22 @@ async function resolveSource(profile,subject,sessions,effects) {
   return {root,config,idle};
 }
 
+async function exportVm(profile,plan,output) {
+  const {subject}=plan;
+  requireState(subject.releases.source.profile==='workspace_vm' && validId(subject.job_id)
+    && isAbsolute(output) && normalize(output)===output && !output.endsWith('/'));
+  const format_sha256=nativeFormat(subject.releases.source);
+  const input=JSON.stringify({profile,plan,output,format_sha256});
+  const result=new Promise((resolve,reject)=>{
+    const child=execFile('/usr/bin/python3',['-B','-E','-s','-m','scripts.deploy.workspace_vm_transfer'],{
+      cwd:fileURLToPath(new URL('../../',import.meta.url)),maxBuffer:4096,timeout:3600000,
+    },(error,stdout)=>error?reject(error):resolve(stdout));
+    child.stdin.on('error',()=>{});
+    child.stdin.end(input);
+  });
+  return JSON.parse(await result);
+}
+
 export async function exportDedicated(profile,plan,output,effects={docker,mountpoints,storageFacts}) {
   const {subject,sessions}=plan;
   const release=subject.releases.source;
@@ -127,7 +143,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       const status=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
       requireState(status===0);
       const {plan}=await privateJson(planPath,4194304);
-      const result=await exportDedicated(profile,plan,output);
+      const result=await (profile.kind==='workspace-vm'?exportVm:exportDedicated)(profile,plan,output);
       console.log(JSON.stringify({ok:true,...result}));
     } finally { await lock.close(); }
   } catch {

@@ -205,6 +205,22 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
         assert.equal(container,'');
       }
       await copyFile(join(backup,workspace_id+'.bin'),join(sourceDir,workspace_id+'.bin'));
+      const directory=join(tmp,'vm-'+procedure);
+      await mkdir(directory,{mode:0o700});
+      const guest={resourceId:preparation_id,profile:{binding,configurationProfile:{
+        configurationSha256:c.configuration_sha256,diskMiB:8192,memoryPolicy:'workspace'}}};
+      const stage=spec=>execFileSync(process.execPath,[join(import.meta.dirname,'vm-restore.mjs')],{
+        input:JSON.stringify({stateRoot:profile.stateRoot,directory,guest,installation:spec})});
+      assert.throws(()=>stage({...installation,principal_id:uid()}));
+      stage(installation);
+      const tree=join(directory,'restored');
+      assert.deepEqual(JSON.parse(await readFile(join(tree,'installation.json'))),installation);
+      assert.equal(await readFile(join(tree,'workspace','retained'),'utf8'),'test');
+      const file=procedure==='migration'?'sessions.db':'state.db';
+      const vmDb=new DatabaseSync(join(tree,'home',file),{readOnly:true});
+      assert.equal(vmDb.prepare('SELECT id FROM sessions').get().id,assignment.nativeSessionId);
+      vmDb.close();
+      assert.throws(()=>stage(installation),'no overwrite of staged data');
       await assert.rejects(run(),/lost create receipt/);
       const receipt=await run();
       assert.deepEqual(receipt.installation,installation);

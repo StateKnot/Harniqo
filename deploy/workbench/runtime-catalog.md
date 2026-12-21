@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 076 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 077 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -52,11 +52,11 @@ Use this step to preserve a source revision before incompatible changes. Keep th
 
 The returned `plan` includes the version check subject and the source revision's session ownership, workspace, input snapshot, runtime and preparation identifiers. Preserve the order of the sessions. Include branches and disabled sessions. Previously replaced revisions retain their own storage. A missing runtime binding blocks planning.
 
-For dedicated managed Hermes use the [offline export command](managed-host.md#export-a-drained-revision). Transfer the complete private plan file to the host and the resulting private directory back to the migrator over the approved secure channel. Use the returned `export_sha256` as `sha256`. For other profiles use a trusted offline exporter for that exact release and host profile. First establish application consistency, including native session state, HOME and workspace files. A drained API does not prove the absence of native writers. Do not copy live volumes, the broker configuration, tokens or boot secrets into a new instance. Native export and conversion are separate from the copy commands below.
+For dedicated and workspace VM managed Hermes use the [offline export command](managed-host.md#export-a-drained-revision). Transfer the complete private plan file to the host and the resulting private directory back to the migrator over the approved secure channel. Use the returned `export_sha256` as `sha256`. For the VM profile, verify application consistency on an isolated restored copy including native session state, HOME and workspace files. A drained API does not prove the absence of native writers. Do not copy live volumes, the broker configuration, tokens or boot secrets into a new instance. Native export and conversion are separate from the copy commands below.
 
 Prepare a private export directory on encrypted storage. Provide one nonempty `<workspace_id>.bin` per distinct workspace and an `export.json` of at most 4 MiB containing these fields.
 
-- `schema` equal to `harniqo.workspace-export.v1` and `consistency` equal to `application`
+- `schema` equal to `harniqo.workspace-export.v1` and `consistency` equal to `application` on dedicated hosts or `filesystem` on managed VMs
 - `plan` exactly as returned above and `format_sha256` for the native storage format descriptor
 - `files` ordered by workspace UUID, each entry containing `workspace_id`, integer `bytes` and lowercase hex `sha256` of the entire export
 
@@ -71,9 +71,9 @@ node deploy/workbench/bootstrap.mjs "$private" rollout-data expand "$org" "$proj
 
 Each operation re-reads the plan before and after streaming. It verifies every destination file and publishes the manifest last (`backup.json`, `restored.json` or `expanded.json`). Treat a failed invocation as incomplete and retry with a new directory. Preserve the original digest separately. The restore copy provides isolated input for conversion or a restore drill on the same job. Expansion verifies the native profile format and each archive digest before reconstructing `<workspace_id>/home` and `<workspace_id>/workspace`. Keep the old configuration and memory scope isolated until a matching converter has run. No copy operation authorizes publication, changes admission or installs data into a live runtime. A deployment with no source workspaces cannot produce a workspace backup.
 
-## Qualify a dedicated Hermes transfer
+## Qualify a managed Hermes transfer
 
-Apply migration 076 and upgrade every preparer and its host scripts first. This path handles dedicated Hermes HOME layout changes and restores pinned backups. Keep the job in `awaiting_data` and keep the old workspaces intact. VM transfers, other Harnesses and arbitrary database schema conversions are unsupported here. If a release needs a different procedure, leave the job paused.
+Apply migration 077 and upgrade every preparer and its host scripts first. This path handles dedicated or managed VM Hermes HOME layout changes and restores pinned backups. Keep the job in `awaiting_data` and keep the old workspaces intact. Transfers between different profiles, other Harnesses and arbitrary database schema conversions are unsupported here. If a release needs a different procedure, leave the job paused.
 
 1. For an upgrade take a new backup with the current plan. For a rollback preserve the current data separately and locate the original upgrade's immutable backup for the exact revision selected in history. Keep both backups. The previous upgrade must have published a revision and recorded its migration against that backup. A restore reinstates that snapshot and does not merge later edits.
 2. Before advancing, provision spare slots for the new instances. On the destination preparer host create a private directory `<stateRoot>/transfers/<backup_sha256>/` containing the original `<workspace_id>.bin` files. Use mode 0700 on directories and 0600 on regular files, owned by the preparation account. Do not link the files, change names or copy the migrator credentials to the runner. Keep the staged archives until all affected preparations finish.

@@ -49,6 +49,8 @@ TESTS = (
     'test_broker_vm_fixture.py',
     'test_workspace_vm_base.py',
     'test_workspace_pool.py',
+    'test_workspace_archive.py',
+    'test_workspace_vm_transfer.py',
 )
 
 

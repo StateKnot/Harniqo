@@ -114,7 +114,8 @@ def physical_idle(network, resource):
 
 
 class Placement:
-    def __init__(self,profile,plan,node):
+    def __init__(self,profile,plan,node,installation=None):
+        self.installation=installation
         self.p,self.plan,self.node=profile,plan,node
         self.guest=plan['guest']
         self.binding=self.guest['profile']['binding']
@@ -170,7 +171,7 @@ class Placement:
         return SHA(broker._read_private(self.source/'seed.iso',limit=16*1024**2))
 
     def arguments(self,seed_sha):
-        return Namespace(images_root=self.images,base_sha256=self.p['baseSha256'],
+        return Namespace(installation=self.installation,images_root=self.images,base_sha256=self.p['baseSha256'],
             base_manifest_sha256=self.p['baseManifestSha256'],image_id=self.p['imageId'],
             adapter_sha256=self.p['adapterSha256'],seed=self.source/'seed.iso',seed_sha256=seed_sha,
             organization_id=self.binding['organizationId'],workspace_id=self.workspace,resource_id=self.resource,
@@ -234,7 +235,12 @@ class Placement:
             file_id(self.target)
             require(json.loads(self.target.read_bytes())['resourceId']==self.resource)
         seed=self.inputs()
-        result=provision(self.arguments(seed))
+        args=self.arguments(seed)
+        if self.installation is None:
+            result=provision(args)
+        else:
+            from scripts.deploy.workspace_vm_transfer import install_disk
+            result=provision(args,install=lambda disk: install_disk(self,disk))
         receipt=result['managed_receipt']
         freeze(self.folder/'receipt.json',broker._json(receipt))
         digest=self.configure(result)
@@ -250,7 +256,7 @@ class Placement:
             guestCertificate=broker._read_private(self.source/'guest.pem',limit=16384).decode(),
             modelKeySha256=SHA(broker._read_private(self.source/'model.key',limit=32,exact=32)))
         publish(self.ipc,record)
-        return receipt
+        return receipt if self.installation is None else dict(receipt,installation=self.installation)
 
     def stop(self,role):
         path=self.unit_file(role)
@@ -264,15 +270,20 @@ class Placement:
             systemctl('disable','--now',path.name)
         require(systemctl('show','-p','ActiveState','--value',path.name) in ('inactive','failed'),'instance_busy')
 
+    def checked_core(self):
+        digest=broker._read_private(self.folder/'initialized',limit=64,exact=64).decode()
+        config=service.load_configuration(self.config,expected_sha256=digest)
+        expected=read(self.folder/'receipt.json')['configuration_sha256']
+        template=config.templates[0]
+        require(template.disk==self.disk/'active.raw' and template.resource_id==self.resource
+                and SHA(broker._json(broker._template_description(template)))==expected)
+        return service._broker(config)
+
     def idle(self):
         physical_idle(self.net,self.resource)
         marker=self.folder/'initialized'
         if marker.exists():
-            digest=broker._read_private(marker,limit=64,exact=64).decode()
-            config=service.load_configuration(self.config,expected_sha256=digest)
-            expected=read(self.folder/'receipt.json')['configuration_sha256']
-            require(SHA(broker._json(broker._template_description(config.templates[0])))==expected)
-            core=service._broker(config)
+            core=self.checked_core()
             with core._locked():
                 records=core._load()['records']
             require(all(r['state']=='stopped' and r.get('stop_evidence') for r in records.values()),'instance_busy')
@@ -352,7 +363,16 @@ class Placement:
             broker._directory(self.folder,create=True,private=True)
             broker._fsync_directory(self.root)
             freeze(self.folder/'identity.json',broker._json(self.identity))
-            return self.prepare() if action=='prepare' else self.cleanup()
+            marker=self.folder/'installation.json'
+            if action=='cleanup':
+                self.installation=read(marker) if marker.exists() else None
+                return self.cleanup()
+            if self.installation is not None:
+                require(isinstance(self.installation,dict) and (marker.exists() or not self.disk.exists()))
+                freeze(marker,broker._json(self.installation))
+            else:
+                require(not marker.exists())
+            return self.prepare()
         finally:
             os.close(fd)
 

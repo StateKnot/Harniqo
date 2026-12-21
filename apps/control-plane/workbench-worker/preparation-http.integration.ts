@@ -426,8 +426,14 @@ async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool,
   assert.equal(await bind(first.lease_token,receipt),false);
   for (const drift of [{resource_id:randomUUID()},{base_sha256:'0'.repeat(64)},{workspace_id:randomUUID()}])
     assert.equal(await bind(next.lease_token,{...receipt,...drift}),false);
-  assert.equal(await bind(next.lease_token,receipt),true);
-  assert.equal(await bind(next.lease_token,receipt),true);
+  const installation={job_id:randomUUID(),workspace_id:receipt.workspace_id,backup_sha256:'9'.repeat(64)};
+  assert.equal(await bind(next.lease_token,{...receipt,installation}),false);
+  await sql`UPDATE harniqo.deployment_preparations SET installation=${JSON.stringify(installation)}::jsonb
+    WHERE preparation_id=${item.preparation_id}`.execute(owner);
+  assert.equal(await bind(next.lease_token,receipt),false,'old host must not attach an empty VM');
+  assert.equal(await bind(next.lease_token,{...receipt,installation:{...installation,job_id:randomUUID()}}),false);
+  assert.equal(await bind(next.lease_token,{...receipt,installation}),true);
+  assert.equal(await bind(next.lease_token,{...receipt,installation}),true);
   const gateway=await sql`SELECT max_requests,max_request_tokens,max_output_tokens,max_input_tokens,max_tool_steps
     FROM harniqo.workspace_model_gateways WHERE resource_id=${first.vm.resource_id}`.execute(owner);
   assert.deepEqual(gateway.rows,[pins.model_limits]);

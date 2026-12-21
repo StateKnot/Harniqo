@@ -70,10 +70,14 @@ def slot_spec(args):
             'adapter_sha256': args.adapter_sha256,
             'base_sha256': args.base_sha256, 'seed_sha256': args.seed_sha256,
             'network': asdict(net), 'profile': broker.resources.WORKSPACE_PROFILE}
+    if getattr(args, 'installation', None) is not None:
+        spec['installation_sha256'] = hashlib.sha256(broker._json(args.installation)).hexdigest()
     return net, spec
 
 
-def provision(args):
+def provision(args, *, install=None):
+    if (install is None) != (getattr(args, 'installation', None) is None):
+        raise ValueError('installation_mismatch')
     images = args.images_root
     disk = resolve(images, args.base_sha256, args.base_manifest_sha256, args.image_id, args.adapter_sha256)
     for value in (args.organization_id, args.workspace_id, args.resource_id):
@@ -100,6 +104,11 @@ def provision(args):
             try:
                 copy_verified(disk, stage / 'active.raw', args.base_sha256,
                               capacity=broker.WORKSPACE_DISK_BYTES, preallocate=True)
+                if install is not None:
+                    # No QEMU access or public slot until restoration and readback finish.
+                    install(stage / 'active.raw')
+                    with (stage / 'active.raw').open('rb') as restored:
+                        os.fsync(restored.fileno())
                 copy_verified(args.seed, stage / 'seed.iso', args.seed_sha256, capacity=16 * 1024**2)
                 for filename, rights in [('active.raw', 'rw-'), ('seed.iso', 'r--')]:
                     broker._invoke_local(['/usr/bin/setfacl', '-m', f'u:{qemu}:{rights}', '--', str(stage / filename)])

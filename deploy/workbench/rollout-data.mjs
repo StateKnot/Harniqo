@@ -93,7 +93,7 @@ export async function copyRolloutData(args,loadPlan) {
 }
 
 function validateManifest(doc,plan) {
-  check(doc?.schema==='harniqo.workspace-export.v1' && doc.consistency==='application'
+  check(doc?.schema==='harniqo.workspace-export.v1' && doc.consistency===(plan.subject.releases?.source.profile==='workspace_vm'?'filesystem':'application')
     && digest(doc.format_sha256) && isDeepStrictEqual(doc.plan,plan),'EXPORT_PLAN_MISMATCH');
   const ids=[...new Set(plan.sessions.map(s=>s.workspace_id))].sort();
   check(ids.length>0 && Array.isArray(doc.files) && doc.files.length===ids.length);
@@ -139,7 +139,8 @@ export async function qualifyTransfer(args,privateText,transaction) {
   const tested=Date.parse(report?.tested_at);
   check(report?.suite==='harniqo.hermes-layout.v1' && report.result==='passed' && report.procedure===procedure
     && isDeepStrictEqual(report.subject,subject) && digest(report.backup_sha256)
-    && subject.releases.source.profile==='dedicated' && subject.releases.target.profile==='dedicated'
+    && ['dedicated','workspace_vm'].includes(subject.releases.source.profile)
+    && subject.releases.source.profile===subject.releases.target.profile
     && report.source_format_sha256===nativeFormat(subject.releases.source)
     && report.target_format_sha256===nativeFormat(subject.releases.target)
     && isDeepStrictEqual(report.passed,['backup_restore','native_open','workspace_ownership','session_history','artifact_read'])

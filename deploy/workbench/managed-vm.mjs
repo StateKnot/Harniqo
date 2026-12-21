@@ -73,6 +73,6 @@ export function runVm(action,profile,claim) {
       reject(hostError('host_unavailable'));
     });
     child.stdin.on('error',()=>{});
-    child.stdin.end(JSON.stringify({profile,plan,node:process.execPath}));
+    child.stdin.end(JSON.stringify({profile,plan,node:process.execPath,installation:claim.installation}));
   });
 }

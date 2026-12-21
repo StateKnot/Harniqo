@@ -32,6 +32,14 @@ async function fixture(t) {
   return {plan,source,target,stage,digest,doc,save,backup,restore,name:ids[0]+'.bin'};
 }
 
+test('offline VM backup records filesystem consistency, never application quiescence',async t=>{
+  const {plan,doc,save,backup}=await fixture(t);
+  plan.subject.releases={source:{profile:'workspace_vm'}};
+  await assert.rejects(backup(await save(doc)),/EXPORT_PLAN_MISMATCH/);
+  doc.consistency='filesystem';
+  assert.equal((await backup(await save(doc))).workspaces,2);
+});
+
 test('one private copy per workspace, read back before commit, restore into a new directory',async t=>{
   const {plan,source,target,stage,digest,backup,restore,name}=await fixture(t);
   assert.deepEqual(await backup(),{job_id:plan.subject.job_id,backup_sha256:digest,workspaces:2,action:'backup'});

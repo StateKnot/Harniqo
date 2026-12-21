@@ -12,6 +12,7 @@ type VmReservation = {
   issuer_id: string; recovery_generation: number;
 };
 type VmReceipt = {
+  installation?: Record<string,unknown>;
   workspace_id: string; resource_id: string; template_id: string; configuration_sha256: string;
   base_sha256: string; base_manifest_sha256: string; adapter_sha256: string; image_id: string;
 };
@@ -105,6 +106,7 @@ export async function reconcileOnePreparation(db: Pool, scope: Scope, host: Prep
       try {
         if (!vm.slot || !host.prepareManagedVm) throw unavailable;
         const receipt = await host.prepareManagedVm(profile,vmClaim,operation);
+        if (!isDeepStrictEqual(receipt.installation, claim.installation)) throw {code:'resource_conflict'};
         if (operation.aborted) return true;
         const result = await db.query<{applied:boolean}>('SELECT harniqo.bind_prepared_vm($1,$2,$3) AS applied',
           [id,token,receipt]);

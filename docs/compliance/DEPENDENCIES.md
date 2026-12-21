@@ -292,3 +292,7 @@ workspace 默认严格引擎、peer 与 store 完整性，安装脚本权限限�
 ### M2-02 离线工作区运行时
 
 在 Ubuntu 24.04 amd64 上使用 docker-ce 与 docker-ce-cli `5:29.9.0-1~ubuntu.24.04~noble`、containerd.io `2.4.1-2~ubuntu.24.04~noble`。本地导出程序按[固定清单](../../scripts/deploy/workspace_engine.py)逐个校验版本与文件摘要，包含 Docker、containerd、runc、docker-init 等可执行文件。[工具链归档](../../images/README.md#m2-02-工作区基础盘)限内部构建，未验证上游发行签名。基础盘使用已核对 Canonical 签名的 Noble 输入和固定 Node v24.22.1 归档。对外分发前须核对完整的系统包、动态库、容器内容和第三方许可，补齐发行签名、通知、源码提供义务与 SBOM。
+
+## Managed VM offline transfer
+
+M4-06 的受管 VM 离线迁移使用 Linux 宿主的 [Ubuntu Noble python3-guestfs](https://packages.ubuntu.com/en/noble/python3-guestfs) 和配套 libguestfs。参考包版本为 `1:1.52.0-5ubuntu3`，按 [Python 绑定](https://libguestfs.org/guestfs-python.3.html)和[离线磁盘 API](https://libguestfs.org/guestfs.3.html#guestfs_mount_loop) 接入。只在执行离线导出或恢复时加载，不打入客户端或工作区基础盘。集中验收前须核对目标宿主签名包索引、实际版本、包摘要、appliance 内核、许可及 SBOM，记录可用的安全更新与差异。未做目标机实装核验。
