@@ -3,7 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -796,7 +796,9 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
-  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];judges:({primary:boolean;count:number}|null)[]}>();
+  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
+    samples?:ExperimentProgress['items'];opened?:{ordinal:number;digest:string;revision:number};
+    judges:({primary:boolean;count:number}|null)[]}>();
   private rememberExperiment(plan:ExperimentManifest) {
     this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
       judges:plan.trials.map(t=>{
@@ -962,7 +964,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
-      if ((path.endsWith('/experiments') || (path.includes('/experiments/') && path.endsWith('/execution'))) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
+      if ((path.endsWith('/experiments') || (path.includes('/experiments/') && (path.endsWith('/execution')||path.endsWith('/reviews')))) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
       if (path.endsWith('/datasets') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('dataset_changed');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
       if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
@@ -1973,10 +1975,45 @@ export class DesktopWorkbench {
         this.rememberExperiment(experiment.manifest);
         return {experiment};
       }
-      if(request.action==='progress'||request.action==='control'||request.action==='usage') {
+      if(request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||request.action==='review') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const plan=this.reviewedExperiments.get(request.id);
         if(!plan||plan.project!==projectPath(scope)) throw invalid();
+        if(request.action==='reviews'||request.action==='review') {
+          if(!scope.can_publish||!plan.samples) throw new WorkbenchError('access_denied');
+          const url=path+'/'+request.id+'/reviews';
+          if(request.action==='review') {
+            const {body,key}=request;
+            const opened=plan.opened;
+            if(!opened||typeof key!=='string'||!idempotencyKey.test(key)||!validTrialReviewDraft(body)
+              ||body.ordinal!==opened.ordinal||body.revision!==opened.revision||body.evidence_sha256!==opened.digest
+              ||body.reason.trim()!==body.reason) throw invalid();
+            const review=await this.request(url,200,{method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
+              body:JSON.stringify(body)});
+            if(this.evaluationScopes.get(scope.project_id)!==scope||!validTrialReview(review)||review.ordinal!==body.ordinal
+              ||review.revision!==body.revision+1||review.reason!==body.reason||review.decision!==body.decision
+              ||review.evidence_sha256!==body.evidence_sha256) throw bad();
+            return {review};
+          }
+          const {ordinal,before}=request;
+          if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||
+            (before!==null && (typeof before!=='number'||!Number.isInteger(before)||before<1))) throw invalid();
+          const trial=plan.samples[ordinal-1];
+          if(!trial?.verification||[trial.verification,trial.judge].some(v=>v?.state==='pending'||v?.state==='running')) throw invalid();
+          const reviews=await this.request(url+'?ordinal='+ordinal+(before===null?'':'&before='+before),200);
+          if(!validTrialReviewPage(reviews)||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+          const {evidence:e,evidence_sha256:digest,records,revision,next_before}=reviews;
+          const latest=before===null?revision:before-1;
+          const hash=createHash('sha256').update(JSON.stringify(e,(_,v:unknown)=>v && typeof v==='object' && !Array.isArray(v)
+            ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest('hex');
+          if(e.experiment_id!==request.id||e.sha256!==plan.sha256||e.ordinal!==ordinal||e.agent_attempt_id!==trial.attempt_id
+            ||e.run_id!==trial.run_id||!isDeepStrictEqual(e.verification,trial.verification)||!isDeepStrictEqual(e.judge,trial.judge)
+            ||createHash('sha256').update(e.output).digest('hex')!==e.output_sha256||hash!==digest||latest>revision
+            ||records.length!==Math.min(latest,10)||next_before!==(latest>10?latest-9:null)
+            ||records.some((r,i)=>r.revision!==latest-i||r.ordinal!==ordinal||r.evidence_sha256!==digest)) throw bad();
+          if(before===null) plan.opened={ordinal,digest,revision};
+          return {reviews};
+        }
         if(request.action==='usage') {
           const after=request.after;
           if(typeof after!=='number'||!Number.isInteger(after)||after<0||after>=plan.eligible.length) throw invalid();
@@ -2034,6 +2071,8 @@ export class DesktopWorkbench {
             || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
               (t.attempt_id!==null && t.attempt_id!==t.retry.attempt_id)))
             || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
+        if(progress.can_review && scope.can_publish) plan.samples=progress.items;
+        else {delete plan.samples;delete plan.opened;}
         return {progress};
       }
       if(!scope.can_submit) throw new WorkbenchError('access_denied');

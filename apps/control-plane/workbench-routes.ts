@@ -1,6 +1,8 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {harborDispatcher,type HarborConfig} from './workbench-execution/trial-dispatch.ts';
 import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
+import {trialReviews} from './workbench-store/trial-reviews.ts';
+import {validTrialReviewDraft} from '@harniqo/client/runtime';
 import type { CreateExperiment,ExperimentDraft,ExperimentCommand } from '@harniqo/client/runtime';
 import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
@@ -109,6 +111,8 @@ const responseValidators = {
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   ExperimentManifest:contractValidator('ExperimentManifest'),
+  TrialReviewPage:contractValidator('TrialReviewPage'),
+  TrialReview:contractValidator('TrialReview'),
   ExperimentUsage:contractValidator('ExperimentUsage'),
   ExperimentProgress:contractValidator('ExperimentProgress'),
   ExperimentPage:contractValidator('ExperimentPage'),
@@ -518,6 +522,20 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const after=queryInteger(request.query.after,0,0,4095);
     return sendContract(reply,'ExperimentUsage',await experimentUsage(db,scopeFor(principal(request),request.params),
       identifier(request.params.experimentId),after));
+  });
+  const reviews=experiments+'/:experimentId/reviews';
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(reviews,async(request,reply)=>{
+    if(request.query.ordinal===undefined || Object.keys(request.query).some(k=>k!=='ordinal' && k!=='before'))
+      throw new WorkbenchProblem('VALIDATION_FAILED');
+    const ordinal=queryInteger(request.query.ordinal,0,1,4096);
+    const before=queryInteger(request.query.before,0,1,2147483647);
+    return sendContract(reply,'TrialReviewPage',await trialReviews(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),ordinal,{before}));
+  });
+  server.post<{Params:RouteParams}>(reviews,{bodyLimit:8192},async(request,reply)=>{
+    if(!validTrialReviewDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'TrialReview',await trialReviews(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),request.body.ordinal,{key:idempotencyKey(request),body:request.body}));
   });
   const experimentExecutionPath=experiments+'/:experimentId/execution';
   server.get<{Params:RouteParams}>(experimentExecutionPath,async(request,reply)=>{

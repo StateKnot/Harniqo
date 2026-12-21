@@ -1,4 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
+import { TrialReviews } from './trial-reviews';
 import { UsagePanel } from './experiment-usage';
 import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
@@ -114,6 +115,8 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       </div>
       {active&&<p>暂停仅阻止新试验准入。已受理的运行继续执行，停止和核对期间仍占用名额。</p>}
     </section>
+    {progress?.can_review && <TrialReviews plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
+      gradeReasons={gradeReasons} errorMessage={errorMessage}/>}
     <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
     <Matrix plan={plan} progress={progress}/>
   </>;
@@ -136,6 +139,7 @@ const gradeReasons=new Map([
 function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['tasks'][number]}) {
   const {run_id,attempt_id,retry,state,issue,verification:v}=item;
   return <td>{states[state]}
+    {item.review_count && <div>已人审 {item.review_count} 次</div>}
     {v?<details>
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
       {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}

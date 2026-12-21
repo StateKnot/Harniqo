@@ -297,6 +297,14 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 单独评审通过 `verification` 返回。附加评审通过同一 Trial 下独立的 `judge` 返回。两者各有评分 ID 和状态，附加评审不得改变主评分。模型判断仅保留按顺序排列的 `checks`，任一不通过为 `rubric_mismatch`。模型或配置不符、返回无效分别为 `JUDGE_ROUTE_MISMATCH`、`JUDGE_INVALID_REPLY`，均归类为评分异常。仅模型评审的 `complete.report` 可带 `usage`，包含服务商报告的 `prompt_tokens` 和 `completion_tokens`。缺失表示未知。重放不得更改用量。
 
+### 试验抽样人审
+
+项目实验的 `execution` 响应包含 `can_review`。有记录的试验额外返回 `review_count`。自动评分和附加模型评审均结束后可抽样，评分异常也可以复核。成员可查看次数，只有拥有本项目任务集维护权限的成员能查看人审材料和追加意见。
+
+- `GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/reviews?ordinal=1` 返回该试验的候选指令、成功条件、最终回复、摘要、评分明细、可选的模型评审标准及最近十条记录。按 `next_before` 传递可选的 `before` 继续向前翻页。不会返回隐藏用例、标准答案、原始附件或存储地址。
+- `POST` 到同一路径，携带 `Idempotency-Key`、试验序号 `ordinal`、当前人审版本 `revision`、证据摘要 `evidence_sha256`、结论 `decision` 和理由 `reason`。结论允许 `pass`、`fail`、`uncertain`。服务端从身份上下文记录作者，首次意见基于版本 0。回执丢失后使用原键和原请求重放，撤权后不能重放。遇到版本冲突时重新加载并核对当前意见。
+- 每次追加只增加人审版本。原始 Run、评分、实验控制版本和统计分母保持不变。证据摘要覆盖 `TrialReviewEvidence`，计算方式与实验清单相同。只读成员的实验进度不含理由或原文。
+
 ## 独立评分接口
 
 所有请求均通过 Runner mTLS 发送 POST。保留 `build_id`，不携带用户令牌。`verification_attempt_id` 独立于候选 Attempt 和 Trial。材料、答案及候选文件仅在有效租约下读取，禁止记录请求或响应正文。

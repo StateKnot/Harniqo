@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -1023,6 +1024,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   manifest.draft.retry_undispatched=true;
   manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'120'};
   let retryProgress:ReturnType<typeof executionFixture>|undefined;
+  const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+  let evidenceDigest='';
+  const sampleScore={id:revision,reason:'matched',state:'passed' as const};
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
   const keys:string[]=[];
   const bodies:unknown[]=[];
@@ -1033,7 +1037,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
       selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
-      {organization_id:org,project_id:project,can_submit:allowed,can_publish:false}],next_cursor:null});
+      {organization_id:org,project_id:project,can_submit:allowed,can_publish:allowed}],next_cursor:null});
     if(p==='/v1/workbench/deployments') return Response.json({deployments:roots.map((session_id,i)=>({
       id:ids[i],session_id,organization_id:org,project_id:project,harness:i?'octop':'hermes',name:'Test '+i,
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
@@ -1043,6 +1047,19 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    if(p===path+'/'+manifest.draft.experiment_id+'/reviews') {
+      if(init?.method==='POST') {
+        assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+        const data=JSON.parse(String(init.body));
+        return Response.json({...data,id:org,author_id:project,revision:broken?3:1,created_at:'2026-12-21T00:00:00.000Z'});
+      }
+      const ordinal=Number(new URL(String(url)).searchParams.get('ordinal'));
+      const evidence={agent_attempt_id:broken?revision:key,artifact_sha256:null,experiment_id:manifest.draft.experiment_id,
+        ordinal,output:'answer',output_sha256:hash('answer'),prompt:'question',run_id:run,sha256:manifest.sha256,
+        success_condition:'correct',trial_id:firstSession,verification:sampleScore};
+      evidenceDigest=hash(JSON.stringify(evidence));
+      return Response.json({evidence,evidence_sha256:evidenceDigest,records:[],revision:0,next_before:null});
+    }
     if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
       if(broken) report.items[0]!.attempts.reverse();
@@ -1105,6 +1122,26 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   trial.retry.first_attempt_id=revision;
   trial.attempt_id=org;
   assert.equal((await client.experiment(read)).ok,false);
+  const sample={...read,action:'reviews',ordinal:trial.ordinal,before:null};
+  assert.equal((await client.experiment(sample)).ok,false);
+  Object.assign(trial,{attempt_id:key,state:'succeeded',verification:sampleScore});
+  retryProgress.can_review=true;
+  assert.equal((await client.experiment(read)).ok,true);
+  broken=true;
+  assert.equal((await client.experiment(sample)).ok,false);
+  broken=false;
+  assert.equal((await client.experiment(sample)).ok,true);
+  const body={ordinal:trial.ordinal,evidence_sha256:evidenceDigest,revision:0,reason:'evidence mismatch',decision:'fail'};
+  const review={...read,action:'review',key,body};
+  assert.equal((await client.experiment({...review,body:{...body,ordinal:0}})).ok,false);
+  assert.equal((await client.experiment({...review,body:{...body,evidence_sha256:'a'.repeat(64)}})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(review)).ok,false);
+  broken=false;
+  assert.equal((await client.experiment(review)).ok,true);
+  retryProgress.can_review=false;
+  assert.equal((await client.experiment(read)).ok,true);
+  assert.equal((await client.experiment(review)).ok,false);
   retryProgress=undefined;
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});

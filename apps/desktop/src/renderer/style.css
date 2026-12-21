@@ -252,6 +252,13 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .experiment-usage th,.experiment-matrix th {background:#eef3f2;}
 .experiment-matrix details {margin:10px 0;}
 .experiment-matrix pre {font-size:.88rem;background:#f5f6f8;padding:10px;}
+.trial-reviews {margin:14px 0;padding:12px 16px;border:1px solid #cedad8;border-radius:8px;}
+.trial-reviews summary {cursor:pointer;font-weight:600;}
+.trial-reviews fieldset {padding:12px;border:1px solid #cedad8;min-width:0;}
+.trial-reviews label {display:block;margin-bottom:10px;}
+.trial-reviews pre {white-space:pre-wrap;background:#f5f6f8;padding:10px;}
+.trial-reviews .review-note {border-left:3px solid #507674;padding-left:12px;margin:12px 0;}
+.trial-reviews button {margin:6px 8px 0 0;}
 .experiment-execution {margin:12px 0;padding:12px 16px;background:#eef3f2;border-radius:8px;}
 .experiment-execution .actions {display:flex;flex-wrap:wrap;gap:8px;}
 .experiment-execution .actions button + button {margin-left:6px;}

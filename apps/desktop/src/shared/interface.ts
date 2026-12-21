@@ -29,6 +29,8 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
+  | {action:'reviews';projectId:string;id:string;ordinal:number;before:number|null}
+  | {action:'review';projectId:string;id:string;key:string;body:import('@harniqo/client/runtime').TrialReviewDraft}
   | {action:'usage';projectId:string;id:string;after:number}
   | {action:'progress';projectId:string;id:string}
   | {action:'control';projectId:string;id:string;command:import('@harniqo/client/runtime').ExperimentCommand}
@@ -37,6 +39,8 @@ export type ExperimentAction =
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'>}
   | {action:'confirm';projectId:string;sha256:string};
 export type ExperimentResult =
+  | {reviews:import('@harniqo/client/runtime').TrialReviewPage}
+  | {review:import('@harniqo/client/runtime').TrialReview}
   | {usage:import('@harniqo/client/runtime').ExperimentUsage}
   | {progress:import('@harniqo/client/runtime').ExperimentProgress}
   | {page:import('@harniqo/client/runtime').ExperimentPage}

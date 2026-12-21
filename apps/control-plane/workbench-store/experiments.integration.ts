@@ -276,7 +276,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     console.log(JSON.stringify({scope:'controlled experiment execution',planned:done.items.length,
       cancelled:120,incompatible:60,admitted:1,modelCalls:0}));
     return async()=>{
-      assert.deepEqual(await status(other),{...done,can_control:false});
+      assert.deepEqual(await status(other),{...done,can_control:false,can_review:false});
       assert.equal((await http(url+'/usage',other)).status,404);
       assert.equal((await command('cancel',3,cancelKey,other)).status,403);
       assert.deepEqual(await read<Experiment>(http(url,other)),a);

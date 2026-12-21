@@ -1318,10 +1318,28 @@ async function configureDatasets() {
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'120'};
   let execution=executionFixture(experiment.manifest,'planned',0);
+  const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
+  let savedKey='';
   const extra:Partial<DesktopInterface>={
     experiment:async action=>{
       if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
-      if(action.action==='progress') return {ok:true,progress:execution};
+      if(action.action==='progress') return {ok:true,progress:{...execution}};
+      if(action.action==='reviews') {
+        const item=execution.items[action.ordinal-1]!;
+        if(!item.verification) throw Error('ungraded');
+        return {ok:true,reviews:{evidence_sha256:digest,revision:assessments.length,next_before:null,records:[...assessments],
+          evidence:{experiment_id:action.id,sha256:execution.sha256,ordinal:item.ordinal,trial_id:runtimeId,run_id:item.run_id!,
+            agent_attempt_id:item.attempt_id!,verification:item.verification,prompt:'核对导出结果',success_condition:'内容完整',
+            output:'合成复核回复 <script>1</script>',output_sha256:digest,artifact_sha256:null}}};
+      }
+      if(action.action==='review') {
+        if(!savedKey) {savedKey=action.key;throw Error('lost receipt');}
+        if(action.key!==savedKey||action.body.decision!=='uncertain'||action.body.reason!=='需要补充材料') throw Error('changed review');
+        const review={...action.body,id:crypto.randomUUID(),revision:1,author_id:member,created_at:'2026-12-21T01:00:00.000Z'};
+        assessments.push(review);
+        execution.items[action.body.ordinal-1]!.review_count=1;
+        return {ok:true,review};
+      }
       if(action.action==='control') {
         const c=action.command;
         if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
@@ -1335,6 +1353,7 @@ async function configureDatasets() {
           execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
           execution.items[1]!.issue='PROVIDER_CONCURRENCY';
           execution.items[2]!.issue='PROVIDER_CONCURRENCY';
+          execution.can_review=true;
           const graded=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
           Object.assign(graded,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
             attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'structure_mismatch',checks:[true,false]}});
@@ -1439,6 +1458,24 @@ async function configureDatasets() {
   await until('started',()=>textIncludes('暂停派发'));
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
+  root.querySelector<HTMLElement>('.trial-reviews summary')!.click();
+  click('随机抽取未复核项');
+  await until('review sample',()=>textIncludes('合成复核回复 <script>1</script>')&&!root.querySelector('.trial-reviews script'));
+  const assessment=root.querySelector<HTMLSelectElement>('.trial-reviews article select')!;
+  assessment.value='uncertain';
+  assessment.dispatchEvent(new Event('change',{bubbles:true}));
+  const comment=root.querySelector<HTMLTextAreaElement>('.trial-reviews textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(comment,'需要补充材料');
+  comment.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('review ready',()=>!!root.querySelector('.trial-reviews fieldset button:enabled'));
+  click('保存人审意见');
+  await until('uncertain receipt',()=>textIncludes('保留原意见重试'));
+  click('保存人审意见');
+  await until('review retained',()=>textIncludes('已人审 1 次')&&textIncludes('原评分已保留')&&textIncludes('第 1 条 · 无法判断'));
+  click('刷新人审记录');
+  await until('review read back',()=>textIncludes('需要补充材料')&&!textIncludes('人审意见已保存'));
+  click('返回抽样');
+  await until('remaining samples',()=>textIncludes('未复核 2 项'));
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   waitFilter.value='failedScore';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));

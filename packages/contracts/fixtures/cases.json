@@ -11737,6 +11737,85 @@
           true
         ]
       }
+    },
+    {
+      "id": "trial-review-append",
+      "schema": "TrialReviewDraft",
+      "valid": true,
+      "instance": {
+        "ordinal": 1,
+        "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "Did not provide the requested reference."
+      }
+    },
+    {
+      "id": "trial-review-blank",
+      "schema": "TrialReviewDraft",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "  "
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "trial-review-impersonate",
+      "schema": "TrialReviewDraft",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "Did not provide the requested reference.",
+        "author_id": "x"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "trial-review-edit-score",
+      "schema": "TrialReviewDraft",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "Did not provide the requested reference.",
+        "score": 1
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "trial-review-unpinned",
+      "schema": "TrialReviewDraft",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "evidence_sha256": "",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "Did not provide the requested reference."
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "trial-review-ordinal",
+      "schema": "TrialReviewDraft",
+      "valid": false,
+      "instance": {
+        "ordinal": 0,
+        "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "decision": "fail",
+        "reason": "Did not provide the requested reference."
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }

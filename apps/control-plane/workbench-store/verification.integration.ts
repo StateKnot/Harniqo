@@ -238,6 +238,9 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.deepEqual(judgeInput.verifier,policy);
     assert.doesNotMatch(JSON.stringify(judgeInput),/page_base64|booking|expected/);
     assert.deepEqual(await progress(true),{id:judgeId,state:'pending'});
+    await tx.query('UPDATE harniqo.project_memberships SET can_manage_deployments=true WHERE project_id=$1 AND principal_id=$2',[project,actor]);
+    const humanSample=async()=>(await tx.query('SELECT harniqo.trial_review_evidence($1,$2,1) AS sample',[project,eid])).rows[0].sample;
+    assert.equal(await humanSample(),null,'no review until the Judge finishes');
     const evaluate=(content:string)=>grade({...judgeInput,judge_reply:{model:policy.model,profile_id:policy.profile_id,content}},
       Buffer.alloc(0),script.replace('/verifier.py','/judge_verifier.py'));
     const receipt=evaluate('{"checks":[true,true]}');
@@ -258,6 +261,12 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.deepEqual((await tx.query('SELECT judge_usage FROM harniqo.score_results WHERE verification_attempt_id=$1',[judgeId])).rows[0].judge_usage,usage);
     assert.deepEqual(await progress(true),{id:judgeId,state:'passed',reason:'matched',checks:[true,true]});
     assert.deepEqual(await progress(),{id:browserId,state:'failed',reason:'state_mismatch',checks:browserChecks});
+    const evidence=await humanSample();
+    assert.deepEqual(evidence.verification,await progress());
+    assert.deepEqual(evidence.judge,await progress(true));
+    assert.deepEqual(evidence.policy,policy);
+    assert.ok(contractValidator('TrialReviewEvidence')(evidence));
+    assert.doesNotMatch(JSON.stringify(evidence),/page_base64|hidden-title|"expected"|"base64"/);
     await assert.rejects(recordJudge({...receipt,usage:{...usage,completion_tokens:3}}),{code:'HQ409'});
     await tx.query('ROLLBACK TO browser');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
@@ -285,6 +294,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await send(),report.result);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',judgeConflictPreserved:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',judgeConflictPreserved:true,pairedReviewEvidence:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

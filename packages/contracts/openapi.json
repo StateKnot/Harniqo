@@ -6764,6 +6764,141 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/reviews": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "experiment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readTrialReviews",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a graded trial and its review history as a project maintainer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialReviewPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read a graded trial and its review history as a project maintainer.",
+        "parameters": [
+          {
+            "name": "ordinal",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "in": "query"
+          },
+          {
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "reviewTrial",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Append a human assessment to an unchanged trial without replacing any scores.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialReview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Append a human assessment to an unchanged trial without replacing any scores.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrialReviewDraft"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -18537,6 +18672,11 @@
                 },
                 "judge": {
                   "$ref": "#/components/schemas/TrialVerification"
+                },
+                "review_count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
                 }
               },
               "required": [
@@ -18551,6 +18691,9 @@
             },
             "minItems": 1,
             "maxItems": 4096
+          },
+          "can_review": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -20427,6 +20570,218 @@
           "profile_id",
           "model",
           "rubric"
+        ],
+        "additionalProperties": false
+      },
+      "TrialReviewEvidence": {
+        "type": "object",
+        "properties": {
+          "experiment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "agent_attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/TrialVerification"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "pattern": "\\S"
+          },
+          "success_condition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S"
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 262144
+          },
+          "output_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sha256"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "judge": {
+            "$ref": "#/components/schemas/TrialVerification"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/JudgeVerifier"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "sha256",
+          "ordinal",
+          "trial_id",
+          "run_id",
+          "agent_attempt_id",
+          "verification",
+          "prompt",
+          "success_condition",
+          "output",
+          "output_sha256",
+          "artifact_sha256"
+        ],
+        "additionalProperties": false
+      },
+      "TrialReviewDraft": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "evidence_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "decision": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "ordinal",
+          "evidence_sha256",
+          "revision",
+          "decision",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "TrialReview": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "evidence_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "decision": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "\\S"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "author_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ordinal",
+          "evidence_sha256",
+          "revision",
+          "decision",
+          "reason",
+          "id",
+          "author_id",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "TrialReviewPage": {
+        "type": "object",
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/TrialReviewEvidence"
+          },
+          "evidence_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "records": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/TrialReview"
+            }
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evidence",
+          "evidence_sha256",
+          "revision",
+          "records",
+          "next_before"
         ],
         "additionalProperties": false
       }

@@ -15,9 +15,15 @@ type Input=Pick<DatasetImport['tasks'][number],'prompt'|'files'>;
 
 const lock=(tx:Tx,id:string)=>sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}::uuid::text,86))`.execute(tx);
 async function progress(tx:Tx,pid:string,id:string) {
-  const result=(await sql<{value:ExperimentProgress|null}>`SELECT harniqo.experiment_execution(${pid},${id}) AS value`.execute(tx)).rows[0]?.value;
-  if(!result) throw new RunStoreError('NOT_FOUND');
-  return result;
+  const row=(await sql<{value:ExperimentProgress|null;summary:{can_review:boolean;counts:Record<string,number>}}>`
+    SELECT harniqo.experiment_execution(${pid},${id}) AS value,harniqo.trial_review_summary(${pid},${id}) AS summary`.execute(tx)).rows[0];
+  if(!row?.value || !row.summary) throw new RunStoreError('NOT_FOUND');
+  row.value.can_review=row.summary.can_review;
+  for(const item of row.value.items) {
+    const count=row.summary.counts[item.ordinal];
+    if(count) item.review_count=count;
+  }
+  return row.value;
 }
 
 export function experimentUsage(db:Db,scope:ProjectPrincipal,id:string,after:number) {

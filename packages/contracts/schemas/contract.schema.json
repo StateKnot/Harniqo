@@ -11752,6 +11752,11 @@
               },
               "judge": {
                 "$ref": "#/$defs/TrialVerification"
+              },
+              "review_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               }
             },
             "required": [
@@ -11766,6 +11771,9 @@
           },
           "minItems": 1,
           "maxItems": 4096
+        },
+        "can_review": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -13642,6 +13650,218 @@
         "profile_id",
         "model",
         "rubric"
+      ],
+      "additionalProperties": false
+    },
+    "TrialReviewEvidence": {
+      "type": "object",
+      "properties": {
+        "experiment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "trial_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "agent_attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "verification": {
+          "$ref": "#/$defs/TrialVerification"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "\\S"
+        },
+        "success_condition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "\\S"
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "artifact_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "judge": {
+          "$ref": "#/$defs/TrialVerification"
+        },
+        "policy": {
+          "$ref": "#/$defs/JudgeVerifier"
+        }
+      },
+      "required": [
+        "experiment_id",
+        "sha256",
+        "ordinal",
+        "trial_id",
+        "run_id",
+        "agent_attempt_id",
+        "verification",
+        "prompt",
+        "success_condition",
+        "output",
+        "output_sha256",
+        "artifact_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "TrialReviewDraft": {
+      "type": "object",
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "evidence_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "decision": {
+          "enum": [
+            "pass",
+            "fail",
+            "uncertain"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "ordinal",
+        "evidence_sha256",
+        "revision",
+        "decision",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "TrialReview": {
+      "type": "object",
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "evidence_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "decision": {
+          "enum": [
+            "pass",
+            "fail",
+            "uncertain"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "\\S"
+        },
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "author_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ordinal",
+        "evidence_sha256",
+        "revision",
+        "decision",
+        "reason",
+        "id",
+        "author_id",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "TrialReviewPage": {
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/TrialReviewEvidence"
+        },
+        "evidence_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "records": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/TrialReview"
+          }
+        },
+        "next_before": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "evidence",
+        "evidence_sha256",
+        "revision",
+        "records",
+        "next_before"
       ],
       "additionalProperties": false
     }

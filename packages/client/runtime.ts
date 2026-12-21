@@ -258,10 +258,22 @@ export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
 export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
 export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[];verdicts?:CodeVerdict[]};
+export type TrialReviewDraft={ordinal:number;evidence_sha256:string;revision:number;decision:'pass'|'fail'|'uncertain';reason:string};
+export type TrialReview=TrialReviewDraft & {id:string;author_id:string;created_at:string};
+export type TrialReviewEvidence={
+  experiment_id:string;sha256:string;ordinal:number;trial_id:string;run_id:string;agent_attempt_id:string;
+  verification:TrialVerification;judge?:TrialVerification;policy?:JudgeVerifier;
+  prompt:string;success_condition:string;output:string;output_sha256:string;artifact_sha256:string|null;
+};
+export type TrialReviewPage={evidence:TrialReviewEvidence;evidence_sha256:string;revision:number;records:TrialReview[];next_before:number|null};
+export const validTrialReviewPage=contractValidator<TrialReviewPage>('TrialReviewPage');
+export const validTrialReview=contractValidator<TrialReview>('TrialReview');
+export const validTrialReviewDraft=contractValidator<TrialReviewDraft>('TrialReviewDraft');
 export type ExperimentProgress={
+  can_review?:boolean;
   experiment_id:string;sha256:string;revision:number;can_control:boolean;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
-  items:{ordinal:number;verification?:TrialVerification;judge?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
+  items:{ordinal:number;review_count?:number;verification?:TrialVerification;judge?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
     retry?:{first_attempt_id:string;attempt_id:string;reason:'never_authorized'|'not_dispatched';first_environment_ms:number};
     session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null}[];
 };
