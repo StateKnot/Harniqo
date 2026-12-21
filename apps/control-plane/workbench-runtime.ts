@@ -103,6 +103,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.workbench_budget_reservations') IS NOT NULL
         AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
         AND to_regclass('harniqo.attempt_environment_usage') IS NOT NULL
+        AND to_regprocedure('harniqo.claim_comparison_workspace(uuid,uuid,uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.comparisons') IS NOT NULL
         AND to_regprocedure('harniqo.comparison_source(uuid,uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.run_rate_snapshots') IS NOT NULL

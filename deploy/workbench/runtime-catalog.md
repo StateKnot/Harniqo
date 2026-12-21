@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 078 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 079 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -145,3 +145,16 @@ node deploy/workbench/bootstrap.mjs "$private" runtime pin-comparison \
 ```
 
 The exact fields are in `ComparisonProfile` in the [contract](../../packages/contracts/schemas/contract.schema.json). Repeating the same registration is safe. Changing an installed profile requires a new binding. A desktop cannot supply or replace a profile. This operation does not enable a disabled runtime or qualify a delegated integration as native.
+
+## Comparison workspaces (M5-02)
+
+For a managed deployment the comparison allocator requests a fresh preparation with unique session, workspace and runtime identifiers. A pre-bound service needs an unused dedicated instance for each comparison. Provision that service in its own private directory with a separate writable volume, native thread or session, and memory store. Reuse the root's **configuration**, deployment, execution target, budget policy, principal and release. Generate fresh session, workspace, input snapshot and runtime instance UUIDs. Use the dedicated provisioner's completed private seed and verify the effective profile against the root.
+
+Register the new service with the following command **instead of** seeding it as an interactive deployment. This command reads the worker binding and leaves the memberships and budgets untouched.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime add-comparison-worker \
+  "$root_session" "$release" "$profile_file" "$worker_private/seed.json"
+```
+
+Start the worker with the matching target, transport and private service configuration. The allocator only selects live bindings. Repeating registration of an identical slot does not free it. Ordinary Run submissions cannot use the slot, including before its first claim. Once allocated, retain its identity for audit and provision another clean instance for future comparisons. Database registration cannot establish physical host isolation. The operator must verify separate volumes, native identities and effective model settings before admitting the host.
