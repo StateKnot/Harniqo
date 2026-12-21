@@ -1,6 +1,7 @@
+import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
 import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
 import { comparisonExecution,dispatchComparison } from './workbench-store/comparison-dispatch.ts';
-import type { ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
+import type { ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
@@ -47,6 +48,7 @@ const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
 const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string}>('CreateComparison');
@@ -93,6 +95,8 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ComparisonAnalysis: contractValidator('ComparisonAnalysis'),
+  ComparisonReview: contractValidator('ComparisonReview'),
   ComparisonDirectory: contractValidator('ComparisonDirectory'),
   ComparisonRun: contractValidator('ComparisonRun'),
   ComparisonProgress: contractValidator('ComparisonProgress'),
@@ -473,6 +477,18 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       return sendContract(reply,'ComparisonRun',await comparisonRun(db,scopeFor(principal(request),request.params),
         identifier(request.params.comparisonId),identifier(request.params.runId),before===undefined?null:Number(before)));
     });
+  const reviewPath=projectRoute+'/comparisons/:comparisonId/reviews';
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(reviewPath,async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'ComparisonAnalysis',await comparisonAnalysis(db,scopeFor(principal(request),request.params),
+      identifier(request.params.comparisonId),cursor,limit));
+  });
+  server.post<{Params:RouteParams}>(reviewPath,{bodyLimit:32768},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validComparisonReviewDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'ComparisonReview',await reviewComparison(db,scope,identifier(request.params.comparisonId),
+      idempotencyKey(request),request.body));
+  });
   const executionPath=projectRoute+'/comparisons/:comparisonId/execution';
   server.get<{Params:RouteParams}>(executionPath,async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);

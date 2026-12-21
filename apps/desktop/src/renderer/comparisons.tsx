@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
 import { CandidateResult } from './comparison-results';
 import type { Baseline } from './artifact-list';
 import type { ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
@@ -154,6 +155,8 @@ function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
   const [expanded,setExpanded]=useState<string>();
   const [baseline,pin]=useState<Baseline>();
   const [progress,setProgress]=useState<ComparisonProgress>();
+  const context={deploymentId,saved,errorMessage,denied};
+  const {analysis,history,savedReview}=useComparisonAnalysis(context,progress);
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [refresh,setRefresh]=useState(0);
@@ -214,6 +217,8 @@ function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
         className={expanded===item.root_id?'comparison-expanded':''}>
         <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
         {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
+        {analysis?.metrics[i]?.run_id===item.run_id && <Measurements metric={analysis.metrics[i]!}/>}
+        {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}
         {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
           expanded={expanded===item.root_id} toggle={()=>setExpanded(expanded?undefined:item.root_id)}
           names={stateNames} denied={denied} message={errorMessage} baseline={baseline} pin={pin}/>}
@@ -225,6 +230,7 @@ function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
     </div>}
     <button type="button" disabled={busy} onClick={()=>void request()}>刷新执行状态</button>
     {busy && <span role="status"> 正在提交…</span>}
+    {history}
   </section>;
 }
 export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {

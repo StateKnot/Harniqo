@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import type { ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
+import type { ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
 export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
@@ -125,6 +125,17 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.ok(first.run_id,JSON.stringify(first));
     assert.equal(first.session_id,workers.get(source.target.sid));
     assert.equal((await status()).items[1]?.state,'pending');
+    const reviews=path+'/'+saved.id+'/reviews';
+    const analysis=async(token=bearer,query='')=>{
+      const res=await http(reviews+query,token);
+      assert.equal(res.status,200,await res.clone().text());
+      return await res.json() as ComparisonAnalysis;
+    };
+    const choice={kind:'choice',root_id:first.root_id,run_id:first.run_id,snapshot_sha256:start.snapshot_sha256,
+      task_scope:'report extraction',reason:'few edits'};
+    assert.equal((await http(reviews,other)).status,403);
+    assert.equal((await http(reviews,bearer,choice,randomUUID())).status,409);
+    assert.equal((await analysis()).metrics[1]!.active_phase,'waiting');
     const cancel={...start,action:'cancel',root_id:first.root_id};
     assert.equal((await http(execution,bearer,cancel,commandKey)).status,409);
     const stopKey=randomUUID();
@@ -187,11 +198,41 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
         '{"type":"run.status_changed","payload":{"state":"failed","reason":"model_unavailable"}}'
       FROM harniqo.runs WHERE id=$1`,[next.run_id]);
     await db.query(`UPDATE harniqo.runs SET output_text='partial reply',last_seq=last_seq+26 WHERE id=$1`,[next.run_id]);
+    const receiptKey=randomUUID();
+    const review={...choice,root_id:next.root_id,run_id:next.run_id};
+    assert.equal((await http(reviews,bearer,{...review,run_id:first.run_id},randomUUID())).status,409);
+    assert.equal((await http(reviews,bearer,{...review,task_scope:' '},randomUUID())).status,400);
+    assert.equal((await http(reviews,bearer,{...review,snapshot_sha256:'c'.repeat(64)},randomUUID())).status,409);
+    const receipts=await Promise.all([1,2].map(async()=>{
+      const r=await http(reviews,bearer,review,receiptKey);
+      assert.equal(r.status,200,await r.clone().text());
+      return await r.json() as ComparisonReview;
+    }));
+    assert.deepEqual(receipts[0],receipts[1]);
+    assert.equal(receipts[0]!.author_id,env.principalId);
+    assert.equal((await http(reviews,bearer,{...review,reason:'revised'},receiptKey)).status,409);
+    assert.equal((await http(reviews,bearer,{...choice,kind:'note'},randomUUID())).status,200);
+    const recent=await analysis(bearer,'?limit=1');
+    assert.ok(recent.next_cursor && recent.can_review);
+    assert.deepEqual((await analysis(bearer,'?cursor='+recent.next_cursor)).items,[receipts[0]]);
+    assert.equal(recent.metrics[1]!.tool_starts,25);
+    assert.equal(recent.metrics[1]!.startup_ms,null);
+    assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
     const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
       SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
     try {
       assert.equal(await directory(other),true);
+      const visible=await analysis(other);
+      assert.equal(visible.can_review,false);
+      assert.equal(visible.items.length,2);
+      assert.equal((await http(reviews,other,review,randomUUID())).status,403);
+      await db.query('UPDATE harniqo.project_memberships SET can_submit=true WHERE project_id=$1 AND principal_id=$2',
+        [project,viewer.rows[0].principal_id]);
+      const operator=await http(reviews,other,review,randomUUID());
+      assert.equal(operator.status,200);
+      assert.equal((await operator.json() as ComparisonReview).author_id,viewer.rows[0].principal_id);
+      assert.equal((await analysis(other)).items.length,3);
       const shared=await detail(other);
       assert.equal(shared.is_owner,false);
       assert.equal(shared.output_text,'partial reply');
@@ -252,6 +293,57 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     await launch(2);
     assert.equal((await wait(1)).issue,'BUDGET_EXCEEDED');
     assert.ok((await status()).items.every(i=>!i.run_id));
+    assert.equal((await http(reviews,other)).status,403);
+    // Controlled usage and pricing on a failed candidate before reconciliation.
+    const candidate=saved.plan.candidates[1]!;
+    await db.query(`INSERT INTO harniqo.hermes_attempts(organization_id,project_id,principal_id,run_id,attempt_id,workspace_id,
+      execution_target_id,deployment_revision_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,
+      native_session_id,native_run_id,start_authorized_at)
+      SELECT organization_id,project_id,principal_id,id,$2,workspace_id,execution_target_id,deployment_revision_id,
+        gen_random_uuid(),$3,$4,1,'controlled','run_'||repeat('c',32),now() FROM harniqo.runs WHERE id=$1`,
+      [next.run_id,attempt,candidate.harness_release_id,saved.plan.platform_epoch]);
+    await db.query(`UPDATE harniqo.hermes_attempts h SET released_at=e.allocated_at+interval '4 seconds'
+      FROM harniqo.attempt_environment_usage e WHERE e.attempt_id=h.attempt_id AND h.attempt_id=$1`,[attempt]);
+    await db.query(`UPDATE harniqo.runs r SET started_at=e.allocated_at+interval '1 second',ended_at=e.allocated_at+interval '3 seconds'
+      FROM harniqo.attempt_environment_usage e WHERE e.run_id=r.id AND r.id=$1`,[next.run_id]);
+    const unpriced=(await analysis()).metrics[1]!;
+    assert.equal(unpriced.startup_ms,1000);
+    assert.equal(unpriced.execution_ms,2000);
+    assert.equal(unpriced.environment_ms,4000);
+    assert.equal(unpriced.model_cost.precision,'unknown');
+    assert.deepEqual(unpriced.environment_cost,{precision:'unknown'});
+    await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
+      attempt_id,native_run_id,precision,source,served_model,input_tokens,output_tokens,total_tokens)
+      SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
+        'actual','opencode_message_usage','model-b',100,25,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+    const observed=(await analysis()).metrics[1]!;
+    assert.equal(observed.input_tokens,100);
+    assert.equal(observed.output_tokens,25);
+    assert.equal(observed.model_cost.precision,'unknown');
+    // Pre-bound deployments have no managed rate card. Exercise the exact production pricing
+    // function with a typed price and the recorded allocation and usage, without publishing one.
+    const price=async(model:string)=>(await db.query(`SELECT trim_scale(x.model)::text AS model,
+      trim_scale(x.environment)::text AS environment FROM harniqo.attempt_model_usage u
+      JOIN harniqo.attempt_environment_usage e USING(attempt_id)
+      CROSS JOIN LATERAL harniqo.comparison_estimates(jsonb_populate_record(NULL::harniqo.run_rate_snapshots,
+        jsonb_build_object('model',$2::text,'input_per_million',1.25,'output_per_million',2,'environment_per_second',0.02)),
+        u,e.duration_ms) x WHERE u.attempt_id=$1`,[attempt,model])).rows[0];
+    assert.deepEqual(await price('model-b'),{model:'0.000175',environment:'0.08'});
+    assert.deepEqual(await price('different'),{model:null,environment:'0.08'});
+    // Delayed charges belong to the original candidates even after cancellation or failure.
+    const terms=randomUUID();
+    await db.query(`INSERT INTO harniqo.project_spend_revisions(organization_id,project_id,budget_policy_id,revision_id,
+      currency,amount_limit,per_run_hold) VALUES($1,$2,$3,$4,'CNY',100,1)`,[organizationId,project,saved.plan.budget.budget_policy_id,terms]);
+    for(const run of [first.run_id,next.run_id]) {
+      const settlement=randomUUID();
+      await db.query("INSERT INTO harniqo.run_spend_holds(run_id,revision_id,state) VALUES($1,$2,'awaiting_bill')",[run,terms]);
+      await db.query(`INSERT INTO harniqo.run_spend_statements(run_id,settlement_id,evidence_sha256,charges,amount)
+        VALUES($1,$2,repeat('a',64),'[{"model":"0.000000000123","environment":"0.5"}]',0.500000000123)`,[run,settlement]);
+      await db.query("UPDATE harniqo.run_spend_holds SET state='settled',settlement_id=$2 WHERE run_id=$1",[run,settlement]);
+      const metric=(await analysis()).metrics.find(i=>i.run_id===run)!;
+      assert.deepEqual(metric.model_cost,{precision:'actual',currency:'CNY',amount:'0.000000000123',settlement_id:settlement});
+      assert.deepEqual(metric.environment_cost,{precision:'actual',currency:'CNY',amount:'0.5',settlement_id:settlement});
+    }
 
   } finally { await db.end(); }
 }

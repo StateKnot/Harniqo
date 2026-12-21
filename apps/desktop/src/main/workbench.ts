@@ -1,3 +1,4 @@
+import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import type { ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -791,7 +792,7 @@ function parseAlert(value: unknown) {
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
-  private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress}>();
+  private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress;canReview?:boolean}>();
   private comparisonPreview:ComparisonPlan|undefined;
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
@@ -1936,6 +1937,37 @@ export class DesktopWorkbench {
       const scoped=(plan:ComparisonPlan)=>plan.organization_id===scope.organization_id && plan.project_id===scope.project_id
         && plan.candidates.length===plan.draft.session_ids.length
         && plan.candidates.every((c,i)=>c.session_id===plan.draft.session_ids[i]);
+      if(request.action==='analysis'||request.action==='review') {
+        if(!opened?.progress || request.id!==opened.saved.id || !scoped(opened.saved.plan)) throw invalid();
+        const {id,plan}=opened.saved;
+        const suffix='/'+id+'/reviews';
+        const jobs=opened.progress.items;
+        if(request.action==='review') {
+          const {body,key}=request;
+          if(!opened.canReview || !validComparisonReviewDraft(body) || !body.reason.trim() || !body.task_scope.trim()
+            || typeof key!=='string' || !idempotencyKey.test(key) || body.snapshot_sha256!==plan.snapshot_sha256) throw invalid();
+          const job=jobs.find(item=>item.root_id===body.root_id);
+          if(!job || job.run_id!==body.run_id || (body.kind==='choice' &&
+            (!job.run_id || !['succeeded','failed','cancelled'].includes(job.state)))) throw invalid();
+          const receipt=await post(suffix,body,key);
+          if(!validComparisonReview(receipt)||receipt.comparison_id!==id||!isDeepStrictEqual(receipt.review,body)) throw bad();
+          return {receipt};
+        }
+        const {cursor}=request;
+        if(cursor!==null&&(typeof cursor!=='string'||!uuid.test(cursor))) throw invalid();
+        const analysis=await this.request(path+suffix+(cursor?'?cursor='+cursor:''),200);
+        if(!validComparisonAnalysis(analysis) || analysis.comparison_id!==id || analysis.snapshot_sha256!==plan.snapshot_sha256
+          || analysis.metrics.length!==jobs.length || analysis.metrics.some((m,i)=>{
+            const item=jobs[i]!;
+            return item.root_id!==m.root_id || (item.run_id!==null && item.run_id!==m.run_id)
+              || (item.attempt_id!==null && item.attempt_id!==m.attempt_id)
+              || (!m.run_id && m.attempt_id!==null);
+          }) || analysis.items.some(r=>r.comparison_id!==id || r.review.snapshot_sha256!==plan.snapshot_sha256
+            || !analysis.metrics.some(m=>m.root_id===r.review.root_id && (r.review.run_id===null||r.review.run_id===m.run_id))
+            || (r.review.kind==='choice' && !r.review.run_id))) throw bad();
+        opened.canReview=analysis.can_review;
+        return {analysis};
+      }
       if(request.action==='result') {
         const {before,runId}=request;
         const item=opened?.progress?.items.find(i=>i.run_id===runId);

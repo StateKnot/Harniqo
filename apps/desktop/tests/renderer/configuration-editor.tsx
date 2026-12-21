@@ -6,7 +6,7 @@ import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonPlan, comparisonRun } from '../comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonRun } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1100,11 +1100,27 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let canReview=false;
+  const reviewKeys:string[]=[];
+  let record:import('@harniqo/client/runtime').ComparisonReview|undefined;
   const peer=crypto.randomUUID();
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const extra:Partial<DesktopInterface>={
     comparison:async(context,action)=>{
+      if(action.action==='analysis') {
+        const analysis=comparisonAnalysis(plan,id,run,context?null:peer);
+        analysis.can_review=canReview;
+        if(record) analysis.items=[record];
+        return {ok:true,analysis};
+      }
+      if(action.action==='review') {
+        if(!canReview || action.body.root_id!==sessionId || action.body.run_id!==run) throw Error('wrong candidate');
+        reviewKeys.push(action.key);
+        record={id:runtimeId,comparison_id:id,review:action.body,author_id:member,created_at:new Date().toISOString()};
+        if(reviewKeys.length===1) return {ok:false,error:'interrupted'};
+        return {ok:true,receipt:record};
+      }
       if(action.action==='directory') return {ok:true,directory:{items:[{organization_id:member,project_id:projectId,id,
         prompt_preview:'saved task',created_at:new Date().toISOString(),candidates:2}],next_cursor:null}};
       if(action.action==='result') {
@@ -1194,7 +1210,28 @@ async function configureComparison() {
   await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')
     && textIncludes('model_unavailable')&&textIncludes('与对比快照不一致')&&textIncludes('report.txt')
     && textIncludes('read_file') && textIncludes('12 ms') && textIncludes('指令和附件一致'));
-  if(button('开始对比')||button('取消此候选')) throw Error('reader controls');
+  await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
+    textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
+  if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
+  canReview=true;
+  click('刷新指标与最新记录');
+  await until('write access',()=>!!button('选择此候选')?.disabled);
+  const editor=root.querySelector<HTMLDetailsElement>('.comparison-editor')!;
+  editor.open=true;
+  const fill=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  fill(editor.querySelector('textarea')!,'fewer corrections');
+  if(!button('选择此候选')?.disabled) throw Error('missing scope');
+  fill(editor.querySelector('input')!,'contract extraction');
+  await until('review ready',()=>button('选择此候选')?.disabled===false);
+  click('选择此候选');
+  await until('review lost receipt',()=>editor.textContent!.includes('interrupted'));
+  click('选择此候选');
+  await until('scope and decision shown',()=>textIncludes('已保存本次选择') && textIncludes('contract extraction')
+    && textIncludes('fewer corrections') && textIncludes('选择 · Service A'));
+  if(reviewKeys.length!==2 || reviewKeys[0]!==reviewKeys[1]) throw Error('review duplicated');
   click('查看原始运行');
   await until('original identity',()=>textIncludes('输入快照')&&textIncludes('工作区')&&!!button('更早事件'));
   click('更早事件');

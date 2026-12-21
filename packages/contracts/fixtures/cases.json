@@ -9667,6 +9667,135 @@
         "more_artifacts": false
       },
       "expected_keyword": "anyOf"
+    },
+    {
+      "id": "comparison-review-analysis",
+      "schema": "ComparisonAnalysis",
+      "valid": true,
+      "instance": {
+        "comparison_id": "00000000-0000-4000-8000-000000000001",
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "can_review": false,
+        "measured_at": "2026-12-21T00:00:00.000Z",
+        "metrics": [
+          {
+            "root_id": "00000000-0000-4000-8000-000000000001",
+            "run_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": null,
+            "wait_ms": 3,
+            "startup_ms": null,
+            "execution_ms": null,
+            "active_phase": "waiting",
+            "tool_starts": null,
+            "tool_completions": null,
+            "tool_failures": null,
+            "events_pruned": false,
+            "decisions": 0,
+            "answers": 0,
+            "input_tokens": null,
+            "output_tokens": null,
+            "environment_ms": null,
+            "model_cost": {
+              "precision": "unknown"
+            },
+            "environment_cost": {
+              "precision": "unknown"
+            },
+            "billing": null
+          }
+        ],
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "comparison_id": "00000000-0000-4000-8000-000000000001",
+            "author_id": "00000000-0000-4000-8000-000000000001",
+            "created_at": "2026-12-21T00:00:00.000Z",
+            "review": {
+              "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "root_id": "00000000-0000-4000-8000-000000000001",
+              "run_id": "00000000-0000-4000-8000-000000000001",
+              "kind": "choice",
+              "task_scope": "Monthly reports",
+              "reason": "Fewer corrections"
+            }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "comparison-review-note",
+      "schema": "ComparisonReviewDraft",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "root_id": "00000000-0000-4000-8000-000000000001",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "note",
+        "task_scope": "Monthly reports",
+        "reason": "Fewer corrections"
+      }
+    },
+    {
+      "id": "comparison-review-missing-scope",
+      "schema": "ComparisonReviewDraft",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "root_id": "00000000-0000-4000-8000-000000000001",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "choice",
+        "task_scope": " ",
+        "reason": "Fewer corrections"
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "comparison-review-fake-author",
+      "schema": "ComparisonReviewDraft",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "root_id": "00000000-0000-4000-8000-000000000001",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "choice",
+        "task_scope": "Monthly reports",
+        "reason": "Fewer corrections",
+        "author_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "comparison-review-unknown-zero",
+      "schema": "ComparisonCost",
+      "valid": false,
+      "instance": {
+        "precision": "unknown",
+        "amount": "0"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "comparison-review-settled",
+      "schema": "ComparisonCost",
+      "valid": true,
+      "instance": {
+        "precision": "actual",
+        "amount": "0.00012",
+        "currency": "CNY",
+        "settlement_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "comparison-review-estimate",
+      "schema": "ComparisonCost",
+      "valid": true,
+      "instance": {
+        "precision": "estimated",
+        "amount": "0",
+        "currency": "CNY",
+        "price_version": "00000000-0000-4000-8000-000000000001"
+      }
     }
   ]
 }

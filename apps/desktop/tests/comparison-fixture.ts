@@ -34,3 +34,17 @@ export function comparisonRun(plan:ComparisonPlan,id:string,run:string,session:s
     artifacts:[{id:run,filename:'report.txt',size_bytes:12,attempt_id:session,sha256:plan.input_sha256}],more_artifacts:false,
   };
 }
+export function comparisonAnalysis(plan:ComparisonPlan,id:string,run:string,peer:string|null):import('@harniqo/client/runtime').ComparisonAnalysis {
+  return {
+    comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_review:true,
+    measured_at:'2026-12-21T00:00:00.000Z',next_cursor:null,items:[],
+    metrics:plan.candidates.map((c,i)=>({
+      root_id:c.session_id,run_id:i?peer:run,attempt_id:null,wait_ms:120,startup_ms:i?null:600,execution_ms:i?null:2345,
+      active_phase:null,tool_starts:i?null:3,tool_completions:i?null:2,tool_failures:i?null:1,events_pruned:false,
+      decisions:i?null:2,answers:i?null:1,input_tokens:i?null:30,output_tokens:i?null:40,environment_ms:i?null:3000,
+      model_cost:i?{precision:'unknown'}:{precision:'estimated',amount:'0.00123',currency:'CNY',price_version:id},
+      environment_cost:i&&peer?{precision:'actual',amount:'0.5',currency:'CNY',settlement_id:id}:{precision:'unknown'},
+      billing:i&&peer?'settled':null,
+    })),
+  };
+}

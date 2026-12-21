@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonPlan, comparisonRun } from './comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonRun } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -36,6 +36,14 @@ test('comparison saves only a matching same-project preview and verifies the ret
     if(p==='/v1/workbench/comparisons') return Response.json({items:[{
       organization_id:org,project_id:project,id:run,created_at:saved.created_at,prompt_preview:draft.prompt,candidates:2,
     }],next_cursor:null});
+    if(p===path+'/'+run+'/reviews') {
+      if(init?.method==='POST'){
+        const review=JSON.parse(String(init.body));
+        return Response.json({id:revision,created_at:saved.created_at,author_id:org,comparison_id:run,
+          review:corrupt?{...review,reason:'different'}:review});
+      }
+      return Response.json(comparisonAnalysis(plan,run,corrupt?revision:key,null));
+    }
     if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
     if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
     if(p===path+'/'+run+'/execution') {
@@ -67,6 +75,15 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.deepEqual(posted.slice(1),[command.body]);
   assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
   const detail={action:'result',id:run,runId:key,before:null};
+  const analysis={action:'analysis',id:run,cursor:null};
+  const body={root_id:firstSession,run_id:key,snapshot_sha256:plan.snapshot_sha256,
+    task_scope:'period report',reason:'accurate',kind:'note'};
+  const note={action:'review',id:run,key,body};
+  assert.equal((await client.comparison(deployment,note)).ok,false);
+  assert.equal((await client.comparison(deployment,analysis)).ok,true);
+  assert.equal((await client.comparison(deployment,{...note,body:{...body,kind:'choice'}})).ok,false);
+  assert.equal((await client.comparison(deployment,{...note,body:{...body,root_id:otherSession}})).ok,false);
+  assert.equal((await client.comparison(deployment,note)).ok,true);
   assert.equal((await client.comparison(deployment,detail)).ok,true);
   assert.equal((await client.comparison(deployment,{...detail,runId:revision})).ok,false);
   assert.equal((await client.comparison(deployment,{...detail,before:3})).ok,false);
@@ -79,6 +96,8 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await viewer.comparison('',detail)).ok,true);
   assert.equal((await viewer.comparison('',preview)).ok,false);
   corrupt=true;
+  assert.equal((await client.comparison(deployment,note)).ok,false);
+  assert.equal((await client.comparison(deployment,analysis)).ok,false);
   assert.equal((await client.comparison(deployment,detail)).ok,false);
   assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,false);
   assert.equal((await client.comparison(deployment,save)).ok,false);

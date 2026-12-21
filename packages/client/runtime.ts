@@ -139,3 +139,29 @@ export type ComparisonRun={
 };
 export const validComparisonDirectory=contractValidator<ComparisonDirectory>('ComparisonDirectory');
 export const validComparisonRun=contractValidator<ComparisonRun>('ComparisonRun');
+export type ComparisonCost=
+  | {precision:'unknown'}
+  | {precision:'estimated';amount:string;currency:string;price_version:string}
+  | {precision:'actual';amount:string;currency:string;settlement_id:string};
+export type ComparisonMeasurement={
+  root_id:string;run_id:string|null;attempt_id:string|null;
+  wait_ms:number|null;startup_ms:number|null;execution_ms:number|null;
+  active_phase:'waiting'|'starting'|'executing'|null;
+  tool_starts:number|null;tool_completions:number|null;tool_failures:number|null;events_pruned:boolean;
+  decisions:number|null;answers:number|null;input_tokens:number|null;output_tokens:number|null;
+  environment_ms:number|null;model_cost:ComparisonCost;environment_cost:ComparisonCost;
+  billing:'reserved'|'awaiting_bill'|'released'|'settled'|null;
+};
+export type ComparisonReviewDraft={
+  snapshot_sha256:string;root_id:string;run_id:string|null;kind:'choice'|'note';task_scope:string;reason:string;
+};
+export type ComparisonReview={
+  id:string;comparison_id:string;author_id:string;created_at:string;review:ComparisonReviewDraft;
+};
+export type ComparisonAnalysis={
+  comparison_id:string;snapshot_sha256:string;can_review:boolean;measured_at:string;
+  metrics:ComparisonMeasurement[];items:ComparisonReview[];next_cursor:string|null;
+};
+export const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
+export const validComparisonReview=contractValidator<ComparisonReview>('ComparisonReview');
+export const validComparisonAnalysis=contractValidator<ComparisonAnalysis>('ComparisonAnalysis');

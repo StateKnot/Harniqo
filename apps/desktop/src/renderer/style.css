@@ -223,3 +223,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison-events { list-style: none; }
 .comparison-events li + li { margin-top: 6px; border-top: 1px solid #dce1e6; padding-top: 6px; }
 .comparison-expanded .comparison-reply, .comparison-expanded .comparison-events { max-height: 55vh; }
+.comparison-metrics dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 10px; padding: 12px; border-radius: 6px; background: #fff; }
+.comparison-metrics dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.comparison-metrics dt, .comparison-metrics small, .comparison-reviews small { color: #526675; }
+.comparison-editor, .comparison-reviews { margin: 12px 0; border-top: 1px solid #dce1e6; padding-top: 12px; }
+.comparison-editor summary { color: #1f3b37; font-weight: 650; }
+.comparison-editor input, .comparison-editor textarea { width: 100%; padding: 9px; font: inherit; border: 1px solid #87969f; border-radius: 6px; }
+.comparison-reviews article, .comparison-reviews > button { margin: 10px 8px 0 0; }
