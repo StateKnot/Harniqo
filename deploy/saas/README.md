@@ -25,3 +25,28 @@ organization resume 4 OPS-7105
 ## 回归
 
 使用一次性 PostgreSQL 17 数据库，按[身份测试说明](../../apps/control-plane/workbench-access/README.md)配置 HARNIQO_ACCESS_POSTGRES_URL 后运行认证集成用例。覆盖组织绑定、跨连接竞争、补充、停用、恢复和不可逆退役。该用例不覆盖真实多机容灾、持续负载或在途任务处置。
+
+## 多组织入口
+
+为每个组织分配一个独立域名、一个内部 TLS 服务名和至少两个分属不同故障域的 API 后端。各 API 的 workbench.json 只绑定相应组织。由运营方核实主机与故障域、TLS 证书和数据库身份，禁止公网绕过入口直接访问 API。将同一配置部署到至少两台分属不同故障域的入口，前端使用保留来源地址和 SNI 的四层分流。入口只接收桌面流量，Runner mTLS、Worker、数据库和执行机均不在该转发范围内。
+
+从[样例](edge.example.json)准备 edge.json。address 使用 API 私有 IPv4，port 为各自 TLS 监听端口。故障域按真实基础设施填写。按组织 UUID 在每台入口的 /etc/harniqo-edge 下建立独立子目录。放入该域名的 edge.pem 完整链、edge.key 私钥和仅信任该组织内部 API 的 api-ca.pem。目录与私钥分别由管理员设为 0700、0600。禁止共享跨组织通配私钥。Nginx 主进程按需读取文件，工作进程以 nginx 用户运行。
+
+生成独立 nginx.conf。在每个入口复用[安装包](../private/bundle.py)锁定的 nginx 镜像，证书和配置目录只读挂载到 /etc/harniqo-edge。例中命令使用准备好的只读镜像，不拉取外网资源。
+
+```sh
+set -eu
+umask 077
+edge=/etc/harniqo-edge
+image=nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c
+python3 -I -B deploy/saas/edge.py "$edge/edge.json" > "$edge/candidate.conf"
+docker run --rm --pull=never --network none --entrypoint nginx \
+  --mount "type=bind,src=$edge,dst=$edge,readonly" "$image" -t -c "$edge/candidate.conf"
+mv "$edge/candidate.conf" "$edge/nginx.conf"
+```
+
+初次启动将已核准的入口地址和两个端口分别发布到同号容器端口，使用 `nginx -c /etc/harniqo-edge/nginx.conf -g 'daemon off;'`。更新先保留上一份已验证配置，每次只处理一个入口。对正在运行的主进程发送 HUP 后核对证书、组织路由和事件订阅，异常时恢复原文件并重新加载。扩容先配置同一组织、平台和 epoch 的后端，通过后加入 replicas。缩容先从各入口移除该副本并排空旧连接。
+
+- HTTP 只开放 GET /v1/auth/discovery。入口丢弃请求头和正文后，通过验证证书的 HTTPS 请求上游。工作台通过 HTTPS 访问，关闭文件和事件流代理缓冲。未登记 SNI、域名错配和不受信的上游证书均不提供工作台内容。
+- 每个入口按组织和真实源 IP 各设一层每秒速率与并发连接限制，HTTP 与 HTTPS 共享计数。瞬时额外突发量为对应的一秒速率。运营时结合 NAT、SSE 长连、入口数量与故障余量调参。入口超限在认证前直接返回 429，应用层额度由所有副本共用 PostgreSQL 记录。两层独立计量。
+- 入口不接收客户端声称的转发来源作为限流依据。网络层另行限制未完成握手和报文洪泛。请求体上限 64 MiB，应用按路由施加更小的限制。保留足够的文件描述符、连接和内存余量，按[容量基线](../../docs/operations/ACCEPTANCE-BASELINE.md)进行实际负载和单故障域失效验收。
