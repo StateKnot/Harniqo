@@ -36,6 +36,11 @@ const outcomes: Record<ModelCheck['status'],string> = {
   passed: '模型连接验证通过。',
 };
 
+function memorySummary({ memory_policy: mode }: DeploymentConfigurationOption) {
+  if (mode === 'workspace') return '仅当前工作区保留笔记';
+  return mode === 'disabled' ? '已关闭工作区笔记' : '沿用原版本记忆设置';
+}
+
 function skillSummary({ skills }: DeploymentConfigurationOption) {
   return skills?.map(s => s.name + '@' + s.version).join('、') ?? '未加载技能';
 }
@@ -51,6 +56,9 @@ function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   return <dl className="configuration-facts">
     <dt>配置组合</dt><dd>{option.option_id}</dd>
     <dt>模型</dt><dd>{option.model}</dd>
+    <dt>记忆策略</dt><dd>{memorySummary(option)}
+      {option.memory_policy === 'workspace' && <div>同一工作区可按需读写，重启后保留。每份笔记上限 4 KiB。</div>}
+      {option.memory_policy === 'disabled' && <div>仍可查看并续接已有对话。</div>}</dd>
     <dt>预加载技能</dt><dd>{skillSummary(option)}
       {option.skills?.map(s => <div key={s.name}><bdi>{s.name}</bdi> · SHA-256 <code>{s.sha256}</code></div>)}</dd>
     <dt>工具与审批</dt><dd>{toolSummary(option)}</dd>
@@ -78,6 +86,7 @@ function differences(previous: DeploymentConfigurationOption, current: Deploymen
   if (previous.tool_policy?.write_output !== current.tool_policy?.write_output) changed.push('产物审批');
   if (skillSummary(previous) !== skillSummary(current)
     || previous.skills?.some((s,i) => s.sha256 !== current.skills?.[i]?.sha256)) changed.push('技能版本或顺序');
+  if (previous.memory_policy !== current.memory_policy) changed.push('记忆策略');
   return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
 }
 
@@ -278,7 +287,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
           <select value={selection} disabled={busy || !!pending || !page.options.length} onChange={event => setSelection(event.currentTarget.value)}>
             <option value="">{page.options.length ? '选择配置组合' : '此页没有可用组合'}</option>
             {page.options.map(item => <option key={item.option_id} value={item.option_id}>
-              {item.model} · {skillSummary(item)} · {toolSummary(item)} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
+              {item.model} · {memorySummary(item)} · {skillSummary(item)} · {toolSummary(item)} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
             </option>)}
           </select>
         </label>

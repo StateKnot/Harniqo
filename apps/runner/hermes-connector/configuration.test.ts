@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { ConnectorBinding } from './index.ts';
-import { parseMaterialization, verifyMaterialization } from './configuration.ts';
+import { memoryBinding, parseMaterialization, verifyMaterialization } from './configuration.ts';
 
 test('configured proof is reconstructed from private model, mounted identities, adapter bytes, image and resource limits', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(),'harniqo-config-proof-')));
@@ -45,6 +45,23 @@ test('configured proof is reconstructed from private model, mounted identities, 
   await writePolicy(toolPolicy);
   assert.equal(await verifyMaterialization(limited,b,facts,60000),configurationSha256);
   await assert.rejects(verifyMaterialization(profile,b,facts,60000));
+  for (const memoryPolicy of ['global',null,42]) assert.throws(()=>parseMaterialization({...limited,memoryPolicy}));
+  assert.throws(()=>parseMaterialization({...profile,memoryPolicy:'workspace'}));
+  const v4=createHash('sha256').update(['harniqo.configuration.v4',b.organizationId,b.projectId,p.deploymentId,p.optionId,
+    b.executionTargetId,b.harnessReleaseId,p.adapterReleaseId,facts.image,'test',p.endpointRef,p.secretRef,
+    b.budgetPolicyId,2,256,p.diskMiB,60,p.maxOutputBytes,true,'approval',false,'workspace'].join('\n')).digest('hex');
+  const workspace=parseMaterialization({...limited,memoryPolicy:'workspace',configurationSha256:v4});
+  const scoped=join(endpoint,p.optionId+'.'+b.workspaceId+'.json');
+  const scopedFacts={...facts,mounts:mounts.map(m=>m.Source===model ? {...m,Source:scoped} : m)};
+  const saveScope=(binding: ConnectorBinding)=>write(scoped,JSON.stringify({model:'test',base_url:url,
+    tool_policy:toolPolicy,memory:memoryBinding('workspace',binding)}));
+  await saveScope(b);
+  assert.equal(await verifyMaterialization(workspace,b,scopedFacts,60000),v4);
+  await assert.rejects(verifyMaterialization(workspace,b,facts,60000));
+  for (const field of ['organizationId','projectId','principalId','workspaceId','deploymentRevisionId']) {
+    await saveScope({...b,[field]:randomUUID()});
+    await assert.rejects(verifyMaterialization(workspace,b,scopedFacts,60000));
+  }
   const changed={...toolPolicy,clarify:true};
   await writePolicy(changed);
   await assert.rejects(verifyMaterialization(limited,b,facts,60000));

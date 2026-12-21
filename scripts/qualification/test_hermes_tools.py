@@ -108,6 +108,64 @@ class ProfileToolTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_workspace_memory_restart_concurrency_clear_and_scope(self):
+        from concurrent.futures import ThreadPoolExecutor
+        policy = dict(read_inputs=False, write_output="disabled", clarify=False)
+        scope = "a" * 64
+        config = {"tool_policy": policy, "memory": {"mode": "workspace", "scope": scope}}
+        tool = next(r for r in self.registrations if r["name"] == "harniqo_memory")
+        def invoke(**args):
+            return json.loads(tool["handler"](args))
+        home = self.workspace / "home"
+        home.mkdir(mode=0o700)
+        with patch.object(self.tools, "HOME", home), patch.object(self.tools, "_model_configuration", return_value=config):
+            self.tools._prepare_home({}, scope)
+            self.assertTrue(tool["check_fn"]())
+            initial = invoke(action="read")
+            self.assertEqual(initial["text"], "")
+            change = dict(action="replace", revision=initial["revision"])
+            self.assertIn("error", invoke(**change, text="长"*1400))
+            self.assertIn("error", invoke(**change, text="test", path="/tmp/other"))
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                writes = list(pool.map(lambda v: invoke(**change, text=v), ["中文偏好", "并发更新"]))
+            self.assertEqual(sum(w.get("ok", False) for w in writes), 1)
+            self.assertIn({"error": "revision_changed_read_again"}, writes)
+            self.tools._prepare_home({}, scope)
+            saved = invoke(action="read")
+            self.assertIn(saved["text"], ("中文偏好", "并发更新"))
+            with self.assertRaises(ValueError):
+                self.tools._prepare_home({}, "b"*64)
+            config["memory"]["scope"] = "b"*64
+            self.assertEqual(invoke(action="read"), {"error": "workspace_memory_unavailable"})
+            config["memory"]["scope"] = scope
+            self.assertTrue(invoke(action="clear", revision=saved["revision"])["ok"])
+            self.assertEqual(invoke(action="read")["text"], "")
+            (home/"harniqo-note.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                self.tools._prepare_home({}, scope)
+            (home/"harniqo-note.json").symlink_to(home/"config.yaml")
+            self.assertIn("error", invoke(action="read"))
+
+    def test_memory_denied_without_policy_or_gateway_step(self):
+        tool = next(r for r in self.registrations if r["name"] == "harniqo_memory")
+        policy = dict(read_inputs=True, write_output="approval", clarify=True)
+        for config in ({}, {"tool_policy": policy}, {"tool_policy": policy, "memory": {"mode": "disabled"}},
+                       {"tool_policy": policy, "memory": {"mode": "global"}}):
+            with patch.object(self.tools, "_model_configuration", return_value=config):
+                self.assertFalse(tool["check_fn"]())
+                self.assertEqual(json.loads(tool["handler"]({"action": "read"}))["error"], "workspace_step_denied")
+        config = dict(tool_policy=policy, memory=dict(mode="workspace", scope="a"*64), tool_step_protocol=1,
+                      base_url="https://10.0.0.1:10060/v1")
+        with patch.object(self.tools, "_model_configuration", return_value=config), \
+                patch.object(self.tools, "_read_private_file", return_value=b"a"*64), \
+                patch.object(self.tools.ssl, "create_default_context"), \
+                patch.object(self.tools.http.client, "HTTPSConnection") as connect, \
+                patch.object(self.tools, "_workspace_note") as store:
+            connect.return_value.getresponse.return_value.status = 403
+            self.assertEqual(json.loads(tool["handler"]({"action": "clear"}))["error"], "workspace_step_denied")
+            connect.return_value.request.assert_called_once()
+            store.assert_not_called()
+
     def test_frozen_skill_instructions_keep_native_history_and_tool_permissions_separate(self):
         body = "---\nname: outline\ndescription: Summarize\n---\n列出要点。"
         ref = dict(name="outline", version="1.2.0", content=body, sha256=hashlib.sha256(body.encode()).hexdigest())
@@ -280,7 +338,7 @@ class ProfileToolTests(unittest.TestCase):
 
     def test_registration_and_real_write_read_receipt_hash(self):
         self.assertEqual([r["name"] for r in self.registrations], list(PROBE.TOOLS) +
-                         ["qualification_wait", "qualification_approved_write", "harniqo_list_inputs", "harniqo_read_input", "harniqo_write_output"])
+                         ["qualification_wait", "qualification_approved_write", "harniqo_list_inputs", "harniqo_read_input", "harniqo_write_output", "harniqo_memory"])
         written, read, raw = self.loop()
         self.assertTrue(written["ok"])
         self.assertRegex(written["receipt"], r"^[0-9a-f]{48}$")

@@ -7,7 +7,7 @@ const names={
   new_session:'创建会话',event_history:'事件历史',reliable_stop:'可靠停止',artifacts:'产物',
   identity_attribution:'执行身份归属',native_resume:'原生续接',checkpoint_resume:'断点恢复',
   tool_approval:'工具审批',clarification:'澄清提问',files:'文件输入',branching:'会话分支',
-  model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
+  workspace_memory:'工作区记忆',model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
 };
 const stages={stable:'正式',preview:'预览',incompatible:'不兼容'};
 const modes={managed_native:'平台托管',external_native:'外部服务',delegated_composition:'委派组合'};
@@ -29,7 +29,7 @@ function Release({item}: {item:RuntimeRelease}) {
     </dl>
     <table><thead><tr><th>能力</th><th>状态</th><th>测试证据与限制</th></tr></thead>
       <tbody>{(Object.keys(item.features) as Array<keyof RuntimeRelease['features']>).map(key=>{
-        const feature=item.features[key];
+        const feature=item.features[key]!;
         return <tr key={key}><th scope="row">{names[key]}</th><td>{states[feature.status]}</td>
           <td>{feature.evidence_ids.map(id=>{
             const proof=item.evidence.find(record=>record.id===id)!;
@@ -92,12 +92,13 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   const mandatory=new Set<RequiredCapability>(['new_session',...(info?.required_capabilities ?? [])]);
   if (hasFiles) mandatory.add('files');
   const required=REQUIREMENTS.filter(key=>mandatory.has(key)||chosen.includes(key));
-  const blocked=info?.disabled_by_policy ?? [];
+  const blocked=new Set(info?.disabled_by_policy ?? []);
+  if (info?.memory_policy !== 'workspace') blocked.add('workspace_memory');
   const missing=required.filter(key=>{
-    if (!release || release.stage==='incompatible' || blocked.includes(key) || info?.missing.includes(key)) return true;
+    if (!release || release.stage==='incompatible' || blocked.has(key) || info?.missing.includes(key)) return true;
     if (key==='strong_stop') return !['process_tree','workspace_vm'].includes(release.stop_guarantee)
       || release.features.reliable_stop.status!=='supported';
-    return release.features[key].status!=='supported' || (key==='files' && !deployment?.canUpload);
+    return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
   });
   return {data,release,required,missing,mandatory,blocked,chosen,setChosen,ready:!!info && missing.length===0,
     refresh:()=>setRefresh(n=>n+1)};
@@ -111,11 +112,12 @@ export function CapabilityChecks({checks,disabled,message}:{
     <legend>本次任务必需能力</legend>
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
+      {data.capabilities.memory_policy==='workspace' && <p>当前工作区保留笔记，可要求助手读取、更新或清空。请勿保存密钥。</p>}
       <div>{REQUIREMENTS.map(key=><label key={key}>
-        <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.includes(key) && !required.includes(key))} onChange={event=>{
+        <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.has(key) && !required.includes(key))} onChange={event=>{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
-        }}/>{names[key]}{blocked.includes(key) && '（部署已禁用）'}</label>)}</div>
+        }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
       {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。请选择其他部署，或联系管理员核对版本和测试证据。</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>

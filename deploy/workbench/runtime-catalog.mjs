@@ -5,7 +5,7 @@ import { contractValidator } from '../../packages/contracts/validation.ts';
 
 const valid = contractValidator('RuntimeRelease');
 const identifier = contractValidator('Identifier');
-const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage']);
+const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage','workspace_memory']);
 const core = ['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration'];
 export async function verifyRelease(doc, readReport) {
   if (!valid(doc) || Buffer.byteLength(JSON.stringify(doc))>49152) throw Error('INVALID_RUNTIME_RELEASE');

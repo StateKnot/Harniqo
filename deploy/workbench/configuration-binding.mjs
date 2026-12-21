@@ -54,6 +54,7 @@ export async function bindConfiguration(client, spec) {
   }
   return {binding, imageId:o.image_digest, runDeadlineMs:o.limits.wall_time_seconds * 1000, configurationProfile:{
     deploymentId,optionId:o.option_id,endpointRef:o.endpoint_ref,secretRef:o.secret_ref,adapterReleaseId:o.adapter_release_id,
+    ...(o.memory_policy ? {memoryPolicy:o.memory_policy} : {}),
     ...(o.tool_policy ? {toolPolicy:o.tool_policy} : {}), ...(o.skills ? {skills:o.skills} : {}),
     diskMiB:o.limits.disk_mib,maxOutputBytes:o.limits.max_output_bytes,configurationSha256:r.digest
   }};

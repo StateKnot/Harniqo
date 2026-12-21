@@ -5493,11 +5493,12 @@
                 "clarification",
                 "files",
                 "strong_stop",
-                "usage"
+                "usage",
+                "workspace_memory"
               ]
             },
             "minItems": 0,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "deployment_revision_id": {
@@ -9231,6 +9232,13 @@
                 }
               }
             }
+          },
+          "memory_policy": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "workspace"
+            ]
           }
         },
         "required": [
@@ -9248,6 +9256,9 @@
         "additionalProperties": false,
         "dependentRequired": {
           "skills": [
+            "tool_policy"
+          ],
+          "memory_policy": [
             "tool_policy"
           ]
         }
@@ -11799,6 +11810,9 @@
           },
           "usage": {
             "$ref": "#/components/schemas/Capability"
+          },
+          "workspace_memory": {
+            "$ref": "#/components/schemas/Capability"
           }
         },
         "required": [
@@ -11853,10 +11867,11 @@
                 "files",
                 "branching",
                 "model_configuration",
-                "usage"
+                "usage",
+                "workspace_memory"
               ]
             },
-            "maxItems": 13,
+            "maxItems": 14,
             "minItems": 1,
             "uniqueItems": true
           }
@@ -12052,11 +12067,12 @@
                 "clarification",
                 "files",
                 "strong_stop",
-                "usage"
+                "usage",
+                "workspace_memory"
               ]
             },
             "minItems": 0,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "missing": {
@@ -12070,11 +12086,12 @@
                 "clarification",
                 "files",
                 "strong_stop",
-                "usage"
+                "usage",
+                "workspace_memory"
               ]
             },
             "minItems": 0,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "disabled_by_policy": {
@@ -12085,9 +12102,17 @@
               "enum": [
                 "files",
                 "tool_approval",
-                "clarification"
+                "clarification",
+                "workspace_memory"
               ]
             }
+          },
+          "memory_policy": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "workspace"
+            ]
           }
         },
         "required": [

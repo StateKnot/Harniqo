@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadHermesConnector } from '../../apps/control-plane/workbench-connector/index.ts';
 import { hostError, privateDirectory, privateJson, uuid } from './managed-host.mjs';
 import { validateConfigurationOption } from './configuration-option.mjs';
-import { gatewayEnvironment, verifyMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
+import { gatewayEnvironment, memoryBinding, modelFileName, verifyMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
 import { initializeConnectorState } from '../../apps/runner/hermes-connector/journal.ts';
 import { initializePersistentDockerState } from '../../apps/runner/hermes-connector/persistent.ts';
 
@@ -46,6 +46,7 @@ export function projections(p,c) {
     budgetPolicyId:o.budget_policy_id,runtimeInstanceId:b.runtimeInstanceId,harnessReleaseId:o.harness_release_id,
     platformEpoch:b.platformEpoch,instanceGeneration:1};
   const configurationProfile={deploymentId:b.deploymentId,optionId:o.option_id,endpointRef:o.endpoint_ref,secretRef:o.secret_ref,
+    ...(o.memory_policy ? {memoryPolicy:o.memory_policy} : {}),
     ...(o.tool_policy ? {toolPolicy:o.tool_policy} : {}), ...(o.skills ? {skills:o.skills} : {}),
     adapterReleaseId:o.adapter_release_id,diskMiB:limits.disk_mib,maxOutputBytes:limits.max_output_bytes,
     configurationSha256:c.configuration_sha256,referenceDirectory:p.referenceDirectory};
@@ -109,7 +110,7 @@ export function dockerCreateArgs({claim:c,p,slot,root,folder,nonce,workspaceGate
       .flatMap(([k,v])=>['--label','org.harniqo.'+k+'='+v]),
     '--mount',mountArg(join(root,'workspace'),'/data/workspace'),'--mount',mountArg(join(root,'home'),'/data/hermes'),
     '--mount',mountArg(join(p.referenceDirectory,'secrets',o.secret_ref),'/run/secrets/model-api-key',true),
-    '--mount',mountArg(join(p.referenceDirectory,'endpoints',o.endpoint_ref,o.option_id+'.json'),'/run/config/model.json',true),
+    '--mount',mountArg(join(p.referenceDirectory,'endpoints',o.endpoint_ref,modelFileName(o.option_id,o.memory_policy,b.workspaceId)),'/run/config/model.json',true),
     ...(workspaceGateway ? ['--mount',mountArg(join(p.referenceDirectory,'gateway-ca.pem'),'/run/config/gateway-ca.pem',true),
       ...gatewayEnvironment.flatMap(value=>['--env',value])] : []),
     '--mount',mountArg(join(folder,'native.token'),'/run/secrets/api-token',true),o.image_digest];
@@ -159,11 +160,12 @@ async function modelFile(p,c) {
   const base=(await privateText(join(dir,'base-url'))).trim();
   const url=new URL(base);
   if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash) throw hostError('configuration_unavailable');
-  const path=join(dir,c.option.option_id+'.json');
+  const path=join(dir,modelFileName(c.option.option_id,c.option.memory_policy,c.binding.workspaceId));
   if (await absent(path)) {
     const staging=join(dir,'.model-'+randomBytes(12).toString('hex'));
     const file=await open(staging,'wx',0o600);
-    try { await file.writeFile(JSON.stringify({base_url:base,model:c.option.model,tool_policy:c.option.tool_policy,skills:c.skill_documents})); await file.sync(); }
+    try { await file.writeFile(JSON.stringify({base_url:base,model:c.option.model,tool_policy:c.option.tool_policy,
+      memory:memoryBinding(c.option.memory_policy,c.binding),skills:c.skill_documents})); await file.sync(); }
     finally { await file.close(); }
     // The approved operator profile owns this directory. Only the prepared model file
     // may be created here. A competing host never overwrites an existing version.

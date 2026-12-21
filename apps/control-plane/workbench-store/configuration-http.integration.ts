@@ -32,10 +32,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.deepEqual(initial, { deployment_id: deployment, revision: 0, draft: null, published: null, binding_status: 'unpublished' });
   await sql`INSERT INTO harniqo.deployment_configuration_options
     (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
-     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes,tool_policy)
+     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes,tool_policy,memory_policy)
     SELECT organization_id,project_id,deployment_id,${optionId},execution_target_id,gen_random_uuid(),gen_random_uuid(),
       ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,2048,
-      '{"read_inputs":true,"write_output":"approval","clarify":false}'::jsonb
+      '{"read_inputs":true,"write_output":"approval","clarify":false}'::jsonb,'workspace'
     FROM harniqo.run_targets WHERE session_id=${originalSession}`.execute(owner);
   const options = await get(await request(url + '/options?limit=1', managerToken));
   assert.equal(options.options[0].option_id, optionId);
@@ -50,6 +50,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   const key = randomUUID();
   const unverified=await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),422);
   assert.equal(unverified.code,'CAPABILITY_UNSUPPORTED');
+  const noMemory=await registerFixture(ownerUrl,{...options.options[0],memory_policy:undefined},'dedicated');
+  assert.equal((await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),422)).code,
+    'CAPABILITY_UNSUPPORTED','a supported tool set alone does not prove memory');
+  await sql`UPDATE harniqo.runtime_releases SET retired_at=now() WHERE id=${noMemory.id}`.execute(owner);
   await registerFixture(ownerUrl,options.options[0],'dedicated');
   await registerFixture(ownerUrl,options.options[0],'workspace_vm');
   assert.equal((await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),409)).code,'MODEL_CHECK_REQUIRED');
@@ -131,6 +135,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await client.query('BEGIN');
     const bound = await bindConfiguration(client, spec);
     assert.deepEqual(bound.configurationProfile.toolPolicy,option.tool_policy);
+    assert.equal(bound.configurationProfile.memoryPolicy,'workspace');
     assert.equal(bound.configurationProfile.configurationSha256, published.published.configuration_sha256);
     assert.deepEqual(await bindConfiguration(client, spec), bound);
     await client.query('COMMIT');
@@ -140,7 +145,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     deployments: [{ id: deployment, session_id: newSession, has_previous_sessions: true, can_submit: false }],
   });
   const capabilities=()=>request(projectUrl+'/sessions/'+newSession+'/capabilities',readerToken).then(r=>get(r));
-  assert.deepEqual((await capabilities()).disabled_by_policy,['clarification']);
+  const session=await capabilities();
+  assert.deepEqual(session.disabled_by_policy,['clarification']);
+  assert.equal(session.memory_policy,'workspace');
+  assert.deepEqual(session.required_capabilities,['new_session','workspace_memory']);
   await requireClarification(true);
   const blocked=await capabilities();
   assert.equal(blocked.release.features.clarification.status,'supported');
@@ -194,7 +202,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   } finally {await bootstrap.end();}
   const content='---\nname: outline\ndescription: Summarize the request\n---\nReturn a numbered outline.';
   const skill={name:'outline',version:'1.0.0',sha256:createHash('sha256').update(content).digest('hex')};
-  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget,skills:[skill],
+  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget,skills:[skill],memory_policy:'disabled',
     tool_policy:{read_inputs:false,write_output:'disabled',clarify:false}};
   const {manageConfigurationOption,installSkill}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
   const configure=async (action:string)=>{
@@ -239,13 +247,19 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.deepEqual(available.options,[template]);
   await get(await request(path+'/configuration/draft',managerToken,'PUT',{option_id:template.option_id,expected_revision:0},randomUUID()));
   await verifyDraft(path+'/configuration',project,template.option_id,1);
+  await sql`UPDATE harniqo.deployment_admissions SET required_features=ARRAY['workspace_memory']
+    WHERE deployment_id=${created.deployment_id}`.execute(owner);
+  assert.equal((await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID(),422)).code,
+    'CAPABILITY_UNSUPPORTED','deployment requirements cannot override a disabled memory policy');
+  await sql`UPDATE harniqo.deployment_admissions SET required_features='{}'
+    WHERE deployment_id=${created.deployment_id}`.execute(owner);
   const revision=await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID());
   assert.deepEqual(revision.published.option,template);
   const o=template, limits=o.limits;
-  assert.equal(revision.published.configuration_sha256,createHash('sha256').update(['harniqo.configuration.v3',
+  assert.equal(revision.published.configuration_sha256,createHash('sha256').update(['harniqo.configuration.v4',
     org,project,created.deployment_id,o.option_id,o.execution_target_id,o.harness_release_id,o.adapter_release_id,
     o.image_digest,o.model,o.endpoint_ref,o.secret_ref,budget,limits.vcpus,limits.memory_mib,limits.disk_mib,
-    limits.wall_time_seconds,limits.max_output_bytes,false,'disabled',false,'outline@1.0.0:'+skill.sha256].join('\n')).digest('hex'));
+    limits.wall_time_seconds,limits.max_output_bytes,false,'disabled',false,'outline@1.0.0:'+skill.sha256,'disabled'].join('\n')).digest('hex'));
   const grant={principal_id:readerId,deployment_revision_id:revision.published.deployment_revision_id};
   assert.deepEqual((await get(await request(firstPath,managerToken))).members,[{principal_id:readerId}]);
   await get(await request(firstPath,readerToken),403);
@@ -306,12 +320,14 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   try {
     await installSkill(operator,[org,project,nextSkill.name,nextSkill.version,nextSkill.sha256,'private'],async()=>update);
     await manageConfigurationOption(operator,['approve',org,project,separate.deployment_id,'private'],
-      async()=>JSON.stringify({...template,option_id:replacement,skills:[nextSkill],limits:{...template.limits,max_output_bytes:4096}}));
+      async()=>JSON.stringify({...template,option_id:replacement,skills:[nextSkill],memory_policy:'workspace',limits:{...template.limits,max_output_bytes:4096}}));
   } finally {await operator.end();}
   await save(replacement,2);
   await getRequest(versions,{expected_revision:3},randomUUID(),409);
   await verifyDraft(config,project,replacement,3);
   const after=await getRequest(versions,{expected_revision:3},randomUUID());
+  assert.equal(before.published.option.memory_policy,'disabled');
+  assert.equal(after.published.option.memory_policy,'workspace');
   assert.deepEqual(after.published.option.skills,[nextSkill]);
   assert.deepEqual(before.published.option.skills,[skill]);
   const page=await get(await request(versions+'?limit=1',managerToken));

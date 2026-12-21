@@ -18,13 +18,13 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
   const lim={vcpus:1,memory_mib:512,disk_mib:10485760,wall_time_seconds:60,max_output_bytes:4096};
   const content='---\nname: outline\ndescription: Outline\n---\n列出要点。';
   const skill={name:'outline',version:'1.0.0',sha256:hash(content)};
-  const o={skills:[skill],option_id:uid(),execution_target_id:uid(),harness_release_id:uid(),adapter_release_id:uid(),endpoint_ref:uid(),
+  const o={memory_policy:"workspace",skills:[skill],option_id:uid(),execution_target_id:uid(),harness_release_id:uid(),adapter_release_id:uid(),endpoint_ref:uid(),
     tool_policy:{read_inputs:false,write_output:'approval',clarify:true},
     secret_ref:uid(),budget_policy_id:uid(),model:'example/model',image_digest:'sha256:'+'e'.repeat(64),limits:lim};
   const c={skill_documents:[{...skill,content}],preparation_id:uid(),option:o,configuration_revision_id:uid(),binding:ids,
-    configuration_sha256:hash(['harniqo.configuration.v3',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
+    configuration_sha256:hash(['harniqo.configuration.v4',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
       o.execution_target_id,o.harness_release_id,o.adapter_release_id,o.image_digest,o.model,o.endpoint_ref,o.secret_ref,o.budget_policy_id,
-      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes,false,'approval',true,'outline@1.0.0:'+skill.sha256].join('\n'))};
+      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes,false,'approval',true,'outline@1.0.0:'+skill.sha256,'workspace'].join('\n'))};
   const p={organizationId:ids.organizationId,projectId:ids.projectId,executionTargetId:o.execution_target_id,networkId:'3'.repeat(64),
     stateRoot:join(tmp,'state'),referenceDirectory:join(tmp,'refs'),caFile:join(tmp,'ca.crt'),controllerCertFile:join(tmp,'ctrl.crt'),
     controllerKeyFile:join(tmp,'ctrl.key'),slots:[{name:'one',storageRoot:join(tmp,'slot'),serverCertFile:join(tmp,'s.crt'),
@@ -86,7 +86,10 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
   assert.equal(target.origin,'https://127.0.0.1:10085');
   const config=JSON.parse(await readFile(join(unit,'..','connector.json'),'utf8'));
   assert.deepEqual(config.configurationProfile.skills,[skill]);
-  assert.deepEqual(JSON.parse(await readFile(join(endpoint,o.option_id+'.json'),'utf8')).skills,c.skill_documents);
+  const mounted=JSON.parse(await readFile(join(endpoint,o.option_id+'.'+ids.workspaceId+'.json'),'utf8'));
+  assert.deepEqual(mounted.skills,c.skill_documents);
+  assert.deepEqual(mounted.memory,{mode:'workspace',scope:hash(['harniqo.memory.v1',ids.organizationId,ids.projectId,
+    ids.principalId,ids.workspaceId,ids.deploymentRevisionId].join('\n'))});
   await writeFile(join(config.workspaceDirectory,'retained'),'test');
   assert.deepEqual(await prepare(),target); assert.equal(creates,1);
   assert.equal(await readFile(join(config.workspaceDirectory,'retained'),'utf8'),'test');

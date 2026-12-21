@@ -106,6 +106,7 @@ test('rejects mixed organizations, duplicate projects, oversized/unordered pages
 });
 
 const option = {
+  memory_policy:'workspace',
   skills:[{name:'outline',version:'1.0.0',sha256:'e'.repeat(64)}],
   tool_policy:{ read_inputs:true, write_output:'approval', clarify:false },
   option_id: randomUUID(), execution_target_id: randomUUID(), harness_release_id: randomUUID(),
@@ -184,6 +185,7 @@ test('configuration rejects cross-scope requests, malformed choices and inconsis
   assert.deepEqual(await client.configurationOptions(first, firstDeployment, 'untrusted'), { ok: false, error: 'invalid_workbench_input' });
   assert.equal(calls, 0);
   for (const changed of [{ secret_ref: 'secret-value' }, { endpoint_ref: 'https://other.invalid' }, { model: 'https://other.invalid' },
+    { memory_policy:'global' }, { memory_policy:null },
     { skills:[...option.skills,...option.skills] }, { skills:[{...option.skills[0],content:'forbidden'}] },
     { skills:[{...option.skills[0],name:'../unsafe'}] }, { tool_policy:{ ...option.tool_policy, write_output:'automatic' } }, { tool_policy:{ ...option.tool_policy, shell:true } },
     { limits: { ...option.limits, memory_mib: 1 } }, { image_digest: 'latest' }]) {

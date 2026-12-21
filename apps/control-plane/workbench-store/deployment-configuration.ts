@@ -4,6 +4,7 @@ import { inScope, RunStoreError } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
 
 export type ConfigurationOption = {
+  memory_policy?: 'disabled' | 'workspace';
   skills?: { name: string; version: string; sha256: string }[];
   tool_policy?: { read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean };
   option_id: string;

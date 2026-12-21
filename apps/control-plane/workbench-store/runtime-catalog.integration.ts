@@ -3,7 +3,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { Client } from 'pg';
 import contract from '../../../packages/contracts/schemas/contract.schema.json' with {type:'json'};
 
-export async function registerFixture(ownerUrl:URL, option:{harness_release_id:string;adapter_release_id:string;image_digest:string},
+export async function registerFixture(ownerUrl:URL, option:{memory_policy?:string;harness_release_id:string;adapter_release_id:string;image_digest:string},
   profile:'dedicated'|'workspace_vm', legacy?:string[], harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes') {
   const {manageRuntime,verifyRelease}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
   const url='https://example.invalid/fixture';
@@ -17,9 +17,11 @@ export async function registerFixture(ownerUrl:URL, option:{harness_release_id:s
   if (harness==='opencode') passed.splice(3,3,'native_resume','usage','tool_approval');
   if (harness==='octop') passed.splice(1,5,'native_resume','files','tool_approval','usage');
   if (!legacy) passed.push('tool_approval');
+  if (option.memory_policy==='workspace') passed.push('workspace_memory');
   const report=JSON.stringify({subject,suite,passed,tested_at,result:'passed'});
   const evidence=[{id,suite,tested_at,passed,report_sha256:createHash('sha256').update(report).digest('hex')}];
-  const features=Object.fromEntries(contract.$defs.RuntimeFeatures.required.map(name=>[name,{
+  const features=Object.fromEntries([...contract.$defs.RuntimeFeatures.required,
+    ...(option.memory_policy==='workspace'?['workspace_memory']:[])].map(name=>[name,{
     status:passed.includes(name)?'supported':name==='usage'?'unsupported':'unknown',
     limitations:[],evidence_ids:passed.includes(name)?[id]:[]}]));
   const doc={...subject,stage:'preview',features,evidence};

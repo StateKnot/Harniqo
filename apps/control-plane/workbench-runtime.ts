@@ -87,6 +87,8 @@ export async function loadWorkbench(
       SELECT current_user = 'harniqo_control' AND NOT p.rolsuper AND NOT p.rolbypassrls
         AND to_regclass('harniqo.external_identities') IS NOT NULL
         AND to_regclass('harniqo.runs') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('harniqo.deployment_configuration_options')
+          AND attname='memory_policy' AND NOT attisdropped)
         AND to_regprocedure('harniqo.skill_documents(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.disabled_tools(jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.request_model_check(uuid,uuid,bigint,uuid,text)') IS NOT NULL

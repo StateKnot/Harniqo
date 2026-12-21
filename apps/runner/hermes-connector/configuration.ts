@@ -12,6 +12,7 @@ const sha = /^[a-f0-9]{64}$/u;
 const MiB = 1024 * 1024;
 type Skill = Readonly<{ name: string; version: string; sha256: string }>;
 export type MaterializedConfiguration = {
+  memoryPolicy?: 'disabled' | 'workspace';
   skills?: readonly Skill[];
   toolPolicy?: Readonly<{ read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean }>;
   deploymentId: string; optionId: string; endpointRef: string; secretRef: string; adapterReleaseId: string;
@@ -26,6 +27,7 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
   if (policy !== undefined && (!policy || typeof policy !== 'object' || Array.isArray(policy)
       || Object.keys(policy).length !== 3 || typeof policy.read_inputs !== 'boolean'
       || typeof policy.clarify !== 'boolean' || !['disabled','approval'].includes(policy.write_output))) throw denied();
+  if (p.memoryPolicy !== undefined && (!policy || !['disabled','workspace'].includes(p.memoryPolicy))) throw denied();
   const skills = p.skills;
   if (skills !== undefined && (!policy || !Array.isArray(skills) || skills.length < 1 || skills.length > 8
       || skills.some(s => !s || typeof s !== 'object' || Object.keys(s).length !== 3
@@ -33,7 +35,7 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
         || typeof s.version !== 'string' || !/^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/u.test(s.version)
         || typeof s.sha256 !== 'string' || !sha.test(s.sha256))
       || new Set(skills.map(s=>s.name)).size !== skills.length)) throw denied();
-  if (Object.keys(p).length !== 9 + Number(!!policy) + Number(!!skills) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
+  if (Object.keys(p).length !== 9 + Number(!!policy) + Number(!!skills) + Number(!!p.memoryPolicy) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
       || typeof p.referenceDirectory !== 'string' || !isAbsolute(p.referenceDirectory)
       || typeof p.configurationSha256 !== 'string' || !sha.test(p.configurationSha256)
       || !Number.isSafeInteger(p.diskMiB) || p.diskMiB < 1024 || p.diskMiB > 10485760
@@ -60,11 +62,27 @@ export function verifySkillDocuments(refs: readonly Skill[] | undefined, documen
 export function configurationDigest(p: MaterializedConfiguration, b: ConnectorBinding,
   image: string, model: string, cpu: number, memory: number, deadlineSeconds: number): string {
   const t = p.toolPolicy;
-  return createHash('sha256').update([p.skills ? 'harniqo.configuration.v3' : t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
+  return createHash('sha256').update([p.memoryPolicy ? 'harniqo.configuration.v4' : p.skills ? 'harniqo.configuration.v3' : t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
     b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,b.harnessReleaseId,
     p.adapterReleaseId,image,model,p.endpointRef,p.secretRef,b.budgetPolicyId,cpu,memory,p.diskMiB,
     deadlineSeconds,p.maxOutputBytes,...(t ? [t.read_inputs,t.write_output,t.clarify] : []),
-    ...(p.skills ?? []).map(s=>s.name+'@'+s.version+':'+s.sha256)].join('\n')).digest('hex');
+    ...(p.skills ?? []).map(s=>s.name+'@'+s.version+':'+s.sha256),...(p.memoryPolicy ? [p.memoryPolicy] : [])].join('\n')).digest('hex');
+}
+
+type MemoryBinding = Pick<ConnectorBinding,'organizationId'|'projectId'|'principalId'|'workspaceId'|'deploymentRevisionId'>;
+
+export function modelFileName(option: string, mode: MaterializedConfiguration['memoryPolicy'], workspace: string) {
+  return mode === 'workspace' ? option+'.'+workspace+'.json' : option+'.json';
+}
+
+// An immutable option can serve many members. Each writable store belongs to one
+// personal workspace and revision, including after container or VM replacement.
+export function memoryBinding(mode: MaterializedConfiguration['memoryPolicy'], b: MemoryBinding) {
+  if (mode === undefined) return undefined;
+  if (mode === 'disabled') return {mode};
+  const ids = [b.organizationId,b.projectId,b.principalId,b.workspaceId,b.deploymentRevisionId];
+  if (mode !== 'workspace' || !ids.every(id=>uuid.test(id))) throw denied();
+  return {mode,scope:createHash('sha256').update(['harniqo.memory.v1',...ids].join('\n')).digest('hex')};
 }
 
 async function privateFile(path: string, read: boolean, maximum = 8192) {
@@ -92,7 +110,7 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
   const root = await lstat(reference);
   if (await realpath(reference) !== reference || !root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077)) throw denied();
   const endpoint = join(reference, 'endpoints', p.endpointRef);
-  const modelFile = join(endpoint, p.optionId + '.json');
+  const modelFile = join(endpoint, modelFileName(p.optionId,p.memoryPolicy,b.workspaceId));
   const keyFile = join(reference, 'secrets', p.secretRef);
   const sealed = (dst: string, src: string) => mounts.some(m => m.Type === 'bind' && m.RW === false && m.Destination === dst && m.Source === src);
   const files = new Map([['/run/config/model.json',modelFile],['/run/secrets/model-api-key',keyFile]]);
@@ -121,7 +139,8 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     privateFile(keyFile, false),
   ]);
   const model = JSON.parse(modelText) as Record<string, unknown>;
-  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0) + (p.skills ? 1 : 0)
+  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0) + (p.skills ? 1 : 0) + (p.memoryPolicy ? 1 : 0)
+      || !isDeepStrictEqual(model.memory,memoryBinding(p.memoryPolicy,b))
       || !isDeepStrictEqual(model.tool_policy,p.toolPolicy) || typeof facts.image !== 'string'
       || (workspaceGateway && model.tool_step_protocol !== 1) || typeof model.model !== 'string'
       || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(model.model) || model.model.includes('://')

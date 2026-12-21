@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readServiceFile } from '../../apps/control-plane/runner-registration/authority.ts';
-import { configurationDigest, parseMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
+import { configurationDigest, memoryBinding, modelFileName, parseMaterialization, verifySkillDocuments } from '../../apps/runner/hermes-connector/configuration.ts';
 import { parseAssignmentIdentity } from '../../apps/control-plane/workbench-connector/protocol.ts';
 import { privateDirectory, privateJson, uuid } from '../workbench/managed-host.mjs';
 import { docker, dockerCreateArgs, findOwnedContainer, initializeHermesWorkspace, writeAtomic } from '../workbench/managed-materialization.mjs';
@@ -40,7 +40,7 @@ export function guestPlan(spec, referenceDirectory) {
   const digest=configurationDigest(p,b,imageId,model,limit.vcpus,limit.memory_mib,limit.wall_time_seconds);
   if (digest!==p.configurationSha256) throw conflict();
   const claim={preparation_id:resourceId,binding:b,option:{limits:limit,image_digest:imageId,option_id:p.optionId,
-    secret_ref:p.secretRef,endpoint_ref:p.endpointRef}};
+    secret_ref:p.secretRef,endpoint_ref:p.endpointRef,memory_policy:p.memoryPolicy}};
   return {claim,configurationProfile:p,baseUrl:'https://'+n.gateway_ip+':'+n.model_port+modelPath};
 }
 
@@ -84,8 +84,8 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
       await privateDirectory(dir);
     }
     await writeAtomic(join(endpoint,'base-url'),baseUrl);
-    await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1,
-      tool_policy:p.toolPolicy,skills:spec.skillDocuments}));
+    await writeAtomic(join(endpoint,modelFileName(p.optionId,p.memoryPolicy,profile.binding.workspaceId)),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1,
+      tool_policy:p.toolPolicy,skills:spec.skillDocuments,memory:memoryBinding(p.memoryPolicy,profile.binding)}));
     await writeAtomic(join(ref,'adapters',p.adapterReleaseId),spec.adapterSha256);
     await writeAtomic(join(ref,'gateway-ca.pem'),gateway.toString());
     // This sentinel can never authenticate. The connector replaces it before start.

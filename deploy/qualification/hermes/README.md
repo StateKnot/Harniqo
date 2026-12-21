@@ -1,5 +1,7 @@
 # Hermes 原生接口准入组合
 
+[工作区记忆](../../workbench/README.md#choose-workspace-memory-for-hermes)使用受管工具 `harniqo_memory`，保持安全模式。显式策略关闭 Hermes 内置记忆和用户画像。仅 `workspace` 模式允许按需读取、整份更新和清空笔记。私有 HOME 中的 `harniqo-note.json` 绑定组织、项目、成员、工作区及部署修订，恢复时核对范围和权限。清空笔记不会删除历史对话或模型已处理的数据。
+
 启用[受管技能](../../workbench/README.md#install-and-pin-hermes-instruction-skills)时，启动器校验只读模型文件中的技能正文，固定预加载顺序。镜像构建时检查锁定版本的 Runs 入口，在每轮原生 `ephemeral_system_prompt` 中加入技能说明，保留原请求指令。仅处理审核过的单文件 Markdown，工具权限独立生效。升级后须使用新镜像摘要重新准入。
 
 受管部署可在只读 `/run/config/model.json` 中固定[工具策略](../../workbench/README.md#limit-tools-on-a-managed-hermes-deployment)。显式策略关闭所有资格测试工具，按组合授权输入、澄清和逐次审批写入。工具发现与直接调用分别检查权限。运行原有资格测试时使用未指定策略的独立测试配置。启用新策略前须重建镜像并登记对应版本及能力证据。

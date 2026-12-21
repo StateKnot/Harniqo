@@ -10,16 +10,17 @@ import { guestPlan, prepareGuest } from './workspace-guest.mjs';
 import { seedInputs } from './workspace-seed.mjs';
 
 const sha = x => createHash('sha256').update(x).digest('hex');
-function fixture(toolPolicy,skills) {
+function fixture(toolPolicy,skills,memoryPolicy) {
   const ids = names => Object.fromEntries(names.split(' ').map(k=>[k,randomUUID()]));
   const b={...ids('organizationId projectId principalId workspaceId executionTargetId deploymentRevisionId configurationRevisionId budgetPolicyId runtimeInstanceId harnessReleaseId platformEpoch'),instanceGeneration:1};
   const p={...ids('deploymentId optionId endpointRef secretRef adapterReleaseId'),diskMiB:8192,maxOutputBytes:1024};
   const model='hermes-test', imageId='sha256:'+sha('image');
   if (toolPolicy) p.toolPolicy=toolPolicy;
   if (skills) p.skills=skills;
-  p.configurationSha256=sha([skills?'harniqo.configuration.v3':toolPolicy?'harniqo.configuration.v2':'harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
+  if (memoryPolicy) p.memoryPolicy=memoryPolicy;
+  p.configurationSha256=sha([memoryPolicy?'harniqo.configuration.v4':skills?'harniqo.configuration.v3':toolPolicy?'harniqo.configuration.v2':'harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
     b.harnessReleaseId,p.adapterReleaseId,imageId,model,p.endpointRef,p.secretRef,b.budgetPolicyId,1,1024,8192,60,1024,
-    ...(toolPolicy?[toolPolicy.read_inputs,toolPolicy.write_output,toolPolicy.clarify]:[]), ...(skills??[]).map(s=>s.name+'@'+s.version+':'+s.sha256)].join('\n'));
+    ...(toolPolicy?[toolPolicy.read_inputs,toolPolicy.write_output,toolPolicy.clarify]:[]), ...(skills??[]).map(s=>s.name+'@'+s.version+':'+s.sha256),...(memoryPolicy?[memoryPolicy]:[])].join('\n'));
   return {resourceId:randomUUID(),model,modelPath:'/compatible-mode/v1',adapterSha256:sha('adapter'),
     profile:{binding:b,imageId,runDeadlineMs:60000,configurationProfile:p},
     network:{guest_ip:'10.10.1.2',gateway_ip:'10.10.1.1',connector_port:10051,model_port:10052}};
@@ -44,7 +45,7 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   const toolPolicy={read_inputs:true,write_output:'disabled',clarify:false};
   const content='---\nname: summary\ndescription: Summarize\n---\nList key points.';
   const skill={name:'summary',version:'1.2.0',sha256:sha(content)};
-  const spec=fixture(toolPolicy,[skill]), key=randomBytes(32), {source,data,boot}=dirs;
+  const spec=fixture(toolPolicy,[skill],'workspace'), key=randomBytes(32), {source,data,boot}=dirs;
   spec.skillDocuments=[{...skill,content}];
   const put=(name,value)=>writeFile(join(source,name),value,{mode:0o600});
   await put('guest.json',JSON.stringify(spec));
@@ -93,11 +94,17 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   assert.equal((await readFile(join(boot,'references','gateway-ca.pem'),'utf8')).trim(),
     (await readFile(join(source,'gateway-ca.pem'),'utf8')).trim());
   const profile=spec.profile.configurationProfile;
-  const modelFile=join(boot,'references','endpoints',profile.endpointRef,profile.optionId+'.json');
+  const modelFile=join(boot,'references','endpoints',profile.endpointRef,profile.optionId+'.'+spec.profile.binding.workspaceId+'.json');
   assert.equal(JSON.parse(await readFile(modelFile,'utf8')).tool_step_protocol,1);
   assert.deepEqual(JSON.parse(await readFile(modelFile,'utf8')).tool_policy,toolPolicy);
   assert.deepEqual(JSON.parse(await readFile(modelFile,'utf8')).skills,spec.skillDocuments);
   assert.throws(()=>guestPlan({...spec,skillDocuments:[{...skill,content:'changed'}]},'/refs'));
+  const b=spec.profile.binding;
+  assert.deepEqual(JSON.parse(await readFile(modelFile,'utf8')).memory,{mode:'workspace',
+    scope:sha(['harniqo.memory.v1',b.organizationId,b.projectId,b.principalId,b.workspaceId,b.deploymentRevisionId].join('\n'))});
+  const different=structuredClone(spec);
+  different.profile.configurationProfile.memoryPolicy='disabled';
+  assert.throws(()=>guestPlan(different,'/refs'),/identity_changed/);
   const drift=structuredClone(spec);
   drift.profile.configurationProfile.toolPolicy.clarify=true;
   assert.throws(()=>guestPlan(drift,'/refs'),/identity_changed/);

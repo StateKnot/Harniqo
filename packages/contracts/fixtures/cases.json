@@ -8543,6 +8543,119 @@
         ]
       },
       "expected_keyword": "dependentRequired"
+    },
+    {
+      "id": "memory-policy-workspace",
+      "schema": "ConfigurationOption",
+      "valid": true,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "tool_policy": {
+          "read_inputs": true,
+          "write_output": "approval",
+          "clarify": false
+        },
+        "memory_policy": "workspace"
+      }
+    },
+    {
+      "id": "memory-policy-disabled",
+      "schema": "ConfigurationOption",
+      "valid": true,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "tool_policy": {
+          "read_inputs": true,
+          "write_output": "approval",
+          "clarify": false
+        },
+        "memory_policy": "disabled"
+      }
+    },
+    {
+      "id": "memory-policy-global",
+      "schema": "ConfigurationOption",
+      "valid": false,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "tool_policy": {
+          "read_inputs": true,
+          "write_output": "approval",
+          "clarify": false
+        },
+        "memory_policy": "global"
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "memory-policy-unscoped",
+      "schema": "ConfigurationOption",
+      "valid": false,
+      "instance": {
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "execution_target_id": "00000000-0000-4000-8000-000000000002",
+        "harness_release_id": "00000000-0000-4000-8000-000000000003",
+        "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+        "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+        "secret_ref": "00000000-0000-4000-8000-000000000006",
+        "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+        "model": "example/model-1",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "limits": {
+          "vcpus": 1,
+          "memory_mib": 512,
+          "disk_mib": 1024,
+          "wall_time_seconds": 60,
+          "max_output_bytes": 2048
+        },
+        "memory_policy": "workspace"
+      },
+      "expected_keyword": "dependentRequired"
     }
   ]
 }

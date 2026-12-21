@@ -161,6 +161,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/061-octop-usage.sql','./workbench-store/062-cross-harness.sql',
       './workbench-store/063-configuration-history.sql', './workbench-store/064-model-checks.sql',
       './workbench-store/065-tool-policy.sql', './workbench-store/066-skills.sql',
+      './workbench-store/067-memory-policy.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -500,7 +501,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http(history,bearer,{...submission,required_capabilities:[]},randomUUID())).status,422);
     await sql`UPDATE harniqo.deployment_admissions SET required_features='{}'
       WHERE project_id=${projectId} AND organization_id=${organizationId}`.execute(owner);
-    for (const feature of ['tool_approval','files','strong_stop','usage']) {
+    for (const feature of ['tool_approval','files','strong_stop','usage','workspace_memory']) {
       const rejected=await http(history,bearer,{...submission,required_capabilities:[feature]},randomUUID());
       assert.equal(rejected.status,422,feature);
       assert.partialDeepStrictEqual(await rejected.json(),{code:'CAPABILITY_UNSUPPORTED'});
