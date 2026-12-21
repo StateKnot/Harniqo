@@ -1,0 +1,21 @@
+{
+  "task": "M6-05",
+  "source": "1ad70a4487e6b6f317c1716da2c89e3629b8ea71",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "新实验固定文本与文件摘要评分版本。已确认成功的 Harbor 回执生成独立评分身份。专用 Runner 通过 mTLS 领取一次性资源、读取冻结材料与指定产物，提交绑定停机证明的报告。任务失败与评分器异常分开保存，重放保留原结果。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、CPython 3.12.13、临时 PostgreSQL 17.11。控制面类型检查、480 个契约样例、15 个生命周期用例与受控工作台回归通过。",
+    "本地评分进程处理合成材料，覆盖文本、缺文件、文件不符、字节损坏及版本错误。实际 mTLS 请求覆盖租约重放、错配拒绝、文本材料、非法文件请求、并发提交和停用后的相同报告重放。Broker 停机签名受控生成，无真实 VM 与模型调用。"
+  ],
+  "private_report_sha256": {
+    "m605-final-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-contract.json": "4f846008eb26a681dfd77e8aec1d5ccce495b545ad1f2498a74e41852e1cb470",
+    "m605-api2.log": "fa2c1e5fac77d9229d8257a2d9494c97a310e2bcec735619d96c79a91fc09563"
+  },
+  "remaining": [
+    "评分 VM 的独立配置、领取、材料交付、真实文件流、停机回收和恢复。",
+    "代码、文件及办公结构、浏览器评分插件，Judge rubric、客观失败保护、人审与证据。评分费用与 M6-03 联动，结果与 M6-06 联动。",
+    "集中验收实际 VM 隔离、原生任务、故障恢复和计费，保留批测容量与跨平台退出条件。"
+  ]
+}
