@@ -204,6 +204,11 @@ export async function seedDatabase(client, seed) {
 }
 
 async function withMigrator(directory, operation) {
+  const receipt=await migratorTransaction(directory,operation);
+  console.log(JSON.stringify({ ok:true, ...receipt }));
+}
+
+async function migratorTransaction(directory, operation) {
   const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
   if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
     || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
@@ -213,7 +218,7 @@ async function withMigrator(directory, operation) {
     await client.query('BEGIN');
     const receipt = await operation(client);
     await client.query('COMMIT');
-    console.log(JSON.stringify({ ok:true, ...receipt }));
+    return receipt;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -280,6 +285,21 @@ async function main() {
   if (seedPath === 'install-skill') {
     stage = seedPath;
     return withMigrator(directory, client => installSkill(client,args,privateText));
+  }
+  if (seedPath === 'rollout-data') {
+    stage = seedPath;
+    if (args.length!==8) throw new Error('INVALID_COPY_ARGUMENTS');
+    const { manageRuntime } = await import('./runtime-catalog.mjs');
+    const { copyRolloutData } = await import('./rollout-data.mjs');
+    const [action,org,project,deployment,job,...files]=args;
+    // Stream large private exports outside any database transaction.
+    const result=await copyRolloutData([action,...files],async ()=>{
+      const {plan}=await migratorTransaction(directory,client=>
+        manageRuntime(client,['plan-backup',org,project,deployment,job],privateText));
+      return plan;
+    });
+    console.log(JSON.stringify({ok:true,...result}));
+    return;
   }
   if (seedPath === 'runtime') {
     stage = seedPath;

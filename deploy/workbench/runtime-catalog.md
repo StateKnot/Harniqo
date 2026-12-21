@@ -42,6 +42,33 @@ node deploy/workbench/bootstrap.mjs "$private" runtime verify-compatible "$org" 
 
 An identical retry returns the saved receipt while waiting. Refresh the desktop and recheck the draft model if needed. Publication rechecks both catalog IDs. If a release was replaced, cancel the unpublished job, start a fresh one and qualify the new pair. For different formats keep admission paused until a matching backup and migration or restore procedure is available.
 
+## Back up offline workspace exports
+
+Use this step to preserve a source revision before incompatible changes. Keep the job in `awaiting_data` and leave old workspaces intact. Run on the deployment host with the private migrator. Obtain the plan before taking snapshots.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime plan-backup "$org" "$project" "$deployment" "$job"
+```
+
+The returned `plan` includes the version check subject and the source revision's session ownership, workspace, input snapshot, runtime and preparation identifiers. Preserve the order of the sessions. Include branches and disabled sessions. Previously replaced revisions retain their own storage. A missing runtime binding blocks planning.
+
+Use a trusted offline exporter for the pinned Harness and host profile. First establish application consistency, including native session state, HOME and workspace files. A drained API does not prove the absence of native writers. Do not copy live volumes, the broker configuration, tokens or boot secrets into a new instance. Native export and conversion are separate from the copy commands below.
+
+Prepare a private export directory on encrypted storage. Provide one nonempty `<workspace_id>.bin` per distinct workspace and an `export.json` of at most 4 MiB containing these fields.
+
+- `schema` equal to `harniqo.workspace-export.v1` and `consistency` equal to `application`
+- `plan` exactly as returned above and `format_sha256` for the native storage format descriptor
+- `files` ordered by workspace UUID, each entry containing `workspace_id`, integer `bytes` and lowercase hex `sha256` of the entire export
+
+Use the manifest digest from the trusted exporter, including any trailing newline. Source directories and destination parents must be canonical absolute paths owned by the operator with mode 0700. Use private regular files without links. Select new destination directories with sufficient free space.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" rollout-data backup "$org" "$project" "$deployment" "$job" "$exports" "$backup" "$sha256"
+node deploy/workbench/bootstrap.mjs "$private" rollout-data restore-copy "$org" "$project" "$deployment" "$job" "$backup" "$staging" "$sha256"
+```
+
+Each operation re-reads the plan before and after streaming. It verifies every destination file and publishes the manifest last (`backup.json` or `restored.json`). Treat a failed invocation as incomplete and retry with a new directory. Preserve the original digest separately. The restore copy provides isolated input for conversion or a restore drill on the same job. Neither operation authorizes publication, changes admission or installs data into a live runtime. A deployment with no source workspaces cannot produce a workspace backup.
+
 ## Connect a provider-operated service
 
 Use one dedicated, identity-bound connector per member. The provider manages the native service, isolation and execution fencing. Confirm its exact native version, Adapter and image against the evidence before registration. Configure the Worker with the preauthorized mTLS connector and the matching personal bootstrap profile. Keep credentials and endpoints in private operator configuration.

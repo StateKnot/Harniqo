@@ -583,6 +583,21 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const old=await admin.query('SELECT session_id,workspace_id,principal_id,deployment_revision_id FROM harniqo.run_targets WHERE session_id=$1 AND superseded',[source[0].session_id]);
     assert.deepEqual(old.rows,source);
     assert.notEqual((await snapshot())[0].workspace_id,source[0].workspace_id);
+    await manageConfigurationOption(admin,['approve',org,project,created.deployment_id,'private'],async()=>JSON.stringify(binary));
+    const head=await get(await request(base,managerToken));
+    const saved=await get(await request(base+'/draft',managerToken,'PUT',
+      {option_id:binary.option_id,expected_revision:head.revision},randomUUID()));
+    const backupJob=(await getRequest(rollouts,{action:'start',expected_revision:saved.revision,option_id:binary.option_id},randomUUID())).job;
+    const backupPlan=()=>manageRuntime(admin,['plan-backup',org,project,created.deployment_id,backupJob.id]);
+    await assert.rejects(backupPlan(),/NOT_CHECKABLE/);
+    await advanceJob(backupJob.id,'draining');
+    const {plan}=await backupPlan();
+    assert.equal(plan.subject.source_id,done.job.target_revision_id);
+    assert.deepEqual(plan.sessions,[{principal_id:fresh.binding.principalId,session_id:fresh.binding.sessionId,
+      workspace_id:fresh.binding.workspaceId,input_snapshot_id:fresh.binding.inputSnapshotId,
+      runtime_instance_id:fresh.binding.runtimeInstanceId,preparation_id:fresh.preparation_id}]);
+    await getRequest(rollouts,{action:'cancel',expected_state:'awaiting_data',job_id:backupJob.id},randomUUID());
+    await assert.rejects(backupPlan(),/NOT_CHECKABLE/);
   } finally {
     await Promise.all([admin.end(),worker.end()]);
   }

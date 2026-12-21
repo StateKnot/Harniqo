@@ -39,7 +39,7 @@ export async function verifyRelease(doc, readReport) {
 // assertion of compatibility from the project management API.
 async function rolloutCompatibility(client,action,values,privateText) {
   const scope=values.slice(0,4), [, , ,job,path,digest]=values;
-  const inspect=action==='inspect-rollout';
+  const inspect=action!=='verify-compatible';
   if (values.length!==(inspect?4:6) || !scope.every(v=>identifier(v))) throw Error('INVALID_ROLLOUT_SCOPE');
   const text=inspect?null:await privateText(path,1048576);
   const {rows:[row]}=await client.query(`SELECT harniqo.rollout_data_subject(j.id) AS subject,
@@ -49,6 +49,19 @@ async function rolloutCompatibility(client,action,values,privateText) {
       AND a.mode='draining' AND j.state='awaiting_data' FOR UPDATE OF a,j`,scope);
   if (!row?.subject) throw Error('ROLLOUT_NOT_CHECKABLE');
   const {subject}=row;
+  if (action==='plan-backup') {
+    // Include branches and disabled sessions, but never a superseded revision's data.
+    const {rows:sessions}=await client.query(`SELECT t.principal_id,t.session_id,t.workspace_id,t.input_snapshot_id,
+        b.runtime_instance_id,p.preparation_id
+      FROM harniqo.run_targets t
+      LEFT JOIN harniqo.hermes_execution_bindings b USING(organization_id,project_id,principal_id,workspace_id,
+        execution_target_id,deployment_revision_id)
+      LEFT JOIN harniqo.deployment_preparations p ON p.runtime_instance_id=b.runtime_instance_id
+      WHERE (t.organization_id,t.project_id,t.deployment_id,t.deployment_revision_id)=($1,$2,$3,$4)
+      ORDER BY t.workspace_id,t.session_id`,[...scope.slice(0,3),subject.source_id]);
+    if (sessions.some(s=>!s.runtime_instance_id)) throw Error('UNRESOLVED_WORKSPACE');
+    return {plan:{subject,sessions}};
+  }
   if (inspect) return {subject};
   if (createHash('sha256').update(text).digest('hex')!==digest) throw Error('ROLLOUT_DIGEST_MISMATCH');
   const report=JSON.parse(text);
@@ -72,7 +85,7 @@ async function rolloutCompatibility(client,action,values,privateText) {
 
 export async function manageRuntime(client,args,privateText) {
   const [action,...values]=args;
-  if (action==='inspect-rollout' || action==='verify-compatible') return rolloutCompatibility(client,action,values,privateText);
+  if (['inspect-rollout','plan-backup','verify-compatible'].includes(action)) return rolloutCompatibility(client,action,values,privateText);
   if (action==='import' && values.length===1) {
     const [path]=values;
     const doc=await verifyRelease(JSON.parse(await privateText(path,49152)),
