@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 072 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 075 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -17,6 +17,30 @@ node deploy/workbench/bootstrap.mjs "$private" runtime import "$private/catalog/
 ```
 
 Reimporting an identical active declaration is safe. Changed declarations need a new ID. To supersede a declaration for the same version, mode and profile, drain new work, retire its ID with `runtime retire "$release"`, then import the replacement. Keep old reports. Retirement preserves existing Run references and prevents new admissions under that declaration.
+
+## Check a managed version change
+
+While the job is paused in `awaiting_data`, use the private migrator on the deployment host. Read the job ID from the current rollout. Obtain the exact `subject` object for this pair of active managed releases.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime inspect-rollout "$org" "$project" "$deployment" "$job"
+```
+
+Run independent qualification on isolated copies of the affected data. Check reads in both directions, workspace ownership, session history and artifact access. Only use this path for identical storage formats. Keep the original UTF-8 JSON report in an absolute, owner-only regular file of at most 1 MiB. Require all of the following fields.
+
+- `subject` exactly as returned, including both catalog IDs, the job, the deployment revisions and the platform epoch
+- `suite` equal to `harniqo.runtime-data-compatibility.v1` and `result` equal to `passed`
+- `tested_at` as UTC with milliseconds and trailing Z, after entering the data check and no later than import
+- `source_format_sha256` and `target_format_sha256` as matching lowercase hex SHA-256 digests of independently measured storage format descriptors
+- `passed` equal to `["source_to_target","target_to_source","workspace_ownership","session_history","artifact_read"]` in order
+
+Obtain the SHA-256 of the complete file from the trusted qualification run. The operator verifies its provenance. Import validates the report and records its digest. It cannot establish that the tests ran, perform a migration or attest to a backup.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime verify-compatible "$org" "$project" "$deployment" "$job" "$report" "$sha256"
+```
+
+An identical retry returns the saved receipt while waiting. Refresh the desktop and recheck the draft model if needed. Publication rechecks both catalog IDs. If a release was replaced, cancel the unpublished job, start a fresh one and qualify the new pair. For different formats keep admission paused until a matching backup and migration or restore procedure is available.
 
 ## Connect a provider-operated service
 

@@ -57,6 +57,7 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 - `start` 需要草稿的 `expected_revision` 和 `option_id`。控制面在部署锁下暂停新任务并固定来源版本与目标配置摘要。与历史配置快照完全相同的目标会标出最近一次匹配的 `rollback_revision_id`。
 - `advance` 与 `cancel` 需要 `job_id` 和 `expected_state`。发布前允许取消。处于 `draining` 时，活动任务和未释放执行都会阻止继续。发行包、适配器或镜像变更进入 `awaiting_data`，项目管理员无法自证数据兼容。缺少匹配记录时保留原配置，拒绝继续。
+- 等待核验期间，`data_checked` 按当前发行登记重新计算。即使版本号相同，撤销后换新登记也会使旧记录失效。[运维核验](../../deploy/workbench/runtime-catalog.md#check-a-managed-version-change)仅允许同格式且双向兼容的版本，客户端不能上传核验结果。
 - 发布时复核模型验证、权限与配置。每次发布生成新修订，按当前获准的非分支成员创建实例准备记录。进入 `preparing` 后，必须核对新修订的所有适用成员均就绪，才能完成作业。取消或完成后保持暂停接单，由管理员单独恢复。
 
 实例未全部就绪时，可向同一作业接口提交 `action=recover`、`job_id`、`expected_state=preparing`、`source_revision_id` 与 `target_revision_id`。服务端从原始修订恢复草稿，返回关联原作业的 `recovery_of`。原作业不再接受新命令，迟到的准备租约不能绑定已放弃的版本。恢复作业发布前若取消，取消回执仍描述被取消的作业，重新读取可获得带 `resumed_from` 的新准备作业。两种操作均保持暂停接单，原会话归属不变。

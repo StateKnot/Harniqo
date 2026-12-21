@@ -35,8 +35,44 @@ export async function verifyRelease(doc, readReport) {
   return doc;
 }
 
+// Run only within the bootstrap migrator transaction. Never accept an
+// assertion of compatibility from the project management API.
+async function rolloutCompatibility(client,action,values,privateText) {
+  const scope=values.slice(0,4), [, , ,job,path,digest]=values;
+  const inspect=action==='inspect-rollout';
+  if (values.length!==(inspect?4:6) || !scope.every(v=>identifier(v))) throw Error('INVALID_ROLLOUT_SCOPE');
+  const text=inspect?null:await privateText(path,1048576);
+  const {rows:[row]}=await client.query(`SELECT harniqo.rollout_data_subject(j.id) AS subject,
+      date_trunc('milliseconds',j.changed_at) AS since
+    FROM harniqo.deployment_admissions a JOIN harniqo.deployment_rollouts j USING(organization_id,project_id,deployment_id)
+    WHERE (a.organization_id,a.project_id,a.deployment_id,j.id)=($1,$2,$3,$4)
+      AND a.mode='draining' AND j.state='awaiting_data' FOR UPDATE OF a,j`,scope);
+  if (!row?.subject) throw Error('ROLLOUT_NOT_CHECKABLE');
+  const {subject}=row;
+  if (inspect) return {subject};
+  if (createHash('sha256').update(text).digest('hex')!==digest) throw Error('ROLLOUT_DIGEST_MISMATCH');
+  const report=JSON.parse(text);
+  const tested=Date.parse(report?.tested_at);
+  if (!isDeepStrictEqual(report?.subject,subject) || report.suite!=='harniqo.runtime-data-compatibility.v1'
+    || report.result!=='passed' || !Number.isFinite(tested) || new Date(tested).toISOString()!==report.tested_at
+    || tested<row.since.getTime() || tested>Date.now()
+    || typeof report.source_format_sha256!=='string' || !/^[0-9a-f]{64}$/u.test(report.source_format_sha256)
+    || report.target_format_sha256!==report.source_format_sha256
+    || !isDeepStrictEqual(report.passed,['source_to_target','target_to_source','workspace_ownership','session_history','artifact_read']))
+    throw Error('ROLLOUT_EVIDENCE_MISMATCH');
+  await client.query(`INSERT INTO harniqo.rollout_data_checks
+    (job_id,source_id,target_sha256,platform_epoch,procedure,report_sha256,subject)
+    VALUES ($1,$2,$3,$4,'compatible',$5,$6) ON CONFLICT (job_id) DO NOTHING`,
+    [job,subject.source_id,subject.target_sha256,subject.platform_epoch,digest,subject]);
+  const saved=await client.query(`SELECT job_id,procedure,report_sha256,checked_at FROM harniqo.rollout_data_checks
+    WHERE job_id=$1 AND report_sha256=$2 AND subject=$3 AND procedure='compatible'`,[job,digest,subject]);
+  if (!saved.rowCount) throw Error('ROLLOUT_CHECK_CONFLICT');
+  return saved.rows[0];
+}
+
 export async function manageRuntime(client,args,privateText) {
   const [action,...values]=args;
+  if (action==='inspect-rollout' || action==='verify-compatible') return rolloutCompatibility(client,action,values,privateText);
   if (action==='import' && values.length===1) {
     const [path]=values;
     const doc=await verifyRelease(JSON.parse(await privateText(path,49152)),

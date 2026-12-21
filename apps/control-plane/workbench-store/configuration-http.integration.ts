@@ -458,7 +458,52 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   await getRequest(jobs,{...resumeJob,data_checked:true},randomUUID(),400);
   assert.equal((await getRequest(jobs,resumeJob,randomUUID(),409)).code,'CONFIGURATION_UNAVAILABLE');
   assert.deepEqual((await get(await request(config,managerToken))).published,latest.published);
-  await getRequest(jobs,{...resumeJob,action:'cancel'},randomUUID());
+  const checker=new Client({connectionString:ownerUrl.href});
+  const {manageRuntime}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
+  await checker.connect();
+  try {
+    const scope=[org,project,separate.deployment_id];
+    const inspect=(id:string,ids=scope)=>manageRuntime(checker,['inspect-rollout',...ids,id]);
+    const verify=(id:string,report:object,hash?:string)=>{
+      const text=JSON.stringify(report);
+      return manageRuntime(checker,['verify-compatible',...scope,id,'private',
+        hash??createHash('sha256').update(text).digest('hex')],async()=>text);
+    };
+    await assert.rejects(inspect(gate.job_id),/NOT_CHECKABLE/);
+    const release=await registerFixture(ownerUrl,binary,'dedicated');
+    await assert.rejects(inspect(gate.job_id,[org,randomUUID(),separate.deployment_id]),/NOT_CHECKABLE/);
+    const {subject}=await inspect(gate.job_id);
+    assert.equal(subject.releases.target.id,release.id);
+    assert.equal(subject.source_id,latest.published.deployment_revision_id);
+    const proof={subject,suite:'harniqo.runtime-data-compatibility.v1',tested_at:new Date().toISOString(),
+      result:'passed',source_format_sha256:'a'.repeat(64),target_format_sha256:'a'.repeat(64),
+      passed:['source_to_target','target_to_source','workspace_ownership','session_history','artifact_read']};
+    await assert.rejects(verify(gate.job_id,proof,'0'.repeat(64)),/DIGEST_MISMATCH/);
+    for (const override of [{subject:{...subject,platform_epoch:randomUUID()}},{subject:{...subject,source_id:randomUUID()}},
+      {tested_at:new Date(0).toISOString()},{passed:proof.passed.slice(1)},{result:'failed'},{target_format_sha256:'b'.repeat(64)}])
+      await assert.rejects(verify(gate.job_id,{...proof,...override}),/EVIDENCE_MISMATCH/);
+    const receipt=await verify(gate.job_id,proof);
+    assert.deepEqual(await verify(gate.job_id,proof),receipt);
+    await assert.rejects(verify(gate.job_id,{...proof,extra:true}),/CHECK_CONFLICT/);
+    const checked=async()=> (await get(await request(jobs,managerToken))).job.data_checked;
+    assert.equal(await checked(),true);
+    await manageRuntime(checker,['retire',release.id]);
+    await registerFixture(ownerUrl,binary,'dedicated');
+    assert.equal(await checked(),false);
+    await getRequest(jobs,resumeJob,randomUUID(),409);
+    await getRequest(jobs,{...resumeJob,action:'cancel'},randomUUID());
+    const fresh=await getRequest(jobs,{action:'start',expected_revision:10,option_id:binary.option_id},randomUUID());
+    const id=fresh.job.id;
+    await getRequest(jobs,{...gate,job_id:id},randomUUID());
+    await assert.rejects(verify(id,proof),/EVIDENCE_MISMATCH/);
+    const current=await inspect(id);
+    await verify(id,{...proof,subject:current.subject,tested_at:new Date().toISOString()});
+    await verifyDraft(config,project,binary.option_id,10);
+    assert.equal((await getRequest(jobs,{...resumeJob,job_id:id},randomUUID())).job.state,'preparing');
+    assert.equal((await getRequest(jobs,{...gate,job_id:id,expected_state:'preparing'},randomUUID())).job.state,'completed');
+    assert.equal((await get(await request(config,managerToken))).published.option.adapter_release_id,binary.adapter_release_id);
+    await assert.rejects(inspect(id),/NOT_CHECKABLE/);
+  } finally {await checker.end();}
   // Fail after publication on the deployment with an existing member. The
   // recovery must fence stale leases, but preserve its original workspace.
   const upgraded={...template,option_id:randomUUID(),limits:{...template.limits,max_output_bytes:4096}};
