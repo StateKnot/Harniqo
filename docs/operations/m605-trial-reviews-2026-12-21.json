@@ -1,0 +1,24 @@
+{
+  "task": "M6-05",
+  "source": "1306644f5775f1156a6449a6523eafd9d974130f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "项目维护者可在实验页指定试验或随机抽取未复核项，查看指令、成功条件、候选回复、评分与模型标准，追加有理由的通过、未通过或无法判断意见。记录按证据摘要、复核人和版本保存，逐页回读。其他读取成员可见次数。客观评分和模型意见保持独立。",
+  "checks": [
+    "macOS arm64 上完成控制面和桌面类型检查、519 个契约样例、临时 PostgreSQL 17.11 工作台集成、桌面主进程及隔离 Electron 回归。",
+    "受控试验验证双评分完成前不可读、客观失败与模型通过并存、隐藏用例不对人审开放、跨项目拒绝、撤权后读写和重放被拒绝。并发重放未重复写入，11 条记录分两页回读。",
+    "桌面主进程拒绝替换执行身份、错误证据摘要和错误回执版本。隔离窗口验证随机抽取、按文本显示候选回复、回执丢失复用同一请求和刷新回读。没有调用真实模型或更改运行服务。"
+  ],
+  "private_report_sha256": {
+    "m605-review-contract.json": "a8f7c12f5f9c9be88d11a84b4c7cc3f41b59d916aebb4339f4a5a4a40f4da7fa",
+    "m605-review-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-review-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-review-db.log": "5438f2dc04038105f31d0a62953b7e50b702fb90e984e2b7e33fc998edf95c02",
+    "m605-review-main.log": "65972a4f9fd4fea75f5c82e1a4571ae4394ba4a6f070cd33e376adf6ee62c63e",
+    "m605-review-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662"
+  },
+  "remaining": [
+    "完成独立评分证据归档、M6-03 评分费用预留、结算和归属。",
+    "安装版与真实执行环境的端到端人审、评分 VM 隔离、真实模型评审、恢复与费用对账纳入集中验收。"
+  ]
+}
