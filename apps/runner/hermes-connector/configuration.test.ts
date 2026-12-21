@@ -32,6 +32,24 @@ test('configured proof is reconstructed from private model, mounted identities, 
     b.harnessReleaseId,p.adapterReleaseId,facts.image,'test',p.endpointRef,p.secretRef,b.budgetPolicyId,2,256,p.diskMiB,60,p.maxOutputBytes].join('\n')).digest('hex');
   const profile = parseMaterialization(p);
   assert.equal(await verifyMaterialization(profile,b,facts,60000),p.configurationSha256);
+  const toolPolicy={read_inputs:true,write_output:'approval',clarify:false};
+  const configurationSha256=createHash('sha256').update(['harniqo.configuration.v2',b.organizationId,b.projectId,
+    p.deploymentId,p.optionId,b.executionTargetId,b.harnessReleaseId,p.adapterReleaseId,facts.image,'test',
+    p.endpointRef,p.secretRef,b.budgetPolicyId,2,256,p.diskMiB,60,p.maxOutputBytes,true,'approval',false].join('\n')).digest('hex');
+  const limited=parseMaterialization({...p,configurationSha256,toolPolicy});
+  await assert.rejects(verifyMaterialization(limited,b,facts,60000));
+  for (const change of [{write_output:'automatic'},{shell:true},{read_inputs:'true'}]) {
+    assert.throws(()=>parseMaterialization({...p,toolPolicy:{...toolPolicy,...change}}));
+  }
+  const writePolicy=(policy:object)=>write(model,JSON.stringify({model:'test',base_url:url,tool_policy:policy}));
+  await writePolicy(toolPolicy);
+  assert.equal(await verifyMaterialization(limited,b,facts,60000),configurationSha256);
+  await assert.rejects(verifyMaterialization(profile,b,facts,60000));
+  const changed={...toolPolicy,clarify:true};
+  await writePolicy(changed);
+  await assert.rejects(verifyMaterialization(limited,b,facts,60000));
+  await assert.rejects(verifyMaterialization(parseMaterialization({...limited,toolPolicy:changed}),b,facts,60000));
+  await write(model,JSON.stringify({model:'test',base_url:url}));
   const ca = join(root,'gateway-ca.pem');
   await write(ca,'fixture trust root');
   const certMount = {Type:'bind',Source:ca,Destination:'/run/config/gateway-ca.pem',RW:false};

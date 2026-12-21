@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readServiceFile } from '../../apps/control-plane/runner-registration/authority.ts';
-import { parseMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
+import { configurationDigest, parseMaterialization } from '../../apps/runner/hermes-connector/configuration.ts';
 import { parseAssignmentIdentity } from '../../apps/control-plane/workbench-connector/protocol.ts';
 import { privateDirectory, privateJson, uuid } from '../workbench/managed-host.mjs';
 import { docker, dockerCreateArgs, findOwnedContainer, initializeHermesWorkspace, writeAtomic } from '../workbench/managed-materialization.mjs';
@@ -36,9 +36,7 @@ export function guestPlan(spec, referenceDirectory) {
   parseAssignmentIdentity({...b,runId:resourceId,commandId:resourceId,attemptId:resourceId,
     nativeSessionId:'validation',leaseGeneration:1,inputSnapshotId:resourceId});
   const limit={vcpus:1,memory_mib:1024,disk_mib:p.diskMiB,wall_time_seconds:runDeadlineMs/1000,max_output_bytes:p.maxOutputBytes};
-  const digest=sha(['harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
-    b.harnessReleaseId,p.adapterReleaseId,imageId,model,p.endpointRef,p.secretRef,b.budgetPolicyId,
-    limit.vcpus,limit.memory_mib,limit.disk_mib,limit.wall_time_seconds,limit.max_output_bytes].join('\n'));
+  const digest=configurationDigest(p,b,imageId,model,limit.vcpus,limit.memory_mib,limit.wall_time_seconds);
   if (digest!==p.configurationSha256) throw conflict();
   const claim={preparation_id:resourceId,binding:b,option:{limits:limit,image_digest:imageId,option_id:p.optionId,
     secret_ref:p.secretRef,endpoint_ref:p.endpointRef}};
@@ -85,7 +83,8 @@ export async function prepareGuest({source,state,data,boot},engine=docker) {
       await privateDirectory(dir);
     }
     await writeAtomic(join(endpoint,'base-url'),baseUrl);
-    await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1}));
+    await writeAtomic(join(endpoint,p.optionId+'.json'),JSON.stringify({base_url:baseUrl,model:spec.model,tool_step_protocol:1,
+      tool_policy:p.toolPolicy}));
     await writeAtomic(join(ref,'adapters',p.adapterReleaseId),spec.adapterSha256);
     await writeAtomic(join(ref,'gateway-ca.pem'),gateway.toString());
     // This sentinel can never authenticate. The connector replaces it before start.

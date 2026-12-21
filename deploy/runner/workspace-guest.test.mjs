@@ -10,13 +10,15 @@ import { guestPlan, prepareGuest } from './workspace-guest.mjs';
 import { seedInputs } from './workspace-seed.mjs';
 
 const sha = x => createHash('sha256').update(x).digest('hex');
-function fixture() {
+function fixture(toolPolicy) {
   const ids = names => Object.fromEntries(names.split(' ').map(k=>[k,randomUUID()]));
   const b={...ids('organizationId projectId principalId workspaceId executionTargetId deploymentRevisionId configurationRevisionId budgetPolicyId runtimeInstanceId harnessReleaseId platformEpoch'),instanceGeneration:1};
   const p={...ids('deploymentId optionId endpointRef secretRef adapterReleaseId'),diskMiB:8192,maxOutputBytes:1024};
   const model='hermes-test', imageId='sha256:'+sha('image');
-  p.configurationSha256=sha(['harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
-    b.harnessReleaseId,p.adapterReleaseId,imageId,model,p.endpointRef,p.secretRef,b.budgetPolicyId,1,1024,8192,60,1024].join('\n'));
+  if (toolPolicy) p.toolPolicy=toolPolicy;
+  p.configurationSha256=sha([toolPolicy?'harniqo.configuration.v2':'harniqo.configuration.v1',b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,
+    b.harnessReleaseId,p.adapterReleaseId,imageId,model,p.endpointRef,p.secretRef,b.budgetPolicyId,1,1024,8192,60,1024,
+    ...(toolPolicy?[toolPolicy.read_inputs,toolPolicy.write_output,toolPolicy.clarify]:[])].join('\n'));
   return {resourceId:randomUUID(),model,modelPath:'/compatible-mode/v1',adapterSha256:sha('adapter'),
     profile:{binding:b,imageId,runDeadlineMs:60000,configurationProfile:p},
     network:{guest_ip:'10.10.1.2',gateway_ip:'10.10.1.1',connector_port:10051,model_port:10052}};
@@ -38,7 +40,8 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
     dirs[dir]=join(root,dir);
     await mkdir(dirs[dir],{mode:0o700});
   }
-  const spec=fixture(), key=randomBytes(32), {source,data,boot}=dirs;
+  const toolPolicy={read_inputs:true,write_output:'disabled',clarify:false};
+  const spec=fixture(toolPolicy), key=randomBytes(32), {source,data,boot}=dirs;
   const put=(name,value)=>writeFile(join(source,name),value,{mode:0o600});
   await put('guest.json',JSON.stringify(spec));
   await put('model.key',key);
@@ -88,6 +91,10 @@ test('NoCloud seed, restart and second boot reuse only the same workspace data a
   const profile=spec.profile.configurationProfile;
   const modelFile=join(boot,'references','endpoints',profile.endpointRef,profile.optionId+'.json');
   assert.equal(JSON.parse(await readFile(modelFile,'utf8')).tool_step_protocol,1);
+  assert.deepEqual(JSON.parse(await readFile(modelFile,'utf8')).tool_policy,toolPolicy);
+  const drift=structuredClone(spec);
+  drift.profile.configurationProfile.toolPolicy.clarify=true;
+  assert.throws(()=>guestPlan(drift,'/refs'),/identity_changed/);
   const token=await readFile(join(boot,'native.token'),'utf8');
   const path=join(boot,'references','secrets',spec.profile.configurationProfile.secretRef);
   const attempt={...spec.profile.binding,leaseGeneration:1,runId:randomUUID(),attemptId:randomUUID(),

@@ -4,6 +4,7 @@ import { inScope, RunStoreError } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
 
 export type ConfigurationOption = {
+  tool_policy?: { read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean };
   option_id: string;
   execution_target_id: string;
   harness_release_id: string;

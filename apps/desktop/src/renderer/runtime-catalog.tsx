@@ -92,29 +92,30 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   const mandatory=new Set<RequiredCapability>(['new_session',...(info?.required_capabilities ?? [])]);
   if (hasFiles) mandatory.add('files');
   const required=REQUIREMENTS.filter(key=>mandatory.has(key)||chosen.includes(key));
+  const blocked=info?.disabled_by_policy ?? [];
   const missing=required.filter(key=>{
-    if (!release || release.stage==='incompatible' || info?.missing.includes(key)) return true;
+    if (!release || release.stage==='incompatible' || blocked.includes(key) || info?.missing.includes(key)) return true;
     if (key==='strong_stop') return !['process_tree','workspace_vm'].includes(release.stop_guarantee)
       || release.features.reliable_stop.status!=='supported';
     return release.features[key].status!=='supported' || (key==='files' && !deployment?.canUpload);
   });
-  return {data,release,required,missing,mandatory,chosen,setChosen,ready:!!info && missing.length===0,
+  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,ready:!!info && missing.length===0,
     refresh:()=>setRefresh(n=>n+1)};
 }
 
 export function CapabilityChecks({checks,disabled,message}:{
   checks:ReturnType<typeof useCapabilities>;disabled:boolean;message:Message;
 }) {
-  const {data,release,required,missing,mandatory,setChosen}=checks;
+  const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
   return <fieldset className="runtime-checks" disabled={disabled}>
     <legend>本次任务必需能力</legend>
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
       <div>{REQUIREMENTS.map(key=><label key={key}>
-        <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key)} onChange={event=>{
+        <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.includes(key) && !required.includes(key))} onChange={event=>{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
-        }}/>{names[key]}</label>)}</div>
+        }}/>{names[key]}{blocked.includes(key) && '（部署已禁用）'}</label>)}</div>
       {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。请选择其他部署，或联系管理员核对版本和测试证据。</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>

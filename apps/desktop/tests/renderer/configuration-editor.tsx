@@ -14,6 +14,7 @@ const sessionId = crypto.randomUUID();
 const priorSessionId = crypto.randomUUID();
 const deploymentId = crypto.randomUUID();
 const option: DeploymentConfigurationOption = {
+  tool_policy:{ read_inputs:true, write_output:'approval', clarify:false },
   option_id: crypto.randomUUID(), execution_target_id: crypto.randomUUID(), harness_release_id: crypto.randomUUID(),
   adapter_release_id: crypto.randomUUID(), model: 'fixture-model', endpoint_ref: crypto.randomUUID(), secret_ref: crypto.randomUUID(),
   image_digest: 'sha256:' + 'b'.repeat(64), budget_policy_id: crypto.randomUUID(),
@@ -55,7 +56,7 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
-    required_capabilities:['new_session'],missing:[]}}),
+    required_capabilities:['new_session'],missing:[],disabled_by_policy:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -93,7 +94,7 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
     if (!head.published) return denied;
     return {ok:true,nextCursor:null,revisions:[
       {...head.published,...metadata,retirement:null},
-      {...head.published,...metadata,option:{...option,model:'older/model',option_id:oldOption},deployment_revision_id:oldRelease,
+      {...head.published,...metadata,option:{...option,model:'older/model',tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
         configuration_revision_id:oldConfig,retirement:retired ? {principal_id:projectId,recorded_at:'2026-12-21T08:10:00Z'} : null},
     ]};
   },
@@ -173,7 +174,8 @@ async function run() {
   const select = root.querySelector('select')!;
   select.value = option.option_id;
   select.dispatchEvent(new Event('change', { bubbles: true }));
-  await until('approved option selected', () => textIncludes(option.execution_target_id));
+  await until('approved option selected', () => textIncludes(option.execution_target_id)
+    && textIncludes('可读取输入 · 禁止发起澄清 · 写入产物需逐次审批'));
   click('保存草稿');
   await until('saved draft', () => textIncludes('草稿保存已确认。'));
   await verifyModel();
@@ -184,7 +186,7 @@ async function run() {
   if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
 
   click('查看发布历史');
-  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型') && textIncludes(oldRelease));
+  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、产物审批') && textIncludes(oldRelease));
   if (Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='弃用此组合').length!==1) throw Error('current option exposed');
   click('弃用此组合');
   await until('inspect retirement scope',()=>textIncludes('确认弃用组合'));
@@ -366,6 +368,8 @@ async function interruptedUpload() {
   await until('input ready',()=>enabled('下发指令'));
   click('查看运行时目录');
   await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
+  const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');
+  if (!blocked?.querySelector('input')?.disabled) throw Error('disabled tool advertised for submission');
   const strong=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='强停止')!.querySelector('input')!;
   strong.click();
   await until('logical stop insufficient',()=>!enabled('下发指令') && textIncludes('未满足「强停止」'));

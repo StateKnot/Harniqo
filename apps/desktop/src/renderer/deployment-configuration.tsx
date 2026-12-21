@@ -36,11 +36,18 @@ const outcomes: Record<ModelCheck['status'],string> = {
   passed: '模型连接验证通过。',
 };
 
+function toolSummary({ tool_policy: t }: DeploymentConfigurationOption) {
+  if (!t) return '沿用原版本工具设置';
+  return [t.read_inputs ? '可读取输入' : '禁止读取输入', t.clarify ? '可发起澄清' : '禁止发起澄清',
+    t.write_output === 'approval' ? '写入产物需逐次审批' : '禁止写入产物'].join(' · ');
+}
+
 function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   const { limits } = option;
   return <dl className="configuration-facts">
     <dt>配置组合</dt><dd>{option.option_id}</dd>
     <dt>模型</dt><dd>{option.model}</dd>
+    <dt>工具与审批</dt><dd>{toolSummary(option)}</dd>
     <dt>执行目标</dt><dd>{option.execution_target_id}</dd>
     <dt>模型端点引用</dt><dd>{option.endpoint_ref}</dd>
     <dt>凭据引用</dt><dd>{option.secret_ref}</dd>
@@ -60,6 +67,9 @@ function differences(previous: DeploymentConfigurationOption, current: Deploymen
   };
   const changed = (Object.keys(fields) as (keyof typeof fields)[]).filter(k => previous[k] !== current[k]).map(k => fields[k]);
   if ((Object.keys(previous.limits) as (keyof typeof previous.limits)[]).some(k => previous.limits[k] !== current.limits[k])) changed.push('资源或运行上限');
+  if (previous.tool_policy?.read_inputs !== current.tool_policy?.read_inputs) changed.push('读取输入');
+  if (previous.tool_policy?.clarify !== current.tool_policy?.clarify) changed.push('发起澄清');
+  if (previous.tool_policy?.write_output !== current.tool_policy?.write_output) changed.push('产物审批');
   return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
 }
 
@@ -260,7 +270,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
           <select value={selection} disabled={busy || !!pending || !page.options.length} onChange={event => setSelection(event.currentTarget.value)}>
             <option value="">{page.options.length ? '选择配置组合' : '此页没有可用组合'}</option>
             {page.options.map(item => <option key={item.option_id} value={item.option_id}>
-              {item.model} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
+              {item.model} · {toolSummary(item)} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
             </option>)}
           </select>
         </label>

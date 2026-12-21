@@ -9178,6 +9178,30 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ResourceLimits"
+          },
+          "tool_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "read_inputs",
+              "write_output",
+              "clarify"
+            ],
+            "properties": {
+              "read_inputs": {
+                "type": "boolean"
+              },
+              "write_output": {
+                "type": "string",
+                "enum": [
+                  "disabled",
+                  "approval"
+                ]
+              },
+              "clarify": {
+                "type": "boolean"
+              }
+            }
           }
         },
         "required": [
@@ -12018,6 +12042,18 @@
             "minItems": 0,
             "maxItems": 7,
             "uniqueItems": true
+          },
+          "disabled_by_policy": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "files",
+                "tool_approval",
+                "clarification"
+              ]
+            }
           }
         },
         "required": [

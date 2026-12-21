@@ -13,6 +13,7 @@ export type RuntimeRelease={
   evidence:{id:string;report_sha256:string;tested_at:string;suite:string;passed:FeatureName[]}[];
 };
 export type SessionCapabilities={
+  disabled_by_policy?: RequiredCapability[];
   deployment_revision_id:string;release:RuntimeRelease|null;required_capabilities:RequiredCapability[];missing:RequiredCapability[];
 };
 type Page={releases:RuntimeRelease[];configuration_schema_json:string;next_cursor:string|null};

@@ -17,16 +17,20 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
     'sessionId','workspaceId','runtimeInstanceId','inputSnapshotId','platformEpoch'].map(k=>[k,uid()]));
   const lim={vcpus:1,memory_mib:512,disk_mib:10485760,wall_time_seconds:60,max_output_bytes:4096};
   const o={option_id:uid(),execution_target_id:uid(),harness_release_id:uid(),adapter_release_id:uid(),endpoint_ref:uid(),
+    tool_policy:{read_inputs:false,write_output:'approval',clarify:true},
     secret_ref:uid(),budget_policy_id:uid(),model:'example/model',image_digest:'sha256:'+'e'.repeat(64),limits:lim};
   const c={preparation_id:uid(),option:o,configuration_revision_id:uid(),binding:ids,
-    configuration_sha256:hash(['harniqo.configuration.v1',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
+    configuration_sha256:hash(['harniqo.configuration.v2',ids.organizationId,ids.projectId,ids.deploymentId,o.option_id,
       o.execution_target_id,o.harness_release_id,o.adapter_release_id,o.image_digest,o.model,o.endpoint_ref,o.secret_ref,o.budget_policy_id,
-      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes].join('\n'))};
+      lim.vcpus,lim.memory_mib,lim.disk_mib,lim.wall_time_seconds,lim.max_output_bytes,false,'approval',true].join('\n'))};
   const p={organizationId:ids.organizationId,projectId:ids.projectId,executionTargetId:o.execution_target_id,networkId:'3'.repeat(64),
     stateRoot:join(tmp,'state'),referenceDirectory:join(tmp,'refs'),caFile:join(tmp,'ca.crt'),controllerCertFile:join(tmp,'ctrl.crt'),
     controllerKeyFile:join(tmp,'ctrl.key'),slots:[{name:'one',storageRoot:join(tmp,'slot'),serverCertFile:join(tmp,'s.crt'),
       serverKeyFile:join(tmp,'s.key'),nativePort:10084,connectorPort:10085}]};
   validateProfile(p);
+  assert.deepEqual(projections(p,c).configurationProfile.toolPolicy,o.tool_policy);
+  assert.throws(()=>projections(p,{...c,option:{...o,tool_policy:{...o.tool_policy,write_output:'automatic'}}}),
+    {code:'configuration_unavailable'});
   assert.throws(()=>validateProfile({...p,slots:[p.slots[0],p.slots[0]]}),{code:'configuration_unavailable'});
   assert.throws(()=>projections({...p,organizationId:uid()},c),{code:'configuration_unavailable'});
   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=fixture','-keyout',p.controllerKeyFile,

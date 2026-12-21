@@ -108,6 +108,26 @@ class ProfileToolTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_policy_filters_discovery_and_denies_direct_dispatch_before_gateway(self):
+        policy = {"read_inputs": True, "write_output": "disabled", "clarify": False}
+        config = {"tool_policy": policy, "tool_step_protocol": 1}
+        with patch.object(self.tools, "_read_private_file", side_effect=lambda *a, **kw: json.dumps(config)), \
+                patch.object(self.tools.http.client, "HTTPSConnection") as connect:
+            visible = lambda: [t["name"] for t in self.registrations if t["check_fn"]()]
+            self.assertEqual(visible(), ["harniqo_list_inputs", "harniqo_read_input"])
+            policy["read_inputs"] = False
+            self.assertEqual(visible(), [])
+            for tool in self.registrations:
+                self.assertEqual(json.loads(tool["handler"]({}))["error"], "workspace_step_denied")
+            self.assertEqual(json.loads(self.tools.harniqo_clarify([]))["error"], "workspace_step_denied")
+            policy.update(write_output="approval", clarify=True)
+            self.assertEqual(visible(), ["harniqo_write_output"])
+            self.assertTrue(self.tools._visible("harniqo_clarify"))
+            policy["write_output"] = "automatic"
+            self.assertEqual(visible(), [])
+            self.assertEqual(json.loads(self.tools.harniqo_clarify([]))["error"], "workspace_step_denied")
+            connect.assert_not_called()
+
     def test_all_registered_tools_require_a_step_before_side_effects(self):
         args = {"nonce": self.nonce, "content": self.content}
         with patch.object(self.tools, "_authorize_step", return_value=False) as gate:
@@ -144,13 +164,13 @@ class ProfileToolTests(unittest.TestCase):
         with patch.object(self.tools, "_read_private_file", side_effect=read), \
                 patch.object(self.tools.ssl, "create_default_context") as trust, \
                 patch.object(self.tools.http.client, "HTTPSConnection") as connect:
-            self.assertTrue(self.tools._authorize_step())
+            self.assertTrue(self.tools._authorize_step("harniqo_read_input"))
             connect.assert_not_called()
             config["tool_step_protocol"] = 1
             client = connect.return_value
             for status in (403, 302, 200, 204):
                 client.getresponse.return_value.status = status
-                self.assertEqual(self.tools._authorize_step(), status == 204)
+                self.assertEqual(self.tools._authorize_step("harniqo_read_input"), status == 204)
                 self.assertEqual(client.request.call_args.args[:2], ("POST", "/harniqo/v1/tool-steps"))
                 self.assertEqual(set(json.loads(client.request.call_args.args[2])), {"step_id"})
             trust.assert_called_with(cafile="/run/config/gateway-ca.pem")

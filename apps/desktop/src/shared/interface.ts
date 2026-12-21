@@ -110,6 +110,7 @@ export type ToolApproval = {
 export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface DeploymentConfigurationOption {
+  tool_policy?: { read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean };
   option_id: string;
   execution_target_id: string;
   harness_release_id: string;

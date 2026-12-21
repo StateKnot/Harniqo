@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { registerFixture } from './runtime-catalog.integration.ts';
@@ -32,9 +32,10 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.deepEqual(initial, { deployment_id: deployment, revision: 0, draft: null, published: null, binding_status: 'unpublished' });
   await sql`INSERT INTO harniqo.deployment_configuration_options
     (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
-     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
+     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes,tool_policy)
     SELECT organization_id,project_id,deployment_id,${optionId},execution_target_id,gen_random_uuid(),gen_random_uuid(),
-      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,2048
+      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,2048,
+      '{"read_inputs":true,"write_output":"approval","clarify":false}'::jsonb
     FROM harniqo.run_targets WHERE session_id=${originalSession}`.execute(owner);
   const options = await get(await request(url + '/options?limit=1', managerToken));
   assert.equal(options.options[0].option_id, optionId);
@@ -100,6 +101,13 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.equal((await get(await request(url,managerToken))).model_check.status,'expired');
   await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),409);
   await verifyDraft(url,manager.projectId,optionId,1);
+  const requireClarification=(required:boolean)=>sql`UPDATE harniqo.deployment_admissions
+    SET required_features=CASE WHEN ${required} THEN ARRAY['clarification'] ELSE '{}'::text[] END
+    WHERE deployment_id=${deployment}`.execute(owner);
+  await requireClarification(true);
+  assert.equal((await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),422)).code,
+    'CAPABILITY_UNSUPPORTED');
+  await requireClarification(false);
   const published = await get(await request(url + '/revisions', managerToken, 'POST', { expected_revision: 1 }, key));
   assert.equal(published.binding_status, 'awaiting_binding');
   assert.equal(published.revision, 2);
@@ -122,6 +130,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   try {
     await client.query('BEGIN');
     const bound = await bindConfiguration(client, spec);
+    assert.deepEqual(bound.configurationProfile.toolPolicy,option.tool_policy);
     assert.equal(bound.configurationProfile.configurationSha256, published.published.configuration_sha256);
     assert.deepEqual(await bindConfiguration(client, spec), bound);
     await client.query('COMMIT');
@@ -130,6 +139,13 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.partialDeepStrictEqual(await get(await request(catalog, readerToken)), {
     deployments: [{ id: deployment, session_id: newSession, has_previous_sessions: true, can_submit: false }],
   });
+  const capabilities=()=>request(projectUrl+'/sessions/'+newSession+'/capabilities',readerToken).then(r=>get(r));
+  assert.deepEqual((await capabilities()).disabled_by_policy,['clarification']);
+  await requireClarification(true);
+  const blocked=await capabilities();
+  assert.equal(blocked.release.features.clarification.status,'supported');
+  assert.deepEqual(blocked.missing,['clarification']);
+  await requireClarification(false);
   const history = projectUrl + '/sessions/' + newSession + '/runs';
   assert.deepEqual(await get(await request(history, readerToken)), { runs: [], next_cursor: null });
   const rejected = await get(await request(history, readerToken, 'POST', {
@@ -176,7 +192,8 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await ops.seedDatabase(bootstrap,seed);
     await bootstrap.query('COMMIT');
   } finally {await bootstrap.end();}
-  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget};
+  const template={...options.options[0],option_id:randomUUID(),budget_policy_id:budget,
+    tool_policy:{read_inputs:false,write_output:'disabled',clarify:false}};
   const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
   const configure=async (action:string)=>{
     const db=new Client({connectionString:ownerUrl.href});
@@ -209,6 +226,12 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   await get(await request(path+'/configuration/draft',managerToken,'PUT',{option_id:template.option_id,expected_revision:0},randomUUID()));
   await verifyDraft(path+'/configuration',project,template.option_id,1);
   const revision=await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID());
+  assert.deepEqual(revision.published.option,template);
+  const o=template, limits=o.limits;
+  assert.equal(revision.published.configuration_sha256,createHash('sha256').update(['harniqo.configuration.v2',
+    org,project,created.deployment_id,o.option_id,o.execution_target_id,o.harness_release_id,o.adapter_release_id,
+    o.image_digest,o.model,o.endpoint_ref,o.secret_ref,budget,limits.vcpus,limits.memory_mib,limits.disk_mib,
+    limits.wall_time_seconds,limits.max_output_bytes,false,'disabled',false].join('\n')).digest('hex'));
   const grant={principal_id:readerId,deployment_revision_id:revision.published.deployment_revision_id};
   assert.deepEqual((await get(await request(firstPath,managerToken))).members,[{principal_id:readerId}]);
   await get(await request(firstPath,readerToken),403);
@@ -239,6 +262,9 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const advance=async (action:string)=>(await host.query('SELECT harniqo.advance_preparation($1,$2,$3,NULL) AS ok',
       [queued.preparation_id,claim.lease_token,action])).rows[0].ok;
     assert.equal(await advance('bind'),true);
+    const guarded=await sql`UPDATE harniqo.run_targets SET accepts_files=true
+      WHERE deployment_revision_id=${grant.deployment_revision_id} RETURNING accepts_files`.execute(owner);
+    assert.deepEqual(guarded.rows,[{accepts_files:false}]);
     assert.equal(await advance('ready'),false,'binding alone cannot establish readiness');
   } finally {await host.end();}
   await configure('withdraw');

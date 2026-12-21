@@ -154,9 +154,17 @@ function configurationText(value: unknown, pattern: RegExp): string {
 function configurationOption(value: unknown): DeploymentConfigurationOption {
   const option = object(value);
   const limits = object(option.limits);
+  let policy: DeploymentConfigurationOption['tool_policy'];
+  if (option.tool_policy !== undefined) {
+    const t = object(option.tool_policy);
+    if (Object.keys(t).length !== 3 || typeof t.read_inputs !== 'boolean' || typeof t.clarify !== 'boolean'
+      || (t.write_output !== 'disabled' && t.write_output !== 'approval')) throw new WorkbenchError('invalid_workbench_response');
+    policy = { read_inputs:t.read_inputs, write_output:t.write_output, clarify:t.clarify };
+  }
   const model = configurationText(option.model, /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u);
   if (model.includes('://')) throw new WorkbenchError('invalid_workbench_response');
   return {
+    ...(policy ? {tool_policy:policy} : {}),
     option_id: identifier(option.option_id),
     execution_target_id: identifier(option.execution_target_id),
     harness_release_id: identifier(option.harness_release_id),

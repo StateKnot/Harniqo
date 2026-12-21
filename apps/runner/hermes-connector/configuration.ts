@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, realpath, stat, statfs } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -10,6 +11,7 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const sha = /^[a-f0-9]{64}$/u;
 const MiB = 1024 * 1024;
 export type MaterializedConfiguration = {
+  toolPolicy?: Readonly<{ read_inputs: boolean; write_output: 'disabled' | 'approval'; clarify: boolean }>;
   deploymentId: string; optionId: string; endpointRef: string; secretRef: string; adapterReleaseId: string;
   referenceDirectory: string; configurationSha256: string; diskMiB: number; maxOutputBytes: number;
 };
@@ -18,12 +20,27 @@ export function parseMaterialization(input: unknown): MaterializedConfiguration 
   const ids = ['deploymentId', 'optionId', 'endpointRef', 'secretRef', 'adapterReleaseId'] as const;
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw denied();
   const p = input as MaterializedConfiguration;
-  if (Object.keys(p).length !== 9 || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
+  const policy = p.toolPolicy;
+  if (policy !== undefined && (!policy || typeof policy !== 'object' || Array.isArray(policy)
+      || Object.keys(policy).length !== 3 || typeof policy.read_inputs !== 'boolean'
+      || typeof policy.clarify !== 'boolean' || !['disabled','approval'].includes(policy.write_output))) throw denied();
+  if (Object.keys(p).length !== (policy ? 10 : 9) || !ids.every(k => typeof p[k] === 'string' && uuid.test(p[k]))
       || typeof p.referenceDirectory !== 'string' || !isAbsolute(p.referenceDirectory)
       || typeof p.configurationSha256 !== 'string' || !sha.test(p.configurationSha256)
       || !Number.isSafeInteger(p.diskMiB) || p.diskMiB < 1024 || p.diskMiB > 10485760
       || !Number.isSafeInteger(p.maxOutputBytes) || p.maxOutputBytes < 1 || p.maxOutputBytes > 1099511627776) throw denied();
-  return Object.freeze({ ...p });
+  return Object.freeze({ ...p, ...(policy ? {toolPolicy:Object.freeze({...policy})} : {}) });
+}
+
+// Keep the framing in sync with harniqo.configuration_digest. Both host and guest
+// reconstruct the same snapshot from the actual resources before accepting it.
+export function configurationDigest(p: MaterializedConfiguration, b: ConnectorBinding,
+  image: string, model: string, cpu: number, memory: number, deadlineSeconds: number): string {
+  const t = p.toolPolicy;
+  return createHash('sha256').update([t ? 'harniqo.configuration.v2' : 'harniqo.configuration.v1',
+    b.organizationId,b.projectId,p.deploymentId,p.optionId,b.executionTargetId,b.harnessReleaseId,
+    p.adapterReleaseId,image,model,p.endpointRef,p.secretRef,b.budgetPolicyId,cpu,memory,p.diskMiB,
+    deadlineSeconds,p.maxOutputBytes,...(t ? [t.read_inputs,t.write_output,t.clarify] : [])].join('\n')).digest('hex');
 }
 
 async function privateFile(path: string, read: boolean) {
@@ -80,7 +97,8 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     privateFile(keyFile, false),
   ]);
   const model = JSON.parse(modelText) as Record<string, unknown>;
-  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2)
+  if (!model || Object.keys(model).length !== (workspaceGateway ? 3 : 2) + (p.toolPolicy ? 1 : 0)
+      || !isDeepStrictEqual(model.tool_policy,p.toolPolicy) || typeof facts.image !== 'string'
       || (workspaceGateway && model.tool_step_protocol !== 1) || typeof model.model !== 'string'
       || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(model.model) || model.model.includes('://')
       || model.base_url !== base.trim() || typeof model.base_url !== 'string'
@@ -111,9 +129,7 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
   }
   if (!mounts.some(m => m.Destination === '/data/workspace' && m.RW) || !mounts.some(m => m.Destination === '/data/hermes' && m.RW)
       || [...devices.values()].reduce((sum, n) => sum + n, 0n) > BigInt(p.diskMiB) * BigInt(MiB)) throw denied();
-  const digest = createHash('sha256').update(['harniqo.configuration.v1', b.organizationId, b.projectId,
-    p.deploymentId, p.optionId, b.executionTargetId, b.harnessReleaseId, p.adapterReleaseId, facts.image,
-    model.model, p.endpointRef, p.secretRef, b.budgetPolicyId, cpu, memory, p.diskMiB, runDeadlineMs / 1000, p.maxOutputBytes].join('\n')).digest('hex');
+  const digest = configurationDigest(p,b,facts.image,model.model,cpu,memory,runDeadlineMs/1000);
   if (digest !== p.configurationSha256) throw denied();
   return digest;
 }
