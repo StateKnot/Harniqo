@@ -52,7 +52,9 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.deepEqual(m.blockers,[]);
     assert.equal(m.trials.length,180);
     assert.equal(m.eligible,120);
-    assert.ok(m.tasks.every(t=>t.id===null));
+    assert.ok(m.tasks.every(t=>t.id===null && !!t.version_id && !!t.version_sha256));
+    const unpinned=planTrials(draft,[{...m.tasks[0]!,version_sha256:null}],m.candidates);
+    assert.ok(unpinned.trials.every(t=>t.issues.includes('verifier')));
     assert.doesNotMatch(JSON.stringify(m),/orders\.txt|East=|base64|secret_ref/);
     assert.equal(m.trials.filter(t=>t.candidate===3 && t.issues.includes('configuration')).length,60);
     // Count the fully compatible matrix separately from the intentionally unbound target.
@@ -221,6 +223,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const stored=await exchange();
     assert.equal(stored.disposition,'confirmed');
     assert.equal(stored.receipt.state,'cancelled');
+    assert.equal((await db.query('SELECT FROM harniqo.verification_attempts WHERE run_id=$1',[first.run_id])).rowCount,0);
     assert.equal(stored.receipt.attempt_id,issued.attempt_id);
     assert.equal(stored.receipt.schema_version,'ATIF-v1.8');
     assert.equal(stored.issued_at.getTime(),issued.issued_at.getTime());

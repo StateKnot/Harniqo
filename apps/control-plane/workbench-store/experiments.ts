@@ -20,8 +20,10 @@ const projection=sql`author_id,manifest,to_char(created_at AT TIME ZONE 'UTC','Y
 function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   const issues=new Set(c.issues);
   const pin=c.pin;
-  // Referenced grading packages need a separately authorized verifier release.
-  if(task.version_id) issues.add('verifier');
+  // Inline algorithms receive a platform release pin at plan time. External
+  // grading packages remain ineligible until a project release is authorized.
+  if(!task.version_id||!task.version_sha256||!['exact_text','artifact_sha256'].includes(task.verifier))
+    issues.add('verifier');
   if(pin) {
     if(task.files && (!c.accepts_files || pin.tool_policy?.read_inputs===false || !pin.capabilities.includes('files')))
       issues.add('files');

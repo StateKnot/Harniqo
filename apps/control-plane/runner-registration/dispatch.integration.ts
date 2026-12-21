@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verifyGrading} from '../workbench-store/verification.integration.ts';
 import { manifestHash } from '../workbench-store/execution-manifest.ts';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { Pool,PoolClient } from 'pg';
@@ -60,13 +61,20 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
     await owner.query('SELECT organization_id,project_id,principal_id,prompt,input_snapshot_id FROM harniqo.runs WHERE id=$1',[id])).rows[0];
   const files=(await owner.query(`SELECT u.filename,u.size_bytes::int,u.sha256 FROM harniqo.input_snapshot_files f
     JOIN harniqo.workbench_uploads u ON u.id=f.file_id WHERE f.snapshot_id=$1 ORDER BY f.ordinal`,[snapshot])).rows;
+  const spec={kind:'exact_text',expected:'已完成 📦'};
+  const condition='去除首尾空白后逐字匹配';
+  const pin=(await owner.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'exact_text'=ANY(kinds)")).rows[0];
+  const task={input_sha256:manifestHash([prompt,files]),verifier:spec.kind,verifier_sha256:manifestHash([condition,spec]),
+    version_id:pin.id,version_sha256:pin.program_sha256};
   const body={platform_epoch:epoch,budget:{spend:{currency:'USD'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
-    dataset:{id:dataset},tasks:[{input_sha256:manifestHash([prompt,files])}],
+    dataset:{id:dataset},tasks:[task],
     candidates:[{pin:{harness:'hermes',harness_version:'fixture',limits:{wall_time_seconds:60}}}],
     trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]};
   await owner.query(`INSERT INTO harniqo.dataset_versions
     (organization_id,project_id,author_id,id,name,license,confidential,version,sha256,task_count)
     VALUES($1,$2,$3,$4,$5,'MIT',false,1,$6,1)`,[org,project,actor,dataset,eid,randomBytes(32).toString('hex')]);
+  await owner.query(`INSERT INTO harniqo.dataset_material(organization_id,project_id,id,samples,document)
+    VALUES($1,$2,$3,$4,$5)`,[org,project,dataset,JSON.stringify([task]),{tasks:[{success_condition:condition,verifier:spec}]}]);
   await owner.query(`INSERT INTO harniqo.experiment_manifests
     (organization_id,project_id,author_id,id,dataset_id,request_key,manifest)
     VALUES($1,$2,$3,$4,$5,$6,$7)`,[org,project,actor,eid,dataset,randomUUID(),{
@@ -221,5 +229,6 @@ export async function verifyDispatchRecovery(env: Setup) {
   assert.equal(receipt.output_sha256,createHash('sha256').update(output).digest('hex'));
   assert.equal((await env.history(bound.runId)).output?.text,output);
   assert.doesNotMatch(JSON.stringify(receipt),/已完成/);
+  await verifyGrading(owner,bound.runId,bound.attemptId);
   console.log(JSON.stringify({scope:'Harbor Runner result',outputVerified:true,receipt:receipt.schema_version}));
 }
