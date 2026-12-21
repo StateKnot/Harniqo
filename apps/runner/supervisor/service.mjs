@@ -7,6 +7,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
+import { gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
@@ -47,7 +48,9 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
   const fixedBroker=openBroker(config.workspaceBroker);
   const managed=await managedReader(config);
   const connectors = await openTargets(config);
-  const state = await openState(config.stateDirectory,pin);
+  const verification=config.verification;
+  const state = await openState(config.stateDirectory,verification ? JSON.stringify(['grading',pin,verification.runnerId]) : pin);
+  let grading;
   const jobs = new Map();
   let identity, handshaken=false, authFailure=false, claiming;
   let rotation;
@@ -215,24 +218,34 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     }
   }
   async function refresh() {
+    const prior=identity;
     rotation=ensureIdentity(state,post,config.tokenFile,signal).then(next=>{identity=next;});
     try { await rotation; } finally { rotation=undefined; }
-    const metadata = await call('/runner/v1/handshakes',{component:'runner',build_id:config.buildId,
-      software_version:'0.1.0',supported_contract_versions:[contractVersion]});
-    if (!validateMetadata(metadata) || metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch
-      || metadata.selected_contract_version!==contractVersion) { authFailure=true; throw Error('unexpected_platform'); }
-    const capacity=managed ? await managed(identity.runner_id,connectors,state,scheduled) : connectors.size;
+    if (grading && verification.runnerId!==identity.runner_id) throw Error('unexpected_runner_identity');
+    if (!grading || !handshaken || prior?.certificate_pem!==identity.certificate_pem) {
+      const metadata = await call('/runner/v1/handshakes',{component:'runner',build_id:config.buildId,
+        software_version:'0.1.0',supported_contract_versions:[contractVersion]});
+      if (!validateMetadata(metadata) || metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch
+        || metadata.selected_contract_version!==contractVersion) { authFailure=true; throw Error('unexpected_platform'); }
+    }
+    const capacity=grading?.capacity ?? (managed ? await managed(identity.runner_id,connectors,state,scheduled) : connectors.size);
     await call('/runner/v1/heartbeats',{capacity,build_id:config.buildId});
     handshaken=true;
     authFailure=false;
   }
   let refreshAfter=0, refreshing;
   try {
+    if (verification) grading=await gradingPool(config,state);
     if (managed && state.value('identity')) await managed(state.value('identity').runner_id,connectors,state,scheduled);
     while (!signal.aborted) {
       if (!refreshing && Date.now()>=refreshAfter) {
         refreshing=refresh().catch(error=>{ handshaken=false; authFailure ||= authDenied(error); scheduled(error); })
           .finally(()=>{refreshAfter=Date.now()+4000; refreshing=undefined;});
+      }
+      if (grading) {
+        grading.tick({post:call,signal,online:handshaken,onIssue,scheduled});
+        await delay(850,undefined,{signal}).catch(()=>{});
+        continue;
       }
       for (const {assignment,local} of state.assignments()) {
         if (!jobs.has(assignment.id)) jobs.set(assignment.id,advance(assignment,local)
@@ -243,7 +256,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       await delay(850,undefined,{signal}).catch(()=>{});
     }
   } finally {
-    await Promise.allSettled([refreshing,claiming,...jobs.values()]);
+    await Promise.allSettled([refreshing,claiming,grading?.close(),...jobs.values()]);
     state.close();
   }
 }

@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `092-verification-leases.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `093-verification-recovery.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -535,6 +535,6 @@ Each page carries a new timestamp and whole-experiment totals. Use the latest su
 
 ### Independent grading
 
-Apply `091-verification.sql` and `092-verification-leases.sql` together after 090 with experiment admission paused. Back up grading versions, attempts, slots, leases and results together with experiment manifests and candidate assets. Existing unpinned plans do not acquire a new scoring rule.
+Apply `091-verification.sql`, `092-verification-leases.sql` and `093-verification-recovery.sql` together after 090 with experiment admission paused. Back up grading versions, attempts, slots, leases and results together with experiment manifests and candidate assets. Existing unpinned plans do not acquire a new scoring rule.
 
-The [grading API](../../packages/contracts/README.md#独立评分接口) requires a separate enrolled Runner pool, dedicated Broker key and single-use workspace and resource IDs. Only the trusted provisioning operator can bind clean VM slots. Never share candidate disks or keys. Lease expiry does not prove the guest stopped. Keep unresolved resources reserved pending signed stop evidence. The VM provisioning and execution path is still under development. Leave grading slots unprovisioned on live installations until it is available.
+The [grading API](../../packages/contracts/README.md#独立评分接口) requires a separate enrolled Runner pool, dedicated Broker key and single-use workspace and resource IDs. Only the trusted provisioning operator can bind clean VM slots. Never share candidate disks or keys. Lease expiry does not prove the guest stopped. Keep unresolved resources reserved pending signed stop evidence. Follow the [dedicated grading VM procedure](../runner/grading.md) for provisioning, socket activation and recovery. Real isolation and capacity remain pending acceptance.

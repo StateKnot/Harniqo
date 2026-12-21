@@ -1,0 +1,55 @@
+# M6-05 专用评分 VM
+
+开发实现，生产隔离和容量尚待集中验收。依赖现有 [Broker 服务](../../apps/runner/resource_broker/SERVICE.md)、[独立服务账号](IDENTITIES.md)、[Runner 注册](supervisor.md)及 [Ubuntu 受信基础镜像](../../scripts/qualification/README.md)。使用同一固定发行目录下的 Node 24、Ubuntu 24.04 系统 Python、qemu-img、cloud-localds 与 ACL 工具。部署前检查 `df -k`。每个资源独占 8 GiB 预分配 raw 磁盘，转换时还需要基础镜像副本空间。不要在开发机上启动生产评分。
+
+## 1. 配置一次性资源组
+
+在独立于候选的 Broker 配置中指定专用 issuer 和独立 journal key。Broker 与 Supervisor 使用不同服务账号。按上述服务文档准备可信配置、IPC 目录和最小授权。仅允许一个专用 Supervisor peer，给每个资源分配项目所属的 organization UUID、唯一 workspace UUID 和 `ensure,observe,revoke`。同一组只服务一个组织和一个项目。设置 `lease.max_seconds=130`、`max_clock_skew_seconds=5`。平台票据固定最长 120 秒，Supervisor 提前 10 秒结束评分等待并请求停机。除非平台确认收到了停机证明，超时后仍占用资源。
+
+- `images_root` 指向项目 `images/vm/instances/<独立批次>`，`channel_root` 指向无空格的独立短目录。两者由 Broker 拥有，QEMU 获得必要的遍历权限。基础镜像位于项目 `images/vm/base/ubuntu/noble/amd64/<source_base_sha256>.qcow2`。使用已校验签名和来源的固定摘要。
+- 模板固定 `resource_profile=sealed-raw8g-q35-limited-v2`，无 network。`disk` 和 `seed` 分别为 `<images_root>/<resource_id>/active.raw` 和同目录 `seed.iso`。`channel` 和 `console` 指向 `channel_root` 直属、唯一且尚未占用的 Unix 套接字路径。每个模板使用自己的 UUID、template_id 和 libvirt 名称。
+- Supervisor 与 Broker 必须能访问各自所需的固定目录。Runner 在 `/opt/harniqo` 下运行，无需读取镜像和 Broker 私钥。平台 Runner API 通过 `HARNIQO_VM_BROKER_KEYS_FILE` 选择与 Broker 匹配的签发密钥。普通客户端沿用工作台的 HTTP 或 HTTPS 地址。
+
+## 2. 准备和登记
+
+以专用 Broker 账号运行准备命令。`OUT` 是该账号独占的绝对目录（0700）。`CATALOG` 及 `CATALOG_SHA` 须通过已有的不可变服务配置校验。先生成服务定义。
+
+```sh
+python3 -I -B scripts/deploy/grading_slot.py units \
+  --catalog "$CATALOG" --sha256 "$CATALOG_SHA" --output "$OUT"
+```
+
+由管理员检查和安装生成的 systemd 单元，先启动本批次的 `harniqo-grade-*.socket` 和 `harniqo-console-*.socket`。每个 socket 由 Broker 拥有，仅向 libvirt-qemu 增加指定访问权限。保持这些单元运行，套接字的 inode 将进入签名配置。暂不启动 Supervisor。
+
+```sh
+python3 -I -B scripts/deploy/grading_slot.py build \
+  --catalog "$CATALOG" --sha256 "$CATALOG_SHA" --output "$OUT" \
+  --resource-id "$RESOURCE" --project-id "$PROJECT" --platform-epoch "$EPOCH"
+```
+
+逐个准备模板。脚本拒绝覆盖已存在的实例目录。仅向对应 Supervisor 私密交付 `<resource_id>.key` 和 `.slot.json`。把密钥放到 `/etc/harniqo-grading/<resource_id>.key`，所有者为 Supervisor，模式 0600。评分程序和每台机器的独立通道密钥写入只读 seed。禁止上传 seed、密钥和原始评分输入。
+
+确认所有模板已就绪后按 Broker 说明首次初始化全新资源组，启动独立的 serve 和 watch。先准备好 Supervisor 配置与私有状态目录。最后使用 [runner-enroll](../workbench/runner-api.md) 登记独立 Runner，记录返回的 ID，首次注册要在五分钟内完成。评分 Supervisor 必须使用自己的票据和持久状态。
+
+仅向控制面交付 `.route.json`。以迁移角色使用已配置的 Broker 密钥清单登记。相同绑定可重放，不能替换工作区、程序摘要或跨项目重用。
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-grading "$ROUTE_FILE" "$RUNNER"
+```
+
+Supervisor 的 `/etc/harniqo-grading/config.json` 使用 [Supervisor 配置](supervisor.md)中的平台、组织、项目、执行目标、证书、票据和构建字段。指定 `stateDirectory=/var/lib/harniqo-grading`、`targets=[]`，省略 `workspaceBroker` 与 `managedWorkspaces`。添加 `verification` 对象：
+
+| 字段 | 值 |
+| --- | --- |
+| runnerId | 注册时取得的独立 Runner UUID |
+| capacity | 同时运行的上限，不超过注册配额和 slots 长度 |
+| broker | 包含 directory、uid、gid 的固定 Broker IPC 配置 |
+| slots | 将每份私有 .slot.json 原样作为一个数组元素，最多 64 个 |
+
+配置文件归 Supervisor 私有。启动 `harniqo-grading.service`。只有 Supervisor 使用 mTLS 与控制面通信，Guest 没有网卡。输入经专用 virtio 通道传输，每次启动发送随机挑战，以每台 VM 的密钥认证对端和消息。流式文件完整收到并通过摘要核对后才发送结束标志。控制台输出有界且丢弃。
+
+## 3. 停机、恢复和保留
+
+SQLite 只记录请求 ID、绑定、启动意图、评分回执和停机证明，不保存答案或文件。进程重启后按同一请求恢复，已有启动意图就只做撤销和结算。缺失报告、迟到停机和未派发证明产生评分异常。无有效证明时保留原租约，核对 Broker 状态。不要另起第二台 VM 或手工删除账本。
+
+一次性磁盘在停机后退出调度，保留给受控清理。新资源使用新目录、工作区、UUID 和密钥。整个批次的资源全部完成确认后，才能停用该组的 socket 并在满足证据留存要求后按授权回收。变更或重建 socket、磁盘或 seed 都会改变已登记的物理身份。发生主机重启或目录丢失时，保留原 journal 与资源，按故障恢复流程核对。不可通过覆盖旧配置、清空状态或复用候选磁盘恢复。实际 KVM 启停、主机故障及多批次补充能力仍须集中验证。

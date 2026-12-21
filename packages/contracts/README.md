@@ -295,6 +295,6 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 所有请求均通过 Runner mTLS 发送 POST。保留 `build_id`，不携带用户令牌。`verification_attempt_id` 独立于候选 Attempt 和 Trial。材料、答案及候选文件仅在有效租约下读取，禁止记录请求或响应正文。
 
-1. `/runner/v1/verifications:claim` 提交 `request_id` 和专用 `resource_id`。无可领任务返回 204。响应不确定时重用相同请求与资源。校验组织、项目、评分版本和 Broker 指派，保存租约中的身份、输出摘要和可空的文件摘要，以便材料交付中断时报告异常。
+1. `/runner/v1/verifications:claim` 提交 `request_id` 和专用 `resource_id`。无可领任务返回 204。响应不确定时重用相同请求与资源。未结算的过期请求只返回原时间戳的票据，用于撤销与核对。过期后禁止再次启动或读取材料。校验组织、项目、评分版本和 Broker 指派，保存租约中的身份、输出摘要和可空的文件摘要，以便材料交付中断时报告异常。
 2. `/runner/v1/verifications/{verification_attempt_id}/material` 读取冻结规则和候选输出。文件元数据存在时从同一路径的 `artifact` 读取原始字节。只提交构建标识。拒绝自选路径和对象键。传输中断必须丢弃不完整内容。
 3. `/runner/v1/verifications/{verification_attempt_id}/complete` 提交 `proof` 与 `report`。证据必须匹配资源、签发方、工作区、代次和评分身份。无下发证明、超期停机或资源已停用时只能首次写入评分异常。原样重放已提交的签名与报告返回原结果，更改内容会被拒绝。

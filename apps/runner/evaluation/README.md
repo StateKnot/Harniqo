@@ -60,4 +60,4 @@ HARNIQO_TEST_HARBOR_PYTHON="$base/env/bin/python" node --test apps/control-plane
 
 评分进程以 `python3 -I -B -S verifier.py` 启动。标准输入首行为含换行最多 4 MiB 的 UTF-8 JSON，内容遵循 `RunnerVerificationMaterial`。后面紧接已绑定文件的原始字节（最多 64 MiB），最后关闭写端。禁止传候选工作区、文件路径、凭据或对象存储定位符。标准输出只返回一份 `{result,reason}`。评分器校验程序、规则和输入摘要。通过记 1，任务失败记 0，`verifier_error` 不记分。未得到完整报告时，Runner 须按租约绑定报告 `VERIFIER_UNAVAILABLE`，保留停机证明。
 
-[Runner 接口](../../../packages/contracts/README.md#独立评分接口)只对专用身份开放。开发回归在本机隔离 Python 进程读取合成数据，使用真实数据库和受控签名。禁止通过本机子进程运行生产评分。专用虚拟机调度、无网络镜像、实际停机和回收仍待接入。
+[Runner 接口](../../../packages/contracts/README.md#独立评分接口)只对专用身份开放。开发回归在本机隔离 Python 进程读取合成数据，使用真实数据库和受控签名。禁止通过本机子进程运行生产评分。[专用评分 Supervisor 和镜像准备](../../../deploy/runner/grading.md)已接入。真实 KVM 隔离、停机与回收待集中验收。

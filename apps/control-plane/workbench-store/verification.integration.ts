@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {claimVerification,verificationMaterial,finishVerification,type GradingRunner} from '../runner-registration/verification.ts';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
@@ -40,12 +41,18 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     VALUES($1,$2,$3,$4,$5,1,$6,$7,'grading fixture',clock_timestamp()+interval '5 minutes',gen_random_uuid(),
       $6,$8,$9,1,clock_timestamp()+interval '60 seconds') RETURNING runner_id`,
     [org,project,randomUUID(),randomUUID(),candidate.epoch,sha(randomBytes(32)),verifier.fp,verifier.build,verifier.policy])).rows[0].runner_id;
-  const bind=(rid:string)=>db.query(`INSERT INTO harniqo.verification_slots(resource_id,workspace_id,runner_id,
-    revision_id,template_id,configuration_sha256,issuer_id,recovery_generation) VALUES($1,$2,$3,$4,'grading',$5,$6,1)`,
-    [resource,randomUUID(),rid,revision,sha(randomBytes(32)),issuer]);
+  const {registerGradingSlot}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
+  const binding={organization_id:org,project_id:project,platform_epoch:candidate.epoch,
+    resource_id:resource,workspace_id:randomUUID(),revision_id:revision,template_id:'grading',
+    configuration_sha256:sha(randomBytes(32)),program_sha256:sha(await readFile(script)),issuer_id:issuer,recovery_generation:1};
+  const bind=(rid:string,patch={})=>registerGradingSlot(db,{...binding,runner_id:rid,...patch},keys);
   const previous=(await db.query('SELECT runner_id FROM harniqo.runner_registrations WHERE fingerprint=$1',[candidate.fp])).rows[0].runner_id;
   await assert.rejects(bind(previous),{code:'HQ409'});
-  await bind(await register());
+  const registered=await register();
+  await assert.rejects(bind(registered,{project_id:randomUUID()}),/GRADING_BINDING_CONFLICT/);
+  await assert.rejects(bind(registered,{program_sha256:sha(randomBytes(32))}),/GRADING_BINDING_CONFLICT/);
+  assert.deepEqual(await bind(registered),await bind(registered));
+  await assert.rejects(bind(registered,{workspace_id:randomUUID()}),/GRADING_BINDING_CONFLICT/);
   await assert.rejects(claimVerification(candidate,req,resource,keys),{code:'42501'});
   await assert.rejects(verificationMaterial(verifier,id),{code:'42501'});
   const [reservation,replay]=await Promise.all([claimVerification(verifier,req,resource,keys),claimVerification(verifier,req,resource,keys)]);
@@ -58,6 +65,16 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.equal(await claimVerification(verifier,randomUUID(),resource,keys),null);
   await assert.rejects(verificationMaterial(candidate,id),{code:'42501'});
   await assert.rejects(verificationMaterial(verifier,attemptId),{code:'42501'});
+  // Recreate lost delivery after expiration, then restore the fixture clock.
+  await db.query("UPDATE harniqo.verification_leases SET expires_at=clock_timestamp()-interval '2 seconds',"+
+    "claims=jsonb_set(claims,'{expires_at}',to_jsonb(floor(extract(epoch FROM clock_timestamp()))::bigint-2)) WHERE resource_id=$1",[resource]);
+  const expired=await claimVerification(verifier,req,resource,keys);
+  assert.ok(expired && Number(expired.broker_lease.claims.expires_at)*1000<Date.now());
+  assert.equal(expired.owner.verification_attempt_id,id);
+  await post(path+'material',{},403);
+  const until=reservation.broker_lease.claims.expires_at;
+  await db.query("UPDATE harniqo.verification_leases SET expires_at=to_timestamp($2::bigint),"+
+    "claims=jsonb_set(claims,'{expires_at}',to_jsonb($2::bigint)) WHERE resource_id=$1",[resource,until]);
   const material=await verificationMaterial(verifier,id);
   assert.deepEqual(await post(path+'material'),material);
   await post('/'+attemptId+'/material',{},403);

@@ -9,6 +9,7 @@ const fields = (record,names) => record && typeof record === 'object' && !Array.
   && Object.keys(record).length === names.length && names.every(name => Object.hasOwn(record,name));
 
 export async function manageVmRoute(client, action, spec, keysPath) {
+  if (action === 'runner-vm-grading') return registerGradingSlot(client,spec,await loadVmKeys(keysPath));
   if (action === 'runner-vm-preparer') {
     const { rows } = await client.query('SELECT harniqo.register_vm_preparer($1::jsonb) AS id',[JSON.stringify(spec)]);
     return { runnerId: rows[0].id, slots: spec.slots };
@@ -47,4 +48,25 @@ export async function manageVmRoute(client, action, spec, keysPath) {
     [spec.resource_id,...names.map(name=>limits[name])]);
   if (gateway.rowCount!==1) throw new Error('VM_GATEWAY_LIMIT_CONFLICT');
   return {routeId:rows[0].id,resourceId:spec.resource_id,modelLimits:limits};
+}
+export async function registerGradingSlot(client,spec,keys) {
+  const ids=['organization_id','project_id','platform_epoch','runner_id','resource_id','workspace_id','revision_id'];
+  if (!fields(spec,[...ids,'template_id','configuration_sha256','program_sha256','issuer_id','recovery_generation']) ||
+      !ids.every(k=>uuid(spec[k])) || !digest(spec.program_sha256) || !digest(spec.configuration_sha256) ||
+      !digest(spec.issuer_id) || !keys.has(spec.issuer_id) || typeof spec.template_id!=='string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u.test(spec.template_id) ||
+      !Number.isSafeInteger(spec.recovery_generation) || spec.recovery_generation<1) throw Error('INVALID_GRADING_SLOT');
+  const result=await client.query(`INSERT INTO harniqo.verification_slots AS s
+    (runner_id,resource_id,workspace_id,revision_id,template_id,configuration_sha256,issuer_id,recovery_generation)
+    SELECT r.runner_id,$5,$6,v.id,$8,$9,$10,$11
+      FROM harniqo.runner_registrations r CROSS JOIN harniqo.verifier_revisions v
+      WHERE (r.organization_id,r.project_id,r.platform_epoch,r.runner_id)=($1,$2,$3,$4)
+      AND r.revoked_at IS NULL AND (v.id,v.program_sha256)=($7,$12)
+    ON CONFLICT(resource_id) DO UPDATE SET enabled=true WHERE s.enabled AND
+      (s.runner_id,s.workspace_id,s.revision_id,s.template_id,s.configuration_sha256,s.issuer_id,s.recovery_generation)=
+      (EXCLUDED.runner_id,EXCLUDED.workspace_id,EXCLUDED.revision_id,EXCLUDED.template_id,EXCLUDED.configuration_sha256,
+       EXCLUDED.issuer_id,EXCLUDED.recovery_generation)`,
+    [...ids.map(name=>spec[name]),spec.template_id,spec.configuration_sha256,spec.issuer_id,spec.recovery_generation,spec.program_sha256]);
+  if(result.rowCount!==1) throw Error('GRADING_BINDING_CONFLICT');
+  return {resourceId:spec.resource_id,runnerId:spec.runner_id};
 }

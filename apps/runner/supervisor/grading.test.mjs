@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {mkdtemp,realpath,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {openState} from './state.mjs';
+import {advanceGrading} from './grading.mjs';
+
+const sha=x=>createHash('sha256').update(x).digest('hex');
+const program='548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44';
+const id=randomUUID;
+const guest=fileURLToPath(new URL('../evaluation',import.meta.url));
+
+async function fixture(t,{file=false,badKey=false,truncate=false}={}) {
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-grading-')));
+  let state=await openState(dir,'verification');
+  const children=[];
+  t.after(async()=>{
+    for (const child of children) if (child.exitCode===null) child.kill();
+    state.close();await rm(dir,{recursive:true,force:true});
+  });
+  const config={organizationId:id(),projectId:id(),buildId:'test'};
+  const slot={resource_id:id(),workspace_id:id(),template_id:'grading',configuration_sha256:sha('cfg'),
+    recovery_generation:1,revision_id:'c346725f-3f64-4444-b3c8-55727dadc009',program_sha256:program,key:randomBytes(32)};
+  const {resource_id,workspace_id,template_id,configuration_sha256,recovery_generation}=slot;
+  const owner={kind:'verification_attempt',trial_id:id(),verification_attempt_id:id()};
+  const now=Math.floor(Date.now()/1000);
+  const fields={resource_id,workspace_id,template_id,configuration_sha256,recovery_generation,generation:1,
+    organization_id:config.organizationId,attempt_id:owner.verification_attempt_id};
+  const claims={...fields,issued_at:now,expires_at:now+120,signature:sha('ticket')};
+  const proof={...fields,method:'libvirt_destroy_then_absent',confirmed_at:now+2,signature:sha('proof')};
+  const output='response',bytes=randomBytes(175003);
+  const verifier=file?{filename:'report.txt',kind:'artifact_sha256',sha256:sha(bytes)}:{expected:output,kind:'exact_text'};
+  const material={owner,verifier_revision_id:slot.revision_id,agent_attempt_id:id(),version_sha256:program,kind:verifier.kind,
+    success_condition:'private-condition',verifier,verifier_sha256:sha(JSON.stringify(['private-condition',verifier])),
+    output,output_sha256:sha(output),artifact:file?{filename:'report.txt',size_bytes:bytes.length,sha256:sha(bytes)}:null};
+  const lease={owner,scope:{organization_id:config.organizationId,project_id:config.projectId},
+    verifier_revision_id:slot.revision_id,agent_attempt_id:material.agent_attempt_id,output_sha256:material.output_sha256,
+    artifact_sha256:material.artifact?.sha256??null,broker_lease:{purpose:'assignment',claims}};
+  const calls=[],reports=[],issues=[],requests=[];
+  const channels={arm(){
+    const child=spawn(process.env.HARNIQO_TEST_PYTHON??'python3',['-B','-S','-c',
+      "import guest,sys,os,json;v=json.load(sys.stdin);guest.serve(os.fdopen(3,'r+b',buffering=0),bytes.fromhex(v['key']),v['resource'],guest.Path('verifier.py'),v['sha'])"],
+      {cwd:guest,stdio:['pipe','ignore','ignore','pipe'],env:{PATH:process.env.PATH}});
+    children.push(child);
+    child.stdin.end(JSON.stringify({key:(badKey?randomBytes(32):slot.key).toString('hex'),resource:resource_id,sha:program}));
+    return {promise:Promise.resolve(child.stdio[3]),close(){child.stdio[3].destroy();}};
+  }};
+  const broker=async(op,launch)=>{
+    assert.deepEqual(launch,claims);
+    calls.push(op);
+    if (op==='ensure') return {...fields,state:'running'};
+    assert.equal(op,'revoke');
+    return {...fields,state:'stopped',signed_stop:proof};
+  };
+  const post=async(path,body)=>{
+    if (path.endsWith(':claim')) {requests.push(body.request_id);return lease;}
+    assert.ok(path.includes(owner.verification_attempt_id));
+    if (path.endsWith('/material')) return material;
+    if (path.endsWith('/artifact')) return [bytes.subarray(0,7000),bytes.subarray(7000,truncate?-1:undefined)];
+    assert.ok(path.endsWith('/complete'));
+    assert.deepEqual(body.proof,proof);
+    reports.push(body.report);
+    return body.report.result;
+  };
+  const run=(overrides={})=>advanceGrading({config,state,slot,broker,channels,post,signal:AbortSignal.timeout(8000),
+    online:true,onIssue:code=>issues.push(code),...overrides});
+  const restart=async()=>{state.close();state=await openState(dir,'verification');};
+  return {calls,reports,issues,run,restart,broker,post,material,lease,proof,requests,claims,
+    journal:()=>state.value('grade:'+resource_id)};
+}
+
+for (const file of [false,true]) test('guest exchange and stopped-only replay for '+(file?'file':'text'),async t=>{
+  const f=await fixture(t,{file});
+  await assert.rejects(f.run({post:async(path,body)=>{
+    const value=await f.post(path,body);
+    if (path.endsWith('complete')) throw Error('ack_lost');
+    return value;
+  }}),/ack_lost/);
+  assert.equal(f.reports[0].result.outcome,'passed');
+  assert.doesNotMatch(JSON.stringify(f.journal()),/private-condition|report.txt|response/);
+  await f.restart();
+  await f.run();
+  await f.run();
+  assert.deepEqual(f.calls,['ensure','revoke']);
+  assert.deepEqual(f.reports,[f.reports[0],f.reports[0]]);
+  assert.equal(f.journal().done,true);
+});
+
+test('an uncertain claim reuses the request and a lost launch never reissues ensure',async t=>{
+  const f=await fixture(t);
+  await assert.rejects(f.run({post:async(...args)=>{await f.post(...args);throw Error('lost');}}),/lost/);
+  await f.restart();
+  await assert.rejects(f.run({broker:async(...args)=>{await f.broker(...args);throw Error('lost');}}),/lost/);
+  assert.equal(f.requests[0],f.requests[1]);
+  assert.equal(f.reports.length,0);
+  await f.restart();
+  await f.run({online:false});
+  assert.deepEqual(f.calls,['ensure','revoke','revoke']);
+  assert.equal(f.reports.length,0);
+  await f.run();
+  assert.equal(f.reports[0].result.outcome,'verifier_error');
+  assert.equal(f.reports[0].result.score,undefined);
+});
+
+test('expired claim recovered only to fence it, proof mismatch blocks settlement',async t=>{
+  const f=await fixture(t);
+  f.claims.issued_at-=150;f.claims.expires_at-=150;
+  const original=f.proof.attempt_id;
+  f.proof.attempt_id=id();
+  await assert.rejects(f.run(),/grading_binding_mismatch/);
+  assert.equal(f.reports.length,0);
+  f.proof.attempt_id=original;
+  await f.run();
+  assert.deepEqual(f.calls,['revoke','revoke']);
+  assert.equal(f.reports[0].reason,'VERIFIER_UNAVAILABLE');
+});
+
+for(const fault of ['key','short','material','late']) test('fail closed for '+fault,async t=>{
+  const f=await fixture(t,{file:true,badKey:fault==='key',truncate:fault==='short'});
+  if(fault==='material') f.material.agent_attempt_id=id();
+  if(fault==='late') f.proof.confirmed_at=f.claims.expires_at+1;
+  await f.run();
+  assert.deepEqual(f.calls,['ensure','revoke']);
+  assert.equal(f.reports[0].reason,'VERIFIER_UNAVAILABLE');
+});

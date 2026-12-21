@@ -258,11 +258,17 @@ export async function changeDeploymentPermission(client, args, approval = false)
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
-  if (['runner-vm-route','runner-vm-recover','runner-vm-preparer'].includes(seedPath)) {
+  if (['runner-vm-route','runner-vm-recover','runner-vm-preparer','runner-vm-grading'].includes(seedPath)) {
     stage = seedPath;
-    if (args.length !== 1) throw new Error('PRIVATE_VM_SPEC_REQUIRED');
+    const grading = seedPath === 'runner-vm-grading';
+    if (args.length !== (grading ? 2 : 1)) throw new Error('PRIVATE_VM_SPEC_REQUIRED');
     const { manageVmRoute } = await import('./vm-route.mjs');
     const spec = JSON.parse(await privateText(args[0]));
+    if (grading) {
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec) || Object.hasOwn(spec,'runner_id'))
+        throw new Error('INVALID_GRADING_SPEC');
+      spec.runner_id=args[1];
+    }
     return withMigrator(directory, client => manageVmRoute(client, seedPath, spec, process.env.HARNIQO_VM_BROKER_KEYS_FILE));
   }
   if (['runner-enroll', 'runner-revoke', 'runner-route'].includes(seedPath)) {
