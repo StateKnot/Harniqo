@@ -78,3 +78,9 @@ export function experimentFixture(org:string,project:string,revision:string,id:s
     blockers:[],sha256:h,
   }};
 }
+export function executionFixture(m:import('@harniqo/client/runtime').ExperimentManifest,
+  state:import('@harniqo/client/runtime').ExperimentProgress['state'],revision:number):import('@harniqo/client/runtime').ExperimentProgress {
+  return {experiment_id:m.draft.experiment_id,sha256:m.sha256,can_control:true,revision,state,
+    items:m.trials.map(t=>({ordinal:t.ordinal,state:t.issues.length?'incompatible':state==='cancelled'?'cancelled':'pending',
+      issue:t.issues[0]??null,session_id:null,run_id:null,attempt_id:null}))};
+}

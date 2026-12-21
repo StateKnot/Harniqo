@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture } from './comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -1024,6 +1024,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const keys:string[]=[];
   const bodies:unknown[]=[];
   let broken=false,allowed=true;
+  const commandKeys:string[]=[];
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
@@ -1039,6 +1040,15 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    if(p===path+'/'+manifest.draft.experiment_id+'/execution') {
+      if(init?.method!=='POST') return Response.json(executionFixture(manifest,'planned',0));
+      commandKeys.push(new Headers(init.headers).get('idempotency-key')!);
+      assert.deepEqual(JSON.parse(String(init.body)),{action:'start',revision:0,sha256:manifest.sha256});
+      const progress=executionFixture(manifest,'running',1);
+      if(commandKeys.length===1) throw Error('lost receipt');
+      if(broken) progress.items.pop();
+      return Response.json(progress);
+    }
     assert.equal(p,path);
     keys.push(new Headers(init!.headers).get('idempotency-key')!);
     bodies.push(JSON.parse(String(init!.body)));
@@ -1065,6 +1075,18 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.ok(keys[0] && keys[0]===keys[1]);
   assert.deepEqual(bodies,Array(2).fill({draft:manifest.draft,sha256:manifest.sha256}));
   assert.equal((await client.experiment(confirm)).ok,false);
+  const read={action:'progress',projectId:project,id:manifest.draft.experiment_id};
+  const control={...read,action:'control',command:{action:'start',revision:0,sha256:manifest.sha256}};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:executionFixture(manifest,'planned',0)});
+  assert.equal((await client.experiment({...control,id:revision})).ok,false);
+  assert.equal((await client.experiment({...control,command:{...control.command,sha256:'0'.repeat(64)}})).ok,false);
+  assert.deepEqual([...commandKeys],[]);
+  assert.equal((await client.experiment(control)).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(control)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(control),{ok:true,progress:executionFixture(manifest,'running',1)});
+  assert.ok(commandKeys[0] && commandKeys.length===3 && new Set(commandKeys).size===1);
   allowed=false;
   await client.dataset(directory);
   assert.equal((await client.experiment(preview)).ok,false);

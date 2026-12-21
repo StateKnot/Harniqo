@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
+import { useEffect,useRef,useState } from 'react';
+import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
 type Props={projectId:string;errorMessage:(code:string)=>string;denied:()=>void};
@@ -14,7 +14,78 @@ const blockers:Record<ExperimentManifest['blockers'][number],string>={
 const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
 const perPage=30;
 
-function Matrix({plan}:{plan:ExperimentManifest}) {
+type Action=ExperimentCommand['action'];
+const actions:Record<Action,string>={start:'启动实验',pause:'暂停派发',resume:'恢复派发',cancel:'取消实验'};
+const stages={planned:'未启动',running:'执行中',paused:'已暂停派发',cancelling:'正在等待停止确认',cancelled:'已取消',finished:'执行结束'};
+const states:Record<ExperimentProgress['items'][number]['state'],string>={
+  pending:'待派发',preparing:'准备中',incompatible:'不兼容',accepted:'已受理',queued:'排队中',provisioning:'分配环境',
+  running:'运行中',waiting_approval:'等待审批',waiting_input:'等待输入',stopping:'停止中',reconciling:'核对中',
+  succeeded:'运行成功',failed:'失败',cancelled:'已取消',
+};
+function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:ExperimentManifest}) {
+  const [progress,setProgress]=useState<ExperimentProgress>();
+  const [confirm,setConfirm]=useState<ExperimentCommand>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const seq=useRef(0);
+  const id=plan.draft.experiment_id;
+  async function load(command?:ExperimentCommand) {
+    const ticket=++seq.current;
+    if(command) {setBusy(true);setConfirm(undefined);}
+    try {
+      const result=await window.harniqo.experiment(command?{action:'control',command,projectId,id}:{action:'progress',projectId,id});
+      if(ticket!==seq.current) return;
+      if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        setError(result.error==='experiment_changed'?'实验状态已改变，请刷新后重试。':errorMessage(result.error));
+      } else if('progress' in result) {
+        setProgress(result.progress);setError('');
+      } else setError('未收到实验进度。');
+    } catch {
+      if(ticket===seq.current) setError('未收到回执，请刷新进度核对执行状态。');
+    } finally {if(ticket===seq.current) setBusy(false);}
+  }
+  const active=progress && ['running','paused','cancelling'].includes(progress.state);
+  useEffect(()=>{
+    void load();
+    return ()=>{seq.current++;};
+  },[id,projectId]);
+  useEffect(()=>{
+    if(!active||busy||confirm||error) return;
+    const timer=setTimeout(()=>void load(),3000);
+    return ()=>clearTimeout(timer);
+  },[progress,busy,confirm,error]);
+  const button=(action:Action)=>progress&&<button type="button" disabled={busy} onClick={()=>{
+    const command={action,sha256:plan.sha256,revision:progress.revision};
+    if(action==='cancel'||action==='start') setConfirm(command); else void load(command);
+  }}>{actions[action]}</button>;
+  const count=(...names:string[])=>progress?.items.filter(i=>names.includes(i.state)).length;
+  return <>
+    <section className="experiment-execution">
+      {progress&&<p role="status">{stages[progress.state]} · 计划 {progress.items.length} · 运行成功 {count('succeeded')}
+        {' · 失败 '}{count('failed')} · 已取消 {count('cancelled')} · 不兼容 {count('incompatible')}</p>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="actions">
+        {progress?.can_control && !confirm && !error && <>
+          {progress.state==='planned' && button('start')}
+          {progress.state==='running' && button('pause')}
+          {progress.state==='paused' && button('resume')}
+          {['running','paused'].includes(progress.state) && button('cancel')}
+        </>}
+        {confirm?<div>
+          <p>{confirm.action==='start'?'将按清单派发 '+plan.eligible+' 项试验，可能产生模型和环境费用。':
+            '将取消未派发项，并请求停止运行中的试验。已产生的用量仍会计费。'}</p>
+          <button type="button" onClick={()=>void load(confirm)}>确认{actions[confirm.action]}</button>
+          <button type="button" onClick={()=>setConfirm(undefined)}>返回</button>
+        </div>:<button type="button" disabled={busy} onClick={()=>void load()}>刷新进度</button>}
+      </div>
+      {active&&<p>暂停仅阻止新试验准入。已受理的运行继续执行，停止和核对期间仍占用名额。</p>}
+    </section>
+    <Matrix plan={plan} progress={progress}/>
+  </>;
+}
+
+function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentProgress|undefined}) {
   const [filter,setFilter]=useState<'all'|'incompatible'|'approval'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
@@ -55,11 +126,18 @@ function Matrix({plan}:{plan:ExperimentManifest}) {
       {ranges.length>1 && <label>页码<select value={page} onChange={e=>setPage(Number(e.currentTarget.value))}>
         {ranges.map(i=><option key={i} value={i}>{i+1} / {ranges.length}</option>)}
       </select></label>}
-      <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th></tr></thead>
+      <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
         <tbody>{rows.slice(page*perPage,(page+1)*perPage).map(t=><tr key={t.ordinal}>
           <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
+          {progress&&<td>{states[progress.items[t.ordinal-1]!.state]}
+            {progress.items[t.ordinal-1]!.issue&&<div>{progress.items[t.ordinal-1]!.issue}</div>}
+            {progress.items[t.ordinal-1]!.run_id&&<details><summary>运行标识</summary>
+              <p>Run {progress.items[t.ordinal-1]!.run_id}</p>
+              <p>Attempt {progress.items[t.ordinal-1]!.attempt_id??'待分配'}</p>
+            </details>}
+          </td>}
         </tr>)}</tbody>
       </table>
     </>}
@@ -93,7 +171,7 @@ function useExperiment({projectId,denied,errorMessage}:Props) {
     {issue&&<p role="alert">{issue}</p>}
     {busy&&<p role="status">正在核对实验…</p>}
     {saved&&<><p role="status">已保存实验清单 · {saved.draft.experiment_id}</p>
-      <Matrix key={saved.sha256} plan={saved}/></>}
+      <SavedExperiment key={saved.sha256} plan={saved} projectId={projectId} denied={denied} errorMessage={errorMessage}/></>}
   </>;
   return {act,busy,preview,page,feedback,reset:()=>{setIssue('');setPreview(undefined);setSaved(undefined);}};
 }

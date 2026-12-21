@@ -242,3 +242,12 @@ export const validExperimentDraft=contractValidator<ExperimentDraft>('Experiment
 export const validExperimentManifest=contractValidator<ExperimentManifest>('ExperimentManifest');
 export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
+export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
+export type ExperimentProgress={
+  experiment_id:string;sha256:string;revision:number;can_control:boolean;
+  state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
+  items:{ordinal:number;state:ComparisonProgress['items'][number]['state']|'incompatible';
+    session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null}[];
+};
+export const validExperimentCommand=contractValidator<ExperimentCommand>('ExperimentCommand');
+export const validExperimentProgress=contractValidator<ExperimentProgress>('ExperimentProgress');

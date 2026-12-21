@@ -276,7 +276,7 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal(recent.metrics[1]!.startup_ms,null);
     assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
     const checkDatasetMember=await verifyDatasets(env,project);
-    const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids);
+    const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids,provision.get(source.target.sid)!);
     const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
       SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);

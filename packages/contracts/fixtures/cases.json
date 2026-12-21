@@ -10444,6 +10444,74 @@
         ]
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "trial-execution-start",
+      "schema": "ExperimentCommand",
+      "valid": true,
+      "instance": {
+        "action": "start",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0
+      }
+    },
+    {
+      "id": "trial-execution-stale",
+      "schema": "ExperimentCommand",
+      "valid": false,
+      "instance": {
+        "action": "start",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": -1
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "trial-execution-action",
+      "schema": "ExperimentCommand",
+      "valid": false,
+      "instance": {
+        "action": "restart",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "trial-execution-progress",
+      "schema": "ExperimentProgress",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": true,
+        "state": "running",
+        "items": [
+          {
+            "ordinal": 1,
+            "state": "incompatible",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": "files"
+          }
+        ]
+      }
+    },
+    {
+      "id": "trial-execution-missing",
+      "schema": "ExperimentProgress",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": true,
+        "state": "running",
+        "items": []
+      },
+      "expected_keyword": "minItems"
     }
   ]
 }

@@ -6375,6 +6375,119 @@
         },
         "description": "Read the saved manifest including every incompatible trial."
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/execution": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "experiment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readExperimentProgress",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current experiment execution and trial identities.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the execution state of every planned trial."
+      },
+      "post": {
+        "operationId": "controlExperiment",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current experiment execution and trial identities.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Start, pause admission, resume or cancel an experiment at the observed command revision.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperimentCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -17864,6 +17977,156 @@
         "required": [
           "items",
           "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ExperimentCommand": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "cancel"
+            ]
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "action",
+          "sha256",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "ExperimentProgress": {
+        "type": "object",
+        "properties": {
+          "experiment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "can_control": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "planned",
+              "running",
+              "paused",
+              "cancelling",
+              "cancelled",
+              "finished"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ordinal": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "session_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "run_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "attempt_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "preparing",
+                    "accepted",
+                    "queued",
+                    "provisioning",
+                    "running",
+                    "waiting_approval",
+                    "waiting_input",
+                    "stopping",
+                    "reconciling",
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "incompatible"
+                  ]
+                },
+                "issue": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "ordinal",
+                "session_id",
+                "run_id",
+                "attempt_id",
+                "state",
+                "issue"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 4096
+          }
+        },
+        "required": [
+          "experiment_id",
+          "sha256",
+          "revision",
+          "can_control",
+          "state",
+          "items"
         ],
         "additionalProperties": false
       }

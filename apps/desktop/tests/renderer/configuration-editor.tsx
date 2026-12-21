@@ -7,7 +7,7 @@ import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-ac
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture } from '../comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1315,8 +1315,17 @@ async function configureDatasets() {
   const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false;
+  let execution=executionFixture(experiment.manifest,'planned',0);
   const extra:Partial<DesktopInterface>={
     experiment:async action=>{
+      if(action.action==='progress') return {ok:true,progress:execution};
+      if(action.action==='control') {
+        const c=action.command;
+        if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
+          throw Error('stale command');
+        execution=executionFixture(experiment.manifest,c.action==='pause'?'paused':c.action==='cancel'?'cancelled':'running',c.revision+1);
+        return {ok:true,progress:execution};
+      }
       if(action.action==='preview') {
         if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
           ||action.draft.max_runs!==180) throw Error('wrong experiment draft');
@@ -1387,6 +1396,19 @@ async function configureDatasets() {
   await until('ready to confirm',()=>textIncludes('确认保存实验'));
   click('确认保存实验');
   await until('experiment receipt',()=>confirmed && textIncludes('已保存实验清单') && !textIncludes('确认保存实验'));
+  await until('start available',()=>textIncludes('启动实验'));
+  click('启动实验');
+  await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
+  click('确认启动实验');
+  await until('started',()=>textIncludes('暂停派发'));
+  click('暂停派发');
+  await until('paused',()=>textIncludes('恢复派发'));
+  click('恢复派发');
+  await until('resumed',()=>textIncludes('执行中 · 计划 180') && execution.revision===3);
+  click('取消实验');
+  await until('cancel confirmation',()=>textIncludes('确认取消实验'));
+  click('确认取消实验');
+  await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();

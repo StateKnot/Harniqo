@@ -3,7 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -796,6 +796,11 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
+  private reviewedExperiments=new Map<string,{sha256:string;project:string;eligible:boolean[]}>();
+  private rememberExperiment(plan:ExperimentManifest) {
+    this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
+      eligible:plan.trials.map(t=>!t.issues.length)});
+  }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
@@ -856,6 +861,7 @@ export class DesktopWorkbench {
     this.accessToken = '';
     this.openedComparisons.clear();
     this.experimentPreview=undefined;
+    this.reviewedExperiments.clear();
     this.evaluationScopes.clear();
     this.datasetDraft=undefined;
     this.comparisonScopes.clear();
@@ -952,7 +958,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
-      if (path.endsWith('/experiments') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
+      if ((path.endsWith('/experiments') || (path.includes('/experiments/') && path.endsWith('/execution'))) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
       if (path.endsWith('/datasets') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('dataset_changed');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
       if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
@@ -1960,7 +1966,28 @@ export class DesktopWorkbench {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const experiment=await this.request(path+'/'+request.id,200);
         if(!validExperiment(experiment)||!matches(experiment.manifest)||experiment.manifest.draft.experiment_id!==request.id) throw bad();
+        this.rememberExperiment(experiment.manifest);
         return {experiment};
+      }
+      if(request.action==='progress'||request.action==='control') {
+        if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
+        const plan=this.reviewedExperiments.get(request.id);
+        if(!plan||plan.project!==projectPath(scope)) throw invalid();
+        const url=path+'/'+request.id+'/execution';
+        let progress:unknown;
+        if(request.action==='control') {
+          if(!scope.can_submit) throw new WorkbenchError('access_denied');
+          const command=request.command;
+          if(!validExperimentCommand(command)||command.sha256!==plan.sha256) throw invalid();
+          const key=['experiment',request.id,command.revision,command.action].join(':');
+          progress=await this.request(url,200,{method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
+            body:JSON.stringify(command)});
+        } else progress=await this.request(url,200);
+        if(!validExperimentProgress(progress)||progress.experiment_id!==request.id||progress.sha256!==plan.sha256
+          ||progress.items.length!==plan.eligible.length||progress.items.some((t,i)=>t.ordinal!==i+1 ||
+            (t.state==='incompatible')===plan.eligible[i] || (t.run_id && !t.session_id) || (t.attempt_id && !t.run_id)
+            || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
+        return {progress};
       }
       if(!scope.can_submit) throw new WorkbenchError('access_denied');
       const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
@@ -1985,6 +2012,7 @@ export class DesktopWorkbench {
         || projectPath(current.manifest.dataset)!==projectPath(scope)) throw invalid();
       const experiment=await post('',{draft:current.manifest.draft,sha256:current.manifest.sha256},current.key);
       if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)) throw bad();
+      this.rememberExperiment(experiment.manifest);
       if(this.experimentPreview===current) this.experimentPreview=undefined;
       return {experiment};
     });
@@ -1998,6 +2026,7 @@ export class DesktopWorkbench {
       if(request.action==='projects') {
         this.datasetDraft=undefined;
         this.experimentPreview=undefined;
+        this.reviewedExperiments.clear();
         this.evaluationScopes.clear();
         const query=directoryQuery(request.cursor??undefined);
         await this.negotiate();

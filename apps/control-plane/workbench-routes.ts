@@ -1,5 +1,6 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
-import type { CreateExperiment,ExperimentDraft } from '@harniqo/client/runtime';
+import { dispatchTrial,experimentExecution } from './workbench-store/experiment-dispatch.ts';
+import type { CreateExperiment,ExperimentDraft,ExperimentCommand } from '@harniqo/client/runtime';
 import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
@@ -56,6 +57,7 @@ const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'drainin
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
+const validateExperimentCommand=contractValidator<ExperimentCommand>('ExperimentCommand');
 const validateExperimentDraft=contractValidator<ExperimentDraft>('ExperimentDraft');
 const validateCreateExperiment=contractValidator<CreateExperiment>('CreateExperiment');
 const validateDataset=contractValidator<DatasetImport>('DatasetImport');
@@ -106,6 +108,7 @@ const responseValidators = {
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   ExperimentManifest:contractValidator('ExperimentManifest'),
+  ExperimentProgress:contractValidator('ExperimentProgress'),
   ExperimentPage:contractValidator('ExperimentPage'),
   Experiment:contractValidator('Experiment'),
   EvaluationProjects:contractValidator('EvaluationProjects'),
@@ -377,6 +380,15 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   const comparisonTimer=setInterval(dispatch,1500);
   comparisonTimer.unref();
   server.addHook('preClose',async()=>{closing=true;clearInterval(comparisonTimer);await comparing;});
+  let trials:Promise<void>|undefined;
+  const trialTimer=setInterval(()=>{
+    if(closing || trials) return;
+    trials=(async()=>{
+      for(let n=0;n<16 && !closing;n++) if(!await dispatchTrial(db,epoch,reserveAndEnqueue,options.assets)) break;
+    })().catch(()=>console.error('Trial queue unavailable, retrying.')).finally(()=>{trials=undefined;});
+  },1500);
+  trialTimer.unref();
+  server.addHook('preClose',async()=>{closing=true;clearInterval(trialTimer);await trials;});
   const directory=options.mcpDirectory;
   if(directory) {
     let running:Promise<unknown>|undefined;
@@ -493,6 +505,17 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope=scopeFor(principal(request),request.params);
     if(!validateCreateExperiment(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'Experiment',await createExperiment(db,scope,idempotencyKey(request),request.body,platform.platform_epoch));
+  });
+  const experimentExecutionPath=experiments+'/:experimentId/execution';
+  server.get<{Params:RouteParams}>(experimentExecutionPath,async(request,reply)=>{
+    return sendContract(reply,'ExperimentProgress',await experimentExecution(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),epoch));
+  });
+  server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:1024},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validateExperimentCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'ExperimentProgress',await experimentExecution(db,scope,identifier(request.params.experimentId),
+      epoch,{key:idempotencyKey(request),body:request.body}));
   });
   const datasets=projectRoute+'/datasets';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(datasets,async(request,reply)=>{

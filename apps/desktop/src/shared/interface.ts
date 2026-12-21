@@ -29,11 +29,14 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
+  | {action:'progress';projectId:string;id:string}
+  | {action:'control';projectId:string;id:string;command:import('@harniqo/client/runtime').ExperimentCommand}
   | {action:'list';projectId:string;cursor:string|null}
   | {action:'read';projectId:string;id:string}
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'>}
   | {action:'confirm';projectId:string;sha256:string};
 export type ExperimentResult =
+  | {progress:import('@harniqo/client/runtime').ExperimentProgress}
   | {page:import('@harniqo/client/runtime').ExperimentPage}
   | {manifest:import('@harniqo/client/runtime').ExperimentManifest}
   | {experiment:import('@harniqo/client/runtime').Experiment};

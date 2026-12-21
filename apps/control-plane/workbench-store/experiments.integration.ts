@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type { Client } from 'pg';
-import type { Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,DatasetPage } from '@harniqo/client/runtime';
+import type { Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment } from '../workbench-worker/dedicated-fixture.integration.ts';
 import { manifestHash } from './execution-manifest.ts';
 import { planTrials } from './experiments.ts';
 
-export async function verifyExperiments(env:DedicatedEnvironment,db:Client,project:string,roots:string[]) {
+export async function verifyExperiments(env:DedicatedEnvironment,db:Client,project:string,roots:string[],provision:()=>Promise<string>) {
   const {http,organizationId:org,bearer,other}=env;
   const projectPath='/v1/organizations/'+org+'/projects/'+project;
   const path=projectPath+'/experiments';
@@ -95,7 +95,63 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(url.replace(project,randomUUID()),bearer)).status,403);
     assert.equal((await http(url.replace(org,randomUUID()),bearer)).status,403);
     assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
+    const execution=url+'/execution';
+    const status=(token=bearer)=>read<ExperimentProgress>(http(execution,token));
+    const command=(action:string,revision:number,k:string=randomUUID(),token=bearer)=>
+      http(execution,token,{action,revision,sha256},k);
+    assert.equal((await status()).state,'planned');
+    assert.equal((await http(execution,other)).status,403);
+    assert.equal((await http(execution.replace(project,randomUUID()),bearer)).status,403);
+    assert.equal((await command('resume',0)).status,409);
+    const isolated=await provision();
+    const startKey=randomUUID();
+    const start=()=>read<ExperimentProgress>(command('start',0,startKey));
+    const replies=await Promise.all([start(),start()]);
+    assert.ok(replies.every(p=>p.revision===1 && p.items.length===180));
+    assert.equal((await command('pause',1,startKey)).status,409);
+    assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
+    assert.equal((await start()).state,'paused');
+    assert.equal((await command('resume',1)).status,409);
+    assert.equal((await read<ExperimentProgress>(command('resume',2))).state,'running');
+    let live=await status();
+    for(let i=0;i<100 && !live.items[0]?.run_id && live.items[0]?.state!=='failed';i++) {
+      await new Promise(resolve=>setTimeout(resolve,100));
+      live=await status();
+    }
+    const first=live.items[0]!;
+    assert.ok(first.run_id,JSON.stringify(first));
+    assert.equal(first.session_id,isolated);
+    assert.equal(live.items.filter(i=>i.run_id).length,1);
+    // A restart cannot claim a second writer while the first Run is unresolved.
+    assert.equal((await db.query('SELECT * FROM harniqo.next_trial() WHERE claim IS NOT NULL')).rowCount,0);
+    assert.equal((await start()).items[0]!.run_id,first.run_id);
+    assert.equal(live.items.filter(i=>i.state==='incompatible').length,60);
+    assert.doesNotMatch(JSON.stringify(live),/orders\.txt|East=|base64|secret_ref/);
+    const admitted=await db.query(`SELECT r.prompt,u.filename FROM harniqo.runs r
+      JOIN harniqo.input_snapshot_files f ON f.snapshot_id=r.input_snapshot_id
+      JOIN harniqo.workbench_uploads u ON u.id=f.file_id
+      JOIN harniqo.workbench_budget_reservations b ON b.run_id=r.id WHERE r.id=$1`,[first.run_id]);
+    assert.equal(admitted.rowCount,1);
+    assert.equal(admitted.rows[0].filename,'orders.txt');
+    assert.doesNotMatch(admitted.rows[0].prompt,/East=55/);
+    const cancelKey=randomUUID();
+    const stop=()=>read<ExperimentProgress>(command('cancel',3,cancelKey));
+    const stopping=await stop();
+    assert.equal(stopping.state,'cancelling');
+    assert.equal(stopping.items.filter(i=>i.state==='cancelled').length,119);
+    assert.equal(stopping.items[0]?.state,'stopping');
+    await db.query("UPDATE harniqo.runs SET state='cancelled',ended_at=now(),revision=revision+1 WHERE id=$1",[first.run_id]);
+    await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[first.run_id]);
+    const done=await stop();
+    assert.equal(done.state,'cancelled');
+    assert.equal(done.items.length,180);
+    assert.equal(done.items.filter(i=>i.state==='cancelled').length,120);
+    assert.equal((await command('start',4)).status,409);
+    console.log(JSON.stringify({scope:'controlled experiment execution',planned:done.items.length,
+      cancelled:120,incompatible:60,admitted:1,modelCalls:0}));
     return async()=>{
+      assert.deepEqual(await status(other),{...done,can_control:false});
+      assert.equal((await command('cancel',3,cancelKey,other)).status,403);
       assert.deepEqual(await read<Experiment>(http(url,other)),a);
       assert.equal((await preview({},other)).status,403);
       assert.equal((await save(m,key,other)).status,403);
