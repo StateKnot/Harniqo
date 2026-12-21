@@ -8997,6 +8997,149 @@
         "next_cursor"
       ],
       "additionalProperties": false
+    },
+    "ComparisonCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "start"
+            },
+            "snapshot_sha256": {
+              "$ref": "#/$defs/Sha256"
+            }
+          },
+          "required": [
+            "action",
+            "snapshot_sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "cancel"
+            },
+            "snapshot_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "root_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "action",
+            "snapshot_sha256",
+            "root_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ComparisonProgress": {
+      "type": "object",
+      "properties": {
+        "comparison_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "can_control": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "root_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempt_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "preparing",
+                  "accepted",
+                  "queued",
+                  "provisioning",
+                  "running",
+                  "waiting_approval",
+                  "waiting_input",
+                  "stopping",
+                  "reconciling",
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "issue": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "root_id",
+              "session_id",
+              "run_id",
+              "attempt_id",
+              "state",
+              "issue"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "comparison_id",
+        "snapshot_sha256",
+        "can_control",
+        "items"
+      ],
+      "additionalProperties": false
     }
   }
 }

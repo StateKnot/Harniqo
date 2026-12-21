@@ -1,4 +1,4 @@
-import { validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
+import { validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import type { ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -790,6 +790,7 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
+  private openedComparison:Comparison|undefined;
   private comparisonPreview:ComparisonPlan|undefined;
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
@@ -841,6 +842,7 @@ export class DesktopWorkbench {
     for (const key of this.follows.keys()) this.unfollow(key);
     this.files.close();
     this.accessToken = '';
+    this.openedComparison=undefined;
     this.comparisonPreview=undefined;
     this.comparisonInputs=undefined;
     this.targets.clear();
@@ -1921,6 +1923,29 @@ export class DesktopWorkbench {
       const scoped=(plan:ComparisonPlan)=>plan.organization_id===target.organization_id && plan.project_id===target.project_id
         && plan.candidates.length===plan.draft.session_ids.length
         && plan.candidates.every((c,i)=>c.session_id===plan.draft.session_ids[i]);
+      if(request.action==='progress'||request.action==='command') {
+        const saved=this.openedComparison;
+        if(!saved || !scoped(saved.plan) || saved.id!==request.id) throw invalid();
+        const suffix='/'+saved.id+'/execution';
+        const roots=saved.plan.draft.session_ids;
+        let progress:unknown;
+        if(request.action==='command') {
+          if(!validComparisonCommand(request.body) || request.body.snapshot_sha256!==saved.plan.snapshot_sha256
+            || (request.body.action==='cancel'&&!roots.includes(request.body.root_id))
+            || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
+          progress=await post(suffix,request.body,request.key);
+        } else progress=await this.request(path+suffix,200);
+        if(!validComparisonProgress(progress)||progress.comparison_id!==saved.id
+          ||progress.snapshot_sha256!==saved.plan.snapshot_sha256
+          ||(progress.items.length!==0 && progress.items.length!==roots.length)
+          ||progress.items.some((item,i)=>item.root_id!==roots[i] || (item.session_id && roots.includes(item.session_id))
+            ||(item.run_id && !item.session_id) || (item.attempt_id && !item.run_id))) throw bad();
+        for(const field of ['session_id','run_id','attempt_id'] as const) {
+          const ids=progress.items.map(item=>item[field]).filter(Boolean);
+          if(new Set(ids).size!==ids.length) throw bad();
+        }
+        return {progress};
+      }
       if(request.action==='list') {
         if(request.cursor!==null && (typeof request.cursor!=='string'||!uuid.test(request.cursor))) throw invalid();
         const page=await this.request(path+(request.cursor?'?cursor='+request.cursor:''),200);
@@ -1931,6 +1956,7 @@ export class DesktopWorkbench {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const comparison=await this.request(path+'/'+request.id,200);
         if(!validComparison(comparison)||comparison.id!==request.id||!scoped(comparison.plan)) throw bad();
+        this.openedComparison=comparison;
         return {comparison};
       }
       if(request.action==='save') {
@@ -1939,6 +1965,7 @@ export class DesktopWorkbench {
           || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
         const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},request.key);
         if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)) throw bad();
+        this.openedComparison=comparison;
         return {comparison};
       }
       const {draft,handles}=request;

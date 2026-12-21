@@ -112,3 +112,14 @@ export const validComparisonDraft=contractValidator<ComparisonDraft>('Comparison
 export const validComparisonPlan=contractValidator<ComparisonPlan>('ComparisonPlan');
 export const validComparison=contractValidator<Comparison>('Comparison');
 export const validComparisonPage=contractValidator<ComparisonPage>('ComparisonPage');
+export type ComparisonCommand=
+  | {action:'start';snapshot_sha256:string}
+  | {action:'cancel';snapshot_sha256:string;root_id:string};
+export type ComparisonProgress={
+  comparison_id:string;snapshot_sha256:string;can_control:boolean;
+  items:{root_id:string;session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null;
+    state:'pending'|'preparing'|'accepted'|'queued'|'provisioning'|'running'|'waiting_approval'|'waiting_input'|
+      'stopping'|'reconciling'|'succeeded'|'failed'|'cancelled'}[];
+};
+export const validComparisonCommand=contractValidator<ComparisonCommand>('ComparisonCommand');
+export const validComparisonProgress=contractValidator<ComparisonProgress>('ComparisonProgress');

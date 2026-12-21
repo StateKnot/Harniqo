@@ -221,3 +221,9 @@ Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of
 Under `/v1/organizations/{organization_id}/projects/{project_id}/comparisons`, POST `/preview` with `ComparisonDraft` to resolve 2–16 distinct published targets belonging to the caller. Use a project input snapshot or null and select `harness` or `configuration`. A successful preview may contain blockers. POST to the collection with the same draft and returned `snapshot_sha256` only after resolving blockers. Include `Idempotency-Key` on both requests and reuse the creation key only to recover the same save. A changed snapshot requires a fresh preview. Configuration mode records differences but preserves mandatory permissions, file, approval and budget constraints.
 
 GET the collection with optional `cursor` and `limit` or GET `/{comparison_id}` to retrieve the immutable project record. Plans expose pinned IDs and policy facts without credentials. Preview and save do not reserve funds, start a Run or grant access to another member's files.
+
+### Execution and recovery
+
+GET `/{comparison_id}/execution` on the comparison collection returns `ComparisonProgress`. An empty list means the plan has never been started. Candidates remain in the original order. The root session identifies the candidate. The assigned session is an isolated workspace. A Run ID appears only after successful admission.
+
+POST to the same path with an idempotency key and `ComparisonCommand`. Send `action=start` and the reviewed snapshot digest to start once. Send `action=cancel` with that digest and the selected `root_id` to cancel one candidate. Both commands return current progress on replay. Reusing a key for another action fails. Only the creator with current submission rights may control the execution. Project readers can inspect progress. `stopping` and `reconciling` remain nonterminal.

@@ -133,7 +133,6 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       return list.deployments.find(t=>t.id===deployment)?.handoff_mode;
     }
     if (source) {
-      await verifyComparison(env,source,target);
       assert.equal(await mode(),'fresh');
       const key=randomUUID(),url=sessions+'/branches';
       const body={source_run_id:source.runId,include_prompt:true,summary:'继续审阅',file_ids:[inputId],reserve_fresh:true};
@@ -295,4 +294,5 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     await connector.close();
     native.close();
   }
+  if(source) await verifyComparison(env,source,target);
 }

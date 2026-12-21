@@ -1,5 +1,6 @@
 import { createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
-import type { ComparisonDraft } from '@harniqo/client/runtime';
+import { comparisonExecution,dispatchComparison } from './workbench-store/comparison-dispatch.ts';
+import type { ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
@@ -46,6 +47,7 @@ const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
 const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
@@ -91,6 +93,7 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ComparisonProgress: contractValidator('ComparisonProgress'),
   ComparisonPlan: contractValidator('ComparisonPlan'),
   Comparison: contractValidator('Comparison'),
   ComparisonPage: contractValidator('ComparisonPage'),
@@ -334,6 +337,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'RuntimeCatalogPage',await runtimeCatalog(db,principal(request),cursor,limit));
   });
+  // The durable queue outlives the requesting desktop. Other replicas can
+  // progress unrelated comparisons and resume this work after shutdown.
+  const epoch=platform.platform_epoch;
+  let comparing:Promise<void>|undefined;
+  const dispatch=()=>{
+    if(closing || comparing) return;
+    comparing=(async()=>{
+      for(let n=0;n<16 && !closing;n++) if(!await dispatchComparison(db,epoch,reserveAndEnqueue)) break;
+    })().catch(()=>console.error('Comparison queue unavailable, retrying.')).finally(()=>{comparing=undefined;});
+  };
+  const comparisonTimer=setInterval(dispatch,1500);
+  comparisonTimer.unref();
+  server.addHook('preClose',async()=>{closing=true;clearInterval(comparisonTimer);await comparing;});
   const directory=options.mcpDirectory;
   if(directory) {
     let running:Promise<unknown>|undefined;
@@ -441,6 +457,20 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(projectRoute+'/comparisons',async(request,reply)=>{
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'ComparisonPage',await listComparisons(db,scopeFor(principal(request),request.params),cursor,limit));
+  });
+  const executionPath=projectRoute+'/comparisons/:comparisonId/execution';
+  server.get<{Params:RouteParams}>(executionPath,async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    const progress=await comparisonExecution(db,scope,identifier(request.params.comparisonId),epoch);
+    return sendContract(reply,'ComparisonProgress',progress);
+  });
+  server.post<{Params:RouteParams}>(executionPath,{bodyLimit:8192},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validateComparisonCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const progress=await comparisonExecution(db,scope,identifier(request.params.comparisonId),epoch,
+      {body:request.body,key:idempotencyKey(request)});
+    dispatch();
+    return sendContract(reply,'ComparisonProgress',progress);
   });
   server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId',async(request,reply)=>{
     return sendContract(reply,'Comparison',await readComparison(db,scopeFor(principal(request),request.params),identifier(request.params.comparisonId)));

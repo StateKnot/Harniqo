@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import type { Comparison,ComparisonPlan } from '@harniqo/client/runtime';
+import type { Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
 export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
@@ -22,7 +22,11 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
   const db=new Client({connectionString:ownerUrl.href});
   await db.connect();
   try {
+    await db.query('UPDATE harniqo.workbench_project_budgets SET run_limit=run_limit+3 WHERE project_id=$1',[project]);
+    await db.query('UPDATE harniqo.workbench_organization_budgets SET run_limit=run_limit+3 WHERE organization_id=$1',[organizationId]);
+    await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=ANY($1::uuid[])',[draft.session_ids]);
     const workers=new Map<string,string>();
+    const provision=new Map<string,()=>Promise<string>>();
     for (const t of [source.target,second]) {
       const release=(await db.query('SELECT release_id FROM harniqo.legacy_runtime_links WHERE session_id=$1',[t.sid])).rows[0];
       const profile={model:t===second?'model-b':'model-a',endpoint_ref:randomUUID(),
@@ -49,6 +53,14 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       assert.equal((await register({})).session_id,sessionId);
       assert.equal((await register({})).session_id,sessionId);
       workers.set(t.sid,sessionId);
+      provision.set(t.sid,async()=>{
+        const id=randomUUID();
+        await register({sessionId:id,workspaceId:randomUUID(),runtimeInstanceId:randomUUID(),inputSnapshotId:randomUUID(),
+          ...(t===second?{opencodeSessionId:'ses_'+id.replaceAll('-','').slice(0,26)}:{octopThreadId:id})});
+        await db.query("UPDATE harniqo.hermes_execution_bindings b SET ready_until=now()+interval '1 minute' FROM harniqo.run_targets t WHERE t.session_id=$1 AND b.workspace_id=t.workspace_id",[id]);
+        await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[id]);
+        return id;
+      });
     }
     const fixed=await send(draft,200);
     assert.ok(fixed.differences.includes('model') && fixed.blockers.includes('conditions'));
@@ -92,5 +104,88 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.deepEqual(await (await http(path+'/'+saved.id,bearer)).json(),saved);
     assert.deepEqual(await (await create(combination,key)).json(),saved);
     await db.query('UPDATE harniqo.run_targets SET deployment_name=$1 WHERE session_id=$2',[combination.candidates[1]!.name,second.sid]);
+    let execution=path+'/'+saved.id+'/execution';
+    const status=async()=>await (await http(execution,bearer)).json() as ComparisonProgress;
+    const wait=async(n:number)=>{
+      for(let i=0;i<85;i++) {
+        const item=(await status()).items[n]!;
+        if(item.run_id || item.issue) return item;
+        await new Promise(resolve=>setTimeout(resolve,60));
+      }
+      throw Error('comparison stalled '+JSON.stringify(await status()));
+    };
+    const start={action:'start',snapshot_sha256:saved.plan.snapshot_sha256};
+    const commandKey=randomUUID();
+    assert.deepEqual((await status()).items,[]);
+    assert.equal((await http(execution,other,start,commandKey)).status,403);
+    assert.equal((await http(execution,bearer,{...start,snapshot_sha256:'0'.repeat(64)},randomUUID())).status,409);
+    const starts=await Promise.all([commandKey,commandKey,randomUUID()].map(k=>http(execution,bearer,start,k)));
+    for(const r of starts) assert.equal(r.status,200,await r.clone().text());
+    const first=await wait(0);
+    assert.ok(first.run_id,JSON.stringify(first));
+    assert.equal(first.session_id,workers.get(source.target.sid));
+    assert.equal((await status()).items[1]?.state,'pending');
+    const cancel={...start,action:'cancel',root_id:first.root_id};
+    assert.equal((await http(execution,bearer,cancel,commandKey)).status,409);
+    const stopKey=randomUUID();
+    for(let i=0;i<2;i++) assert.equal((await http(execution,bearer,cancel,stopKey)).status,200);
+    assert.deepEqual((await status()).items.map(i=>i.state),['stopping','pending']);
+    // Controlled terminal evidence. No dedicated service or model runs here.
+    await db.query("UPDATE harniqo.runs SET state='cancelled',ended_at=now(),revision=revision+1 WHERE id=$1",[first.run_id]);
+    await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[first.run_id]);
+    const next=await wait(1);
+    assert.ok(next.run_id,JSON.stringify(next));
+    assert.equal(next.session_id,workers.get(second.sid));
+    const runs=(await db.query('SELECT * FROM harniqo.runs WHERE session_id=ANY($1::uuid[])',[[...workers.values()]])).rows;
+    assert.equal(runs.length,2);
+    assert.equal(new Set(runs.map(r=>r.workspace_id)).size,2);
+    assert.ok(runs.every(r=>r.input_snapshot_id===source.snapshotId && r.prompt===draft.prompt));
+    assert.equal((await status()).items[0]?.state,'cancelled');
+    assert.equal((await http(execution,other)).status,403);
+    const finish=async(run:string)=>{
+      await db.query("UPDATE harniqo.runs SET state='failed',ended_at=now(),revision=revision+1 WHERE id=$1",[run]);
+      await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[run]);
+    };
+    await finish(next.run_id);
+    await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=2,run_limit=run_limit+8 WHERE project_id=$1',[project]);
+    await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=greatest(concurrent_limit,2),run_limit=run_limit+8 WHERE organization_id=$1',[organizationId]);
+    const launch=async(concurrency:number)=>{
+      const plan=await send({...draft,mode:'configuration',concurrency,input_snapshot_id:null},200);
+      const fresh=await (await create(plan)).json() as Comparison;
+      execution=path+'/'+fresh.id+'/execution';
+      const body={...start,snapshot_sha256:plan.snapshot_sha256};
+      assert.equal((await http(execution,bearer,body,randomUUID())).status,200);
+      return body;
+    };
+    for(const provisionOne of provision.values()) await provisionOne();
+    await launch(2);
+    const left=await wait(0),right=await wait(1);
+    assert.ok(left.run_id && right.run_id,JSON.stringify([left,right]));
+    const pair=await db.query('SELECT input_snapshot_id,state FROM harniqo.runs WHERE id=ANY($1::uuid[])',[[left.run_id,right.run_id]]);
+    assert.equal(pair.rowCount,2);
+    assert.equal(pair.rows[0].input_snapshot_id,pair.rows[1].input_snapshot_id);
+    await finish(left.run_id);
+    assert.equal((await status()).items[1]?.run_id,right.run_id);
+    await finish(right.run_id);
+    await provision.get(second.sid)!();
+    await launch(2);
+    assert.equal((await wait(0)).issue,'ISOLATED_WORKSPACE_UNAVAILABLE');
+    const surviving=await wait(1);
+    assert.ok(surviving.run_id);
+    await finish(surviving.run_id);
+    await provision.get(source.target.sid)!();
+    const single=await launch(1);
+    const active=await wait(0);
+    assert.ok(active.run_id);
+    const pending={...single,action:'cancel',root_id:second.sid};
+    assert.equal((await http(execution,bearer,pending,randomUUID())).status,200);
+    assert.equal((await status()).items[1]?.state,'cancelled');
+    await finish(active.run_id);
+    await provision.get(second.sid)!();
+    await db.query('UPDATE harniqo.workbench_project_budgets SET run_limit=admitted_runs WHERE project_id=$1',[project]);
+    await launch(2);
+    assert.equal((await wait(1)).issue,'BUDGET_EXCEEDED');
+    assert.ok((await status()).items.every(i=>!i.run_id));
+
   } finally { await db.end(); }
 }

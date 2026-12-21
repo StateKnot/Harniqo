@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
+import { useEffect, useRef, useState } from 'react';
+import type { ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
 import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
 
 const reasons: Record<string,string> = {
@@ -82,7 +82,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         setSaved(result.comparison);
         setPreview(undefined);
         if (action.action==='save') setPage(undefined);
-      } else setPreview({plan:result.plan,signature,key:crypto.randomUUID()});
+      } else if ('plan' in result) setPreview({plan:result.plan,signature,key:crypto.randomUUID()});
     } catch { setIssue('未收到回复，请重试。'); }
     finally { setBusy(false); }
   }
@@ -116,7 +116,8 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
         onClick={()=>void act({action:'save',digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
     </>}
-    {saved && <><p role="status">已保存的对比 · {saved.id}</p><Snapshot plan={saved.plan}/></>}
+    {saved && <><p role="status">已保存的对比 · {saved.id}</p><Snapshot plan={saved.plan}/>
+      <Execution key={saved.id} deploymentId={target.id} saved={saved} errorMessage={errorMessage}/></>}
     <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:null})}>查看项目对比</button>
     {page && <div className="comparison-history">
       {!page.items.length && <p>暂无对比记录。</p>}
@@ -125,4 +126,86 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       {page.next_cursor && <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:page.next_cursor})}>下一页</button>}
     </div>}
   </details>;
+}
+const stateNames:Record<ComparisonProgress['items'][number]['state'],string>={
+  pending:'等待调度',preparing:'准备独立工作区',accepted:'已受理',queued:'排队中',provisioning:'正在准备执行环境',
+  running:'执行中',waiting_approval:'等待审批',waiting_input:'等待补充输入',stopping:'正在停止',
+  reconciling:'执行状态核对中',succeeded:'执行结束',failed:'执行失败',cancelled:'已取消',
+};
+const failures:Record<string,string>={
+  FORBIDDEN:'提交权限已撤销',REVISION_CONFLICT:'环境、预算或发布版本已变化，请重新预览',
+  CONFIGURATION_UNAVAILABLE:'独立工作区准备失败',CAPABILITY_UNSUPPORTED:'候选缺少必需能力',
+  ISOLATED_WORKSPACE_UNAVAILABLE:'没有可用的独立实例',BUDGET_EXCEEDED:'预算不足',
+  DEPLOYMENT_DRAINING:'部署已暂停接收任务',ADMISSION_FAILED:'运行未能入队',UPSTREAM_UNAVAILABLE:'执行端暂不可用',
+};
+function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage']}) {
+  const [progress,setProgress]=useState<ComparisonProgress>();
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  const keys=useRef(new Map<string,string>());
+  const sequence=useRef(0);
+  const {id,plan}=saved;
+  const done=(state:string)=>['succeeded','failed','cancelled'].includes(state);
+
+  async function request(command?:ComparisonCommand) {
+    const n=++sequence.current;
+    let action:ComparisonAction={action:'progress',id};
+    if(command) {
+      setBusy(true);
+      const token=command.action==='start'?'start':command.root_id;
+      const key=keys.current.get(token)??crypto.randomUUID();
+      keys.current.set(token,key);
+      action={action:'command',id,body:command,key};
+    }
+    try {
+      const result=await window.harniqo.comparison(deploymentId,action);
+      if(n!==sequence.current) return;
+      if(!result.ok) {
+        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) setProgress(undefined);
+        setIssue(errorMessage(result.error));
+      } else if('progress' in result) {
+        setProgress(result.progress);
+        setIssue('');
+      }
+    } catch {
+      if(n===sequence.current) setIssue('连接已中断，请刷新执行状态。');
+    } finally {
+      if(n===sequence.current) {
+        setBusy(false);
+        setRefresh(v=>v+1);
+      }
+    }
+  }
+  useEffect(()=>{
+    if(busy) return;
+    const active=progress?.items.some(item=>!done(item.state));
+    if(refresh && !active) return;
+    const timer=window.setTimeout(()=>void request(),refresh?(issue?5000:1800):0);
+    return ()=>window.clearTimeout(timer);
+  },[progress,busy,refresh,issue]);
+
+  return <section aria-label="候选执行" className="comparison-execution">
+    <h3>候选执行</h3>
+    {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
+    {progress && !progress.items.length && <>
+      <p>尚未执行。每个候选使用独立工作区，最多同时运行 {plan.draft.concurrency} 个。</p>
+      {progress.can_control && <button type="button" disabled={busy}
+        onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
+    </>}
+    {progress && progress.items.length>0 && <div className="comparison-grid">
+      {progress.items.map((item,i)=><article key={item.root_id}>
+        <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
+        {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
+        {item.run_id && <p>运行 <bdi>{item.run_id}</bdi></p>}
+        {item.attempt_id && <p>执行尝试 <bdi>{item.attempt_id}</bdi></p>}
+        {progress.can_control && !done(item.state) && item.state!=='stopping' &&
+          <button type="button" disabled={busy} onClick={()=>void request({
+            action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,
+          })}>取消此候选</button>}
+      </article>)}
+    </div>}
+    <button type="button" disabled={busy} onClick={()=>void request()}>刷新执行状态</button>
+    {busy && <span role="status"> 正在提交…</span>}
+  </section>;
 }

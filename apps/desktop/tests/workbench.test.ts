@@ -34,6 +34,12 @@ test('comparison saves only a matching same-project preview and verifies the ret
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
     }))});
     if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
+    if(p===path+'/'+run+'/execution') {
+      if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
+      return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+        items:draft.session_ids.map((root_id,i)=>({root_id,issue:null,session_id:i?(corrupt?revision:null):revision,
+          attempt_id:null,run_id:i?null:key,state:i?'pending':'running'}))});
+    }
     if(p===path+'/'+run) return Response.json(saved);
     assert.equal(p,path);
     posted.push(JSON.parse(String(init?.body)));
@@ -50,7 +56,14 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.deepEqual(await client.comparison(deployment,save),{ok:true,comparison:saved});
   assert.deepEqual(posted,[{draft,snapshot_sha256:plan.snapshot_sha256}]);
   assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:true,comparison:saved});
+  const command={action:'command',id:run,key,body:{action:'start',snapshot_sha256:plan.snapshot_sha256}};
+  assert.equal((await client.comparison(deployment,{...command,id:org})).ok,false);
+  assert.equal((await client.comparison(deployment,{...command,body:{...command.body,action:'cancel',root_id:org}})).ok,false);
+  assert.equal((await client.comparison(deployment,command)).ok,true);
+  assert.deepEqual(posted.slice(1),[command.body]);
+  assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
   corrupt=true;
+  assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,false);
   assert.equal((await client.comparison(deployment,save)).ok,false);
   assert.equal((await client.comparison(deployment,preview)).ok,false);
   assert.equal((await client.comparison(deployment,save)).ok,false);

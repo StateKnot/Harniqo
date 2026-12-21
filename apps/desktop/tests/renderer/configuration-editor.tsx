@@ -1099,12 +1099,26 @@ async function configureComparison() {
   const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
+  let started=false,cancelled=false;
+  const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const extra:Partial<DesktopInterface>={
     comparison:async(_,action)=>{
       if(action.action==='preview') {
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
         return {ok:true,plan};
+      }
+      if(action.action==='progress'||action.action==='command') {
+        if(action.action==='command') {
+          const body=action.body;
+          if(body.snapshot_sha256!==plan.snapshot_sha256 || action.id!==id) throw Error('wrong comparison');
+          if(body.action==='start') started=true;
+          else if(body.root_id===current.sessionId) cancelled=true;
+          else throw Error('wrong candidate');
+        }
+        return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+          items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
+            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':'running'})):[]}};
       }
       if(action.action==='save') {
         keys.push(action.key);
@@ -1141,6 +1155,13 @@ async function configureComparison() {
   click('保存对比');
   await until('recovered save',()=>textIncludes(id) && !button('保存对比'));
   if(keys.length!==2 || keys[0]!==keys[1]) throw Error('changed retry identity');
+  await until('ready to execute',()=>!!button('开始对比'));
+  click('开始对比');
+  await until('two independent candidates',()=>textIncludes(run) && textIncludes('等待调度') && textIncludes('执行中'));
+  click('取消此候选');
+  await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
+  click('刷新执行状态');
+  await until('reload durable state',()=>textIncludes(run) && textIncludes('正在停止'));
   tree.unmount();
   return true;
 }

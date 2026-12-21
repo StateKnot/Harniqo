@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 079 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 080 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -158,3 +158,5 @@ node deploy/workbench/bootstrap.mjs "$private" runtime add-comparison-worker \
 ```
 
 Start the worker with the matching target, transport and private service configuration. The allocator only selects live bindings. Repeating registration of an identical slot does not free it. Ordinary Run submissions cannot use the slot, including before its first claim. Once allocated, retain its identity for audit and provision another clean instance for future comparisons. Database registration cannot establish physical host isolation. The operator must verify separate volumes, native identities and effective model settings before admitting the host.
+
+Migration 080 adds the persistent comparison queue. Each API replica polls for eligible candidates, locking a comparison while admitting a candidate. Admission reuses the Run queue and its organization, project and spend reservations. Occupied concurrency slots defer admission. A failed reservation rolls back the Run and its queue entry. Pending work resumes after an API restart. Pending managed preparations expire after 30 minutes. Unused managed preparations go through the normal cleanup queue once their lease permits cleanup. Retain admitted Runs and their records for inspection.

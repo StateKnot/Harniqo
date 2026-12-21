@@ -465,6 +465,15 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   await checker.connect();
   try {
     const scope=[org,project,separate.deployment_id];
+    // The test database can run on a VM whose clock leads the test client.
+    // Wait for the real lower bound before producing the evidence timestamp.
+    const evidenceTime=async(id:string)=>{
+      const {rows}=await checker.query("SELECT date_trunc('milliseconds',changed_at) AS since FROM harniqo.deployment_rollouts WHERE id=$1",[id]);
+      const delta=rows[0].since.getTime()-Date.now();
+      assert.ok(delta<2000,'rollout fixture database clock leads by '+delta+' ms');
+      if(delta>0) await new Promise(resolve=>setTimeout(resolve,delta+1));
+      return new Date().toISOString();
+    };
     const inspect=(id:string,ids=scope)=>manageRuntime(checker,['inspect-rollout',...ids,id]);
     const verify=(id:string,report:object,hash?:string)=>{
       const text=JSON.stringify(report);
@@ -477,7 +486,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const {subject}=await inspect(gate.job_id);
     assert.equal(subject.releases.target.id,release.id);
     assert.equal(subject.source_id,latest.published.deployment_revision_id);
-    const proof={subject,suite:'harniqo.runtime-data-compatibility.v1',tested_at:new Date().toISOString(),
+    const proof={subject,suite:'harniqo.runtime-data-compatibility.v1',tested_at:await evidenceTime(gate.job_id),
       result:'passed',source_format_sha256:'a'.repeat(64),target_format_sha256:'a'.repeat(64),
       passed:['source_to_target','target_to_source','workspace_ownership','session_history','artifact_read']};
     await assert.rejects(verify(gate.job_id,proof,'0'.repeat(64)),/DIGEST_MISMATCH/);
@@ -499,7 +508,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await getRequest(jobs,{...gate,job_id:id},randomUUID());
     await assert.rejects(verify(id,proof),/EVIDENCE_MISMATCH/);
     const current=await inspect(id);
-    await verify(id,{...proof,subject:current.subject,tested_at:new Date().toISOString()});
+    await verify(id,{...proof,subject:current.subject,tested_at:await evidenceTime(id)});
     await verifyDraft(config,project,binary.option_id,10);
     assert.equal((await getRequest(jobs,{...resumeJob,job_id:id},randomUUID())).job.state,'preparing');
     assert.equal((await getRequest(jobs,{...gate,job_id:id,expected_state:'preparing'},randomUUID())).job.state,'completed');

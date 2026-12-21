@@ -29,11 +29,14 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ComparisonAction =
+  | {action:'progress';id:string}
+  | {action:'command';id:string;body:import('@harniqo/client/runtime').ComparisonCommand;key:string}
   | {action:'preview';draft:import('@harniqo/client/runtime').ComparisonDraft;handles:string[]}
   | {action:'save';digest:string;key:string}
   | {action:'read';id:string}
   | {action:'list';cursor:string|null};
 export type ComparisonResult =
+  | {progress:import('@harniqo/client/runtime').ComparisonProgress}
   | {plan:import('@harniqo/client/runtime').ComparisonPlan}
   | {comparison:import('@harniqo/client/runtime').Comparison}
   | {page:import('@harniqo/client/runtime').ComparisonPage};

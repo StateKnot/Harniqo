@@ -9469,6 +9469,66 @@
         "model": "untrusted"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "comparison-execution-start",
+      "schema": "ComparisonCommand",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "start"
+      }
+    },
+    {
+      "id": "comparison-execution-cancel",
+      "schema": "ComparisonCommand",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "cancel",
+        "root_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "comparison-execution-missing-root",
+      "schema": "ComparisonCommand",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "cancel"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "comparison-execution-override-limit",
+      "schema": "ComparisonCommand",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "start",
+        "concurrency": 3
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "comparison-execution-progress",
+      "schema": "ComparisonProgress",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "comparison_id": "00000000-0000-4000-8000-000000000001",
+        "can_control": true,
+        "items": [
+          {
+            "root_id": "00000000-0000-4000-8000-000000000001",
+            "state": "pending",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": null
+          }
+        ]
+      }
     }
   ]
 }

@@ -214,5 +214,5 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison article { background: #f5f6f8; }
 .comparison article p { margin: 8px 0; }
 .comparison [role="alert"] { color: #8b3026; }
-.comparison > button, .comparison-history button { margin: 10px 8px 0 0; }
+.comparison-execution > button, .comparison > button, .comparison-history button { margin: 10px 8px 0 0; }
 .comparison-history button { width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }

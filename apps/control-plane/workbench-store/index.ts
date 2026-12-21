@@ -68,6 +68,14 @@ export class RunStoreError extends Error {
 }
 
 export function inScope<T>(db: Db, principal: Principal, work: (tx: Tx) => Promise<T>): Promise<T> {
+  // The comparison dispatcher already holds the candidate lock. Keep its
+  // receipt, Run, budget reservation and queue job in that same transaction.
+  if (db.isTransaction) return (async()=>{
+    const match=await sql`SELECT 1 WHERE current_setting('app.organization_id')::uuid=${principal.organizationId}::uuid
+      AND current_setting('app.principal_id')::uuid=${principal.principalId}::uuid`.execute(db);
+    if(!match.rows.length) throw new RunStoreError('FORBIDDEN');
+    return work(db as Tx);
+  })();
   return db.transaction().execute(async (tx) => {
     await sql`SELECT
       set_config('app.organization_id', ${principal.organizationId}, true),
