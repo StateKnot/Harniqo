@@ -1,10 +1,12 @@
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
+import {pathToFileURL} from 'node:url';
+import {reconcileLedger} from './experiment-ledger.mjs';
+import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or
 // execute anything referenced by a file.
-async function read(path) {
+export async function read(path) {
   const file=await open(path,'r');
   try {
     const stat=await file.stat();
@@ -13,7 +15,7 @@ async function read(path) {
   } finally {await file.close();}
 }
 
-function inspect(doc,trace) {
+export function inspect(doc,trace) {
   if(!validExperimentExchange(doc)) throw Error();
   const {manifest:m,report:r}=doc;
   const n=m.trials.length;
@@ -35,6 +37,16 @@ function inspect(doc,trace) {
         (v.attempt_id&&v.retry.attempt_id!==v.attempt_id)))||
       (item.delivery==='verified'&&item.final!=='passed')) throw Error();
   }
+  if(m.draft.injections||r.reliability?.length) {
+    const transitions={};
+    for(const sample of r.reliability??[]) if(sample.reconciliation_seq!==null) {
+      if(!rows[sample.ordinal-1]?.run_id) throw Error();
+      transitions[sample.ordinal]=sample.reconciliation_seq;
+    }
+    if(!validFaultTargets(m.draft,m.trials)||!isDeepStrictEqual(r.reliability,
+        observeFaults(m.draft.injections,r.items,{items:rows},transitions))) throw Error();
+  } else if(m.draft.purpose!=='reliability'&&r.reliability) throw Error();
+  if(r.ledger) reconcileLedger(doc);
   if(trace!==undefined) {
     if(!validTrialTrace(trace)) throw Error();
     const t=r.items[trace.ordinal-1],v=rows[trace.ordinal-1];
@@ -42,13 +54,15 @@ function inspect(doc,trace) {
       trace.trial_id!==t.trial_id||trace.run_id!==v.run_id||trace.state!==v.state||
       trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id||
       trace.events.length!==trace.last_seq-trace.pruned_through||trace.events.some((e,i)=>
-        e.seq!==trace.pruned_through+i+1||(e.attempt_id!==null&&e.attempt_id!==v.attempt_id&&e.attempt_id!==t.first_attempt_id))) throw Error();
+        e.seq!==trace.pruned_through+i+1||(e.attempt_id!==null&&e.attempt_id!==(v.attempt_id??v.retry?.attempt_id)&&e.attempt_id!==t.first_attempt_id))) throw Error();
+    const seq=r.reliability?.find(s=>s.ordinal===trace.ordinal)?.reconciliation_seq;
+    if(seq!=null&&!trace.events.some(e=>e.seq===seq&&e.type==='run.status_changed'&&e.state==='reconciling')) throw Error();
   }
   return {purpose:m.draft.purpose,first:r.summary.first,final:r.summary.final,
     ...(trace&&{events:trace.events.length,pruned_through:trace.pruned_through})};
 }
 
-try {
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) try {
   if(process.argv.length!==3&&process.argv.length!==4) throw Error();
   console.log(JSON.stringify(inspect(await read(process.argv[2]),process.argv[3]===undefined?undefined:await read(process.argv[3]))));
 } catch {

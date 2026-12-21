@@ -220,7 +220,46 @@ export const validDatasetVersion=contractValidator<DatasetVersion>('DatasetVersi
 export const validDatasetPage=contractValidator<DatasetPage>('DatasetPage');
 export const validDatasetDetail=contractValidator<DatasetDetail>('DatasetDetail');
 export const validDatasetPreview=contractValidator<DatasetPreview>('DatasetPreview');
+export type FaultPoint='agent_execution'|'runner_pre_dispatch'|'runner_after_start'|'verifier_execution'|'run_cancel';
+export type FaultSamples=Partial<Record<FaultPoint,number[]>>;
+export type FaultObservation={ordinal:number;point:FaultPoint;observation:'observed'|'pending'|'not_observed'|'unavailable';
+  reconciliation_seq:number|null};
+
+// Older unmarked reliability plans remain readable. New plans must name
+// executable samples before they can be confirmed.
+export function validFaultTargets(draft:ExperimentDraft,trials:PlannedTrial[]) {
+  const groups=draft.injections;
+  if(!groups) return draft.purpose!=='reliability';
+  if(draft.purpose!=='reliability'||(groups.runner_pre_dispatch&&!draft.retry_undispatched)) return false;
+  const used=new Set<number>();
+  for(const samples of Object.values(groups)) for(const ordinal of samples) {
+    const t=trials[ordinal-1];
+    if(!t||t.ordinal!==ordinal||used.has(ordinal)||t.issues.length) return false;
+    used.add(ordinal);
+  }
+  return used.size>0;
+}
+
+export function observeFaults(samples:FaultSamples|undefined,items:ReportTrial[],progress:ExperimentProgress,
+  transitions:Record<number,number>):FaultObservation[] {
+  const observations:FaultObservation[]=[];
+  for(const point of Object.keys(samples??{}) as FaultPoint[]) for(const ordinal of samples![point]!) {
+    const item=items[ordinal-1]!,t=progress.items[ordinal-1]!;
+    const seq=point==='runner_after_start'?transitions[ordinal]??null:null;
+    const matched=point==='agent_execution'?item.final==='execution_error':
+      point==='runner_pre_dispatch'?!!t.retry:
+      point==='verifier_execution'?item.final==='verifier_error'&&item.archived:
+      point==='run_cancel'?item.final==='cancelled'&&!!t.run_id:seq!==null;
+    const waiting=['pending','grading'].includes(item.final)||t.state==='reconciling';
+    const missing=(point==='runner_after_start'&&item.pruned)||['missing','unknown'].includes(item.final);
+    observations.push({ordinal,point,reconciliation_seq:seq,
+      observation:matched?'observed':waiting?'pending':missing?'unavailable':'not_observed'});
+  }
+  return observations.sort((a,b)=>a.ordinal-b.ordinal);
+}
+
 export type ExperimentDraft={
+  injections?:FaultSamples;
   rerun_of?:{experiment_id:string;sha256:string};
   retry_undispatched?:boolean;
   experiment_id:string;dataset_id:string;session_ids:string[];repetitions:number;concurrency:number;
@@ -343,6 +382,7 @@ export type ReportTrial={
   archived:boolean;first:TrialOutcome;final:TrialOutcome;
 };
 export type ExperimentReport={
+  reliability?:FaultObservation[];
   format:'harniqo.report.v1';progress:ExperimentProgress;usage:ExperimentUsage;items:ReportTrial[];
   summary:ReturnType<typeof experimentSummary>;
 };

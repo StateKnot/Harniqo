@@ -2,6 +2,7 @@ import {Fragment,useEffect,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
+import {ReliabilityResults,faultLabels,observationLabels} from './reliability';
 import {HistoricalComparison} from './experiment-history-comparison';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
@@ -35,19 +36,19 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
   const trial=row&&report.progress.items[row.ordinal-1];
   if(row && (!trial?.run_id || !['succeeded','failed','cancelled'].includes(trial.state))) return null;
   const label=row?'脱敏轨迹':'清单与报告';
-  async function save() {
+  async function save(audit=false) {
     setBusy(true);notify('');fail('');
     const source={projectId:opts.projectId,id:report.progress.experiment_id,sha256:report.progress.sha256,asOf:report.usage.as_of};
     try {
       const result=await window.harniqo.experiment(row&&trial?.run_id
         ?{action:'exportTrace',...source,ordinal:row.ordinal,runId:trial.run_id}
-        :{action:'exportExperiment',...source});
+        :{action:'exportExperiment',...source,...(audit&&{ledger:true})});
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {opts.denied();return;}
         fail(result.error==='file_limit_exceeded'?'超出单文件 64 MiB 或单条轨迹 25 万个事件的限制，未保存。':
           result.error==='invalid_workbench_input'||result.error==='cursor_expired'?'报告或轨迹已变化，请刷新实验报告。':
           result.error==='history_not_found'?'实验或运行已不可读取，未保存。':opts.errorMessage(result.error));
-      } else if('exported' in result) notify(result.exported?label+'已保存。':'已取消保存。');
+      } else if('exported' in result) notify(result.exported?(audit?'对账报告':label)+'已保存。':'已取消保存。');
       else throw Error();
     } catch {fail('保存失败，请重试。');}
     finally {setBusy(false);}
@@ -56,6 +57,11 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
     <p>{row?'仅导出保留期内的事件顺序、状态、耗时与关联编号，省略指令、回复和工具参数。':
       '保存当前快照的全部试验和费用汇总，筛选不会缩小范围。文件含内部标识和摘要，省略名称、地址和原文。'}</p>
     <button type="button" disabled={busy} onClick={()=>void save()}>{busy?'正在导出…':'导出'+label}</button>
+    {!row&&<>
+      <button type="button" disabled={busy||!['finished','cancelled'].includes(report.progress.state)}
+        onClick={()=>void save(true)}>导出对账报告</button>
+      <p>对账报告仅在执行结束或取消后提供，另含全部执行及评分账单、用量、价目版本与结算标识，请妥善保存。</p>
+    </>}
     {message&&<p role="status">{message}</p>}
     {error&&<p role="alert">{error}</p>}
   </div>;
@@ -138,8 +144,11 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const [offset,page]=useState(0);
   const [expanded,expand]=useState(0);
   const rows=candidate?items.filter(r=>r.candidate===candidate):items;
+  const samples=new Map(report.reliability?.map(s=>[s.ordinal,s]));
   const counts=(key:string)=>rows.filter(r=>r.final===key).length;
   const visible=rows.filter(r=>filter==='all'||filter===r.final||
+    (filter==='marked'&&samples.has(r.ordinal))||
+    (filter==='unobserved'&&samples.has(r.ordinal)&&samples.get(r.ordinal)?.observation!=='observed')||
     (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
     (filter==='assisted'&&(r.answers+r.decisions>0||report.progress.items[r.ordinal-1]!.review_count))||
     (filter==='undelivered'&&r.final==='passed'&&r.delivery!=='verified'));
@@ -147,7 +156,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const move=(n:number)=>{page(n);expand(0);};
   return <>
     <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
-    {plan.draft.purpose==='reliability' && <p role="status">可靠性实验，单独统计，不参与自然运行比较。</p>}
+    {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
     <table aria-label="首次与最终结果"><thead><tr><th>样本</th><th>有效评分成功率</th><th>全部计划交付率</th><th>有效评分覆盖率</th><th>重复结果波动</th></tr></thead>
       <tbody>
         <Rates name="全部 · 首次" value={s.first}/><Rates name="全部 · 最终" value={s.final}/>
@@ -171,6 +180,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
       <label>筛选最终结果<select value={filter} onChange={e=>{select(e.target.value);move(0);}}>
         <option value="all">全部 {rows.length} 项</option>
         {Object.entries(labels).map(([key,name])=><option key={key} value={key}>{name} · {counts(key)} 项</option>)}
+        {samples.size>0&&<><option value="marked">故障样本</option><option value="unobserved">尚未确认的故障样本</option></>}
         <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
         <option value="retry">发生重试</option>
       </select></label>
@@ -189,7 +199,9 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
       <tr><td><button type="button" aria-expanded={expanded===r.ordinal}
         onClick={()=>expand(expanded===r.ordinal?0:r.ordinal)}>{expanded===r.ordinal?'收起':'查看'}试验 {r.ordinal}</button></td>
         <td>{plan.tasks[r.task-1]!.id??r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
-        <td>{labels[r.first]}</td><td>{labels[r.final]}</td><td>{delivery[r.delivery]}</td></tr>
+        <td>{labels[r.first]}</td><td>{labels[r.final]}
+          {samples.has(r.ordinal)&&<div>{faultLabels[samples.get(r.ordinal)!.point]} · {observationLabels[samples.get(r.ordinal)!.observation]}
+            {samples.get(r.ordinal)!.reconciliation_seq&&' · 核对事件 #'+samples.get(r.ordinal)!.reconciliation_seq}</div>}</td><td>{delivery[r.delivery]}</td></tr>
       {expanded===r.ordinal&&<tr><td colSpan={5}><Detail row={r} report={report} opts={opts}/></td></tr>}
     </tbody>)}</table>
   </>;

@@ -1329,11 +1329,19 @@ async function configureDatasets() {
   earlier.candidates[0]!.pin!.model='earlier-model';
   earlier.tasks[0]!.verifier_sha256='c'.repeat(64);
   const fault=crypto.randomUUID();
+  const injected=structuredClone(experiment.manifest);
+  injected.sha256='d'.repeat(64);
+  Object.assign(injected.draft,{experiment_id:fault,purpose:'reliability',injections:{runner_pre_dispatch:[1],run_cancel:[2]}});
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
   const extra:Partial<DesktopInterface>={
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='read'&&action.id===fault) return {ok:true,experiment:{...experiment,manifest:injected}};
+      if(action.action==='progress'&&action.id===fault) return {ok:true,progress:reportFixture(injected).progress};
+      if(action.action==='report'&&action.id===fault) return {ok:true,report:{...reportFixture(injected),reliability:[
+        {point:'runner_pre_dispatch',ordinal:1,observation:'observed',reconciliation_seq:null},
+        {point:'run_cancel',ordinal:2,observation:'not_observed',reconciliation_seq:null}]}};
       if(action.action==='rerunPreview') {
         if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
         return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
@@ -1477,6 +1485,20 @@ async function configureDatasets() {
   const retry=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[4]!;
   if(retry.checked) throw Error('retry must be opt-in');
   retry.click();
+  const purpose=root.querySelector<HTMLSelectElement>('.experiment-editor select')!;
+  purpose.value='reliability';purpose.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('missing samples',()=>textIncludes('请标记至少一项可靠性样本'));
+  const enterFault=(index:number,value:string)=>{
+    const input=root.querySelectorAll<HTMLInputElement>('.experiment-samples input')[index]!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  enterFault(0,'1');enterFault(1,'1');
+  await until('overlap',()=>textIncludes('试验 1 已标记'));
+  enterFault(1,'2');
+  await until('preview sample',()=>textIncludes('#2 · 任务 1 / 候选 1 / 重复 2')&&!textIncludes('试验 1 已标记'));
+  purpose.value='exploratory';purpose.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('markers hidden',()=>!root.querySelector('.experiment-samples'));
   click('预检实验');
   await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('含 120 次独立评分，每次 0.25 USD') && textIncludes('确认保存实验'));
   const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
@@ -1569,6 +1591,8 @@ async function configureDatasets() {
   await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
     &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
   click('收起历史对比');
+  click('导出对账报告');
+  await until('audit exported',()=>textIncludes('对账报告已保存。'));
   click('导出清单与报告');
   await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
   click('查看试验 1');
@@ -1596,6 +1620,13 @@ async function configureDatasets() {
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
   await until('reopen manifest',()=>root.querySelectorAll('.experiment-matrix').length===2);
+  Array.from(root.querySelectorAll<HTMLButtonElement>('.datasets .comparison-history button')).find(b=>b.textContent.includes(fault))!.click();
+  await until('open marked manifest',()=>textIncludes('已保存实验清单 · '+fault));
+  click('查看实验报告');
+  await until('observations',()=>textIncludes('共标记 2 项')&&!!root.querySelector('table[aria-label="故障样本观察结果"]'));
+  const evidenceFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  evidenceFilter.value='unobserved';evidenceFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('incomplete evidence',()=>textIncludes('共 1 项')&&textIncludes('未观察到'));
   click('载入 20 项示例');
   await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
   click('校验并预览');

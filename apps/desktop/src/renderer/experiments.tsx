@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
+import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { ReportPanel } from './experiment-report';
 import { UsagePanel } from './experiment-usage';
 import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
@@ -186,6 +187,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
+  const marks=sampleIndex(draft.injections);
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
   const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
@@ -240,7 +242,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       </select></label>}
       <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
         <tbody>{rows.slice(current*perPage,(current+1)*perPage).map(t=><tr key={t.ordinal}>
-          <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
+          <td>{t.ordinal}{marks.has(t.ordinal)&&<div>{faultLabels[marks.get(t.ordinal)!]}</div>}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
           {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}
@@ -270,6 +272,8 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
           setPreview(undefined);setIssue('候选、版本或预算已改变，请重新预检。');
         } else if(action.action==='rerunPreview'&&result.error==='history_not_found') {
           setIssue('仅原作者可重跑。请检查原部署和任务集是否仍可读取。');
+        } else if(action.action==='preview'&&action.draft.injections&&result.error==='invalid_workbench_input') {
+          setIssue('故障样本必须对应可执行的试验。请核对序号、候选能力和重试设置。');
         } else setIssue(result.error==='invalid_workbench_input'?'请检查候选、任务数量、预算和预估参数。':errorMessage(result.error));
       } else if('page' in result) setPage(result.page);
       else if('manifest' in result) setPreview(result.manifest);
@@ -318,6 +322,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const {act,busy,preview,feedback,reset}=useExperiment(props);
   const [selected,select]=useState<string[]>([]);
   const [repetitions,repeat]=useState(3);
+  const [sampleText,editSamples]=useState<SampleText>({});
   const [purpose,choose]=useState<ExperimentDraft['purpose']>('exploratory');
   const [approval,requireAll]=useState(false);
   const [retry,setRetry]=useState(false);
@@ -330,10 +335,11 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const options=targets.filter(t=>t.projectId===projectId&&t.canSubmit!==false&&t.handoffMode!=='reserved');
   const sessions=selected.filter(s=>options.some(t=>t.sessionId===s));
   const count=version.task_count*sessions.length*repetitions;
+  const samples=purpose==='reliability'?parseSamples(sampleText,count,retry):undefined;
   const maxRuns=runs?Number(runs):count;
   const assumptions=[tokensIn,tokensOut,seconds];
   const estimate=assumptions.some(Boolean)?{input_tokens:Number(tokensIn),output_tokens:Number(tokensOut),seconds:Number(seconds)}:null;
-  const valid=Number.isInteger(count)&&count>0&&count<=4096&&Number.isInteger(repetitions)&&repetitions<=100
+  const valid=!samples?.error&&Number.isInteger(count)&&count>0&&count<=4096&&Number.isInteger(repetitions)&&repetitions<=100
     && Number.isInteger(concurrency)&&concurrency>0&&concurrency<=4096&&Number.isInteger(maxRuns)&&maxRuns>0&&maxRuns<=4096
     && (!amount||(/^[0-9]{1,24}(\.[0-9]{1,12})?$/.test(amount)&&Number(amount)>0))
     && (!estimate||(assumptions.every(s=>/^\d+$/.test(s))&&estimate.seconds>0&&estimate.seconds<=31536000
@@ -353,6 +359,8 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
         <option value="exploratory">探索实验</option><option value="baseline">正式基线（仅稳定集成）</option>
         <option value="reliability">可靠性实验（单独统计）</option>
       </select></label>
+      {purpose==='reliability'&&<SampleEditor value={sampleText} edit={editSamples} error={samples?.error}
+        count={count} width={sessions.length*repetitions} repetitions={repetitions}/>}
       <label><input type="checkbox" checked={approval} onChange={e=>requireAll(e.currentTarget.checked)}/> 所有任务都要求支持人工审批</label>
       <p>默认保留任务自身的审批要求，工具调用不会自动批准。</p>
       <label><input type="checkbox" checked={retry} onChange={e=>setRetry(e.currentTarget.checked)}/> 确认未下发时自动重试一次</label>
@@ -374,10 +382,10 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
     </fieldset>
     <p>{version.task_count} 项任务 × {sessions.length} 个候选 × {repetitions} 次重复 · 计划 {count} 项</p>
     {count>4096&&<p role="alert">每份清单最多 4096 项，请减少候选或重复次数。</p>}
-    {!valid&&sessions.length>0&&count<=4096&&<p role="alert">请检查次数、金额或填写完整的估算参数。</p>}
+    {!valid&&!samples?.error&&sessions.length>0&&count<=4096&&<p role="alert">请检查次数、金额或填写完整的估算参数。</p>}
     <button type="button" disabled={!valid||busy} onClick={()=>void act({action:'preview',projectId,draft:{
       dataset_id:version.id,session_ids:sessions,repetitions,concurrency,purpose,require_approval:approval,
-      ...(retry?{retry_undispatched:true}:{}),max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
+      ...(samples?.injections&&{injections:samples.injections}),...(retry?{retry_undispatched:true}:{}),max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
     {current&&<>
       <Matrix plan={current} key={current.sha256}/>
       <p>确认后固定全部试验和版本。此步骤不启动运行。</p>

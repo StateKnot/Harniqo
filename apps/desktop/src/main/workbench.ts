@@ -4,7 +4,7 @@ import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,val
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
-import { validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -1983,7 +1983,7 @@ export class DesktopWorkbench {
         page.next_after!==after+limit||page.has_more!==(after+limit<last)) throw bad();
       for(const raw of page.events) {
         const event=journalEntry(raw,location.target,runId,++after);
-        if(seen.has(event.id)||(event.source && event.source.attemptId!==status.attempt_id &&
+        if(seen.has(event.id)||(event.source && event.source.attemptId!==(status.attempt_id??status.retry?.attempt_id) &&
           event.source.attemptId!==row.first_attempt_id)) throw bad();
         seen.add(event.id);
         events.push(project(event));
@@ -2005,7 +2005,7 @@ export class DesktopWorkbench {
       const matches=(m:ExperimentManifest)=>{
         const {draft,dataset,candidates,tasks,trials}=m;
         const width=candidates.length*draft.repetitions;
-        return projectPath(dataset)===projectPath(scope) && draft.dataset_id===dataset.id && tasks.length===dataset.task_count
+        return (!draft.injections||validFaultTargets(draft,trials))&&projectPath(dataset)===projectPath(scope) && draft.dataset_id===dataset.id && tasks.length===dataset.task_count
           && tasks.every((t,i)=>t.position===i+1 && (!dataset.confidential||t.id===null))
           && candidates.length===draft.session_ids.length && new Set(candidates.map(c=>c.deployment_id)).size===candidates.length
           && candidates.every((c,i)=>c.session_id===draft.session_ids[i] && (c.pin?
@@ -2047,19 +2047,40 @@ export class DesktopWorkbench {
           const id=request.id;
           if(!picker||!snapshot||snapshot.progress.experiment_id!==id||snapshot.usage.as_of!==request.asOf||
             snapshot.progress.sha256!==plan.sha256||request.sha256!==plan.sha256) throw invalid();
+          const audit=request.action==='exportExperiment'&&request.ledger===true;
+          if(audit&&!['finished','cancelled'].includes(snapshot.progress.state)) throw invalid();
           const ordinal=request.action==='exportTrace'?configurationNumber(request.ordinal,1,snapshot.items.length):undefined;
           const trial=ordinal?snapshot.progress.items[ordinal-1]:undefined;
           if(ordinal && (!trial?.run_id||request.runId!==trial.run_id||!['succeeded','failed','cancelled'].includes(trial.state))) throw invalid();
           if(this.downloading) throw new WorkbenchError('file_selection_busy');
           this.downloading=true;
           try {
-            const destination=await picker(ordinal?'harniqo-trace-'+id+'-'+ordinal+'.json':'harniqo-experiment-'+id+'.json');
+            const destination=await picker(ordinal?'harniqo-trace-'+id+'-'+ordinal+'.json':(audit?'harniqo-audit-':'harniqo-experiment-')+id+'.json');
             if(!destination) return {exported:false};
             if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
             const current=()=>this.exportableReports.get(id)===snapshot&&this.reviewedExperiments.get(id)===plan&&
               this.evaluationScopes.get(scope.project_id)===scope;
             if(!current()) throw invalid();
-            const file=ordinal?await this.trialTrace(plan.manifest,snapshot,ordinal):exchangeDocument(plan.manifest,snapshot);
+            const ledger:ExperimentReport['usage'][]=[];
+            const totals=({as_of,items,grading:{items:charges,...grading},...rest}:ExperimentReport['usage'])=>({...rest,grading});
+            if(audit) {
+              for(let after=0;after<snapshot.items.length;after+=30) {
+                const result=await this.experiment({action:'usage',id,projectId:scope.project_id,after});
+                if(!result.ok) throw new WorkbenchError(result.error);
+                if(!('usage' in result)||!current()) throw bad();
+                const page=result.usage;
+                if(!isDeepStrictEqual(totals(page),totals(snapshot.usage))||
+                  (!after&&(!isDeepStrictEqual(page.items,snapshot.usage.items)||
+                    !isDeepStrictEqual(page.grading.items,snapshot.usage.grading.items)))) throw invalid();
+                for(const entry of page.items) {
+                  const status=snapshot.progress.items[entry.ordinal-1]!;
+                  const expected=[snapshot.items[entry.ordinal-1]!.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
+                  if(entry.run_id!==status.run_id||!isDeepStrictEqual(entry.attempts.map(a=>a.attempt_id),expected)) throw invalid();
+                }
+                ledger.push(page);
+              }
+            }
+            const file=ordinal?await this.trialTrace(plan.manifest,snapshot,ordinal):exchangeDocument(plan.manifest,snapshot,audit?ledger:undefined);
             if(!(ordinal?validTrialTrace(file):validExperimentExchange(file))) throw bad();
             // Reauthorize *after* the dialog and trace pagination. Use the owner-only
             // bill for the same row, never mix newer billing data into the visible snapshot.
@@ -2067,6 +2088,7 @@ export class DesktopWorkbench {
             const auth=await this.request(path+'/'+id+'/usage?after='+after,200);
             if(!current()||!validExperimentUsage(auth)||auth.experiment_id!==id||auth.sha256!==plan.sha256||
               auth.planned!==snapshot.items.length||auth.items[0]?.ordinal!==after+1||
+              (audit&&!isDeepStrictEqual(totals(auth),totals(snapshot.usage)))||
               (trial && auth.items[0].run_id!==trial.run_id)) throw bad();
             const bytes=Buffer.from(JSON.stringify(file)+'\n');
             if(bytes.length>maxFileBytes) throw new FileInputError('file_limit_exceeded');
@@ -2284,6 +2306,15 @@ export class DesktopWorkbench {
               (r.archived && !status.verification) || (r.delivery==='verified' && needsFile!==!!r.artifact_id)) throw bad();
           }
           if(!isDeepStrictEqual(summary,experimentSummary(items,progress))) throw bad();
+          const {draft}=plan.manifest;
+          if(draft.purpose==='reliability') {
+            const transitions:Record<number,number>={};
+            for(const s of report.reliability??[]) if(s.reconciliation_seq!==null) {
+              if(!progress.items[s.ordinal-1]?.run_id||items[s.ordinal-1]?.execution_ms===null) throw bad();
+              transitions[s.ordinal]=s.reconciliation_seq;
+            }
+            if(!isDeepStrictEqual(observeFaults(draft.injections,items,progress,transitions),report.reliability??[])) throw bad();
+          } else if(report.reliability) throw bad();
           if(reference) return {reference:{manifest:reference.manifest,report}};
           if(this.reviewedExperiments.get(request.id)!==plan) throw bad();
           // The editor and project history can each have a report open.
@@ -2320,7 +2351,7 @@ export class DesktopWorkbench {
       if(request.action==='preview') {
         this.experimentPreview=undefined;
         const draft:unknown={...object(request.draft),experiment_id:randomUUID()};
-        if(!validExperimentDraft(draft)||draft.rerun_of) throw invalid();
+        if(!validExperimentDraft(draft)||draft.rerun_of||(draft.purpose==='reliability'&&!draft.injections)) throw invalid();
         const targets=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id));
         if(targets.some(t=>!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope))) throw invalid();
         const manifest=await post('/preview',draft,randomUUID());

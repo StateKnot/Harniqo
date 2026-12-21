@@ -1128,6 +1128,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
       if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
+      if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
       if(wrongGrade==='trial') report.grading.items[0]!.ordinal=2;
@@ -1277,6 +1278,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(exported.report.totals.grading.combined_amount,'0.17');
     assert.equal(exported.report.summary.first.passed,0);
     assert.equal(exported.report.summary.final.passed,1);
+    assert.equal(exported.report.ledger,undefined);
+    const audit=resolve(files,'audit.json');
+    wrongGrade='pageDrift';
+    assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
+    assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
+    wrongGrade='';
+    assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>audit),{ok:true,exported:true});
+    const ledger=JSON.parse(readFileSync(audit,'utf8')).report.ledger;
+    assert.equal(ledger.length,6);
+    assert.deepEqual(ledger[5],usageFixture(manifest,150));
     tracing=true;
     const saveTrace=async()=>timeline;
     assert.equal((await client.experiment({...trace,ordinal:2},saveTrace)).ok,false);
@@ -1304,6 +1315,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     const reader=resolve(require.resolve('@harniqo/client/runtime'),'../../../scripts/contracts/read-exchange.mjs');
     const offline=JSON.parse(execFileSync(process.execPath,[reader,file,timeline],{encoding:'utf8'}));
     assert.deepEqual(offline.final,exported.report.summary.final);
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
     tracing=false;
   } finally {rmSync(files,{recursive:true,force:true});}

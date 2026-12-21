@@ -308,7 +308,7 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 打开报告后点击「导出清单与报告」。展开已有终态运行的试验后，还可点击「导出脱敏轨迹」。仅当前有项目读取权的实验作者可保存。主进程使用系统保存对话框，在写入前重新检查项目、费用访问权、清单摘要及试验归属。取消、权限撤销、数据变化或校验失败时不会写入不完整的目标文件。
 
-- `harniqo.exchange.v1` 对应 [ExperimentExchange](schemas/contract.schema.json#/$defs/ExperimentExchange)。`manifest_sha256` 指向服务器原清单，导出文件经过字段筛选，无法用该值验证导出文件字节或证明其签发者。清单包含版本引用、输入与评分摘要、模型标识的 UTF-8 SHA-256、镜像、环境与试验矩阵。报告包含采样时间、全部计划结果、执行与重试身份、评分状态、费用与用量汇总。界面筛选不影响导出范围。保留原始身份的详细账单仍需在平台读取。
+- `harniqo.exchange.v1` 对应 [ExperimentExchange](schemas/contract.schema.json#/$defs/ExperimentExchange)。`manifest_sha256` 指向服务器原清单，导出文件经过字段筛选，无法用该值验证导出文件字节或证明其签发者。清单包含版本引用、输入与评分摘要、模型标识的 UTF-8 SHA-256、镜像、环境与试验矩阵。报告包含采样时间、全部计划结果、执行与重试身份、评分状态、费用与用量汇总。界面筛选不影响导出范围。普通导出省略账单明细。终态实验可额外选择“导出对账报告”。
 - `harniqo.trace.v1` 对应 [TrialTrace](schemas/contract.schema.json#/$defs/TrialTrace)。按实验 ID、清单摘要、试验序号与 ID、Run、首次和最终 Attempt 关联报告。事件序号从 `pruned_through + 1` 到 `last_seq` 连续，已过期的前缀不可恢复。重复调用编号按 Attempt 隔离，`link` 只在本文件内连接工具开始与完成、子任务更新。未知事件映射为 `other`。单条轨迹最多 25 万个保留事件，单文件上限 64 MiB，超限会拒绝保存。
 - 两份文件均为 UTF-8 JSON。省略指令、回复、上传文件、名称、端点、工具参数、原生调用标识、自由文本、人审意见和凭证。保留的内部 ID、摘要、费用和时间仍可能敏感，按项目数据规则分享。Harbor 的 ATIF 回执包含原文，不能当作本格式发布。导出文件供离线分析，无法直接导入执行。
 
@@ -358,3 +358,11 @@ node scripts/contracts/read-exchange.mjs report.json trace.json
 2. `/runner/v1/verifications/{verification_attempt_id}/material` 读取冻结规则和候选输出。文件元数据存在时从同一路径的 `artifact` 读取原始字节。只提交构建标识。拒绝自选路径和对象键。传输中断必须丢弃不完整内容。
    浏览器评分的 `material` 独有 `page_base64`，来自冻结的任务输入，`artifact` 为 null。候选回复 `output` 仅包含拟重放的操作。评分器验证页面、操作文本、规则和程序的摘要。
 3. `/runner/v1/verifications/{verification_attempt_id}/complete` 提交 `proof` 与 `report`。证据必须匹配资源、签发方、工作区、代次和评分身份。无下发证明、超期停机或资源已停用时只能首次写入评分异常。原样重放已提交的签名与报告返回原结果，更改内容会被拒绝。
+
+### 可靠性样本与终态对账
+
+新建可靠性实验的 `draft.injections` 按注入位置列出从 1 开始的试验序号。序号按任务、候选和重复排序。每个样本须可执行且仅能属于一个位置。下发前中断要求启用确认未下发重试。基线和探索实验禁止带标记。旧版未标记可靠性实验可读，不能作为验收样本或直接确认新计划。
+
+`report.reliability` 按序号给出观察结果。启动后失联样本的 `reconciliation_seq` 对应保留的运行状态事件。待观察、未观察到、证据不足均不能计作命中。位置、判据与验收方法见[规模验收](../../scripts/qualification/evaluation/README.md)。
+
+终态对账文件在 `report.ledger` 按每页 30 个计划试验保存完整 ExperimentUsage，含未执行项、各次 Attempt、评分、价目版本和结算编号。分页面独立记录采集时间。主进程逐页核对归属和汇总，在保存前重新检查读取权限。各页重复的汇总只计算一次。离线读取器逐笔复算用量与费用，保留未知值和估算币种，原始账务凭证仍须在平台侧复核。

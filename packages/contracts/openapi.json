@@ -18126,6 +18126,9 @@
                 "$ref": "#/components/schemas/Sha256"
               }
             }
+          },
+          "injections": {
+            "$ref": "#/components/schemas/FaultSamples"
           }
         },
         "required": [
@@ -18140,7 +18143,47 @@
           "max_spend",
           "estimate"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "injections"
+              ]
+            },
+            "then": {
+              "properties": {
+                "purpose": {
+                  "const": "reliability"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "injections": {
+                  "required": [
+                    "runner_pre_dispatch"
+                  ]
+                }
+              },
+              "required": [
+                "injections"
+              ]
+            },
+            "then": {
+              "required": [
+                "retry_undispatched"
+              ],
+              "properties": {
+                "retry_undispatched": {
+                  "const": true
+                }
+              }
+            }
+          }
+        ]
       },
       "PlannedTrial": {
         "type": "object",
@@ -22056,6 +22099,9 @@
               "conflicts"
             ],
             "additionalProperties": false
+          },
+          "reliability": {
+            "$ref": "#/components/schemas/ReliabilitySamples"
           }
         },
         "required": [
@@ -22649,6 +22695,17 @@
                   "grading"
                 ],
                 "additionalProperties": false
+              },
+              "reliability": {
+                "$ref": "#/components/schemas/ReliabilitySamples"
+              },
+              "ledger": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 137,
+                "items": {
+                  "$ref": "#/components/schemas/ExperimentUsage"
+                }
               }
             },
             "required": [
@@ -22869,6 +22926,119 @@
           "events"
         ],
         "additionalProperties": false
+      },
+      "FaultSamples": {
+        "type": "object",
+        "properties": {
+          "agent_execution": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "uniqueItems": true
+          },
+          "runner_pre_dispatch": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "uniqueItems": true
+          },
+          "runner_after_start": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "uniqueItems": true
+          },
+          "verifier_execution": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "uniqueItems": true
+          },
+          "run_cancel": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "uniqueItems": true
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "ReliabilitySamples": {
+        "type": "array",
+        "minItems": 0,
+        "maxItems": 4096,
+        "items": {
+          "type": "object",
+          "properties": {
+            "point": {
+              "enum": [
+                "agent_execution",
+                "runner_pre_dispatch",
+                "runner_after_start",
+                "verifier_execution",
+                "run_cancel"
+              ]
+            },
+            "ordinal": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "observation": {
+              "enum": [
+                "observed",
+                "pending",
+                "not_observed",
+                "unavailable"
+              ]
+            },
+            "reconciliation_seq": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ordinal",
+            "point",
+            "observation",
+            "reconciliation_seq"
+          ],
+          "additionalProperties": false
+        }
       }
     }
   },

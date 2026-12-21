@@ -425,7 +425,7 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event,args,window.webContents,window.webContents.mainFrame,1);
     const owner=window;
     return workbench?.experiment(args[0],async name=>{
-      const result=await dialog.showSaveDialog(owner,{title:name.startsWith('harniqo-experiment-')?'保存脱敏实验清单与报告':
+      const result=await dialog.showSaveDialog(owner,{title:name.startsWith('harniqo-audit-')?'保存实验对账报告':name.startsWith('harniqo-experiment-')?'保存脱敏实验清单与报告':
         name.startsWith('harniqo-trace-')?'保存脱敏试验轨迹':'保存评分证据',defaultPath:suggestedDownload(name),
         filters:[{name:'JSON',extensions:['json']}],buttonLabel:'保存'});
       return result.canceled||owner.isDestroyed()?undefined:result.filePath;

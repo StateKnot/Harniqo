@@ -8,7 +8,7 @@ function digest(value:string) {
 
 // Use only validated, closed fields. Never copy names, model identifiers, endpoint
 // references, task text, reviewer comments or arbitrary status strings to disk.
-export function exchangeDocument(plan:ExperimentManifest,report:ExperimentReport) {
+export function exchangeDocument(plan:ExperimentManifest,report:ExperimentReport,ledger?:ExperimentReport['usage'][]) {
   const {draft,dataset,budget}=plan;
   const {progress,usage}=report;
   const {spend}=budget;
@@ -46,6 +46,8 @@ export function exchangeDocument(plan:ExperimentManifest,report:ExperimentReport
       eligible:plan.eligible,trials:plan.trials,
     },
     report:{
+      ...(ledger&&{ledger}),
+      ...(report.reliability&&{reliability:report.reliability}),
       as_of:usage.as_of,state:progress.state,revision:progress.revision,summary:report.summary,items:report.items,
       execution:progress.items.map(t=>({ordinal:t.ordinal,state:t.state,run_id:t.run_id,attempt_id:t.attempt_id,
         retry:t.retry??null,verification:grade(t.verification),judge:grade(t.judge),reviews:t.review_count??0})),

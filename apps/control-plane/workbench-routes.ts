@@ -510,13 +510,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'Experiment',await readExperiment(db,scopeFor(principal(request),request.params),
       identifier(request.params.experimentId)));
   });
-  server.post<{Params:RouteParams}>(experiments+'/preview',{bodyLimit:8192},async(request,reply)=>{
+  server.post<{Params:RouteParams}>(experiments+'/preview',{bodyLimit:32768},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     idempotencyKey(request);
     if(!validateExperimentDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'ExperimentManifest',await previewExperiment(db,scope,request.body,platform.platform_epoch));
   });
-  server.post<{Params:RouteParams}>(experiments,{bodyLimit:8192},async(request,reply)=>{
+  server.post<{Params:RouteParams}>(experiments,{bodyLimit:32768},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateCreateExperiment(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'Experiment',await createExperiment(db,scope,idempotencyKey(request),request.body,platform.platform_epoch));

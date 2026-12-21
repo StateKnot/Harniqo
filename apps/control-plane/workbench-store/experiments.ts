@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql,type Kysely,type Transaction } from 'kysely';
 import type { ComparisonCandidate,CreateExperiment,DatasetVersion,Experiment,ExperimentBudget,ExperimentCandidate,
   ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentTask,PlannedTrial,TrialIssue } from '@harniqo/client/runtime';
+import { validFaultTargets } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { datasetFields } from './datasets.ts';
 import { executionRequirements,manifestHash } from './execution-manifest.ts';
@@ -123,6 +124,10 @@ async function plan(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft,epoch:str
   if(!policy) throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
   for(const [i,c] of candidates.entries()) if(sources.rows[i]!.policy!==policy) c.issues.push('budget_policy');
   const {trials,counts,eligible}=planTrials(draft,tasks,candidates);
+  if(!validFaultTargets(draft,trials)) {
+    if(parent) throw new RunStoreError('REVISION_CONFLICT');
+    throw new RunStoreError('VALIDATION_FAILED');
+  }
   const grades=eligible+trials.filter(t=>{
     const task=tasks[t.task-1]!;
     return !t.issues.length && task.verifier!=='judge' && task.judge;

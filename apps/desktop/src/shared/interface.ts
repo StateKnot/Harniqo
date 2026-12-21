@@ -30,7 +30,7 @@ export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
   | {action:'reference';projectId:string;currentId:string;id:string;sha256:string}
-  | {action:'exportExperiment';projectId:string;id:string;sha256:string;asOf:string}
+  | {action:'exportExperiment';ledger?:boolean;projectId:string;id:string;sha256:string;asOf:string}
   | {action:'exportTrace';projectId:string;id:string;sha256:string;asOf:string;ordinal:number;runId:string}
   | {action:'report';projectId:string;id:string}
   | {action:'trialRun';projectId:string;id:string;ordinal:number;runId:string}

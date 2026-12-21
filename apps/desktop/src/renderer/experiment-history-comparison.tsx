@@ -1,3 +1,4 @@
+import {sampleIndex} from './reliability';
 import {useState} from 'react';
 import type {ExperimentManifest,ExperimentPage,ExperimentReport} from '@harniqo/client/runtime';
 
@@ -9,6 +10,7 @@ const purposes={baseline:'正式基线',exploratory:'探索实验',reliability:'
 function differences(a:ExperimentManifest,b:ExperimentManifest) {
   const changes:string[]=[];
   if(a.draft.purpose!==b.draft.purpose) changes.push('实验用途');
+  if(JSON.stringify([...sampleIndex(a.draft.injections)])!==JSON.stringify([...sampleIndex(b.draft.injections)])) changes.push('故障样本或注入位置');
   if(a.platform_epoch!==b.platform_epoch) changes.push('平台版本');
   if(a.dataset.sha256!==b.dataset.sha256||a.tasks.length!==b.tasks.length||
     a.tasks.some((t,i)=>t.input_sha256!==b.tasks[i]?.input_sha256)) changes.push('任务集或输入');

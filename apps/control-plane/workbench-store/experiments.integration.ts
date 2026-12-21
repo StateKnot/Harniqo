@@ -106,7 +106,12 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.deepEqual(m.trials.map(t=>t.ordinal),Array.from({length:180},(_,i)=>i+1));
     const noFiles=planTrials(draft,m.tasks,[{...m.candidates[0]!,accepts_files:false}]);
     assert.equal(noFiles.trials.filter(t=>t.issues.includes('files')).length,15);
-    const changed=await read<ExperimentManifest>(preview({purpose:'reliability'}));
+    assert.equal((await preview({purpose:'reliability'})).status,400);
+    assert.equal((await preview({purpose:'baseline',injections:{run_cancel:[1]}})).status,400);
+    for(const injections of [{agent_execution:[4096]},{run_cancel:[7]},{runner_pre_dispatch:[1]},
+      {run_cancel:[2],agent_execution:[2]}])
+      assert.equal((await preview({purpose:'reliability',injections})).status,400);
+    const changed=await read<ExperimentManifest>(preview({purpose:'reliability',injections:{run_cancel:[1]}}));
     assert.notEqual(changed.sha256,m.sha256);
     assert.equal((await save({...m,sha256:changed.sha256})).status,409);
     await adjust(-1);
@@ -123,8 +128,16 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.deepEqual(persisted.rows,m.trials);
     console.log(JSON.stringify({scope:'controlled experiment planning',planned:persisted.rowCount,eligible:m.eligible,
       incompatible:m.trials.length-m.eligible,modelCalls:0}));
-    const second=await read<ExperimentManifest>(preview({experiment_id:randomUUID(),purpose:'reliability',repetitions:1}));
+    const second=await read<ExperimentManifest>(preview({experiment_id:randomUUID(),purpose:'reliability',repetitions:1,
+      retry_undispatched:true,injections:{agent_execution:[1],runner_after_start:[2],runner_pre_dispatch:[4],verifier_execution:[5],run_cancel:[7]}}));
+    const revised=await read<ExperimentManifest>(preview({...second.draft,injections:{agent_execution:[2]}}));
+    assert.notEqual(revised.sha256,second.sha256);
+    assert.equal((await save({...revised,sha256:second.sha256})).status,409);
     await read<Experiment>(save(second));
+    const faultReport=()=>read<ExperimentReport>(http(path+'/'+second.draft.experiment_id+'/report',bearer));
+    const samples=(await faultReport()).reliability!;
+    assert.deepEqual(samples.map(t=>t.ordinal),[1,2,4,5,7]);
+    assert.ok(samples.every(t=>t.observation==='pending' && t.reconciliation_seq===null));
     const page=await read<ExperimentPage>(http(path+'?limit=1',bearer));
     assert.equal(page.next_cursor,second.draft.experiment_id);
     assert.equal((await read<ExperimentPage>(http(path+'?cursor='+page.next_cursor,bearer))).items[0]?.id,draft.experiment_id);
@@ -176,6 +189,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const report=()=>read<ExperimentReport>(http(url+'/report',bearer));
     const planned=await report();
     assert.equal(planned.summary.final.planned,180);
+    assert.equal(planned.reliability,undefined);
     assert.equal(planned.summary.final.valid,0);
     assert.equal(planned.items.filter(r=>r.final==='pending').length,120);
     assert.equal(planned.items.filter(r=>r.final==='incompatible').length,60);
@@ -262,6 +276,10 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
       const cancelled=await submitSecond('cancel',1);
       assert.equal(cancelled.state,'cancelled');
       assert.ok(cancelled.items.every(i=>i.run_id===null));
+      const unobserved=await faultReport();
+      assert.equal(unobserved.summary.final.planned,60);
+      assert.ok(unobserved.reliability?.every(s=>s.observation==='not_observed'));
+      console.log(JSON.stringify({scope:'isolated reliability report',markers:samples.length,queuedCancellationsCountedAsRunStops:0}));
     } finally {
       await orgLimit(limits.org);
       await projectLimit(limits.project);
