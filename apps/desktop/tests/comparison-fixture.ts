@@ -19,3 +19,18 @@ export function comparisonPlan(draft:ComparisonDraft,org:string,project:string,r
     })),
   };
 }
+export function comparisonRun(plan:ComparisonPlan,id:string,run:string,session:string,i=0):import('@harniqo/client/runtime').ComparisonRun {
+  const c=plan.candidates[i]!;
+  const at='2026-12-21T00:00:00.000Z';
+  return {
+    comparison_id:id,snapshot_sha256:plan.snapshot_sha256,root_id:c.session_id,session_id:session,
+    run_id:run,workspace_id:session,deployment_revision_id:c.deployment_revision_id,
+    configuration_revision_id:c.configuration_revision_id,input_snapshot_id:plan.draft.input_snapshot_id??session,
+    input_sha256:plan.input_sha256,input_matches:true,is_owner:false,state:i?'failed':'succeeded',
+    revision:5,accepted_at:at,started_at:at,ended_at:at,attempt_id:session,served_model:c.model,
+    output_text:i?'partial result':'answer from A',preview:null,error:i?'model_unavailable':null,
+    events:[{seq:4,at,type:'tool.completed',call_id:'sample',elapsed_ms:12,outcome:'succeeded'},
+      {seq:3,at,type:'tool.started',name:'read_file',call_id:'sample'}],next_before:3,pruned_through:0,
+    artifacts:[{id:run,filename:'report.txt',size_bytes:12,attempt_id:session,sha256:plan.input_sha256}],more_artifacts:false,
+  };
+}

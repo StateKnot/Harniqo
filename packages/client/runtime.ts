@@ -123,3 +123,19 @@ export type ComparisonProgress={
 };
 export const validComparisonCommand=contractValidator<ComparisonCommand>('ComparisonCommand');
 export const validComparisonProgress=contractValidator<ComparisonProgress>('ComparisonProgress');
+export type ComparisonDirectory={
+  items:(ComparisonPage['items'][number]&{organization_id:string;project_id:string})[];next_cursor:string|null;
+};
+export type ComparisonRun={
+  comparison_id:string;snapshot_sha256:string;root_id:string;session_id:string;run_id:string;workspace_id:string;
+  deployment_revision_id:string;configuration_revision_id:string;input_snapshot_id:string;input_sha256:string;
+  input_matches:boolean;is_owner:boolean;state:Exclude<ComparisonProgress['items'][number]['state'],'pending'|'preparing'>;
+  revision:number;accepted_at:string;started_at:string|null;ended_at:string|null;attempt_id:string|null;
+  served_model:string|null;output_text:string|null;preview:string|null;error:string|null;
+  events:{seq:number;at:string;type:string;state?:string;reason?:string;call_id?:string;name?:string;
+    outcome?:string;elapsed_ms?:number;attempt_id?:string}[];
+  next_before:number|null;pruned_through:number;
+  artifacts:{id:string;attempt_id:string;filename:string;size_bytes:number;sha256:string}[];more_artifacts:boolean;
+};
+export const validComparisonDirectory=contractValidator<ComparisonDirectory>('ComparisonDirectory');
+export const validComparisonRun=contractValidator<ComparisonRun>('ComparisonRun');

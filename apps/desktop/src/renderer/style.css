@@ -216,3 +216,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison [role="alert"] { color: #8b3026; }
 .comparison-execution > button, .comparison > button, .comparison-history button { margin: 10px 8px 0 0; }
 .comparison-history button { width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.comparison-expanded { grid-column: 1 / -1; }
+.comparison article h4 { margin: 14px 0 6px; }
+.comparison article button { margin: 8px 8px 0 0; }
+.comparison-reply, .comparison-events { max-height: 18em; overflow: auto; background: white; padding: 10px; border-radius: 6px; }
+.comparison-events { list-style: none; }
+.comparison-events li + li { margin-top: 6px; border-top: 1px solid #dce1e6; padding-top: 6px; }
+.comparison-expanded .comparison-reply, .comparison-expanded .comparison-events { max-height: 55vh; }

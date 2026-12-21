@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import type { Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
+import type { ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
 export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
@@ -147,6 +147,72 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[run]);
     };
     await finish(next.run_id);
+    const resultPath=path+'/'+saved.id+'/runs/'+next.run_id;
+    const directory=async(token:string)=>{
+      const res=await http('/v1/workbench/comparisons',token);
+      assert.equal(res.status,200,await res.clone().text());
+      return (await res.json() as ComparisonDirectory).items.some(i=>i.id===saved.id && i.project_id===project);
+    };
+    assert.equal(await directory(bearer),true);
+    assert.equal(await directory(other),false);
+    assert.equal((await http(resultPath,other)).status,403);
+    assert.equal((await http(resultPath+'?before=0',bearer)).status,400);
+    assert.equal((await http(path+'/'+another.id+'/runs/'+next.run_id,bearer)).status,404);
+    const detail=async(token:string,before='')=>{
+      const res=await http(resultPath+before,token);
+      assert.equal(res.status,200,await res.clone().text());
+      return await res.json() as ComparisonRun;
+    };
+    const owned=await detail(bearer);
+    assert.equal(owned.is_owner,true);
+    assert.equal(owned.input_matches,true);
+    assert.equal(owned.input_snapshot_id,source.snapshotId);
+    assert.equal(owned.root_id,second.sid);
+    const attempt=randomUUID();
+    await db.query(`INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,
+      run_id,attempt_id,filename,size_bytes,sha256)
+      SELECT organization_id,project_id,principal_id,concat_ws('/','harniqo',organization_id,project_id,principal_id,gen_random_uuid()),
+        'artifact',id,$2,'report.txt',6,$3 FROM harniqo.runs WHERE id=$1`,[next.run_id,attempt,'a'.repeat(64)]);
+    await db.query(`INSERT INTO harniqo.workbench_artifacts(organization_id,project_id,principal_id,id,run_id,attempt_id,
+      filename,media_type,size_bytes,sha256,object_key)
+      SELECT organization_id,project_id,principal_id,gen_random_uuid(),run_id,attempt_id,filename,'text/plain',size_bytes,sha256,object_key
+      FROM harniqo.workbench_objects WHERE run_id=$1`,[next.run_id]);
+    await db.query(`INSERT INTO harniqo.run_events(organization_id,project_id,principal_id,event_id,run_id,seq,persisted_at,source)
+      SELECT organization_id,project_id,principal_id,gen_random_uuid(),id,last_seq+n,now(),
+        jsonb_build_object('type','tool.started','attempt_id',$2::uuid,'payload',
+        jsonb_build_object('tool_name','read','tool_call_id',n::text,'arguments','private-args'))
+      FROM harniqo.runs CROSS JOIN generate_series(1,25) n WHERE id=$1`,[next.run_id,attempt]);
+    await db.query(`INSERT INTO harniqo.run_events(organization_id,project_id,principal_id,event_id,run_id,seq,persisted_at,platform)
+      SELECT organization_id,project_id,principal_id,gen_random_uuid(),id,last_seq+26,now(),
+        '{"type":"run.status_changed","payload":{"state":"failed","reason":"model_unavailable"}}'
+      FROM harniqo.runs WHERE id=$1`,[next.run_id]);
+    await db.query(`UPDATE harniqo.runs SET output_text='partial reply',last_seq=last_seq+26 WHERE id=$1`,[next.run_id]);
+    const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
+      SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
+      WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
+    try {
+      assert.equal(await directory(other),true);
+      const shared=await detail(other);
+      assert.equal(shared.is_owner,false);
+      assert.equal(shared.output_text,'partial reply');
+      assert.equal(shared.artifacts[0]?.filename,'report.txt');
+      assert.equal(shared.events.length,24);
+      assert.equal(shared.error,'model_unavailable');
+      assert.equal(shared.events[0]?.state,'failed');
+      assert.equal(shared.events[1]?.name,'read');
+      assert.doesNotMatch(JSON.stringify(shared),/object_key|harniqo\/|private-args/);
+      assert.ok(shared.next_before);
+      const older=await detail(other,'?before='+shared.next_before);
+      assert.equal(older.events[0]?.seq,shared.next_before-1);
+      assert.equal(older.next_before,null);
+      assert.equal((await http(execution,other,start,randomUUID())).status,403);
+      await db.query("UPDATE harniqo.runs SET prompt='different' WHERE id=$1",[next.run_id]);
+      assert.equal((await detail(other)).input_matches,false);
+    } finally {
+      await db.query('DELETE FROM harniqo.project_memberships WHERE project_id=$1 AND principal_id=$2',
+        [project,viewer.rows[0].principal_id]);
+    }
+    assert.equal((await http(resultPath,other)).status,403);
     await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=2,run_limit=run_limit+8 WHERE project_id=$1',[project]);
     await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=greatest(concurrent_limit,2),run_limit=run_limit+8 WHERE organization_id=$1',[organizationId]);
     const launch=async(concurrency:number)=>{

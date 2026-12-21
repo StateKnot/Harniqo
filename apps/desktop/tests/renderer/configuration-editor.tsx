@@ -5,8 +5,8 @@ import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, De
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
-import { ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonPlan } from '../comparison-fixture';
+import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
+import { comparisonPlan, comparisonRun } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1099,11 +1099,32 @@ async function configureComparison() {
   const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
-  let started=false,cancelled=false;
+  let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  const peer=crypto.randomUUID();
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const extra:Partial<DesktopInterface>={
-    comparison:async(_,action)=>{
+    comparison:async(context,action)=>{
+      if(action.action==='directory') return {ok:true,directory:{items:[{organization_id:member,project_id:projectId,id,
+        prompt_preview:'saved task',created_at:new Date().toISOString(),candidates:2}],next_cursor:null}};
+      if(action.action==='result') {
+        const i=action.runId===peer?1:0;
+        if(!context && i && missing) return {ok:false,error:'history_not_found'};
+        if(!context && i && offline) return {ok:false,error:'interrupted'};
+        const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
+        if(action.before===3) {
+          detail.events=[{at:detail.accepted_at,seq:1,type:'run.status_changed',state:'accepted',reason:'first-event'}];
+          detail.next_before=null;
+        }
+        if(i) detail.input_matches=false;
+        return {ok:true,detail};
+      }
+      if(!context && action.action==='progress'){
+        if(revoked) return denied;
+        return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:false,
+          items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
+            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?'failed':'succeeded'}))}};
+      }
       if(action.action==='preview') {
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
         return {ok:true,plan};
@@ -1162,6 +1183,32 @@ async function configureComparison() {
   await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
   click('刷新执行状态');
   await until('reload durable state',()=>textIncludes(run) && textIncludes('正在停止'));
+  tree.render(<ComparisonHistory errorMessage={code=>code}/>);
+  await until('independent comparison history',()=>textIncludes('对比记录'));
+  root.querySelector('summary')!.click();
+  await until('project-visible comparison',()=>textIncludes('saved task'));
+  root.querySelector<HTMLButtonElement>('.comparison-history button')!.click();
+  await until('one candidate offline',()=>textIncludes('answer from A') && !!button('重试读取'));
+  offline=false;
+  window.dispatchEvent(new Event('online'));
+  await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')
+    && textIncludes('model_unavailable')&&textIncludes('与对比快照不一致')&&textIncludes('report.txt')
+    && textIncludes('read_file') && textIncludes('12 ms') && textIncludes('指令和附件一致'));
+  if(button('开始对比')||button('取消此候选')) throw Error('reader controls');
+  click('查看原始运行');
+  await until('original identity',()=>textIncludes('输入快照')&&textIncludes('工作区')&&!!button('更早事件'));
+  click('更早事件');
+  await until('prior page',()=>textIncludes('first-event'));
+  click('最新事件');
+  click('返回并排对比');
+  await until('back to both',()=>root.querySelectorAll('.comparison-grid article:not([hidden]) .comparison-reply').length===2);
+  missing=true;
+  window.dispatchEvent(new Event('online'));
+  await until('missing receipt only removes one result',()=>textIncludes('history_not_found') &&
+    !textIncludes('partial result') && textIncludes('answer from A'));
+  revoked=true;
+  click('刷新执行状态');
+  await until('revoke view',()=>textIncludes('已不可访问')&&!textIncludes('answer from A')&&!textIncludes('saved task'));
   tree.unmount();
   return true;
 }

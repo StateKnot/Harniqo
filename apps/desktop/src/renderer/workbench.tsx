@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ComparisonPanel } from './comparisons';
+import { ComparisonPanel, ComparisonHistory } from './comparisons';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
 import { TaskCenter } from './task-center';
@@ -493,6 +493,7 @@ export function Workbench() {
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       <RuntimeCatalog message={errorMessage}/>
+      <ComparisonHistory errorMessage={errorMessage}/>
       <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />

@@ -1,4 +1,4 @@
-import { createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
+import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
 import { comparisonExecution,dispatchComparison } from './workbench-store/comparison-dispatch.ts';
 import type { ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
@@ -93,6 +93,8 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ComparisonDirectory: contractValidator('ComparisonDirectory'),
+  ComparisonRun: contractValidator('ComparisonRun'),
   ComparisonProgress: contractValidator('ComparisonProgress'),
   ComparisonPlan: contractValidator('ComparisonPlan'),
   Comparison: contractValidator('Comparison'),
@@ -458,6 +460,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'ComparisonPage',await listComparisons(db,scopeFor(principal(request),request.params),cursor,limit));
   });
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/comparisons',async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'ComparisonDirectory',await comparisonDirectory(db,principal(request),cursor,limit));
+  });
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(
+    projectRoute+'/comparisons/:comparisonId/runs/:runId',async(request,reply)=>{
+      const {before}=request.query;
+      if(Object.keys(request.query).some(k=>k!=='before') || (before!==undefined &&
+        (typeof before!=='string'||!/^[1-9][0-9]*$/.test(before)||!Number.isSafeInteger(Number(before)))))
+        throw new WorkbenchProblem('VALIDATION_FAILED');
+      return sendContract(reply,'ComparisonRun',await comparisonRun(db,scopeFor(principal(request),request.params),
+        identifier(request.params.comparisonId),identifier(request.params.runId),before===undefined?null:Number(before)));
+    });
   const executionPath=projectRoute+'/comparisons/:comparisonId/execution';
   server.get<{Params:RouteParams}>(executionPath,async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);

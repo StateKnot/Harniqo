@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
+import { CandidateResult } from './comparison-results';
+import type { Baseline } from './artifact-list';
+import type { ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
 import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
 
 const reasons: Record<string,string> = {
@@ -50,6 +52,7 @@ type Props = {
 };
 
 export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessage}:Props) {
+  const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState<string[]>([]);
   const [combination,setCombination]=useState(false);
   const [approval,setApproval]=useState(false);
@@ -87,7 +90,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     finally { setBusy(false); }
   }
 
-  return <details className="comparison">
+  return <details className="comparison" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>单任务对比</summary>
     <p>使用上方指令和附件。预览会上传附件，保存后项目成员可查看。此步骤不会执行任务。</p>
     <fieldset disabled={blocked || target.canSubmit===false}>
@@ -116,8 +119,8 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
         onClick={()=>void act({action:'save',digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
     </>}
-    {saved && <><p role="status">已保存的对比 · {saved.id}</p><Snapshot plan={saved.plan}/>
-      <Execution key={saved.id} deploymentId={target.id} saved={saved} errorMessage={errorMessage}/></>}
+    {open && saved && <SavedComparison key={saved.id} deploymentId={target.id} saved={saved} errorMessage={errorMessage}
+      denied={()=>{setSaved(undefined);setPage(undefined);setIssue('该对比已不可访问。');}}/>}
     <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:null})}>查看项目对比</button>
     {page && <div className="comparison-history">
       {!page.items.length && <p>暂无对比记录。</p>}
@@ -138,7 +141,18 @@ const failures:Record<string,string>={
   ISOLATED_WORKSPACE_UNAVAILABLE:'没有可用的独立实例',BUDGET_EXCEEDED:'预算不足',
   DEPLOYMENT_DRAINING:'部署已暂停接收任务',ADMISSION_FAILED:'运行未能入队',UPSTREAM_UNAVAILABLE:'执行端暂不可用',
 };
-function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage']}) {
+type SavedProps={deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage'];denied:()=>void};
+function SavedComparison(props:SavedProps) {
+  return <>
+    <p role="status">已保存的对比 · {props.saved.id}</p>
+    <details><summary>查看任务、附件与候选配置</summary><Snapshot plan={props.saved.plan}/></details>
+    <Execution {...props}/>
+  </>;
+}
+
+function Execution({deploymentId,saved,errorMessage,denied}:SavedProps) {
+  const [expanded,setExpanded]=useState<string>();
+  const [baseline,pin]=useState<Baseline>();
   const [progress,setProgress]=useState<ComparisonProgress>();
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
@@ -162,7 +176,7 @@ function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:
       const result=await window.harniqo.comparison(deploymentId,action);
       if(n!==sequence.current) return;
       if(!result.ok) {
-        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) setProgress(undefined);
+        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) {denied();return;}
         setIssue(errorMessage(result.error));
       } else if('progress' in result) {
         setProgress(result.progress);
@@ -180,9 +194,11 @@ function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:
   useEffect(()=>{
     if(busy) return;
     const active=progress?.items.some(item=>!done(item.state));
-    if(refresh && !active) return;
-    const timer=window.setTimeout(()=>void request(),refresh?(issue?5000:1800):0);
-    return ()=>window.clearTimeout(timer);
+    if(refresh && !active && !issue) return;
+    const reconnect=()=>void request();
+    const timer=window.setTimeout(reconnect,refresh?(issue?5000:1800):0);
+    window.addEventListener('online',reconnect);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener('online',reconnect);};
   },[progress,busy,refresh,issue]);
 
   return <section aria-label="候选执行" className="comparison-execution">
@@ -194,11 +210,13 @@ function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:
         onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
     </>}
     {progress && progress.items.length>0 && <div className="comparison-grid">
-      {progress.items.map((item,i)=><article key={item.root_id}>
+      {progress.items.map((item,i)=><article key={item.root_id} hidden={!!expanded && expanded!==item.root_id}
+        className={expanded===item.root_id?'comparison-expanded':''}>
         <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
         {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
-        {item.run_id && <p>运行 <bdi>{item.run_id}</bdi></p>}
-        {item.attempt_id && <p>执行尝试 <bdi>{item.attempt_id}</bdi></p>}
+        {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
+          expanded={expanded===item.root_id} toggle={()=>setExpanded(expanded?undefined:item.root_id)}
+          names={stateNames} denied={denied} message={errorMessage} baseline={baseline} pin={pin}/>}
         {progress.can_control && !done(item.state) && item.state!=='stopping' &&
           <button type="button" disabled={busy} onClick={()=>void request({
             action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,
@@ -208,4 +226,51 @@ function Execution({deploymentId,saved,errorMessage}:{deploymentId:string;saved:
     <button type="button" disabled={busy} onClick={()=>void request()}>刷新执行状态</button>
     {busy && <span role="status"> 正在提交…</span>}
   </section>;
+}
+export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {
+  const [page,setPage]=useState<ComparisonDirectory>();
+  const [saved,setSaved]=useState<Comparison>();
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [open,setOpen]=useState(false);
+  const denied=()=>{
+    setPage(undefined);
+    setSaved(undefined);
+    setIssue('该对比已不可访问。');
+  };
+  async function load(action:Extract<ComparisonAction,{action:'directory'|'read'}>) {
+    if(busy) return;
+    setBusy(true);
+    setIssue('');
+    try {
+      const result=await window.harniqo.comparison('',action);
+      if(!result.ok) {
+        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) denied();
+        else setIssue(errorMessage(result.error));
+      } else if('directory' in result) setPage(result.directory);
+      else if('comparison' in result) setSaved(result.comparison);
+    } catch {setIssue('连接中断，请重试。');}
+    finally {setBusy(false);}
+  }
+  const first=()=>void load({action:'directory',cursor:null});
+  return <details className="comparison" onToggle={event=>{
+    const show=event.currentTarget.open;
+    setOpen(show);
+    if(show&&!saved) first();
+  }}>
+    <summary>对比记录</summary>
+    {busy && <p role="status">读取对比中…</p>}
+    {issue && <p role="alert">{issue}</p>}
+    {saved ? <>
+      <button type="button" onClick={()=>{setSaved(undefined);first();}}>返回对比记录</button>
+      {open && <SavedComparison key={saved.id} saved={saved} deploymentId="" errorMessage={errorMessage} denied={denied}/>}
+    </> : <div className="comparison-history">
+      {page && !page.items.length && <p>暂无可查看的对比。</p>}
+      {page?.items.map(item=><button type="button" key={item.id} disabled={busy} onClick={()=>void load({action:'read',id:item.id})}>
+        {new Date(item.created_at).toLocaleString()} · 项目 {item.project_id} · {item.candidates} 个候选 · <bdi>{item.prompt_preview}</bdi>
+      </button>)}
+      {page?.next_cursor && <button type="button" disabled={busy} onClick={()=>void load({action:'directory',cursor:page.next_cursor})}>下一页</button>}
+      <button type="button" disabled={busy} onClick={first}>刷新对比记录</button>
+    </div>}
+  </details>;
 }

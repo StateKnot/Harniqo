@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonPlan } from './comparison-fixture';
+import { comparisonPlan, comparisonRun } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -33,6 +33,10 @@ test('comparison saves only a matching same-project preview and verifies the ret
       id:c.deployment_id,name:c.name,harness:c.harness,organization_id:org,project_id:project,session_id:c.session_id,
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
     }))});
+    if(p==='/v1/workbench/comparisons') return Response.json({items:[{
+      organization_id:org,project_id:project,id:run,created_at:saved.created_at,prompt_preview:draft.prompt,candidates:2,
+    }],next_cursor:null});
+    if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
     if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
     if(p===path+'/'+run+'/execution') {
       if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
@@ -62,7 +66,20 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await client.comparison(deployment,command)).ok,true);
   assert.deepEqual(posted.slice(1),[command.body]);
   assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
+  const detail={action:'result',id:run,runId:key,before:null};
+  assert.equal((await client.comparison(deployment,detail)).ok,true);
+  assert.equal((await client.comparison(deployment,{...detail,runId:revision})).ok,false);
+  assert.equal((await client.comparison(deployment,{...detail,before:3})).ok,false);
+  const viewer=new DesktopWorkbench(origin,'fixture-reader',Date.now()+60_000,transport,build);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,false);
+  assert.equal((await viewer.comparison('',{action:'directory',cursor:null})).ok,true);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,true);
+  assert.equal((await viewer.comparison('',detail)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
+  assert.equal((await viewer.comparison('',detail)).ok,true);
+  assert.equal((await viewer.comparison('',preview)).ok,false);
   corrupt=true;
+  assert.equal((await client.comparison(deployment,detail)).ok,false);
   assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,false);
   assert.equal((await client.comparison(deployment,save)).ok,false);
   assert.equal((await client.comparison(deployment,preview)).ok,false);

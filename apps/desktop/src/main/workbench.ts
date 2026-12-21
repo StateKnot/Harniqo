@@ -1,4 +1,4 @@
-import { validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
+import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import type { ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -746,7 +746,7 @@ function parseApproval(raw: unknown) {
     binding: { platform_epoch: identifier(lease.platform_epoch), lease_generation: configurationNumber(lease.lease_generation, 1) } };
 }
 
-function projectPath(target: Target): string {
+function projectPath(target: Pick<Target,'organization_id'|'project_id'>): string {
   return `/v1/organizations/${target.organization_id}/projects/${target.project_id}`;
 }
 
@@ -790,7 +790,8 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
-  private openedComparison:Comparison|undefined;
+  private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
+  private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress}>();
   private comparisonPreview:ComparisonPlan|undefined;
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
@@ -842,7 +843,8 @@ export class DesktopWorkbench {
     for (const key of this.follows.keys()) this.unfollow(key);
     this.files.close();
     this.accessToken = '';
-    this.openedComparison=undefined;
+    this.openedComparisons.clear();
+    this.comparisonScopes.clear();
     this.comparisonPreview=undefined;
     this.comparisonInputs=undefined;
     this.targets.clear();
@@ -1913,18 +1915,53 @@ export class DesktopWorkbench {
     return this.result<ComparisonResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
       const bad=()=>new WorkbenchError('invalid_workbench_response');
-      if(typeof deploymentId!=='string' || !uuid.test(deploymentId)) throw invalid();
-      const target=this.targets.get(deploymentId);
-      if(!target) throw new WorkbenchError('deployment_changed');
-      const path=projectPath(target)+'/comparisons';
+      if(typeof deploymentId!=='string' || (deploymentId!==''&&!uuid.test(deploymentId))) throw invalid();
       const request=object(value);
+      if(request.action==='directory') {
+        if(deploymentId || (request.cursor!==null && (typeof request.cursor!=='string'||!uuid.test(request.cursor)))) throw invalid();
+        await this.negotiate();
+        const directory=await this.request('/v1/workbench/comparisons'+(request.cursor?'?cursor='+request.cursor:''),200);
+        if(!validComparisonDirectory(directory)) throw bad();
+        this.comparisonScopes=new Map(directory.items.map(item=>[item.id,item]));
+        return {directory};
+      }
+      const target=this.targets.get(deploymentId);
+      const opened=this.openedComparisons.get(deploymentId);
+      const scope=deploymentId ? target : typeof request.id==='string'
+        ? (opened?.saved.id===request.id ? opened.saved.plan : this.comparisonScopes.get(request.id)) : undefined;
+      if(!scope) throw new WorkbenchError('deployment_changed');
+      const path=projectPath(scope)+'/comparisons';
       const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
         headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
-      const scoped=(plan:ComparisonPlan)=>plan.organization_id===target.organization_id && plan.project_id===target.project_id
+      const scoped=(plan:ComparisonPlan)=>plan.organization_id===scope.organization_id && plan.project_id===scope.project_id
         && plan.candidates.length===plan.draft.session_ids.length
         && plan.candidates.every((c,i)=>c.session_id===plan.draft.session_ids[i]);
+      if(request.action==='result') {
+        const {before,runId}=request;
+        const item=opened?.progress?.items.find(i=>i.run_id===runId);
+        if(!opened || request.id!==opened.saved.id || !item?.run_id || !scoped(opened.saved.plan) ||
+          (before!==null && (typeof before!=='number'||!Number.isSafeInteger(before)||before<1))) throw invalid();
+        const {id,plan}=opened.saved;
+        const candidate=plan.candidates.find(c=>c.session_id===item.root_id);
+        const detail=await this.request(path+'/'+id+'/runs/'+item.run_id+(before?'?before='+before:''),200);
+        if(!candidate || !validComparisonRun(detail) || detail.comparison_id!==id || detail.root_id!==item.root_id
+          || detail.run_id!==item.run_id || detail.session_id!==item.session_id || detail.snapshot_sha256!==plan.snapshot_sha256
+          || detail.input_sha256!==plan.input_sha256 || detail.deployment_revision_id!==candidate.deployment_revision_id
+          || detail.configuration_revision_id!==candidate.configuration_revision_id
+          || (detail.input_matches && plan.draft.input_snapshot_id && detail.input_snapshot_id!==plan.draft.input_snapshot_id)
+          || detail.events.some((e,i,a)=>e.seq>=(i?a[i-1]!.seq:(before??Infinity)) || e.seq<=detail.pruned_through)
+          || (detail.next_before!==null && detail.next_before!==detail.events.at(-1)?.seq)) throw bad();
+        if(detail.is_owner && isHarness(candidate.harness)) {
+          this.rememberRun(item.run_id,{organization_id:plan.organization_id,project_id:plan.project_id,
+            session_id:detail.session_id,id:candidate.deployment_id,name:candidate.name,harness:candidate.harness,
+            configuration_revision_id:detail.configuration_revision_id,deployment_revision_id:detail.deployment_revision_id,
+            input_snapshot_id:detail.input_snapshot_id,budget_policy_id:plan.budget.budget_policy_id,
+            canSubmit:false,canStop:false},detail.deployment_revision_id);
+        }
+        return {detail};
+      }
       if(request.action==='progress'||request.action==='command') {
-        const saved=this.openedComparison;
+        const saved=opened?.saved;
         if(!saved || !scoped(saved.plan) || saved.id!==request.id) throw invalid();
         const suffix='/'+saved.id+'/execution';
         const roots=saved.plan.draft.session_ids;
@@ -1944,9 +1981,10 @@ export class DesktopWorkbench {
           const ids=progress.items.map(item=>item[field]).filter(Boolean);
           if(new Set(ids).size!==ids.length) throw bad();
         }
+        opened.progress=progress;
         return {progress};
       }
-      if(request.action==='list') {
+      if(request.action==='list' && target) {
         if(request.cursor!==null && (typeof request.cursor!=='string'||!uuid.test(request.cursor))) throw invalid();
         const page=await this.request(path+(request.cursor?'?cursor='+request.cursor:''),200);
         if(!validComparisonPage(page)) throw bad();
@@ -1956,16 +1994,17 @@ export class DesktopWorkbench {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const comparison=await this.request(path+'/'+request.id,200);
         if(!validComparison(comparison)||comparison.id!==request.id||!scoped(comparison.plan)) throw bad();
-        this.openedComparison=comparison;
+        this.openedComparisons.set(deploymentId,{saved:comparison});
         return {comparison};
       }
+      if(!target) throw invalid();
       if(request.action==='save') {
         const plan=this.comparisonPreview;
         if(!plan || !scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
           || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
         const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},request.key);
         if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)) throw bad();
-        this.openedComparison=comparison;
+        this.openedComparisons.set(deploymentId,{saved:comparison});
         return {comparison};
       }
       const {draft,handles}=request;

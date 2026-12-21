@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Comparison, ComparisonCandidate, ComparisonDraft, ComparisonPlan } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
-import { checkMembership, inScope, RunStoreError, type ProjectPrincipal } from './index.ts';
+import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPrincipal } from './index.ts';
 
 type Source={candidate:ComparisonCandidate;budget:string;files:boolean;missing:string[]};
 const validPlan=contractValidator<ComparisonPlan>('ComparisonPlan');
@@ -124,5 +124,26 @@ export function listComparisons(db:Kysely<unknown>,scope:ProjectPrincipal,after:
         WHERE (organization_id,project_id,id)=(${scope.organizationId},${scope.projectId},${after})))
       ORDER BY created_at DESC,id DESC LIMIT ${limit+1}`.execute(tx);
     return {items:rows.slice(0,limit),next_cursor:rows.length>limit?rows[limit-1]!.id:null};
+  });
+}
+export function comparisonDirectory(db:Kysely<unknown>,scope:Principal,after:string|null,limit:number) {
+  return inScope(db,scope,async tx=>{
+    // comparisons.project_read restricts both cursor and page to readable projects.
+    const {rows}=await sql<{id:string}>`SELECT ${projection},organization_id,project_id,
+      left(plan#>>'{draft,prompt}',160) AS prompt_preview,jsonb_array_length(plan->'candidates') AS candidates
+      FROM harniqo.comparisons WHERE organization_id=${scope.organizationId}
+      AND (${after}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM harniqo.comparisons WHERE id=${after}))
+      ORDER BY created_at DESC,id DESC LIMIT ${limit+1}`.execute(tx);
+    return {items:rows.slice(0,limit),next_cursor:rows.length>limit?rows[limit-1]!.id:null};
+  });
+}
+
+export function comparisonRun(db:Kysely<unknown>,scope:ProjectPrincipal,id:string,run:string,before:number|null) {
+  return inScope(db,scope,async tx=>{
+    await checkMembership(tx,scope,false);
+    const {rows}=await sql<{value:unknown}>`SELECT harniqo.comparison_run(
+      ${scope.projectId},${id},${run},${before}) AS value`.execute(tx);
+    if(!rows[0]?.value) throw new RunStoreError('NOT_FOUND');
+    return rows[0].value;
   });
 }
