@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { manifestHash as hash,snapshotFiles } from './execution-manifest.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { checkOrigin } from './comparison-reuse.ts';
@@ -9,9 +9,6 @@ import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPr
 
 type Source={candidate:ComparisonCandidate;budget:string;files:boolean;missing:string[]};
 const validPlan=contractValidator<ComparisonPlan>('ComparisonPlan');
-const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,(_,v:unknown)=>
-  v && typeof v==='object' && !Array.isArray(v)
-    ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest('hex');
 const conditions: (keyof ComparisonCandidate)[]=['model','endpoint_ref','parameters_sha256','profile','environment_sha256',
   'network_sha256','limits','memory_policy','tool_policy','skills','mcp','approval_enabled','required_capabilities',
   'disabled_by_policy','integration_mode','capabilities','stop_guarantee'];
@@ -19,21 +16,12 @@ const conditions: (keyof ComparisonCandidate)[]=['model','endpoint_ref','paramet
 async function planFor(tx:Transaction<unknown>,scope:ProjectPrincipal,input:ComparisonDraft,epoch:string):Promise<ComparisonPlan> {
   if (!input.prompt.trim() || input.prompt.includes('\0') || input.concurrency>input.session_ids.length)
     throw new RunStoreError('VALIDATION_FAILED');
-  const {organizationId:org,projectId:pid,principalId:actor}=scope;
+  const {organizationId:org,projectId:pid}=scope;
   // Fix key order independently of the client's JSON serializer.
   const draft:ComparisonDraft={mode:input.mode,prompt:input.prompt,session_ids:input.session_ids,
     input_snapshot_id:input.input_snapshot_id,concurrency:input.concurrency,require_approval:input.require_approval};
-  const files:ComparisonPlan['files']=[];
-  if (draft.input_snapshot_id) {
-    const {rows}=await sql<ComparisonPlan['files'][number] & {ready:boolean}>`
-      SELECT u.id,u.filename,u.size_bytes::integer,u.sha256,u.state='ready' AS ready
-      FROM harniqo.input_snapshot_files f JOIN harniqo.workbench_uploads u
-        ON (u.organization_id,u.project_id,u.principal_id,u.id)=(f.organization_id,f.project_id,f.principal_id,f.file_id)
-      WHERE (f.organization_id,f.project_id,f.principal_id,f.snapshot_id)=(${org},${pid},${actor},${draft.input_snapshot_id})
-      ORDER BY f.ordinal`.execute(tx);
-    if (!rows.length || rows.some(f=>!f.ready)) throw new RunStoreError('NOT_FOUND');
-    for (const {ready:_,...file} of rows) files.push(file);
-  }
+  const files=draft.input_snapshot_id ? await snapshotFiles(tx,scope,draft.input_snapshot_id) : [];
+  if(draft.input_snapshot_id&&!files.length) throw new RunStoreError('NOT_FOUND');
   const count=draft.session_ids.length;
   const budget=(await sql<{value:ComparisonPlan['budget']}>`
     SELECT harniqo.comparison_budget(${pid},${count}) AS value`.execute(tx)).rows[0]?.value;

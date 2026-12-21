@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sql,type Kysely,type Transaction } from 'kysely';
 import type { ComparisonCommand,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
-import { acceptRun,checkMembership,inScope,requestRunStop,RunStoreError,
+import { admitExecution } from './execution-manifest.ts';
+import { checkMembership,inScope,requestRunStop,RunStoreError,
   type ProjectPrincipal,type ReserveAndEnqueue } from './index.ts';
 
 type Db=Kysely<unknown>;
@@ -104,14 +105,12 @@ async function admit(tx:Tx,scope:ProjectPrincipal,job:Job,epoch:string,enqueue:R
     return;
   }
   await sql`SELECT set_config('app.comparison_id',${id},true)`.execute(tx);
-  const requirements=new Set(candidate.required_capabilities);
-  requirements.add('new_session');
-  if(plan.files.length) requirements.add('files');
-  if(plan.draft.require_approval) requirements.add('tool_approval');
-  const result=await acceptRun(tx,scope,sid,'compare:'+id+':'+root,{
-    prompt:plan.draft.prompt,input_snapshot_id:row.snapshot_id,budget_policy_id:plan.budget.budget_policy_id,
-    deployment_revision_id:candidate.deployment_revision_id,configuration_revision_id:candidate.configuration_revision_id,
-    required_capabilities:[...requirements],
+  if(plan.draft.input_snapshot_id && plan.draft.input_snapshot_id!==row.snapshot_id)
+    throw new RunStoreError('REVISION_CONFLICT');
+  const result=await admitExecution(tx,scope,sid,'compare:'+id+':'+root,{
+    candidate,platform_epoch:plan.platform_epoch,initial_memory:plan.initial_memory,
+    input_snapshot_id:row.snapshot_id,prompt:plan.draft.prompt,input_sha256:plan.input_sha256,files:plan.files,
+    budget_policy_id:plan.budget.budget_policy_id,require_approval:plan.draft.require_approval,
   },enqueue,epoch);
   const receipt=await sql`SELECT 1 WHERE harniqo.comparison_receipt(${id},${root},${result.run_id})`.execute(tx);
   if(!receipt.rows.length) throw new RunStoreError('REVISION_CONFLICT');

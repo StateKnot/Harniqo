@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { runFromManifest } from './execution-manifest.ts';
 import type { ComparisonReport,ComparisonPreset,ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
@@ -77,6 +78,22 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     const saved=await a.json() as Comparison;
     assert.deepEqual(await b.json(),saved);
     assert.deepEqual(saved.plan,combination);
+    const entry={platform_epoch:combination.platform_epoch,candidate:combination.candidates[0]!,
+      input_snapshot_id:source.snapshotId,input_sha256:combination.input_sha256,prompt:draft.prompt,
+      files:combination.files,initial_memory:combination.initial_memory,require_approval:true,
+      budget_policy_id:combination.budget.budget_policy_id};
+    const submit=runFromManifest(entry,entry.platform_epoch,entry.files);
+    for(const cap of ['new_session','tool_approval','files']) assert.ok(submit.required_capabilities.includes(cap));
+    assert.throws(()=>runFromManifest(entry,entry.platform_epoch,[]),{code:'REVISION_CONFLICT'});
+    assert.throws(()=>runFromManifest({...entry,prompt:'modified'},entry.platform_epoch,entry.files),{code:'REVISION_CONFLICT'});
+    assert.throws(()=>runFromManifest(entry,randomUUID(),entry.files),{code:'REVISION_CONFLICT'});
+    assert.throws(()=>runFromManifest({...entry,candidate:{...entry.candidate,approval_enabled:false}},
+      entry.platform_epoch,entry.files),{code:'CAPABILITY_UNSUPPORTED'});
+    const stop={...entry.candidate,capabilities:[...entry.candidate.capabilities,'reliable_stop'],
+      required_capabilities:['strong_stop'],disabled_by_policy:[],stop_guarantee:'workspace_vm' as const};
+    assert.ok(runFromManifest({...entry,candidate:stop},entry.platform_epoch,entry.files).required_capabilities.includes('strong_stop'));
+    assert.throws(()=>runFromManifest({...entry,candidate:{...stop,stop_guarantee:'logical_turn'}},
+      entry.platform_epoch,entry.files),{code:'CAPABILITY_UNSUPPORTED'});
     const presets=path.replace('/comparisons','/comparison-presets');
     const origin={comparison_id:saved.id,snapshot_sha256:saved.plan.snapshot_sha256};
     const pin={...origin,name:'report extractor',root_id:second.sid,previous_id:null};
