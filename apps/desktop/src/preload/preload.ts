@@ -169,7 +169,7 @@ const desktop: DesktopInterface = Object.freeze({
   removeHarnessFile: (handle: string) => ipcRenderer.invoke(removeHarnessFileChannel, handle),
   clearHarnessFiles: () => ipcRenderer.invoke(clearHarnessFilesChannel),
   experiment: async (request:import('../shared/interface').ExperimentAction)=>{
-    if ((request.action==='preview'||request.action==='confirm'||request.action==='control'||request.action==='review') && !navigator.userActivation.isActive)
+    if ((request.action==='preview'||request.action==='confirm'||request.action==='control'||request.action==='review'||request.action==='exportEvidence') && !navigator.userActivation.isActive)
       return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(experimentChannel,request);
   },

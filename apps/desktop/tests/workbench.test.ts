@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
+import { archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -1026,6 +1026,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let retryProgress:ReturnType<typeof executionFixture>|undefined;
   const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
   let evidenceDigest='';
+  manifest.tasks[0]!.version_id=otherSession;
+  manifest.tasks[0]!.version_sha256=hash('program');
+  let download:Record<string,unknown>={};
+  let refuse=false;
   const sampleScore={id:revision,reason:'matched',state:'passed' as const};
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
   const keys:string[]=[];
@@ -1047,6 +1051,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    if(p===path+'/'+manifest.draft.experiment_id+'/evidence/'+revision) {
+      if(refuse) return Response.json({},{status:403});
+      const document=JSON.stringify(download);
+      return Response.json({document,sha256:broken?'0'.repeat(64):hash(document)});
+    }
     if(p===path+'/'+manifest.draft.experiment_id+'/reviews') {
       if(init?.method==='POST') {
         assert.equal(new Headers(init.headers).get('idempotency-key'),key);
@@ -1142,6 +1151,32 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   retryProgress.can_review=false;
   assert.equal((await client.experiment(read)).ok,true);
   assert.equal((await client.experiment(review)).ok,false);
+  const evidenceAction={...read,action:'evidence',ordinal:trial.ordinal,verificationId:revision};
+  const evidence=archiveFixture(manifest,trial);
+  const sha256=hash(JSON.stringify(evidence));
+  for(const altered of [{run_id:revision},{ordinal:2},{agent_attempt_id:firstSession},{verifier_revision_id:org},
+    {input_sha256:hash('bad')},{program_sha256:hash('bad')},{score:0},{expected:'hidden'},{verification:{...sampleScore,id:firstSession}}]) {
+    download={...evidence,...altered};
+    assert.equal((await client.experiment(evidenceAction)).ok,false);
+  }
+  download=evidence;
+  broken=true;
+  assert.equal((await client.experiment(evidenceAction)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(evidenceAction),{ok:true,evidence,sha256});
+  const saveFile={...evidenceAction,action:'exportEvidence',sha256};
+  assert.deepEqual(await client.experiment(saveFile,async()=>undefined),{ok:true,exported:false});
+  const tmp=mkdtempSync(resolve(tmpdir(),'harniqo-verification-'));
+  try {
+    const output=resolve(tmp,'score.json');
+    const picker=async()=>output;
+    assert.equal((await client.experiment({...saveFile,sha256:'0'.repeat(64)},picker)).ok,false);
+    assert.equal((await client.experiment(saveFile,async()=>{refuse=true;return output;})).ok,false);
+    assert.throws(()=>readFileSync(output),{code:'ENOENT'});
+    refuse=false;
+    assert.deepEqual(await client.experiment(saveFile,picker),{ok:true,exported:true});
+    assert.equal(hash(readFileSync(output,'utf8')),sha256);
+  } finally {rmSync(tmp,{recursive:true,force:true});}
   retryProgress=undefined;
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});

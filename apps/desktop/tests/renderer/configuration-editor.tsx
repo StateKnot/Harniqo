@@ -7,7 +7,7 @@ import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-ac
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
+import { archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1324,6 +1324,12 @@ async function configureDatasets() {
     experiment:async action=>{
       if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       if(action.action==='progress') return {ok:true,progress:{...execution}};
+      if(action.action==='evidence'||action.action==='exportEvidence') {
+        const item=execution.items[action.ordinal-1]!;
+        if(action.verificationId!==item.judge?.id) throw Error('wrong evidence');
+        if(action.action==='exportEvidence') return {ok:true,exported:action.sha256===digest};
+        return {ok:true,sha256:digest,evidence:archiveFixture(experiment.manifest,item,true)};
+      }
       if(action.action==='reviews') {
         const item=execution.items[action.ordinal-1]!;
         if(!item.verification) throw Error('ungraded');
@@ -1486,6 +1492,14 @@ async function configureDatasets() {
     && textIncludes('评分未通过 · 1/5 个用例') && textIncludes('执行超时') && textIncludes('输出超限')
     && root.querySelectorAll('[aria-label="代码测试结果"] li').length===5
     && textIncludes('评分未通过 · 1/2 项') && root.querySelectorAll('[aria-label="评分检查项"] li').length===5);
+  const judgeEvidence=Array.from(root.querySelectorAll('details')).find(node=>
+    node.querySelector(':scope > summary')?.textContent?.includes('附加模型评审 · 通过 · judge-fixture'))!;
+  judgeEvidence.querySelector<HTMLElement>('summary')!.click();
+  judgeEvidence.querySelector<HTMLButtonElement>('.verification-file button')!.click();
+  await until('verified judge file',()=>textIncludes('归档已核对 · 1 分') && textIncludes('输入 43 / 输出 7 tokens')
+    && textIncludes('已强制停止并确认实例不存在'));
+  click('保存评分证据 JSON');
+  await until('verified judge download',()=>textIncludes('文件摘要与归档一致'));
   waitFilter.value='retry';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1

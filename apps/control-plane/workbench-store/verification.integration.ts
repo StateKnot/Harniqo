@@ -5,6 +5,7 @@ import {claimVerification,verificationMaterial,finishVerification,type GradingRu
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import type {Pool} from 'pg';
+import {verificationDocument} from '@harniqo/client/runtime';
 import {contractValidator} from '@harniqo/contracts/validation';
 import {manifestHash} from './execution-manifest.ts';
 
@@ -102,6 +103,9 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     ('harniqo_control','harniqo_runner_api','harniqo_worker','harniqo_model_gateway')
     AND (has_table_privilege(rolname,'harniqo.verification_attempts','SELECT,INSERT,UPDATE')
       OR has_table_privilege(rolname,'harniqo.score_results','SELECT,INSERT,UPDATE')
+      OR has_table_privilege(rolname,'harniqo.verification_archives','INSERT,UPDATE,DELETE')
+      OR (rolname<>'harniqo_control' AND has_table_privilege(rolname,'harniqo.verification_archives','SELECT'))
+      OR has_function_privilege(rolname,'harniqo.archive_verification(uuid)','EXECUTE')
       OR has_function_privilege(rolname,'harniqo.verification_material(uuid)','EXECUTE')
       OR has_function_privilege(rolname,'harniqo.record_verification(uuid,jsonb)','EXECUTE'))`);
   assert.deepEqual(grants.rows,[]);
@@ -205,7 +209,7 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     const pin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'judge'=ANY(kinds)")).rows[0];
     const judge={model:policy.model,profile_id:policy.profile_id,criteria:2,version_id:pin.id,
       version_sha256:pin.program_sha256,verifier_sha256:manifestHash([booking.success_condition,policy])};
-    const reference={judge,verifier:'browser',verifier_sha256:manifestHash([booking.success_condition,booking.verifier]),
+    const reference={input_sha256:manifestHash([booking.prompt,booking.files]),judge,verifier:'browser',verifier_sha256:manifestHash([booking.success_condition,booking.verifier]),
       version_id:browserPin.id,version_sha256:browserPin.program_sha256};
     await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0}',$2::jsonb)
       WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,booking]);
@@ -267,12 +271,27 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.deepEqual(evidence.policy,policy);
     assert.ok(contractValidator('TrialReviewEvidence')(evidence));
     assert.doesNotMatch(JSON.stringify(evidence),/page_base64|hidden-title|"expected"|"base64"/);
+    // Exercise the archive projection for a paired Judge using a synthetic
+    // lease inside a rolled-back fixture. The real stop path is exercised below.
+    await tx.query('SAVEPOINT judge_archive');
+    await tx.query(`UPDATE harniqo.verification_leases SET verification_attempt_id=$2,stop_proof=$3,
+      finished_at=clock_timestamp() WHERE verification_attempt_id=$1`,[id,judgeId,{...proof,attempt_id:judgeId}]);
+    const judged=verificationDocument((await tx.query('SELECT document FROM harniqo.verification_archives WHERE verification_attempt_id=$1',[judgeId])).rows[0].document);
+    assert.equal(judged?.rule_sha256,judge.verifier_sha256);
+    assert.deepEqual(judged?.judge,{profile_id:policy.profile_id,model:policy.model,criteria:2,usage});
+    assert.deepEqual(judged?.verification,await progress(true));
+    assert.doesNotMatch(JSON.stringify(judged),/rubric|page_base64|signature|workspace_id|private-condition/);
+    await tx.query('ROLLBACK TO judge_archive');
     await assert.rejects(recordJudge({...receipt,usage:{...usage,completion_tokens:3}}),{code:'HQ409'});
     await tx.query('ROLLBACK TO browser');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
     assert.deepEqual(await progress(),{id,state:'verifier_error',reason:'OUTPUT_INTEGRITY'});
     const error=(await tx.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id])).rows[0].result;
     assert.deepEqual(error,corrupt.result);
+    await tx.query('UPDATE harniqo.verification_leases SET stop_proof=$2,finished_at=clock_timestamp() WHERE verification_attempt_id=$1',[id,proof]);
+    const fault=verificationDocument((await tx.query('SELECT document FROM harniqo.verification_archives WHERE verification_attempt_id=$1',[id])).rows[0].document);
+    assert.equal(fault?.score,null);
+    assert.equal(fault?.verification.reason,'OUTPUT_INTEGRITY');
     assert.equal((await tx.query('SELECT state FROM harniqo.runs WHERE id=$1',[runId])).rows[0].state,'succeeded');
   } finally {await tx.query('ROLLBACK');tx.release();}
   const finish=(payload=report,stopped=proof)=>finishVerification(verifier,id,stopped,payload,keys);
@@ -282,18 +301,30 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   await assert.rejects(finishVerification(candidate,id,proof,report,keys),{code:'42501'});
   await post(path+'complete',{report},400);
   await post(path+'complete',{proof:{...proof,signature:'0'.repeat(64)},report},403);
+  const archive=async()=> (await db.query('SELECT document,sha256 FROM harniqo.verification_archives WHERE verification_attempt_id=$1',[id])).rows;
+  assert.equal((await archive()).length,0);
   const send=()=>post(path+'complete',{report,proof});
   assert.deepEqual(await Promise.all([send(),send()]),[report.result,report.result]);
   await post(path+'material',{},403);
   await post(':claim',claim,410);
+  const files=await archive();
+  assert.equal(files.length,1);
+  assert.equal(files[0].sha256,sha(Buffer.from(files[0].document)));
+  const snapshot=verificationDocument(files[0].document);
+  assert.equal(snapshot?.verification.id,id);
+  assert.equal(snapshot?.score,1);
+  assert.equal(snapshot?.program_sha256,material.version_sha256);
+  assert.equal(snapshot?.environment_sha256,claims.configuration_sha256);
+  assert.equal(snapshot?.stop.method,proof.method);
   await assert.rejects(finish(corrupt),{code:'HQ409'});
   await assert.rejects(verificationMaterial(verifier,id),{code:'42501'});
   await assert.rejects(claimVerification(verifier,req,resource,keys),{code:'HQ410'});
   // A lost completion response must be recoverable after the operator retires the disk.
   await db.query('UPDATE harniqo.verification_slots SET enabled=false WHERE resource_id=$1',[resource]);
   assert.deepEqual(await send(),report.result);
+  assert.deepEqual(await archive(),files);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',judgeConflictPreserved:true,pairedReviewEvidence:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',archiveReplay:true,archiveError:true,archiveJudge:true,judgeConflictPreserved:true,pairedReviewEvidence:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

@@ -6899,6 +6899,73 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/evidence/{verification_id}": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "experiment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "verification_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readVerificationEvidence",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VerificationEvidence JSON bytes and their SHA-256 digest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationArchive"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the sealed, redacted grading document for a completed verification attempt in this experiment."
+      }
     }
   },
   "components": {
@@ -20782,6 +20849,314 @@
           "revision",
           "records",
           "next_before"
+        ],
+        "additionalProperties": false
+      },
+      "VerificationEvidence": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "harniqo.verification.v1"
+          },
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "experiment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "manifest_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "task": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "candidate": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "repetition": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "agent_attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "input_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "output_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sha256"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verifier": {
+            "enum": [
+              "exact_text",
+              "artifact_sha256",
+              "file",
+              "code",
+              "browser",
+              "judge"
+            ]
+          },
+          "verifier_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "program_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "rule_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "environment_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/TrialVerification"
+          },
+          "score": {
+            "enum": [
+              0,
+              1,
+              null
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stop": {
+            "type": "object",
+            "properties": {
+              "method": {
+                "enum": [
+                  "libvirt_absent_after_confirmed_start",
+                  "libvirt_absent_without_dispatch",
+                  "libvirt_destroy_then_absent"
+                ]
+              },
+              "confirmed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "proof_sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            },
+            "required": [
+              "method",
+              "confirmed_at",
+              "proof_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "judge": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                "maxLength": 128
+              },
+              "profile_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "criteria": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "usage": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "model",
+              "profile_id",
+              "criteria",
+              "usage"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "format",
+          "organization_id",
+          "project_id",
+          "experiment_id",
+          "manifest_sha256",
+          "ordinal",
+          "task",
+          "candidate",
+          "repetition",
+          "trial_id",
+          "run_id",
+          "agent_attempt_id",
+          "input_sha256",
+          "output_sha256",
+          "artifact_sha256",
+          "verifier",
+          "verifier_revision_id",
+          "program_sha256",
+          "rule_sha256",
+          "environment_sha256",
+          "verification",
+          "score",
+          "requested_at",
+          "issued_at",
+          "recorded_at",
+          "finished_at",
+          "stop"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verifier": {
+                  "const": "judge"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "judge"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "judge"
+                ]
+              }
+            }
+          },
+          {
+            "oneOf": [
+              {
+                "properties": {
+                  "score": {
+                    "const": 0
+                  },
+                  "verification": {
+                    "properties": {
+                      "state": {
+                        "const": "failed"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "score": {
+                    "const": 1
+                  },
+                  "verification": {
+                    "properties": {
+                      "state": {
+                        "const": "passed"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "score": {
+                    "const": null
+                  },
+                  "verification": {
+                    "properties": {
+                      "state": {
+                        "const": "verifier_error"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "VerificationArchive": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "description": "Exact UTF-8 JSON text validated against VerificationEvidence."
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        },
+        "required": [
+          "document",
+          "sha256"
         ],
         "additionalProperties": false
       }

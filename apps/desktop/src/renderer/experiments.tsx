@@ -1,4 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
+import { VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
 import { UsagePanel } from './experiment-usage';
 import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
@@ -118,7 +119,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     {progress?.can_review && <TrialReviews plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
       gradeReasons={gradeReasons} errorMessage={errorMessage}/>}
     <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
-    <Matrix plan={plan} progress={progress}/>
+    <Matrix plan={plan} progress={progress} denied={denied}/>
   </>;
 }
 
@@ -136,7 +137,8 @@ const gradeReasons=new Map([
   ['VERIFIER_UNSUPPORTED','评分器不支持该格式或文件超限'],['VERIFIER_UNAVAILABLE','评分器未能完成'],
   ['OUTPUT_INTEGRITY','输出校验失败'],['ARTIFACT_INTEGRITY','文件传输校验失败'],
 ]);
-function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['tasks'][number]}) {
+function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentManifest['tasks'][number];
+  archive:{id:string;projectId:string;denied:()=>void}}) {
   const {run_id,attempt_id,retry,state,issue,verification:v}=item;
   return <td>{states[state]}
     {item.review_count && <div>已人审 {item.review_count} 次</div>}
@@ -151,6 +153,7 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
       <p>程序版本 · {task.verifier} · {task.version_id}</p>
       <p>程序 SHA-256 · {task.version_sha256}</p>
       <p>规则 SHA-256 · {task.verifier_sha256}</p>
+      <VerificationFile key={v.id} {...archive} ordinal={item.ordinal} grade={v}/>
     </details>:state==='succeeded' && <div>暂无评分记录</div>}
     {item.judge && <details>
       <summary>附加模型评审 · {item.judge.state==='passed'?'通过':gradeLabels[item.judge.state]} · {task.judge?.model}</summary>
@@ -159,6 +162,7 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
       <p>评审 ID · {item.judge.id}</p>
       <p>程序 SHA-256 · {task.judge?.version_sha256}</p>
       <p>规则 SHA-256 · {task.judge?.verifier_sha256}</p>
+      <VerificationFile key={item.judge.id} {...archive} ordinal={item.ordinal} grade={item.judge}/>
     </details>}
     {v?.state==='failed' && item.judge?.state==='passed' && <p>模型评审通过，客观评分仍为未通过。</p>}
     {state!=='incompatible' && issue && <div>{reasons.get(issue)??issue}</div>}
@@ -172,7 +176,8 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
   </td>;
 }
 
-function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentProgress|undefined}) {
+function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
+  {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
   const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
@@ -231,7 +236,8 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
           <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
-          {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}/>}
+          {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}
+            archive={{id:draft.experiment_id,projectId:dataset.project_id,denied}}/>}
         </tr>)}</tbody>
       </table>
     </>}

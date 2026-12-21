@@ -1,6 +1,7 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {harborDispatcher,type HarborConfig} from './workbench-execution/trial-dispatch.ts';
 import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
+import {verificationArchive} from './workbench-store/verification-archives.ts';
 import {trialReviews} from './workbench-store/trial-reviews.ts';
 import {validTrialReviewDraft} from '@harniqo/client/runtime';
 import type { CreateExperiment,ExperimentDraft,ExperimentCommand } from '@harniqo/client/runtime';
@@ -111,6 +112,7 @@ const responseValidators = {
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   ExperimentManifest:contractValidator('ExperimentManifest'),
+  VerificationArchive:contractValidator('VerificationArchive'),
   TrialReviewPage:contractValidator('TrialReviewPage'),
   TrialReview:contractValidator('TrialReview'),
   ExperimentUsage:contractValidator('ExperimentUsage'),
@@ -522,6 +524,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const after=queryInteger(request.query.after,0,0,4095);
     return sendContract(reply,'ExperimentUsage',await experimentUsage(db,scopeFor(principal(request),request.params),
       identifier(request.params.experimentId),after));
+  });
+  server.get<{Params:RouteParams}>(experiments+'/:experimentId/evidence/:verificationId',async(request,reply)=>{
+    return sendContract(reply,'VerificationArchive',await verificationArchive(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),identifier(request.params.verificationId)));
   });
   const reviews=experiments+'/:experimentId/reviews';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(reviews,async(request,reply)=>{

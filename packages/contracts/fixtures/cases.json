@@ -11816,6 +11816,275 @@
         "reason": "Did not provide the requested reference."
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "verification-archive-judge",
+      "schema": "VerificationEvidence",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000002",
+        "project_id": "00000000-0000-4000-8000-000000000003",
+        "experiment_id": "00000000-0000-4000-8000-000000000004",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "trial_id": "00000000-0000-4000-8000-000000000010",
+        "run_id": "00000000-0000-4000-8000-000000000011",
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000012",
+        "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000017",
+        "program_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rule_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_at": "2026-12-21T09:00:00.000Z",
+        "issued_at": "2026-12-21T09:00:00.000Z",
+        "recorded_at": "2026-12-21T09:00:00.000Z",
+        "finished_at": "2026-12-21T09:00:00.000Z",
+        "format": "harniqo.verification.v1",
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "artifact_sha256": null,
+        "verifier": "judge",
+        "verification": {
+          "id": "00000000-0000-4000-8000-000000000095",
+          "state": "failed",
+          "reason": "rubric_mismatch",
+          "checks": [
+            true,
+            false
+          ]
+        },
+        "judge": {
+          "model": "synthetic",
+          "criteria": 2,
+          "profile_id": "00000000-0000-4000-8000-000000000096",
+          "usage": null
+        },
+        "score": 0,
+        "stop": {
+          "method": "libvirt_destroy_then_absent",
+          "confirmed_at": "2026-12-21T09:00:00.000Z",
+          "proof_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "id": "verification-archive-no-raw",
+      "schema": "VerificationEvidence",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000002",
+        "project_id": "00000000-0000-4000-8000-000000000003",
+        "experiment_id": "00000000-0000-4000-8000-000000000004",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "trial_id": "00000000-0000-4000-8000-000000000010",
+        "run_id": "00000000-0000-4000-8000-000000000011",
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000012",
+        "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000017",
+        "program_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rule_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_at": "2026-12-21T09:00:00.000Z",
+        "issued_at": "2026-12-21T09:00:00.000Z",
+        "recorded_at": "2026-12-21T09:00:00.000Z",
+        "finished_at": "2026-12-21T09:00:00.000Z",
+        "format": "harniqo.verification.v1",
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "artifact_sha256": null,
+        "verifier": "judge",
+        "verification": {
+          "id": "00000000-0000-4000-8000-000000000095",
+          "state": "failed",
+          "reason": "rubric_mismatch",
+          "checks": [
+            true,
+            false
+          ]
+        },
+        "judge": {
+          "model": "synthetic",
+          "criteria": 2,
+          "profile_id": "00000000-0000-4000-8000-000000000096",
+          "usage": null
+        },
+        "score": 0,
+        "stop": {
+          "method": "libvirt_destroy_then_absent",
+          "confirmed_at": "2026-12-21T09:00:00.000Z",
+          "proof_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "output": "x"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "verification-archive-proof-redacted",
+      "schema": "VerificationEvidence",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000002",
+        "project_id": "00000000-0000-4000-8000-000000000003",
+        "experiment_id": "00000000-0000-4000-8000-000000000004",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "trial_id": "00000000-0000-4000-8000-000000000010",
+        "run_id": "00000000-0000-4000-8000-000000000011",
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000012",
+        "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000017",
+        "program_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rule_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_at": "2026-12-21T09:00:00.000Z",
+        "issued_at": "2026-12-21T09:00:00.000Z",
+        "recorded_at": "2026-12-21T09:00:00.000Z",
+        "finished_at": "2026-12-21T09:00:00.000Z",
+        "format": "harniqo.verification.v1",
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "artifact_sha256": null,
+        "verifier": "judge",
+        "verification": {
+          "id": "00000000-0000-4000-8000-000000000095",
+          "state": "failed",
+          "reason": "rubric_mismatch",
+          "checks": [
+            true,
+            false
+          ]
+        },
+        "judge": {
+          "model": "synthetic",
+          "criteria": 2,
+          "profile_id": "00000000-0000-4000-8000-000000000096",
+          "usage": null
+        },
+        "score": 0,
+        "stop": {
+          "method": "libvirt_destroy_then_absent",
+          "confirmed_at": "2026-12-21T09:00:00.000Z",
+          "proof_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signature": "x"
+        }
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "verification-archive-no-pass",
+      "schema": "VerificationEvidence",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000002",
+        "project_id": "00000000-0000-4000-8000-000000000003",
+        "experiment_id": "00000000-0000-4000-8000-000000000004",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "trial_id": "00000000-0000-4000-8000-000000000010",
+        "run_id": "00000000-0000-4000-8000-000000000011",
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000012",
+        "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000017",
+        "program_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rule_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_at": "2026-12-21T09:00:00.000Z",
+        "issued_at": "2026-12-21T09:00:00.000Z",
+        "recorded_at": "2026-12-21T09:00:00.000Z",
+        "finished_at": "2026-12-21T09:00:00.000Z",
+        "format": "harniqo.verification.v1",
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "artifact_sha256": null,
+        "verifier": "judge",
+        "verification": {
+          "id": "00000000-0000-4000-8000-000000000095",
+          "state": "failed",
+          "reason": "rubric_mismatch",
+          "checks": [
+            true,
+            false
+          ]
+        },
+        "judge": {
+          "model": "synthetic",
+          "criteria": 2,
+          "profile_id": "00000000-0000-4000-8000-000000000096",
+          "usage": null
+        },
+        "score": 1,
+        "stop": {
+          "method": "libvirt_destroy_then_absent",
+          "confirmed_at": "2026-12-21T09:00:00.000Z",
+          "proof_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "verification-archive-no-cases",
+      "schema": "VerificationEvidence",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000002",
+        "project_id": "00000000-0000-4000-8000-000000000003",
+        "experiment_id": "00000000-0000-4000-8000-000000000004",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "trial_id": "00000000-0000-4000-8000-000000000010",
+        "run_id": "00000000-0000-4000-8000-000000000011",
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000012",
+        "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000017",
+        "program_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rule_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "requested_at": "2026-12-21T09:00:00.000Z",
+        "issued_at": "2026-12-21T09:00:00.000Z",
+        "recorded_at": "2026-12-21T09:00:00.000Z",
+        "finished_at": "2026-12-21T09:00:00.000Z",
+        "format": "harniqo.verification.v1",
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "artifact_sha256": null,
+        "verifier": "judge",
+        "verification": {
+          "id": "00000000-0000-4000-8000-000000000095",
+          "state": "failed",
+          "reason": "rubric_mismatch",
+          "checks": [
+            true,
+            false
+          ]
+        },
+        "judge": {
+          "model": "synthetic",
+          "criteria": 2,
+          "profile_id": "00000000-0000-4000-8000-000000000096",
+          "usage": null
+        },
+        "score": 0,
+        "stop": {
+          "method": "libvirt_destroy_then_absent",
+          "confirmed_at": "2026-12-21T09:00:00.000Z",
+          "proof_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "cases": [
+          "x"
+        ]
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

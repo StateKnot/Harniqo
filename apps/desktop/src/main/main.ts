@@ -423,7 +423,12 @@ async function configureAssets(): Promise<void> {
   ipcMain.handle(EXPERIMENT_CHANNEL,(event,...args:unknown[])=>{
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event,args,window.webContents,window.webContents.mainFrame,1);
-    return workbench?.experiment(args[0]) ?? {ok:false,error:'sign_in_required'};
+    const owner=window;
+    return workbench?.experiment(args[0],async name=>{
+      const result=await dialog.showSaveDialog(owner,{title:'保存评分证据',defaultPath:suggestedDownload(name),
+        filters:[{name:'JSON',extensions:['json']}],buttonLabel:'保存'});
+      return result.canceled||owner.isDestroyed()?undefined:result.filePath;
+    }) ?? {ok:false,error:'sign_in_required'};
   });
   ipcMain.handle(DATASET_CHANNEL,(event,...args:unknown[])=>{
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

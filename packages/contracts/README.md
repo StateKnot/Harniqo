@@ -305,6 +305,14 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 - `POST` 到同一路径，携带 `Idempotency-Key`、试验序号 `ordinal`、当前人审版本 `revision`、证据摘要 `evidence_sha256`、结论 `decision` 和理由 `reason`。结论允许 `pass`、`fail`、`uncertain`。服务端从身份上下文记录作者，首次意见基于版本 0。回执丢失后使用原键和原请求重放，撤权后不能重放。遇到版本冲突时重新加载并核对当前意见。
 - 每次追加只增加人审版本。原始 Run、评分、实验控制版本和统计分母保持不变。证据摘要覆盖 `TrialReviewEvidence`，计算方式与实验清单相同。只读成员的实验进度不含理由或原文。
 
+## 评分证据归档
+
+有项目读取权限的成员可调用 `GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/evidence/{verification_id}`。客观评分和模型评审各用自己的评分尝试 ID。服务端核验停机回执并结算后才提供归档。
+
+`VerificationArchive.document` 是符合 `VerificationEvidence` 的 JSON 文本。用原文的 UTF-8 字节计算 SHA-256，与 `sha256` 比对，保留原有空格和键顺序。文件包含试验身份、输入和输出摘要、程序与规则版本、判定、停机方式及证明摘要。评分异常时 `score` 为 `null`，模型用量未知时 `judge.usage` 为 `null`。归档不提供原始回复、隐藏用例、评审标准正文或完整停机凭证。
+
+在桌面实验页展开对应试验的评分，点击“查看评分证据”后可选择“保存评分证据 JSON”。选定位置后客户端重新读取并检查权限、试验归属和预览摘要，校验通过才写入文件。
+
 ## 独立评分接口
 
 所有请求均通过 Runner mTLS 发送 POST。保留 `build_id`，不携带用户令牌。`verification_attempt_id` 独立于候选 Attempt 和 Trial。材料、答案及候选文件仅在有效租约下读取，禁止记录请求或响应正文。

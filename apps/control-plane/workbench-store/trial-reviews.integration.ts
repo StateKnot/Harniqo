@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verificationDocument,type VerificationArchive} from '@harniqo/client/runtime';
 import {randomUUID} from 'node:crypto';
 import {sql,type Kysely} from 'kysely';
 import type {ExperimentProgress,TrialReviewPage,TrialReview} from '@harniqo/client/runtime';
@@ -27,8 +28,19 @@ export async function verifyTrialReviews(db:Kysely<unknown>,path:string,project:
     assert.equal((await http(query.replace(project,randomUUID()),token)).status,403);
     assert.equal((await http(url+'?ordinal=0',token)).status,400);
     assert.equal((await http(url+'?ordinal=2',token)).status,404);
+    const archiveUrl=base+'/evidence/'+verification_id;
+    const archive=await read<VerificationArchive>(http(archiveUrl,token));
+    assert.equal((await http(archiveUrl,outsider)).status,403);
+    assert.equal((await http(archiveUrl.replace(project,randomUUID()),token)).status,403);
+    assert.equal((await http(archiveUrl.replace(id,randomUUID()),token)).status,404);
+    assert.equal((await http(archiveUrl.replace(verification_id,randomUUID()),token)).status,404);
+    assert.doesNotMatch(archive.document,/"(?:output|reasoning|policy|object_key|signature|workspace_id|prompt|expected|runner_id|resource_id)"/);
+    const file=verificationDocument(archive.document);
+    assert.equal(file?.experiment_id,id);
     const first=await read<TrialReviewPage>(http(query,token));
     assert.equal(first.revision,0);
+    assert.equal(file?.output_sha256,first.evidence.output_sha256);
+    assert.deepEqual(file?.verification,first.evidence.verification);
     assert.equal(first.evidence.verification.id,verification_id);
     assert.equal(first.evidence.verification.state,'passed');
     assert.ok(first.evidence.output.length);
@@ -61,6 +73,12 @@ export async function verifyTrialReviews(db:Kysely<unknown>,path:string,project:
     assert.equal((await http(query,token)).status,403);
     const summary=await status();
     assert.equal(summary.can_review,false);
+    assert.deepEqual(await read<VerificationArchive>(http(archiveUrl,token)),archive);
+    const roles=(await sql<{can_submit:boolean;can_approve:boolean}>`SELECT can_submit,can_approve FROM harniqo.project_memberships WHERE ${scope}`.execute(db)).rows[0]!;
+    await sql`UPDATE harniqo.project_memberships SET can_read=false,can_submit=false,can_approve=false WHERE ${scope}`.execute(db);
+    try {assert.equal((await http(archiveUrl,token)).status,403);}
+    finally {await sql`UPDATE harniqo.project_memberships SET can_read=true,can_submit=${roles.can_submit},
+      can_approve=${roles.can_approve} WHERE ${scope}`.execute(db);}
     assert.equal(summary.items[ordinal-1]?.review_count,11);
     assert.equal(summary.items[ordinal-1]?.verification?.state,'passed');
     assert.doesNotMatch(JSON.stringify(summary),/Manual discrepancy|evidence_sha256/);

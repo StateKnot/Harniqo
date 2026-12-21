@@ -101,3 +101,22 @@ export function usageFixture(m:import('@harniqo/client/runtime').ExperimentManif
       settlement_id:m.platform_epoch,attempts:[attempt,{...attempt,attempt_id:second,retry:true,environment_ms:451,environment:'0.12'}]
     }:{ordinal,run_id:null,billing:'no_run',held:null,amount:null,previous_amount:null,settlement_id:null,attempts:[]})};
 }
+export function archiveFixture(m:import('@harniqo/client/runtime').ExperimentManifest,
+  item:import('@harniqo/client/runtime').ExperimentProgress['items'][number],secondary=false):
+  import('@harniqo/client/runtime').VerificationEvidence {
+  const {task,candidate,repetition}=m.trials[item.ordinal-1]!;
+  const definition=m.tasks[task-1]!;
+  const pin=secondary?definition.judge!:definition;
+  const stamp='2026-12-21T00:00:00.000Z';
+  const verification=secondary?item.judge!:item.verification!;
+  return {format:'harniqo.verification.v1',organization_id:m.dataset.organization_id,project_id:m.dataset.project_id,
+    experiment_id:m.draft.experiment_id,manifest_sha256:m.sha256,ordinal:item.ordinal,task,candidate,repetition,
+    trial_id:'9cc2b026-d6a4-4816-8671-ee9a9e90001f',run_id:item.run_id!,agent_attempt_id:item.attempt_id!,
+    input_sha256:definition.input_sha256,output_sha256:'d'.repeat(64),artifact_sha256:null,
+    verifier:secondary?'judge':'exact_text',verifier_revision_id:pin.version_id!,program_sha256:pin.version_sha256!,
+    rule_sha256:pin.verifier_sha256,environment_sha256:'e'.repeat(64),verification,score:verification.state==='passed'?1:0,
+    requested_at:stamp,issued_at:stamp,recorded_at:stamp,finished_at:stamp,
+    stop:{method:'libvirt_destroy_then_absent',confirmed_at:stamp,proof_sha256:'c'.repeat(64)},
+    ...(secondary?{judge:{profile_id:definition.judge!.profile_id,criteria:2,model:definition.judge!.model,
+      usage:{prompt_tokens:43,completion_tokens:7}}}:{})};
+}

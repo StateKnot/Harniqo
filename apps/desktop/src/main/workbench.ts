@@ -3,7 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -797,10 +797,12 @@ function parseAlert(value: unknown) {
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
   private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
-    samples?:ExperimentProgress['items'];opened?:{ordinal:number;digest:string;revision:number};
+    tasks:ExperimentManifest['tasks'];width:number;repetitions:number;
+    progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number};
     judges:({primary:boolean;count:number}|null)[]}>();
   private rememberExperiment(plan:ExperimentManifest) {
     this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
+      tasks:plan.tasks,width:plan.candidates.length*plan.draft.repetitions,repetitions:plan.draft.repetitions,
       judges:plan.trials.map(t=>{
         const task=plan.tasks[t.task-1]!;
         return task.judge?{primary:task.verifier==='judge',count:task.judge.criteria}:null;
@@ -1941,7 +1943,7 @@ export class DesktopWorkbench {
     command.snapshotId = identifier(snapshot.id);
   }
 
-  experiment(value:unknown):Promise<WorkspaceResult<ExperimentResult>> {
+  experiment(value:unknown,picker?:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<ExperimentResult>> {
     return this.result<ExperimentResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
       const bad=()=>new WorkbenchError('invalid_workbench_response');
@@ -1975,12 +1977,60 @@ export class DesktopWorkbench {
         this.rememberExperiment(experiment.manifest);
         return {experiment};
       }
-      if(request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||request.action==='review') {
+      if(request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||
+        request.action==='review'||request.action==='evidence'||request.action==='exportEvidence') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const plan=this.reviewedExperiments.get(request.id);
         if(!plan||plan.project!==projectPath(scope)) throw invalid();
+        if(request.action==='evidence'||request.action==='exportEvidence') {
+          const {id,ordinal,verificationId}=request;
+          if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||typeof verificationId!=='string'||!uuid.test(verificationId)) throw invalid();
+          const trial=plan.progress?.items[ordinal-1];
+          if(!trial?.verification || trial.state!=='succeeded') throw invalid();
+          const secondary=trial.judge?.id===verificationId;
+          const grade=secondary?trial.judge:trial.verification;
+          if(!grade||grade.id!==verificationId||['pending','running'].includes(grade.state)) throw invalid();
+          const index=ordinal-1;
+          const task=plan.tasks[Math.floor(index/plan.width)]!;
+          const pin=secondary?task.judge:task;
+          if(!pin) throw invalid();
+          const read=async()=>{
+            const archive=await this.request(path+'/'+id+'/evidence/'+verificationId,200);
+            if(this.evaluationScopes.get(scope.project_id)!==scope||this.reviewedExperiments.get(id)!==plan ||
+              !validVerificationArchive(archive)||createHash('sha256').update(archive.document).digest('hex')!==archive.sha256) throw bad();
+            const e=verificationDocument(archive.document);
+            if(!e||e.experiment_id!==id||e.manifest_sha256!==plan.sha256||e.organization_id!==scope.organization_id||
+              e.project_id!==scope.project_id||e.ordinal!==ordinal||e.task!==task.position||
+              e.candidate!==Math.floor((index%plan.width)/plan.repetitions)+1||e.repetition!==index%plan.repetitions+1||
+              e.agent_attempt_id!==trial.attempt_id||e.run_id!==trial.run_id||!isDeepStrictEqual(e.verification,grade)||
+              e.input_sha256!==task.input_sha256||e.verifier!==(secondary?'judge':task.verifier)||
+              e.verifier_revision_id!==pin.version_id||e.rule_sha256!==pin.verifier_sha256||e.program_sha256!==pin.version_sha256||
+              (e.judge && (e.judge.profile_id!==task.judge?.profile_id||e.judge.model!==task.judge.model||e.judge.criteria!==task.judge.criteria)))
+              throw bad();
+            return {archive,evidence:e};
+          };
+          if(request.action==='evidence') {
+            const {archive,evidence}=await read();
+            return {evidence,sha256:archive.sha256};
+          }
+          if(!picker||typeof request.sha256!=='string'||!/^[0-9a-f]{64}$/.test(request.sha256)) throw invalid();
+          if(this.downloading) throw new WorkbenchError('file_selection_busy');
+          this.downloading=true;
+          try {
+            const destination=await picker('harniqo-verification-'+verificationId+'.json');
+            if(!destination) return {exported:false};
+            if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+            // Reauthorize and verify the exact previewed bytes after the native dialog returns.
+            const {archive}=await read();
+            if(archive.sha256!==request.sha256) throw bad();
+            const bytes=Buffer.from(archive.document);
+            await saveVerifiedDownload(destination,{sha256:archive.sha256,sizeBytes:bytes.length},
+              async()=>new Response(bytes),this.signal.signal);
+            return {exported:true};
+          } finally {this.downloading=false;}
+        }
         if(request.action==='reviews'||request.action==='review') {
-          if(!scope.can_publish||!plan.samples) throw new WorkbenchError('access_denied');
+          if(!scope.can_publish||!plan.progress?.can_review) throw new WorkbenchError('access_denied');
           const url=path+'/'+request.id+'/reviews';
           if(request.action==='review') {
             const {body,key}=request;
@@ -1998,7 +2048,7 @@ export class DesktopWorkbench {
           const {ordinal,before}=request;
           if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||
             (before!==null && (typeof before!=='number'||!Number.isInteger(before)||before<1))) throw invalid();
-          const trial=plan.samples[ordinal-1];
+          const trial=plan.progress.items[ordinal-1];
           if(!trial?.verification||[trial.verification,trial.judge].some(v=>v?.state==='pending'||v?.state==='running')) throw invalid();
           const reviews=await this.request(url+'?ordinal='+ordinal+(before===null?'':'&before='+before),200);
           if(!validTrialReviewPage(reviews)||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
@@ -2071,8 +2121,8 @@ export class DesktopWorkbench {
             || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
               (t.attempt_id!==null && t.attempt_id!==t.retry.attempt_id)))
             || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
-        if(progress.can_review && scope.can_publish) plan.samples=progress.items;
-        else {delete plan.samples;delete plan.opened;}
+        plan.progress=progress;
+        if(!progress.can_review||!scope.can_publish) delete plan.opened;
         return {progress};
       }
       if(!scope.can_submit) throw new WorkbenchError('access_denied');

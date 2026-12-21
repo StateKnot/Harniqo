@@ -258,6 +258,32 @@ export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
 export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
 export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[];verdicts?:CodeVerdict[]};
+export type VerificationEvidence={
+  format:'harniqo.verification.v1';organization_id:string;project_id:string;experiment_id:string;manifest_sha256:string;
+  ordinal:number;task:number;candidate:number;repetition:number;trial_id:string;run_id:string;agent_attempt_id:string;
+  input_sha256:string;output_sha256:string;artifact_sha256:string|null;
+  verifier:'exact_text'|'artifact_sha256'|'file'|'code'|'browser'|'judge';verifier_revision_id:string;
+  program_sha256:string;rule_sha256:string;environment_sha256:string;
+  verification:TrialVerification;score:0|1|null;
+  judge?:{profile_id:string;model:string;criteria:number;usage:{prompt_tokens:number;completion_tokens:number}|null};
+  requested_at:string;issued_at:string;recorded_at:string;finished_at:string;
+  stop:{method:'libvirt_absent_after_confirmed_start'|'libvirt_absent_without_dispatch'|'libvirt_destroy_then_absent';
+    confirmed_at:string;proof_sha256:string};
+};
+export type VerificationArchive={document:string;sha256:string};
+export const validVerificationArchive=contractValidator<VerificationArchive>('VerificationArchive');
+const validEvidence=contractValidator<VerificationEvidence>('VerificationEvidence');
+export function verificationDocument(document:string):VerificationEvidence|null {
+  let value:unknown;
+  try {value=JSON.parse(document);} catch {return null;}
+  if(!validEvidence(value)) return null;
+  const {verification:v,judge}=value;
+  if(new Set([v.id,value.trial_id,value.agent_attempt_id]).size!==3) return null;
+  if(value.stop.method==='libvirt_absent_without_dispatch' && value.score!==null) return null;
+  if(judge && value.score!==null && (v.checks?.length!==judge.criteria ||
+    v.reason!==(value.score===1?'matched':'rubric_mismatch'))) return null;
+  return value;
+}
 export type TrialReviewDraft={ordinal:number;evidence_sha256:string;revision:number;decision:'pass'|'fail'|'uncertain';reason:string};
 export type TrialReview=TrialReviewDraft & {id:string;author_id:string;created_at:string};
 export type TrialReviewEvidence={
