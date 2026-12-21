@@ -1,0 +1,31 @@
+{
+  "task": "M4-06",
+  "source": "b68a661bcc88e92449b7d5d25d84d880c1a9e458",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "桌面可从已保存草稿启动切换、查看作业、发布前取消、从历史组合生成回退草稿。控制面持久保存作业并暂停接单，锁定配置、等待排空、复核模型与权限，再生成新修订并按成员排队准备实例。所有适用成员就绪才允许完成，之后由管理员明确恢复接单。发行包、适配器或镜像改变时缺少匹配的数据核对记录会阻止发布。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 下 405 项契约、三包类型、12 项桌面管理测试、隔离 Electron 与 PostgreSQL 17.11 HTTPS 集成回归通过。",
+    "受控 Runner 路由和实例证明覆盖未完成取消阻止发布、Worker 确认取消后推进、三成员就绪与恢复接单、旧 Run 仍可读。使用合成执行环境，无物理 VM 或真实模型调用。",
+    "另覆盖旧发布入口拒绝替换、权限、重放、过期模型验证、配置回退新修订、禁止提前恢复和未核对数据时保留当前版本。隔离窗口使用模拟 IPC。",
+    "此前回归发现旧测试直发替换、取消待确认、成员证明不足、混用实例身份、断流游标及测试变量冲突，保留失败报告并按原条件修正，最终以 route-m406-rollout-gate2 为准。"
+  ],
+  "private_report_sha256": {
+    "m406-rollout-contract.json": "1db09bfb55c37145ec1fbb00bb2b8b963d462d39d0662dc14995044c3e5d8511",
+    "m406-rollout4-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m406-rollout4-desktop.log": "4f057a7e90a3004cd90423cc33b916809cf1ea84f5cfc7e412b0cebb23ce61ff",
+    "m406-rollout-renderer.log": "f034f0342f88dcc3b003fe216e5ea1ec7b9d12a296df3a2aafaae92f38348208",
+    "m201-supervisor-http/route-m406-rollout.json": "71642d84f592a8f5cf378df5adf4fabc1a355dd473e0f16869b8ec874963ce97",
+    "m201-supervisor-http/route-m406-rollout-vm.json": "8c1eb689a8ffc8781e83b50d3c8a91d0da30d000919eec2462c82be1442f6858",
+    "m201-supervisor-http/route-m406-rollout-drain.json": "51bd0b8f24eb652020a7aeb24df242be9217e14914a34c7db2d6769fe82b9dbb",
+    "m201-supervisor-http/route-m406-rollout-members.json": "1bc8bee84816fb866590d1a8473a274defb79480751d5da041376c55e6325415",
+    "m201-supervisor-http/route-m406-rollout-bind.json": "960c3b7a6a38da59d35a3fc6e87469ef54fdc943937932c3da739a2496cebe56",
+    "m201-supervisor-http/route-m406-rollout-offers.json": "49025f46c4608fd500aa5d9f80134a84b94905c87e6f2f2f35c3ce3b55e9b444",
+    "m201-supervisor-http/route-m406-rollout-gate.json": "7476af7c6223b5c845c1f7531f0e581a1f612c3960b1cdb5bfb992c0f9387697",
+    "m201-supervisor-http/route-m406-rollout-gate2.json": "7d0df922c675ea7ce9891a0e8dd411835c5ca072ffb96954a3bddb8bbbe66e01"
+  },
+  "remaining": [
+    "跨发行包变更的运维兼容判定、实际备份、迁移与恢复流程未实现，当前保持阻断。新修订发布后实例准备失败的回退与恢复仍待开发。",
+    "集中验收真实运行时升级与数据恢复、并发任务、重启、失败恢复、授权撤销、三端安装包。"
+  ]
+}
