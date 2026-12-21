@@ -192,6 +192,46 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[]);
   await configure('approve');
   assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[template]);
+  // A replacement is published before the old option can leave this deployment's catalog.
+  const separate=await getRequest(empty,{name:'版本历史'},randomUUID());
+  const config=empty+'/'+separate.deployment_id+'/configuration';
+  const versions=config+'/revisions', retire=config+'/retirements';
+  const save=(option_id:string,expected_revision:number,status=200)=>
+    request(config+'/draft',managerToken,'PUT',{option_id,expected_revision},randomUUID()).then(res=>get(res,status));
+  await get(await request(versions,readerToken),403);
+  assert.deepEqual((await get(await request(versions,managerToken))).revisions,[]);
+  await save(template.option_id,0);
+  const before=await getRequest(versions,{expected_revision:1},randomUUID());
+  await getRequest(retire,{expected_revision:2,option_id:template.option_id},randomUUID(),409);
+  const replacement=randomUUID();
+  await sql`INSERT INTO harniqo.deployment_configuration_options
+    (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
+     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
+    SELECT organization_id,project_id,deployment_id,${replacement},execution_target_id,harness_release_id,adapter_release_id,
+      image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,4096
+      FROM harniqo.deployment_configuration_options WHERE deployment_id=${separate.deployment_id} AND option_id=${template.option_id}`.execute(owner);
+  await save(replacement,2);
+  const after=await getRequest(versions,{expected_revision:3},randomUUID());
+  const page=await get(await request(versions+'?limit=1',managerToken));
+  assert.equal(page.next_cursor,after.published.deployment_revision_id);
+  assert.partialDeepStrictEqual(page.revisions,[{...after.published,retirement:null}]);
+  await get(await request(versions+'?cursor='+revision.published.deployment_revision_id,managerToken),400);
+  const remove={option_id:template.option_id,expected_revision:4},operation=randomUUID();
+  await get(await request(retire,readerToken,'POST',remove,operation),403);
+  await getRequest(retire,{...remove,expected_revision:3},operation,409);
+  await getRequest(retire,{...remove,extra:true},operation,400);
+  const [one,two]=await Promise.all([getRequest(retire,remove,operation),getRequest(retire,remove,operation)]);
+  assert.deepEqual(one,two);
+  assert.deepEqual(one,{...after,revision:5});
+  await getRequest(retire,{...remove,option_id:replacement},operation,409);
+  await configure('approve');
+  assert.equal((await save(template.option_id,5,409)).code,'CONFIGURATION_UNAVAILABLE');
+  const prior=await get(await request(versions+'?cursor='+page.next_cursor,managerToken));
+  assert.equal(prior.next_cursor,null);
+  assert.partialDeepStrictEqual(prior.revisions,[{...before.published,published_by:manager.principalId,
+    retirement:{principal_id:manager.principalId}}]);
+  assert.deepEqual((await get(await request(config+'/options',managerToken))).options.map((o:{option_id:string})=>o.option_id),[replacement]);
+  assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[template]);
   await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=false
     WHERE (organization_id,project_id,principal_id)=(${org},${project},${manager.principalId})`.execute(owner);
   await getRequest(firstPath,grant,grantKey,403);

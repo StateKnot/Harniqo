@@ -51,6 +51,7 @@ const fixtureRelease:RuntimeRelease={
     passed:['new_session','files','reliable_stop']}],
 };
 const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+  | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
@@ -87,6 +88,21 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
     }
     return { ok: true, preparation: { ...preparation } };
   },
+  listDeploymentConfigurationHistory: async () => {
+    const metadata = { published_at:'2026-12-20T08:10:00Z', published_by:projectId };
+    if (!head.published) return denied;
+    return {ok:true,nextCursor:null,revisions:[
+      {...head.published,...metadata,retirement:null},
+      {...head.published,...metadata,option:{...option,model:'older/model',option_id:oldOption},deployment_revision_id:oldRelease,
+        configuration_revision_id:oldConfig,retirement:retired ? {principal_id:projectId,recorded_at:'2026-12-21T08:10:00Z'} : null},
+    ]};
+  },
+  retireConfigurationOption: async (project,deployment,id,revision) => {
+    if (project!==projectId || deployment!==deploymentId || id!==oldOption || revision!==2) throw Error('wrong retirement');
+    retired=true;
+    head={...head,revision:3};
+    return {ok:true,configuration:head};
+  },
   readDeploymentConfiguration: async () => authorized ? { ok: true, configuration: { ...head } } : denied,
   listDeploymentConfigurationOptions: async () => authorized ? { ok: true, options: approved ? [option] : [], nextCursor: null } : denied,
   saveDeploymentDraft: async (project, deployment, id, revision) => {
@@ -111,6 +127,8 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
     return { ok: true, configuration: { ...head, binding_status: 'awaiting_binding' } };
   },
 };
+let retired=false;
+const oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
 Object.defineProperty(window, 'harniqo', { value: api });
 const tree=createRoot(root);
 tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
@@ -145,6 +163,18 @@ async function run() {
   await until('current GET supersedes replay receipt', () => textIncludes('当前版本已绑定执行目标') && !textIncludes('重试上次操作'));
   if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
 
+  click('查看发布历史');
+  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型') && textIncludes(oldRelease));
+  if (Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='弃用此组合').length!==1) throw Error('current option exposed');
+  click('弃用此组合');
+  await until('inspect retirement scope',()=>textIncludes('确认弃用组合'));
+  click('取消弃用');
+  await until('cancellation keeps option',()=>!retired && textIncludes('弃用此组合'));
+  click('弃用此组合');
+  await until('confirm retired option',()=>textIncludes('确认弃用组合'));
+  click('确认弃用组合');
+  await until('retained snapshot',()=>retired && textIncludes('配置组合已弃用') && textIncludes('older/model · 已弃用') && textIncludes(oldConfig));
+  click('收起发布历史');
   Array.from(root.querySelectorAll('summary')).find(node => node.textContent === '托管实例')!.click();
   await until('member options', () => !!root.querySelector('option[value="' + member + '"]'));
   const memberSelect = root.querySelector('option[value="' + member + '"]')!.parentElement as HTMLSelectElement;
@@ -192,7 +222,7 @@ async function run() {
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
   const tasks = await taskCenter();
-  return { tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { retired, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 

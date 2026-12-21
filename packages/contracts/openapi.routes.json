@@ -2280,6 +2280,59 @@
             }
           }
         ]
+      },
+      "get": {
+        "operationId": "listDeploymentConfigurationHistory",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration history with deprecation metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationHistoryPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "List immutable publications newest first. Cursor is the last deployment revision on the preceding page.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive UUID cursor returned by the previous page.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/preparation-members": {
@@ -4436,6 +4489,88 @@
         },
         {
           "name": "session_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/retirements": {
+      "post": {
+        "operationId": "retireConfigurationOption",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Freeze a new deployment and configuration revision from the saved draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentConfiguration"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Prevent a previously published option from being selected again. Current and draft options must first be replaced.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireConfigurationOption"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
           "in": "path",
           "required": true,
           "schema": {

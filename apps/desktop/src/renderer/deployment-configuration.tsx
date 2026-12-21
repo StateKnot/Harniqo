@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { PageButtons, usePages } from './directory-pages';
 import { PreparationPanel } from './deployment-preparations';
 import type { DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
 type Props = { newlyCreated?: boolean; projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
 type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: string | null };
-type Command = { option?: string; revision: number; key: string };
+type Command = { retire?: string; option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 const messages: Record<string, string> = {
   capability_unsupported: '缺少可用的发行包或必需能力证据。请在运行时目录核对版本、镜像和运行方式，或联系管理员。',
@@ -23,6 +24,7 @@ const message = (error: string) => messages[error] ?? '配置发生变化，请�
 function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   const { limits } = option;
   return <dl className="configuration-facts">
+    <dt>配置组合</dt><dd>{option.option_id}</dd>
     <dt>模型</dt><dd>{option.model}</dd>
     <dt>执行目标</dt><dd>{option.execution_target_id}</dd>
     <dt>模型端点引用</dt><dd>{option.endpoint_ref}</dd>
@@ -36,11 +38,76 @@ function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   </dl>;
 }
 
+function differences(previous: DeploymentConfigurationOption, current: DeploymentConfigurationOption) {
+  const fields = {
+    model: '模型', endpoint_ref: '模型端点', secret_ref: '凭据', execution_target_id: '执行目标',
+    budget_policy_id: '预算策略', harness_release_id: 'Harness', adapter_release_id: '适配器', image_digest: '镜像',
+  };
+  const changed = (Object.keys(fields) as (keyof typeof fields)[]).filter(k => previous[k] !== current[k]).map(k => fields[k]);
+  if ((Object.keys(previous.limits) as (keyof typeof previous.limits)[]).some(k => previous.limits[k] !== current.limits[k])) changed.push('资源或运行上限');
+  return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
+}
+
+function ConfigurationHistory({ projectId, current, disabled, retire, onLost }: {
+  projectId: string; current: DeploymentConfiguration; disabled: boolean; retire: (id: string) => void; onLost: () => void;
+}) {
+  const pages = usePages();
+  const [confirm, setConfirm] = useState<string>();
+  const [page, setPage] = useState<Awaited<ReturnType<typeof window.harniqo.listDeploymentConfigurationHistory>>>();
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  useEffect(() => {
+    let active = true;
+    setPage(undefined);
+    setConfirm(undefined);
+    void window.harniqo.listDeploymentConfigurationHistory(projectId, current.deployment_id, pages.cursor ?? undefined)
+      .catch(unavailable).then(result => {
+        if (!active) return;
+        if (!result.ok && result.error === 'access_denied') lost.current();
+        else setPage(result);
+      });
+    return () => { active = false; };
+  }, [projectId, current.deployment_id, current.revision, pages.key]);
+  const latest = current.published;
+  return <section aria-label="配置发布历史">
+    <button type="button" disabled={disabled} onClick={pages.reload}>刷新发布历史</button>
+    {!page && <p role="status">正在读取发布历史…</p>}
+    {page && !page.ok && <p role="alert">{message(page.error)}</p>}
+    {page?.ok && <>
+      {!page.revisions.length && <p>暂无发布记录。</p>}
+      {page.revisions.map(item => {
+        const id = item.deployment_revision_id;
+        const option = item.option.option_id;
+        const used = latest?.option.option_id === option || current.draft?.option_id === option;
+        const retired = item.retirement;
+        return <article key={id}>
+          <h6>{item.option.model} · {id === latest?.deployment_revision_id ? '当前发布' : retired ? '已弃用' : '历史发布'}</h6>
+          <p>{new Date(item.published_at).toLocaleString()} · 发布人 <bdi>{item.published_by}</bdi></p>
+          {latest && id !== latest.deployment_revision_id && <p>{differences(item.option, latest.option)}</p>}
+          <details><summary>配置快照 · {item.configuration_revision_id}</summary>
+            <p>部署版本 <bdi>{id}</bdi></p><p>配置 SHA-256 <bdi>{item.configuration_sha256}</bdi></p>
+            <OptionFacts option={item.option} />
+          </details>
+          {retired ? <p>弃用时间 {new Date(retired.recorded_at).toLocaleString()} · 操作人 <bdi>{retired.principal_id}</bdi></p>
+            : used ? <p>当前发布或草稿仍在使用这个组合。</p>
+            : confirm === id ? <>
+              <p role="alert">将永久移除此部署可选的配置组合 {option}。所有引用它的历史版本均标记为已弃用，已运行的任务和快照保留。其他部署不受影响。</p>
+              <button type="button" disabled={disabled} onClick={() => { setConfirm(undefined); retire(option); }}>确认弃用组合</button>
+              <button type="button" disabled={disabled} onClick={() => setConfirm(undefined)}>取消弃用</button>
+            </> : <button type="button" disabled={disabled} onClick={() => setConfirm(id)}>弃用此组合</button>}
+        </article>;
+      })}
+      <PageButtons pages={pages} next={page.nextCursor} />
+    </>}
+  </section>;
+}
+
 function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, onPublished }: Props) {
   const [head, setHead] = useState<WorkspaceResult<{ configuration: DeploymentConfiguration }>>();
   const [page, setPage] = useState<WorkspaceResult<OptionsPage>>();
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [selection, setSelection] = useState('');
+  const [history, setHistory] = useState(false);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<Command>();
   const [busy, setBusy] = useState(false);
@@ -57,7 +124,9 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     setNotice('');
     let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration }> | undefined;
     if (command) {
-      receipt = await (command.option
+      receipt = await (command.retire
+        ? window.harniqo.retireConfigurationOption(projectId, deploymentId, command.retire, command.revision, command.key)
+        : command.option
         ? window.harniqo.saveDeploymentDraft(projectId, deploymentId, command.option, command.revision, command.key)
         : window.harniqo.publishDeploymentRevision(projectId, deploymentId, command.revision, command.key)).catch(unavailable);
       if (turn !== ticket.current) return;
@@ -84,12 +153,12 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       const uncertain = !receipt.ok && (receipt.error === 'business_unavailable' || receipt.error === 'invalid_workbench_response');
       setPending(uncertain ? command : undefined);
       setNotice(uncertain ? '操作回执未确认。可使用原操作编号重试。' : !receipt.ok ? message(receipt.error)
-        : command.option ? '草稿保存已确认。' : '发布已确认。');
+        : command.retire ? '配置组合已弃用。' : command.option ? '草稿保存已确认。' : '发布已确认。');
     }
     if (configuration.ok && (current?.published?.deployment_revision_id !== configuration.configuration.published?.deployment_revision_id
       || (current !== undefined && current.binding_status !== configuration.configuration.binding_status))) {
       onPublished();
-    } else if (command && !command.option && receipt?.ok && !configuration.ok) {
+    } else if (command && !command.option && !command.retire && receipt?.ok && !configuration.ok) {
       onPublished();
     }
   }
@@ -119,6 +188,12 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
         </dl>
         <details><summary>已发布配置 · {published.option.model}</summary><OptionFacts option={published.option} /></details>
       </>}
+      {published && <button type="button" aria-expanded={history} onClick={() => setHistory(value => !value)}>
+        {history ? '收起发布历史' : '查看发布历史'}
+      </button>}
+      {history && published && <ConfigurationHistory projectId={projectId} current={current} disabled={busy || !!pending}
+        onLost={() => { onPublished(); onLost(); }}
+        retire={retire => void synchronize([undefined], { retire, revision: current.revision, key: crypto.randomUUID() })} />}
       {(!newlyCreated || published) && <PreparationPanel firstGrant={newlyCreated===true} projectId={projectId} deploymentId={deploymentId}
         publishedRevision={published?.deployment_revision_id} onLost={onLost}
         onAvailability={() => { onPublished(); void synchronize(cursors); }} />}

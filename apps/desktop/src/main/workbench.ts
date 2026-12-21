@@ -176,6 +176,15 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
   };
 }
 
+function publication(published: Record<string,unknown>) {
+  return {
+    configuration_revision_id: identifier(published.configuration_revision_id),
+    deployment_revision_id: identifier(published.deployment_revision_id),
+    configuration_sha256: configurationText(published.configuration_sha256, /^[a-f0-9]{64}$/u),
+    option: configurationOption(published.option),
+  };
+}
+
 function parseConfiguration(raw: Record<string, unknown>, deploymentId: string): DeploymentConfiguration {
   const binding = raw.binding_status;
   if (raw.deployment_id !== deploymentId || (binding !== 'unpublished' && binding !== 'awaiting_binding' && binding !== 'ready')
@@ -184,12 +193,7 @@ function parseConfiguration(raw: Record<string, unknown>, deploymentId: string):
   return {
     deployment_id: deploymentId, revision: configurationNumber(raw.revision, 0), binding_status: binding,
     draft: raw.draft === null ? null : configurationOption(raw.draft),
-    published: published && {
-      configuration_revision_id: identifier(published.configuration_revision_id),
-      deployment_revision_id: identifier(published.deployment_revision_id),
-      configuration_sha256: configurationText(published.configuration_sha256, /^[a-f0-9]{64}$/u),
-      option: configurationOption(published.option),
-    },
+    published: published && publication(published),
   };
 }
 
@@ -1086,16 +1090,51 @@ export class DesktopWorkbench {
     });
   }
 
-  private async writeConfiguration(path: string, deploymentId: string, revision: unknown, key: unknown, option?: string) {
+  configurationHistory(projectId: unknown, deploymentId: unknown, cursor?: unknown) {
+    return this.withManagedDeployment(projectId, deploymentId, async (path, id) => {
+      const raw = await this.request(`${path}/configuration/revisions?${directoryQuery(cursor)}`, 200);
+      if (raw.deployment_id !== id || !Array.isArray(raw.revisions) || raw.revisions.length > directoryLimit) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      const time = (value: unknown) => {
+        const iso = usageTime(value);
+        if (!iso) throw new WorkbenchError('invalid_workbench_response');
+        return iso;
+      };
+      const revisions = raw.revisions.map(value => {
+        const row = object(value);
+        const retired = row.retirement === null ? null : object(row.retirement);
+        return { ...publication(row), published_by: identifier(row.published_by), published_at: time(row.published_at),
+          retirement: retired && { principal_id: identifier(retired.principal_id), recorded_at: time(retired.recorded_at) } };
+      });
+      // Pages are ordered by publication time. UUID order alone cannot establish continuity.
+      const ids = revisions.map(item => item.deployment_revision_id);
+      const nextCursor = raw.next_cursor === null ? null : identifier(raw.next_cursor);
+      if (new Set(ids).size !== ids.length || ids.some(value => value === cursor)
+        || (nextCursor && nextCursor !== ids.at(-1))) throw new WorkbenchError('invalid_workbench_response');
+      return { revisions, nextCursor };
+    });
+  }
+
+  retireConfiguration(projectId: unknown, deploymentId: unknown, option: unknown, revision: unknown, key: unknown) {
+    return this.withManagedDeployment(projectId, deploymentId, (path, id) => {
+      if (typeof option !== 'string' || !uuid.test(option)) throw new WorkbenchError('invalid_workbench_input');
+      return this.writeConfiguration(path + '/configuration/retirements', id, revision, key, option, true);
+    });
+  }
+
+  private async writeConfiguration(path: string, deploymentId: string, revision: unknown, key: unknown, option?: string, retire = false) {
     if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || typeof key !== 'string' || !uuid.test(key)) {
       throw new WorkbenchError('invalid_workbench_input');
     }
     const raw = await this.request(path, 200, {
-      method: option ? 'PUT' : 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
+      method: option && !retire ? 'PUT' : 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
       body: JSON.stringify(option ? { option_id: option, expected_revision: revision } : { expected_revision: revision }),
     });
     const configuration = parseConfiguration(raw, deploymentId);
-    if (configuration.revision < revision || (option ? configuration.draft?.option_id !== option : !configuration.published)) {
+    if (configuration.revision < revision || (retire
+      ? configuration.revision !== revision + 1 || !configuration.published || configuration.published.option.option_id === option || configuration.draft?.option_id === option
+      : option ? configuration.draft?.option_id !== option : !configuration.published)) {
       throw new WorkbenchError('invalid_workbench_response');
     }
     return { configuration };

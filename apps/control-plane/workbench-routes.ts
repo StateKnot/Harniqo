@@ -17,7 +17,7 @@ import { branchInputs, createBranch, listBranches, readBranch, type BranchReques
 import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
-  listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
+  configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
 } from './workbench-store/deployment-configuration.ts';
 import {
   grantFirstPreparation, listFirstPreparationMembers, listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
@@ -44,6 +44,7 @@ const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
+const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
 const validatePreparationCreate = contractValidator<{ principal_id: string; deployment_revision_id: string }>('CreateManagedPreparation');
 const validatePreparationChange = contractValidator<{ expected_revision: number }>('ChangeManagedPreparation');
@@ -77,6 +78,7 @@ const responseValidators = {
   ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
   ManagedPreparation: contractValidator('ManagedPreparation'),
   DeploymentConfiguration: contractValidator('DeploymentConfiguration'),
+  ConfigurationHistoryPage: contractValidator('ConfigurationHistoryPage'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
@@ -440,6 +442,17 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration', await saveDeploymentDraft(db, scope,
+      identifier(request.params.deploymentId), idempotencyKey(request), request.body));
+  });
+  server.get<ConfigurationRequest>(configurationRoute + '/revisions', async (request, reply) => {
+    const { cursor, limit } = idPage(request.query);
+    return sendContract(reply, 'ConfigurationHistoryPage', await configurationHistory(db, scopeFor(principal(request), request.params),
+      identifier(request.params.deploymentId), cursor, limit));
+  });
+  server.post<ConfigurationRequest>(configurationRoute + '/retirements', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    if (Object.keys(request.query).length || !validateRetirement(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'DeploymentConfiguration', await retireConfigurationOption(db, scope,
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
   server.post<ConfigurationRequest>(configurationRoute + '/revisions', { bodyLimit: 4096 }, async (request, reply) => {

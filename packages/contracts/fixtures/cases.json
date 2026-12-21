@@ -8258,6 +8258,104 @@
         "target_harness": "opencode"
       },
       "expected_keyword": "type"
+    },
+    {
+      "id": "valid-ConfigurationHistoryPage",
+      "schema": "ConfigurationHistoryPage",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000011",
+        "revisions": [
+          {
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000009",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000010",
+            "configuration_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "option": {
+              "option_id": "00000000-0000-4000-8000-000000000001",
+              "execution_target_id": "00000000-0000-4000-8000-000000000002",
+              "harness_release_id": "00000000-0000-4000-8000-000000000003",
+              "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+              "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+              "secret_ref": "00000000-0000-4000-8000-000000000006",
+              "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+              "model": "example/model-1",
+              "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "limits": {
+                "vcpus": 1,
+                "memory_mib": 512,
+                "disk_mib": 1024,
+                "wall_time_seconds": 60,
+                "max_output_bytes": 2048
+              }
+            },
+            "published_by": "00000000-0000-4000-8000-000000000011",
+            "published_at": "2026-12-20T14:00:00Z",
+            "retirement": {
+              "principal_id": "00000000-0000-4000-8000-000000000011",
+              "recorded_at": "2026-12-20T15:00:00Z"
+            }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "deny-ConfigurationHistoryPage",
+      "expected_keyword": "oneOf",
+      "schema": "ConfigurationHistoryPage",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000011",
+        "revisions": [
+          {
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000009",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000010",
+            "configuration_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "option": {
+              "option_id": "00000000-0000-4000-8000-000000000001",
+              "execution_target_id": "00000000-0000-4000-8000-000000000002",
+              "harness_release_id": "00000000-0000-4000-8000-000000000003",
+              "adapter_release_id": "00000000-0000-4000-8000-000000000004",
+              "endpoint_ref": "00000000-0000-4000-8000-000000000005",
+              "secret_ref": "00000000-0000-4000-8000-000000000006",
+              "budget_policy_id": "00000000-0000-4000-8000-000000000007",
+              "model": "example/model-1",
+              "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "limits": {
+                "vcpus": 1,
+                "memory_mib": 512,
+                "disk_mib": 1024,
+                "wall_time_seconds": 60,
+                "max_output_bytes": 2048
+              }
+            },
+            "published_by": "00000000-0000-4000-8000-000000000011",
+            "published_at": "2026-12-20T14:00:00Z",
+            "retirement": {}
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "valid-RetireConfigurationOption",
+      "schema": "RetireConfigurationOption",
+      "valid": true,
+      "instance": {
+        "expected_revision": 5,
+        "option_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "deny-RetireConfigurationOption",
+      "expected_keyword": "additionalProperties",
+      "schema": "RetireConfigurationOption",
+      "valid": false,
+      "instance": {
+        "expected_revision": 5,
+        "option_id": "00000000-0000-4000-8000-000000000001",
+        "secret": "forbidden"
+      }
     }
   ]
 }

@@ -39,6 +39,8 @@ export interface DesktopInterface {
   readonly readDeploymentConfiguration: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
   readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
+  readonly listDeploymentConfigurationHistory: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ revisions: ConfigurationPublication[]; nextCursor: string | null }>>;
+  readonly retireConfigurationOption: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string, first?: boolean) => Promise<WorkspaceResult<{ members: string[]; nextCursor: string | null }>>;
   readonly listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ preparations: DeploymentPreparation[]; nextCursor: string | null }>>;
@@ -131,6 +133,12 @@ export interface DeploymentConfiguration {
   } | null;
   binding_status: 'unpublished' | 'awaiting_binding' | 'ready';
 }
+
+export type ConfigurationPublication = NonNullable<DeploymentConfiguration['published']> & {
+  published_by: string;
+  published_at: string;
+  retirement: { principal_id: string; recorded_at: string } | null;
+};
 
 export const PREPARATION_STATES = [
   'queued', 'preparing', 'awaiting_binding', 'ready', 'failed', 'cleanup_queued', 'cleaning', 'cleaned', 'cleanup_failed',
@@ -417,6 +425,8 @@ export const LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployment
 export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
 export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
 export const SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
+export const LIST_CONFIGURATION_HISTORY_CHANNEL = 'harniqo:list-configuration-history';
+export const RETIRE_CONFIGURATION_OPTION_CHANNEL = 'harniqo:retire-configuration-option';
 export const PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 export const LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';
 export const LIST_DEPLOYMENT_PREPARATIONS_CHANNEL = 'harniqo:list-deployment-preparations';

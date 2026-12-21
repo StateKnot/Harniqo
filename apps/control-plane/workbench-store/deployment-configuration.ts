@@ -50,7 +50,7 @@ export function readDeploymentConfiguration(db: Kysely<unknown>, scope: Configur
 }
 
 function changeConfiguration(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, key: string,
-  operation: 'draft' | 'publish', expected: number, optionId: string | null) {
+  operation: 'draft' | 'publish' | 'retire', expected: number, optionId: string | null) {
   return inScope(db, scope, async tx => {
     await sql`SELECT set_config('app.platform_epoch',${scope.platformEpoch ?? ''},true)`.execute(tx);
     const { rows } = await sql<{ result: StoreResult<DeploymentConfiguration> }>`
@@ -58,6 +58,20 @@ function changeConfiguration(db: Kysely<unknown>, scope: ConfigurationScope, dep
         ${expected}::bigint,${optionId}::uuid) AS result`.execute(tx);
     return unwrap(rows[0]!.result);
   });
+}
+
+export function configurationHistory(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, after: string | null, limit: number) {
+  return inScope(db, scope, async tx => {
+    const { rows } = await sql<{ result: StoreResult<{ deployment_id: string; revisions: object[]; next_cursor: string | null }> }>`
+      SELECT harniqo.configuration_history(${scope.projectId}::uuid,${deploymentId}::uuid,${after}::uuid,${limit}::integer)
+        AS result`.execute(tx);
+    return unwrap(rows[0]!.result);
+  });
+}
+
+export function retireConfigurationOption(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, key: string,
+  input: { option_id: string; expected_revision: number }) {
+  return changeConfiguration(db, scope, deploymentId, key, 'retire', input.expected_revision, input.option_id);
 }
 
 export function saveDeploymentDraft(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, key: string,

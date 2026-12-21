@@ -41,7 +41,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,clearHarnessFiles,createProjectDeployment,createSessionBranch,editHarnessUpload,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,markTaskRead,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,removeHarnessFile,rerunHarnessRun,respondApproval,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
+  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,clearHarnessFiles,createProjectDeployment,createSessionBranch,editHarnessUpload,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessRuns,listManagementProjects,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,markTaskRead,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,removeHarnessFile,rerunHarnessRun,respondApproval,retireConfigurationOption,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,unfollowHarnessRun') {
     throw new Error('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
@@ -83,6 +83,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
     "window.harniqo.startDeploymentPreparation('project', 'deployment', 'member', 'revision', crypto.randomUUID())",
     "window.harniqo.changeDeploymentPreparation('project', 'deployment', 'operation', 'cleanup', 1, crypto.randomUUID())",
     "window.harniqo.saveDeploymentDraft('project', 'deployment', 'option', 0, crypto.randomUUID())",
+    "window.harniqo.retireConfigurationOption('project', 'deployment', 'option', 1, crypto.randomUUID())",
     "window.harniqo.publishDeploymentRevision('project', 'deployment', 1, crypto.randomUUID())",
     "window.harniqo.setDeploymentAdmission('deployment', 'draining', 1, crypto.randomUUID())",
   ]) {

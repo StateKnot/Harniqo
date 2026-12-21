@@ -43,6 +43,8 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 管理员在同一部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
 
+管理员可通过 `GET /configuration/revisions` 按发布时间倒序读取不可变快照、发布人、时间与弃用记录，使用上页返回的部署修订 ID 作为 `cursor`。通过 `POST /configuration/retirements` 提交 `option_id`、`expected_revision` 及请求头 `Idempotency-Key`，永久弃用本部署曾经发布的组合。当前发布和草稿引用的组合须先替换。弃用递增编辑版本，保留发布快照、已有执行绑定和历史 Run。所有引用该组合的旧版本显示同一弃用记录。重新同步项目模板后，本部署仍禁止选择或再次发布它。其他部署的选项独立。
+
 个人部署目录返回 `has_previous_sessions: true` 时，客户端可在会话运行列表传 `include_deployment_history=true` 读取该成员在同一项目部署下的历次运行。每条记录提供原 `session_id`，分页游标只适用于签发它的会话与查询范围。
 
 项目部署管理员使用 `GET …/deployments/{id}/preparation-members` 选择已获准下发的成员，向同一部署的 `POST …/preparations` 提交成员和已发布修订 ID。列表、单条读取、重试与清理均在同一部署范围内。写操作携带 `Idempotency-Key`，重试和清理还需提供看到的准备记录版本。回执标识同一操作，随后从单条 GET 读取当前状态和诊断码。主机的文件路径、服务凭据和控制租约仅在运维端流转。

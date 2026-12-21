@@ -295,3 +295,34 @@ test('empty project creation checks current page, validates the receipt and expl
   assert.equal(result.preparation.state,'queued');
   assert.equal(posts,2);
 });
+
+test('configuration history pins the deployment, filters raw data and rejects stale or mismatched retirements', async () => {
+  const publication = { option, configuration_revision_id: randomUUID(), deployment_revision_id: randomUUID(), configuration_sha256:'d'.repeat(64) };
+  const old = { ...publication, published_by: randomUUID(), published_at:'2026-12-20T10:11:12.123456Z', retirement:null };
+  const key=randomUUID();
+  let foreign=true, stale=true;
+  const client=configuredManager((path, init, query)=>{
+    if (path==='/revisions') {
+      assert.equal(query.get('limit'),'20');
+      return Response.json({deployment_id:foreign ? randomUUID() : firstDeployment,
+        revisions:[{...old,credential:'private'}],next_cursor:old.deployment_revision_id});
+    }
+    assert.equal(path,'/retirements');
+    assert.equal(init.method,'POST');
+    assert.deepEqual(JSON.parse(String(init.body)),{option_id:option.option_id,expected_revision:4});
+    assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+    const latest={...publication,option:{...option,option_id:randomUUID()},deployment_revision_id:randomUUID()};
+    return Response.json({...emptyConfiguration,revision:stale?4:5,binding_status:'ready',published:latest});
+  });
+  assert.deepEqual(await client.configurationHistory(first,firstDeployment),{ok:false,error:'access_denied'});
+  await selectManagementPage(client);
+  assert.deepEqual(await client.configurationHistory(first,firstDeployment),{ok:false,error:'invalid_workbench_response'});
+  foreign=false;
+  assert.deepEqual(await client.configurationHistory(first,firstDeployment),{ok:true,revisions:[old],nextCursor:old.deployment_revision_id});
+  assert.deepEqual(await client.configurationHistory(first,firstDeployment,old.deployment_revision_id),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await client.retireConfiguration(first,firstDeployment,'bad',4,key),{ok:false,error:'invalid_workbench_input'});
+  assert.deepEqual(await client.retireConfiguration(first,firstDeployment,option.option_id,4,key),{ok:false,error:'invalid_workbench_response'});
+  stale=false;
+  assert.ok((await client.retireConfiguration(first,firstDeployment,option.option_id,4,key)).ok);
+  client.close();
+});

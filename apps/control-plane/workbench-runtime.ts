@@ -87,6 +87,7 @@ export async function loadWorkbench(
       SELECT current_user = 'harniqo_control' AND NOT p.rolsuper AND NOT p.rolbypassrls
         AND to_regclass('harniqo.external_identities') IS NOT NULL
         AND to_regclass('harniqo.runs') IS NOT NULL
+        AND to_regprocedure('harniqo.configuration_history(uuid,uuid,uuid,integer)') IS NOT NULL
         AND to_regprocedure('harniqo.handoff_mode(uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.workbench_budget_reservations') IS NOT NULL
         AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
