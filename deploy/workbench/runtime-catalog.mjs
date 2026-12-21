@@ -51,14 +51,7 @@ async function rolloutCompatibility(client,action,values,privateText) {
   const {subject}=row;
   if (action==='plan-backup') {
     // Include branches and disabled sessions, but never a superseded revision's data.
-    const {rows:sessions}=await client.query(`SELECT t.principal_id,t.session_id,t.workspace_id,t.input_snapshot_id,
-        b.runtime_instance_id,p.preparation_id
-      FROM harniqo.run_targets t
-      LEFT JOIN harniqo.hermes_execution_bindings b USING(organization_id,project_id,principal_id,workspace_id,
-        execution_target_id,deployment_revision_id)
-      LEFT JOIN harniqo.deployment_preparations p ON p.runtime_instance_id=b.runtime_instance_id
-      WHERE (t.organization_id,t.project_id,t.deployment_id,t.deployment_revision_id)=($1,$2,$3,$4)
-      ORDER BY t.workspace_id,t.session_id`,[...scope.slice(0,3),subject.source_id]);
+    const {rows:[{sessions}]}=await client.query('SELECT harniqo.rollout_sessions($1) AS sessions',[subject.source_id]);
     if (sessions.some(s=>!s.runtime_instance_id)) throw Error('UNRESOLVED_WORKSPACE');
     return {plan:{subject,sessions}};
   }

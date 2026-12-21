@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool } from 'pg';
 import type { ConfigurationOption } from '../workbench-store/deployment-configuration.ts';
@@ -16,6 +17,7 @@ type VmReceipt = {
 };
 type Claim = {
   vm?: VmReservation;
+  installation?: Record<string,unknown>;
   skill_documents?: Array<NonNullable<ConfigurationOption['skills']>[number] & { content: string }>;
   preparation_id: string; lease_token: string; state: 'preparing' | 'awaiting_binding' | 'cleaning';
   option: ConfigurationOption; configuration_sha256: string; configuration_revision_id: string;
@@ -28,7 +30,7 @@ type VmClaim = Omit<Claim,'lease_token' | 'vm'> & { vm: VmReservation };
 export type PreparationHost = {
   prepareManagedVm?(profile: string, claim: VmClaim, signal: AbortSignal): Promise<VmReceipt>;
   cleanupManagedVm?(profile: string, claim: VmClaim, signal: AbortSignal): Promise<void>;
-  prepareManagedHost(profile: string, claim: Claim, signal: AbortSignal): Promise<WorkerTarget>;
+  prepareManagedHost(profile: string, claim: Claim, signal: AbortSignal): Promise<WorkerTarget | {target: WorkerTarget; installation: Record<string,unknown>}>;
   cleanupManagedHost(profile: string, claim: Claim, signal: AbortSignal): Promise<void>;
 };
 function bindingFor(claim: Claim): WorkerTarget['binding'] {
@@ -133,13 +135,24 @@ export async function reconcileOnePreparation(db: Pool, scope: Scope, host: Prep
     if (claim.state === 'awaiting_binding' && await advance('ready')) return true;
     let target: WorkerTarget;
     try {
-      target = parseWorkerTarget(await host.prepareManagedHost(profile, claim, operation));
+      const prepared = await host.prepareManagedHost(profile, claim, operation);
+      if (claim.installation) {
+        if (!('installation' in prepared) || !isDeepStrictEqual(prepared.installation, claim.installation)) {
+          throw new Error('missing_workspace_receipt');
+        }
+        target = parseWorkerTarget(prepared.target);
+      } else target = parseWorkerTarget(prepared);
       if (!bindingKeys.every(k => expected[k] === target.binding[k])) throw new Error('unexpected_host_identity');
     } catch (error) {
       if (!operation.aborted) await advance('failed', diagnostic(error, false));
       return true;
     }
-    if (operation.aborted || !await advance('bind')) return true;
+    if (operation.aborted) return true;
+    if (claim.installation) {
+      const result = await db.query<{applied:boolean}>('SELECT harniqo.bind_restored_workspace($1,$2,$3) AS applied',
+        [id,token,claim.installation]);
+      if (!result.rows[0]?.applied) return true;
+    } else if (!await advance('bind')) return true;
     try { await publishWorkerTarget(targetsDirectory, target); }
     catch {
       if (!operation.aborted) await advance('failed', 'preparation_failed');

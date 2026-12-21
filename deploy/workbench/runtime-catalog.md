@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 075 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 076 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -70,6 +70,29 @@ node deploy/workbench/bootstrap.mjs "$private" rollout-data expand "$org" "$proj
 ```
 
 Each operation re-reads the plan before and after streaming. It verifies every destination file and publishes the manifest last (`backup.json`, `restored.json` or `expanded.json`). Treat a failed invocation as incomplete and retry with a new directory. Preserve the original digest separately. The restore copy provides isolated input for conversion or a restore drill on the same job. Expansion verifies the native profile format and each archive digest before reconstructing `<workspace_id>/home` and `<workspace_id>/workspace`. Keep the old configuration and memory scope isolated until a matching converter has run. No copy operation authorizes publication, changes admission or installs data into a live runtime. A deployment with no source workspaces cannot produce a workspace backup.
+
+## Qualify a dedicated Hermes transfer
+
+Apply migration 076 and upgrade every preparer and its host scripts first. This path handles dedicated Hermes HOME layout changes and restores pinned backups. Keep the job in `awaiting_data` and keep the old workspaces intact. VM transfers, other Harnesses and arbitrary database schema conversions are unsupported here. If a release needs a different procedure, leave the job paused.
+
+1. For an upgrade take a new backup with the current plan. For a rollback preserve the current data separately and locate the original upgrade's immutable backup for the exact revision selected in history. Keep both backups. The previous upgrade must have published a revision and recorded its migration against that backup. A restore reinstates that snapshot and does not merge later edits.
+2. Before advancing, provision spare slots for the new instances. On the destination preparer host create a private directory `<stateRoot>/transfers/<backup_sha256>/` containing the original `<workspace_id>.bin` files. Use mode 0700 on directories and 0600 on regular files, owned by the preparation account. Do not link the files, change names or copy the migrator credentials to the runner. Keep the staged archives until all affected preparations finish.
+3. Use an independent, trusted qualification run against isolated copies and the exact releases. Verify restore, native startup, ownership, session history and artifacts. Keep its original private report and obtain its SHA-256 independently. Import checks the report, job and bytes of every backup archive. The operator is responsible for qualification provenance.
+
+The report is an owner-only UTF-8 JSON object up to 1 MiB with these fields.
+
+- `suite` equal to `harniqo.hermes-layout.v1`, `result` equal to `passed`, `tested_at` in UTC with milliseconds and trailing Z during this data check
+- `subject` exactly from the current `runtime inspect-rollout` and `backup_sha256` equal to the SHA-256 of the complete original `backup.json`
+- `source_format_sha256` and `target_format_sha256` computed separately with the [native format descriptor](managed-host.md#export-a-drained-revision) for each release
+- `procedure` equal to `migration` on upgrade or `restore` when the job has a rollback revision
+- `passed` equal to `["backup_restore","native_open","workspace_ownership","session_history","artifact_read"]` in order
+- `moves` listing up to 32 disjoint top-level HOME relocations, each with `from` and `to` basenames. For example, `[{"from":"state.db","to":"sessions.db"}]` applies only if that exact change has been qualified for both releases. The host moves SQLite sidecars together. Restore requires an empty array. Never specify shell commands, nested paths or secrets.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" rollout-data qualify "$org" "$project" "$deployment" "$job" "$backup" "$report" "$report_sha256"
+```
+
+Refresh the desktop, verify the draft model and advance the job. Each new primary workspace is staged separately for its original owner. Branch data remains with its own history. The entrypoint rebuilds model configuration from approved references. Workspace memory is rebound only after its old scope matches, and omitted if the target disables it. The host publishes the restored directories together, then acknowledges that exact preparation before binding. A missing archive, busy slot, conflicting destination or wrong receipt prevents readiness. Fix the staged files or capacity and retry the same preparation. A retry after publication preserves subsequent writes. Finish the rollout and resume admission only after all member instances are ready.
 
 ## Connect a provider-operated service
 

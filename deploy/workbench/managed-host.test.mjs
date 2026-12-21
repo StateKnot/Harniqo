@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { exportDedicated } from './rollout-export.mjs';
 import { copyRolloutData } from './rollout-data.mjs';
@@ -141,6 +141,9 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
     await mkdir(receipt,{mode:0o700});
     await writeFile(join(receipt,'deadline-'+id+'.json.receipt.json'),JSON.stringify({containerId:id,imageId:o.image_digest,
       expiresAt:expire,state:'stopped',pid:0,running:false}),{mode:0o600});
+    await writeFile(join(home,'config.yaml'),'source model configuration',{mode:0o600});
+    await writeFile(join(home,'harniqo-note.json'),JSON.stringify({scope:mounted.memory.scope,text:'retained note',
+      revision:'1'.repeat(32)}),{mode:0o600});
     const db=new DatabaseSync(join(home,'state.db'));
     db.exec("CREATE TABLE sessions(id TEXT); INSERT INTO sessions VALUES('persisted-session')");
     db.close();
@@ -162,11 +165,69 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
     assert.equal(hash(await readFile(join(trees,'expanded.json'))),export_sha256);
     await assert.rejects(expand());
     assert.deepEqual((await readdir(restored)).sort(),['home','workspace']);
-    assert.deepEqual(await readdir(join(restored,'home')),['state.db']);
+    assert.deepEqual((await readdir(join(restored,'home'))).sort(),['config.yaml','harniqo-note.json','state.db']);
     assert.equal(await readFile(join(restored,'workspace','retained'),'utf8'),'test');
     const restoredDb=new DatabaseSync(join(restored,'home','state.db'),{readOnly:true});
     assert.equal(restoredDb.prepare('SELECT id FROM sessions').get().id,assignment.nativeSessionId);
     restoredDb.close();
+    const archive=JSON.parse(await readFile(join(backup,'backup.json'))).files[0];
+    const restore=async (procedure)=>{
+      const binding={...ids,sessionId:uid(),workspaceId:uid(),deploymentRevisionId:uid(),runtimeInstanceId:uid()};
+      const preparation_id=uid();
+      const installation={procedure,preparation_id,job_id:uid(),source_revision_id:ids.deploymentRevisionId,
+        principal_id:ids.principalId,workspace_id:binding.workspaceId,archive,report_sha256:hash('proof'),
+        backup_sha256:export_sha256,target_sha256:c.configuration_sha256,
+        moves:procedure==='migration'?[{from:'state.db',to:'sessions.db'}]:[]};
+      const claim=JSON.parse(encodePreparationJob({...c,preparation_id,binding,installation}));
+      const destination=join(tmp,procedure);
+      await mkdir(destination,{mode:0o700});
+      const profile={...p,stateRoot:join(tmp,procedure+'-state'),slots:[{...p.slots[0],storageRoot:destination}]};
+      const sourceDir=join(profile.stateRoot,'transfers',export_sha256);
+      await mkdir(sourceDir,{recursive:true,mode:0o700});
+      let destUnit='',container='',labels;
+      const host={...effects,mountpoints:async()=>[destination],systemctl:async(sub,...args)=>{
+        if (sub==='enable') destUnit=args.at(-1);
+        if (sub==='show') return destUnit;
+        return 'active';
+      },docker:async(_,sub,...args)=>{
+        if (sub==='ls') return container;
+        if (sub==='create') {
+          labels=Object.fromEntries(args.flatMap((arg,i)=>arg==='--label' ? [args[i+1].split('=')] : []));
+          container='a'.repeat(64);
+          throw Error('lost create receipt');
+        }
+        assert.equal(sub,'inspect');
+        return [JSON.stringify(labels),o.image_digest,'false','0','/harniqo-'+binding.runtimeInstanceId,p.networkId,'{}'].join('\n');
+      }};
+      const run=()=>reconcileManagedHost('prepare',profile,claim,host);
+      if (procedure==='migration') {
+        await assert.rejects(run(),{code:'ENOENT'});
+        assert.equal(container,'');
+      }
+      await copyFile(join(backup,workspace_id+'.bin'),join(sourceDir,workspace_id+'.bin'));
+      await assert.rejects(run(),/lost create receipt/);
+      const receipt=await run();
+      assert.deepEqual(receipt.installation,installation);
+      assert.equal(receipt.target.binding.workspaceId,binding.workspaceId);
+      const nextConfig=JSON.parse(await readFile(join(destUnit,'..','connector.json'),'utf8'));
+      const nextHome=join(nextConfig.workspaceDirectory,'..','home');
+      await assert.rejects(readFile(join(nextHome,'config.yaml')),{code:'ENOENT'});
+      const note=JSON.parse(await readFile(join(nextHome,'harniqo-note.json')));
+      assert.equal(note.text,'retained note');
+      assert.notEqual(note.scope,mounted.memory.scope);
+      assert.equal(note.scope,hash(['harniqo.memory.v1',ids.organizationId,ids.projectId,
+        ids.principalId,binding.workspaceId,binding.deploymentRevisionId].join('\n')));
+      const nextDb=new DatabaseSync(join(nextHome,procedure==='migration'?'sessions.db':'state.db'),{readOnly:true});
+      assert.equal(nextDb.prepare('SELECT id FROM sessions').get().id,assignment.nativeSessionId);
+      nextDb.close();
+      await writeFile(join(nextConfig.workspaceDirectory,'retained'),'do not roll me back');
+      await run();
+      assert.equal(await readFile(join(nextConfig.workspaceDirectory,'retained'),'utf8'),'do not roll me back');
+      await assert.rejects(reconcileManagedHost('prepare',profile,{...claim,installation:undefined},host),{code:'resource_conflict'});
+      assert.equal(await readFile(join(config.workspaceDirectory,'retained'),'utf8'),'test');
+    };
+    await restore('migration');
+    await restore('restore');
   });
   const second={...c,preparation_id:uid(),binding:{...ids,runtimeInstanceId:uid()}};
   await assert.rejects(reconcileManagedHost('prepare',p,second,effects),{code:'capacity_unavailable'});

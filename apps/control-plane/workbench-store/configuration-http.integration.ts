@@ -3,8 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { registerFixture } from './runtime-catalog.integration.ts';
-import { Client } from 'pg';
-import { writeFile, mkdir } from 'node:fs/promises';
+import { Client, Pool } from 'pg';
+import { setTimeout as delay } from 'node:timers/promises';
+import { reconcileOnePreparation } from '../workbench-worker/preparations.ts';
+import { writeFile, mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkModel, dedicatedProvider, reconcileModelCheck } from '../workbench-worker/model-checks.ts';
 import type { ProjectPrincipal } from './index.ts';
@@ -596,8 +598,107 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     assert.deepEqual(plan.sessions,[{principal_id:fresh.binding.principalId,session_id:fresh.binding.sessionId,
       workspace_id:fresh.binding.workspaceId,input_snapshot_id:fresh.binding.inputSnapshotId,
       runtime_instance_id:fresh.binding.runtimeInstanceId,preparation_id:fresh.preparation_id}]);
-    await getRequest(rollouts,{action:'cancel',expected_state:'awaiting_data',job_id:backupJob.id},randomUUID());
+    const {qualifyTransfer}=await import(new URL('../../../deploy/workbench/rollout-data.mjs',import.meta.url).href);
+    const {nativeFormat,workspaceArchive}=await import(new URL('../../../deploy/workbench/rollout-export.mjs',import.meta.url).href);
+    const store=join(await realpath(temp),'transfers'),tree=join(store,'original');
+    await mkdir(store,{mode:0o700});
+    await mkdir(tree,{mode:0o700});
+    for (const name of ['home','workspace']) await mkdir(join(tree,name),{mode:0o700});
+    await writeFile(join(tree,'home','state.db'),'controlled migration fixture');
+    const workspace_id=fresh.binding.workspaceId;
+    const file={workspace_id,...await workspaceArchive('pack',tree,join(store,workspace_id+'.bin'))};
+    const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
+    const backup=JSON.stringify({schema:'harniqo.workspace-export.v1',consistency:'application',
+      format_sha256:nativeFormat(plan.subject.releases.source),plan,files:[file]});
+    await writeFile(join(store,'backup.json'),backup,{mode:0o600});
+    async function transaction(fn:(db:Client)=>Promise<unknown>) {
+      await admin.query('BEGIN');
+      try { const result=await fn(admin); await admin.query('COMMIT'); return result; }
+      catch (error) {await admin.query('ROLLBACK'); throw error;}
+    }
+    const evidence=(subject:typeof plan.subject)=>({subject,backup_sha256:hash(backup),result:'passed',tested_at:new Date().toISOString(),
+      suite:'harniqo.hermes-layout.v1',procedure:subject.rollback_id?'restore':'migration',
+      moves:subject.rollback_id?[]:[{from:'state.db',to:'sessions.db'}],
+      source_format_sha256:nativeFormat(subject.releases.source),target_format_sha256:nativeFormat(subject.releases.target),
+      passed:['backup_restore','native_open','workspace_ownership','session_history','artifact_read']});
+    async function qualify(report:ReturnType<typeof evidence>) {
+      const raw=JSON.stringify(report);
+      return qualifyTransfer([org,project,created.deployment_id,report.subject.job_id,store,'report',hash(raw)],
+        async (file:string)=>file==='report'?raw:readFile(file,'utf8'),transaction);
+    }
+    const report=evidence(plan.subject);
+    await assert.rejects(qualify({...report,backup_sha256:'0'.repeat(64)}),/BACKUP_DIGEST_MISMATCH/);
+    await assert.rejects(qualify({...report,moves:[{from:'state.db',to:'../escape'}]}),/INVALID_LAYOUT/);
+    await assert.rejects(qualify({...report,procedure:'restore'}),/EVIDENCE_MISMATCH/);
+    assert.deepEqual(await qualify(report),await qualify(report));
+    await verifyDraft(base,project,binary.option_id,saved.revision);
+    await advanceJob(backupJob.id,'awaiting_data');
     await assert.rejects(backupPlan(),/NOT_CHECKABLE/);
+    const migrated=await claim();
+    assert.partialDeepStrictEqual(migrated.installation,{archive:file,job_id:backupJob.id,principal_id:plan.sessions[0].principal_id,
+      workspace_id:migrated.binding.workspaceId,procedure:'migration',moves:report.moves,backup_sha256:hash(backup)});
+    const bindData=async (receipt:object)=>(await worker.query('SELECT harniqo.bind_restored_workspace($1,$2,$3) AS ok',
+      [migrated.preparation_id,migrated.lease_token,receipt])).rows[0].ok;
+    assert.equal(await finish(migrated,'bind'),false);
+    assert.equal(await bindData({...migrated.installation,workspace_id:randomUUID()}),false);
+    await advanceJob(backupJob.id,'preparing',409);
+    assert.equal(await bindData(migrated.installation),true);
+    assert.equal(await bindData(migrated.installation),true);
+    await admin.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute',configuration_confirmed_until=now()+interval '1 minute' WHERE runtime_instance_id=$1",
+      [migrated.binding.runtimeInstanceId]);
+    assert.equal(await finish(migrated,'ready'),true);
+    await advanceJob(backupJob.id,'preparing');
+    const rollbackDraft=await get(await request(base+'/draft',managerToken,'PUT',
+      {option_id:template.option_id,expected_revision:saved.revision+1},randomUUID()));
+    const undo=(await getRequest(rollouts,{action:'start',expected_revision:rollbackDraft.revision,option_id:template.option_id},randomUUID())).job;
+    assert.equal(undo.rollback_revision_id,plan.subject.source_id);
+    await advanceJob(undo.id,'draining');
+    const undoPlan=(await manageRuntime(admin,['plan-backup',org,project,created.deployment_id,undo.id])).plan;
+    const reverse=evidence(undoPlan.subject);
+    await assert.rejects(qualify({...reverse,moves:report.moves}),/INVALID_LAYOUT/);
+    assert.equal((await qualify(reverse)).procedure,'restore');
+    await verifyDraft(base,project,template.option_id,rollbackDraft.revision);
+    await advanceJob(undo.id,'awaiting_data');
+    const restoreLease=await claim();
+    assert.partialDeepStrictEqual(restoreLease.installation,{procedure:'restore',archive:file,source_revision_id:plan.subject.source_id,
+      moves:[],job_id:undo.id,backup_sha256:hash(backup)});
+    assert.equal(await finish(restoreLease,'bind'),false);
+    // Let the daemon reclaim this lease and return the receipt through its normal route.
+    await admin.query("UPDATE harniqo.deployment_preparations SET lease_until=now()-interval '1 second' WHERE preparation_id=$1",
+      [restoreLease.preparation_id]);
+    const directory=join(store,'targets');
+    await mkdir(directory,{mode:0o700});
+    const pool=new Pool({connectionString:provisionerUrl.href,max:1});
+    const timeout=AbortSignal.timeout(5000);
+    const restoredId=restoreLease.binding.runtimeInstanceId;
+    try {
+      const heartbeat=async()=>{
+        while (!timeout.aborted) {
+          const applied=await admin.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute',configuration_confirmed_until=now()+interval '1 minute' WHERE runtime_instance_id=$1",[restoredId]);
+          if (applied.rowCount) return;
+          await delay(20);
+        }
+        throw Error('restore did not bind');
+      };
+      const listener=reconcileOnePreparation(pool,{organizationId:org,projectId:project,platformEpoch,
+        executionTargetId:template.execution_target_id},{
+        async cleanupManagedHost() { throw Error('unexpected cleanup'); },
+        async prepareManagedHost(_,req) {
+          assert.deepEqual(req.installation,restoreLease.installation);
+          assert.notEqual(req.lease_token,restoreLease.lease_token);
+          const {organizationId,projectId,principalId,workspaceId,deploymentRevisionId,runtimeInstanceId}=req.binding;
+          return {installation:req.installation!,target:{origin:'https://127.0.0.1:10085',caFile:'unused',keyFile:'unused',certFile:'unused',
+            binding:{organizationId,projectId,principalId,workspaceId,deploymentRevisionId,runtimeInstanceId,platformEpoch,
+              executionTargetId:template.execution_target_id,configurationRevisionId:req.configuration_revision_id,
+              budgetPolicyId:template.budget_policy_id,harnessReleaseId:template.harness_release_id,instanceGeneration:1}}};
+        }},'fixture',directory,timeout,20);
+      await Promise.all([listener,heartbeat()]);
+      const registered=JSON.parse(await readFile(join(directory,restoredId+'.json'),'utf8'));
+      assert.equal(registered.binding.workspaceId,restoreLease.binding.workspaceId);
+      assert.equal(registered.installation,undefined);
+      assert.equal((await advanceJob(undo.id,'preparing')).job.state,'completed');
+    } finally { await pool.end(); }
+    assert.equal((await get(await request(path+'/admission',managerToken))).mode,'draining');
   } finally {
     await Promise.all([admin.end(),worker.end()]);
   }

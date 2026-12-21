@@ -209,6 +209,60 @@ async function removeOwnedTree(path,mounts) {
   if (mounts.some(m=>m===path || m.startsWith(path+'/'))) throw conflict();
   await rm(path,{recursive:true}); await syncDirectory(dirname(path));
 }
+// Only the preparer writes the top level of this slot. HOME and Workspace
+// are the two separate container mounts. Publish the pair in one rename.
+async function installWorkspace(p,c,root,mounts,prepared,created) {
+  const spec=c.installation, a=spec.archive;
+  const {checkMoves}=await import('./rollout-data.mjs');
+  checkMoves(spec.moves,spec.procedure);
+  if (!['migration','restore'].includes(spec.procedure) || !uuid.test(spec.job_id)
+      || !uuid.test(a.workspace_id) || !uuid.test(spec.source_revision_id)
+      || ![spec.backup_sha256,spec.report_sha256,a.sha256].every(v=>typeof v==='string' && /^[0-9a-f]{64}$/u.test(v))
+      || spec.preparation_id!==c.preparation_id || spec.principal_id!==c.binding.principalId
+      || spec.workspace_id!==c.binding.workspaceId || spec.target_sha256!==c.configuration_sha256
+      || a.workspace_id===spec.workspace_id || !Number.isSafeInteger(a.bytes) || a.bytes<1) throw conflict();
+  const marker='installation.json';
+  if (!await absent(root)) {
+    await privateDirectory(root);
+    if (!isDeepStrictEqual(await privateJson(join(root,marker)),spec)) throw conflict();
+    return;
+  }
+  if (created) throw conflict();
+  const staging=root+'.restoring';
+  await removeOwnedTree(staging,mounts);
+  const {workspaceArchive}=await import('./rollout-export.mjs');
+  const archive=join(p.stateRoot,'transfers',spec.backup_sha256,a.workspace_id+'.bin');
+  if ((await lstat(archive)).size!==a.bytes) throw conflict();
+  await workspaceArchive('unpack',archive,staging,a.sha256,String(c.option.limits.disk_mib*1048576));
+  const home=join(staging,'home');
+  for (const move of spec.moves) {
+    // Relocate a SQLite family together. No overwrite and no shell hooks.
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
+      const src=join(home,move.from+suffix), dst=join(home,move.to+suffix);
+      if (!await absent(dst)) throw conflict();
+      if (suffix && await absent(src)) continue;
+      await rename(src,dst);
+    }
+  }
+  // The entrypoint regenerates config.yaml from the newly approved option.
+  const config=join(home,'config.yaml');
+  if (!await absent(config)) await rm(config);
+  const note=join(home,'harniqo-note.json');
+  if (!await absent(note)) {
+    const previous=await privateJson(note);
+    const original=memoryBinding('workspace',{...prepared.binding,workspaceId:a.workspace_id,
+      deploymentRevisionId:spec.source_revision_id});
+    if (previous.scope!==original.scope) throw conflict();
+    const current=memoryBinding(c.option.memory_policy,prepared.binding);
+    if (current?.mode==='workspace') await writeAtomic(note,JSON.stringify({...previous,scope:current.scope}));
+    else await rm(note);
+  }
+  await syncDirectory(home);
+  await writeAtomic(join(staging,marker),JSON.stringify(spec));
+  await rename(staging,root);
+  await syncDirectory(dirname(root));
+}
+
 export async function attestTarget(target,sha,client,deadline=15000) {
   const signal=AbortSignal.timeout(deadline);
   while (!signal.aborted) {
@@ -258,7 +312,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   const mounts=await mountpoints();
   if (!r) {
     const {slot,device,inode}=await chooseSlot(p,records,c.option.limits.disk_mib,mounts,storageFacts);
-    r={identity,phase:'preparing',nonce:randomBytes(24).toString('hex'),slot:slot.name,
+    r={identity,...(c.installation?{installation:c.installation}:{}),phase:'preparing',nonce:randomBytes(24).toString('hex'),slot:slot.name,
       storageRoot:slot.storageRoot,device,inode,networkId:p.networkId,nativePort:slot.nativePort,connectorPort:slot.connectorPort};
     await persist();
   }
@@ -284,6 +338,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
     found=await findOwnedContainer(c,r,docker);
     if (found?.running) throw hostError('instance_busy');
     if (found) await docker('container','rm',found.id);
+    if (r.installation) await removeOwnedTree(root+'.restoring',mounts);
     await removeOwnedTree(root,mounts);
     await removeOwnedTree(folder,mounts);
     await systemctl('daemon-reload');
@@ -293,6 +348,8 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   if (p.networkId!==r.networkId) throw conflict();
   const installed=r.phase==='installed';
   if (r.containerId && !found) throw conflict();
+  if (!isDeepStrictEqual(r.installation,c.installation)) throw conflict();
+  if (c.installation) await installWorkspace(p,c,root,mounts,prepared,installed || !!found);
   await initializeHermesWorkspace(folder,root,installed);
   const opt=c.option,limits=opt.limits;
   try {
@@ -331,5 +388,5 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   await systemctl('enable','--now',unitFile);
   if (await unitPath(unit,systemctl)!==unitFile || await systemctl('is-active',unit)!=='active') throw hostError('host_unavailable');
   await attestTarget(workerTarget,c.configuration_sha256,await loadConnector(workerTarget));
-  return workerTarget;
+  return c.installation ? {target:workerTarget,installation:r.installation} : workerTarget;
 }

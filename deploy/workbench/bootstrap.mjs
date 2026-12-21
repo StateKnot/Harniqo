@@ -290,7 +290,12 @@ async function main() {
     stage = seedPath;
     if (args.length!==8) throw new Error('INVALID_COPY_ARGUMENTS');
     const { manageRuntime } = await import('./runtime-catalog.mjs');
-    const { copyRolloutData } = await import('./rollout-data.mjs');
+    const { copyRolloutData, qualifyTransfer } = await import('./rollout-data.mjs');
+    if (args[0]==='qualify') {
+      const receipt=await qualifyTransfer(args.slice(1),privateText,fn=>migratorTransaction(directory,fn));
+      console.log(JSON.stringify({ok:true,...receipt}));
+      return;
+    }
     const [action,org,project,deployment,job,...files]=args;
     // Stream large private exports outside any database transaction.
     const result=await copyRolloutData([action,...files],async ()=>{

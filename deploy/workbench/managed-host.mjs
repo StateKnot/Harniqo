@@ -54,8 +54,8 @@ export async function loadProfile(file) {
 const jobLimit=65536;
 
 // Only pass the projection the materializer consumes. Lease tokens stay in the daemon.
-export function encodePreparationJob({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents}) {
-  const input=JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents});
+export function encodePreparationJob({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents,installation}) {
+  const input=JSON.stringify({preparation_id,option,configuration_revision_id,configuration_sha256,binding,vm,skill_documents,installation});
   if (Buffer.byteLength(input)>jobLimit) throw hostError('configuration_unavailable');
   return input;
 }
