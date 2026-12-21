@@ -46,6 +46,13 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
   assert.equal((await save(limited)).status,409);
   await adjust(200);
   try {
+    const browser=datasets.items.find(v=>v.name==='Harniqo 浏览器预约')!;
+    const replayPlan=await read<ExperimentManifest>(preview({dataset_id:browser.id}));
+    assert.equal(replayPlan.tasks[0]?.version_id,'ec10ecd0-4c15-41ad-b769-bb08144de5a0');
+    assert.equal(replayPlan.tasks[0]?.verifier,'browser');
+    assert.ok(replayPlan.eligible>0);
+    assert.ok(replayPlan.trials.every(t=>!t.issues.includes('verifier')));
+    assert.doesNotMatch(JSON.stringify(replayPlan),/"checks"|"expected"|"page_base64"|page\.html/);
     const python=datasets.items.find(v=>v.name==='Harniqo Python 代码测试')!;
     const codePlan=await read<ExperimentManifest>(preview({dataset_id:python.id}));
     assert.equal(codePlan.tasks[0]?.version_id,'53432448-8d75-4b38-a9e3-06ac5f749857');

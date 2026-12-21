@@ -10457,6 +10457,9 @@
                   },
                   {
                     "$ref": "#/$defs/CodeVerifier"
+                  },
+                  {
+                    "$ref": "#/$defs/BrowserVerifier"
                   }
                 ]
               }
@@ -12403,7 +12406,8 @@
             "exact_text",
             "artifact_sha256",
             "file",
-            "code"
+            "code",
+            "browser"
           ]
         },
         "verifier": {
@@ -12454,6 +12458,9 @@
             },
             {
               "$ref": "#/$defs/CodeVerifier"
+            },
+            {
+              "$ref": "#/$defs/BrowserVerifier"
             }
           ]
         },
@@ -12488,6 +12495,11 @@
               "additionalProperties": false
             }
           ]
+        },
+        "page_base64": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 174764
         }
       },
       "required": [
@@ -12587,6 +12599,39 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "browser"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "page_base64"
+            ],
+            "properties": {
+              "artifact": {
+                "type": "null"
+              },
+              "verifier": {
+                "properties": {
+                  "kind": {
+                    "const": "browser"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "page_base64"
+              ]
+            }
+          }
         }
       ]
     },
@@ -12620,7 +12665,10 @@
                 "invalid_document",
                 "structure_mismatch",
                 "source_limit",
-                "tests_failed"
+                "tests_failed",
+                "invalid_actions",
+                "action_unavailable",
+                "state_mismatch"
               ]
             },
             "result": {
@@ -13108,7 +13156,9 @@
                 "text_mismatch",
                 "artifact_mismatch",
                 "invalid_document",
-                "source_limit"
+                "source_limit",
+                "invalid_actions",
+                "action_unavailable"
               ]
             }
           },
@@ -13185,7 +13235,10 @@
               "const": "failed"
             },
             "reason": {
-              "const": "structure_mismatch"
+              "enum": [
+                "structure_mismatch",
+                "state_mismatch"
+              ]
             },
             "checks": {
               "type": "array",
@@ -13328,6 +13381,101 @@
           "output_limit"
         ]
       }
+    },
+    "BrowserVerifier": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "browser"
+        },
+        "page_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "title"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "op",
+                  "expected"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "value",
+                      "text"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_:-]*$"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "op",
+                  "id",
+                  "expected"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "visible",
+                      "checked"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_:-]*$"
+                  },
+                  "expected": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "op",
+                  "id",
+                  "expected"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "page_sha256",
+        "checks"
+      ],
+      "additionalProperties": false
     }
   }
 }

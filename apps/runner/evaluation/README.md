@@ -83,3 +83,29 @@ Office 使用常见的过渡版 OOXML 命名空间和 UTF-8 XML。只解析所�
 - [评分程序](code_verifier.py) 在专用无网 Linux VM 中核对版本、规则、输出和产物摘要。每个用例启动新的非 root CPython 3.12 进程，清空继承环境，关闭其他描述符。源码和该用例的输入通过封印的匿名内存文件交付。子进程只返回标准输出，评分进程保留其他输入、预期值和评分密钥。标准错误丢弃。进度仅保存逐项结论。
 - 在读取源码之前加载 Linux seccomp 系统调用允许列表，禁止打开文件、创建网络连接、启动其他进程等操作。代码可使用预载的 `math`、`collections`、`itertools`、`heapq`、`functools`、`json`、`re`、`bisect`、`statistics`、`decimal`、`fractions` 和 `string` 等模块。每项虚拟内存上限 128 MiB，CPU 软限制 1 秒、硬限制 2 秒，执行墙钟上限 3 秒，标准输出上限 64 KiB。隔离初始化失败或评分输入完整性错误单列为评分异常。
 - 开发检查仅在一次性无网络、无特权、只读的 Linux 容器中运行 `python3 -I -B -S scripts/qualification/test_code_verifier.py -v`，仅需挂载测试文件、评分程序和桌面示例并保留其相对目录。生产使用[独立 VM](../../../deploy/runner/grading.md)，真实停机、无网与跨身份隔离须集中验收。
+
+## 浏览器目标状态评分
+
+在「导入并发布任务集」载入[浏览器预约示例](../../desktop/src/renderer/dataset-browser.json)。维护者提供一个可信的自包含 UTF-8 附件 `page.html`，限 128 KiB。`verifier.page_sha256` 固定该页原始字节。任务说明写明操作目标与动作格式。页面会交给候选，不能包含答案、凭据或真实业务数据。评分条件只放在规则里。下列回复示范将示例中的预约操作交给评分环境重放。
+
+```json
+[
+  {"op":"fill","id":"topic","value":"周会"},
+  {"op":"select","id":"room","value":"south"},
+  {"op":"click","id":"remote"},
+  {"op":"click","id":"reserve"}
+]
+```
+
+候选只返回 1 至 32 步 JSON 数组。`id` 为唯一 HTML ID，首字符为英文字母，后续允许字母、数字、下划线、冒号、连字符，共至多 80 字符。`fill` 支持文本框、搜索框、电话、网址和多行文本。`select` 使用单选下拉框的选项值。`click` 向控件中心发出鼠标按下和释放事件。控件须可见、可操作且中心未被遮挡。输入值至多 1024 字符。禁止提交 URL、脚本、选择器、截图或声称成功的状态作为动作。
+
+[评分程序](browser_verifier.py) 通过匿名管道控制固定版本、独立临时配置的 Chromium。只支持无需网络的单页任务，使用内联样式和无属性 `<script>` 标签。禁止外部资源、表单跳转和内联事件属性。页面应在每步后的下一动画帧前完成同步更新。评分在独立脚本环境读取最终状态，预期值留在浏览器外。
+
+| 检查 | 规则 |
+| --- | --- |
+| `title` | 标题精确匹配 `expected`，不填 `id` |
+| `text`、`value` | 可见控件的渲染文字或当前值精确匹配字符串 |
+| `checked` | 可见单选框或复选框的勾选状态匹配布尔值 |
+| `visible` | 控件有布局区域且可见性与布尔值相符。缺失或 ID 重复时检查失败 |
+
+1 至 16 项全部满足记 1。目标不符记 0，实验页按顺序显示结果。操作无效或无法执行也记 0，单列原因。版本、材料、浏览器启动、读取或通信失败均按评分异常处理。开发时用固定版本的本机无界面测试程序设置 `HARNIQO_TEST_HEADLESS_SHELL`，运行 `python3 -I -B -S scripts/qualification/test_browser_verifier.py -v`。仅使用合成附件。生产的 [browser 专用 VM](../../../deploy/runner/grading.md) 仍须实机验收。

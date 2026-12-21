@@ -11448,6 +11448,207 @@
         ]
       },
       "expected_keyword": "const"
+    },
+    {
+      "id": "browser-booking",
+      "schema": "BrowserVerifier",
+      "valid": true,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "title",
+            "expected": "已预约"
+          },
+          {
+            "op": "value",
+            "id": "topic",
+            "expected": "周会"
+          },
+          {
+            "op": "value",
+            "id": "room",
+            "expected": "south"
+          },
+          {
+            "op": "checked",
+            "id": "remote",
+            "expected": true
+          },
+          {
+            "op": "visible",
+            "id": "receipt",
+            "expected": true
+          },
+          {
+            "op": "text",
+            "id": "receipt",
+            "expected": "南厅 · 周会"
+          }
+        ]
+      }
+    },
+    {
+      "id": "browser-reject-no-url",
+      "schema": "BrowserVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "title",
+            "expected": "已预约"
+          },
+          {
+            "op": "value",
+            "id": "topic",
+            "expected": "周会"
+          },
+          {
+            "op": "value",
+            "id": "room",
+            "expected": "south"
+          },
+          {
+            "op": "checked",
+            "id": "remote",
+            "expected": true
+          },
+          {
+            "op": "visible",
+            "id": "receipt",
+            "expected": true
+          },
+          {
+            "op": "text",
+            "id": "receipt",
+            "expected": "南厅 · 周会"
+          }
+        ],
+        "url": "https://example.invalid"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "browser-reject-no-script",
+      "schema": "BrowserVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "script",
+            "expected": "1"
+          }
+        ]
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "browser-reject-id",
+      "schema": "BrowserVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "value",
+            "id": "input[name]",
+            "expected": "a"
+          }
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "browser-reject-check-type",
+      "schema": "BrowserVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "checked",
+            "id": "x",
+            "expected": "true"
+          }
+        ]
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "browser-reject-no-digest",
+      "schema": "BrowserVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "browser",
+        "page_sha256": "bad",
+        "checks": [
+          {
+            "op": "title",
+            "expected": "已预约"
+          },
+          {
+            "op": "value",
+            "id": "topic",
+            "expected": "周会"
+          },
+          {
+            "op": "value",
+            "id": "room",
+            "expected": "south"
+          },
+          {
+            "op": "checked",
+            "id": "remote",
+            "expected": true
+          },
+          {
+            "op": "visible",
+            "id": "receipt",
+            "expected": true
+          },
+          {
+            "op": "text",
+            "id": "receipt",
+            "expected": "南厅 · 周会"
+          }
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "browser-check-result",
+      "schema": "TrialVerification",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "state_mismatch",
+        "checks": [
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "id": "browser-state-mismatch-needs-failure",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "state_mismatch",
+        "checks": [
+          true
+        ]
+      },
+      "expected_keyword": "contains"
     }
   ]
 }

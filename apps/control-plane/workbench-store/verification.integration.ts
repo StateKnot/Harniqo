@@ -196,6 +196,36 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       assert.deepEqual(await progress(),{id:docId,state:'failed',reason:evidence.reason,[field]:expected});
       await tx.query('ROLLBACK TO documents');
     }
+    // A success claim in plain prose is not a replayable browser action sequence.
+    await tx.query('SAVEPOINT browser');
+    const booking=JSON.parse(await readFile(new URL('../../desktop/src/renderer/dataset-browser.json',import.meta.url),'utf8')).tasks[0];
+    const browserPin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'browser'=ANY(kinds)")).rows[0];
+    const reference={verifier:'browser',verifier_sha256:manifestHash([booking.success_condition,booking.verifier]),
+      version_id:browserPin.id,version_sha256:browserPin.program_sha256};
+    await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0}',$2::jsonb)
+      WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,booking]);
+    await tx.query("UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{tasks,0}',$2::jsonb) WHERE id=$1",[eid,reference]);
+    await tx.query('CREATE TEMP TABLE receipt AS SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WITH NO DATA');
+    await tx.query('CREATE TRIGGER grade AFTER INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION harniqo.request_verification()');
+    await tx.query('INSERT INTO receipt SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WHERE attempt_id=$1',[attemptId]);
+    const browserInput=(await tx.query(`SELECT harniqo.verification_material(id) AS material FROM harniqo.verification_attempts
+      WHERE agent_attempt_id=$1 AND kind='browser'`,[attemptId])).rows[0].material;
+    assert.equal(browserInput.page_base64,booking.files[0].base64);
+    assert.equal(browserInput.artifact,null);
+    const browserId=browserInput.owner.verification_attempt_id;
+    const rejected=grade(browserInput,Buffer.alloc(0),script.replace('/verifier.py','/browser_verifier.py'));
+    assert.equal(rejected.reason,'invalid_actions');
+    const browserRecord=(checks:boolean[])=>tx.query('SELECT harniqo.record_verification($1,$2)',[browserId,
+      {reason:'state_mismatch',result:{...rejected.result,checks}}]);
+    for(const invalid of [[false],Array(6).fill(true)]) {
+      await tx.query('SAVEPOINT rejected_browser');
+      await assert.rejects(browserRecord(invalid),{code:'22023'});
+      await tx.query('ROLLBACK TO rejected_browser');
+    }
+    const browserChecks=[true,true,true,false,true,true];
+    await browserRecord(browserChecks);
+    assert.deepEqual(await progress(),{id:browserId,state:'failed',reason:'state_mismatch',checks:browserChecks});
+    await tx.query('ROLLBACK TO browser');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
     assert.deepEqual(await progress(),{id,state:'verifier_error',reason:'OUTPUT_INTEGRITY'});
     const error=(await tx.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id])).rows[0].result;
@@ -221,6 +251,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await send(),report.result);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,controlledCodeReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

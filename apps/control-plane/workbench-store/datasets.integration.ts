@@ -78,7 +78,19 @@ export async function verifyDatasets(env:DedicatedEnvironment,project:string) {
     assert.equal((await preview({...code,tasks:[{...program,verifier:{...program.verifier,cases}}]})).status,400);
   const python=await read<DatasetVersion>(publish({dataset:code,sha256:checks.sha256,previous_id:null}));
   assert.equal(python.task_count,1);
+  const browser:DatasetImport=JSON.parse(readFileSync(new URL('../../desktop/src/renderer/dataset-browser.json',import.meta.url),'utf8'));
+  const booking=browser.tasks[0]!;
+  const pageFile=booking.files[0]!;
+  const previewPage=await read<DatasetPreview>(preview(browser));
+  assert.equal(previewPage.tasks[0]?.verifier,'browser');
+  assert.doesNotMatch(JSON.stringify(previewPage),/"checks"|"page_sha256"|"expected"|"base64"/);
+  assert.equal((await preview(browser,other)).status,403);
+  for(const files of [[],[{...pageFile,filename:'other.html'}],[pageFile,{...pageFile,filename:'extra.html'}]])
+    assert.equal((await preview({...browser,tasks:[{...booking,files}]})).status,400);
+  assert.equal((await preview({...browser,tasks:[{...booking,verifier:{...booking.verifier,page_sha256:'f'.repeat(64)}}]})).status,400);
+  const frozen=await read<DatasetVersion>(publish({dataset:browser,sha256:previewPage.sha256,previous_id:null}));
   return async()=>{
+    assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+frozen.id,other))),/"checks"|"expected"|"base64"/);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+python.id,other))),/"cases"|"expected"|"stdin"/);
     assert.equal((await preview(dataset,other)).status,403);
     assert.equal((await http(path,other,initial,randomUUID())).status,403);

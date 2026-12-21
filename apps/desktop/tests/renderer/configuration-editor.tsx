@@ -1342,6 +1342,9 @@ async function configureDatasets() {
           Object.assign(code,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
             attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'tests_failed',
               verdicts:['passed','time_limit','runtime_error','wrong_output','output_limit']}});
+          const browser=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
+          Object.assign(browser,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+            attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'state_mismatch',checks:[false,true,true]}});
         }
         return {ok:true,progress:execution};
       }
@@ -1385,6 +1388,8 @@ async function configureDatasets() {
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
   const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入浏览器预约示例');
+  await until('browser example',()=>!!root.querySelector('textarea')?.value.includes('page.html'));
   click('载入 Python 代码测试示例');
   await until('code examples',()=>!!root.querySelector('textarea')?.value.includes('solution.py'));
   click('载入 4 项文件与办公文档示例');
@@ -1432,10 +1437,11 @@ async function configureDatasets() {
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   waitFilter.value='failedScore';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===2
+  await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3
+    && textIncludes('浏览器最终状态与目标不符') && textIncludes('评分未通过 · 2/3 项')
     && textIncludes('评分未通过 · 1/5 个用例') && textIncludes('执行超时') && textIncludes('输出超限')
     && root.querySelectorAll('[aria-label="代码测试结果"] li').length===5
-    && textIncludes('评分未通过 · 1/2 项') && root.querySelectorAll('[aria-label="评分检查项"] li').length===2);
+    && textIncludes('评分未通过 · 1/2 项') && root.querySelectorAll('[aria-label="评分检查项"] li').length===5);
   waitFilter.value='retry';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1

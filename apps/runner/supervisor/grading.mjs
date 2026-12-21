@@ -14,7 +14,8 @@ const validStop=contractValidator('WorkspaceVmStoppedProof');
 const validSlot=contractValidator('WorkspaceVmSlot');
 const unavailable='VERIFIER_UNAVAILABLE';
 const prefix='/runner/v1/verifications';
-const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document','tests_failed','source_limit']],
+const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document','tests_failed','source_limit',
+    'invalid_actions','action_unavailable','state_mismatch']],
   ['verifier_error',['VERIFIER_VERSION_MISMATCH','VERIFIER_MATERIAL_MISMATCH','VERIFIER_UNSUPPORTED',
     'OUTPUT_INTEGRITY','ARTIFACT_INTEGRITY',unavailable]]]);
 function requireBinding(ok) {
@@ -42,10 +43,13 @@ function checkReport(lease,report,kind,expectedChecks) {
     return;
   }
   requireBinding(!verdicts);
-  if (kind==='file' && outcome!=='verifier_error' && lease.artifact_sha256) {
-    if (report.reason==='invalid_document') requireBinding(!checks);
+  if (outcome!=='verifier_error' && (kind==='browser' || (kind==='file' && lease.artifact_sha256))) {
+    const browser=kind==='browser';
+    if(browser) requireBinding(!lease.artifact_sha256);
+    if (browser?['invalid_actions','action_unavailable'].includes(report.reason):report.reason==='invalid_document')
+      requireBinding(!checks);
     else requireBinding(Array.isArray(checks) && checks.length===expectedChecks &&
-      (checks.every(Boolean)?report.reason==='matched':report.reason==='structure_mismatch'));
+      report.reason===(checks.every(Boolean)?'matched':browser?'state_mismatch':'structure_mismatch'));
     return;
   }
   requireBinding(!checks);

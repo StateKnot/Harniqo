@@ -56,6 +56,16 @@ class GradingSlotTests(unittest.TestCase):
         self.assertIn(f"'{grading.CODE_REVISION}','{digest}'",sql)
         self.assertIn(grading.CODE_REVISION,files['verifier.py'])
 
+    def test_browser_seed_matches_immutable_revision(self):
+        data = json.loads(grading.seed(self.rid,os.urandom(32),'browser').split(b'\n',1)[1])
+        files = {Path(item['path']).name:item['content'] for item in data['write_files']}
+        digest = sha256(files['verifier.py'].encode()).hexdigest()
+        self.assertEqual(digest,json.loads(files['binding.json'])['program_sha256'])
+        sql = (grading.ROOT/'apps/control-plane/workbench-store/096-browser-verification.sql').read_text()
+        self.assertIn(f"'{grading.BROWSER_REVISION}','{digest}'",sql)
+        self.assertIn(grading.BROWSER_REVISION,files['verifier.py'])
+        self.assertNotIn('--no-sandbox',files['verifier.py'])
+
     def test_units_match_template_and_reject_workspace_or_unsafe_paths(self):
         files=self.units()
         self.assertEqual(len(files),3)

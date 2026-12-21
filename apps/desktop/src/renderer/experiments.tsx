@@ -120,6 +120,8 @@ const gradeLabels={pending:'等待评分',running:'评分中',passed:'评分通�
 const gradeReasons=new Map([
   ['text_mismatch','文本与预期不符'],['artifact_missing','未提交指定文件'],['artifact_mismatch','文件摘要不符'],
   ['tests_failed','代码测试未全部通过'],['source_limit','源码超过 256 KiB'],
+  ['state_mismatch','浏览器最终状态与目标不符'],['invalid_actions','回复须为 1 至 32 步的 JSON 操作数组'],
+  ['action_unavailable','页面控件不存在、不可操作或选项无效'],
   ['structure_mismatch','文件结构或内容不符'],['invalid_document','文件格式或结构无效'],
   ['VERIFIER_VERSION_MISMATCH','评分程序版本不符'],['VERIFIER_MATERIAL_MISMATCH','评分材料不符'],
   ['VERIFIER_UNSUPPORTED','评分器不支持该格式或文件超限'],['VERIFIER_UNAVAILABLE','评分器未能完成'],
@@ -132,6 +134,7 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
       {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}
       {v.verdicts && <ol aria-label="代码测试结果">{v.verdicts.map((x,i)=><li key={i}>{verdictLabels[x]}</li>)}</ol>}
+      {task.verifier==='browser' && v.checks && <p>浏览器目标检查 · 按规则顺序</p>}
       {v.checks && <ol aria-label="评分检查项">{v.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
       <p>评分 ID · {v.id}</p>
       <p>程序版本 · {task.verifier} · {task.version_id}</p>

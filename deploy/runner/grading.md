@@ -6,9 +6,36 @@
 
 在独立于候选的 Broker 配置中指定专用 issuer 和独立 journal key。Broker 与 Supervisor 使用不同服务账号。按上述服务文档准备可信配置、IPC 目录和最小授权。仅允许一个专用 Supervisor peer，给每个资源分配项目所属的 organization UUID、唯一 workspace UUID 和 `ensure,observe,revoke`。同一组只服务一个组织和一个项目。设置 `lease.max_seconds=130`、`max_clock_skew_seconds=5`。平台票据固定最长 120 秒，Supervisor 提前 10 秒结束评分等待并请求停机。除非平台确认收到了停机证明，超时后仍占用资源。
 
-- `images_root` 指向项目 `images/vm/instances/<独立批次>`，`channel_root` 指向无空格的独立短目录。两者由 Broker 拥有，QEMU 获得必要的遍历权限。基础镜像位于项目 `images/vm/base/ubuntu/noble/amd64/<source_base_sha256>.qcow2`。使用已校验签名和来源的固定摘要。
+- `images_root` 指向项目 `images/vm/instances/<独立批次>`，`channel_root` 指向无空格的独立短目录。两者由 Broker 拥有，QEMU 获得必要的遍历权限。普通评分基础镜像位于项目 `images/vm/base/ubuntu/noble/amd64/<source_base_sha256>.qcow2`。`browser` 读取下述专用目录。使用已校验签名和来源的固定摘要。
 - 模板固定 `resource_profile=sealed-raw8g-q35-limited-v2`，无 network。`disk` 和 `seed` 分别为 `<images_root>/<resource_id>/active.raw` 和同目录 `seed.iso`。`channel` 和 `console` 指向 `channel_root` 直属、唯一且尚未占用的 Unix 套接字路径。每个模板使用自己的 UUID、template_id 和 libvirt 名称。
 - Supervisor 与 Broker 必须能访问各自所需的固定目录。Runner 在 `/opt/harniqo` 下运行，无需读取镜像和 Broker 私钥。平台 Runner API 通过 `HARNIQO_VM_BROKER_KEYS_FILE` 选择与 Broker 匹配的签发密钥。普通客户端沿用工作台的 HTTP 或 HTTPS 地址。
+
+### 浏览器批次的离线基础镜像
+
+仅 [浏览器目标状态任务](../../apps/runner/evaluation/README.md#浏览器目标状态评分) 需要此批次。使用独立 Ubuntu 24.04 amd64 基础镜像，保留 cloud-init、Python 3.12 和既有无网 virtio 通道。固定 `/opt/harniqo-browser/chrome-headless-shell` 为 Chrome for Testing Headless Shell 156.0.8078.4。二进制、同版资源、运行库、字体和所需沙箱配置必须已在镜像内。以非 root 用户运行并启用浏览器沙箱，不能通过关闭沙箱或放开网络修复启动失败。
+
+以下为离线生成方式。先由镜像维护者核对原始 Ubuntu 签名和存档来源，准备经过批准的 Linux 运行包 `OVERLAY`（tar 内按根目录存放上述组件、所需动态库和策略，不含密钥、浏览器用户目录及评分材料）。`BASE` 是已准入的 Ubuntu qcow2，`BASE_SHA` 和 `OVERLAY_SHA` 来自独立准入记录。使用装有 libguestfs 的专用构建机。先核对可用空间，暂存目录仅当前账号可写。以下在项目根目录运行，镜像不在构建时联网。
+
+```sh
+set -eu
+umask 077
+df -k images
+dir=images/vm/base/browser/ubuntu/noble/amd64
+mkdir -p "$dir"
+work=$(mktemp -d "$dir/.build.XXXXXXXX")
+cp "$BASE" "$work/source.qcow2"
+cp "$OVERLAY" "$work/runtime.tar"
+printf '%s  %s\n' "$BASE_SHA" "$work/source.qcow2" "$OVERLAY_SHA" "$work/runtime.tar" | sha256sum -c -
+qemu-img convert -f qcow2 -O qcow2 "$work/source.qcow2" "$work/base.qcow2"
+virt-customize --no-network -a "$work/base.qcow2" --tar-in "$work/runtime.tar:/"
+qemu-img check -f qcow2 "$work/base.qcow2"
+sha=$(sha256sum "$work/base.qcow2" | cut -d ' ' -f1)
+printf 'base=%s\noverlay=%s\nimage=%s\n' "$BASE_SHA" "$OVERLAY_SHA" "$sha" > "$work/receipt"
+ln "$work/base.qcow2" "$dir/$sha.qcow2"
+ln "$work/receipt" "$dir/$sha.sources"
+```
+
+核对镜像无 backing file、虚拟容量不超过 8 GiB，镜像内容和摘要登记进私有清单。核验后清理本次 `work` 暂存副本。由 Broker 账号持有只读镜像，固定新模板的 `source_base_sha256` 为派生镜像摘要。新批次使用下文 `build` 命令并追加 `--profile browser`。程序、基础镜像或规则更换后分开保留版本与证据。集中验收先在该镜像验证合成预约用例、无网、浏览器沙箱、资源限制、停机与恢复，确认后才向业务分配。
 
 ## 2. 准备和登记
 

@@ -257,7 +257,7 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 客户端单个文件上限为 1 MiB，使用 UTF-8。任务数为 1 到 500，同一任务集内 ID 唯一。每项最多 16 个输入文件，填写 `filename`、`size_bytes`、`sha256` 和标准带填充的 `base64`。文件名不能含路径或在规范化、忽略大小写后重名。哈希基于原始字节。输入摘要固定指令和有序文件元数据，评分摘要固定成功条件与评分规则。完整内容摘要还覆盖名称、许可、保密标记、任务顺序和审批要求。所有对象键按 UTF-16 代码单元升序排列，紧凑 JSON 的 UTF-8 字节计算 SHA-256。
 
-`exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。`file` 采用 `DocumentVerifier`，指定单个输出文件的 `filename`、与扩展名匹配的 `format` 及 1 至 16 个有序且不重复的 `checks`。见[规则与示例](../../apps/runner/evaluation/README.md#文档结构评分)。`code` 可采用 `CodeVerifier`，指定 `.py` 文件、`runtime` 为 `python3.12`，以及 1 至 8 组有序 `cases`。每组 `stdin` 互异，`expected` 为标准输出，两者分别限 8192 个字符。见[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)。历史 `file` 和 `code` 引用及 `browser`、`judge`、`human` 提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回评分材料、标准答案或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。
+`exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。`file` 采用 `DocumentVerifier`，指定单个输出文件的 `filename`、与扩展名匹配的 `format` 及 1 至 16 个有序且不重复的 `checks`。见[规则与示例](../../apps/runner/evaluation/README.md#文档结构评分)。`code` 可采用 `CodeVerifier`，指定 `.py` 文件、`runtime` 为 `python3.12`，以及 1 至 8 组有序 `cases`。每组 `stdin` 互异，`expected` 为标准输出，两者分别限 8192 个字符。见[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)。`browser` 可采用 `BrowserVerifier`，指定 `page_sha256` 和 1 至 16 项 `checks`。唯一输入 `page.html` 限 128 KiB，内容为 UTF-8，须与摘要一致。见[浏览器目标状态评分](../../apps/runner/evaluation/README.md#浏览器目标状态评分)。历史 `file`、`code` 和 `browser` 引用及 `judge`、`human` 提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回评分材料、标准答案或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。
 ## 实验清单与计划试验
 
 项目级 `POST /experiments/preview` 和 `POST /experiments` 使用同一项目身份与各自的 `Idempotency-Key`。平台每次检查读取和提交权限。第一步提交 `ExperimentDraft`，第二步提交相同的 `draft` 和预检的 `sha256`。确认时重新读取已发布版本、授权、能力与预算，条件变化时返回冲突。确认响应中断后以原键和原内容重试。新实验使用新的 `experiment_id` 和确认键。已保存实验可由有项目读取权的成员通过 `GET /experiments` 分页列出，通过 `GET /experiments/{experiment_id}` 回读。
@@ -265,12 +265,12 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 清单按任务集版本内顺序、草稿中的个人根会话顺序、重复序号展开。三个下标和试验序号从 1 开始。`(experiment_id, ordinal)` 是试验身份，等价的唯一坐标是实验、任务位置、候选位置与重复序号。每次最多选择 16 个不同部署，重复 1 到 100 次，单份清单最多 4096 项。预检保留不兼容的坐标和原因。全部不兼容时无法确认。缺少项目权限或引用了无权访问的会话时拒绝请求。保密任务只显示位置、内容摘要、评分类别及所需能力，不返回原始任务 ID、文本、附件名或答案。
 
 - `baseline` 只允许稳定集成参与。`reliability` 单列可靠性实验，`exploratory` 允许预览阶段候选。用途进入清单摘要。
-- 每个候选固定发布身份、模型端点引用、参数、工具和网络策略、环境与资源版本，初始记忆为空。可选的全体审批要求只能加强任务已有要求。文本匹配、产物摘要、文档结构和 Python 用例按各自的程序版本固定，外部评分版本保留 ID、材料哈希和评分条件摘要。在独立评分服务确认可用性前标为 `verifier`，不可执行。
+- 每个候选固定发布身份、模型端点引用、参数、工具和网络策略、环境与资源版本，初始记忆为空。可选的全体审批要求只能加强任务已有要求。文本匹配、产物摘要、文档结构、Python 用例和浏览器重放按各自的程序版本固定，外部评分版本保留 ID、材料哈希和评分条件摘要。在独立评分服务确认可用性前标为 `verifier`，不可执行。
 - `max_runs` 和 `max_spend` 是实验限额。金额为项目币种十进制字符串，最多 12 位小数。规划预留只计算兼容项，每项按项目固定预留额计一次。确认清单不扣费也不启动任务。实际准入仍须复核并预留。
 - `estimate` 为每次运行的输入输出 token 和环境秒数假设，未填时为 null。候选费用按本候选兼容次数及冻结费率计算，模型和环境分别显示。无报价的部分为未知。不同币种不合并。此估算不包含评分和重试费用。
 ## 实验执行
 
-项目路径下的 `/experiments/{experiment_id}/execution` 支持 GET 和 POST。读取返回原计划顺序的全部 Trial、运行状态、当前 Attempt、等待或失败原因和调用者的控制权限。`finished` 仅表示执行阶段已结束，评分结果独立记录。成功的 Trial 可携带 `verification`，对应最终确认的 `attempt_id`。评分进行时状态为 `pending` 或 `running`。终态为 `passed`、`failed` 或 `verifier_error`，附带 `reason`。文档内容完成检查后返回按导入顺序排列的布尔数组 `checks`。代码测试按输入顺序返回 `verdicts`，仅包含 `passed`、`wrong_output`、`runtime_error`、`time_limit` 或 `output_limit`。有失败用例时原因为 `tests_failed`。不返回用例内容和进程输出。缺少文件、源码超限或格式无效时只有原因，没有逐项结论。评分异常不计零分。
+项目路径下的 `/experiments/{experiment_id}/execution` 支持 GET 和 POST。读取返回原计划顺序的全部 Trial、运行状态、当前 Attempt、等待或失败原因和调用者的控制权限。`finished` 仅表示执行阶段已结束，评分结果独立记录。成功的 Trial 可携带 `verification`，对应最终确认的 `attempt_id`。评分进行时状态为 `pending` 或 `running`。终态为 `passed`、`failed` 或 `verifier_error`，附带 `reason`。文档或浏览器目标完成检查后返回按导入顺序排列的布尔数组 `checks`。浏览器目标不匹配返回 `state_mismatch`，操作格式无效或控件不可操作分别返回 `invalid_actions` 或 `action_unavailable`，后两者无检查数组。代码测试按输入顺序返回 `verdicts`，仅包含 `passed`、`wrong_output`、`runtime_error`、`time_limit` 或 `output_limit`。有失败用例时原因为 `tests_failed`。不返回用例内容和进程输出。缺少文件、源码超限或格式无效时只有原因，没有逐项结论。评分异常不计零分。
 
 写入需要实验作者的提交权限、`Idempotency-Key` 和 `ExperimentCommand`。命令绑定已保存清单的 `sha256` 与最近读取的命令修订号 `revision`。初始修订号为 0，每次接受新命令增加 1。回执丢失时用相同键和正文重试，返回当前进度。复用键但改变正文或用旧修订号提交新命令会冲突。
 
@@ -297,4 +297,5 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 1. `/runner/v1/verifications:claim` 提交 `request_id` 和专用 `resource_id`。无可领任务返回 204。响应不确定时重用相同请求与资源。未结算的过期请求只返回原时间戳的票据，用于撤销与核对。过期后禁止再次启动或读取材料。校验组织、项目、评分版本和 Broker 指派，保存租约中的身份、输出摘要和可空的文件摘要，以便材料交付中断时报告异常。
 2. `/runner/v1/verifications/{verification_attempt_id}/material` 读取冻结规则和候选输出。文件元数据存在时从同一路径的 `artifact` 读取原始字节。只提交构建标识。拒绝自选路径和对象键。传输中断必须丢弃不完整内容。
+   浏览器评分的 `material` 独有 `page_base64`，来自冻结的任务输入，`artifact` 为 null。候选回复 `output` 仅包含拟重放的操作。评分器验证页面、操作文本、规则和程序的摘要。
 3. `/runner/v1/verifications/{verification_attempt_id}/complete` 提交 `proof` 与 `report`。证据必须匹配资源、签发方、工作区、代次和评分身份。无下发证明、超期停机或资源已停用时只能首次写入评分异常。原样重放已提交的签名与报告返回原结果，更改内容会被拒绝。

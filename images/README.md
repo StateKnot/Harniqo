@@ -1,5 +1,7 @@
 # Harniqo 镜像目录
 
+M6-05 离线浏览器评分专用基础镜像保存在 `images/vm/base/browser/ubuntu/noble/amd64/<sha256>.qcow2`。按[评分部署](../deploy/runner/grading.md)登记派生镜像与原始镜像的来源和摘要。两类镜像分目录保留。
+
 镜像根目录为工作区根目录下的 `images/`。指定服务器的绝对路径记录在 `.private/development-environment.md`。
 
 ```text

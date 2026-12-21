@@ -198,7 +198,10 @@ type DocumentCheck={op:'rows'|'tables'|'sheets'|'slides';count:number}
 export type DocumentVerifier={kind:'file';format:'csv'|'docx'|'xlsx'|'pptx';filename:string;checks:DocumentCheck[]};
 export type CodeVerifier={kind:'code';runtime:'python3.12';filename:string;cases:{stdin:string;expected:string}[]};
 export type CodeVerdict='passed'|'wrong_output'|'runtime_error'|'time_limit'|'output_limit';
-type VerifierSpec=CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
+export type BrowserVerifier={kind:'browser';page_sha256:string;checks:(
+  {op:'title';expected:string}|{op:'value'|'text';id:string;expected:string}|
+  {op:'visible'|'checked';id:string;expected:boolean})[]};
+type VerifierSpec=BrowserVerifier|CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
   |{kind:'code'|'file'|'browser'|'judge'|'human';version_id:string;sha256:string};
 type TaskDefinition={id:string;prompt:string;success_condition:string;require_approval:boolean};
 type DatasetInfo={name:string;license:string;confidential:boolean};

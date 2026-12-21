@@ -27,7 +27,10 @@ DOCUMENT_REVISION = '4c5e2549-97bb-47d2-8af9-ecf75bd225fc'
 DOCUMENT_PROGRAM = '8072650c7b3efce8faaa0c73c6a8c34efce62cd6af6ba1644eea433d6113921d'
 CODE_REVISION = '53432448-8d75-4b38-a9e3-06ac5f749857'
 CODE_PROGRAM = 'e7b9c69b1075bc6a9a30a6117312d11b915ea79e02c46075579b04fa8065e89d'
-PROFILES = {'code': ('code_verifier.py',CODE_REVISION,CODE_PROGRAM),
+BROWSER_REVISION = 'ec10ecd0-4c15-41ad-b769-bb08144de5a0'
+BROWSER_PROGRAM = '2b321fc0f8c8e1f59d7c828a6c00c59d2ae4d90839582a9e1e3f562f643118ec'
+PROFILES = {'browser': ('browser_verifier.py',BROWSER_REVISION,BROWSER_PROGRAM),
+            'code': ('code_verifier.py',CODE_REVISION,CODE_PROGRAM),
             'builtin': ('verifier.py',REVISION,PROGRAM), 'documents': ('document_verifier.py',DOCUMENT_REVISION,DOCUMENT_PROGRAM)}
 UNIT = 'harniqo-grading.service'
 
@@ -128,7 +131,11 @@ def build(config, template, output, project, epoch, generation, profile):
     broker._directory(config.images_root)
     broker._directory(config.channel_root)
     images, _ = roots(config)
-    base = images/'vm'/'base'/'ubuntu'/'noble'/'amd64'/(template.source_base_sha256 + '.qcow2')
+    # Browser slots require a separately admitted offline image with a sandboxed shell.
+    base = images/'vm'/'base'
+    if profile == 'browser':
+        base = base/'browser'
+    base = base/'ubuntu'/'noble'/'amd64'/(template.source_base_sha256 + '.qcow2')
     parent = template.disk.parent.parent
     require(not any(os.path.lexists(output/(rid+suffix)) for suffix in ('.key','.slot.json','.route.json')))
     ensure_directory(parent, qemu)

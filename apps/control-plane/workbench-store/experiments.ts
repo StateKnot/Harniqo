@@ -23,6 +23,7 @@ function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   // Inline algorithms receive a platform release pin at plan time. External
   // grading packages remain ineligible until a project release is authorized.
   const known=task.verifier==='code' ? task.version_id==='53432448-8d75-4b38-a9e3-06ac5f749857'
+    : task.verifier==='browser' ? task.version_id==='ec10ecd0-4c15-41ad-b769-bb08144de5a0' && task.files===1
     : ['exact_text','artifact_sha256','file'].includes(task.verifier);
   if(!task.version_id||!task.version_sha256||!known)
     issues.add('verifier');
