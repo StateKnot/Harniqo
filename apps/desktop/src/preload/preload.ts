@@ -26,6 +26,7 @@ const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
 const runtimeChannel:typeof import('../shared/interface').LIST_RUNTIME_RELEASES_CHANNEL='harniqo:list-runtime-releases';
+const consentChannel:typeof import('../shared/interface').CHANGE_MCP_AUTHORIZATION_CHANNEL='harniqo:change-mcp-authorization';
 const capabilityChannel:typeof import('../shared/interface').READ_SESSION_CAPABILITIES_CHANNEL='harniqo:read-session-capabilities';
 const listTasksChannel: typeof import('../shared/interface').LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
 const markTaskReadChannel: typeof import('../shared/interface').MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';
@@ -115,6 +116,8 @@ const desktop: DesktopInterface = Object.freeze({
   },
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listRuntimeReleases:(cursor?:string)=>ipcRenderer.invoke(runtimeChannel,cursor),
+  changeMcpAuthorization:(deploymentId:string,sessionId:string,installationId:string,grantId:string|null)=>
+    ipcRenderer.invoke(consentChannel,deploymentId,sessionId,installationId,grantId),
   readSessionCapabilities:(deploymentId:string,sessionId:string)=>ipcRenderer.invoke(capabilityChannel,deploymentId,sessionId),
   listTasks: (filter: import('../shared/interface').TaskFilter, text: string, cursor?: string) =>
     ipcRenderer.invoke(listTasksChannel, filter, text, cursor),

@@ -55,13 +55,20 @@ const fixtureRelease:RuntimeRelease={
     passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools']}],
 };
 let pendingConsent=false;
-const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+let personalGrant:string|null=null;
+const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
+  changeMcpAuthorization:async(_deployment,_session,id,grant)=>{
+    if(id!==option.mcp![0]!.installation_id || grant!==personalGrant) throw Error('wrong grant');
+    personalGrant=grant ? null : crypto.randomUUID();
+    pendingConsent=!personalGrant;
+    return {ok:true,status:personalGrant ? 'authorized' : 'revoked'};
+  },
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
     mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],
-    ...(pendingConsent ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:null}]} : {}),
+    ...(pendingConsent || personalGrant ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:personalGrant}]} : {}),
     missing:pendingConsent ? ['mcp_tools'] : [],disabled_by_policy:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -393,9 +400,13 @@ async function interruptedUpload() {
   pendingConsent=true;
   click('刷新能力');
   await until('personal MCP blocked',()=>textIncludes('需个人授权 OAuth · reports.read') && !enabled('下发指令'));
-  pendingConsent=false;
-  click('刷新能力');
-  await until('MCP refreshed',()=>enabled('下发指令') && input.value==='分析附件');
+  click('授权此工具');
+  await until('personal grant',()=>enabled('下发指令') && textIncludes('已个人授权') && input.value==='分析附件' && textIncludes('sample.txt'));
+  if(keys.length) throw Error('grant sent a command');
+  click('撤销个人授权');
+  await until('personal grant revoked',()=>!enabled('下发指令') && textIncludes('个人授权已撤销') && enabled('授权此工具'));
+  click('授权此工具');
+  await until('MCP refreshed',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   const note=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='工作区记忆')?.querySelector('input');
   if (!note?.checked || !note.disabled || !textIncludes('当前工作区保留笔记')) throw Error('memory policy missing');
   const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');

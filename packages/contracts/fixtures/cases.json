@@ -9068,6 +9068,96 @@
         ]
       },
       "expected_keyword": "dependentRequired"
+    },
+    {
+      "id": "prepare-McpConsentCommand",
+      "schema": "McpConsentCommand",
+      "valid": true,
+      "instance": {
+        "action": "prepare",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "challenge": "sssssssssssssssssssssssssssssssssssssssssss"
+      }
+    },
+    {
+      "id": "complete-McpConsentCommand",
+      "schema": "McpConsentCommand",
+      "valid": true,
+      "instance": {
+        "action": "complete",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ticket": "00000000-0000-4000-8000-000000000001",
+        "code": "synthetic",
+        "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "port": 10078
+      }
+    },
+    {
+      "id": "revoke-McpConsentCommand",
+      "schema": "McpConsentCommand",
+      "valid": true,
+      "instance": {
+        "action": "revoke",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "grant_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "invalid-port-McpConsentCommand",
+      "schema": "McpConsentCommand",
+      "valid": false,
+      "instance": {
+        "action": "complete",
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ticket": "00000000-0000-4000-8000-000000000001",
+        "code": "synthetic",
+        "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "port": 0
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "prepared-McpConsentResult",
+      "schema": "McpConsentResult",
+      "valid": true,
+      "instance": {
+        "status": "prepared",
+        "ticket": "00000000-0000-4000-8000-000000000001",
+        "client_id": "native",
+        "authorization_endpoint": "https://auth.example.invalid/authorize",
+        "resource": "https://tools.example.invalid/mcp",
+        "scopes": [
+          "reports.read"
+        ]
+      }
+    },
+    {
+      "id": "active-McpConsentResult",
+      "schema": "McpConsentResult",
+      "valid": true,
+      "instance": {
+        "status": "authorized",
+        "grant_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "leak-McpConsentResult",
+      "schema": "McpConsentResult",
+      "valid": false,
+      "instance": {
+        "status": "authorized",
+        "grant_id": "00000000-0000-4000-8000-000000000001",
+        "token": "synthetic"
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

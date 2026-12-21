@@ -54,6 +54,8 @@ export interface DesktopInterface {
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
   readonly listRuntimeReleases:(cursor?:string)=>Promise<WorkspaceResult<{releases:RuntimeRelease[];schema:string;nextCursor:string|null}>>;
+  readonly changeMcpAuthorization:(deploymentId:string,sessionId:string,installationId:string,grantId:string|null)=>
+    Promise<WorkspaceResult<{status:'authorized'|'revoked'|'cleanup_pending'}>>;
   readonly readSessionCapabilities:(deploymentId:string,sessionId:string)=>Promise<WorkspaceResult<{capabilities:SessionCapabilities}>>;
   readonly listTasks: (filter: TaskFilter, text: string, cursor?: string) => Promise<WorkspaceResult<TaskPage>>;
   readonly markTaskRead: (id: string, revision: number) => Promise<WorkspaceResult<{ revision: number }>>;
@@ -462,6 +464,7 @@ export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admiss
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
 export const LIST_RUNTIME_RELEASES_CHANNEL = 'harniqo:list-runtime-releases';
+export const CHANGE_MCP_AUTHORIZATION_CHANNEL = 'harniqo:change-mcp-authorization';
 export const READ_SESSION_CAPABILITIES_CHANNEL = 'harniqo:read-session-capabilities';
 export const LIST_TASKS_CHANNEL = 'harniqo:list-tasks';
 export const MARK_TASK_READ_CHANNEL = 'harniqo:mark-task-read';

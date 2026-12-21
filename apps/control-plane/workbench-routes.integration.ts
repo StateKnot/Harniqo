@@ -163,6 +163,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/065-tool-policy.sql', './workbench-store/066-skills.sql',
       './workbench-store/067-memory-policy.sql', './workbench-store/068-mcp-installations.sql',
       './workbench-store/069-mcp-bindings.sql', './workbench-store/070-mcp-member-grants.sql',
+      './workbench-store/071-mcp-consent.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -193,12 +194,41 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const certPath = join(temp, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
       '-keyout', keyPath, '-out', certPath, '-days', '1', '-subj', '/CN=harniqo-workbench-test',
-      '-addext', 'subjectAltName=IP:127.0.0.1,DNS:provider.test'], { stdio: 'ignore', timeout: 5000 });
+      '-addext', 'subjectAltName=IP:127.0.0.1,DNS:provider.test,DNS:localhost'], { stdio: 'ignore', timeout: 5000 });
     const tls = { key: await readFile(keyPath), cert: await readFile(certPath) };
     setDefaultCACertificates([...ca, tls.cert]);
     const { publicKey, privateKey } = await generateKeyPair('RS256');
     const identityKey = { ...await exportJWK(publicKey), kid: 'fixture', use: 'sig', alg: 'RS256' };
+    const memberKv=new Map<string,{version:number;data:object}>();
+    const revoked:string[]=[];
     provider = createServer(tls, (req, res) => {
+      if(req.url==='/token' || req.url==='/revoke' || req.url?.startsWith('/v1/secret/data/harniqo/mcp/')){
+        const path=req.url;
+        let raw='';
+        req.on('data',chunk=>{raw+=chunk;});
+        req.on('end',()=>{
+          res.setHeader('content-type','application/json');
+          if(path==='/token' || path==='/revoke') {
+            const form=new URLSearchParams(raw);
+            if(req.headers.authorization || form.get('client_id')!=='member'){res.writeHead(400).end();return;}
+            if(path==='/revoke'){revoked.push(form.get('token')!);res.writeHead(200).end();return;}
+            if(form.get('code')!=='consent-ok' || form.get('resource')!=='https://localhost:10074/tool'
+              || !form.get('redirect_uri')?.startsWith('http://127.0.0.1:10078/oauth/mcp/')){res.writeHead(400).end();return;}
+            res.end(JSON.stringify({token_type:'Bearer',access_token:'test-access',refresh_token:'test-renew',expires_in:900,scope:'reports.read'}));return;
+          }
+          if(req.headers.authorization!=='Bearer private-fixture'){res.writeHead(403).end();return;}
+          const saved=memberKv.get(path);
+          if(req.method==='GET'){
+            if(!saved){res.writeHead(404).end();return;}
+            res.end(JSON.stringify({data:{data:saved.data,metadata:{version:saved.version}}}));return;
+          }
+          const {options,data}=JSON.parse(raw);
+          if(options.cas!==(saved?.version??0)){res.writeHead(400).end();return;}
+          const version=options.cas+1;
+          memberKv.set(path,{version,data});res.end(JSON.stringify({data:{version}}));
+        });
+        return;
+      }
       if (req.url==='/v1/chat/completions' && req.method==='POST') {
         let raw='';
         req.on('data',chunk=>{raw+=chunk;});
@@ -264,7 +294,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       process.env.HARNIQO_ASSETS_FILE=assetsFile;
       await mkdir(workspaceDirectory,{mode:0o700});
     }
-    workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile);
+    workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile,temp);
     assert.throws(() => createControlPlane(discovery, null, workbench), /workbench_tls_required/u);
     server = createControlPlane(discovery, tls, workbench);
     await server.listen({ host, port: 10073 });
@@ -1176,6 +1206,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
           certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
+      assert.deepEqual(revoked.slice(0,2),['test-renew','test-access']);
+      assert.ok([...memberKv.values()].some(entry=>'revoked' in entry.data && !('tokens' in entry.data)));
       await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,

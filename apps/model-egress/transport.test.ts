@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { memberToken, storeMemberCode } from './mcp-oauth.ts';
+import { memberToken, revokeMemberTokens, storeMemberCode } from './mcp-oauth.ts';
 import { mcpDigest } from './mcp.ts';
 import { after, before, test } from 'node:test';
 import { createServer, request as httpsRequest } from 'node:https';
@@ -23,7 +23,7 @@ let keyBytes: Buffer;
 const port = 10040;
 const secretVersions = new Map<string,{version:number;value:any}>();
 const personalPolicy=()=>({client_id:'desktop',authorization_endpoint:'https://localhost:'+port+'/authorize',
-  token_endpoint:'https://localhost:'+port+'/token',scopes:['reports.read'],ca:ca.toString(),private_addresses:['127.0.0.1','::1']});
+  revocation_endpoint:'https://localhost:'+port+'/revoke',token_endpoint:'https://localhost:'+port+'/token',scopes:['reports.read'],ca:ca.toString(),private_addresses:['127.0.0.1','::1']});
 const sockets = new Set<Duplex>();
 const seen: { method: string | undefined; path: string | undefined; body: Buffer; headers: IncomingHttpHeaders; socket: Duplex }[] = [];
 let server: ReturnType<typeof createServer>;
@@ -56,6 +56,9 @@ before(async () => {
         const version=options.cas+1;
         secretVersions.set(request.url,{version,value:data});
         response.end(JSON.stringify({data:{version}}));return;
+      }
+      if(request.url==='/revoke') {
+        response.writeHead(200);response.end();return;
       }
       if(request.url==='/token'){
         const form=new URLSearchParams(Buffer.concat(parts).toString());
@@ -656,6 +659,14 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   for(let i=0;i<2;i++) assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
   assert.equal(seen.filter(r=>r.path==='/token' && r.body.includes('refresh_token=revoked')).length,1);
   assert.equal([...secretVersions.values()][0]!.value.refreshing,true);
+  await assert.rejects(revokeMemberTokens(ctx),/MCP_OAUTH_UNAVAILABLE/);
+  const failed=[...secretVersions.values()][0]!;
+  failed.value.refresh_until=Date.now()-1;
+  await revokeMemberTokens(ctx);
+  await revokeMemberTokens(ctx);
+  assert.equal(seen.filter(r=>r.path==='/revoke').length,2);
+  assert.deepEqual([...secretVersions.values()][0]!.value,{binding:mcpDigest(ctx.key),revoked:true});
+  await assert.rejects(memberToken(ctx),/MCP_OAUTH_UNAVAILABLE/);
   scope.leaseGeneration++;
   assert.equal((await send()).status,403);
   assert.equal(calls().length,3);

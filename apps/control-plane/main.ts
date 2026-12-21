@@ -21,7 +21,7 @@ async function main() {
   if (Boolean(HARNIQO_WORKBENCH_FILE) !== Boolean(HARNIQO_WORKBENCH_DATABASE_URL_FILE)
     || (HARNIQO_WORKBENCH_FILE && !tls) || (HARNIQO_ASSETS_FILE !== undefined && !HARNIQO_WORKBENCH_FILE)) throw new Error('invalid_workbench_startup');
   const workbench = HARNIQO_WORKBENCH_FILE && HARNIQO_WORKBENCH_DATABASE_URL_FILE
-    ? await (await import('./workbench-runtime.ts')).loadWorkbench(config, HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE, HARNIQO_ASSETS_FILE)
+    ? await (await import('./workbench-runtime.ts')).loadWorkbench(config, HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE, HARNIQO_ASSETS_FILE, process.env.HARNIQO_MCP_CONSENT_DIRECTORY)
     : undefined;
   try {
     const server = createControlPlane(config, tls, workbench);

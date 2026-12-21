@@ -7,7 +7,7 @@ import { readServiceFile } from './runner-registration/authority.ts';
 import { matchesModelCredential, type ModelAttempt } from '../runner/hermes-connector/workspace-credential.ts';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-type Grant = {
+export type Grant = {
   organizationId: string; projectId: string;
   member?: { principalId:string; revisionId:string; grantId:string };
   manifest: { oauth_scopes?:string[]; name: string; version: string; tools: { name: string; sha256: string }[];
@@ -40,10 +40,10 @@ function parse(body:Buffer) {
   return { step:value.step_id as string, installation:value.installation_id as string, command };
 }
 
-// Only the gateway may open a projected secret. Its filename comes from a
+// The host-side gateway and consent service use separate projections. The filename comes from a
 // verified installation, never a guest argument. The route hash also pins CA,
 // exact private IP exceptions, project and immutable credential version.
-async function projection(directory:string, grant:Grant) {
+export async function mcpProjection(directory:string, grant:Grant) {
   const m = grant.manifest;
   if (!uuid.test(m.secret_ref) || !Number.isSafeInteger(m.secret_version) || m.secret_version < 1) throw Error('invalid_reference');
   const path = join(directory,m.secret_ref+'.'+m.secret_version+'.json');
@@ -79,7 +79,7 @@ export function authorizeMcp(route:Route, key:Buffer, budget:Dispatch, lookup:Re
     const { manifest_sha256, ...manifest } = grant.manifest;
     if (manifest.protocol !== '2025-11-25' || mcpDigest(manifest) !== manifest_sha256
       || !manifest.tools.some(t => t.name === command.tool)) return null;
-    const projected = await projection(directory,grant).catch(() => null);
+    const projected = await mcpProjection(directory,grant).catch(() => null);
     if (!projected) return Buffer.from('{"error":"mcp_unavailable"}');
     const { binding } = projected;
     const url = new URL(binding.url);
@@ -104,7 +104,7 @@ export function authorizeMcp(route:Route, key:Buffer, budget:Dispatch, lookup:Re
         origin:url.origin, path:url.pathname, privateAddressExceptions:binding.private_addresses,
         ...(binding.ca ? {ca:binding.ca} : {}), current,
         token:async () => {
-          const latest = await projection(directory,grant);
+          const latest = await mcpProjection(directory,grant);
           if (!grant.member && latest.token !== token) throw Error('credential_changed');
           return token;
         } },manifest,command,signal,() => { dispatched=true; });

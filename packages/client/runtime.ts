@@ -47,3 +47,8 @@ export function validSessionCapabilities(value:unknown):value is SessionCapabili
       && !value.disabled_by_policy?.includes('workspace_memory'))) &&
     (value.release===null ? value.missing.includes('new_session') : consistent(value.release));
 }
+
+export type McpConsentResult=
+  | {status:'prepared';ticket:string;client_id:string;authorization_endpoint:string;resource:string;scopes:string[]}
+  | {status:'authorized'|'revoked'|'cleanup_pending';grant_id:string};
+export const validMcpConsentResult=contractValidator<McpConsentResult>('McpConsentResult');

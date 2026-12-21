@@ -1,3 +1,4 @@
+import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -65,6 +66,7 @@ type EventPage = {
 };
 const responseValidators = {
   RuntimeCatalogPage:contractValidator('RuntimeCatalogPage'),
+  McpConsentResult:contractValidator('McpConsentResult'),
   SessionCapabilities:contractValidator('SessionCapabilities'),
   InputInbox: contractValidator('InputInbox'),
   ApprovalInbox: contractValidator('ApprovalInbox'),
@@ -116,6 +118,7 @@ export type PlatformMetadata = {
 type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
+  mcpDirectory?:string;
   db: Kysely<unknown>;
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   reserveAndEnqueue: ReserveAndEnqueue;
@@ -320,6 +323,21 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/harness-releases',async(request,reply)=>{
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'RuntimeCatalogPage',await runtimeCatalog(db,principal(request),cursor,limit));
+  });
+  const directory=options.mcpDirectory;
+  if(directory) {
+    let running:Promise<unknown>|undefined;
+    const timer=setInterval(()=>{
+      if(!running) running=cleanupMcp(db,directory,null)
+        .catch(()=>console.error('MCP credential cleanup deferred.')).finally(()=>{running=undefined;});
+    },15000);
+    timer.unref();
+    server.addHook('preClose',async()=>{clearInterval(timer);await running;});
+  }
+  server.post<ConfigurationRequest>(sessionRoute+'/mcp-authorizations',{bodyLimit:8192},async(request,reply)=>{
+    if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const scope=scopeFor(principal(request),request.params);
+    return sendContract(reply,'McpConsentResult',await changeMcpConsent(db,directory,scope,identifier(request.params.sessionId),request.body));
   });
   server.get<ConfigurationRequest>(sessionRoute+'/capabilities',async(request,reply)=>{
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');

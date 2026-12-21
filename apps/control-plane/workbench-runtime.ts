@@ -58,7 +58,7 @@ export async function databaseConnectionString(path: string): Promise<string> {
 }
 
 export async function loadWorkbench(
-  discovery: unknown, configPath: string, databasePath: string, assetsConfigPath?: string,
+  discovery: unknown, configPath: string, databasePath: string, assetsConfigPath?: string, mcpDirectory?:string,
 ): Promise<WorkbenchOptions> {
   const metadata = parseAuthenticationDiscovery(discovery);
   const config = configuration(JSON.parse(await readFile(configPath, 'utf8')));
@@ -89,6 +89,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.runs') IS NOT NULL
         AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('harniqo.deployment_configuration_options')
           AND attname='mcp' AND NOT attisdropped)
+        AND to_regprocedure('harniqo.mcp_consent(uuid,uuid,uuid,uuid,text,text,uuid,text)') IS NOT NULL
         AND to_regprocedure('harniqo.skill_documents(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.disabled_tools(jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.request_model_check(uuid,uuid,bigint,uuid,text)') IS NOT NULL
@@ -138,7 +139,7 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
+    return { ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {
     await close();
     throw error;

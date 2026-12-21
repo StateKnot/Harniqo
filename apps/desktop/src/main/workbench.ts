@@ -5,7 +5,9 @@ import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, 
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
-import { validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import * as oauth from 'oauth4webapi';
+import { browserAuthorization } from './oidc';
+import { validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
@@ -1409,6 +1411,60 @@ export class DesktopWorkbench {
       if (!validRuntimePage(raw) || raw.releases.length>directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const nextCursor=directoryCursor(cursor,raw.releases.map(row=>row.id),raw.next_cursor);
       return {releases:raw.releases,schema:raw.configuration_schema_json,nextCursor};
+    });
+  }
+
+  private consenting=false;
+  changeMcpAuthorization(deployment:unknown,session:unknown,installation:unknown,grant:unknown,
+    browse:(url:string,service:string,scopes:string[],signal:AbortSignal)=>Promise<void>) {
+    return this.result(async()=>{
+      if(this.consenting || typeof session!=='string' || typeof installation!=='string' ||
+        (grant!==null && typeof grant!=='string')) throw new WorkbenchError('invalid_workbench_input');
+      this.consenting=true;
+      try {
+        const target=this.resolveSession(deployment,session);
+        const state=await this.sessionCapabilities(deployment,session);
+        if(!state.ok) throw new WorkbenchError(state.error);
+        const pin=state.capabilities.mcp?.find(p=>p.installation_id===installation);
+        const auth=state.capabilities.mcp_authorizations?.find(a=>a.installation_id===installation);
+        if(!pin || !auth || auth.grant_id!==grant) throw new WorkbenchError('deployment_changed');
+        const command=async(fields:object)=>{
+          const current=this.resolveSession(deployment,session);
+          if(current.deployment_revision_id!==target.deployment_revision_id || sessionPath(current)!==sessionPath(target))
+            throw new WorkbenchError('deployment_changed');
+          const raw=await this.request(sessionPath(target)+'/mcp-authorizations',200,{
+            method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({
+              ...fields,installation_id:installation,manifest_sha256:pin.manifest_sha256,deployment_revision_id:target.deployment_revision_id}),
+          },undefined,25000);
+          if(!validMcpConsentResult(raw)) throw new WorkbenchError('invalid_workbench_response');
+          return raw;
+        };
+        if(grant!==null){
+          const reply=await command({action:'revoke',grant_id:grant});
+          if(reply.status==='prepared' || reply.status==='authorized' || reply.grant_id!==grant)
+            throw new WorkbenchError('invalid_workbench_response');
+          return {status:reply.status};
+        }
+        if(target.canSubmit===false) throw new WorkbenchError('access_denied');
+        const verifier=oauth.generateRandomCodeVerifier();
+        const challenge=await oauth.calculatePKCECodeChallenge(verifier);
+        const plan=await command({action:'prepare',challenge});
+        if(plan.status!=='prepared' || plan.scopes.join(' ')!==auth.scopes.join(' '))
+          throw new WorkbenchError('invalid_workbench_response');
+        const url=new URL(plan.authorization_endpoint);
+        if(url.href!==plan.authorization_endpoint || new URL(plan.resource).href!==plan.resource)
+          throw new WorkbenchError('invalid_workbench_response');
+        url.search=new URLSearchParams({response_type:'code',client_id:plan.client_id,resource:plan.resource,
+          scope:plan.scopes.join(' '),code_challenge:challenge,code_challenge_method:'S256'}).toString();
+        const signal=AbortSignal.any([this.signal.signal,AbortSignal.timeout(160000)]);
+        const callback=await browserAuthorization({issuer:url.origin},{client_id:plan.client_id},url,
+          href=>browse(href,pin.name+' · '+new URL(plan.resource).origin,plan.scopes,signal),signal,
+          '/oauth/mcp/'+installation).catch(()=>{throw new WorkbenchError('mcp_consent_cancelled');});
+        const reply=await command({action:'complete',ticket:plan.ticket,code:callback.parameters.get('code'),
+          verifier,port:Number(new URL(callback.redirectUri).port)});
+        if(reply.status!=='authorized' || reply.grant_id!==plan.ticket) throw new WorkbenchError('invalid_workbench_response');
+        return {status:reply.status};
+      } finally {this.consenting=false;}
     });
   }
 

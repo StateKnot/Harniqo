@@ -15,6 +15,7 @@ type Setup = {
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
   deniedSubmission(session:string,snapshot:string):Promise<{code:string}>;
+  consent(id:string,body:object,status:number):Promise<{status:string;ticket:string;grant_id:string}>;
   capabilities(id:string):Promise<{mcp_authorizations:object[];missing:string[]}>;
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
@@ -24,7 +25,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -61,35 +62,44 @@ export async function verifyVmDispatch({deniedSubmission,capabilities,control,ow
   const args=[runner,fp,epoch,build,policy] as const;
   const offer=()=>claimAssignment(...args,randomUUID(),[proof],keys);
   assert.equal(await offer(),null);
-  const grant=randomUUID();
   const manifest=(await owner.query('SELECT manifest_sha256 FROM harniqo.mcp_installations WHERE installation_id=$1',[installation])).rows[0];
-  const member=async (ref:string,revoke=false,actor=principalId,project=projectId,rev=published.deployment_revision_id)=>{
+  const pin={deployment_revision_id:published.deployment_revision_id,installation_id:installation,manifest_sha256:manifest.manifest_sha256};
+  const verifier='v'.repeat(43), challenge=createHash('sha256').update(verifier).digest('base64url');
+  const prepare={...pin,action:'prepare',challenge};
+  const finish=(ticket:string)=>({...pin,action:'complete',ticket,code:'consent-ok',port:10078,verifier});
+  await assert.rejects(gateway.query('SELECT * FROM harniqo.mcp_member_grants'),{code:'42501'});
+  await assert.rejects(control.query('SELECT * FROM harniqo.mcp_consent_tickets'),{code:'42501'});
+  for(const [actor,project] of [[randomUUID(),projectId],[principalId,randomUUID()]]){
     const c=await control.connect();
     try {
       await c.query('BEGIN');
       await c.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[organizationId,actor]);
-      const result=revoke ? await c.query('SELECT harniqo.revoke_mcp_grant($1,$2) AS ok',[project,ref])
-        : await c.query('SELECT harniqo.activate_mcp_grant($1,$2,$3,$4,$5,$6) AS ok',
-          [project,session,rev,installation,manifest.manifest_sha256,ref]);
-      await c.query('COMMIT');
-      return result.rows[0].ok;
-    } catch(error) {await c.query('ROLLBACK');throw error;} finally {c.release();}
-  };
-  await assert.rejects(gateway.query('SELECT * FROM harniqo.mcp_member_grants'),{code:'42501'});
-  assert.equal(await member(grant,false,randomUUID()),false);
-  assert.equal(await member(grant,false,principalId,randomUUID()),false);
-  assert.equal(await member(grant,false,principalId,projectId,randomUUID()),false);
+      assert.equal((await c.query("SELECT harniqo.mcp_consent($1,$2,$3,$4,$5,'prepare',NULL,$6) AS result",
+        [project,session,pin.deployment_revision_id,installation,pin.manifest_sha256,challenge])).rows[0].result,null);
+    } finally {await c.query('ROLLBACK');c.release();}
+  }
+  await consent(session,{...prepare,deployment_revision_id:randomUUID()},409);
+  await consent(session,{...prepare,authorization_endpoint:'https://example.invalid/'},400);
   const pending=await capabilities(session);
   assert.deepEqual(pending.mcp_authorizations,[{installation_id:installation,scopes:['reports.read'],grant_id:null}]);
   assert.ok(pending.missing.includes('mcp_tools'));
   assert.equal((await deniedSubmission(session,snapshot)).code,'CAPABILITY_UNSUPPORTED');
   assert.equal((await owner.query('SELECT id FROM harniqo.runs WHERE session_id=$1',[session])).rowCount,0);
-  assert.equal(await member(grant),true);
+  const stale=await consent(session,prepare,200);
+  const prepared=await consent(session,prepare,200);
+  assert.equal(prepared.status,'prepared');
+  const grant=prepared.ticket;
+  await consent(session,finish(stale.ticket),409);
+  await consent(session,{...finish(grant),verifier:'z'.repeat(43)},409);
+  const authorized=await consent(session,finish(grant),200);
+  assert.deepEqual(authorized,{status:'authorized',grant_id:grant});
+  await consent(session,finish(grant),409);
   const ready=await capabilities(session);
   assert.deepEqual(ready.mcp_authorizations,[{installation_id:installation,scopes:['reports.read'],grant_id:grant}]);
   assert.ok(!ready.missing.includes('mcp_tools'));
-  assert.equal(await member(randomUUID()),false);
-  assert.equal(await member(grant,true,randomUUID()),false);
+  await consent(session,prepare,409);
+  const revoke={...pin,action:'revoke',grant_id:grant};
+  await consent(session,{...revoke,grant_id:randomUUID()},409);
   let lastGeneration=0;
   for (const abandon of [false,true]) {
     const {run_id}=await submit(session,snapshot);
@@ -281,14 +291,25 @@ export async function verifyVmDispatch({deniedSubmission,capabilities,control,ow
         [step])).rows,[{mcp_installation_id:installation,mcp_tool:'lookup',mcp_action:'call'}]);
       assert.deepEqual((await lookup(assignment.attemptId,installation,'lookup'))?.member,
         {grantId:grant,revisionId:published.deployment_revision_id,principalId});
-      assert.equal(await member(grant,true),true);
+      assert.deepEqual(await consent(session,revoke,200),{status:'revoked',grant_id:grant});
+      assert.equal((await consent(session,revoke,200)).status,'revoked');
       assert.ok((await capabilities(session)).missing.includes('mcp_tools'));
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
-      assert.equal(await member(grant),false);
-      assert.equal(await member(randomUUID()),true);
+      await consent(session,finish(grant),409);
+      const next=await consent(session,prepare,200);
+      assert.equal((await consent(session,finish(next.ticket),200)).status,'authorized');
+      const membership=[organizationId,projectId,principalId];
+      for(const enabled of [false,true]) await owner.query(
+        'UPDATE harniqo.project_memberships SET can_submit=$4 WHERE (organization_id,project_id,principal_id)=($1,$2,$3)',[...membership,enabled]);
+      const queued=async(id:string)=>(await owner.query('SELECT FROM harniqo.mcp_consent_tickets WHERE ticket=$1 AND cleanup_after IS NOT NULL',[id])).rowCount;
+      assert.equal(await queued(next.ticket),1);
+      assert.ok((await capabilities(session)).missing.includes('mcp_tools'));
+      const again=await consent(session,prepare,200);
+      assert.equal((await consent(session,finish(again.ticket),200)).status,'authorized');
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
       await owner.query('UPDATE harniqo.mcp_installations SET revoked_at=now(),revoked_by=current_user WHERE installation_id=$1',[installation]);
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
+      assert.equal(await queued(again.ticket),1);
       assert.equal(await reserve(assignment.attemptId,randomUUID(),installation,'lookup','call'),false);
     }
     const dispatch=modelDispatch(gateway,slot.resource_id);

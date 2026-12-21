@@ -76,6 +76,21 @@ type Checks=WorkspaceResult<{capabilities:SessionCapabilities}>;
 export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean) {
   const [result,setResult]=useState<{target:HarnessDeployment;data:Checks}>();
   const [refresh,setRefresh]=useState(0);
+  const [consent,setConsent]=useState<{target:HarnessDeployment;busy:boolean;text:string}>();
+  const busy=!!consent?.busy;
+  async function changeConsent(installation:string,grant:string|null) {
+    if(!deployment || busy) return;
+    setConsent({target:deployment,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
+    const result=await window.harniqo.changeMcpAuthorization(deployment.id,deployment.sessionId,installation,grant)
+      .catch(()=>({ok:false as const,error:'unavailable'}));
+    const text=result.ok ? result.status==='authorized' ? '授权已保存，请核对指令后下发。'
+      : result.status==='cleanup_pending' ? '已停止此授权的调用，上游凭据正在清理。' : '个人授权已撤销。'
+      : result.error==='mcp_consent_cancelled' ? '未完成授权，可重新发起。'
+      : '未能确认授权变更，已重新查询。请核对当前状态。';
+    setConsent({target:deployment,busy:false,text});
+    setResult(undefined);
+    setRefresh(n=>n+1);
+  }
   const [chosen,setChosen]=useState<RequiredCapability[]>([]);
   useEffect(()=>{
     if (!deployment) return;
@@ -101,7 +116,8 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
       || release.features.reliable_stop.status!=='supported';
     return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
   });
-  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,ready:!!info && missing.length===0,
+  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,
+    consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
     refresh:()=>setRefresh(n=>n+1)};
 }
 
@@ -111,15 +127,19 @@ export function CapabilityChecks({checks,disabled,message}:{
   const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
   const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
   const needsConsent=grants?.some(a=>!a.grant_id);
-  return <fieldset className="runtime-checks" disabled={disabled}>
+  return <fieldset className="runtime-checks" disabled={disabled||checks.busy}>
     <legend>本次任务必需能力</legend>
+    {checks.consentMessage && <p role="status">{checks.consentMessage}</p>}
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
       {data.capabilities.mcp?.map(pin => {
         const grant=grants?.find(a=>a.installation_id===pin.installation_id);
         return <p key={pin.installation_id}>
           MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
-          {grant ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}</>
+          {grant ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}{' '}
+            <button type="button" className="secondary" onClick={()=>void checks.changeConsent(pin.installation_id,grant.grant_id)}>
+              {grant.grant_id ? '撤销个人授权' : '授权此工具'}
+            </button></>
             : data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
         </p>;
       })}
@@ -129,7 +149,7 @@ export function CapabilityChecks({checks,disabled,message}:{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
         }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
-      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{needsConsent ? '当前账号尚未授权此版本使用所列工具。' : '请选择其他部署，或联系管理员核对版本和测试证据。'}</p>}
+      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{needsConsent ? '请先完成上方工具授权。' : '请选择其他部署，或联系管理员核对版本和测试证据。'}</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>
   </fieldset>;

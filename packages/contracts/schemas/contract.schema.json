@@ -7870,6 +7870,181 @@
           "tools"
         ]
       }
+    },
+    "McpConsentCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "prepare"
+            },
+            "deployment_revision_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "installation_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "manifest_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "challenge": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{43}$"
+            }
+          },
+          "required": [
+            "action",
+            "deployment_revision_id",
+            "installation_id",
+            "manifest_sha256",
+            "challenge"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "complete"
+            },
+            "deployment_revision_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "installation_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "manifest_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "ticket": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "verifier": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._~-]{43,128}$"
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[!-~]{1,2048}$"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "action",
+            "deployment_revision_id",
+            "installation_id",
+            "manifest_sha256",
+            "ticket",
+            "verifier",
+            "code",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "revoke"
+            },
+            "deployment_revision_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "installation_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "manifest_sha256": {
+              "$ref": "#/$defs/Sha256"
+            },
+            "grant_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "action",
+            "deployment_revision_id",
+            "installation_id",
+            "manifest_sha256",
+            "grant_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "McpConsentResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "prepared"
+            },
+            "ticket": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "client_id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]{1,128}$"
+            },
+            "authorization_endpoint": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2048,
+              "pattern": "^https://[a-z0-9.-]+(?::[0-9]{1,5})?/[a-zA-Z0-9_./~-]*$"
+            },
+            "resource": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2048,
+              "pattern": "^https://[a-z0-9.-]+(?::[0-9]{1,5})?/[a-zA-Z0-9_./~-]*$"
+            },
+            "scopes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}$"
+              }
+            }
+          },
+          "required": [
+            "status",
+            "ticket",
+            "client_id",
+            "authorization_endpoint",
+            "resource",
+            "scopes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "authorized",
+                "revoked",
+                "cleanup_pending"
+              ]
+            },
+            "grant_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "status",
+            "grant_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

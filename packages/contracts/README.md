@@ -192,3 +192,13 @@ Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of
 安装目录的 `oauth_scopes` 表示每位成员须单独同意的完整范围。省略该字段的安装使用原项目凭据。安装清单和路由摘要同时固定该策略，修改范围后须重新安装并发布新修订。
 
 `SessionCapabilities.mcp_authorizations` 仅返回当前成员、当前部署修订下的 OAuth 安装。每个安装最多出现一次，`installation_id` 必须匹配 `mcp`，`scopes` 沿用安装顺序。未授权时 `grant_id` 为 null，且 `missing` 包含 `mcp_tools`。非空 ID 只表示平台已记录授权，不能单独调用工具，也不保证上游仍接受该令牌。缺授权的提交返回 422 / `CAPABILITY_UNSUPPORTED`。撤销后旧 Run 不会自动使用后续授权。
+
+### 从会话发起或撤销 MCP 个人授权
+
+`POST .../sessions/{session_id}/mcp-authorizations` 接受 `McpConsentCommand`，返回 `McpConsentResult`。三个动作均绑定会话所属成员、部署修订、安装 ID 和清单摘要。
+
+- `prepare` 提交 S256 challenge，返回票据、公开客户端 ID、授权端点、资源地址和权限范围。票据在三分钟后失效，同一会话、同一安装的新票据替代尚未交换的旧票据。
+- `complete` 仅在主进程核对回调 state 后提交一次票据、授权码、verifier 和本机端口。服务端重建回调地址并核对 challenge，换取凭据后复核权限并激活。禁止记录正文或自动重试。结果不明确时刷新能力。
+- `revoke` 传入当前授权 ID。重复撤销不会触及后续授权。返回 `cleanup_pending` 表示本地授权已撤销，上游清理待重试。撤销不回滚已发出的调用。
+
+桌面页面只能传入部署、会话、安装和当前授权 ID。浏览器地址、票据、授权码和 verifier 不经渲染层，供应商令牌不发给桌面或 guest。

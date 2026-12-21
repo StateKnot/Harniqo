@@ -404,6 +404,14 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const spec={name:'reports',version:'1.0',secret_ref:randomUUID(),secret_version:1,endpoint_ref:randomUUID(),
         oauth_scopes:['reports.read'],tools:[{name:'lookup',sha256:'f'.repeat(64)}],route_sha256:'d'.repeat(64),skills:[],protocol:'2025-11-25'};
       const {organizationId:org,projectId:proj,deploymentId:dep}=scope;
+      const origin='https://localhost:10074';
+      const tls={ca:(await readFile(env.certPath,'utf8')),private_addresses:['127.0.0.1','::1']};
+      const personal={organization_id:org,project_id:proj,endpoint_ref:spec.endpoint_ref,secret_ref:spec.secret_ref,
+        secret_version:1,url:origin+'/tool',...tls,oauth:{...tls,scopes:spec.oauth_scopes,client_id:'member',
+          authorization_endpoint:origin+'/authorize',token_endpoint:origin+'/token',revocation_endpoint:origin+'/revoke'}};
+      await writeFile(join(env.temp,spec.secret_ref+'.1.json'),JSON.stringify(personal),{mode:0o600});
+      await writeFile(join(env.temp,'openbao.json'),JSON.stringify({...tls,origin,token:'private-fixture'}),{mode:0o600});
+      spec.route_sha256=mcpDigest(personal);
       const manifest_sha256=mcpDigest(spec);
       const {installation_id}=await registerInstallation(owner,org,proj,{...spec,manifest_sha256});
       const pin={installation_id,manifest_sha256,name:spec.name,version:spec.version,tools:['lookup']};
@@ -435,6 +443,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       await verifyVmDispatch({control,owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
+        consent:(id,body,status)=>client(env.projectUrl+'/sessions/'+id+'/mcp-authorizations',body,status),
         capabilities:id=>client(env.projectUrl+'/sessions/'+id+'/capabilities'),
         deniedSubmission:(session,snapshot)=>submitVm(session,snapshot,422),
         submit:(session,snapshot)=>submitVm(session,snapshot,202),

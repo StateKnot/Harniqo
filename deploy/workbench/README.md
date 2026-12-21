@@ -426,7 +426,7 @@ The gateway handles only the approved tool descriptor and bounded JSON input. Re
 
 ### Member OAuth for managed MCP tools (development)
 
-Migration 070 adds per-member references and submission checks. Upgrade all gateways before registering a personal installation. Browser consent, provider revocation and production validation are still pending. Keep this mode off in live deployments until the consent flow is available.
+Apply migrations 070 and 071 and upgrade all gateways, workbench replicas and desktops before enabling member grants. This profile is implemented and awaits consolidated validation with real providers. Existing project service credentials are unchanged. An earlier development-only personal manifest without a revocation endpoint needs a new installation and deployment revision.
 
 For a pre-registered public OAuth client, add the following property to the private installation credential. The inspection bearer is for tool discovery only. Omit the top-level `token` entirely from the runtime projection for personal installations. The gateway rejects a personal projection carrying a service bearer. Legacy project installations still require their original token.
 
@@ -436,6 +436,7 @@ For a pre-registered public OAuth client, add the following property to the priv
     "client_id": "harniqo",
     "authorization_endpoint": "https://auth.example.invalid/authorize",
     "token_endpoint": "https://auth.example.invalid/token",
+    "revocation_endpoint": "https://auth.example.invalid/revoke",
     "scopes": ["reports.read"],
     "private_addresses": [],
     "ca": null
@@ -445,6 +446,12 @@ For a pre-registered public OAuth client, add the following property to the priv
 
 The endpoints must share an HTTPS origin. The token request binds the [MCP resource](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) to the approved tool URL. This profile requires a refresh token and an explicit lifetime over 30 seconds. Any returned scope set must match the approved set. A [refresh response](https://www.rfc-editor.org/rfc/rfc6749#section-6) may rotate the refresh token.
 
-Project a separate private `openbao.json` in the gateway's `mcpDirectory`. Use an HTTPS `origin` without trailing slash, an independently rotated [OpenBao client token](https://openbao.org/api-docs/) in `token`, exact `private_addresses` and a PEM trust bundle or null in `ca`. Keep the same ownership and mode as the gateway credential. Limit gateway policies to read and update for authorized project paths on the [KV v2](https://openbao.org/docs/secrets/kv/kv-v2/) mount at `secret/data/harniqo/mcp/<org>/<project>/<member>/<deployment-revision>/<installation>/<grant>`. Use a separate writer for the initial create. Restrict historical version retention.
+Project a separate private `openbao.json` in the gateway's `mcpDirectory`. Use an HTTPS `origin` without trailing slash, an independently rotated [OpenBao client token](https://openbao.org/api-docs/) in `token`, exact `private_addresses` and a PEM trust bundle or null in `ca`. Keep the same ownership and mode as the gateway credential. Limit gateway policies to read and update for authorized project paths on the [KV v2](https://openbao.org/docs/secrets/kv/kv-v2/) mount at `secret/data/harniqo/mcp/<org>/<project>/<member>/<deployment-revision>/<installation>/<grant>`. Use a dedicated KV v2 mount with a single retained version. Confirm old versions are purged before enabling the profile. The cleanup job overwrites the latest value with a tombstone and cannot remove provider backups or pre-existing historical KV versions.
+
+On each API replica set `HARNIQO_MCP_CONSENT_DIRECTORY` to a private absolute directory. Provide a token-free copy of the same `<secret_ref>.<secret_version>.json` projection and a separate `openbao.json` for the API identity with create, read and update on the authorized paths. Files must be owned by the service user, mode 0600, with no links. Retain retired projections until all their cleanup records are cleared. Credentials never belong in deployment manifests.
+
+Register the native client's [loopback redirects](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) for `http://127.0.0.1:<port>/oauth/mcp/<installation_id>`. Use ports 10078 through 10082 for providers requiring explicit port entries. The listener runs on the desktop only. The provider must support S256, public client code exchange, and [token revocation](https://www.rfc-editor.org/rfc/rfc7009). The current profile expects the authorization origin as issuer when the callback includes `iss`. The desktop uses HTTP or HTTPS for platform discovery, then the authenticated HTTPS business origin for consent.
+
+In **本次任务必需能力** select **授权此工具**, confirm the service and scopes, then authorize in the system browser. The client refreshes permissions while retaining the draft and attachments. Submission requires a separate click. Use **撤销个人授权** to disconnect. A pending cleanup receipt means the local grant is already disabled. Workbench replicas lease cleanup jobs every 15 seconds and retry failed jobs after one minute. Removing submit rights or revoking the installation also schedules cleanup. Monitor the count of overdue `harniqo.mcp_consent_tickets` with non-null `cleanup_after` as the database operator. Repeated failures require checking the retained projection, provider and KV permissions.
 
 Each Run records its initial grant IDs. A later grant cannot replace one of those IDs. The gateway claims each refresh using a version-checked write before contacting the issuer. Concurrent losers fail closed. If the exchange or final write cannot be confirmed, the claim remains unusable and the member must authorize again. Local revocation blocks further dispatch, but does not cancel an already dispatched operation or erase the issuer's copy.

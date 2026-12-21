@@ -28,7 +28,6 @@ export class OidcLoginError extends Error {
 }
 
 const loopbackHost = '127.0.0.1';
-const callbackPath = '/oauth/callback';
 
 function httpsEndpoint(value: unknown): URL {
   const url = typeof value === 'string' && /^https:\/\/[^/@?#\\\s]+(?:[/?][^#\\\s]*)?$/iu.test(value)
@@ -50,12 +49,13 @@ function reply(response: ServerResponse, status: number, message: string, done?:
   response.end(message);
 }
 
-async function browserAuthorization(
+export async function browserAuthorization(
   provider: oauth.AuthorizationServer,
   client: oauth.Client,
   authorizationUrl: URL,
   openBrowser: (url: string) => Promise<void>,
   signal: AbortSignal,
+  callbackPath = '/oauth/callback',
 ): Promise<{ parameters: URLSearchParams; redirectUri: string }> {
   const state = oauth.generateRandomState();
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 5000 });
@@ -64,8 +64,16 @@ async function browserAuthorization(
 
   try {
     signal.throwIfAborted();
-    server.listen({ host: loopbackHost, port: 0, signal });
-    await once(server, 'listening', { signal });
+    const mcp=callbackPath.startsWith('/oauth/mcp/');
+    for (let port=mcp?10078:0; ;port++) {
+      try {
+        server.listen({host:loopbackHost,port,signal});
+        await once(server,'listening',{signal});
+        break;
+      } catch(error) {
+        if(!mcp || port>=10082 || (error as NodeJS.ErrnoException).code!=='EADDRINUSE') throw error;
+      }
+    }
     const address = server.address();
     if (address === null || typeof address === 'string') throw new OidcLoginError('oidc_callback_failed');
     const redirect = new URL(callbackPath, `http://${loopbackHost}:${address.port}`);
@@ -91,10 +99,10 @@ async function browserAuthorization(
         received = true;
         try {
           const parameters = oauth.validateAuthResponse(provider, client, query, state);
-          if (!parameters.get('code')) throw new OidcLoginError('oidc_callback_failed');
-          reply(response, 200, '请返回 Harniqo 查看登录结果。', () => resolve(parameters));
+          if (parameters.getAll('code').length!==1 || !parameters.get('code')) throw new OidcLoginError('oidc_callback_failed');
+          reply(response, 200, mcp ? '请返回 Harniqo 查看工具授权结果。' : '请返回 Harniqo 查看登录结果。', () => resolve(parameters));
         } catch {
-          reply(response, 400, '登录未完成，请返回 Harniqo 重试。', () => {
+          reply(response, 400, mcp ? '工具授权未完成，请返回 Harniqo。' : '登录未完成，请返回 Harniqo 重试。', () => {
             reject(new OidcLoginError('oidc_callback_failed'));
           });
         }
