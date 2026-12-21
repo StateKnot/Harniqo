@@ -43,8 +43,7 @@ class Installation(unittest.TestCase):
                 cfg = site(mode)
                 control.validate(cfg, mode)
                 control.write(temp/'site.json', cfg)
-                control.write(temp/'assets.json', dict(endpoint='https://objects.example.invalid', region='local',
-                              bucket='test-bucket', accessKeyId='fixture', secretAccessKey='fixture-only'))
+                control.services.prepare(temp, cfg, control.write)
                 for name in ('api', 'runner', 'runner-issuer', 'identity'):
                     for ext in ('key', 'pem'):
                         control.write(temp/(name+'.'+ext), (self.root/ext).read_bytes())
@@ -54,6 +53,7 @@ class Installation(unittest.TestCase):
                 with patch.object(control, 'NODE', Path(shutil.which('node'))), patch.object(control, 'ADMIN', temp):
                     control.probe(temp, 'local')
                     if shutil.which('docker'):
+                        control.services.compose(temp, cfg, bundle.IMAGES, ['config', '-q'])
                         control.compose(cfg, bundle.IMAGES, ['config', '-q'])
                     (temp/'broker.key').write_bytes(b'x')
                     with self.assertRaises(subprocess.CalledProcessError):
@@ -70,7 +70,9 @@ class Installation(unittest.TestCase):
                 if sys.platform == 'linux' and shutil.which('systemd-analyze') and control.NODE.is_file():
                     for name, content in units.items():
                         control.write(temp/name, content)
-                    subprocess.run(['systemd-analyze', 'verify', '--man=no', *(temp/name for name in units)], check=True)
+                    verified = subprocess.run(['systemd-analyze', 'verify', '--man=no', *(temp/name for name in units)],
+                                              check=True, stderr=subprocess.PIPE)
+                    self.assertNotIn(b'Unknown key name', verified.stderr)
                 self.assertNotIn(b'admin.', b''.join(units.values()))
                 self.assertNotIn(b'runner-issuer', units[control.API])
                 self.assertNotIn(b'control.database-url', units[control.RUNNER])
@@ -78,6 +80,22 @@ class Installation(unittest.TestCase):
                 self.assertIn(b'HARNIQO_HARBOR_PYTHON', units[control.API])
                 cfg['httpPort'] = None
                 self.assertNotIn(control.HTTP, control.unit_files(cfg))
+
+    def test_only_api_projections_are_loaded(self):
+        directory = self.root/'mcp'
+        directory.mkdir()
+        name = str(uuid4())+'.1.json'
+        with patch.object(control, 'ADMIN', self.root), patch.object(control, 'UNITS', self.root):
+            control.write(directory/name, dict(secret_version=1))
+            control.projection_unit('up')
+            target = self.root/(control.API+'.d')/'70-harniqo-mcp.conf'
+            self.assertIn(f'LoadCredential={name}:{directory/name}', target.read_text())
+            control.write(directory/(str(uuid4())+'.2.json'), dict(token='forbidden'))
+            with self.assertRaises(ValueError):
+                control.projection_unit('up')
+            control.projection_unit('down')
+            self.assertFalse(target.exists())
+            self.assertTrue((directory/name).is_file())
 
     def test_grading_install_does_not_enroll(self):
         subprocess.run(['openssl', 'req', '-x509', '-days', '4', '-noenc', '-newkey', 'rsa:2048',
@@ -102,6 +120,17 @@ class Installation(unittest.TestCase):
         self.assertFalse((self.root/'state').exists())
 
     def test_configuration_scope(self):
+        for overrides in ({'objects': {'port': 10051, 'bucket': 'abc'}},
+                          {'objects': {'port': 10093, 'bucket': '*'}},
+                          {'openbao': {'port': 10090}}, {'openbao': {'port': 10023}}):
+            with self.assertRaises(ValueError):
+                control.validate({**site(), **overrides}, 'standalone')
+        legacy = site()
+        del legacy['objects'], legacy['openbao']
+        control.validate(legacy, 'standalone')
+        self.assertNotIn(b'MCP_CONSENT', control.unit_files(legacy)[control.API])
+        self.assertIn(b'MCP_CONSENT', control.unit_files(site())[control.API])
+        self.assertNotIn(b'MCP_CONSENT', control.unit_files(site())[control.RUNNER])
         for key, value in [('databasePort', 10023), ('bind', '0.0.0.0'), ('httpPort', 10051),
                            ('runnerPort', 10101), ('host', 'x\nPATH=/tmp'), ('extra', 'no')]:
             with self.assertRaises(ValueError):
@@ -120,14 +149,15 @@ class Installation(unittest.TestCase):
     def test_digest_anchored_closure(self):
         (self.root/'wheels').mkdir()
         files = {}
-        for name in ['bundle.py', 'postgres.tar', 'runtime.tar.gz', 'wheels/test-1.0-py3-none-any.whl']:
+        for name in ['bundle.py', 'postgres.tar', 'seaweed.tar', 'bao.tar', 'runtime.tar.gz', 'wheels/test-1.0-py3-none-any.whl']:
             p = self.root/name
             p.write_bytes(b'fixture')
             files[name] = bundle.digest(p)
         manifest = self.root/'release.json'
-        image = dict(source=bundle.IMAGES['postgres'], config=bundle.CONFIGS['postgres'], id=bundle.CONFIGS['postgres'])
+        images = {k: dict(source=bundle.IMAGES[k], config=bundle.CONFIGS[k], id=bundle.CONFIGS[k])
+                  for k in ('postgres', 'seaweed', 'bao')}
         control.write(manifest, dict(format=bundle.FORMAT, revision='a'*40, identity='external', node=bundle.NODE_SHA,
-                                    images={'postgres': image}, files=files))
+                                    images=images, files=files))
         expected = bundle.digest(manifest)
         bundle.verify(self.root, expected)
         with self.assertRaises(ValueError):

@@ -1,6 +1,8 @@
 // Run from the release tree. Report a bounded phase only, never an SDK error.
 import {createHash,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {setTimeout as wait} from 'node:timers/promises';
 import {join} from 'node:path';
 import {createSecureContext} from 'node:tls';
 import {isIP} from 'node:net';
@@ -53,10 +55,34 @@ async function roundTrip(store,profile) {
   }
 }
 
-let phase='configuration';
-try {
-  require(['local','dependencies','live'].includes(mode));
-  const site=await json('site.json');
+async function ensureBucket(site) {
+  const {S3Client,HeadBucketCommand,CreateBucketCommand}=createRequire(
+    new URL('../../apps/control-plane/package.json',import.meta.url))('@aws-sdk/client-s3');
+  const {region,endpoint,bucket}=await json('assets.json');
+  require(endpoint==='http://127.0.0.1:'+site.objects.port&&bucket===site.objects.bucket);
+  const {accessKey,secretKey}=(await json('s3.json')).identities[0].credentials[0];
+  const client=new S3Client({region,endpoint,forcePathStyle:true,maxAttempts:1,
+    credentials:{accessKeyId:accessKey,secretAccessKey:secretKey}});
+  const signal=AbortSignal.timeout(60000);
+  try {
+    while(!signal.aborted) {
+      try {
+        await client.send(new HeadBucketCommand({Bucket:bucket}),{abortSignal:signal});
+        return;
+      } catch(error) {
+        if(error.$metadata?.httpStatusCode===404) {
+          await client.send(new CreateBucketCommand({Bucket:bucket}),{abortSignal:signal});
+          return;
+        }
+        if(error.$metadata?.httpStatusCode===403) throw error;
+        await wait(1000);
+      }
+    }
+    throw Error();
+  } finally {client.destroy();}
+}
+
+async function checkControl(site) {
   const discovery=parseAuthenticationDiscovery(await json('discovery.json'));
   const {access,platform}=await json('workbench.json'),seed=await json('seed.json');
   validateSeed(seed);
@@ -76,6 +102,10 @@ try {
     phase='identity_tls';
     await tls('identity',site.host);
   }
+  if(site.openbao) {
+    phase='openbao_tls';
+    await tls('bao','localhost');
+  }
   phase='object_store';
   const assets=await json('assets.json'),url=new URL(assets.endpoint);
   require(url.protocol==='https:'||['127.0.0.1','[::1]'].includes(url.hostname));
@@ -94,10 +124,10 @@ try {
       const jwks=await request(access.jwksUri);
       require(jwks.keys.some(k=>(!k.use||k.use==='sig')&&(!k.alg||k.alg===access.algorithm)&&
         k.kty===(access.algorithm==='RS256'?'RSA':'EC')));
-      if(mode==='dependencies') {
+      if(mode==='dependencies'&&!site.objects) {
         phase='s3_round_trip';
         await roundTrip(store,seed.profile);
-      } else {
+      } else if(mode==='live') {
         for(const origin of [`https://${site.host}:${site.httpsPort}`,
             ...(site.httpPort?[`http://${site.host}:${site.httpPort}`]:[])]) {
           phase=origin.startsWith('https:')?'api_discovery':'http_discovery';
@@ -107,6 +137,21 @@ try {
       }
     }
   } finally {store.close();}
+}
+
+let phase='configuration';
+try {
+  require(['local','objects','dependencies','live'].includes(mode));
+  const site=await json('site.json');
+  if(mode==='objects') {
+    phase='s3_bucket';
+    await ensureBucket(site);
+    phase='s3_round_trip';
+    const store=await loadS3ObjectStore(join(dir,'assets.json'));
+    try {await roundTrip(store,await json('profile.json'));} finally {store.close();}
+  } else {
+    await checkControl(site);
+  }
   console.log(JSON.stringify({checked:mode}));
 } catch {
   console.error(JSON.stringify({failed:phase}));

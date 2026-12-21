@@ -2,7 +2,7 @@
 
 M7-01 开发中的安装入口。适用于客户边界内的单控制节点、独立受控 Linux 执行节点和独立评分身份。各节点使用 Ubuntu 24.04 x86_64。控制节点提供 PostgreSQL 17、数据库队列、API、Harbor 批测调度、Runner mTLS API、可选 HTTP 发现和可选独立 Keycloak。数据保留在客户环境。此拓扑存在单节点故障窗口。
 
-当前需要客户部署符合[对象存储接口](../../apps/control-plane/workbench-assets/object-store.ts)的私有 S3 服务、Secret 服务和批准的执行环境。SeaweedFS、OpenBao 的本地初始化和执行槽位自动交付尚未纳入本包。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
+默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。当前 OpenBao 接入覆盖本机 MCP 成员授权，远端网关、模型凭据投放和执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
 
 ## 组装和传递
 
@@ -38,7 +38,7 @@ python3 -I -B bundle.py install "$PWD" "$MANIFEST_SHA256" /opt/harniqo
 | `broker.key` | 与隔离资源 Broker 配对的 32 字节二进制密钥，禁止十六进制字符串或换行 |
 | `trust.pem` | 认可的私有 CA 证书束，覆盖身份和 S3 等服务 |
 | `identity.pem`、`identity.key` | 仅独立模式，身份服务 TLS 链与私钥 |
-| `assets.json` | 私有 S3 的 endpoint、region、bucket、accessKeyId、secretAccessKey 及可选 sessionToken。只允许 HTTPS 或本机回环 HTTP。预建私有桶并为站点专用身份授权 Harniqo 对象前缀。 |
+| `assets.json` | 仅在移除 site.json 的 objects 时提供。客户私有 S3 的 endpoint、region、bucket、accessKeyId、secretAccessKey 及可选 sessionToken。只允许 HTTPS 或本机回环 HTTP。预建私有桶并为站点专用身份授权 Harniqo 对象前缀。 |
 
 仅将必要端口开放给许可来源。示例的 10050 只提供无凭据 HTTP 发现，10051 为 HTTPS 工作台，10055 为独立身份入口，10068 只面向执行节点。数据库 10052 仅绑定回环。Docker 发布端口还需宿主转发规则约束来源。命令不会修改防火墙。
 
@@ -46,6 +46,32 @@ python3 -I -B bundle.py install "$PWD" "$MANIFEST_SHA256" /opt/harniqo
 cd /opt/harniqo
 python3 -B deploy/private/control.py init --input /root/harniqo-input
 python3 -B deploy/private/control.py check
+python3 -B deploy/private/control.py services
+```
+
+### 首次启用本机数据服务
+
+示例中 `objects` 在 IPv4 回环 10090 提供 S3，`openbao` 在 localhost 的 IPv4 和 IPv6 回环 10091 提供 TLS。仅使用专用、信任本机管理员且禁用交换或加密交换的控制机。要求 Docker 支持双栈回环发布。各容器使用独立网络和命名卷。运维备份覆盖 `harniqo-private-data` 的两个卷、OpenBao 的一致性快照和站点目录，三者必须匹配。不得复制拆散的挂载文件到公共目录。容器仅挂入独立只读文件，宿主依靠上级目录的 0700 限制访问。
+
+- `services` 使用已校验镜像，等待 SeaweedFS 选出主节点，创建专用桶，再用限定桶的应用身份写入、读取和删除随机对象。引导身份只用于建桶。移除 `objects` 可使用客户 [S3 接口](../../apps/control-plane/workbench-assets/object-store.ts)。
+- 启用 OpenBao 时，首次运行 `services` 应报告 `initialized=false`、`sealed=true`。下面的 `/mnt/custody` 必须是已挂载的加密离线介质，挂载点归 root 且权限 0700，子目录 `harniqo` 须不存在。初始化一次，分开保管五份密钥和引导令牌。初始操作应由授权保管人共同完成。切勿把凭据值写到命令行或服务环境。初始化中断先保全该介质和卷，检查 `recovery.json` 及服务状态。已初始化的库禁止重建。
+- 不使用本机 OpenBao 时移除 `openbao` 并跳过全部 `bao-` 操作。该模式未启用客户端 MCP 成员授权。
+
+```sh
+python3 -B deploy/private/control.py bao-init --input /mnt/custody/harniqo
+python3 -B deploy/private/control.py bao-unseal --input /mnt/custody/harniqo/share-1
+python3 -B deploy/private/control.py bao-unseal --input /mnt/custody/harniqo/share-2
+python3 -B deploy/private/control.py bao-unseal --input /mnt/custody/harniqo/share-3
+python3 -B deploy/private/control.py bao-provision --input /mnt/custody/harniqo/admin
+```
+
+`bao-provision` 初始化专用 KV v2 挂载，启用 CAS 并保留单版本。已有不同配置的挂载会拒绝接管。API 的 `openbao.json` 可在初始组织和项目内创建、读写成员授权。`gateway-openbao.json` 仅允许读和更新，单独交给同控制机的宿主网关作为其私有 `openbao.json`。禁止将回环令牌复制给其他节点。按[授权投影要求](../workbench/README.md)把无令牌的 `<secret_ref>.<version>.json` 放到 `/etc/harniqo-private/mcp/`，仅 root 可读写。更新投影后执行 `up` 并重启 `harniqo-private-api.service`，保留仍有待清理记录的旧版本。
+
+服务令牌不可续期。按命令输出的实际 TTL 提前使用获批管理凭据再次执行 `bao-provision`，安全替换网关副本并重启 API 和网关，确认新凭据生效后撤销旧令牌。换发不自动注销旧令牌。引导完成后按客户密钥治理流程撤销初始 root 令牌并移除离线介质。应提前建立管理员恢复流程。自动生成的本机 TLS 证书有效期 365 天，须在到期前停机更换 `bao.pem` 和 `bao.key`（DNS SAN 为 localhost），保留权限，重启数据服务、解封、重新投放两份信任配置。每次 OpenBao 容器重建或主机重启后执行 `services`，按 `sealed` 状态由三名保管人分别解封，已初始化的站点跳过 `bao-init`。
+
+### 启动控制面
+
+```sh
 python3 -B deploy/private/control.py up
 python3 -B deploy/private/control.py diagnose
 ```
@@ -71,4 +97,4 @@ node/bin/node apps/runner/supervisor/service.mjs /etc/harniqo-grading/config.jso
 
 ## 停用和卸载
 
-先停止新任务，确认运行、评分、写入和用量完成核对。按注册说明撤销待退役 Runner，停止相应监督进程及其专属 socket，保留恢复所需的本地状态和资源台账。完成备份后在控制节点执行 `python3 -B /opt/harniqo/deploy/private/control.py down`。它停用本站点的 systemd 单元并执行 Compose down，不删除数据库卷、对象、镜像、站点凭据或客户依赖。恢复使用原包和原站点执行 `up`。彻底退役时独立完成密钥撤销、备份留存与数据销毁审批，核对无其他服务引用后再移走安装目录。
+先停止新任务，确认运行、评分、写入和用量完成核对。按注册说明撤销待退役 Runner，停止相应监督进程及其专属 socket，保留恢复所需的本地状态和资源台账。完成备份后在控制节点执行 `python3 -B /opt/harniqo/deploy/private/control.py down`。它停用本站点的 systemd 单元并执行 Compose down，不删除数据库卷、对象、镜像、站点凭据或客户依赖。恢复使用原包和原站点执行 `services`，完成所需解封后执行 `up`。彻底退役时独立完成密钥撤销、备份留存与数据销毁审批，核对无其他服务引用后再移走安装目录。

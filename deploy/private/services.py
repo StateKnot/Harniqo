@@ -1,0 +1,176 @@
+"""Private loopback data services. No bootstrap material in Compose or argv."""
+from http.client import HTTPSConnection
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import tempfile
+import time
+from uuid import UUID
+
+from bundle import require
+
+
+def prepare(root, site, write):
+    # Only the individual, read-only bind mounts are accessible to container UIDs.
+    require(not root.stat().st_mode & 0o077, 'private parent required')
+
+    def mounted(name, value):
+        write(root / name, value)
+        (root / name).chmod(0o444)
+
+    if 'objects' in site:
+        objects = site['objects']
+        bucket = objects['bucket']
+        identities = []
+        for name, actions in [('bootstrap', ['Admin']), ('assets', ['Read:'+bucket, 'Write:'+bucket, 'List:'+bucket])]:
+            cred = dict(accessKey=secrets.token_hex(12), secretKey=secrets.token_hex(32))
+            identities.append(dict(name=name, credentials=[cred], actions=actions))
+        mounted('s3.json', dict(identities=identities))
+        write(root/'assets.json', dict(endpoint='http://127.0.0.1:'+str(objects['port']), region='us-east-1',
+              bucket=bucket, accessKeyId=cred['accessKey'], secretAccessKey=cred['secretKey']))
+    if 'openbao' in site:
+        (root/'mcp').mkdir(mode=0o700)
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            key, cert = Path(tmp)/'key', Path(tmp)/'cert'
+            subprocess.run(['openssl', 'req', '-x509', '-days', '365', '-noenc', '-newkey', 'rsa:3072',
+                            '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost',
+                            '-keyout', key, '-out', cert], check=True, stderr=subprocess.DEVNULL)
+            mounted('bao.key', key.read_bytes())
+            mounted('bao.pem', cert.read_bytes())
+        mounted('bao.json', dict(api_addr=origin(site), cluster_addr='https://127.0.0.1:8201', disable_mlock=True,
+                storage=dict(raft=dict(path='/openbao/file', node_id='harniqo-private')),
+                listener=dict(tcp=dict(address='0.0.0.0:8200', tls_cert_file='/openbao/config/bao.pem',
+                                       tls_key_file='/openbao/config/bao.key'))))
+
+
+def compose(root, site, refs, action, project='harniqo-private-data'):
+    plan = dict(services={}, volumes={}, networks={})
+
+    def add(name, user, command, ports, data, mounts):
+        plan['volumes'][name] = {}
+        plan['networks'][name] = {}
+        volumes = [dict(type='volume', source=name, target=data)]
+        for filename, target in mounts.items():
+            volumes.append(dict(type='bind', source=str(root/filename), target=target,
+                                read_only=True, bind=dict(create_host_path=False)))
+        plan['services'][name] = dict(image=refs[name], restart='unless-stopped', user=user,
+                entrypoint=[command[0]], command=command[1:], ports=ports, networks=[name], volumes=volumes,
+                cap_drop=['ALL'], security_opt=['no-new-privileges:true'])
+
+    if 'objects' in site:
+        add('seaweed', '1000:1000', ['/usr/bin/weed', 'server', '-dir=/data', '-ip=127.0.0.1',
+            '-ip.bind=0.0.0.0', '-volume.max=8', '-s3', '-s3.port=8333', '-s3.config=/etc/seaweedfs/s3.json',
+            '-s3.autoCreateBucket=false'], [f"127.0.0.1:{site['objects']['port']}:8333"], '/data',
+            {'s3.json': '/etc/seaweedfs/s3.json'})
+        # The S3 socket is live before the master can allocate writable volumes.
+        plan['services']['seaweed']['healthcheck'] = dict(
+            test=['CMD-SHELL', 'curl -fsS --max-time 2 http://127.0.0.1:9333/cluster/status | '
+                  'grep -Eiq \'"isLeader"[[:space:]]*:[[:space:]]*true\''],
+            interval='2s', timeout='4s', retries=40)
+    if 'openbao' in site:
+        port = site['openbao']['port']
+        add('bao', '100:1000', ['/usr/bin/bao', 'server', '-config=/openbao/config/bao.json'],
+            [f'127.0.0.1:{port}:8200', f'[::1]:{port}:8200'], '/openbao/file',
+            {n: '/openbao/config/'+n for n in ('bao.json', 'bao.key', 'bao.pem')})
+    if plan['services']:
+        subprocess.run(['docker', 'compose', '--env-file', '/dev/null', '-p', project, '-f', '-', *action],
+                       input=json.dumps(plan).encode(), check=True,
+                       env={'PATH': '/usr/bin:/bin:/usr/local/bin', 'HOME': str(Path.home())})
+
+
+def origin(site):
+    return 'https://localhost:' + str(site['openbao']['port'])
+
+
+def request(root, site, path, token=None, body=None, method=None):
+    ctx = ssl.create_default_context(cafile=str(root/'bao.pem'))
+    conn = HTTPSConnection('localhost', site['openbao']['port'], timeout=15, context=ctx)
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['X-Vault-Token'] = token
+    try:
+        conn.request(method or ('GET' if body is None else 'POST'), '/v1/'+path,
+                     None if body is None else json.dumps(body), headers)
+        response = conn.getresponse()
+        require(response.status in (200, 204), f'OpenBao {path} returned {response.status}')
+        raw = response.read(1024*1024)
+        return json.loads(raw) if raw else {}
+    finally:
+        conn.close()
+
+
+def ready(root, site):
+    for _ in range(30):
+        try:
+            return request(root, site, 'sys/seal-status')
+        except (ConnectionError, TimeoutError):
+            time.sleep(1)
+    raise ValueError('OpenBao startup timeout')
+
+
+def initialize(root, site, custody):
+    require(custody.is_absolute() and custody.resolve() == custody and not custody.is_relative_to(root)
+            and custody.parent.stat().st_uid == os.getuid() and not custody.parent.stat().st_mode & 0o077,
+            'provide a new path on protected offline media')
+    require(not ready(root, site)['initialized'], 'already initialized')
+    custody.mkdir(mode=0o700)
+    # Persist the full response before splitting. Never retry an ambiguous init.
+    with (custody/'recovery.json').open('xb') as file:
+        result = request(root, site, 'sys/init', body=dict(secret_shares=5, secret_threshold=3), method='PUT')
+        file.write(json.dumps(result).encode())
+        file.flush()
+        os.fsync(file.fileno())
+    keys = result['keys_base64']
+    require(len(keys) == 5, 'unexpected key count, preserve offline recovery file')
+    for name, value in [('admin', result['root_token']), *[(f'share-{i+1}', k) for i, k in enumerate(keys)]]:
+        with (custody/name).open('xb') as file:
+            file.write((value+'\n').encode())
+            file.flush()
+            os.fsync(file.fileno())
+    (custody/'recovery.json').unlink()
+
+
+def scope(root):
+    profile = json.loads((root/'profile.json').read_bytes())
+    return 'secret/data/harniqo/mcp/'+'/'.join(str(UUID(profile[k])) for k in ('organizationId','projectId'))+'/'
+
+
+def check_access(root, site, store, gateway=False):
+    require(store['origin'] == origin(site) and store['ca'] == (root/'bao.pem').read_text()
+            and store['private_addresses'] == ['127.0.0.1', '::1'], 'wrong OpenBao connection')
+    path = scope(root)+'probe'
+    denied = 'secret/data/harniqo/mcp/other/probe'
+    result = request(root, site, 'sys/capabilities-self', store['token'], {'paths': [path, denied]})
+    expected = {'read', 'update'} if gateway else {'read', 'create', 'update'}
+    require(set(result[path]) == expected and result[denied] == ['deny'], 'wrong OpenBao scope')
+
+
+def provision(root, site, admin):
+    call = lambda path, body=None: request(root, site, path, admin, body)
+    mounts = call('sys/mounts')['data']
+    if 'secret/' not in mounts:
+        call('sys/mounts/secret', dict(type='kv', options=dict(version='2')))
+        call('secret/config', dict(max_versions=1, cas_required=True))
+        mounts = call('sys/mounts')['data']
+    kv = mounts['secret/']
+    require(kv['type'] == 'kv' and kv['options']['version'] == '2', 'expected KV v2')
+    cfg = call('secret/config')['data']
+    require(cfg['max_versions'] == 1 and cfg['cas_required'], 'expected single version with CAS')
+    for name, actions in [('api', ['create','read','update']), ('gateway', ['read','update'])]:
+        policy = 'harniqo-mcp-'+name
+        acl = {'path': {scope(root)+'*': {'capabilities': actions},
+                        'sys/capabilities-self': {'capabilities': ['update']}}}
+        call('sys/policies/acl/'+policy, {'policy': json.dumps(acl)})
+        auth = call('auth/token/create-orphan', dict(policies=[policy], no_default_policy=True,
+                    ttl='720h', renewable=False, display_name=policy))['auth']
+        store = dict(origin=origin(site), ca=(root/'bao.pem').read_text(),
+                     private_addresses=['127.0.0.1','::1'], token=auth['client_token'])
+        check_access(root, site, store, name == 'gateway')
+        target = root/'openbao.json' if name == 'api' else root/'gateway-openbao.json'
+        with tempfile.NamedTemporaryFile(dir=root, delete=False) as file:
+            file.write(json.dumps(store).encode())
+        os.replace(file.name, target)
+        print(f"{policy} TTL {auth['lease_duration']}s")

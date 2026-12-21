@@ -16,11 +16,15 @@ import tempfile
 NODE = 'node-v24.22.1-linux-x64'
 NODE_SHA = '6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6'
 CONFIGS = {
+    'seaweed': 'sha256:b39b5647985c72a7186fdefacffd024f7f2f5b3d94bcbff6a49cd0895fab3886',
+    'bao': 'sha256:7f2e615f18a78342c07a09b9079f90f1d43cd3e78dd29b577dd6dcf2b38b4b40',
     'postgres': 'sha256:7296f210ae81031ec955dbad9a67a84fe958572a2153b8d0826a647522904dc1',
     'identity': 'sha256:909341c6881cbf498410217bfafa3fc70b37a653dc5588befc7737ceb61974a4',
     'proxy': 'sha256:1ae82dcc4a34bcd976195b3c4c5a6b7e569505527a1e2a28c2101e032159a5c7',
 }
 IMAGES = {
+    'seaweed': 'chrislusf/seaweedfs@sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485',
+    'bao': 'openbao/openbao@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f',
     'postgres': 'postgres@sha256:67f41722b7a8cbdb868a44a4995c846eddfdc2973bccb291ce937dce88ad5675',
     'identity': 'quay.io/keycloak/keycloak@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41',
     'proxy': 'nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c',
@@ -143,7 +147,7 @@ def build(args):
             pip('download', '--dest', output / 'wheels', '--require-hashes', '--only-binary=:all:',
                 *(['--no-index', '--find-links', args.wheels.resolve(strict=True)] if args.wheels else
                   ['--index-url', 'https://pypi.org/simple']), '-r', repo / REQUIREMENTS)
-            names = list(IMAGES) if args.identity == 'standalone' else ['postgres']
+            names = list(IMAGES) if args.identity == 'standalone' else ['postgres', 'seaweed', 'bao']
         images = {k: export_image(output, k, args.offline) for k in names}
         shutil.copyfile(__file__, output / 'bundle.py')
         files = {str(p.relative_to(output)): digest(p) for p in sorted(output.rglob('*')) if p.is_file()}
@@ -164,7 +168,7 @@ def verify(folder, expected):
     require(meta['format'] == FORMAT and meta['node'] == NODE_SHA and
             re.fullmatch('[a-f0-9]{40}', meta['revision']) and meta['identity'] in ('standalone', 'external', 'runner'),
             'incompatible release')
-    names = {'standalone': set(IMAGES), 'external': {'postgres'}, 'runner': set()}[meta['identity']]
+    names = {'standalone': set(IMAGES), 'external': {'postgres', 'seaweed', 'bao'}, 'runner': set()}[meta['identity']]
     require(set(meta['images']) == names, 'wrong image inventory')
     for name, item in meta['images'].items():
         require(item['source'] == IMAGES[name] and item['config'] == CONFIGS[name] and

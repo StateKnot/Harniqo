@@ -14,6 +14,7 @@ import sys
 import tempfile
 from uuid import uuid4
 
+import services
 from bundle import FORMAT, IMAGES, require, verify_image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,7 @@ HTTP = 'harniqo-private-discovery.service'
 
 def validate(site, identity):
     fields = {'host', 'bind', 'httpPort', 'httpsPort', 'runnerPort', 'databasePort', 'identity', 'budget'}
-    require(isinstance(site, dict) and set(site) == fields, 'unexpected site fields')
+    require(isinstance(site, dict) and fields <= set(site) <= fields | {'objects', 'openbao'}, 'unexpected site fields')
     host = site['host']
     require(isinstance(host, str) and len(host) <= 253 and all(
         re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in host.split('.')), 'invalid host')
@@ -37,6 +38,14 @@ def validate(site, identity):
     ident = site['identity']
     require(identity in ('standalone', 'external') and ident['mode'] == identity, 'wrong release identity mode')
     ports = [site[k] for k in ('httpsPort', 'runnerPort', 'databasePort')]
+    if 'objects' in site:
+        objects = site['objects']
+        require(set(objects) == {'port','bucket'} and re.fullmatch('[a-z][a-z0-9-]{1,61}[a-z0-9]', objects['bucket']),
+                'invalid private bucket')
+        ports.append(objects['port'])
+    if 'openbao' in site:
+        require(set(site['openbao']) == {'port'}, 'invalid OpenBao fields')
+        ports.append(site['openbao']['port'])
     if site['httpPort'] is not None:
         ports.append(site['httpPort'])
     if identity == 'standalone':
@@ -118,6 +127,9 @@ def unit_files(site):
                  'WorkingDirectory=' + str(ROOT), f'ExecStart={NODE} {ROOT}/apps/control-plane/{program}.ts']
         if name == API:
             lines.append('StateDirectory=harniqo-private-api')
+            if 'openbao' in site:
+                lines.append(f'LoadCredential=openbao.json:{ADMIN}/openbao.json')
+                env['HARNIQO_MCP_CONSENT_DIRECTORY'] = '%d'
         for filename in sorted(set(creds.values())):
             lines.append(f'LoadCredential={filename}:{ADMIN}/{filename}')
         env.update({key: '%d/' + filename for key, filename in creds.items() if key})
@@ -159,8 +171,10 @@ def initialize(source, release):
             'use a protected input directory and an uninitialized site')
     site = json.loads(secure(source / 'site.json'))
     validate(site, release['identity'])
-    inputs = ['site.json', 'assets.json', 'api.pem', 'api.key', 'trust.pem', 'runner.pem', 'runner.key',
+    inputs = ['site.json', 'api.pem', 'api.key', 'trust.pem', 'runner.pem', 'runner.key',
               'runner-issuer.pem', 'runner-issuer.key', 'broker.key']
+    if 'objects' not in site:
+        inputs.append('assets.json')
     if release['identity'] == 'standalone':
         inputs += ['identity.pem', 'identity.key']
     with tempfile.TemporaryDirectory(dir=ADMIN.parent) as tmp:
@@ -171,6 +185,7 @@ def initialize(source, release):
         (temp / 'database.env').unlink()
         for name in inputs:
             write(temp / name, secure(source / name))
+        services.prepare(temp, site, write)
         settings(temp, site, release)
         probe(temp, 'local')
         if release['identity'] == 'standalone':
@@ -217,25 +232,71 @@ def compose(site, refs, action):
                 '-f', ROOT / 'deploy' / folder / 'compose.yaml', *action, env=env)
 
 
-def operate(action, release):
+def projection_unit(action):
+    # systemd 255 supports LoadCredential per file. Keep a generated drop-in
+    # separate from the immutable unit so a retired projection can be removed.
+    directory = UNITS/(API+'.d')
+    target = directory/'70-harniqo-mcp.conf'
+    marker = b'# managed by harniqo-private\n[Service]\n'
+    require(not directory.is_symlink() and not target.is_symlink(), 'unexpected drop-in link')
+    if directory.exists():
+        require(directory.stat().st_uid == os.getuid() and not directory.stat().st_mode & 0o022,
+                'insecure drop-in directory')
+    if target.exists():
+        require(target.is_file() and target.stat().st_uid == os.getuid() and target.read_bytes().startswith(marker),
+                'conflicting MCP drop-in')
+    if action == 'down':
+        target.unlink(missing_ok=True)
+        return
+    lines = []
+    for path in sorted((ADMIN/'mcp').iterdir()):
+        require(re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[1-9][0-9]*\.json', path.name),
+                'invalid MCP projection')
+        projection = json.loads(secure(path))
+        require(isinstance(projection, dict) and projection.get('token') is None, 'API projections cannot contain tokens')
+        lines.append(f'LoadCredential={path.name}:{path}\n')
+    if action == 'up':
+        directory.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as file:
+            file.write(marker + ''.join(lines).encode())
+        os.replace(file.name, target)
+
+
+def operate(action, release, input_path=None):
     require(ADMIN.resolve() == ADMIN and ADMIN.stat().st_uid == 0 and not ADMIN.stat().st_mode & 0o077,
             'insecure deployment directory')
     site = json.loads(secure(ADMIN / 'site.json'))
     validate(site, release['identity'])
     require(json.loads(secure(ADMIN / 'deployment.json')) == dict(revision=release['revision'], root=str(ROOT), site=site),
             'wrong release for this site')
+    if action.startswith('bao-'):
+        require('openbao' in site and input_path is not None, 'managed OpenBao and --input required')
+        if action == 'bao-init':
+            services.initialize(ADMIN, site, input_path)
+            return
+        secret = secure(input_path).decode().strip()
+        require(re.fullmatch('[!-~]{1,4096}', secret), 'invalid credential file')
+        if action == 'bao-unseal':
+            status = services.request(ADMIN, site, 'sys/unseal', body={'key': secret}, method='PUT')
+            print(json.dumps({'sealed': status['sealed'], 'progress': status['progress']}))
+        else:
+            services.provision(ADMIN, site, secret)
+        return
     units = unit_files(site)
     for name, content in units.items():
         target = UNITS / name
         require(not target.is_symlink() and (not target.exists() or (target.is_file() and target.stat().st_uid == 0 and
                 not target.stat().st_mode & 0o022 and target.read_bytes() == content)), 'conflicting unit')
     if action == 'down':
+        if 'openbao' in site:
+            projection_unit(action)
         for name in units:
             if (UNITS / name).exists():
                 execute('systemctl', 'disable', '--now', name)
                 (UNITS / name).unlink()
         execute('systemctl', 'daemon-reload')
         compose(site, IMAGES, ['down'])
+        services.compose(ADMIN, site, IMAGES, ['down'])
         return
     for name in ('assets.json', 'api.key', 'runner.key', 'runner-issuer.key', 'broker.key', 'admin.password',
                  'discovery.json', 'workbench.json', 'seed.json', 'trust.pem'):
@@ -244,15 +305,33 @@ def operate(action, release):
         secure(ADMIN / 'identity.key')
     probe(ADMIN, 'local')
     refs = references(release)
+    services.compose(ADMIN, site, refs, ['config', '-q'])
+    start = ['up', '-d', '--pull', 'never', '--no-build', '--wait', '--wait-timeout', '240']
+    if action in ('services', 'up'):
+        services.compose(ADMIN, site, refs, start)
+        if 'objects' in site:
+            probe(ADMIN, 'objects')
+        if 'openbao' in site:
+            status = services.ready(ADMIN, site)
+            print(json.dumps({k: status[k] for k in ('initialized', 'sealed')}))
+        if action == 'services':
+            return
+    if 'openbao' in site and action != 'check':
+        require(not services.ready(ADMIN, site)['sealed'], 'initialize and unseal OpenBao before up')
+        services.check_access(ADMIN, site, json.loads(secure(ADMIN/'openbao.json')))
+        services.check_access(ADMIN, site, json.loads(secure(ADMIN/'gateway-openbao.json')), True)
+    if 'openbao' in site:
+        projection_unit(action)
     compose(site, refs, ['config', '-q'])
     if action == 'check':
         return
     if action == 'diagnose':
+        services.compose(ADMIN, site, refs, ['ps'])
         compose(site, refs, ['ps'])
         execute('systemctl', 'is-active', *units)
         probe(ADMIN, 'live')
         return
-    compose(site, refs, ['up', '-d', '--pull', 'never', '--no-build', '--wait', '--wait-timeout', '240'])
+    compose(site, refs, start)
     probe(ADMIN, 'dependencies')
     bootstrap = [NODE, ROOT / 'deploy/workbench/bootstrap.mjs', ADMIN]
     execute(*bootstrap, ADMIN / 'seed.json')
@@ -283,7 +362,8 @@ def operate(action, release):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['init', 'check', 'up', 'down', 'diagnose'])
+    parser.add_argument('action', choices=['init', 'check', 'services', 'bao-init', 'bao-unseal',
+                                           'bao-provision', 'up', 'down', 'diagnose'])
     parser.add_argument('--input', type=Path)
     args = parser.parse_args()
     require(os.getuid() == 0 and ROOT.is_relative_to('/opt') and re.fullmatch('/[a-zA-Z0-9_./-]+', str(ROOT)),
@@ -298,7 +378,7 @@ def main():
             require(args.input is not None, 'input directory required')
             initialize(args.input, release)
         else:
-            operate(args.action, release)
+            operate(args.action, release, args.input)
 
 
 if __name__ == '__main__':

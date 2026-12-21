@@ -5,6 +5,8 @@
   "httpsPort": 10051,
   "databasePort": 10052,
   "runnerPort": 10068,
+  "objects": {"port": 10090, "bucket": "harniqo-private"},
+  "openbao": {"port": 10091},
   "identity": {
     "mode": "standalone",
     "port": 10055,
