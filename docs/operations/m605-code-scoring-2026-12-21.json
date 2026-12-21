@@ -1,0 +1,26 @@
+{
+  "task": "M6-05",
+  "source": "fd75a07e9672b349752335347c9379ca4237d492",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "维护者可导入最多 8 组私有输入与预期输出，新实验固定代码评分程序和规则。专用评分 VM 内每个用例单独启动受限 Python 3.12 进程。实验页按序显示通过、输出不符、运行出错、执行超时和输出超限。隔离启动异常单列。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、Linux ARM64 CPython 3.12.10 与临时 PostgreSQL 17.11 下，契约、类型、Electron、工作台及合成程序测试通过。",
+    "只读无网、非 root 的原生 ARM64 Linux 容器运行实际 Python 评分程序。6 项检查覆盖四个桌面示例用例、标准输入输出、独立解释器、资源限制和启动异常。Rosetta 的 amd64 容器在内存限制下失败，未作为原生 x86_64 验收。",
+    "499 个契约样例，20 个 Supervisor 和 5 个评分资源检查通过。Electron 隔离窗口使用受控进度验证示例导入与逐项展示。临时 PostgreSQL 的受控回执覆盖规则固定、隐藏输入不回传、伪造结果拒绝和进度读取。预算与暂停恢复回归固定目标运行后通过。"
+  ],
+  "private_report_sha256": {
+    "m605-code-contract.json": "61cd3d344681971646788f6e43a1963880d94e2cd6dfc1d7967485dc01fd9579",
+    "m605-code2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-code-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-code-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m605-code-db2.log": "7ca4084a89efb8f960f56028bf917aea4fe3cdaf01b3bbc44ad8627d56264296",
+    "m605-code-linux1.log": "e97e3edf106236f0102390b7941b6207e9d78b3aa9b9a69bad8bdadf70c09853",
+    "m605-code-runner.log": "f5dcd4725f7f76176f54aebfc046c26cd604aafdbe967617364236babf4bf075",
+    "m605-code-slots.log": "381009e828fc2ed926fca90b437a75564a58d6180673d796466d92b37fd67659"
+  },
+  "remaining": [
+    "当前代码用例为 Python 3.12 单文件标准输入输出。真实 Harness、x86_64 评分 VM、受限环境、停机恢复、隔离与容量待集中验收。",
+    "浏览器目标状态、模型与人工评审、完整证据及费用归属仍须开发。"
+  ]
+}
