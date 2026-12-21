@@ -1,0 +1,23 @@
+{
+  "task": "M5-05",
+  "source": "9142c7d0640eacb72f681c84cee566c8af1a0b8f",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "项目维护者可从候选发布版本化预设，操作员用个人部署与输入引用指定版本，预览并保存副本或确认按原快照重跑。新对比保留来源，重复提交使用同一回执。项目读者可导出带运行身份、内容哈希和计量信息的 JSON 摘要，服务端记录签发。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 两端类型检查、437 项契约样例、44 项工作台与附件测试、隔离 Electron 控件、本机 PostgreSQL 17.11 HTTPS 回归通过。",
+    "受控执行端，无真实模型调用。覆盖并发版本冲突、重复提交、全新运行身份、跨项目拒绝、只读导出和桌面拒写含额外字段的报告。"
+  ],
+  "private_report_sha256": {
+    "m505-reuse.json": "1e9fde6a56a19c78574166fdd1d88ad7463061b3594e0f46e16acc4ac0a194f9",
+    "m505-reuse-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m505-reuse.json": "190d1a8aa91083e5b03660d94463fafa9ee78e145ecacbbc45bf840e8f0ade77",
+    "m505-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m505-ui.log": "4740c95adb7623bb830c51fad1cb45eca3a05b1d47ef8f26392bc6d9cf1309af",
+    "m505-unit.log": "661f990e82e2e3eee8e86bec884a2863747324a11f94e7af3dd118ae56c0dc9d"
+  },
+  "remaining": [
+    "11 服务器 SSH 局域网和 FRP 均超时，未同步运行环境或执行迁移 083。",
+    "集中验收需三端安装版、正式 Harness 和真实模型，核对原始事件、文件、费用、导出及重跑前后身份。"
+  ]
+}
