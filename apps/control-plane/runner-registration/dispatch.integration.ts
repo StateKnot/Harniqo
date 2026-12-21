@@ -229,6 +229,6 @@ export async function verifyDispatchRecovery(env: Setup) {
   assert.equal(receipt.output_sha256,createHash('sha256').update(output).digest('hex'));
   assert.equal((await env.history(bound.runId)).output?.text,output);
   assert.doesNotMatch(JSON.stringify(receipt),/已完成/);
-  await verifyGrading(owner,bound.runId,bound.attemptId);
+  await verifyGrading(owner,bound.runId,bound.attemptId,{runner,fp,epoch,build,policy});
   console.log(JSON.stringify({scope:'Harbor Runner result',outputVerified:true,receipt:receipt.schema_version}));
 }

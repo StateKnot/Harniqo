@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {createHash,randomUUID} from 'node:crypto';
+import {claimVerification,verificationMaterial,finishVerification,type GradingRunner} from '../runner-registration/verification.ts';
+import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import type {Pool} from 'pg';
 import {contractValidator} from '@harniqo/contracts/validation';
@@ -22,11 +23,44 @@ function grade(data:object,bytes=Buffer.alloc(0)){
   return report;
 }
 
-export async function verifyGrading(db:Pool,runId:string,attemptId:string){
-  const {rows}=await db.query(`SELECT id,trial_id,harniqo.verification_material(id) AS material
+export async function verifyGrading(db:Pool,runId:string,attemptId:string,candidate:GradingRunner){
+  const {rows}=await db.query(`SELECT id,trial_id,organization_id,project_id,verifier_revision_id
     FROM harniqo.verification_attempts WHERE run_id=$1`,[runId]);
   assert.equal(rows.length,1);
-  const {id,trial_id:trial,material}=rows[0];
+  const {id,trial_id:trial,organization_id:org,project_id:project,verifier_revision_id:revision}=rows[0];
+  const key=randomBytes(32),issuer=sha(key),keys=new Map([[issuer,key]]);
+  const req=randomUUID(),resource=randomUUID();
+  const verifier={...candidate,fp:sha(randomBytes(32))};
+  const register=async()=> (await db.query(`INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,
+    pool_id,platform_epoch,max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,
+    last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
+    VALUES($1,$2,$3,$4,$5,1,$6,$7,'grading fixture',clock_timestamp()+interval '5 minutes',gen_random_uuid(),
+      $6,$8,$9,1,clock_timestamp()+interval '60 seconds') RETURNING runner_id`,
+    [org,project,randomUUID(),randomUUID(),candidate.epoch,sha(randomBytes(32)),verifier.fp,candidate.build,candidate.policy])).rows[0].runner_id;
+  const bind=(rid:string)=>db.query(`INSERT INTO harniqo.verification_slots(resource_id,workspace_id,runner_id,
+    revision_id,template_id,configuration_sha256,issuer_id,recovery_generation) VALUES($1,$2,$3,$4,'grading',$5,$6,1)`,
+    [resource,randomUUID(),rid,revision,sha(randomBytes(32)),issuer]);
+  const previous=(await db.query('SELECT runner_id FROM harniqo.runner_registrations WHERE fingerprint=$1',[candidate.fp])).rows[0].runner_id;
+  await assert.rejects(bind(previous),{code:'HQ409'});
+  await bind(await register());
+  await assert.rejects(claimVerification(candidate,req,resource,keys),{code:'42501'});
+  await assert.rejects(verificationMaterial(verifier,id),{code:'42501'});
+  const [reservation,replay]=await Promise.all([claimVerification(verifier,req,resource,keys),claimVerification(verifier,req,resource,keys)]);
+  assert.ok(reservation);
+  assert.deepEqual(replay,reservation);
+  assert.equal(await claimVerification(verifier,randomUUID(),resource,keys),null);
+  await assert.rejects(verificationMaterial(candidate,id),{code:'42501'});
+  await assert.rejects(verificationMaterial(verifier,attemptId),{code:'42501'});
+  const material=await verificationMaterial(verifier,id);
+  const {signature:_,issued_at,expires_at:__,...claims}=reservation.broker_lease.claims;
+  assert.equal(claims.attempt_id,id);
+  const stop=(method:string,change:object={})=>{
+    const payload={...claims,attempt_id:id,confirmed_at:Number(issued_at)+1,method,...change};
+    const signature=createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+      .update(JSON.stringify(payload,Object.keys(payload).sort())).digest('hex');
+    return {...payload,signature};
+  };
+  const proof=stop('libvirt_absent_after_confirmed_start');
   assert.ok(ownerValid(material.owner));
   assert.deepEqual(material.owner,{kind:'verification_attempt',trial_id:trial,verification_attempt_id:id});
   assert.equal(material.agent_attempt_id,attemptId);
@@ -76,10 +110,17 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string){
     assert.deepEqual(error,corrupt.result);
     assert.equal((await tx.query('SELECT state FROM harniqo.runs WHERE id=$1',[runId])).rows[0].state,'succeeded');
   } finally {await tx.query('ROLLBACK');tx.release();}
-  assert.deepEqual(await Promise.all([save(report),save(report)]),[report.result,report.result]);
-  await assert.rejects(save(corrupt),{code:'HQ409'});
+  const finish=(payload=report,stopped=proof)=>finishVerification(verifier,id,stopped,payload,keys);
+  await assert.rejects(finish(report,{...proof,signature:'0'.repeat(64)}),{code:'42501'});
+  await assert.rejects(finish(report,stop(proof.method,{resource_id:randomUUID()})),{code:'HQ409'});
+  await assert.rejects(finish(report,stop('libvirt_absent_without_dispatch')),{code:'HQ409'});
+  await assert.rejects(finishVerification(candidate,id,proof,report,keys),{code:'42501'});
+  assert.deepEqual(await Promise.all([finish(),finish()]),[report.result,report.result]);
+  await assert.rejects(finish(corrupt),{code:'HQ409'});
+  await assert.rejects(verificationMaterial(verifier,id),{code:'42501'});
+  await assert.rejects(claimVerification(verifier,req,resource,keys),{code:'HQ410'});
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:2,ownerIsolated:true,
+  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:2,separateRunnerRole:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }
