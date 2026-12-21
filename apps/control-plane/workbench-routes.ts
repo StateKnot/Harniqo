@@ -1,3 +1,5 @@
+import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
+import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
 import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
 import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
@@ -52,6 +54,8 @@ const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'drainin
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
+const validateDataset=contractValidator<DatasetImport>('DatasetImport');
+const validatePublishDataset=contractValidator<PublishDataset>('PublishDataset');
 const validatePreset=contractValidator<PublishComparisonPreset>('PublishComparisonPreset');
 const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string;origin?:ComparisonOrigin}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
@@ -97,6 +101,11 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  EvaluationProjects:contractValidator('EvaluationProjects'),
+  DatasetPage:contractValidator('DatasetPage'),
+  DatasetDetail:contractValidator('DatasetDetail'),
+  DatasetPreview:contractValidator('DatasetPreview'),
+  DatasetVersion:contractValidator('DatasetVersion'),
   ComparisonPreset: contractValidator('ComparisonPreset'),
   ComparisonPresets: contractValidator('ComparisonPresets'),
   ComparisonReport: contractValidator('ComparisonReport'),
@@ -453,6 +462,29 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployment-projects', async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit));
+  });
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/evaluation-projects',async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'EvaluationProjects',await evaluationProjects(db,principal(request),cursor,limit));
+  });
+  const datasets=projectRoute+'/datasets';
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(datasets,async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'DatasetPage',await listDatasets(db,scopeFor(principal(request),request.params),cursor,limit));
+  });
+  server.get<{Params:RouteParams}>(datasets+'/:datasetId',async(request,reply)=>{
+    return sendContract(reply,'DatasetDetail',await readDataset(db,scopeFor(principal(request),request.params),identifier(request.params.datasetId)));
+  });
+  server.post<{Params:RouteParams}>(datasets+'/preview',{bodyLimit:1048576},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    idempotencyKey(request);
+    if(!validateDataset(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'DatasetPreview',await previewDataset(db,scope,request.body));
+  });
+  server.post<{Params:RouteParams}>(datasets,{bodyLimit:1052672},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validatePublishDataset(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'DatasetVersion',await publishDataset(db,scope,idempotencyKey(request),request.body));
   });
   server.post<{Params:RouteParams}>(projectRoute+'/comparisons/preview',{bodyLimit:524288},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);

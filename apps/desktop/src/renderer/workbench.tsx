@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
@@ -494,6 +495,7 @@ export function Workbench() {
       </div>
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
+      <Datasets errorMessage={errorMessage}/>
       <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />

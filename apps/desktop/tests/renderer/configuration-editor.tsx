@@ -5,6 +5,7 @@ import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, De
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
+import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
 import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
@@ -315,7 +316,8 @@ async function run() {
   const artifacts = await compareArtifacts();
   const tasks = await taskCenter();
   const comparisons=await configureComparison();
-  return { retired, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const datasets=await configureDatasets();
+  return { retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -1294,6 +1296,70 @@ async function configureComparison() {
   revoked=true;
   click('刷新执行状态');
   await until('revoke view',()=>textIncludes('已不可访问')&&!textIncludes('answer from A')&&!textIncludes('saved task'));
+  tree.unmount();
+  return true;
+}
+async function configureDatasets() {
+  const tree=createRoot(root);
+  const other=crypto.randomUUID();
+  const digest='d'.repeat(64);
+  const ident={organization_id:member,project_id:projectId};
+  const v={...ident,name:'Harniqo Starter 20',license:'MIT',confidential:false,previous_id:null,version:1,
+    task_count:20,sha256:digest};
+  const published={...v,id:runtimeId,created_at:'2026-12-21T00:00:00.000Z',author_id:member};
+  let exists=false;
+  let retries=0;
+  const extra:Partial<DesktopInterface>={
+    dataset:async action=>{
+      if(action.action==='projects') return {ok:true,directory:{items:[{...ident,can_publish:true,can_submit:true},
+        {...ident,project_id:other,can_publish:false,can_submit:false}],next_cursor:null}};
+      if(action.action==='list') return {ok:true,page:{items:action.projectId===other?
+        [{...published,name:'Protected',confidential:true,project_id:other}]:[],next_cursor:null}};
+      if(action.action==='read') return {ok:true,detail:{version:{...published,name:'Protected',confidential:true,project_id:other},tasks:null}};
+      if(action.action==='preview') {
+        const data=JSON.parse(action.json) as import('@harniqo/client/runtime').DatasetImport;
+        if(data.tasks.length!==20 || data.tasks.filter(t=>t.files.length).length!==5) throw Error('starter tasks');
+        const tasks=data.tasks.map(({files,verifier,...t})=>({...t,files:files.map(({base64,...f})=>f),
+          verifier:verifier.kind,input_sha256:digest,verifier_sha256:digest}));
+        return {ok:true,preview:{...v,tasks,existing_id:exists?runtimeId:null}};
+      }
+      if(action.projectId!==projectId||action.digest!==digest) throw Error('wrong preview');
+      if(++retries===1) return {ok:false,error:'interrupted'};
+      exists=true;
+      return {ok:true,published};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Datasets errorMessage={code=>code}/>);
+  await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
+  root.querySelector<HTMLElement>('.datasets > summary')!.click();
+  await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
+  const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入 20 项示例');
+  await until('starter data',()=>!!root.querySelector('textarea')?.value.includes('Harniqo Starter 20'));
+  click('校验并预览');
+  await until('dataset review',()=>textIncludes('orders.txt') && !!publish()?.disabled);
+  const sample=root.querySelector<HTMLSelectElement>('.datasets article select')!;
+  sample.value='1';
+  sample.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('dataset sample switch',()=>textIncludes('inventory.txt'));
+  root.querySelector<HTMLInputElement>('.datasets input[type=checkbox]')!.click();
+  await until('rights confirmed',()=>publish()?.disabled===false);
+  click('发布任务集 v1');
+  await until('lost publication receipt',()=>textIncludes('interrupted'));
+  click('发布任务集 v1');
+  await until('saved dataset',()=>textIncludes('已发布 Harniqo Starter 20') && !publish() && root.querySelector('textarea')?.value==='');
+  click('载入 20 项示例');
+  await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
+  click('校验并预览');
+  await until('repeat import',()=>textIncludes('无需重复发布') && !publish());
+  const project=root.querySelector<HTMLSelectElement>('.datasets select')!;
+  project.value=other;
+  project.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('read-only dataset',()=>textIncludes('Protected')&&!textIncludes('Harniqo Starter 20')&&!root.querySelector('textarea'));
+  root.querySelector<HTMLButtonElement>('.datasets .comparison-history button')!.click();
+  await until('confidential content hidden',()=>textIncludes('该版本保密') && !textIncludes('orders.txt'));
+  if(retries!==2) throw Error('unexpected write');
   tree.unmount();
   return true;
 }

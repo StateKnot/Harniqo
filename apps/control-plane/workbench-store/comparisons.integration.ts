@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { verifyDatasets } from './datasets.integration.ts';
 import { runFromManifest } from './execution-manifest.ts';
 import type { ComparisonReport,ComparisonPreset,ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
@@ -273,10 +274,12 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal(recent.metrics[1]!.tool_starts,25);
     assert.equal(recent.metrics[1]!.startup_ms,null);
     assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
+    const checkDatasetMember=await verifyDatasets(env,project);
     const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
       SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
     try {
+      await checkDatasetMember();
       assert.equal(await directory(other),true);
       const visible=await analysis(other);
       const exported=await http(reportPath,other);
@@ -296,6 +299,7 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       assert.equal((await http(reviews,other,review,randomUUID())).status,403);
       await db.query('UPDATE harniqo.project_memberships SET can_submit=true WHERE project_id=$1 AND principal_id=$2',
         [project,viewer.rows[0].principal_id]);
+      await checkDatasetMember();
       const operator=await http(reviews,other,review,randomUUID());
       assert.equal(operator.status,200);
       assert.equal((await operator.json() as ComparisonReview).author_id,viewer.rows[0].principal_id);

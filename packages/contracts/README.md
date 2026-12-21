@@ -227,3 +227,34 @@ GET the collection with optional `cursor` and `limit` or GET `/{comparison_id}` 
 GET `/{comparison_id}/execution` on the comparison collection returns `ComparisonProgress`. An empty list means the plan has never been started. Candidates remain in the original order. The root session identifies the candidate. The assigned session is an isolated workspace. A Run ID appears only after successful admission.
 
 POST to the same path with an idempotency key and `ComparisonCommand`. Send `action=start` and the reviewed snapshot digest to start once. Send `action=cancel` with that digest and the selected `root_id` to cancel one candidate. Both commands return current progress on replay. Reusing a key for another action fails. Only the creator with current submission rights may control the execution. Project readers can inspect progress. `stopping` and `reconciling` remain nonterminal.
+## 任务集导入与发布
+
+从 `GET /v1/workbench/evaluation-projects` 读取当前组织的可读项目和授权。以下路径均相对于 `/v1/organizations/{organization_id}/projects/{project_id}`。两个 POST 均需要 `Idempotency-Key`。预览和发布只对项目维护者开放。
+
+1. `POST /datasets/preview` 接收 `DatasetImport`，校验内容后返回任务摘要、拟发布版本、上个版本 ID 和完整内容哈希。预览不创建版本。
+2. `POST /datasets` 提交原始 `dataset` 和预览返回的 `sha256`、`previous_id`。同一项目导入相同内容返回原版本，包括曾经发布的旧版。相同名称下的修改创建后继版本，改名创建新的版本序列。并发提交不同内容时，落后的一方需重新预览。响应丢失时用相同请求键及内容重试。
+3. `GET /datasets` 按发布时间倒序分页。`GET /datasets/{dataset_id}` 查看指定版本的任务样本。项目读者可见名称、许可、任务数、版本、发布身份、保密标记和内容哈希。保密版本对非维护者返回 `tasks: null`。避免在名称和许可字段包含业务数据。修改保密设置只影响新版本。
+
+### 导入样例
+
+```json
+{
+  "name": "示例计算",
+  "license": "MIT",
+  "confidential": false,
+  "tasks": [
+    {
+      "id": "sum",
+      "prompt": "计算 15 加 7，只返回整数。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "去除首尾空白后与预期文本完全相同。",
+      "verifier": { "kind": "exact_text", "expected": "22" }
+    }
+  ]
+}
+```
+
+客户端单个文件上限为 1 MiB，使用 UTF-8。任务数为 1 到 500，同一任务集内 ID 唯一。每项最多 16 个输入文件，填写 `filename`、`size_bytes`、`sha256` 和标准带填充的 `base64`。文件名不能含路径或在规范化、忽略大小写后重名。哈希基于原始字节。输入摘要固定指令和有序文件元数据，评分摘要固定成功条件与评分规则。完整内容摘要还覆盖名称、许可、保密标记、任务顺序和审批要求。所有对象键按 UTF-16 代码单元升序排列，紧凑 JSON 的 UTF-8 字节计算 SHA-256。
+
+`exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。其他评分类型为 `code`、`file`、`browser`、`judge`、`human`，提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回评分材料、标准答案或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。

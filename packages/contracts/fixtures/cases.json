@@ -10025,6 +10025,240 @@
         "kind": "preset"
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "dataset-import",
+      "schema": "DatasetImport",
+      "valid": true,
+      "instance": {
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": {
+              "kind": "exact_text",
+              "expected": "5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dataset-publish",
+      "schema": "PublishDataset",
+      "valid": true,
+      "instance": {
+        "dataset": {
+          "name": "Arithmetic",
+          "license": "MIT",
+          "confidential": true,
+          "tasks": [
+            {
+              "id": "sum",
+              "prompt": "2+3",
+              "files": [],
+              "require_approval": false,
+              "success_condition": "Only the sum",
+              "verifier": {
+                "kind": "exact_text",
+                "expected": "5"
+              }
+            }
+          ]
+        },
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "previous_id": null
+      }
+    },
+    {
+      "id": "dataset-no-terms",
+      "schema": "DatasetImport",
+      "valid": false,
+      "instance": {
+        "name": "Arithmetic",
+        "license": " ",
+        "confidential": true,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": {
+              "kind": "exact_text",
+              "expected": "5"
+            }
+          }
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "dataset-verifier",
+      "schema": "DatasetImport",
+      "valid": false,
+      "instance": {
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": {
+              "kind": "code"
+            }
+          }
+        ]
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "dataset-hidden",
+      "schema": "DatasetDetail",
+      "valid": true,
+      "instance": {
+        "version": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000001",
+          "name": "Arithmetic",
+          "license": "MIT",
+          "confidential": true,
+          "version": 1,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "task_count": 1,
+          "previous_id": null,
+          "id": "00000000-0000-4000-8000-000000000001",
+          "author_id": "00000000-0000-4000-8000-000000000001",
+          "created_at": "2026-12-21T00:00:00.000Z"
+        },
+        "tasks": null
+      }
+    },
+    {
+      "id": "dataset-exposed",
+      "schema": "DatasetPreview",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000001",
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "version": 1,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task_count": 1,
+        "previous_id": null,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": "exact_text",
+            "input_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "verifier_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "expected": "5"
+          }
+        ],
+        "existing_id": null
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "dataset-preview",
+      "schema": "DatasetPreview",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000001",
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "version": 1,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task_count": 1,
+        "previous_id": null,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": "exact_text",
+            "input_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "verifier_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "existing_id": null
+      }
+    },
+    {
+      "id": "dataset-path",
+      "schema": "DatasetImport",
+      "valid": false,
+      "instance": {
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [
+              {
+                "filename": "../a",
+                "size_bytes": 1,
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "base64": "YQ=="
+              }
+            ],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": {
+              "kind": "exact_text",
+              "expected": "5"
+            }
+          }
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "dataset-page",
+      "schema": "DatasetPage",
+      "valid": true,
+      "instance": {
+        "items": [
+          {
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "project_id": "00000000-0000-4000-8000-000000000001",
+            "name": "Arithmetic",
+            "license": "MIT",
+            "confidential": true,
+            "version": 1,
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "task_count": 1,
+            "previous_id": null,
+            "id": "00000000-0000-4000-8000-000000000001",
+            "author_id": "00000000-0000-4000-8000-000000000001",
+            "created_at": "2026-12-21T00:00:00.000Z"
+          }
+        ],
+        "next_cursor": null
+      }
     }
   ]
 }

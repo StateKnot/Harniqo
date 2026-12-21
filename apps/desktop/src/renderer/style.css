@@ -236,3 +236,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison-reuse input:not([type="checkbox"]), .comparison-reuse textarea { display: block; width: 100%; padding: 10px; font: inherit; border: 1px solid #87969f; border-radius: 6px; }
 .comparison select { max-width: 100%; }
 .comparison fieldset button { margin: 8px 6px 8px 0; }
+.datasets label {display:block;margin:12px 0;}
+.datasets textarea {width:100%;box-sizing:border-box;font-family:monospace;}
+.datasets select,.datasets input[type=file] {max-width:100%;margin-left:8px;}
+.datasets pre {overflow-wrap:anywhere;max-height:12em;overflow:auto;}
+.datasets [role=status]:empty {display:none;}
+.datasets fieldset,.datasets article {margin-top:14px;}
+.datasets {overflow-wrap:anywhere;}

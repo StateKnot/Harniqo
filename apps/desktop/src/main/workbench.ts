@@ -1,7 +1,9 @@
 import { validComparisonReport,validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
 import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
-import type { ComparisonResult } from '../shared/interface';
+import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
+  validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
+import type { DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -792,6 +794,8 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
+  private evaluationScopes=new Map<string,EvaluationProject>();
+  private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
   private openedComparisons=new Map<string,{saved:Comparison;progress?:ComparisonProgress;canReview?:boolean;canPublish?:boolean;copy?:ComparisonPlan}>();
   private comparisonPreview:ComparisonPlan|undefined;
@@ -848,6 +852,8 @@ export class DesktopWorkbench {
     this.files.close();
     this.accessToken = '';
     this.openedComparisons.clear();
+    this.evaluationScopes.clear();
+    this.datasetDraft=undefined;
     this.comparisonScopes.clear();
     this.presetPage.clear();
     this.comparisonPin=undefined;
@@ -942,6 +948,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
+      if (path.endsWith('/datasets') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('dataset_changed');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
       if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
@@ -1915,6 +1922,74 @@ export class DesktopWorkbench {
       seen.add(id);
     }
     command.snapshotId = identifier(snapshot.id);
+  }
+
+  dataset(value:unknown):Promise<WorkspaceResult<DatasetResult>> {
+    return this.result<DatasetResult>(async()=>{
+      const invalid=()=>new WorkbenchError('invalid_workbench_input');
+      const bad=()=>new WorkbenchError('invalid_workbench_response');
+      const request=object(value);
+      if(request.action==='projects') {
+        this.datasetDraft=undefined;
+        this.evaluationScopes.clear();
+        const query=directoryQuery(request.cursor??undefined);
+        await this.negotiate();
+        const directory=await this.request('/v1/workbench/evaluation-projects?'+query,200);
+        if(!validEvaluationProjects(directory)) throw bad();
+        directoryCursor(request.cursor,directory.items.map(p=>p.project_id),directory.next_cursor);
+        this.evaluationScopes=new Map(directory.items.map(p=>[p.project_id,p]));
+        return {directory};
+      }
+      const scope=typeof request.projectId==='string'?this.evaluationScopes.get(request.projectId):undefined;
+      if(!scope) throw invalid();
+      const path=projectPath(scope)+'/datasets';
+      const scoped=(v:{project_id:string;organization_id:string})=>projectPath(v)===projectPath(scope);
+      if(request.action==='list') {
+        const page=await this.request(path+'?'+directoryQuery(request.cursor??undefined),200);
+        if(!validDatasetPage(page)||!page.items.every(scoped)||
+          (page.next_cursor!==null && page.next_cursor!==page.items.at(-1)?.id)) throw bad();
+        return {page};
+      }
+      if(request.action==='read') {
+        if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
+        const detail=await this.request(path+'/'+request.id,200);
+        if(!validDatasetDetail(detail)||!scoped(detail.version)||detail.version.id!==request.id
+          || (detail.tasks && (detail.tasks.length!==detail.version.task_count ||
+            (detail.version.confidential&&!scope.can_publish)))) throw bad();
+        return {detail};
+      }
+      if(!scope.can_publish) throw new WorkbenchError('access_denied');
+      const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
+        headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
+      if(request.action==='preview') {
+        this.datasetDraft=undefined;
+        if(typeof request.json!=='string'||Buffer.byteLength(request.json)>1048576) throw invalid();
+        let dataset:unknown;
+        try {dataset=JSON.parse(request.json);} catch {throw invalid();}
+        if(!validDatasetImport(dataset)) throw invalid();
+        const preview=await post('/preview',dataset,randomUUID());
+        if(!validDatasetPreview(preview)||!scoped(preview)||preview.name!==dataset.name
+          || preview.license!==dataset.license || preview.confidential!==dataset.confidential
+          || preview.task_count!==dataset.tasks.length || preview.tasks.length!==dataset.tasks.length) throw bad();
+        for(const [i,task] of dataset.tasks.entries()) {
+          const {verifier,files,...rest}=task;
+          const {input_sha256:_,verifier_sha256:__,...sample}=preview.tasks[i]!;
+          if(!isDeepStrictEqual(sample,{...rest,verifier:verifier.kind,files:files.map(({base64:_,...file})=>file)})) throw bad();
+        }
+        if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
+        this.datasetDraft={preview,dataset,key:randomUUID()};
+        return {preview};
+      }
+      const draft=this.datasetDraft;
+      if(request.action!=='publish'||!draft||!scoped(draft.preview)||request.digest!==draft.preview.sha256) throw invalid();
+      const {tasks:_,existing_id,...expected}=draft.preview;
+      const published=await post('',{dataset:draft.dataset,sha256:expected.sha256,previous_id:expected.previous_id},draft.key);
+      if(!validDatasetVersion(published)) throw bad();
+      const {id,created_at,author_id,...actual}=published;
+      if((existing_id && existing_id!==id)||!isDeepStrictEqual(actual,expected)) throw bad();
+      if(this.datasetDraft===draft) this.datasetDraft=undefined;
+      return {published};
+    });
   }
 
   comparison(deploymentId:unknown,value:unknown,picker?:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<ComparisonResult>> {

@@ -28,6 +28,20 @@ export interface RuntimeInfo extends BuildInfo {
 
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
+export type DatasetAction =
+  | {action:'projects';cursor:string|null}
+  | {action:'list';projectId:string;cursor:string|null}
+  | {action:'read';projectId:string;id:string}
+  | {action:'preview';projectId:string;json:string}
+  | {action:'publish';projectId:string;digest:string};
+export type DatasetResult =
+  | {directory:import('@harniqo/client/runtime').EvaluationProjects}
+  | {page:import('@harniqo/client/runtime').DatasetPage}
+  | {detail:import('@harniqo/client/runtime').DatasetDetail}
+  | {preview:import('@harniqo/client/runtime').DatasetPreview}
+  | {published:import('@harniqo/client/runtime').DatasetVersion};
+export const DATASET_CHANNEL='harniqo:dataset';
+
 export type ComparisonAction =
   | {action:'presets';id?:string;cursor:string|null}
   | {action:'publish';id:string;rootId:string;name:string;previousId:string|null;key:string}
@@ -59,6 +73,7 @@ export type ComparisonResult =
 export const COMPARISON_CHANNEL='harniqo:comparison';
 
 export interface DesktopInterface {
+  readonly dataset:(action:DatasetAction)=>Promise<WorkspaceResult<DatasetResult>>;
   readonly comparison:(deploymentId:string,action:ComparisonAction)=>Promise<WorkspaceResult<ComparisonResult>>;
   readonly getRuntimeInfo: () => Promise<RuntimeInfo>;
   readonly probePlatform: (origin: string) => Promise<PlatformProbe>;

@@ -10270,6 +10270,627 @@
         "items"
       ],
       "additionalProperties": false
+    },
+    "DatasetImport": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "\\S"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "confidential": {
+          "type": "boolean"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384,
+                "pattern": "\\S"
+              },
+              "require_approval": {
+                "type": "boolean"
+              },
+              "success_condition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "\\S"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "filename": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 180,
+                      "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                    },
+                    "size_bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 786432
+                    },
+                    "sha256": {
+                      "$ref": "#/$defs/Sha256"
+                    },
+                    "base64": {
+                      "type": "string",
+                      "maxLength": 1048576
+                    }
+                  },
+                  "required": [
+                    "filename",
+                    "size_bytes",
+                    "sha256",
+                    "base64"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 16
+              },
+              "verifier": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "exact_text"
+                      },
+                      "expected": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16384
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "expected"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "artifact_sha256"
+                      },
+                      "filename": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 180,
+                        "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                      },
+                      "sha256": {
+                        "$ref": "#/$defs/Sha256"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "filename",
+                      "sha256"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "code",
+                          "file",
+                          "browser",
+                          "judge",
+                          "human"
+                        ]
+                      },
+                      "version_id": {
+                        "$ref": "#/$defs/Identifier"
+                      },
+                      "sha256": {
+                        "$ref": "#/$defs/Sha256"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "version_id",
+                      "sha256"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "prompt",
+              "require_approval",
+              "success_condition",
+              "files",
+              "verifier"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "name",
+        "license",
+        "confidential",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "EvaluationProjects": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "organization_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "project_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "can_publish": {
+                "type": "boolean"
+              },
+              "can_submit": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "organization_id",
+              "project_id",
+              "can_publish",
+              "can_submit"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetVersion": {
+      "type": "object",
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "\\S"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "confidential": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "author_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "organization_id",
+        "project_id",
+        "name",
+        "license",
+        "confidential",
+        "sha256",
+        "version",
+        "previous_id",
+        "task_count",
+        "id",
+        "created_at",
+        "author_id"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DatasetVersion"
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetPreview": {
+      "type": "object",
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "\\S"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "confidential": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "existing_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384,
+                "pattern": "\\S"
+              },
+              "require_approval": {
+                "type": "boolean"
+              },
+              "success_condition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "\\S"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "filename": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 180,
+                      "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                    },
+                    "size_bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 786432
+                    },
+                    "sha256": {
+                      "$ref": "#/$defs/Sha256"
+                    }
+                  },
+                  "required": [
+                    "filename",
+                    "size_bytes",
+                    "sha256"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 16
+              },
+              "verifier": {
+                "enum": [
+                  "exact_text",
+                  "artifact_sha256",
+                  "code",
+                  "file",
+                  "browser",
+                  "judge",
+                  "human"
+                ]
+              },
+              "input_sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "verifier_sha256": {
+                "$ref": "#/$defs/Sha256"
+              }
+            },
+            "required": [
+              "id",
+              "prompt",
+              "require_approval",
+              "success_condition",
+              "files",
+              "verifier",
+              "input_sha256",
+              "verifier_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "organization_id",
+        "project_id",
+        "name",
+        "license",
+        "confidential",
+        "sha256",
+        "version",
+        "previous_id",
+        "task_count",
+        "existing_id",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetDetail": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/DatasetVersion"
+        },
+        "tasks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384,
+                    "pattern": "\\S"
+                  },
+                  "require_approval": {
+                    "type": "boolean"
+                  },
+                  "success_condition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "pattern": "\\S"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "filename": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 180,
+                          "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                        },
+                        "size_bytes": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 786432
+                        },
+                        "sha256": {
+                          "$ref": "#/$defs/Sha256"
+                        }
+                      },
+                      "required": [
+                        "filename",
+                        "size_bytes",
+                        "sha256"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 16
+                  },
+                  "verifier": {
+                    "enum": [
+                      "exact_text",
+                      "artifact_sha256",
+                      "code",
+                      "file",
+                      "browser",
+                      "judge",
+                      "human"
+                    ]
+                  },
+                  "input_sha256": {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  "verifier_sha256": {
+                    "$ref": "#/$defs/Sha256"
+                  }
+                },
+                "required": [
+                  "id",
+                  "prompt",
+                  "require_approval",
+                  "success_condition",
+                  "files",
+                  "verifier",
+                  "input_sha256",
+                  "verifier_sha256"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "PublishDataset": {
+      "type": "object",
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/DatasetImport"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "previous_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "dataset",
+        "sha256",
+        "previous_id"
+      ],
+      "additionalProperties": false
     }
   }
 }

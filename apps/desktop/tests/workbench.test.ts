@@ -954,3 +954,64 @@ test('personal MCP consent binds the loopback state, S256 challenge, installatio
   assert.equal(completes,1);
   client.close();
 });
+test('dataset preview binds scope, content and retry key before publishing',async()=>{
+  const task={id:'arithmetic',prompt:'2+3',require_approval:false,files:[],success_condition:'Only the sum'};
+  const dataset={name:'Sums',license:'MIT',confidential:true,tasks:[{...task,verifier:{kind:'exact_text',expected:'5'}}]};
+  const summary={name:dataset.name,license:dataset.license,confidential:true,organization_id:org,project_id:project,
+    version:1,previous_id:null,task_count:1,sha256:'f'.repeat(64)};
+  const v={...summary,id:revision,author_id:key,created_at:'2026-12-21T00:00:00.000Z'};
+  const taskSummary={...task,verifier:'exact_text',input_sha256:summary.sha256,verifier_sha256:summary.sha256};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/datasets';
+  const keys:string[]=[];
+  const bodies:unknown[]=[];
+  let allowed=true,corrupt=false;
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:true,can_publish:allowed}],next_cursor:null});
+    if(p===path+'/preview') return Response.json({...summary,existing_id:null,
+      tasks:[corrupt?{...taskSummary,prompt:'different'}:taskSummary]});
+    if(p===path+'/'+revision) return Response.json({version:v,tasks:allowed||corrupt?[taskSummary]:null});
+    assert.equal(p,path);
+    if(init?.method!=='POST') return Response.json({items:[corrupt?{...v,project_id:revision}:v],next_cursor:null});
+    keys.push(new Headers(init.headers).get('idempotency-key')!);
+    bodies.push(JSON.parse(String(init.body)));
+    if(keys.length===1) throw Error('lost receipt');
+    return Response.json(v);
+  },build);
+  const directory={action:'projects',cursor:null};
+  const list={action:'list',projectId:project,cursor:null};
+  const read={action:'read',projectId:project,id:revision};
+  const preview={action:'preview',projectId:project,json:JSON.stringify(dataset)};
+  const publish={action:'publish',projectId:project,digest:summary.sha256};
+  assert.equal((await client.dataset(preview)).ok,false);
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.dataset(list)).ok,true);
+  assert.equal((await client.dataset({...preview,json:'{}'})).ok,false);
+  assert.equal((await client.dataset({...preview,json:' '.repeat(1048577)})).ok,false);
+  assert.equal((await client.dataset(publish)).ok,false);
+  corrupt=true;
+  assert.equal((await client.dataset(list)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,false);
+  corrupt=false;
+  assert.equal((await client.dataset(preview)).ok,true);
+  assert.equal((await client.dataset({...publish,projectId:revision})).ok,false);
+  assert.equal((await client.dataset({...publish,digest:'0'.repeat(64)})).ok,false);
+  assert.equal(keys.length,0);
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.deepEqual(await client.dataset(publish),{ok:true,published:v});
+  assert.equal(keys.length,2);
+  assert.ok(keys[0] && keys[0]===keys[1]);
+  assert.deepEqual(bodies,Array(2).fill({dataset,sha256:summary.sha256,previous_id:null}));
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,true);
+  allowed=false;
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,false);
+  assert.deepEqual(await client.dataset(read),{ok:true,detail:{version:v,tasks:null}});
+  corrupt=true;
+  assert.equal((await client.dataset(read)).ok,false);
+});
