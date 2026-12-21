@@ -1,0 +1,22 @@
+{
+  "task": "M7-01",
+  "source": "f4df363bf830477dc8e2585ea543a12aacfa2884",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[基础镜像工具](../../deploy/private/README.md#离线传递执行和评分基础镜像)按选定摘要传递工作区、普通评分和浏览器评分镜像，校验后写入新的 images 目录。修复离线包遗漏 Ubuntu 签名验证模块导致的槽位脚本启动失败。",
+  "checks": [
+    "11 服务器 Ubuntu 24.04 amd64 无网构建选项生成并安装 Runner 包，安装目录 7 项回归、工作区与评分脚本入口、五类评分种子生成通过。已核验普通评分 Noble 镜像签名并完成离线导出、导入和回读。",
+    "旧包执行 grading_slot.py --help 复现 ModuleNotFoundError。新包构建及安装阶段均实际调用两个槽位脚本和资源工具。错误签名、外部 backing file、非法位置和不完整清单的拒绝回归通过。",
+    "Runner 清单 SHA-256 c9fa63c816c6b35c4af452349f2fce62f8dff990e82f2f9be46a2e03092b836d。普通评分资源清单 SHA-256 956f3eb2dc4fccf122e1814c53390a0dadd7e6b21a79280d700e2400f18c3cb0。导入的只读磁盘 621284352 字节，摘要与固定 Noble 来源相同。未启动 VM。"
+  ],
+  "private_report_sha256": {
+    "m701-runner-base-build.log": "423f6061a3a3d48df8dad81bc08b6385331717ddb6e1846b1a5ae3cd720d318b",
+    "m701-runner-base-check.log": "3995b1beffa9102da1a9bd4c2751809c99f4bfcce4876fcf17623cdae37dc1bb",
+    "m701-resources-export.log": "d887be516d67e1de4b06bfd1fa322dda2b0b59672a528d6ee4469c3157696913",
+    "m701-seed-check.log": "113f639be90b39795fad684a5c328df626a4b0a31db71ac662327220b14d1915"
+  },
+  "remaining": [
+    "站点执行槽位配置和完整控制包仍待完成。已验证的普通评分基础镜像不覆盖工作区和浏览器专用派生盘。需按文档分别制备并在干净环境中验证。",
+    "AC-23、AC-26 集中核对受控角色、启动、网络隔离、审批、真实模型对话和实验、停用与恢复。"
+  ]
+}
