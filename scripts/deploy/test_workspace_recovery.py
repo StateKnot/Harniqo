@@ -208,6 +208,8 @@ class Recovery(unittest.TestCase):
                 patch.object(recovery.vm, 'copy_tree', side_effect=guest_data):
             report = recovery.salvage(folder, self.point, binding, target)
             volume.assert_called_once_with(folder/'active.raw', writing=False)
+        self.assertEqual(report['bytes'],target.stat().st_size)
+        self.assertEqual(report['diskSha256'],recovery.read(folder/'manifest.json')['sha256'])
         restored = self.target.parent/'restored'
         recovery.archive.unpack(target, restored, report['sha256'], recovery.vm.CAPACITY)
         self.assertEqual({str(p.relative_to(restored)) for p in restored.rglob('*') if p.is_file()},

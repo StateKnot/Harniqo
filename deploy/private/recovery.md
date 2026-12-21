@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。已提供[全站业务恢复演练](#全站业务恢复演练)的宣告、业务检查与计时。已支持按月定时还原并交给隔离恢复站继续演练。在线快照与执行端重新部署仍待完成。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。已提供[全站业务恢复演练](#全站业务恢复演练)的宣告、业务检查与计时。已支持按月定时还原并交给隔离恢复站继续演练。已接通[执行端重建](#恢复执行端和成员工作区)。在线快照仍待完成。使用本流程前，源站须已应用迁移 105。按原发行版本恢复较早的备份，禁止直接混用不同版本的恢复脚本。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -176,8 +176,10 @@ python3 -B deploy/private/database_backup.py restore "$NEW/postgres" \
 
 ```bash
 python3 -B -m scripts.deploy.workspace_recovery salvage --point "$POINT_FILE" \
-  --binding "$BINDING_FILE" --directory "$RECOVERED_DISK_DIR" --output "$WORKSPACE_ARCHIVE"
+  --binding "$BINDING_FILE" --directory "$RECOVERED_DISK_DIR" --output "$WORKSPACE_ARCHIVE" > "$WORKSPACE_ID.json"
 ```
+
+WORKSPACE_ID 是原工作区 UUID。逐个复核导出文件的字节数、SHA-256、原始磁盘摘要和恢复点。将受信预备账号生成的回执单独安全交付给控制机管理员，存入 ARCHIVES 私有目录。目录中只放 `<原工作区 UUID>.json`，文件归执行恢复命令的账号独占，权限 0600。无受管工作区时可使用空目录。归档二进制留在受保护的执行端。不要把归档或回执写回 NEW。
 
 ## 隔离旧执行端并绑定恢复卷
 
@@ -187,7 +189,7 @@ python3 -B -m scripts.deploy.workspace_recovery salvage --point "$POINT_FILE" \
 
 ```bash
 authority=(python3 -B deploy/private/recovery_authority.py --volume "$DATABASE_VOLUME" --receipt "$receipt")
-"${authority[@]}" isolate --point "$NEW" --target "$FRESH" --generation "$NEXT_GENERATION"
+"${authority[@]}" isolate --point "$NEW" --target "$FRESH" --generation "$NEXT_GENERATION" --archives "$ARCHIVES"
 "${authority[@]}" report > "$RECEIPTS/review.json"
 ```
 
@@ -204,6 +206,13 @@ authority=(python3 -B deploy/private/recovery_authority.py --volume "$DATABASE_V
 对 `writer=false` 的记录，核实恢复窗口内的模型请求、工具副作用、任务和资金。使用含 `epoch`、`reference`（完整键）、`outcome`（confirmed、unused 或 disputed）及 `evidence`（原始凭据的 SHA-256）的 0600 JSON 文件，执行 `"${authority[@]}" record --evidence "$DECISION_FILE"`。同一凭据重复提交幂等，冲突会拒绝。该操作只登记判断，实际对账、资金处置和外部补偿须按独立审核流程完成。未知结果禁止重放。后续追加判断也须在停机且卸载卷的状态下进行。
 
 在隔离环境复核恢复窗口内的权限变更、账号与已撤销令牌，补做外部身份、模型网关、对象存储和 OpenBao 的凭据撤销或轮换。控制面 TLS、身份库与存储原有配置仍随快照恢复。按原属主与权限将已绑定的 FRESH 部署到空白机器的 `/etc/harniqo-private`。先运行 [control.py 的 check 和 services](README.md)，使用原份额执行 bao-unseal，再以独立管理员材料执行 bao-provision，重新签发所需网关与 MCP 授权。禁止运行 init 或 bao-init。执行 up 时沿用恢复卷、验证已激活代次及八个数据库角色，跳过初始建站和授权。恢复旧节点前须按新 epoch 和恢复代次重建并登记执行端，重建评分签发密钥，旧运行盘只作离线数据恢复。完成登录、历史、文件、提交、评分和权限复核后才能解除业务隔离。
+
+## 恢复执行端和成员工作区
+
+1. 在新执行机按[执行节点配置](execution.md)核验相同版本的基础镜像和适配器。控制机重新批准预备目标，使用新 epoch 申请一次性票据。使用新 Runner ID、已启用的 generation、新 Broker 密钥和新数据库凭据重建节点。依次完成 Runner 注册、预备主机登记、网关授权和评分槽登记。禁止复用旧票据、资源标识或 VM 写盘。
+2. 在预备账号的 stateRoot 下创建 `transfers/<回执 content>/<原工作区 UUID>.bin`。content 取自经核准的独立快照回执。将导出的 WORKSPACE_ARCHIVE 安全复制到该新路径，文件 0600，目录 0700，均归预备账号。与隔离时登记的回执核对字节数和摘要。恢复期间保留原始归档和回执，直至新的工作区已完成独立备份。若领取槽位之前再次故障，按原归档和原 content 交接。分支资料保留在独立备份中，不自动并入成员主会话。
+3. 在桌面客户端由当前项目部署管理员打开原部署的配置，展开「托管实例」，选择「首次授权或恢复成员实例」。核对成员与当前发布版本，再点「授权并准备实例」。只有原站启用的主会话列入重建范围。先前已停用的成员不会因保留历史而自动获得资格。外部身份、读写权限和预备目标授权必须有效。受管 VM 数据要求原发布版本、配置摘要以及新一代已登记的 VM 主机匹配。恢复期间不要切换发布版本。
+4. 控制面为成员创建新会话、工作区与运行时身份。执行端按原归档摘要还原 home 和 workspace，为新配置重建连接并回传安装凭据。缺失归档或校验失败时保留拒绝状态，核对文件和授权后重试同一准备任务。原会话保留历史，不复用原运行授权。只有新的绑定和心跳就绪后才允许下发。通过工作台核对历史、持久内容、新指令与评分。
 
 ## 保留与演练
 

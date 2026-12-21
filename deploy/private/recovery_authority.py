@@ -136,13 +136,40 @@ def authorization_files(target):
     return sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest(), files
 
 
-def isolate(server, root, receipt, target, generation):
+def archive_plans(root, receipt, directory):
+    if directory is None:
+        return {}
+    private(directory)
+    bindings = read(root/'config/workspace-bindings.json')
+    plans = {}
+    for path in directory.iterdir():
+        raw = secure(path)
+        item = json.loads(raw)
+        workspace = item['workspace']
+        require(set(item)=={'point','workspace','diskSha256','bytes','sha256'}
+                and path.name==workspace+'.json' and workspace in bindings and str(UUID(workspace))==workspace
+                and item['point']==receipt['point'] and type(item['bytes']) is int and 0<item['bytes']<=8192*1048576
+                and re.fullmatch(HASH,item['sha256']) and item['sha256']!='0'*64, 'invalid workspace receipt')
+        meta = read(root/'workspaces'/workspace/'manifest.json')
+        binding = bindings[workspace]
+        require(meta['binding']==binding and item['diskSha256']==meta['sha256']
+                and binding['workspace_id']==workspace and binding['platform_epoch']==receipt['epoch'],
+                'wrong source disk')
+        plans[workspace] = dict(job_id=receipt['point'],procedure='restore',moves=[],
+            source_revision_id=binding['source_id'],target_sha256=binding['source_sha256'],
+            principal_id=binding['principal_id'],backup_sha256=receipt['content'],report_sha256=sha256(raw).hexdigest(),
+            archive=dict(workspace_id=workspace,sha256=item['sha256'],bytes=item['bytes']))
+    return plans
+
+
+def isolate(server, root, receipt, target, generation, archives=None):
     require(dict(inspect(root,receipt['platform']),snapshot=receipt['snapshot']) == receipt,
             'independent receipt mismatch')
     require(type(generation) is int and 1 <= generation <= 9007199254740991, 'invalid recovery generation')
+    plans = archive_plans(root,receipt,archives)
     epoch = str(uuid4())
     setup(root/'config',target,epoch)
-    payload = dict(platform=receipt['platform'],prior=receipt['epoch'],epoch=epoch,generation=generation,
+    payload = dict(archives=plans,platform=receipt['platform'],prior=receipt['epoch'],epoch=epoch,generation=generation,
                    config=authorization_files(target)[0],priorIssuer=digest(root/'config'/'broker.key'),
                    issuer=digest(target/'broker.key'),snapshot=receipt['snapshot'],started=receipt['started'])
     execute(server,(HERE/'isolate.sql').read_text(),payload)
@@ -231,6 +258,7 @@ if __name__ == '__main__':
     parser.add_argument('--volume', required=True)
     parser.add_argument('--receipt', required=True, type=Path)
     parser.add_argument('--point', type=Path)
+    parser.add_argument('--archives', type=Path)
     parser.add_argument('--target', type=Path)
     parser.add_argument('--generation', type=int)
     parser.add_argument('--evidence', type=Path)
@@ -243,7 +271,7 @@ if __name__ == '__main__':
     with offline(args.volume,receipt['database'],image) as server:
         if args.action=='isolate':
             require(args.point and args.target and args.generation,'supply --point, --target and --generation')
-            isolate(server,args.point,receipt,args.target,args.generation)
+            isolate(server,args.point,receipt,args.target,args.generation,args.archives)
         else:
             status = report(server)
             require(status['snapshot']==receipt['snapshot'] and status['platform']==receipt['platform'],

@@ -13,7 +13,7 @@ from recovery_plan import catalog
 from bundle import IMAGES, require, run
 import control
 from database_backup import capture, restore
-from recovery_authority import activate, bind, execute, isolate, offline, record, report
+from recovery_authority import archive_plans, activate, bind, execute, isolate, offline, record, report
 from test_recovery_plan import exercise
 from vault import index, inspect, read
 
@@ -30,7 +30,7 @@ def rejected(action, fragment):
 ENROLL = """
  INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,pool_id,platform_epoch,max_capacity,token_hash)
  SELECT organization_id,project_id,execution_target_id,gen_random_uuid(),%s,1,encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex')
- FROM harniqo.hermes_execution_bindings;
+ FROM harniqo.hermes_execution_bindings LIMIT 1;
 """
 
 SEED = """
@@ -105,6 +105,52 @@ def start_restored_database(target,site,restored):
         print('Compose mounted the recovered database, all 8 TCP logins and latest activation matched',flush=True)
     finally:
         compose('down')
+
+
+def rebuild_twice(db, target, base, receipt):
+    here = Path(__file__).parent
+    script = (here/'test_rebuild.sql').read_text()
+    execute(db,script)
+    print('desktop recovery grant, idempotency, authorization and new generation VM claim OK',flush=True)
+    previous = report(db)
+    workspace, binding = next(iter(catalog(db,target).items()))
+    source = base/'synthetic'
+    meta = source/'workspaces'/workspace
+    meta.mkdir(parents=True)
+    (source/'config').mkdir()
+    (source/'config/workspace-bindings.json').write_text(json.dumps({workspace:binding}))
+    (meta/'manifest.json').write_text(json.dumps(dict(binding=binding,sha256='a'*64)))
+    receipts = base/'archives'
+    receipts.mkdir()
+    ticket = receipts/(workspace+'.json')
+    receipt = dict(receipt,point=str(uuid4()),epoch=previous['epoch'])
+    item = dict(workspace=workspace,point=receipt['point'],bytes=128,sha256='c'*64,diskSha256='a'*64)
+    ticket.write_text(json.dumps(dict(item,diskSha256='b'*64)))
+    rejected(lambda:archive_plans(source,receipt,receipts),'wrong source disk')
+    ticket.write_text(json.dumps(item))
+    payload = dict(platform=receipt['platform'],prior=previous['epoch'],epoch=str(uuid4()),generation=8,
+                   config='b'*64,priorIssuer=previous['issuer'],issuer='c'*64,snapshot='d'*64,started=receipt['started'])
+    sql = (here/'isolate.sql').read_text()
+    rejected(lambda:execute(db,sql,dict(payload,archives={})), 'missing or mismatched')
+    plans = archive_plans(source,receipt,receipts)
+    rejected(lambda:execute(db,sql,dict(payload,archives={workspace:dict(plans[workspace],principal_id=str(uuid4()))})),
+             'missing or mismatched')
+    execute(db,sql,dict(payload,archives=plans))
+    proofs = {k:'e'*64 for k,v in report(db)['checks'].items() if v['writer']}
+    execute(db,(here/'activate.sql').read_text(),dict(payload,proofs=proofs))
+    execute(db,ENROLL%("'"+payload['epoch']+"'::uuid"))
+    execute(db,script)
+    print('subsequent VM rebuild refused blank / wrong-owner data, claimed pinned workspace archive',flush=True)
+    # Model the queue state before a preparer has reserved the new disk.
+    execute(db,"""
+      UPDATE harniqo.deployment_preparations SET vm_slot=NULL,state='queued',lease_token=NULL,
+        lease_epoch=NULL,lease_until=NULL,lease_grant_id=NULL WHERE state='preparing';
+    """)
+    execute(db,sql,dict(payload,prior=payload['epoch'],epoch=str(uuid4()),generation=9,
+                         priorIssuer=payload['issuer'],issuer='f'*64,archives={}))
+    saved = json.loads(execute(db,"SELECT installation FROM harniqo.recovery_roots WHERE replacement_session_id IS NULL;"))
+    require(saved==plans[workspace],'queued member lost prior restore archive')
+    print('further recovery before VM claim retains the same installation pin',flush=True)
 
 
 def check(base, image, started):
@@ -191,6 +237,8 @@ def check(base, image, started):
             require(not catalog(db,target),'unexpected recovered workspace')
             print('recovery volume binding and next inventory verified')
             print('old Runner denied, new epoch accepted, previous job cancelled, budget retained and review idempotent')
+            if not started:
+                rebuild_twice(db,target,base,receipt)
         if started:
             start_restored_database(target,site,restored)
     finally:

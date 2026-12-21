@@ -87,6 +87,29 @@ BEGIN
     DELETE FROM harniqo.dispatch_workers;
     DELETE FROM harniqo.deployment_preparation_hosts;
     UPDATE harniqo.hermes_execution_bindings SET enabled=false,ready_until=NULL;
+    -- Preserve pending rebuilds across a second disaster. Never infer eligibility
+    -- from historic disabled sessions. The original session stays read-only.
+    UPDATE harniqo.recovery_roots SET platform_epoch=(SELECT (data->>'epoch')::uuid FROM recovery_input)
+      WHERE platform_epoch=prior AND replacement_session_id IS NULL;
+    -- Another failure can occur between a grant and the first VM claim.
+    -- No new disk exists yet. Keep the previous verified installation pin.
+    INSERT INTO harniqo.recovery_roots(source_session_id,platform_epoch,installation)
+      SELECT t.session_id,(data->>'epoch')::uuid,
+        CASE WHEN p.vm_slot IS NULL AND p.state<>'cleaned' THEN parent.installation
+             ELSE data->'archives'->(t.workspace_id::text) END
+      FROM harniqo.run_targets t CROSS JOIN recovery_input
+        LEFT JOIN harniqo.deployment_preparations p ON p.workspace_id=t.workspace_id
+        LEFT JOIN harniqo.recovery_roots parent ON parent.replacement_session_id=t.session_id
+      WHERE t.enabled AND NOT t.is_branch;
+    IF EXISTS (
+      SELECT FROM harniqo.recovery_roots h JOIN harniqo.run_targets t ON t.session_id=h.source_session_id
+        JOIN harniqo.deployment_preparations p ON p.workspace_id=t.workspace_id
+        JOIN harniqo.deployment_configuration_revisions c ON c.deployment_revision_id=t.deployment_revision_id
+      WHERE t.enabled AND p.vm_slot IS NOT NULL AND p.state<>'cleaned'
+        AND (h.installation->>'principal_id',h.installation->>'source_revision_id',h.installation->>'target_sha256',
+             h.installation#>>'{archive,workspace_id}') IS DISTINCT FROM
+            (t.principal_id::text,t.deployment_revision_id::text,c.configuration_sha256,t.workspace_id::text)
+    ) THEN RAISE EXCEPTION 'missing or mismatched managed workspace archive'; END IF;
     UPDATE harniqo.run_targets SET enabled=false WHERE enabled;
     UPDATE harniqo.verification_slots SET enabled=false WHERE enabled;
     UPDATE harniqo.runner_assignments SET expires_at=least(expires_at,clock_timestamp()) WHERE terminal_result IS NULL;

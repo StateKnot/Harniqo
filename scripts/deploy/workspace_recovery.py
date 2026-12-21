@@ -166,7 +166,8 @@ def salvage(directory, point, binding, output):
         checked_disk(directory, point, binding)
         os.link(path, output)
         archive.sync(output.parent)
-    return dict(workspace=binding['workspace_id'], sha256=checksum, point=point['id'])
+    return dict(workspace=binding['workspace_id'], sha256=checksum, point=point['id'],
+                bytes=output.stat().st_size, diskSha256=read(directory/'manifest.json')['sha256'])
 
 
 def main():

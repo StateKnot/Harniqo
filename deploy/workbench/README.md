@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `102-experiment-report.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `105-recovery-roots.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 

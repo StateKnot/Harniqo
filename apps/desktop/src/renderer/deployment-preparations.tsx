@@ -158,11 +158,11 @@ function PreparationEditor({ firstGrant, projectId, deploymentId, publishedRevis
       setPrincipal('');
       members.pages.first();
       members.pages.reload();
-    }} /> 为新成员授权</label>
-    {first && <p>仅显示有项目下发权限且尚无此部署会话的成员。授权后将为所选成员创建独立工作区。</p>}
+    }} /> 首次授权或恢复成员实例</label>
+    {first && <p>可选择有下发权限的新成员，以及站点恢复后等待重建的成员。授权会创建新会话和独立工作区。原会话仅供查阅，旧任务不会重新执行。</p>}
     {!members.result ? <p role="status">正在读取获准成员…</p> : !members.result.ok
       ? <p role="alert">{message(members.result.error)}</p> : <>
-        <label>{first ? '首次使用此部署的成员' : '已授权的成员'}
+        <label>{first ? '等待授权的成员' : '已授权的成员'}
           <select value={member} disabled={blocked || !publishedRevision || !members.result.items.length}
             onChange={e => setPrincipal(e.currentTarget.value)}>
             <option value="">{members.result.items.length ? '选择成员' : '此页没有获准成员'}</option>
