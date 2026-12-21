@@ -174,6 +174,8 @@ python3 -I -B deploy/private/resources.py install --folder "$MEDIA" \
 
 ## 接入独立执行节点
 
+托管 VM 使用[私有执行节点首次配置](execution.md)，从同一份配置生成预备服务、Runner、模型网关、网络定义和控制机登记文件。以下为其他部署形态和评分的入口。
+
 在控制节点用 `/opt/harniqo/node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private` 作为管理命令前缀。按[运行目录](../workbench/runtime-catalog.md)、[托管宿主](../workbench/managed-host.md)和[Runner 注册](../workbench/runner-api.md)办理版本登记、项目配置审批、宿主登记、票据与路由。平台 ID 与 epoch 从 `workbench.json` 读取，组织与项目从 `profile.json` 读取。安全发送单次票据和必要信任链。禁止传输数据库管理员凭据、签发密钥或整个站点目录。
 
 在受信任构建机用与发布包相同的 Git 提交生成[VM 基础镜像](../runner/workspace-vm.md)，目标机使用已验证的离线基础镜像、配置摘要及独立写入层。以规定身份安装资源 Broker。按[执行监督进程](../runner/supervisor.md)提供配置和业务连接器。按[评分部署](../runner/grading.md)生成评分专用 socket 单元与配置，评分进程和执行进程分别注册。首次注册前分别在对应账号下执行预检。

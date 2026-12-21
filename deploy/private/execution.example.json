@@ -1,0 +1,47 @@
+{
+  "accounts": {
+    "preparer": "harniqo_prep",
+    "runner": "harniqo_runner",
+    "gateway": "harniqo_model",
+    "readGroup": "harniqo_slots"
+  },
+  "platformOrigin": "https://harniqo.example.invalid:10068",
+  "platformId": "0f532eb1-d751-443c-92f5-90af91515900",
+  "platformEpoch": "0f532eb1-d751-443c-92f5-90af91515901",
+  "organizationId": "0f532eb1-d751-443c-92f5-90af91515902",
+  "projectId": "0f532eb1-d751-443c-92f5-90af91515903",
+  "executionTargetId": "0f532eb1-d751-443c-92f5-90af91515904",
+  "runnerId": "0f532eb1-d751-443c-92f5-90af91515905",
+  "recoveryGeneration": 1,
+  "imagesRoot": "/var/lib/harniqo-prep/images",
+  "base": {
+    "base_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "base_manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "adapter_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "image_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "slots": [
+    {
+      "network_id": "a612c9b0-418f-4793-885c-093fa93195d2",
+      "guest_ip": "10.213.0.2",
+      "gateway_ip": "10.213.0.1",
+      "connector_port": 10070,
+      "model_port": 10071
+    },
+    {
+      "network_id": "a612c9b1-418f-4793-885c-093fa93195d2",
+      "guest_ip": "10.213.0.6",
+      "gateway_ip": "10.213.0.5",
+      "connector_port": 10072,
+      "model_port": 10073
+    }
+  ],
+  "routes": [
+    {
+      "endpointRef": "324fc2ca-ffa1-4f91-9208-bca68162b89f",
+      "secretRef": "f2e39df6-91bd-4d71-a10d-898527fc78ae",
+      "providerBase": "https://model.example.invalid/v1",
+      "providerGrantFile": "/var/lib/harniqo-model/client-a/REPLACE.binding.json"
+    }
+  ]
+}

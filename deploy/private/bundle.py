@@ -83,7 +83,7 @@ def check_runtime(root):
     node = root / 'node/bin/node'
     require(run(node, '--version') == 'v24.22.1', 'wrong Node')
     for script in ('scripts/deploy/grading_slot.py', 'scripts/deploy/workspace_vm_slot.py',
-                   'deploy/private/resources.py'):
+                   'deploy/private/resources.py', 'deploy/private/execution.py'):
         run(sys.executable, '-I', '-B', root/script, '--help', cwd=root)
     run(node, '--input-type=module', '-e',
         "await import('./apps/control-plane/workbench-runtime.ts');"

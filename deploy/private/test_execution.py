@@ -1,0 +1,125 @@
+"""Offline contract checks. No system accounts, network, service or hypervisor required."""
+import json
+import os
+from pathlib import Path
+from hashlib import sha256
+from types import SimpleNamespace
+import subprocess
+import shutil
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from execution import render, validate, write, tls_pair, ROOT, ROLES
+from gateway import identity
+
+
+def load(file):
+    return json.loads(file.read_text())
+
+
+class Execution(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.umask,os.umask(0o077))
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source=Path(tmp.name).resolve()
+        self.stage=self.source/'out'
+        self.stage.mkdir()
+        self.plan=load(ROOT/'deploy/private/execution.example.json')
+        self.users={role:SimpleNamespace(pw_uid=20000+i+os.getuid(),pw_gid=21000+i,pw_name=self.plan['accounts'][role])
+                    for i,role in enumerate(ROLES)}
+        for role in ['provisioner','model_gateway']:
+            write(self.source/(role+'.database-url'),
+                  ('postgresql://harniqo_'+role+':test@127.0.0.1:10052/harniqo').encode())
+        write(self.source/'broker.key',os.urandom(32))
+        write(self.source/'enrollment.token',b'A'*43+b'\n')
+
+    def render(self):
+        render(self.source,self.stage,self.stage,self.plan,self.users,'a'*40)
+
+    def test_invalid_plan(self):
+        for field in self.plan['slots'][0]:
+            with self.subTest(field=field):
+                a,b=self.plan['slots']
+                with self.assertRaises(ValueError):
+                    validate(dict(self.plan,slots=[a,{**b,field:a[field]}]))
+        for patch in [dict(platformOrigin='http://example.invalid:10068'),dict(routes=[]),
+                      dict(routes=self.plan['routes']*2),dict(slots=[]),dict(recoveryGeneration=0)]:
+            with self.assertRaises(ValueError):
+                validate({**self.plan,**patch})
+
+    def test_swapped_role(self):
+        (self.source/'model_gateway.database-url').write_bytes((self.source/'provisioner.database-url').read_bytes())
+        with self.assertRaisesRegex(ValueError,'wrong database role'):
+            self.render()
+
+    def test_consumers(self):
+        _,_,trust=tls_pair(self.source,'trust')
+        write(self.source/'trust.pem',trust)
+        folder=self.source/'client'
+        fingerprint=identity(folder)
+        route=self.plan['routes'][0]
+        ref=folder/'route.binding.json'
+        route['providerGrantFile']=str(ref)
+        org,project,runner=[self.plan[k] for k in ('organizationId','projectId','runnerId')]
+        path='/'.join(['secret/data/harniqo/models',org,project,route['endpointRef'],route['secretRef'],fingerprint])
+        binding=dict(kind='harniqo.openbao.gateway.v1',organizationId=org,projectId=project,
+                     endpointRef=route['endpointRef'],secretRef=route['secretRef'],providerBase=route['providerBase'],
+                     ca=trust.decode(),origin='https://localhost:10091',fingerprint=fingerprint,
+                     binding=sha256(path.encode()).hexdigest())
+        write(ref,binding)
+        self.render()
+        operator=self.stage/'operator'
+        reg=load(operator/'registration.json')
+        self.assertEqual(reg['issuer_id'],sha256((self.source/'broker.key').read_bytes()).hexdigest())
+        self.assertEqual(reg['slots'],2)
+        self.assertEqual(reg['runner_id'],runner)
+        prep,supervisor,gateway=[self.stage/role for role in ROLES]
+        self.assertEqual({f.name for f in supervisor.iterdir()},
+                         {'config.json','state','enrollment.token','trust.pem','controller.pem','controller.key'})
+        self.assertFalse((gateway/'broker.key').exists())
+        self.assertFalse((prep/'controller.key').exists())
+        self.assertEqual((prep/'controller.pem').read_bytes(),(supervisor/'controller.pem').read_bytes())
+        slots=load(supervisor/'config.json')['managedWorkspaces']['slots']
+        for i,slot in enumerate(slots,1):
+            name='slot-'+str(i)
+            model=load(gateway/(name+'.json'))
+            self.assertEqual(model['directory'],slot['directory'])
+            self.assertEqual(model['statusFile'],slot['statusFile'])
+            self.assertEqual(model['networkId'],slot['networkId'])
+            self.assertEqual((prep/(name+'.master')).read_bytes(),Path(model['modelKeyFile']).read_bytes())
+            self.assertEqual((prep/(name+'.ca')).read_bytes(),Path(model['caFile']).read_bytes())
+            for kind in ['network','nwfilter']:
+                xml=ET.parse(operator/(name+'.'+kind+'.xml'))
+                self.assertEqual(xml.findtext('uuid'),slot['networkId'])
+        units=list(operator.glob('*.service'))
+        self.assertEqual(len(units),4)
+        if sys.platform=='linux' and shutil.which('systemd-analyze') and (ROOT/'node/bin/node').is_file():
+            subprocess.run(['systemd-analyze','verify','--man=no',*units],check=True)
+        for path in self.stage.rglob('*'):
+            if path.is_file():
+                self.assertEqual(path.stat().st_mode & 0o777,0o600)
+        subprocess.run(['node','apps/runner/supervisor/service.mjs',supervisor/'config.json','--check-install','execution'],
+                       cwd=ROOT,check=True)
+        fingerprints=load(operator/'fingerprints.json')
+        def check(role,ok=True):
+            result=subprocess.run(['node','deploy/private/check-execution.mjs',role,self.stage/role,'2',org,project,runner],
+                                  cwd=ROOT,capture_output=True,input=json.dumps(fingerprints[role]).encode())
+            self.assertEqual(result.returncode==0,ok,result.stderr)
+        check('runner')
+        check('preparer')
+        check('gateway')
+        ref.write_text(json.dumps(dict(binding,projectId=org)))
+        check('gateway',False)
+        ref.write_text(json.dumps(binding))
+        (prep/'slot-2.master').write_bytes(os.urandom(32))
+        check('preparer',False)
+        (gateway/'slot-2.key').write_bytes((gateway/'slot-1.key').read_bytes())
+        fingerprints['gateway']['slot-2.key']=sha256((gateway/'slot-2.key').read_bytes()).hexdigest()
+        check('gateway',False)
+
+
+if __name__=='__main__':
+    unittest.main()

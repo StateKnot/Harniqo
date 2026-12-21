@@ -1,0 +1,67 @@
+# 私有执行节点首次配置
+
+适用范围为独立的 Ubuntu 24.04 amd64 执行机、单个项目的专用执行目标和托管 VM。独立评分另按[评分部署](../runner/grading.md)操作。下文假设已安装 [Runner 离线包](README.md)，在 /opt/harniqo 下执行。控制机和执行机使用同一版本。客户端可用 HTTP 或 HTTPS 发现平台，Runner API 必须用专用 HTTPS 入口。
+
+## 先准备长期资源
+
+1. 满足[托管宿主前置条件](../workbench/managed-host.md#configure-the-linux-host)。准备三个不同的非 root 账号和仅含三者的读组。预备账号独占 Broker、受控 libvirt 权限、工作区基础盘和持久用户服务，开启 linger。Runner 与模型网关均无需 libvirt 权限。核对 KVM、磁盘余量、QEMU 遍历、私有目录权限。角色目录和 IPC 不继承 ACL。
+2. 在控制机完成项目、执行目标、池、审批及[预备授权](../workbench/README.md)。以下示例的变量均为真实登记值。在两端配置[专用回环转发和网关证书绑定](README.md#跨机连接和按需签发)。每条模型路由使用本项目授权的自动换发绑定文件。其父目录归网关账号独占，绑定旁保留原有 gateway.pem 和 gateway.key。
+3. 在执行机准备 root 独占的绝对物理目录，例如 /etc/harniqo-execution-input。目录 0700，文件 0600，无链接，上级目录由 root 持有且禁止组和其他用户写。将[样例](execution.example.json)复制为 plan.json，全部换成现场值。platformOrigin 使用 Runner API 地址。组织、项目、目标、平台和 epoch 与控制机一致。base 使用已导入并核验的工作区镜像及来源摘要，imagesRoot 指向预备账号的 images 目录。首次恢复代次从 1 开始。每个槽位占一个专用私有 /30 和两个未占用端口。核对宿主已有路由、网络 UUID、网桥、MAC 和监听端口，不复用现存定义。槽位顺序固定。
+4. 通过批准的私密通道投放以下输入。trust.pem 是验证 Runner API 服务端的信任链。broker.key 是与控制机 Runner API 配对的 32 字节二进制凭据，只分配给获准的可信 Broker 宿主。provisioner.database-url 和 model_gateway.database-url 分别来自控制机对应角色，连接 127.0.0.1 的转发端口。禁止提供管理账号、控制机签发私钥或整个控制机目录。配置前先核对基础盘，保留五分钟票据的有效时间。
+
+## 首次登记
+
+控制机以管理员身份执行。先完成授权再签发票据，容量取槽位数，票据目标文件须为私有目录下的新路径。
+
+```sh
+node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private preparation-host grant \
+  "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$EPOCH"
+node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private runner-enroll \
+  "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$POOL_ID" "$EPOCH" "$CAPACITY" "$TICKET_FILE"
+```
+
+将回执中的 runnerId 写入执行机 plan.json，单次票据安全投放为 enrollment.token。执行机管理员运行以下命令。
+
+```sh
+python3 -I -B deploy/private/execution.py prepare --input /etc/harniqo-execution-input
+python3 -I -B deploy/private/execution.py check
+op=/var/lib/harniqo-execution/operator
+systemd-analyze verify --man=no "$op"/*.service
+```
+
+prepare 在 /var/lib/harniqo-execution 原子发布新目录，拒绝覆盖。check 在各自 UID 下读取生成文件，对照管理员保存的首次安装摘要，校验证书、路由绑定、票据格式和完整工作区基础盘。两条命令均不联网注册，不启动服务，不改防火墙。只有全部检查通过才继续。
+
+1. 检查 operator 中的服务和网络定义。示例为两个槽位。管理员确认没有同名定义后，对每个槽位安装 nwfilter 和网络。禁止启用 NAT、DNS 或转发。按站点规则只允许对应网关和连接器端口。检查隔离后再允许调度。
+
+```sh
+for i in 1 2; do
+  virsh -c qemu:///system nwfilter-define "$op/slot-$i.nwfilter.xml" || exit 1
+  virsh -c qemu:///system net-define "$op/slot-$i.network.xml" || exit 1
+  id=$(python3 -c 'import sys, xml.etree.ElementTree as E; print(E.parse(sys.argv[1]).findtext("uuid"))' "$op/slot-$i.network.xml")
+  virsh -c qemu:///system net-autostart "$id" || exit 1
+  virsh -c qemu:///system net-start "$id" || exit 1
+done
+```
+
+2. 在票据过期前安装并启动 Runner。确认单元路径空闲，网关转发已启动。新 Runner 初始没有工作区，注册成功后再登记预备配置。
+
+```sh
+install -m 0644 "$op/harniqo-private-runner.service" "$op"/harniqo-model-*.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now harniqo-private-runner.service
+journalctl -u harniqo-private-runner.service -n 20 --no-pager
+```
+
+3. 核对 operator/registration.json 的 runner_id、槽位数、镜像和 Broker 指纹。以 0600 安全交给控制机管理员。仅在控制机执行以下登记，使用回执对应的绝对文件路径。登记要求 Runner 已取得有效证书。
+
+```sh
+node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private runner-vm-preparer "$REGISTRATION_FILE"
+```
+
+4. 在执行机启动每个网关，例如 `systemctl enable --now harniqo-model-1.service harniqo-model-2.service`。将 operator/harniqo-private-preparer.service 单独交给预备账号，由该账号安装到自己的 ~/.config/systemd/user/ 下。使用该账号的真实用户会话运行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now harniqo-private-preparer.service`。检查各自 journal、控制机登记与容量，随后按[托管工作区](../workbench/managed-host.md#workspace-vm-placement-migration-034)办理发布和成员准备。
+
+## 故障与退役
+
+预检失败时根据最后一个角色核对账号、组、文件来源、有效期和镜像摘要。不要重写首次安装摘要来绕过检查。票据过期或配置错误且尚未投入使用时，先在控制机撤销旧登记，停止关联单元，核对无活动工作区，隔离保存失败目录与日志，使用新的票据和登记重新准备。已投产的节点保留原目录、身份库和工作区，禁止重新生成密钥后直接复用存量实例。生成的控制器及槽位叶证书有效期 365 天，提前排空并迁移至新登记。网关上游身份单独按 90 天周期轮换。
+
+退役时先停新任务，排空并核对清理回执。停止并禁用预备用户单元、模型网关和 Runner，撤销登记和路由授权。确认无其他引用后按 UUID 停用并取消相应网络及过滤器定义，最后停用转发。备份和清理遵循[私有部署说明](README.md#停用和卸载)。
