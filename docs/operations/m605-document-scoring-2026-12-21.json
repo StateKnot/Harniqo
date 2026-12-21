@@ -1,0 +1,27 @@
+{
+  "task": "M6-05",
+  "source": "cc1d356cad0ad58e8987dec9c300d64bb6ad1708",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "任务集可导入 CSV、Excel、Word、PowerPoint 四类规则并固定程序版本和规则摘要。专用评分程序读取最终执行发布的指定文件。实验页可筛选未通过和异常，按顺序查看检查结果及摘要。修复已结束运行清空活动 Attempt 后丢失评分关联的问题。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、CPython 3.12.13、临时 PostgreSQL 17.11 下，契约、类型、Electron、工作台与评分程序回归通过。",
+    "489 个契约用例。Electron 隔离窗口通过示例导入与筛选回归，使用受控进度。",
+    "4 类合成文件，6 项程序检查、4 项评分资源检查、18 项 Supervisor 回归通过。CSV 实际程序与受控串口交换验证对错两种结果。",
+    "临时数据库验证 094 迁移、4 项示例发布、计划固定、最终 Harbor 回执关联、隐藏答案隔离和三类错误证据拒绝。文档评分使用回滚事务和合成产物，mTLS 与受控停机证明覆盖既有内置评分。未调用模型。"
+  ],
+  "private_report_sha256": {
+    "m605-docs-contract.json": "557356eff7917236a6f64f63e53599415b5dce754854f490ac88aeb99c9bb180",
+    "m605-docs4-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-docs-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-docs-electron1.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m605-docs-db3.log": "5f3155958f690a2ed2b828f9b8a62287f2e97e44c302e5a1acb36645d8e3f2ff",
+    "m605-docs-python.log": "919e16f5ab3fb57533476c51c1587f8f6a5f41e7c6a8f64e4bd3b2f39f992cd7",
+    "m605-docs-supervisor.log": "0984e7e58bc53a762db51571772bfe317710a7a45515f2905d42153f2bd0b141",
+    "m605-docs-slots2.log": "f2792fe2b52a3f1888042d5674ad784141d70ec1c83cd18860242207999f5533"
+  },
+  "remaining": [
+    "代码测试、浏览器状态、模型与人工评审、证据归档和费用归属仍需开发。",
+    "安装版连接真实 Harness，验证实际办公产物、专用无网 KVM、故障恢复、隔离和批量容量。文档规则只验证指定结构，不验证视觉呈现。"
+  ]
+}
