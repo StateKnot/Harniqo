@@ -2,7 +2,7 @@
 
 M7-01 开发中的安装入口。适用于客户边界内的单控制节点、独立受控 Linux 执行节点和独立评分身份。各节点使用 Ubuntu 24.04 x86_64。控制节点提供 PostgreSQL 17、数据库队列、API、Harbor 批测调度、Runner mTLS API、可选 HTTP 发现和可选独立 Keycloak。数据保留在客户环境。此拓扑存在单节点故障窗口。
 
-默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。OpenBao 覆盖本机 MCP 成员授权和宿主模型网关的按需授权。独立网关可经受限 SSH 转发访问控制节点。执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
+默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。OpenBao 覆盖本机 MCP 成员授权和宿主模型网关的按需授权。独立网关可经受限 SSH 转发访问控制节点。基础镜像可单独离线传递，执行槽位配置仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
 
 ## 组装和传递
 
@@ -145,6 +145,32 @@ python3 -B deploy/private/control.py model-bind --input /mnt/custody/route.json 
 将 `/etc/harniqo-private/` 下命令输出的 `*.binding.json` 经认证通道投放到网关的 `client-a` 目录，文件和同目录下的密钥对均归网关账号所有，权限 0600。只指定路由的 `providerGrantFile` 为这个绑定的绝对路径，并使用与导入时完全一致的 `endpointRef`、`secretRef` 和 `providerBase`。绑定仅含公开信息，不含密钥或授权令牌。首次接入和更新后检查客户端的模型连通性。
 
 网关在每次读取前使用 [OpenBao 客户端证书认证](https://openbao.org/docs/auth/cert/)，新授权只能读取一次指定 KV 路径，最长 60 秒。过期或拒绝时停止本次调用。证书有效期 90 天，轮换时用新目录生成新证书，完成绑定和路由切换后用原命令参数执行 `model-unbind` 撤销旧绑定。撤销后旧证书不能换取新授权，已签发的未消费授权最晚 60 秒失效。服务器 TLS 证书变更后须重新投放带新信任证书的绑定。每次轮换还要独立管理 SSH 身份、数据库凭据和模型供应商密钥。
+
+## 离线传递执行和评分基础镜像
+
+执行包中的脚本和 Node 运行时与大型镜像分开交付，便于按站点审批镜像和目标角色。两端使用同一源码版本，镜像命令由各自专用的 Linux 非 root 账号运行。预装 Python 3.12、qemu-img、gpgv 和 Ubuntu cloud image keyring，确认复制后仍有 50 GiB 可用空间。只在受保护的绝对物理目录中操作，传递时保留文件权限。
+
+在构建机按[工作区构建](../runner/workspace-vm.md)准备独立工作区基础镜像，使用其磁盘和来源清单的两个审批摘要。普通评分需要签名的 Noble 镜像和同目录对应的 SHA256SUMS、SHA256SUMS.gpg。浏览器评分另需[浏览器基础镜像及 sources](../runner/grading.md)。按实际部署角色分包，以下分别展示工作区与普通评分。有浏览器评分时在评分命令后追加 `--browser "$BROWSER_SHA"`。目录 `$IMAGES/private` 需由当前镜像管理员持有。
+
+```sh
+umask 077
+df -k "$IMAGES"
+mkdir -p "$IMAGES/private"
+python3 -I -B deploy/private/resources.py export --images-root "$IMAGES" \
+  --workspace "$BASE_SHA" --manifest "$MANIFEST_SHA" --folder "$IMAGES/private/workspace-v1"
+python3 -I -B deploy/private/resources.py export --images-root "$IMAGES" \
+  --grading --folder "$IMAGES/private/grading-v1"
+```
+
+将输出目录传到指定节点，将该目录下 `resources.json` 的 SHA-256 通过独立可信渠道发给安装方。禁止传输整个 `images` 目录。目标机先安装并核验 Runner 包，再由工作区或评分镜像账号在 `/opt/harniqo` 运行安装命令。`NEW_IMAGES` 必须是以 `images` 结尾的全新目录，父目录预先创建并限制为镜像账号独占。`MEDIA` 为本次单独传递的资源包目录。每个镜像账号使用独立根目录，同一账号需要多种基础镜像时在导出阶段合并所需选项。
+
+```sh
+df -k "$(dirname "$NEW_IMAGES")"
+python3 -I -B deploy/private/resources.py install --folder "$MEDIA" \
+  --sha256 "$RESOURCES_SHA" --images-root "$NEW_IMAGES"
+```
+
+安装器限定文件集合，校验每个文件和已批准的来源。普通评分验证 Canonical 签名。工作区检查封存回执、实际磁盘摘要及安装版 Guest 源码。浏览器检查来源记录和独立 qcow2 格式，仍需独立审核派生镜像。检查通过后在新目录落地只读基础镜像和 `manifest.local.json`，不合并已有目录或活动写入层。清单的 `qualification_passed` 保持 false。启动前仍需按相应部署说明准备宿主目录遍历权限、运行身份、限制策略及资源授权。
 
 ## 接入独立执行节点
 

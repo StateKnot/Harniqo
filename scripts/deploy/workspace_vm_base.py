@@ -316,21 +316,29 @@ def prepare_disk(images, stage, checksum, invoke=command):
                     if not chunk:
                         raise ValueError('short_ubuntu_input')
                     dest.write(chunk)
+    verify_ubuntu(stage, 'source', checksum, invoke)
+    invoke(['qemu-img','convert','-f','qcow2','-O','raw','source.qcow2','workspace.raw'],cwd=stage,timeout=300)
+    invoke(['qemu-img','resize','-f','raw','workspace.raw',str(broker.WORKSPACE_DISK_BYTES)],cwd=stage,timeout=60)
+
+
+def verify_ubuntu(stage, name, checksum, invoke=command):
     status = invoke(['gpgv','--status-fd','1','--keyring','/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg',
-                     'source.SHA256SUMS.gpg','source.SHA256SUMS'],cwd=stage,timeout=30)
-    sums = (stage/'source.SHA256SUMS').read_text().splitlines()
+                     name+'.SHA256SUMS.gpg',name+'.SHA256SUMS'],cwd=stage,timeout=30)
+    sums = (stage/(name+'.SHA256SUMS')).read_text().splitlines()
     approved = [parts[0] for line in sums if len(parts := line.split(maxsplit=1))==2 and
                 parts[1].lstrip(' *./')=='noble-server-cloudimg-amd64.img']
     if (not any(line.startswith('[GNUPG:] VALIDSIG '+SIGNER+' ') for line in status.decode().splitlines())
-            or approved != [checksum] or digest(stage/'source.qcow2')!=checksum):
+            or approved != [checksum] or digest(stage/(name+'.qcow2'))!=checksum):
         raise ValueError('ubuntu_signature_or_digest_mismatch')
-    info = json.loads(invoke(['qemu-img','info','-f','qcow2','--output=json','source.qcow2'],cwd=stage,timeout=30))
+    check_disk(stage, name, invoke)
+
+
+def check_disk(stage, name, invoke=command):
+    info = json.loads(invoke(['qemu-img','info','-f','qcow2','--output=json',name+'.qcow2'],cwd=stage,timeout=30))
     if (info.get('format')!='qcow2' or info.get('backing-filename') or info.get('encrypted')
             or info.get('format-specific',{}).get('data',{}).get('data-file')
             or not 0 < info.get('virtual-size',0) <= 8*GIB):
         raise ValueError('standalone_ubuntu_disk_required')
-    invoke(['qemu-img','convert','-f','qcow2','-O','raw','source.qcow2','workspace.raw'],cwd=stage,timeout=300)
-    invoke(['qemu-img','resize','-f','raw','workspace.raw',str(broker.WORKSPACE_DISK_BYTES)],cwd=stage,timeout=60)
 
 
 def build(args):

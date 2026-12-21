@@ -88,4 +88,6 @@ images/idq-<本轮标识>，raw是8GiB稀疏、不可启动的资格文件，保
 
 成功封盘后才将工具链与基础盘加入私有总清单，保留旧条目。只读盘位于 `vm/base/harniqo/noble/amd64/<sha256>.raw`，同名 `.provenance.json` 保存输入、构建脚本、实际模块、内核、包清单及安装回执的版本或摘要。独立保管构建回执，创建工作区时核对盘、清单、镜像与适配器。真实启动和隔离结果单独登记。
 
+M7-01 的[基础镜像资源包](../deploy/private/README.md#离线传递执行和评分基础镜像)在 `images/private/` 下单独保存。仅允许选择封存的工作区 raw 和来源清单、已签名的普通评分基础镜像，以及指定的浏览器评分基础镜像和来源记录。活动盘和凭据不参与传递。
+
 M7-01 的站点离线包存入 `images/private/<commit>-<mode>/`。上游镜像清单和 Linux amd64 配置摘要固定在[构建器](../deploy/private/bundle.py)，生成的 release.json 逐项记录实际归档摘要。站点凭据、数据库和 VM 写入层单独保管。详见[安装流程](../deploy/private/README.md)。

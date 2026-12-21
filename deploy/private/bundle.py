@@ -31,7 +31,7 @@ IMAGES = {
 }
 SOURCES = ['LICENSE', 'package.json', '.npmrc', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
            'apps/control-plane', 'apps/model-egress', 'apps/runner', 'packages', 'deploy',
-           'scripts/deploy', 'docs/compliance', 'images/README.md']
+           'scripts/deploy', 'scripts/qualification/fetch_ubuntu_image.py', 'docs/compliance', 'images/README.md']
 REQUIREMENTS = 'apps/runner/evaluation/requirements.lock'
 FORMAT = 'harniqo.linux-amd64.v1'
 
@@ -82,6 +82,9 @@ def export_image(directory, name, offline):
 def check_runtime(root):
     node = root / 'node/bin/node'
     require(run(node, '--version') == 'v24.22.1', 'wrong Node')
+    for script in ('scripts/deploy/grading_slot.py', 'scripts/deploy/workspace_vm_slot.py',
+                   'deploy/private/resources.py'):
+        run(sys.executable, '-I', '-B', root/script, '--help', cwd=root)
     run(node, '--input-type=module', '-e',
         "await import('./apps/control-plane/workbench-runtime.ts');"
         "await import('./apps/control-plane/main-runner-api.ts');"

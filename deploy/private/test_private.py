@@ -12,6 +12,7 @@ from unittest.mock import patch
 import bundle
 import control
 import gateway
+import resources
 
 HERE = Path(__file__).resolve().parent
 
@@ -119,6 +120,32 @@ class Installation(unittest.TestCase):
         self.assertNotEqual(subprocess.run([*cmd, 'execution'], timeout=10).returncode, 0)
         self.assertEqual((self.root/'ticket').read_bytes(), ticket)
         self.assertFalse((self.root/'state').exists())
+
+    def test_resource_selection_and_import(self):
+        sha = 'a'*64
+        for invalid in ({}, {'workspace':sha}, {'manifest':sha}, {'grading':sha},
+                        {'workspace':'../guest','manifest':sha}, {'browser':sha}, {'live':sha}):
+            with self.assertRaises(ValueError):
+                resources.inventory(invalid)
+        selected = resources.inventory(dict(workspace=sha, manifest=sha, grading=resources.base.NOBLE_SHA, browser=sha))
+        self.assertEqual(len(selected), 7)
+        self.assertTrue(all(str(path).startswith('vm/base/') for path in selected))
+        package = self.root/'package'
+        package.mkdir()
+        dest = self.root/'images'
+        receipt = package/'resources.json'
+        control.write(receipt, dict(format=resources.FORMAT, pins=dict(grading=resources.base.NOBLE_SHA), files={}))
+        with self.assertRaisesRegex(ValueError,'wrong resource manifest'):
+            resources.install(package, sha, dest)
+        with self.assertRaisesRegex(ValueError,'partial resource'):
+            resources.install(package, bundle.digest(receipt), dest)
+        pins = dict(grading=resources.base.NOBLE_SHA)
+        receipt.write_text(json.dumps(dict(format=resources.FORMAT, pins=pins,
+                            files={str(f):sha for f in resources.inventory(pins)})))
+        (package/'guest').symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError,'unexpected resource'):
+            resources.install(package, bundle.digest(receipt), dest)
+        self.assertFalse(dest.exists())
 
     def test_gateway_link(self):
         unit = gateway.link('192.0.2.10', 22, 'harniqo_link', 10091, 10052)
