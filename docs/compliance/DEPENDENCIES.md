@@ -14,6 +14,13 @@ M1-03 联调从 Quay 拉取摘要固定的官方 Keycloak 26.8.2 镜像。镜像
 
 M3-05 桌面隔离预览使用 [pdfjs-dist 6.5.438](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438)（Apache-2.0）和 [fflate 0.8.4](https://www.npmjs.com/package/fflate/v/0.8.4)（MIT）。2026-12-20 已核对下载包的 package.json 和 LICENSE。完整性值见 [pnpm 锁文件](../../pnpm-lock.yaml)。桌面打包脚本将两份许可证和 PDF.js 署名加入 THIRD-PARTY-LICENSES.txt。仅在隔离的 Chromium 解析窗口加载预览代码。发布前按最终包复核依赖树、第三方声明及发行内容。
 
+M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两者均为 Apache-2.0，仓库只保存锁文件和自有桥接代码。分发前按实际 Linux 运行包生成 SBOM，复核传递依赖和 LICENSE、NOTICE。
+
+| 组件 | 使用范围 | wheel SHA-256 |
+| --- | --- | --- |
+| [Harbor 0.30.0](https://pypi.org/project/harbor/0.30.0/) | [Linux 执行器锁](../../apps/runner/evaluation/requirements.lock) | 2c51370f76dd17659e6a27e064362cc584e86b93111109845e6951486635e617 |
+| [AgentCompass 1.1.3](https://pypi.org/project/agentcompass/1.1.3/) | [仅开发对照](../../scripts/qualification/evaluation/candidates.lock) | e570421e2863a3f6fa01ec9ba626e700a481177bd54c6705ab8ed244b7d7a6d0 |
+
 ## 1. 当前自有交付与第三方材料
 
 | 内容 | 当前来源与处理 | 后续准入要求 |

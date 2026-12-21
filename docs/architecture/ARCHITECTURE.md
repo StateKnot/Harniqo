@@ -311,7 +311,7 @@ Verifier 使用另一台隔离 VM，只得到冻结评分材料和只读候选�
 
 评分指派复用 Runner 的资源/租约机制，以类型化 owner reference 区分 Agent Attempt 和 Verification Attempt；凭证、预算、产物写入口绑定相应 owner，不复用候选的执行身份。Verification Attempt 是独立评分记录，不再创建一套与 Run 竞争同一工作区的 Agent 调度状态机。
 
-主执行器在 Harbor/AgentCompass 中用相同真实小任务验证后择一，作为平台下面的执行集成；平台持有 Trial 身份和预算，防止外部执行器隐式重试绕过 Attempt 账本。
+[同题开发对照](../../apps/runner/evaluation/README.md)后选用 Harbor 0.30.0。平台持有 Trial、Attempt、预算和启动权，每次 Attempt 只运行一个 Harbor Trial，禁用 Job 调度与内置评分。原生工具、审批和文件仍由 Adapter 处理，ATIF 摘要引用平台事件流。批测调度与持久回执尚待接入。
 
 验收基线为 20 任务 × 3 候选 × 3 次重复 = 180 个计划 Trial。自然效果基线与故障注入实验分开；失败、取消、不兼容和未知均保留。报告同时列有效评分成功率、全部计划成功交付率、评分覆盖率、首次/最终结果、波动、人工干预与累计成本，口径沿用 [ACCEPTANCE](../planning/ACCEPTANCE.md)。
 
