@@ -1,0 +1,24 @@
+{
+  "task": "M4-05",
+  "source": "925cf617bb549ee0de15ab0c78e9df9910aaa500",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "服务端操作员预览远程 MCP 服务，核对服务版本、工具定义、技能依赖和凭据引用后安装或撤销。部署管理员从桌面项目部署管理查看安装目录、工具摘要、依赖、Secret 版本和撤销时间。安装记录独立于执行授权，不自动挂载工具。",
+  "checks": [
+    "macOS arm64、Node 24.22.1，本机 PostgreSQL 17.11 与 HTTPS/JWT 受控回归通过，覆盖项目权限、跨项目依赖拒绝、版本轮换、分页、撤销和禁止重新激活。",
+    "本机 HTTPS 测试服务核对初始化、会话头、JSON 和 SSE 分页、工具定义摘要与身份不匹配拒绝。21 项出口测试、10 项桌面部署测试、Electron 隔离界面、控制面/出口/桌面类型检查及 379 个契约样例通过。",
+    "上游测试使用合成凭据，网络发现和数据库登记分别验证。未执行 tools/call，模型调用 0 次。"
+  ],
+  "private_report_sha256": {
+    "m405-mcp-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m405-mcp-desktop.log": "6e07a80886ce3ce22aa936ad3d470b766e4f907650f79c7c995fb1ac64596dd7",
+    "m405-mcp-contract.json": "cf383888dd0dc88f82cf815d8e42a35f3066218f04efce87cb5a409dccb1b695",
+    "m201-supervisor-http/route-m405-mcp.json": "db01a102e3a72c6986ffbcdeb2ff6b77709e9f5202bb501b03e55e01a7325993",
+    "m405-mcp-egress.log": "4803c86b58921e8d0fda32df2fc54a8b8c1996b5e9cfc577950d59eca859abad",
+    "m405-mcp-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177"
+  },
+  "remaining": [
+    "远端注册当前支持协议 2025-11-25 的 HTTPS Streamable HTTP、有限 SSE 或 JSON 响应，使用私有文件投射的版本化 bearer 凭据。运行时绑定、受控调用、OAuth 范围与撤销尚须开发。",
+    "集中验收时在指定环境应用 068，核对真实服务、密钥投射、工具调用、轮换撤销、跨租户隔离、旧 Run 和三端安装版。未部署本轮安装包及常驻服务。"
+  ]
+}
