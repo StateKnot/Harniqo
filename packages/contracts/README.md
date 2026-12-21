@@ -277,3 +277,4 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 - `start` 从已保存计划派发兼容项，不兼容项继续计入计划数量。
 - `pause` 阻止新 Run 准入，`resume` 恢复派发。已受理 Run 仍受执行端、预算和审批约束。
 - `cancel` 可在运行或暂停时提交。未准入项立即取消，已准入项沿用 Run 停止协议，存在未确认的运行时保留 `cancelling`。
+未准入的 Trial 通过 `ExperimentProgress.items[].issue` 标明当前等待原因。`ORGANIZATION_CONCURRENCY`、`PROJECT_CONCURRENCY`、`EXPERIMENT_CONCURRENCY` 和 `PROVIDER_CONCURRENCY` 表示对应层级没有空闲名额。`PROVIDER_INTERACTIVE_RESERVE` 表示批量执行已达到服务商配置的批测上限。`PAUSED` 表示作者已暂停派发。等待原因会随资源变化，不能计为执行失败。进度响应不披露其他项目用量、账号标识或配额组成员。

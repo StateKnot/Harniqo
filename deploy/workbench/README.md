@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `086-trial-execution.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `087-provider-concurrency.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -355,7 +355,7 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `086-trial-execution.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `087-provider-concurrency.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.
 
@@ -479,4 +479,31 @@ Drain old control-plane replicas before applying `086-trial-execution.sql`. This
 
 In **查看项目实验**, open the saved plan. Its author with project submit permission can select **启动实验** and confirm the eligible count. Each Trial requires an independent managed workspace or a fresh dedicated slot registered with `add-comparison-worker`. Attachment tasks also need the configured object store. A missing dedicated slot reports `ISOLATED_WORKSPACE_UNAVAILABLE` and yields to other ready Trials. Check the per-Trial state and Run identifier in the plan. **暂停派发** stops new admissions. **取消实验** cancels pending Trials and requests stops for admitted Runs. Reopen the plan after reconnecting to read the current state.
 
-This development slice covers admission and control. Provider limits, additional Attempts, verification costs and consolidated recovery qualification remain pending. Do not treat an execution success as a verified score.
+This development slice covers admission and control. Additional Attempts, verification costs and consolidated recovery qualification remain pending. Do not treat an execution success as a verified score.
+
+## Shared model service capacity
+
+Apply `087-provider-concurrency.sql` after 086. The migrator can group endpoint UUIDs that share an upstream account, across organizations and projects. Bind each endpoint to at most one pool and use distinct references for independent accounts. Only register server-owned identifiers. Keep URLs, credentials and business data out of this file.
+
+```json
+{
+  "pool_id": "01000000-0000-4000-8000-000000000001",
+  "expected_revision": 0,
+  "concurrent_limit": 8,
+  "interactive_reserve": 2,
+  "endpoint_refs": [
+    "01000000-0000-4000-8000-000000000002",
+    "01000000-0000-4000-8000-000000000003"
+  ]
+}
+```
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" provider-pool /absolute/private/workbench/pool.json
+```
+
+Use the real endpoint references from approved deployment options or pinned dedicated profiles. The example allows eight active Runs, of which at most six can be experiment Trials. Interactive runs and single-task comparisons can use any available slot. This controls concurrent Runs. Token and request rates depend on the upstream. Unmapped endpoints and legacy services without a pinned endpoint retain the existing organization and project limits. Configure every shared account before onboarding traffic.
+
+The command replaces the full endpoint set and returns the new revision. Use 0 for creation, then supply the last returned revision for changes. An exact retry returns the original receipt. An empty endpoint set detaches the pool. Review affected routes before detaching or moving a reference. Existing active reservations count under the current mapping. Lowering a limit blocks additional admissions until usage drops. It never stops an existing Run. A stop request, lease expiry or an unknown execution outcome keeps the slot until the original reservation is finalized.
+
+Trials rotate among eligible organizations, then projects, then experiments using their latest persisted dispatch times. The desktop lists the current constraint and can filter the matrix to waiting items. The scheduler skips saturated candidates and rechecks capacity inside the shared admission transaction. Provider membership and other tenants' utilization stay private.

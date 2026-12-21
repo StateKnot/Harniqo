@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { configurePool } from './trial-capacity.integration.ts';
 import { verifyExperiments } from './experiments.integration.ts';
 import { verifyDatasets } from './datasets.integration.ts';
 import { runFromManifest } from './execution-manifest.ts';
@@ -341,7 +342,21 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     };
     for(const provisionOne of provision.values()) await provisionOne();
     await launch(2);
-    const left=await wait(0),right=await wait(1);
+    const left=await wait(0);
+    // The two independent comparison roots share the upstream pool set by
+    // verifyExperiments. A database-side refusal must also roll back the
+    // second slot assignment, including when preflight was concurrent.
+    const endpointRefs=combination.candidates.map(c=>c.endpoint_ref);
+    const pool=(await db.query('SELECT pool_id FROM harniqo.provider_endpoints WHERE endpoint_ref=$1',[endpointRefs[0]])).rows[0].pool_id;
+    const blocked=async()=> (await db.query(`SELECT 1 FROM harniqo.comparison_jobs j
+      WHERE comparison_id=$1 AND ordinal=2 AND session_id IS NULL AND run_id IS NULL AND issue IS NULL AND ready_at>queued_at`,
+      [execution.split('/').at(-2)])).rowCount===1;
+    for(let i=0;i<50 && !await blocked();i++) await new Promise(resolve=>setTimeout(resolve,20));
+    assert.equal(await blocked(),true);
+    assert.deepEqual((await db.query('SELECT free::int FROM harniqo.provider_capacity WHERE id=$1',[pool])).rows,[{free:0}]);
+    await configurePool(db,pool,endpointRefs,2,2,1);
+    await db.query('UPDATE harniqo.comparison_jobs SET ready_at=now() WHERE comparison_id=$1 AND ordinal=2',[execution.split('/').at(-2)]);
+    const right=await wait(1);
     assert.ok(left.run_id && right.run_id,JSON.stringify([left,right]));
     const pair=await db.query('SELECT input_snapshot_id,state FROM harniqo.runs WHERE id=ANY($1::uuid[])',[[left.run_id,right.run_id]]);
     assert.equal(pair.rowCount,2);

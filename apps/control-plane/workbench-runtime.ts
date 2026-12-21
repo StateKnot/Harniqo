@@ -104,6 +104,8 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
         AND to_regclass('harniqo.attempt_environment_usage') IS NOT NULL
         AND to_regprocedure('harniqo.issue_comparison_report(uuid,uuid)') IS NOT NULL
+        AND to_regclass('harniqo.provider_pools') IS NOT NULL
+        AND to_regprocedure('harniqo.trial_capacity(uuid)') IS NOT NULL
         AND to_regclass('harniqo.trial_jobs') IS NOT NULL
         AND to_regprocedure('harniqo.experiment_execution(uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.next_trial()') IS NOT NULL

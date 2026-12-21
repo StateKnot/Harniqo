@@ -1324,6 +1324,11 @@ async function configureDatasets() {
         if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
           throw Error('stale command');
         execution=executionFixture(experiment.manifest,c.action==='pause'?'paused':c.action==='cancel'?'cancelled':'running',c.revision+1);
+        if(c.action==='start') {
+          execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
+          execution.items[1]!.issue='PROVIDER_CONCURRENCY';
+          execution.items[2]!.issue='PROVIDER_CONCURRENCY';
+        }
         return {ok:true,progress:execution};
       }
       if(action.action==='preview') {
@@ -1401,10 +1406,17 @@ async function configureDatasets() {
   await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
   click('确认启动实验');
   await until('started',()=>textIncludes('暂停派发'));
+  await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
+    textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
+  const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  waitFilter.value='waiting';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
   click('暂停派发');
   await until('paused',()=>textIncludes('恢复派发'));
   click('恢复派发');
   await until('resumed',()=>textIncludes('执行中 · 计划 180') && execution.revision===3);
+  await until('capacity cleared',()=>!textIncludes('模型服务商并发已满') && textIncludes('没有匹配项'));
   click('取消实验');
   await until('cancel confirmation',()=>textIncludes('确认取消实验'));
   click('确认取消实验');

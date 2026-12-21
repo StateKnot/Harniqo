@@ -22,6 +22,28 @@ const states:Record<ExperimentProgress['items'][number]['state'],string>={
   running:'运行中',waiting_approval:'等待审批',waiting_input:'等待输入',stopping:'停止中',reconciling:'核对中',
   succeeded:'运行成功',failed:'失败',cancelled:'已取消',
 };
+const reasons=new Map<string,string>([
+  ['ORGANIZATION_CONCURRENCY','组织并发已满'],['PROJECT_CONCURRENCY','项目并发已满'],
+  ['EXPERIMENT_CONCURRENCY','实验并发已满'],['PROVIDER_CONCURRENCY','模型服务商并发已满'],
+  ['PROVIDER_INTERACTIVE_RESERVE','模型服务商剩余名额已为交互运行预留'],
+  ['ISOLATED_WORKSPACE_UNAVAILABLE','暂无独立工作区'],['PAUSED','已暂停派发'],
+  ['QUOTA_EXCEEDED','并发或存储配额不足'],['BUDGET_EXCEEDED','预算或运行次数不足'],
+  ['REVISION_CONFLICT','清单与执行配置不一致'],['FORBIDDEN','当前账号没有执行权限'],
+  ['CONFIGURATION_UNAVAILABLE','执行环境不可用'],['CAPABILITY_UNSUPPORTED','执行能力不足'],
+  ['ADMISSION_FAILED','运行准入失败'],['DEPLOYMENT_DRAINING','部署暂停接收任务'],
+]);
+type TrialStatus=ExperimentProgress['items'][number];
+const waiting=(item:TrialStatus)=>!!item.issue && (item.state==='pending'||item.state==='preparing');
+function WaitSummary({items}:{items:TrialStatus[]}) {
+  const groups=new Map<string,number>();
+  for(const item of items) {
+    if(!waiting(item)) continue;
+    const reason=reasons.get(item.issue!)??item.issue!;
+    groups.set(reason,(groups.get(reason)??0)+1);
+  }
+  if(!groups.size) return null;
+  return <ul aria-label="等待原因">{[...groups].map(([name,n])=><li key={name}>{name} · {n} 项</li>)}</ul>;
+}
 function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:ExperimentManifest}) {
   const [progress,setProgress]=useState<ExperimentProgress>();
   const [confirm,setConfirm]=useState<ExperimentCommand>();
@@ -64,6 +86,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     <section className="experiment-execution">
       {progress&&<p role="status">{stages[progress.state]} · 计划 {progress.items.length} · 运行成功 {count('succeeded')}
         {' · 失败 '}{count('failed')} · 已取消 {count('cancelled')} · 不兼容 {count('incompatible')}</p>}
+      {progress && <WaitSummary items={progress.items}/>}
       {error&&<p role="alert">{error}</p>}
       <div className="actions">
         {progress?.can_control && !confirm && !error && <>
@@ -86,12 +109,14 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
 }
 
 function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentProgress|undefined}) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
-  const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:approval(t.task)));
+  const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
+    filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
+  const current=Math.max(0,Math.min(page,ranges.length-1));
   return <section className="experiment-matrix">
     <h4>{dataset.name} · v{dataset.version} · {purposes[draft.purpose]}</h4>
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
@@ -121,18 +146,21 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
+      {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
     {!rows.length?<p>没有匹配项。</p>:<>
-      {ranges.length>1 && <label>页码<select value={page} onChange={e=>setPage(Number(e.currentTarget.value))}>
+      {ranges.length>1 && <label>页码<select value={current} onChange={e=>setPage(Number(e.currentTarget.value))}>
         {ranges.map(i=><option key={i} value={i}>{i+1} / {ranges.length}</option>)}
       </select></label>}
       <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
-        <tbody>{rows.slice(page*perPage,(page+1)*perPage).map(t=><tr key={t.ordinal}>
+        <tbody>{rows.slice(current*perPage,(current+1)*perPage).map(t=><tr key={t.ordinal}>
           <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
           {progress&&<td>{states[progress.items[t.ordinal-1]!.state]}
-            {progress.items[t.ordinal-1]!.issue&&<div>{progress.items[t.ordinal-1]!.issue}</div>}
+            {!t.issues.length && progress.items[t.ordinal-1]!.issue&&<div>
+              {reasons.get(progress.items[t.ordinal-1]!.issue!)??progress.items[t.ordinal-1]!.issue}
+            </div>}
             {progress.items[t.ordinal-1]!.run_id&&<details><summary>运行标识</summary>
               <p>Run {progress.items[t.ordinal-1]!.run_id}</p>
               <p>Attempt {progress.items[t.ordinal-1]!.attempt_id??'待分配'}</p>

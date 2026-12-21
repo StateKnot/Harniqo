@@ -381,12 +381,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   comparisonTimer.unref();
   server.addHook('preClose',async()=>{closing=true;clearInterval(comparisonTimer);await comparing;});
   let trials:Promise<void>|undefined;
-  const trialTimer=setInterval(()=>{
+  const dispatchTrials=()=>{
     if(closing || trials) return;
     trials=(async()=>{
       for(let n=0;n<16 && !closing;n++) if(!await dispatchTrial(db,epoch,reserveAndEnqueue,options.assets)) break;
     })().catch(()=>console.error('Trial queue unavailable, retrying.')).finally(()=>{trials=undefined;});
-  },1500);
+  };
+  const trialTimer=setInterval(dispatchTrials,1500);
   trialTimer.unref();
   server.addHook('preClose',async()=>{closing=true;clearInterval(trialTimer);await trials;});
   const directory=options.mcpDirectory;
@@ -514,8 +515,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:1024},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateExperimentCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
-    return sendContract(reply,'ExperimentProgress',await experimentExecution(db,scope,identifier(request.params.experimentId),
-      epoch,{key:idempotencyKey(request),body:request.body}));
+    const progress=await experimentExecution(db,scope,identifier(request.params.experimentId),
+      epoch,{key:idempotencyKey(request),body:request.body});
+    if(progress.state==='running') dispatchTrials();
+    return sendContract(reply,'ExperimentProgress',progress);
   });
   const datasets=projectRoute+'/datasets';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(datasets,async(request,reply)=>{

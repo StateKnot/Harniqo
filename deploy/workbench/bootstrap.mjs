@@ -311,6 +311,11 @@ async function main() {
     const { manageRuntime } = await import('./runtime-catalog.mjs');
     return withMigrator(directory, client=>manageRuntime(client,args,privateText));
   }
+  if (seedPath === 'provider-pool') {
+    stage = seedPath;
+    const { configureProvider } = await import('./provider-pool.mjs');
+    return withMigrator(directory, client => configureProvider(client,args,privateText));
+  }
   if (seedPath === 'rate-card') {
     stage = seedPath;
     const { publishRateCard } = await import('./rate-card.mjs');

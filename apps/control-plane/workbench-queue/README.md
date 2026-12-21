@@ -20,3 +20,4 @@ Use a disposable PostgreSQL 17 database named `harniqo_workbench_queue_test` on 
 ```sh
 node --test apps/control-plane/workbench-queue/index.test.ts
 ```
+Migration 087 adds [shared provider pools](../../../deploy/workbench/README.md#shared-model-service-capacity). Keep Run admission at READ COMMITTED. For configured endpoints the reservation trigger takes the provider lock after the organization and project locks, then counts outstanding reservations against the current mapping. A late conflict (`HQ429`) becomes `QUOTA_EXCEEDED` and rolls back the admission transaction. A Trial can wait without acquiring an execution workspace. Its progress distinguishes organization, project, experiment and provider saturation and the provider's interactive reserve. Reconciliation and stop requests retain capacity until the terminal reservation update.
