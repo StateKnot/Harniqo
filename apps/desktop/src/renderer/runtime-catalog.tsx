@@ -109,21 +109,27 @@ export function CapabilityChecks({checks,disabled,message}:{
   checks:ReturnType<typeof useCapabilities>;disabled:boolean;message:Message;
 }) {
   const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
+  const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
+  const needsConsent=grants?.some(a=>!a.grant_id);
   return <fieldset className="runtime-checks" disabled={disabled}>
     <legend>本次任务必需能力</legend>
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
-      {data.capabilities.mcp?.map(pin => <p key={pin.installation_id}>
-        MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
-        {data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
-      </p>)}
+      {data.capabilities.mcp?.map(pin => {
+        const grant=grants?.find(a=>a.installation_id===pin.installation_id);
+        return <p key={pin.installation_id}>
+          MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
+          {grant ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}</>
+            : data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
+        </p>;
+      })}
       {data.capabilities.memory_policy==='workspace' && <p>当前工作区保留笔记，可要求助手读取、更新或清空。请勿保存密钥。</p>}
       <div>{REQUIREMENTS.map(key=><label key={key}>
         <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.has(key) && !required.includes(key))} onChange={event=>{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
         }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
-      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。请选择其他部署，或联系管理员核对版本和测试证据。</p>}
+      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{needsConsent ? '当前账号尚未授权此版本使用所列工具。' : '请选择其他部署，或联系管理员核对版本和测试证据。'}</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>
   </fieldset>;

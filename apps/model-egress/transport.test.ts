@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { memberToken, storeMemberCode } from './mcp-oauth.ts';
 import { mcpDigest } from './mcp.ts';
 import { after, before, test } from 'node:test';
 import { createServer, request as httpsRequest } from 'node:https';
@@ -20,6 +21,9 @@ let folder: string;
 let ca: Buffer;
 let keyBytes: Buffer;
 const port = 10040;
+const secretVersions = new Map<string,{version:number;value:any}>();
+const personalPolicy=()=>({client_id:'desktop',authorization_endpoint:'https://localhost:'+port+'/authorize',
+  token_endpoint:'https://localhost:'+port+'/token',scopes:['reports.read'],ca:ca.toString(),private_addresses:['127.0.0.1','::1']});
 const sockets = new Set<Duplex>();
 const seen: { method: string | undefined; path: string | undefined; body: Buffer; headers: IncomingHttpHeaders; socket: Duplex }[] = [];
 let server: ReturnType<typeof createServer>;
@@ -40,10 +44,32 @@ before(async () => {
     request.on('data', chunk => parts.push(Buffer.from(chunk)));
     request.on('end', () => {
       seen.push({ method: request.method, path: request.url, body: Buffer.concat(parts), headers: request.headers, socket: request.socket });
+      if (request.url?.startsWith('/v1/secret/data/harniqo/mcp/')) {
+        if(request.headers.authorization!=='Bearer store-only'){response.writeHead(403);response.end();return;}
+        const previous=secretVersions.get(request.url);
+        response.setHeader('content-type','application/json');
+        if(request.method==='GET'){
+          response.end(JSON.stringify({data:{data:previous?.value,metadata:{version:previous?.version}}}));return;
+        }
+        const {options,data}=JSON.parse(Buffer.concat(parts).toString());
+        if(options.cas!==(previous?.version??0)){response.writeHead(400);response.end('{}');return;}
+        const version=options.cas+1;
+        secretVersions.set(request.url,{version,value:data});
+        response.end(JSON.stringify({data:{version}}));return;
+      }
+      if(request.url==='/token'){
+        const form=new URLSearchParams(Buffer.concat(parts).toString());
+        const refresh=form.get('refresh_token');
+        if(refresh==='revoked'){response.writeHead(400);response.end('{}');return;}
+        response.setHeader('content-type','application/json');
+        response.end(JSON.stringify({access_token:refresh ? 'renewed-only' : 'member-only',token_type:'Bearer',
+          refresh_token:refresh ? 'rotated' : 'renew-me',scope:form.get('code')==='extra' ? 'reports.read admin' : 'reports.read',
+          expires_in:3600}));return;
+      }
       if (request.url === '/mcp') {
         const message = JSON.parse(Buffer.concat(parts).toString('utf8'));
         const reply = (result: object) => JSON.stringify({ jsonrpc:'2.0', id:message.id, result });
-        if (request.headers.authorization !== 'Bearer test-only') { response.writeHead(401); response.end(); return; }
+        if (!['Bearer test-only','Bearer renewed-only'].includes(request.headers.authorization??'')) { response.writeHead(401); response.end(); return; }
         if (message.method === 'initialize') {
           response.writeHead(200, { 'content-type':'application/json', 'mcp-session-id':'local-session' });
           response.end(reply({ serverInfo:{name:'reports',version:'1.0.0'},protocolVersion:'2025-11-25',capabilities:{tools:{}} }));
@@ -506,10 +532,20 @@ test('MCP installation rechecks scoped credentials, paged descriptors and server
     assert.equal(r.headers['mcp-session-id'],i%4 ? 'local-session' : undefined);
     assert.equal(r.headers.accept,'application/json, text/event-stream');
   }
+  const personal={...binding,oauth:personalPolicy()};
+  const delegated=await inspect(spec,personal,true);
+  assert.deepEqual(seen.slice(start+8).map(r=>JSON.parse(r.body.toString()).method),handshake);
+  const afterPreview=seen.length;
+  assert.deepEqual(delegated.oauth_scopes,['reports.read']);
+  assert.notEqual(delegated.route_sha256,manifest.route_sha256);
+  assert.doesNotMatch(JSON.stringify(delegated),/test-only|localhost|CERTIFICATE/u);
+  await assert.rejects(inspect(approved,personal),/MCP_ROUTE_CHANGED/);
+  personal.oauth.scopes.push('reports.read');
+  await assert.rejects(inspect(spec,personal,true),/MCP_OAUTH_UNAVAILABLE/);
   await assert.rejects(inspect(approved,{...binding,project_id:randomUUID()}),/MCP_ROUTE_UNAVAILABLE/);
   await assert.rejects(inspect(approved,{...binding,secret_version:2}),/MCP_ROUTE_CHANGED/);
   await assert.rejects(inspect({...approved,tools:[pin,pin]}),/INVALID_MCP_TOOL_PINS/);
-  assert.equal(seen.length,start+8);
+  assert.equal(seen.length,afterPreview);
   await assert.rejects(inspect(approved,{...binding,token:'invalid'}),/MCP_CREDENTIAL_REJECTED/);
   await assert.rejects(inspect({...approved,version:'1.1.0'}),/MCP_SERVER_MISMATCH/);
   await assert.rejects(inspect({...approved,tools:[{...pin,sha256:'f'.repeat(64)}]}),/MCP_TOOL_CHANGED/);
@@ -539,8 +575,10 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   }};
   const calls=()=>seen.filter(r=>r.path==='/mcp' && JSON.parse(r.body.toString()).method==='tools/call');
   let revokeAfter=Infinity;
+  const member={grantId:randomUUID(),principalId:randomUUID(),revisionId:randomUUID()};
+  let delegated=false;
   const check=async(attempt:string,id:string,name:string)=>attempt===scope.attemptId && id===installation
-    && name==='lookup' && seen.length<revokeAfter ? {organizationId:org,projectId:project,manifest:{...spec,manifest_sha256:mcpDigest(spec)}} : null;
+    && name==='lookup' && seen.length<revokeAfter ? {organizationId:org,projectId:project,...(delegated ? {member} : {}),manifest:{...spec,manifest_sha256:mcpDigest(spec)}} : null;
   const gateway=await listenGuestEgress({host:route.guest,port:guestPort,key:keyBytes,cert:ca,transport:transport(),normalizeJson:true,
     authorize:async()=>{throw Error('unexpected model dispatch');},invokeMcp:authorizeMcp(route,key,budget,check,dir)});
   t.after(()=>gateway.close());
@@ -568,7 +606,57 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   spec.tools[0]!.sha256=mcpDigest(tool);
   assert.equal(JSON.parse((await send({arguments:{drop:true}})).body.toString()).error,'mcp_result_unconfirmed');
   assert.equal(calls().length,2);
+  const oauth=personalPolicy();
+  const resource=binding.url;
+  const personal={...binding,oauth};
+  Object.assign(spec,{oauth_scopes:oauth.scopes,route_sha256:mcpDigest(personal)});
+  const store={origin:new URL(resource).origin,token:'store-only',ca:binding.ca,private_addresses:binding.private_addresses};
+  await writeFile(join(dir,'openbao.json'),JSON.stringify(store),{mode:0o600});
+  await writeFile(path,JSON.stringify(personal));
+  const ctx={policy:oauth,resource,store,signal:AbortSignal.timeout(15000),current:async()=>true,
+    key:{organizationId:org,projectId:project,...member,installationId:installation,manifestSha256:mcpDigest(spec)}};
+  const start=seen.length;
+  const code=(value:string)=>storeMemberCode(ctx,value,'v'.repeat(43),'http://127.0.0.1:10063/callback');
+  await assert.rejects(code('extra'),/MCP_OAUTH_UNAVAILABLE/);
+  assert.equal(secretVersions.size,0);
+  await code('ok');
+  await assert.rejects(code('ok'),/MCP_OAUTH_UNAVAILABLE/); // CAS=0 cannot overwrite
+  assert.equal(await memberToken(ctx),'member-only');
+  await assert.rejects(memberToken({...ctx,key:{...ctx.key,manifestSha256:'0'.repeat(64)}}));
+  const record=[...secretVersions.values()][0]!;
+  record.value.tokens.expires_at=Date.now();
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable'); // missing member
+  delegated=true;
+  await writeFile(path,JSON.stringify({...personal,token:'test-only'}));
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable'); // no service fallback
+  assert.equal(calls().length,2);
+  await writeFile(path,JSON.stringify(personal));
+  const race=await Promise.allSettled([memberToken(ctx),memberToken(ctx)]);
+  assert.ok(race.some(r=>r.status==='fulfilled' && r.value==='renewed-only'));
+  const issued=seen.slice(start).filter(r=>r.path==='/token');
+  assert.ok(issued.every(r=>!r.headers.authorization && new URLSearchParams(r.body.toString()).get('resource')===resource));
+  const renewals=issued.map(r=>new URLSearchParams(r.body.toString())).filter(f=>f.get('grant_type')==='refresh_token');
+  assert.equal(renewals.length,1);
+  assert.equal(renewals[0]!.get('refresh_token'),'renew-me');
+  assert.equal(renewals[0]!.get('scope'),'reports.read');
+  assert.equal([...secretVersions.values()][0]!.value.tokens.refresh_token,'rotated');
+  assert.deepEqual(JSON.parse((await send()).body.toString()),{isError:false,content:[{type:'text',text:'found'}]});
+  assert.equal(calls().length,3);
+  assert.equal(calls()[2]!.headers.authorization,'Bearer renewed-only');
+  const active=member.grantId;
+  member.grantId=randomUUID();
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  member.grantId=active;
+  revokeAfter=seen.length+1; // authority withdrawn during secret read
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  revokeAfter=Infinity;
+  const last=[...secretVersions.values()][0]!;
+  last.value.tokens.expires_at=Date.now();
+  last.value.tokens.refresh_token='revoked';
+  for(let i=0;i<2;i++) assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  assert.equal(seen.filter(r=>r.path==='/token' && r.body.includes('refresh_token=revoked')).length,1);
+  assert.equal([...secretVersions.values()][0]!.value.refreshing,true);
   scope.leaseGeneration++;
   assert.equal((await send()).status,403);
-  assert.equal(calls().length,2);
+  assert.equal(calls().length,3);
 });

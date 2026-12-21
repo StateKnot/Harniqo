@@ -167,7 +167,11 @@ function mcpInstallation(value: unknown): McpInstallation {
   const row = object(value);
   const verified_at = usageTime(row.verified_at);
   const revoked_at = row.revoked_at === null ? null : usageTime(row.revoked_at);
-  if (Object.keys(row).length !== 13 || !verified_at || revoked_at === undefined || row.protocol !== '2025-11-25'
+  const scopes = row.oauth_scopes;
+  if (scopes !== undefined && (!Array.isArray(scopes) || !scopes.length || scopes.length > 16 ||
+    new Set(scopes).size !== scopes.length || !scopes.every(s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}$/u.test(s))))
+    throw new WorkbenchError('invalid_workbench_response');
+  if (Object.keys(row).length !== (scopes ? 14 : 13) || !verified_at || revoked_at === undefined || row.protocol !== '2025-11-25'
     || !Array.isArray(row.skills) || row.skills.length > 8 || !Array.isArray(row.tools) || !row.tools.length || row.tools.length > 32)
     throw new WorkbenchError('invalid_workbench_response');
   const hash = (input: unknown) => configurationText(input, /^[0-9a-f]{64}$/u);
@@ -183,7 +187,7 @@ function mcpInstallation(value: unknown): McpInstallation {
     name: configurationText(row.name, /^[a-zA-Z0-9_@][a-zA-Z0-9_@./-]{0,95}$/u),
     version: configurationText(row.version, /^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$/u),
     protocol: row.protocol, manifest_sha256: hash(row.manifest_sha256), route_sha256: hash(row.route_sha256),
-    tools, skills: skillPins(row.skills), verified_at, revoked_at,
+    tools, skills: skillPins(row.skills), verified_at, revoked_at, ...(scopes ? { oauth_scopes: scopes } : {}),
   };
 }
 

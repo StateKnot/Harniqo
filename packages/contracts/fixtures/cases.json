@@ -8901,6 +8901,173 @@
         ]
       },
       "expected_keyword": "dependentRequired"
+    },
+    {
+      "id": "oauth-scopes-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": true,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null,
+            "oauth_scopes": [
+              "reports.read",
+              "reports:write"
+            ]
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "id": "duplicate-scopes-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": false,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null,
+            "oauth_scopes": [
+              "reports.read",
+              "reports.read"
+            ]
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "invalid-scopes-McpInstallationPage",
+      "schema": "McpInstallationPage",
+      "valid": false,
+      "instance": {
+        "installations": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000001",
+            "endpoint_ref": "00000000-0000-4000-8000-000000000002",
+            "secret_ref": "00000000-0000-4000-8000-000000000003",
+            "secret_version": 2,
+            "protocol": "2025-11-25",
+            "route_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tools": [
+              {
+                "name": "read",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            ],
+            "skills": [],
+            "verified_at": "2026-12-20T00:00:00Z",
+            "revoked_at": null,
+            "oauth_scopes": [
+              "read admin"
+            ]
+          }
+        ],
+        "next_cursor": null
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "pending-mcp-SessionCapabilities",
+      "schema": "SessionCapabilities",
+      "valid": true,
+      "instance": {
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000002",
+        "release": null,
+        "required_capabilities": [
+          "new_session",
+          "mcp_tools"
+        ],
+        "missing": [
+          "new_session",
+          "mcp_tools"
+        ],
+        "mcp": [
+          {
+            "name": "reports",
+            "version": "1.0.0",
+            "installation_id": "00000000-0000-4000-8000-000000000004",
+            "manifest_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "tools": [
+              "lookup"
+            ]
+          }
+        ],
+        "mcp_authorizations": [
+          {
+            "installation_id": "00000000-0000-4000-8000-000000000004",
+            "scopes": [
+              "reports.read"
+            ],
+            "grant_id": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-mcp-SessionCapabilities",
+      "schema": "SessionCapabilities",
+      "valid": false,
+      "instance": {
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000002",
+        "release": null,
+        "required_capabilities": [
+          "new_session",
+          "mcp_tools"
+        ],
+        "missing": [
+          "new_session",
+          "mcp_tools"
+        ],
+        "mcp_authorizations": [
+          {
+            "installation_id": "00000000-0000-4000-8000-000000000004",
+            "scopes": [
+              "reports.read"
+            ],
+            "grant_id": null
+          }
+        ]
+      },
+      "expected_keyword": "dependentRequired"
     }
   ]
 }

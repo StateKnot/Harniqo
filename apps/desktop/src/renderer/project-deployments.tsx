@@ -137,6 +137,7 @@ function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => 
         {page.installations.map(row => <article key={row.installation_id}>
           <h5><bdi>{row.name}</bdi> · {row.version} · {row.revoked_at ? '已撤销' : '已验证安装'}</h5>
           <p>工具清单 {row.tools.map(t => t.name).join('、')}</p>
+          <p>{row.oauth_scopes ? <>每位成员需单独授权 OAuth · {row.oauth_scopes.join('、')}</> : '使用项目服务凭据'}</p>
           <p>验证于 {new Date(row.verified_at).toLocaleString()}
             {row.revoked_at && <> · 撤销于 {new Date(row.revoked_at).toLocaleString()}</>}</p>
           <details><summary>版本、依赖和凭据引用</summary>

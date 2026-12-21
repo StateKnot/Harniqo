@@ -3,8 +3,8 @@ import schema from '../../../packages/contracts/schemas/contract.schema.json' wi
 import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPrincipal } from './index.ts';
 
 // The desktop can inspect the schema but never evaluates remote schemas or fetches references.
-const {ConfigurationOption,Identifier,ImageDigest,ResourceLimits}=schema.$defs;
-const configuration_schema_json=JSON.stringify({$schema:schema.$schema,...ConfigurationOption,$defs:{Identifier,ImageDigest,ResourceLimits}},null,2);
+const {ConfigurationOption,Identifier,ImageDigest,ResourceLimits,McpPins,Sha256}=schema.$defs;
+const configuration_schema_json=JSON.stringify({$schema:schema.$schema,...ConfigurationOption,$defs:{Identifier,ImageDigest,ResourceLimits,McpPins,Sha256}},null,2);
 
 export function runtimeCatalog(db:Kysely<unknown>,principal:Principal,cursor:string|null,limit:number) {
   return inScope(db,principal,async tx=>{
@@ -19,7 +19,7 @@ export function runtimeCatalog(db:Kysely<unknown>,principal:Principal,cursor:str
 export function sessionCapabilities(db:Kysely<unknown>,scope:ProjectPrincipal,sessionId:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
-    const {rows}=await sql<{result:object|null}>`SELECT harniqo.session_capabilities(${scope.projectId},${sessionId}) AS result`.execute(tx);
+    const {rows}=await sql<{result:object|null}>`SELECT harniqo.member_session_capabilities(${scope.projectId},${sessionId}) AS result`.execute(tx);
     if (!rows[0]?.result) throw new RunStoreError('NOT_FOUND');
     return rows[0].result;
   });

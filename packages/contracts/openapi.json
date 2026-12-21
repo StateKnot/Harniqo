@@ -12202,6 +12202,45 @@
           },
           "mcp": {
             "$ref": "#/components/schemas/McpPins"
+          },
+          "mcp_authorizations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "installation_id",
+                "scopes",
+                "grant_id"
+              ],
+              "properties": {
+                "installation_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "scopes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}$"
+                  }
+                },
+                "grant_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
           }
         },
         "required": [
@@ -12210,7 +12249,12 @@
           "required_capabilities",
           "missing"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentRequired": {
+          "mcp_authorizations": [
+            "mcp"
+          ]
+        }
       },
       "ConfigurationHistoryPage": {
         "type": "object",
@@ -12488,6 +12532,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "oauth_scopes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}$"
+                  }
                 }
               },
               "required": [

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import type { GuestIngressOptions } from '../model-egress/guest-ingress.ts';
+import { memberToken } from '../model-egress/mcp-oauth.ts';
 import { invokeMcp, mcpDigest, type McpCommand } from '../model-egress/mcp.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
 import { matchesModelCredential, type ModelAttempt } from '../runner/hermes-connector/workspace-credential.ts';
@@ -8,7 +9,8 @@ import { matchesModelCredential, type ModelAttempt } from '../runner/hermes-conn
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 type Grant = {
   organizationId: string; projectId: string;
-  manifest: { name: string; version: string; tools: { name: string; sha256: string }[];
+  member?: { principalId:string; revisionId:string; grantId:string };
+  manifest: { oauth_scopes?:string[]; name: string; version: string; tools: { name: string; sha256: string }[];
     endpoint_ref: string; secret_ref: string; secret_version: number; protocol: string;
     manifest_sha256: string; route_sha256: string };
 };
@@ -48,7 +50,11 @@ async function projection(directory:string, grant:Grant) {
   const { token, ...binding } = JSON.parse((await readServiceFile(path,true)).toString('utf8'));
   if (binding.organization_id !== grant.organizationId || binding.project_id !== grant.projectId
     || binding.endpoint_ref !== m.endpoint_ref || binding.secret_ref !== m.secret_ref || binding.secret_version !== m.secret_version
-    || mcpDigest(binding) !== m.route_sha256 || typeof token !== 'string' || !token) throw Error('invalid_projection');
+    || mcpDigest(binding) !== m.route_sha256) throw Error('invalid_projection');
+  if (m.oauth_scopes) {
+    if (!grant.member || !binding.oauth || mcpDigest(binding.oauth.scopes)!==mcpDigest(m.oauth_scopes)
+      || (token!==undefined && token!==null)) throw Error('invalid_member_projection');
+  } else if (grant.member || binding.oauth || typeof token !== 'string' || !token) throw Error('invalid_projection');
   return { token, binding };
 }
 
@@ -75,23 +81,31 @@ export function authorizeMcp(route:Route, key:Buffer, budget:Dispatch, lookup:Re
       || !manifest.tools.some(t => t.name === command.tool)) return null;
     const projected = await projection(directory,grant).catch(() => null);
     if (!projected) return Buffer.from('{"error":"mcp_unavailable"}');
-    const { token, binding } = projected;
+    const { binding } = projected;
     const url = new URL(binding.url);
     const current = async () => {
       if ((await scope())?.attemptId !== initial.attemptId) return false;
       const active = await lookup(initial.attemptId,installation,command.tool);
       return active?.manifest.manifest_sha256 === manifest_sha256 && active.projectId === grant.projectId
-        && active.organizationId === grant.organizationId && !signal.aborted;
+        && active.organizationId === grant.organizationId && !signal.aborted
+        && active.member?.grantId===grant.member?.grantId && active.member?.principalId===grant.member?.principalId
+        && active.member?.revisionId===grant.member?.revisionId;
     };
     if (!await current() || !await budget.mcpStep(initial.attemptId,step,installation,command.tool,command.action)) return null;
     let dispatched = false;
     try {
+      const token:string = grant.member ? await memberToken({
+        key:{...grant.member,organizationId:grant.organizationId,projectId:grant.projectId,
+          installationId:installation,manifestSha256:manifest_sha256},
+        resource:binding.url,policy:binding.oauth,current,signal,
+        store:JSON.parse((await readServiceFile(join(directory,'openbao.json'),true)).toString('utf8')),
+      }) : projected.token;
       const result = await invokeMcp({ id:manifest.endpoint_ref, secretRef:manifest.secret_ref,
         origin:url.origin, path:url.pathname, privateAddressExceptions:binding.private_addresses,
         ...(binding.ca ? {ca:binding.ca} : {}), current,
         token:async () => {
           const latest = await projection(directory,grant);
-          if (latest.token !== token) throw Error('credential_changed');
+          if (!grant.member && latest.token !== token) throw Error('credential_changed');
           return token;
         } },manifest,command,signal,() => { dispatched=true; });
       const bytes = Buffer.from(JSON.stringify(result));

@@ -20,6 +20,7 @@ export function validMcpPins(value:unknown):value is McpPin[] {
 }
 export type SessionCapabilities={
   mcp?: McpPin[];
+  mcp_authorizations?: {installation_id:string;scopes:string[];grant_id:string|null}[];
   memory_policy?: 'disabled'|'workspace';
   disabled_by_policy?: RequiredCapability[];
   deployment_revision_id:string;release:RuntimeRelease|null;required_capabilities:RequiredCapability[];missing:RequiredCapability[];
@@ -39,6 +40,9 @@ export function validRuntimePage(value:unknown):value is Page {
 export function validSessionCapabilities(value:unknown):value is SessionCapabilities {
   return validSession(value) && value.required_capabilities.includes('new_session') &&
     (!value.mcp || (validMcpPins(value.mcp) && value.required_capabilities.includes('mcp_tools'))) &&
+    (!value.mcp_authorizations || (new Set(value.mcp_authorizations.map(a=>a.installation_id)).size===value.mcp_authorizations.length
+      && value.mcp_authorizations.every(a=>value.mcp?.some(p=>p.installation_id===a.installation_id)
+        && (a.grant_id!==null || value.missing.includes('mcp_tools'))))) &&
     (value.memory_policy!=='workspace' || (value.required_capabilities.includes('workspace_memory')
       && !value.disabled_by_policy?.includes('workspace_memory'))) &&
     (value.release===null ? value.missing.includes('new_session') : consistent(value.release));

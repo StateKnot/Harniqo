@@ -54,12 +54,15 @@ const fixtureRelease:RuntimeRelease={
   evidence:[{id:proofId,suite:'fixture-suite',report_sha256:'f'.repeat(64),tested_at:'2026-10-01T00:00:00Z',
     passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools']}],
 };
+let pendingConsent=false;
 const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
-    mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],missing:[],disabled_by_policy:['clarification']}}),
+    mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],
+    ...(pendingConsent ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:null}]} : {}),
+    missing:pendingConsent ? ['mcp_tools'] : [],disabled_by_policy:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -261,7 +264,7 @@ async function emptyProject() {
   const extra:Partial<DesktopInterface>={
     listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
     listMcpInstallations:async()=>({ok:true,nextCursor:null,installations:[{
-      installation_id:crypto.randomUUID(),name:'fixture-mcp',version:'1.0.0',protocol:'2025-11-25',
+      installation_id:crypto.randomUUID(),name:'fixture-mcp',oauth_scopes:['reports.read'],version:'1.0.0',protocol:'2025-11-25',
       endpoint_ref:option.endpoint_ref,secret_ref:option.secret_ref,secret_version:7,route_sha256:'b'.repeat(64),
       manifest_sha256:'a'.repeat(64),tools:[{name:'lookup',sha256:'a'.repeat(64)}],skills:option.skills!,
       verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
@@ -304,7 +307,7 @@ async function emptyProject() {
   await until('MCP directory',()=>textIncludes('MCP 服务与工具'));
   const directory = [...root.querySelectorAll('summary')].find(s=>s.textContent==='MCP 服务与工具')!;
   directory.click();
-  await until('revoked MCP',()=>textIncludes('已撤销') && textIncludes('lookup'));
+  await until('revoked MCP',()=>textIncludes('已撤销') && textIncludes('lookup') && textIncludes('单独授权 OAuth · reports.read'));
   directory.parentElement!.querySelector<HTMLElement>('details summary')!.click();
   await until('MCP dependencies',()=>textIncludes('outline@1.2.0') && textIncludes('版本 7'));
   directory.click();
@@ -387,6 +390,12 @@ async function interruptedUpload() {
   await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
   const mcp=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='MCP 工具')?.querySelector('input');
   if (!mcp?.checked || !mcp.disabled || !textIncludes('按部署授权，可由助手调用')) throw Error('MCP authorization missing');
+  pendingConsent=true;
+  click('刷新能力');
+  await until('personal MCP blocked',()=>textIncludes('需个人授权 OAuth · reports.read') && !enabled('下发指令'));
+  pendingConsent=false;
+  click('刷新能力');
+  await until('MCP refreshed',()=>enabled('下发指令') && input.value==='分析附件');
   const note=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='工作区记忆')?.querySelector('input');
   if (!note?.checked || !note.disabled || !textIncludes('当前工作区保留笔记')) throw Error('memory policy missing');
   const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');

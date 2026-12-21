@@ -186,3 +186,9 @@ Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of
 ### MCP 运行授权
 
 `ConfigurationOption.mcp` 可绑定一至四份不同的已验证安装记录，要求显式 `tool_policy`。每份记录固定安装 ID、清单摘要、服务名、版本和工具名顺序。部署需包含安装依赖的全部技能版本。带 MCP 的配置使用 v5 摘要，旧组合保持原摘要且不自动获得权限。发布要求受管 Hermes VM 提供 `mcp_tools` 通过证据。客户端从 `SessionCapabilities.mcp` 读取授权范围，缺少证据或安装已撤销时禁止下发。凭据及真实服务地址仅由宿主网关解析。
+
+### MCP 成员授权状态
+
+安装目录的 `oauth_scopes` 表示每位成员须单独同意的完整范围。省略该字段的安装使用原项目凭据。安装清单和路由摘要同时固定该策略，修改范围后须重新安装并发布新修订。
+
+`SessionCapabilities.mcp_authorizations` 仅返回当前成员、当前部署修订下的 OAuth 安装。每个安装最多出现一次，`installation_id` 必须匹配 `mcp`，`scopes` 沿用安装顺序。未授权时 `grant_id` 为 null，且 `missing` 包含 `mcp_tools`。非空 ID 只表示平台已记录授权，不能单独调用工具，也不保证上游仍接受该令牌。缺授权的提交返回 422 / `CAPABILITY_UNSUPPORTED`。撤销后旧 Run 不会自动使用后续授权。

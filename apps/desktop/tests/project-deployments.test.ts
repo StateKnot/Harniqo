@@ -376,7 +376,10 @@ test('MCP directory only opens under a discovered project and rejects unknown se
   assert.deepEqual(await read(), { ok: false, error: 'access_denied' });
   assert.ok((await client.managementProjects(undefined)).ok);
   assert.deepEqual(await read(), { ok: true, installations: [record], nextCursor: null });
-  for (const extra of [{ token: 'fake' }, { tools: [...record.tools, ...record.tools] }, { secret_version: 0 }]) {
+  item = { ...record, oauth_scopes: ['reports.read'] };
+  assert.deepEqual(await read(), { ok: true, installations: [item], nextCursor: null });
+  for (const extra of [{ oauth_scopes: [] }, { oauth_scopes: ['read','read'] }, { oauth_scopes: ['read write'] },
+    { token: 'fake' }, { tools: [...record.tools, ...record.tools] }, { secret_version: 0 }]) {
     item = { ...record, ...extra };
     assert.deepEqual(await read(), { ok: false, error: 'invalid_workbench_response' });
   }

@@ -178,6 +178,7 @@ export interface DeploymentAdmission {
   canManage: boolean;
 }
 export interface McpInstallation {
+  oauth_scopes?: string[];
   installation_id: string; name: string; version: string; protocol: '2025-11-25';
   endpoint_ref: string; secret_ref: string; secret_version: number;
   route_sha256: string; manifest_sha256: string; verified_at: string; revoked_at: string | null;

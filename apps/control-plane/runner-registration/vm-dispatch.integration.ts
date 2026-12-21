@@ -11,9 +11,11 @@ import { assignmentArtifacts } from './artifacts.ts';
 import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
-  installation:string; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
+  installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
+  deniedSubmission(session:string,snapshot:string):Promise<{code:string}>;
+  capabilities(id:string):Promise<{mcp_authorizations:object[];missing:string[]}>;
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
   usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
@@ -22,7 +24,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -59,6 +61,35 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
   const args=[runner,fp,epoch,build,policy] as const;
   const offer=()=>claimAssignment(...args,randomUUID(),[proof],keys);
   assert.equal(await offer(),null);
+  const grant=randomUUID();
+  const manifest=(await owner.query('SELECT manifest_sha256 FROM harniqo.mcp_installations WHERE installation_id=$1',[installation])).rows[0];
+  const member=async (ref:string,revoke=false,actor=principalId,project=projectId,rev=published.deployment_revision_id)=>{
+    const c=await control.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[organizationId,actor]);
+      const result=revoke ? await c.query('SELECT harniqo.revoke_mcp_grant($1,$2) AS ok',[project,ref])
+        : await c.query('SELECT harniqo.activate_mcp_grant($1,$2,$3,$4,$5,$6) AS ok',
+          [project,session,rev,installation,manifest.manifest_sha256,ref]);
+      await c.query('COMMIT');
+      return result.rows[0].ok;
+    } catch(error) {await c.query('ROLLBACK');throw error;} finally {c.release();}
+  };
+  await assert.rejects(gateway.query('SELECT * FROM harniqo.mcp_member_grants'),{code:'42501'});
+  assert.equal(await member(grant,false,randomUUID()),false);
+  assert.equal(await member(grant,false,principalId,randomUUID()),false);
+  assert.equal(await member(grant,false,principalId,projectId,randomUUID()),false);
+  const pending=await capabilities(session);
+  assert.deepEqual(pending.mcp_authorizations,[{installation_id:installation,scopes:['reports.read'],grant_id:null}]);
+  assert.ok(pending.missing.includes('mcp_tools'));
+  assert.equal((await deniedSubmission(session,snapshot)).code,'CAPABILITY_UNSUPPORTED');
+  assert.equal((await owner.query('SELECT id FROM harniqo.runs WHERE session_id=$1',[session])).rowCount,0);
+  assert.equal(await member(grant),true);
+  const ready=await capabilities(session);
+  assert.deepEqual(ready.mcp_authorizations,[{installation_id:installation,scopes:['reports.read'],grant_id:grant}]);
+  assert.ok(!ready.missing.includes('mcp_tools'));
+  assert.equal(await member(randomUUID()),false);
+  assert.equal(await member(grant,true,randomUUID()),false);
   let lastGeneration=0;
   for (const abandon of [false,true]) {
     const {run_id}=await submit(session,snapshot);
@@ -248,6 +279,14 @@ export async function verifyVmDispatch({owner,runner,gateway,assets,scope,publis
       assert.equal(await reserve(assignment.attemptId,step,installation,'lookup','call'),false);
       assert.deepEqual((await owner.query('SELECT mcp_installation_id,mcp_tool,mcp_action FROM harniqo.workspace_tool_steps WHERE step_id=$1',
         [step])).rows,[{mcp_installation_id:installation,mcp_tool:'lookup',mcp_action:'call'}]);
+      assert.deepEqual((await lookup(assignment.attemptId,installation,'lookup'))?.member,
+        {grantId:grant,revisionId:published.deployment_revision_id,principalId});
+      assert.equal(await member(grant,true),true);
+      assert.ok((await capabilities(session)).missing.includes('mcp_tools'));
+      assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
+      assert.equal(await member(grant),false);
+      assert.equal(await member(randomUUID()),true);
+      assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
       await owner.query('UPDATE harniqo.mcp_installations SET revoked_at=now(),revoked_by=current_user WHERE installation_id=$1',[installation]);
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
       assert.equal(await reserve(assignment.attemptId,randomUUID(),installation,'lookup','call'),false);

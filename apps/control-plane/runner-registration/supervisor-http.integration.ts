@@ -15,7 +15,7 @@ import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
 import { mintEnrollment, revokeRunner } from './store.ts';
 type Scope = { organizationId:string; projectId:string; principalId:string; deploymentId:string; executionTargetId:string; platformEpoch:string };
-type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;
+type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;runtimeUrl:URL;
   platform:Parameters<typeof createRunnerApi>[0]['platform']};
 
 export async function verifySupervisorHttp(scope:Scope,env:Env) {
@@ -394,6 +394,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
     await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+    const control = new Pool({connectionString:env.runtimeUrl.href,max:1});
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
       // Publish a VM-only tool set after the dedicated Runs. Keep both revisions readable.
@@ -401,7 +402,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
       const {mcpDigest}=await import('../../model-egress/mcp.ts');
       const spec={name:'reports',version:'1.0',secret_ref:randomUUID(),secret_version:1,endpoint_ref:randomUUID(),
-        tools:[{name:'lookup',sha256:'f'.repeat(64)}],route_sha256:'d'.repeat(64),skills:[],protocol:'2025-11-25'};
+        oauth_scopes:['reports.read'],tools:[{name:'lookup',sha256:'f'.repeat(64)}],route_sha256:'d'.repeat(64),skills:[],protocol:'2025-11-25'};
       const {organizationId:org,projectId:proj,deploymentId:dep}=scope;
       const manifest_sha256=mcpDigest(spec);
       const {installation_id}=await registerInstallation(owner,org,proj,{...spec,manifest_sha256});
@@ -428,13 +429,17 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       assert.deepEqual(vm.option.mcp,[pin]);
       assert.notEqual(vm.configuration_sha256,published.configuration_sha256);
       assert.equal((await client(runUrl)).run.configuration_revision_id,published.configuration_revision_id);
-      await verifyVmDispatch({owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
+      const submitVm=(session:string,snapshot:string,expected:number)=>client(env.projectUrl+'/sessions/'+session+'/runs',
+        {...submit,input_snapshot_id:snapshot,deployment_revision_id:vm.deployment_revision_id,
+          configuration_revision_id:vm.configuration_revision_id},expected);
+      await verifyVmDispatch({control,owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
-        submit:(session,snapshot)=>client(env.projectUrl+'/sessions/'+session+'/runs',{...submit,input_snapshot_id:snapshot,
-          deployment_revision_id:vm.deployment_revision_id,configuration_revision_id:vm.configuration_revision_id},202),
+        capabilities:id=>client(env.projectUrl+'/sessions/'+id+'/capabilities'),
+        deniedSubmission:(session,snapshot)=>submitVm(session,snapshot,422),
+        submit:(session,snapshot)=>submitVm(session,snapshot,202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
-    } finally { await gateway.end(); }
+    } finally { await Promise.all([gateway.end(),control.end()]); }
   } finally {
     shutdown.abort(); await running;
     await Promise.all([server?.close(),native?.close()]);

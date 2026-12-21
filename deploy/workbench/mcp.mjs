@@ -1,3 +1,4 @@
+import { validatePolicy } from '../../apps/model-egress/mcp-oauth.ts';
 import { inspectMcp, mcpDigest } from '../../apps/model-egress/mcp.ts';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -25,7 +26,9 @@ export async function verifyInstallation(org, project, source, privateText, prev
 
   // The secret projection, not an API caller, binds a credential to its destination.
   const file = JSON.parse(await privateText(spec.credential_file,65536));
-  if (!exact(file,['organization_id','project_id','endpoint_ref','secret_ref','secret_version','url','private_addresses','ca','token'])
+  const personal = Object.hasOwn(file,'oauth');
+  if (personal) validatePolicy(file.oauth);
+  if (!exact(file,[...(personal ? ['oauth'] : []),'organization_id','project_id','endpoint_ref','secret_ref','secret_version','url','private_addresses','ca','token'])
     || file.organization_id !== org || file.project_id !== project || !matches(file.endpoint_ref,uuid)
     || !matches(file.secret_ref,uuid) || !Number.isSafeInteger(file.secret_version) || file.secret_version < 1
     || !Array.isArray(file.private_addresses) || !(file.ca === null || matches(file.ca,/^-----BEGIN CERTIFICATE-----/u))
@@ -45,7 +48,7 @@ export async function verifyInstallation(org, project, source, privateText, prev
     throw Error('MCP_TOOL_CHANGED');
   }
   const manifest = {name,version,endpoint_ref,secret_ref,secret_version,route_sha256,protocol:observed.protocol,
-    skills,tools:preview ? observed.tools : spec.tools};
+    ...(personal ? {oauth_scopes:file.oauth.scopes} : {}), skills,tools:preview ? observed.tools : spec.tools};
   return {...manifest,manifest_sha256:mcpDigest(manifest)};
 }
 

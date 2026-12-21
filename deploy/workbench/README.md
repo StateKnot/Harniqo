@@ -353,7 +353,7 @@ Interactive reruns share the normal admission, budget, queue, native-session and
 
 ### Register a remote MCP service for one project
 
-Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Managed Hermes workspace VMs can use [explicit deployment pins](#bind-mcp-tools-to-a-managed-hermes-vm). OAuth delegation is still pending.
+Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Managed Hermes workspace VMs can use [explicit deployment pins](#bind-mcp-tools-to-a-managed-hermes-vm). See [member OAuth](#member-oauth-for-managed-mcp-tools-development) for the development profile.
 
 The verifier uses the [2025-11-25 Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded POST exchange. It negotiates the exact protocol and server identity, sends the initialized notification, then reads up to 16 pages and 256 tools. JSON and finite SSE replies are supported. Each response is limited to 256 KiB and the full probe to 25 seconds. There are no tool calls, subprocesses, redirects, automatic credential discovery or server-initiated requests. The desktop's HTTP/HTTPS platform setting is independent of this credential-bearing HTTPS route.
 
@@ -423,3 +423,28 @@ Apply migrations 068 and 069. Upgrade the control plane, model gateway, preparer
 5. Revoke a compromised installation with the operator command above. New calls check the grant before dispatch. A revocation cannot undo work already received by a remote service. Publish a new option without that installation or with its reviewed replacement. Older Runs keep their original configuration and grant records.
 
 The gateway handles only the approved tool descriptor and bounded JSON input. Results are limited to 64 KiB of JSON containing text or structured data. No upstream resources or protocol metadata are forwarded. Treat an unconfirmed call as potentially applied. Check the remote system before repeating it. See [gateway behavior](runner-api.md#managed-mcp-dispatch).
+
+### Member OAuth for managed MCP tools (development)
+
+Migration 070 adds per-member references and submission checks. Upgrade all gateways before registering a personal installation. Browser consent, provider revocation and production validation are still pending. Keep this mode off in live deployments until the consent flow is available.
+
+For a pre-registered public OAuth client, add the following property to the private installation credential. The inspection bearer is for tool discovery only. Omit the top-level `token` entirely from the runtime projection for personal installations. The gateway rejects a personal projection carrying a service bearer. Legacy project installations still require their original token.
+
+```json
+{
+  "oauth": {
+    "client_id": "harniqo",
+    "authorization_endpoint": "https://auth.example.invalid/authorize",
+    "token_endpoint": "https://auth.example.invalid/token",
+    "scopes": ["reports.read"],
+    "private_addresses": [],
+    "ca": null
+  }
+}
+```
+
+The endpoints must share an HTTPS origin. The token request binds the [MCP resource](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) to the approved tool URL. This profile requires a refresh token and an explicit lifetime over 30 seconds. Any returned scope set must match the approved set. A [refresh response](https://www.rfc-editor.org/rfc/rfc6749#section-6) may rotate the refresh token.
+
+Project a separate private `openbao.json` in the gateway's `mcpDirectory`. Use an HTTPS `origin` without trailing slash, an independently rotated [OpenBao client token](https://openbao.org/api-docs/) in `token`, exact `private_addresses` and a PEM trust bundle or null in `ca`. Keep the same ownership and mode as the gateway credential. Limit gateway policies to read and update for authorized project paths on the [KV v2](https://openbao.org/docs/secrets/kv/kv-v2/) mount at `secret/data/harniqo/mcp/<org>/<project>/<member>/<deployment-revision>/<installation>/<grant>`. Use a separate writer for the initial create. Restrict historical version retention.
+
+Each Run records its initial grant IDs. A later grant cannot replace one of those IDs. The gateway claims each refresh using a version-checked write before contacting the issuer. Concurrent losers fail closed. If the exchange or final write cannot be confirmed, the claim remains unusable and the member must authorize again. Local revocation blocks further dispatch, but does not cancel an already dispatched operation or erase the issuer's copy.
