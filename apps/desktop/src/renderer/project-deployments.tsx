@@ -112,7 +112,7 @@ function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, on
         <small>核对时间 {new Date(snapshot.checked_at).toLocaleString()} · 目标就绪后仍需通过成员授权与能力检查。</small>
       </>}
     {snapshot?.kind === 'managed' && <DeploymentConfigurationPanel newlyCreated={newlyCreated} projectId={projectId}
-      deploymentId={deploymentId} onLost={onLost} onPublished={() => { setPublication(n => n + 1); onPublished(); }} />}
+      deploymentId={deploymentId} onLost={onLost} onPublished={() => { setPublication(n => n + 1); controls.refresh(); onPublished(); }} />}
   </>;
 }
 

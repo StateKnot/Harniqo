@@ -9252,6 +9252,72 @@
         "checked_at": "2026-12-21T02:00:00.000000Z"
       },
       "expected_keyword": "type"
+    },
+    {
+      "id": "valid-RolloutCommand",
+      "schema": "RolloutCommand",
+      "valid": true,
+      "instance": {
+        "action": "advance",
+        "job_id": "00000000-0000-4000-8000-000000000001",
+        "expected_state": "draining"
+      }
+    },
+    {
+      "id": "untrusted-RolloutCommand",
+      "schema": "RolloutCommand",
+      "valid": false,
+      "instance": {
+        "action": "advance",
+        "job_id": "00000000-0000-4000-8000-000000000001",
+        "expected_state": "draining",
+        "force": true
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "valid-RolloutStatus",
+      "schema": "RolloutStatus",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "state": "draining",
+          "source_revision_id": "00000000-0000-4000-8000-000000000001",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": null,
+          "target_revision_id": null,
+          "members": 1,
+          "ready_members": 0,
+          "requires_data_check": true,
+          "data_checked": false
+        }
+      }
+    },
+    {
+      "id": "untrusted-RolloutStatus",
+      "schema": "RolloutStatus",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "state": "draining",
+          "source_revision_id": "00000000-0000-4000-8000-000000000001",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": null,
+          "target_revision_id": null,
+          "members": 1,
+          "ready_members": 0,
+          "requires_data_check": true,
+          "data_checked": false
+        },
+        "force": true
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

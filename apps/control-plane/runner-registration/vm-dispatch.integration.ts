@@ -11,6 +11,7 @@ import { assignmentArtifacts } from './artifacts.ts';
 import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
+  onReady():Promise<void>;
   installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
@@ -25,7 +26,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -34,6 +35,7 @@ export async function verifyVmDispatch({consent,deniedSubmission,capabilities,co
   const key=randomBytes(32), issuer=createHash('sha256').update(key).digest('hex'), keys=new Map([[issuer,key]]);
   const slot={resource_id:randomUUID(),template_id:'workspace-vm',configuration_sha256:'c'.repeat(64)};
   const proof={runtime_instance_id:runtimeInstanceId,configuration_sha256:published.configuration_sha256,vm_slot:slot};
+  const memberProofs=[proof];
   const {rows:[reg]}=await owner.query(`INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,pool_id,platform_epoch,
     max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
     VALUES($1,$2,$3,$4,$5,1,$6,$7,'fixture',clock_timestamp()+interval '1 hour',gen_random_uuid(),$6,$8,$9,1,clock_timestamp()+interval '30 seconds')
@@ -50,6 +52,20 @@ export async function verifyVmDispatch({consent,deniedSubmission,capabilities,co
     await manageVmRoute(admin,'runner-vm-route',{organization_id:organizationId,project_id:projectId,session_id:session,
       pool_id:pool,platform_epoch:epoch,runner_id:reg.runner_id,...slot,image_digest:published.option.image_digest,
       issuer_id:issuer,recovery_generation:1,model_limits:limits});
+    // This Runner fixture uses operator-managed slots for every member.
+    // Manual routes may never reuse identities allocated to the provisioner.
+    const others=await admin.query(`SELECT principal_id FROM harniqo.deployment_preparations
+      WHERE deployment_revision_id=$1 AND principal_id<>$2 AND state='queued'`,[published.deployment_revision_id,principalId]);
+    for (const target of others.rows) {
+      const otherSession=randomUUID(),instance=randomUUID(),otherSlot={...slot,resource_id:randomUUID()};
+      memberProofs.push({...proof,runtime_instance_id:instance,vm_slot:otherSlot});
+      await bindConfiguration(admin,{organizationId,projectId,deploymentId,principalId:target.principal_id,
+        deploymentRevisionId:published.deployment_revision_id,runtimeInstanceId:instance,
+        sessionId:otherSession,workspaceId:randomUUID(),inputSnapshotId:randomUUID(),platformEpoch:epoch});
+      await manageVmRoute(admin,'runner-vm-route',{organization_id:organizationId,project_id:projectId,session_id:otherSession,
+        pool_id:pool,platform_epoch:epoch,runner_id:reg.runner_id,...otherSlot,
+        image_digest:published.option.image_digest,issuer_id:issuer,recovery_generation:1,model_limits:limits});
+    }
     await admin.query('COMMIT');
   } catch(error) { await admin.query('ROLLBACK'); throw error; } finally { admin.release(); }
   const lookup=mcpAuthority(gateway,slot.resource_id);
@@ -62,6 +78,8 @@ export async function verifyVmDispatch({consent,deniedSubmission,capabilities,co
   const args=[runner,fp,epoch,build,policy] as const;
   const offer=()=>claimAssignment(...args,randomUUID(),[proof],keys);
   assert.equal(await offer(),null);
+  assert.equal(await claimAssignment(...args,randomUUID(),memberProofs,keys),null);
+  await onReady();
   const manifest=(await owner.query('SELECT manifest_sha256 FROM harniqo.mcp_installations WHERE installation_id=$1',[installation])).rows[0];
   const pin={deployment_revision_id:published.deployment_revision_id,installation_id:installation,manifest_sha256:manifest.manifest_sha256};
   const verifier='v'.repeat(43), challenge=createHash('sha256').update(verifier).digest('base64url');

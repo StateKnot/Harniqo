@@ -56,7 +56,7 @@ const fixtureRelease:RuntimeRelease={
 };
 let pendingConsent=false;
 let personalGrant:string|null=null;
-const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
@@ -117,6 +117,7 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'changeMcpAuthorizatio
     head={...head,revision:3};
     return {ok:true,configuration:head};
   },
+  deploymentRollout: async () => ({ok:true,rollout:{deployment_id:deploymentId,job:null}}),
   readDeploymentConfiguration: async () => authorized ? { ok: true, configuration: { ...head } } : denied,
   listDeploymentConfigurationOptions: async () => authorized ? { ok: true, options: approved ? [option] : [], nextCursor: null } : denied,
   requestModelCheck: async (project,deployment,id,revision) => {
@@ -234,6 +235,37 @@ async function run() {
   click('确认清理实例');
   await until('managed cleanup finished', () => textIncludes('清理完成'));
   if (cleanupCalls !== 2 || starts !== 2) throw new Error('unexpected preparation side effects');
+  const initial=head;
+  const originalRollout=api.deploymentRollout;
+  const next={...option,option_id:crypto.randomUUID(),model:'fixture-upgrade'};
+  head={...head,draft:next,revision:4};
+  delete head.model_check;
+  let job:import('@harniqo/client/runtime').RolloutStatus['job']=null;
+  const rolloutFixture:DesktopInterface['deploymentRollout']=async(_p,_d,cmd)=>{
+    if (cmd?.action==='start') {
+      if (cmd.option_id!==next.option_id || cmd.expected_revision!==4) throw Error('wrong rollout draft');
+      job={id:crypto.randomUUID(),state:'draining',source_revision_id:head.published!.deployment_revision_id,
+        option_id:cmd.option_id,configuration_sha256:'a'.repeat(64),rollback_revision_id:null,target_revision_id:null,
+        members:1,ready_members:0,requires_data_check:true,data_checked:false};
+    } else if (cmd && job) {
+      if (cmd.job_id!==job.id || cmd.expected_state!==job.state) throw Error('wrong rollout identity');
+      job={...job,state:cmd.action==='advance'?'awaiting_data':'cancelled'};
+    }
+    return {ok:true,rollout:{deployment_id:deploymentId,job}};
+  };
+  Object.assign(api,{deploymentRollout:rolloutFixture});
+  click('刷新配置与绑定状态');
+  await until('saved update',()=>textIncludes(next.model));
+  click('暂停接单并开始切换');
+  await until('draining for upgrade',()=>textIncludes('升级作业') && textIncludes('排空后检查数据'));
+  click('排空后检查数据');
+  await until('safety gate',()=>textIncludes('等待运维核对数据兼容性'));
+  if (Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='排空后发布并准备实例' && !b.disabled))
+    throw Error('missing data check allowed publication');
+  click('取消切换');
+  await until('cancelled rollout',()=>textIncludes('作业已取消'));
+  Object.assign(api,{deploymentRollout:originalRollout});
+  head=initial;
   const beforeWithdrawal = catalogRefreshes;
   head = { ...head, binding_status: 'awaiting_binding' };
   approved = false;

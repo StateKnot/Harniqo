@@ -15,7 +15,7 @@ import {
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { branchInputs, createBranch, listBranches, readBranch, type BranchRequest } from './workbench-store/session-branches.ts';
-import { readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
+import { deploymentRollout, readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
   requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
@@ -44,6 +44,7 @@ const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validateRollout = contractValidator<object>('RolloutCommand');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
 const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
@@ -86,6 +87,7 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  RolloutStatus: contractValidator('RolloutStatus'),
   DeploymentLifecycle: contractValidator('DeploymentLifecycle'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
@@ -461,6 +463,16 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'DeploymentLifecycle',await readDeploymentLifecycle(db,scopeFor(principal(request),request.params),
       identifier(request.params.deploymentId),platform.platform_epoch));
+  });
+  server.get<ConfigurationRequest>(configurationRoute + '/rollouts', {preHandler:managedOnly}, async (request, reply) => {
+    if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'RolloutStatus', await deploymentRollout(db, scopeFor(principal(request),request.params),
+      identifier(request.params.deploymentId), platform.platform_epoch));
+  });
+  server.post<ConfigurationRequest>(configurationRoute + '/rollouts', {bodyLimit:4096,preHandler:managedOnly}, async (request, reply) => {
+    if (Object.keys(request.query).length || !validateRollout(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'RolloutStatus', await deploymentRollout(db, scopeFor(principal(request),request.params),
+      identifier(request.params.deploymentId), platform.platform_epoch, { key:idempotencyKey(request), body:request.body }));
   });
   server.get<ConfigurationRequest>(configurationRoute + '/options', {preHandler:managedOnly}, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };

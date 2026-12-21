@@ -91,3 +91,16 @@ export function requireManagedDeployment(db:Kysely<unknown>,scope:ProjectPrincip
     if(rows[0]!.external) throw new RunStoreError('CAPABILITY_UNSUPPORTED');
   });
 }
+
+export function deploymentRollout(db: Kysely<unknown>, scope: ProjectPrincipal, deploymentId: string, epoch: string,
+  command?: { key: string; body: object }) {
+  return inScope(db, scope, async tx => {
+    const call = command
+      ? sql`harniqo.change_rollout(${scope.projectId}, ${deploymentId}, ${command.key}, ${JSON.stringify(command.body)}::jsonb, ${epoch})`
+      : sql`harniqo.rollout_status(${scope.projectId}, ${deploymentId}, ${epoch})`;
+    const { rows } = await sql<{ result: object | { error: RunStoreError['code'] } }>`SELECT ${call} AS result`.execute(tx);
+    const result = rows[0]!.result;
+    if ('error' in result) throw new RunStoreError(result.error);
+    return result;
+  });
+}

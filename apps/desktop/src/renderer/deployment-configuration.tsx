@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RolloutCommand, RolloutStatus } from '@harniqo/client/runtime';
 import { PageButtons, usePages } from './directory-pages';
 import { PreparationPanel } from './deployment-preparations';
 import type { ModelCheck, DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
 type Props = { newlyCreated?: boolean; projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
 type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: string | null };
-type Command = { check?: string; retire?: string; option?: string; revision: number; key: string };
+type Command = { rollout?: RolloutCommand; check?: string; retire?: string; option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 const messages: Record<string, string> = {
+  deployment_draining: '尚有活动任务或未释放的执行。请在排空后继续。',
   model_check_required: '发布前请重新测试已保存草稿的模型连接。',
   quota_exceeded: '项目每分钟最多测试 10 次，请稍后再试。',
   capability_unsupported: '缺少可用的发行包或必需能力证据。请在运行时目录核对版本、镜像和运行方式，或联系管理员。',
@@ -96,8 +98,8 @@ function differences(previous: DeploymentConfigurationOption, current: Deploymen
   return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
 }
 
-function ConfigurationHistory({ projectId, current, disabled, retire, onLost }: {
-  projectId: string; current: DeploymentConfiguration; disabled: boolean; retire: (id: string) => void; onLost: () => void;
+function ConfigurationHistory({ projectId, current, disabled, restore, retire, onLost }: {
+  projectId: string; current: DeploymentConfiguration; disabled: boolean; restore: (id: string) => void; retire: (id: string) => void; onLost: () => void;
 }) {
   const pages = usePages();
   const [confirm, setConfirm] = useState<string>();
@@ -136,6 +138,7 @@ function ConfigurationHistory({ projectId, current, disabled, retire, onLost }: 
             <p>部署版本 <bdi>{id}</bdi></p><p>配置 SHA-256 <bdi>{item.configuration_sha256}</bdi></p>
             <OptionFacts option={item.option} />
           </details>
+          {!retired && !used && <button type="button" disabled={disabled} onClick={() => restore(option)}>保存为回退草稿</button>}
           {retired ? <p>弃用时间 {new Date(retired.recorded_at).toLocaleString()} · 操作人 <bdi>{retired.principal_id}</bdi></p>
             : used ? <p>当前发布或草稿仍在使用这个组合。</p>
             : confirm === id ? <>
@@ -158,6 +161,9 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const [history, setHistory] = useState(false);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<Command>();
+  const [rollout, setRollout] = useState<RolloutStatus>();
+  const job = rollout?.job;
+  const openJob = job && job.state !== 'completed' && job.state !== 'cancelled';
   const [busy, setBusy] = useState(false);
   const ticket = useRef(0);
   const working = useRef(false);
@@ -170,9 +176,11 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     const turn = ++ticket.current;
     setBusy(true);
     setNotice('');
-    let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration } | { check: ModelCheck }> | undefined;
+    let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration } | { check: ModelCheck } | { rollout: RolloutStatus }> | undefined;
     if (command) {
-      receipt = await (command.check
+      receipt = await (command.rollout
+        ? window.harniqo.deploymentRollout(projectId, deploymentId, command.rollout, command.key)
+        : command.check
         ? window.harniqo.requestModelCheck(projectId, deploymentId, command.check, command.revision, command.key)
         : command.retire
         ? window.harniqo.retireConfigurationOption(projectId, deploymentId, command.retire, command.revision, command.key)
@@ -183,18 +191,20 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       if (!receipt.ok && receipt.error === 'access_denied') { onPublished(); onLost(); return; }
     }
     // An idempotent write receipt describes the original mutation. Read the live revision and binding even on replay.
-    const [configuration, options] = await Promise.all([
+    const [configuration, options, jobs] = await Promise.all([
       window.harniqo.readDeploymentConfiguration(projectId, deploymentId).catch(unavailable),
       window.harniqo.listDeploymentConfigurationOptions(projectId, deploymentId, pages.at(-1)).catch(unavailable),
+      window.harniqo.deploymentRollout(projectId, deploymentId).catch(unavailable),
     ]);
     if (turn !== ticket.current) return;
     working.current = false;
     setBusy(false);
-    if ((!configuration.ok && configuration.error === 'access_denied') || (!options.ok && options.error === 'access_denied')) {
+    if ((!jobs.ok && jobs.error === 'access_denied') || (!configuration.ok && configuration.error === 'access_denied') || (!options.ok && options.error === 'access_denied')) {
       onPublished();
       onLost();
       return;
     }
+    setRollout(jobs.ok ? jobs.rollout : undefined);
     setHead(configuration);
     setPage(options);
     setCursors(pages);
@@ -203,9 +213,11 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       const uncertain = !receipt.ok && (receipt.error === 'business_unavailable' || receipt.error === 'invalid_workbench_response');
       setPending(uncertain ? command : undefined);
       setNotice(uncertain ? '操作回执未确认。可使用原操作编号重试。' : !receipt.ok ? message(receipt.error)
+        : command.rollout ? '版本切换请求已确认。'
         : command.check ? '测试请求已受理。' : command.retire ? '配置组合已弃用。' : command.option ? '草稿保存已确认。' : '发布已确认。');
     }
-    if (configuration.ok && (current?.published?.deployment_revision_id !== configuration.configuration.published?.deployment_revision_id
+    if (command?.rollout) onPublished();
+    else if (configuration.ok && (current?.published?.deployment_revision_id !== configuration.configuration.published?.deployment_revision_id
       || (current !== undefined && current.binding_status !== configuration.configuration.binding_status))) {
       onPublished();
     } else if (command && !command.check && !command.option && !command.retire && receipt?.ok && !configuration.ok) {
@@ -245,6 +257,16 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     return () => { active = false; clearTimeout(timer); };
   }, [check, busy, projectId, deploymentId, current?.revision]);
 
+  function changeVersion(action: 'start'|'advance'|'cancel') {
+    if (!current) return;
+    const revision = current.revision;
+    const key = crypto.randomUUID();
+    if (action === 'start' && current.draft) {
+      void synchronize(cursors, { revision, key, rollout: {action, expected_revision:revision, option_id:current.draft.option_id} });
+    } else if (action !== 'start' && job && job.state !== 'completed' && job.state !== 'cancelled') {
+      void synchronize(cursors, { revision, key, rollout: {action, job_id:job.id, expected_state:job.state} });
+    }
+  }
   const published = current?.published;
   const draft = current?.draft;
   return <section className="deployment-configuration" aria-label="部署运行配置" aria-busy={busy}>
@@ -268,9 +290,32 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       {published && <button type="button" aria-expanded={history} onClick={() => setHistory(value => !value)}>
         {history ? '收起发布历史' : '查看发布历史'}
       </button>}
-      {history && published && <ConfigurationHistory projectId={projectId} current={current} disabled={busy || !!pending}
+      {history && published && <ConfigurationHistory projectId={projectId} current={current} disabled={busy || !!pending || !!openJob || !rollout}
+        restore={option => void synchronize([undefined], { option, revision: current.revision, key: crypto.randomUUID() })}
         onLost={() => { onPublished(); onLost(); }}
         retire={retire => void synchronize([undefined], { retire, revision: current.revision, key: crypto.randomUUID() })} />}
+      {published && !rollout && <p role="alert">版本作业状态未知，请刷新配置与绑定状态。</p>}
+      {job && <section aria-label="版本切换">
+        <h5>{job.rollback_revision_id ? '回退' : '升级'}作业</h5>
+        <p>作业编号 <code>{job.id}</code></p>
+        <p>来源版本 <code>{job.source_revision_id}</code></p>
+        {job.rollback_revision_id && <p>回退依据 <code>{job.rollback_revision_id}</code></p>}
+        {job.target_revision_id && <p>新版本 <code>{job.target_revision_id}</code></p>}
+        <p role="status">{job.state === 'draining' ? '已暂停接单。等待活动任务与执行资源排空。'
+          : job.state === 'awaiting_data' ? job.data_checked ? '运维已核对数据兼容性。' : '等待运维核对数据兼容性和匹配的迁移或恢复记录。'
+          : job.state === 'preparing' ? '已发布新修订。请在托管实例中处理未就绪的成员。'
+          : job.state === 'completed' ? '切换已完成。请核对运行状态，按需恢复接单。' : '作业已取消。请按需恢复接单。'}</p>
+        {job.state === 'preparing' && <p>成员就绪 {job.ready_members} / {job.members}</p>}
+        {openJob && <>
+          <button type="button" disabled={busy || !!pending ||
+            (job.state === 'preparing' ? job.members !== job.ready_members
+              : job.state === 'awaiting_data' ? !job.data_checked || status !== 'passed'
+              : !job.requires_data_check && status !== 'passed')}
+            onClick={() => changeVersion('advance')}>{job.state === 'preparing' ? '核对并完成切换'
+              : job.state === 'draining' && job.requires_data_check ? '排空后检查数据' : '排空后发布并准备实例'}</button>
+          {!job.target_revision_id && <button type="button" disabled={busy || !!pending} onClick={() => changeVersion('cancel')}>取消切换</button>}
+        </>}
+      </section>}
       {(!newlyCreated || published) && <PreparationPanel firstGrant={newlyCreated===true} projectId={projectId} deploymentId={deploymentId}
         publishedRevision={published?.deployment_revision_id} onLost={onLost}
         onAvailability={() => { onPublished(); void synchronize(cursors); }} />}
@@ -305,10 +350,14 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
         {selected && <OptionFacts option={selected} />}
       </>}
       <div className="workbench-history-pages">
-        <button type="button" disabled={busy || !!pending || !selected || selected.option_id === draft?.option_id}
+        <button type="button" disabled={busy || !!pending || !!openJob || !selected || selected.option_id === draft?.option_id}
           onClick={() => selected && void synchronize(cursors, { option: selected.option_id, revision: current.revision, key: crypto.randomUUID() })}>保存草稿</button>
-        <button type="button" disabled={busy || !!pending || status !== 'passed' || !draft || (!!selection && selection !== draft.option_id) || draft.option_id === published?.option.option_id}
-          onClick={() => void synchronize(cursors, { revision: current.revision, key: crypto.randomUUID() })}>发布已保存草稿</button>
+        {published && !openJob && draft && <p>切换会暂停接单。历史组合将按回退处理，保留旧会话并为成员准备新实例。</p>}
+        {published ? !openJob && <button type="button"
+          disabled={busy || !!pending || !rollout || !draft || (!!selection && selection !== draft.option_id) || draft.option_id === published.option.option_id}
+          onClick={() => changeVersion('start')}>暂停接单并开始切换</button>
+          : <button type="button" disabled={busy || !!pending || status !== 'passed' || !draft || (!!selection && selection !== draft.option_id)}
+          onClick={() => void synchronize(cursors, { revision: current.revision, key: crypto.randomUUID() })}>发布已保存草稿</button>}
       </div>
     </>}
   </section>;

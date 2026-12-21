@@ -51,7 +51,13 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 `kind=external` 表示由运维绑定的外部专用连接，提供固定的 `external_release_id` 和 `deployment_revision_id`。接单策略仅影响经 Harniqo 提交的新任务。外部连接不接受托管配置与实例准备请求，有管理权限的调用者会收到 422。客户端不得在类型未知时推断托管权限。
 
-管理员在托管部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
+管理员在托管部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 首次发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
+
+托管部署首次发布后，管理员通过 `GET /configuration/rollouts` 读取最近一次版本作业，使用 `POST /configuration/rollouts` 和独立的 `Idempotency-Key` 提交操作。同一键返回原回执，操作后重新读作业与配置。外部连接拒绝这些请求。
+
+- `start` 需要草稿的 `expected_revision` 和 `option_id`。控制面在部署锁下暂停新任务并固定来源版本与目标配置摘要。与历史配置快照完全相同的目标会标出最近一次匹配的 `rollback_revision_id`。
+- `advance` 与 `cancel` 需要 `job_id` 和 `expected_state`。发布前允许取消。处于 `draining` 时，活动任务和未释放执行都会阻止继续。发行包、适配器或镜像变更进入 `awaiting_data`，项目管理员无法自证数据兼容。缺少匹配记录时保留原配置，拒绝继续。
+- 发布时复核模型验证、权限与配置。每次发布生成新修订，按当前获准的非分支成员创建实例准备记录。进入 `preparing` 后，必须核对新修订的所有适用成员均就绪，才能完成作业。取消或完成后保持暂停接单，由管理员单独恢复。
 
 管理员通过 `POST /configuration/checks` 提交已保存草稿的 `option_id`、`expected_revision` 和请求头 `Idempotency-Key`，明确授权一次可能计费的固定模型请求。回执不明确时按原键重试。以 `GET /configuration` 中最新的 `model_check` 为准，`pending` 时只读轮询。检查限时 45 秒，每项目每分钟最多 10 次，已领取的请求不自动重发。草稿、平台代次和执行授权均匹配且最新检查在 10 分钟有效期内通过时才允许发布。验证缺失、失效或失败时，发布接口返回 `409 MODEL_CHECK_REQUIRED`。运行包能力和执行绑定仍独立核对。
 

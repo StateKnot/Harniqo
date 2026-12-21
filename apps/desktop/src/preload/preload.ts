@@ -22,6 +22,7 @@ const listDeploymentPreparationsChannel: typeof import('../shared/interface').LI
 const readDeploymentPreparationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:read-deployment-preparation';
 const startDeploymentPreparationChannel: typeof import('../shared/interface').START_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:start-deployment-preparation';
 const changeDeploymentPreparationChannel: typeof import('../shared/interface').CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-preparation';
+const rolloutChannel: typeof import('../shared/interface').DEPLOYMENT_ROLLOUT_CHANNEL = 'harniqo:deployment-rollout';
 const lifecycleChannel: typeof import('../shared/interface').READ_DEPLOYMENT_LIFECYCLE_CHANNEL = 'harniqo:read-deployment-lifecycle';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
@@ -109,6 +110,10 @@ const desktop: DesktopInterface = Object.freeze({
   publishDeploymentRevision: async (projectId: string, deploymentId: string, revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(publishDeploymentRevisionChannel, projectId, deploymentId, revision, key);
+  },
+  deploymentRollout: async (projectId: string, id: string, command?: import('@harniqo/client/runtime').RolloutCommand, key?: string) => {
+    if (command !== undefined && !navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
+    return ipcRenderer.invoke(rolloutChannel, projectId, id, command, key);
   },
   readDeploymentLifecycle: (projectId: string, id: string) => ipcRenderer.invoke(lifecycleChannel, projectId, id),
   readDeploymentAdmission: (id: string, projectId?: string) => ipcRenderer.invoke(readAdmissionChannel, id, projectId),

@@ -26,6 +26,37 @@ function fixture(serve: (url: URL, init: RequestInit) => Response | Promise<Resp
   }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });
 }
 
+test('rollouts keep the exact managed scope, command and receipt identities', async () => {
+  const command = { action:'start', expected_revision:3, option_id:randomUUID() };
+  const key = randomUUID();
+  const job = {id:randomUUID(), state:'draining', option_id:command.option_id, configuration_sha256:'b'.repeat(64),
+    source_revision_id:randomUUID(), target_revision_id:null, rollback_revision_id:null, members:1,
+    ready_members:0, requires_data_check:true, data_checked:false};
+  const rollout = {deployment_id:firstDeployment, job};
+  let calls = 0;
+  const client = fixture((url, init) => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname === projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    assert.equal(url.pathname, projectPath(first) + '/' + firstDeployment + '/configuration/rollouts');
+    calls++;
+    if (init.method === 'POST') {
+      assert.deepEqual(JSON.parse(String(init.body)),command);
+      assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+    }
+    return Response.json(rollout);
+  });
+  await client.managementProjects(undefined);
+  await client.projectDeployments(first,undefined);
+  assert.deepEqual(await client.deploymentRollout(second,firstDeployment),{ok:false,error:'access_denied'});
+  assert.deepEqual(await client.deploymentRollout(first,firstDeployment,{...command,force:true},key),{ok:false,error:'invalid_workbench_input'});
+  assert.equal(calls,0);
+  assert.deepEqual(await client.deploymentRollout(first,firstDeployment,command,key),{ok:true,rollout});
+  assert.deepEqual(await client.deploymentRollout(first,firstDeployment),{ok:true,rollout});
+  job.ready_members=2;
+  assert.deepEqual(await client.deploymentRollout(first,firstDeployment),{ok:false,error:'invalid_workbench_response'});
+  client.close();
+});
+
 test('deployment status is manager scoped and rejects mismatched pins, counts and private fields', async () => {
   const good = { ...deploymentRow(firstDeployment), kind: 'external', deployment_revision_id: randomUUID(),
     external_release_id: randomUUID(), active_runs: 0, unreleased_attempts: 1, enabled_targets: 1, ready_targets: 0,

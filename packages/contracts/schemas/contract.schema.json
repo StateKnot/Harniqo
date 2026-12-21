@@ -8151,6 +8151,156 @@
           }
         }
       }
+    },
+    "RolloutCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "start"
+            },
+            "expected_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "option_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [
+            "action",
+            "expected_revision",
+            "option_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "enum": [
+                "advance",
+                "cancel"
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "expected_state": {
+              "enum": [
+                "draining",
+                "awaiting_data",
+                "preparing"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "job_id",
+            "expected_state"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RolloutStatus": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "job": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "state": {
+                  "enum": [
+                    "draining",
+                    "awaiting_data",
+                    "preparing",
+                    "completed",
+                    "cancelled"
+                  ]
+                },
+                "source_revision_id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "option_id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "configuration_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "rollback_revision_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "target_revision_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "members": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "ready_members": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "requires_data_check": {
+                  "type": "boolean"
+                },
+                "data_checked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "state",
+                "source_revision_id",
+                "option_id",
+                "configuration_sha256",
+                "rollback_revision_id",
+                "target_revision_id",
+                "members",
+                "ready_members",
+                "requires_data_check",
+                "data_checked"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "deployment_id",
+        "job"
+      ],
+      "additionalProperties": false
     }
   }
 }

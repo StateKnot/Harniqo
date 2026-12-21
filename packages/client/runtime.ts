@@ -18,6 +18,23 @@ const checkPins=contractValidator<McpPin[]>('McpPins');
 export function validMcpPins(value:unknown):value is McpPin[] {
   return checkPins(value) && new Set(value.map(p=>p.installation_id)).size===value.length;
 }
+export type RolloutPhase='draining'|'awaiting_data'|'preparing';
+export type RolloutCommand={action:'start';option_id:string;expected_revision:number}
+  |{action:'advance'|'cancel';job_id:string;expected_state:RolloutPhase};
+export type RolloutStatus={deployment_id:string;job:null|{
+  id:string;state:RolloutPhase|'completed'|'cancelled';source_revision_id:string;option_id:string;configuration_sha256:string;
+  rollback_revision_id:string|null;target_revision_id:string|null;members:number;ready_members:number;
+  requires_data_check:boolean;data_checked:boolean;
+}};
+export const validRolloutCommand=contractValidator<RolloutCommand>('RolloutCommand');
+const checkRollout=contractValidator<RolloutStatus>('RolloutStatus');
+export function validRolloutStatus(raw:unknown):raw is RolloutStatus {
+  if(!checkRollout(raw)) return false;
+  const j=raw.job;
+  return !j || (j.ready_members<=j.members && (j.state==='preparing'||j.state==='completed')===(j.target_revision_id!==null)
+    && j.target_revision_id!==j.source_revision_id && (j.state!=='awaiting_data'||j.requires_data_check));
+}
+
 export type DeploymentLifecycle={
   deployment_id:string; kind:'managed'|'external'; mode:'accepting'|'draining'; revision:number;
   deployment_revision_id:string|null; external_release_id:string|null;

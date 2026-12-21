@@ -30,6 +30,7 @@ import { verifySupervisorHttp } from './runner-registration/supervisor-http.inte
 import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
 import { registerFixture } from './workbench-store/runtime-catalog.integration.ts';
 import { verifyOctop } from './workbench-worker/octop.integration.ts';
+import { assignHermesJob } from './workbench-execution/index.ts';
 import { verifyOpenCode } from './workbench-worker/opencode.integration.ts';
 import { verifyOpenClaw } from './workbench-worker/openclaw.integration.ts';
 import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
@@ -163,7 +164,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/065-tool-policy.sql', './workbench-store/066-skills.sql',
       './workbench-store/067-memory-policy.sql', './workbench-store/068-mcp-installations.sql',
       './workbench-store/069-mcp-bindings.sql', './workbench-store/070-mcp-member-grants.sql',
-      './workbench-store/071-mcp-consent.sql', './workbench-store/072-deployment-lifecycle.sql',
+      './workbench-store/071-mcp-consent.sql', './workbench-store/072-deployment-lifecycle.sql', './workbench-store/073-managed-rollouts.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -1205,7 +1206,18 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl });
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
-          certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
+          settlePendingStop: async () => {
+          const worker = database(workerUrl);
+          try {
+            const { rows } = await sql<{id:string}>`SELECT id FROM harniqo.commands WHERE resource_id=${nextRun.run_id}
+              AND operation='submit_run'`.execute(owner);
+            assert.equal(await assignHermesJob(worker, {organizationId, projectId, principalId,
+              runId:nextRun.run_id,commandId:rows[0]!.id}), 'terminal');
+            assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id),bearer)).json(),
+              {run:{state:'cancelled'},last_seq:3});
+          } finally { await worker.destroy(); }
+        },
+        certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
       assert.deepEqual(revoked.slice(0,2),['test-renew','test-access']);
       assert.ok([...memberKv.values()].some(entry=>'revoked' in entry.data && !('tokens' in entry.data)));
       await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
@@ -1214,7 +1226,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);
-      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=2', bearer, () => server!.close());
+      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', bearer, () => server!.close());
       server = undefined;
     }
   } finally {

@@ -7,7 +7,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
-import { validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import { validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
@@ -1164,6 +1164,23 @@ export class DesktopWorkbench {
         if (error instanceof WorkbenchError && error.message === 'access_denied') this.revokeAdmission(deploymentId, grants, projectId);
         throw error;
       }
+    });
+  }
+
+  deploymentRollout(projectId: unknown, deploymentId: unknown, command?: unknown, key?: unknown) {
+    return this.withManagedDeployment(projectId, deploymentId, async (path, id) => {
+      if (command !== undefined || key !== undefined) {
+        if (!validRolloutCommand(command) || typeof key !== 'string' || !uuid.test(key)) {
+          throw new WorkbenchError('invalid_workbench_input');
+        }
+      }
+      const raw = await this.request(path + '/configuration/rollouts', 200, typeof key === 'string' ? {
+        method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' }, body: JSON.stringify(command),
+      } : undefined);
+      if (!validRolloutStatus(raw) || raw.deployment_id !== id || (validRolloutCommand(command) &&
+        (!raw.job || (command.action === 'start' ? raw.job.option_id !== command.option_id || raw.job.state !== 'draining'
+          : raw.job.id !== command.job_id)))) throw new WorkbenchError('invalid_workbench_response');
+      return { rollout: raw };
     });
   }
 

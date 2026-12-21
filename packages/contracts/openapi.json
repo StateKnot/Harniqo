@@ -2256,7 +2256,7 @@
             }
           }
         },
-        "description": "Publish the saved draft after a current, successful model check and runtime admission.",
+        "description": "First publication only. Use a managed rollout to replace an existing revision.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4857,6 +4857,119 @@
             }
           }
         }
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/rollouts": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "changeRollout",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest rollout or the original command receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Start, advance or cancel a managed replacement under an admission lock.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      },
+      "get": {
+        "operationId": "readRollout",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest rollout or the original command receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the latest managed rollout."
       }
     }
   },
@@ -13030,6 +13143,156 @@
             }
           }
         }
+      },
+      "RolloutCommand": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "start"
+              },
+              "expected_revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "option_id": {
+                "$ref": "#/components/schemas/Identifier"
+              }
+            },
+            "required": [
+              "action",
+              "expected_revision",
+              "option_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "enum": [
+                  "advance",
+                  "cancel"
+                ]
+              },
+              "job_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "expected_state": {
+                "enum": [
+                  "draining",
+                  "awaiting_data",
+                  "preparing"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "job_id",
+              "expected_state"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "RolloutStatus": {
+        "type": "object",
+        "properties": {
+          "deployment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "state": {
+                    "enum": [
+                      "draining",
+                      "awaiting_data",
+                      "preparing",
+                      "completed",
+                      "cancelled"
+                    ]
+                  },
+                  "source_revision_id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "option_id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "configuration_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "rollback_revision_id": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Identifier"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "target_revision_id": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Identifier"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "members": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "ready_members": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "requires_data_check": {
+                    "type": "boolean"
+                  },
+                  "data_checked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "state",
+                  "source_revision_id",
+                  "option_id",
+                  "configuration_sha256",
+                  "rollback_revision_id",
+                  "target_revision_id",
+                  "members",
+                  "ready_members",
+                  "requires_data_check",
+                  "data_checked"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "deployment_id",
+          "job"
+        ],
+        "additionalProperties": false
       }
     }
   },

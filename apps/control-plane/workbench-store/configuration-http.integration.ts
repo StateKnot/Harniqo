@@ -357,7 +357,39 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   await save(replacement,2);
   await getRequest(versions,{expected_revision:3},randomUUID(),409);
   await verifyDraft(config,project,replacement,3);
-  const after=await getRequest(versions,{expected_revision:3},randomUUID());
+  // Direct replacement must not bypass a drain, even after a successful check.
+  await getRequest(versions,{expected_revision:3},randomUUID(),409);
+  const jobs=config+'/rollouts';
+  const start={action:'start',expected_revision:3,option_id:replacement};
+  const beginKey=randomUUID();
+  await get(await request(jobs,readerToken,'POST',start,beginKey),403);
+  await getRequest(jobs,{...start,force:true},beginKey,400);
+  assert.equal((await get(await request(jobs,managerToken))).job,null);
+  const begin=()=>getRequest(jobs,start,beginKey);
+  const [accepted,repeated]=await Promise.all([begin(),begin()]);
+  assert.deepEqual(accepted,repeated);
+  assert.partialDeepStrictEqual(accepted.job,{state:'draining',source_revision_id:before.published.deployment_revision_id,
+    rollback_revision_id:null,requires_data_check:false,option_id:replacement});
+  const resume=empty+'/'+separate.deployment_id+'/admission';
+  const policy=await get(await request(resume,managerToken));
+  assert.equal(policy.mode,'draining');
+  await get(await request(resume,managerToken,'PUT',{mode:'accepting',expected_revision:policy.revision},randomUUID()),409);
+  await save(template.option_id,3,409);
+  await getRequest(jobs,start,randomUUID(),409);
+  const advance={action:'advance',job_id:accepted.job.id,expected_state:'draining'};
+  await getRequest(jobs,advance,beginKey,409);
+  const advanceKey=randomUUID();
+  const switching=await getRequest(jobs,advance,advanceKey);
+  assert.equal(switching.job.state,'preparing');
+  assert.deepEqual(await getRequest(jobs,advance,advanceKey),switching);
+  await getRequest(jobs,advance,randomUUID(),409);
+  const completed=await getRequest(jobs,{...advance,expected_state:'preparing'},randomUUID());
+  assert.equal(completed.job.state,'completed');
+  assert.deepEqual(await get(await request(jobs,managerToken)),completed);
+  assert.deepEqual(await begin(),accepted);
+  const after=await get(await request(config,managerToken));
+  assert.equal(completed.job.target_revision_id,after.published.deployment_revision_id);
+  await get(await request(resume,managerToken,'PUT',{mode:'accepting',expected_revision:policy.revision},randomUUID()));
   assert.equal(before.published.option.memory_policy,'disabled');
   assert.equal(after.published.option.memory_policy,'workspace');
   assert.deepEqual(after.published.option.skills,[nextSkill]);
@@ -366,22 +398,67 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.equal(page.next_cursor,after.published.deployment_revision_id);
   assert.partialDeepStrictEqual(page.revisions,[{...after.published,retirement:null}]);
   await get(await request(versions+'?cursor='+revision.published.deployment_revision_id,managerToken),400);
-  const remove={option_id:template.option_id,expected_revision:4},operation=randomUUID();
+  // Restoring a historical option creates a fresh revision and leaves both
+  // original snapshots addressable. Cancellation must leave the head intact.
+  await save(template.option_id,4);
+  const restore={action:'start',expected_revision:5,option_id:template.option_id};
+  const cancelled=await getRequest(jobs,restore,randomUUID());
+  assert.equal(cancelled.job.rollback_revision_id,before.published.deployment_revision_id);
+  const halt={action:'cancel',job_id:cancelled.job.id,expected_state:'draining'};
+  assert.equal((await getRequest(jobs,halt,randomUUID())).job.state,'cancelled');
+  assert.deepEqual((await get(await request(config,managerToken))).published,after.published);
+  async function restoreOption(id:string,rev:number,previous:string) {
+    const begin=await getRequest(jobs,{action:'start',expected_revision:rev,option_id:id},randomUUID());
+    assert.equal(begin.job.rollback_revision_id,previous);
+    const cmd={action:'advance',job_id:begin.job.id,expected_state:'draining'};
+    assert.equal((await getRequest(jobs,cmd,randomUUID(),409)).code,'MODEL_CHECK_REQUIRED');
+    assert.equal((await get(await request(jobs,managerToken))).job.state,'draining');
+    await verifyDraft(config,project,id,rev);
+    const bound=await getRequest(jobs,cmd,randomUUID());
+    assert.notEqual(bound.job.target_revision_id,previous);
+    await getRequest(jobs,{...cmd,expected_state:'preparing'},randomUUID());
+    return get(await request(config,managerToken));
+  }
+  const restored=await restoreOption(template.option_id,5,before.published.deployment_revision_id);
+  assert.deepEqual(restored.published.option,before.published.option);
+  assert.equal(restored.published.configuration_sha256,before.published.configuration_sha256);
+  await save(replacement,6);
+  const latest=await restoreOption(replacement,7,after.published.deployment_revision_id);
+  const remove={option_id:template.option_id,expected_revision:8},operation=randomUUID();
   await get(await request(retire,readerToken,'POST',remove,operation),403);
   await getRequest(retire,{...remove,expected_revision:3},operation,409);
   await getRequest(retire,{...remove,extra:true},operation,400);
   const [one,two]=await Promise.all([getRequest(retire,remove,operation),getRequest(retire,remove,operation)]);
   assert.deepEqual(one,two);
-  assert.deepEqual(one,{...after,revision:5});
+  assert.deepEqual(one,{...latest,revision:9});
   await getRequest(retire,{...remove,option_id:replacement},operation,409);
   await configure('approve');
-  assert.equal((await save(template.option_id,5,409)).code,'CONFIGURATION_UNAVAILABLE');
+  assert.equal((await save(template.option_id,9,409)).code,'CONFIGURATION_UNAVAILABLE');
   const prior=await get(await request(versions+'?cursor='+page.next_cursor,managerToken));
   assert.equal(prior.next_cursor,null);
   assert.partialDeepStrictEqual(prior.revisions,[{...before.published,published_by:manager.principalId,
     retirement:{principal_id:manager.principalId}}]);
   assert.deepEqual((await get(await request(config+'/options',managerToken))).options.map((o:{option_id:string})=>o.option_id),[replacement]);
   assert.deepEqual((await get(await request(path+'/configuration/options',managerToken))).options,[template]);
+  // Changing the runtime requires a matching operator check. The project
+  // manager cannot attest compatibility or force the job through this API.
+  const binary={...template,option_id:randomUUID(),adapter_release_id:randomUUID()};
+  const authority=new Client({connectionString:ownerUrl.href});
+  await authority.connect();
+  try {
+    await manageConfigurationOption(authority,['approve',org,project,separate.deployment_id,'private'],async()=>JSON.stringify(binary));
+  } finally { await authority.end(); }
+  await save(binary.option_id,9);
+  const binaryJob=await getRequest(jobs,{action:'start',expected_revision:10,option_id:binary.option_id},randomUUID());
+  assert.equal(binaryJob.job.requires_data_check,true);
+  const gate={action:'advance',expected_state:'draining',job_id:binaryJob.job.id};
+  const awaitingData=await getRequest(jobs,gate,randomUUID());
+  assert.equal(awaitingData.job.state,'awaiting_data');
+  const resumeJob={...gate,expected_state:'awaiting_data'};
+  await getRequest(jobs,{...resumeJob,data_checked:true},randomUUID(),400);
+  assert.equal((await getRequest(jobs,resumeJob,randomUUID(),409)).code,'CONFIGURATION_UNAVAILABLE');
+  assert.deepEqual((await get(await request(config,managerToken))).published,latest.published);
+  await getRequest(jobs,{...resumeJob,action:'cancel'},randomUUID());
   await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=false
     WHERE (organization_id,project_id,principal_id)=(${org},${project},${manager.principalId})`.execute(owner);
   await getRequest(firstPath,grant,grantKey,403);

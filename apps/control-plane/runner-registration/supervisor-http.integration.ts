@@ -15,7 +15,7 @@ import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
 import { mintEnrollment, revokeRunner } from './store.ts';
 type Scope = { organizationId:string; projectId:string; principalId:string; deploymentId:string; executionTargetId:string; platformEpoch:string };
-type Env = {projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;runtimeUrl:URL;
+type Env = {settlePendingStop:()=>Promise<void>;projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;runtimeUrl:URL;
   platform:Parameters<typeof createRunnerApi>[0]['platform']};
 
 export async function verifySupervisorHttp(scope:Scope,env:Env) {
@@ -433,14 +433,36 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const claim=(await gateway.query('SELECT harniqo.claim_model_check(NULL,NULL,NULL,NULL,$1) AS job',[host.runner_id])).rows[0].job;
       assert.equal(claim.id,check.id);
       assert.equal((await gateway.query("SELECT harniqo.confirm_model_check($1,$2,'passed') AS ok",[check.id,claim.lease])).rows[0].ok,true);
-      const vm=(await client(endpoint+'/revisions',{expected_revision:revision+1})).published;
+      const jobs=endpoint+'/rollouts';
+      const start=await client(jobs,{action:'start',option_id,expected_revision:revision+1});
+      const next={action:'advance',job_id:start.job.id,expected_state:'draining'};
+      assert.equal((await client(jobs,next,409)).code,'DEPLOYMENT_DRAINING');
+      await env.settlePendingStop();
+      const snapshot=await client(env.projectUrl+'/deployments/'+dep+'/lifecycle');
+      assert.equal(snapshot.active_runs+snapshot.unreleased_attempts,0,JSON.stringify(snapshot));
+      const staged=await client(jobs,next);
+      assert.equal(staged.job.state,'preparing');
+      assert.ok(staged.job.members>0);
+      const finish={...next,expected_state:'preparing'};
+      await client(jobs,finish,409);
+      const vm=(await client(endpoint)).published;
+      assert.equal(vm.deployment_revision_id,staged.job.target_revision_id);
       assert.deepEqual(vm.option.mcp,[pin]);
       assert.notEqual(vm.configuration_sha256,published.configuration_sha256);
       assert.equal((await client(runUrl)).run.configuration_revision_id,published.configuration_revision_id);
       const submitVm=(session:string,snapshot:string,expected:number)=>client(env.projectUrl+'/sessions/'+session+'/runs',
         {...submit,input_snapshot_id:snapshot,deployment_revision_id:vm.deployment_revision_id,
           configuration_revision_id:vm.configuration_revision_id},expected);
-      await verifyVmDispatch({control,owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
+      await verifyVmDispatch({onReady:async()=>{
+        const state=(await client(jobs)).job;
+        assert.equal(state.ready_members,state.members,JSON.stringify(state));
+        assert.equal((await client(jobs,finish)).job.state,'completed');
+        const admission=env.projectUrl+'/deployments/'+dep+'/admission';
+        const current=await client(admission);
+        const resumed=await fetch(admission,{method:'PUT',headers:{authorization:'Bearer '+env.token,
+          'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({mode:'accepting',expected_revision:current.revision})});
+        assert.equal(resumed.status,200);
+      },control,owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
         consent:(id,body,status)=>client(env.projectUrl+'/sessions/'+id+'/mcp-authorizations',body,status),
