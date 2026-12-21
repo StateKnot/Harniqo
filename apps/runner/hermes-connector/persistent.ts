@@ -66,6 +66,38 @@ export function initializePersistentDockerState(directory: string): void {
   } finally { db.close(); }
 }
 
+async function hasStoppedReceipt(directory: string, options: Pick<PersistentDockerOptions, 'containerId' | 'imageId'>, grant: Grant): Promise<boolean> {
+  try {
+    const raw = await readFile(join(directory, 'grant-' + grant.assignment.attemptId, 'deadline-' + options.containerId + '.json.receipt.json'), 'utf8');
+    const receipt = JSON.parse(raw) as Record<string, unknown>;
+    return receipt.containerId === options.containerId && receipt.imageId === options.imageId
+      && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false;
+  } catch { return false; }
+}
+
+// Do not grant another assignment while the maintenance process reads HOME.
+export async function lockIdleRuntime(options: Pick<PersistentDockerOptions, 'containerId' | 'imageId' | 'stateDirectory' | 'binding'>): Promise<() => void> {
+  const db = openLedger(options.stateDirectory);
+  try {
+    db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;');
+    if (db.prepare('PRAGMA application_id').get()?.application_id !== applicationId
+      || db.prepare('PRAGMA user_version').get()?.user_version !== 1
+      || db.prepare("SELECT 1 FROM grants WHERE phase <> 'terminal' LIMIT 1").get()) {
+      throw new HermesConnectorError('unavailable');
+    }
+    const row = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+    if (row) {
+      const assignment = parseAssignmentIdentity(JSON.parse(String(row.assignment)));
+      if (assignment.attemptId !== row.attempt_id || Object.entries(options.binding).some(([key,value]) =>
+        key !== 'inputSnapshotId' && assignment[key as keyof AssignmentIdentity] !== value)
+        || !await hasStoppedReceipt(options.stateDirectory, options, { assignment, expiresAt: Number(row.expires_at), phase: 'terminal' })) {
+        throw new HermesConnectorError('unavailable');
+      }
+    }
+    return () => db.close();
+  } catch (error) { db.close(); throw error; }
+}
+
 export function createPersistentDockerAuthority(options: PersistentDockerOptions): ConnectorAuthority & {
   ready(signal: AbortSignal): Promise<boolean>;
   close(): void;
@@ -122,14 +154,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     return join(directory, 'grant-' + identity.attemptId);
   }
 
-  async function stoppedReceipt(grant: Grant): Promise<boolean> {
-    try {
-      const raw = await readFile(join(grantDirectory(grant.assignment), 'deadline-' + options.containerId + '.json.receipt.json'), 'utf8');
-      const receipt = JSON.parse(raw) as Record<string, unknown>;
-      return receipt.containerId === options.containerId && receipt.imageId === options.imageId
-        && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false;
-    } catch { return false; }
-  }
+  const stoppedReceipt = (grant: Grant) => hasStoppedReceipt(directory, options, grant);
 
   async function healthy(signal: AbortSignal): Promise<boolean> {
     try {

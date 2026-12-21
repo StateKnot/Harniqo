@@ -54,11 +54,11 @@ async function transfer(path,entry,destination) {
 
 export async function copyRolloutData(args,loadPlan) {
   const [action,source,target,expected]=args;
-  check(args.length===4 && ['backup','restore-copy'].includes(action) && digest(expected),'INVALID_COPY_ARGUMENTS');
+  check(args.length===4 && ['backup','restore-copy','expand'].includes(action) && digest(expected),'INVALID_COPY_ARGUMENTS');
   await privateDirectory(source);
   await privateDirectory(dirname(target));
   check(isAbsolute(target) && !target.endsWith('/'),'UNSAFE_EXPORT_DIRECTORY');
-  const manifest=action==='backup'?'export.json':'backup.json';
+  const manifest=action==='backup'?'export.json':action==='expand'?'restored.json':'backup.json';
   const text=await withFile(join(source,manifest),false,async (file,info)=>{
     check(info.size>0n && info.size<=4194304n);
     return file.readFile();
@@ -74,18 +74,24 @@ export async function copyRolloutData(args,loadPlan) {
     check(/^[a-f0-9-]{36}$/u.test(ids[i]) && item?.workspace_id===ids[i] && digest(item.sha256)
       && Number.isSafeInteger(item.bytes) && item.bytes>0);
   }
+  const native=action==='expand' ? await import('./rollout-export.mjs') : null;
+  if (native) check(doc.format_sha256===native.nativeFormat(plan.subject.releases.source),'NATIVE_FORMAT_MISMATCH');
   // A failed copy has no completion manifest. Never reuse a partial directory.
   await mkdir(target,{mode:0o700});
   await syncDirectory(dirname(target));
   for (const entry of doc.files) {
     const name=entry.workspace_id+'.bin';
+    if (native) {
+      await native.workspaceArchive('unpack',join(source,name),join(target,entry.workspace_id),entry.sha256,String(entry.bytes));
+      continue;
+    }
     const output=join(target,name);
     await withFile(output,true,file=>transfer(join(source,name),entry,file));
     await transfer(output,entry);
   }
   await syncDirectory(target);
   check(isDeepStrictEqual(await loadPlan(),plan),'EXPORT_PLAN_CHANGED');
-  const receipt=action==='backup'?'backup.json':'restored.json';
+  const receipt=action==='backup'?'backup.json':native?'expanded.json':'restored.json';
   const pending=join(target,'.pending');
   await withFile(pending,true,file=>file.writeFile(text));
   await rename(pending,join(target,receipt));

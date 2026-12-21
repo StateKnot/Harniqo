@@ -66,6 +66,21 @@ export function initializeConnectorState(stateDirectory: string): void {
   }
 }
 
+// Offline maintenance must not migrate a live connector's journal or race
+// admission. Hold the same exclusive lock as the connector until release.
+export function lockIdleJournal(directory: string): () => void {
+  const db = openDatabase(join(privateDirectory(directory), databaseName));
+  try {
+    db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;');
+    if (db.prepare('PRAGMA application_id').get()?.application_id !== applicationId
+      || ![1,2,3,4].includes(Number(db.prepare('PRAGMA user_version').get()?.user_version))
+      || db.prepare("SELECT 1 FROM assignments WHERE phase <> 'terminal' LIMIT 1").get()) {
+      throw new HermesConnectorError('unavailable');
+    }
+    return () => db.close();
+  } catch (error) { db.close(); throw error; }
+}
+
 export class ConnectorJournal {
   private readonly db: DatabaseSync;
 

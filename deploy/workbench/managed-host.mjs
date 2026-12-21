@@ -12,12 +12,12 @@ export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const port = value => Number.isInteger(value) && value >= 10000 && value <= 10100 && value !== 10023;
 const path = value => typeof value === 'string' && isAbsolute(value) && normalize(value) === value && !/[\x00-\x1f\x7f]/u.test(value);
 
-export async function privateJson(file) {
+export async function privateJson(file, maximum=65536) {
   if (!path(file) || await realpath(file) !== file) throw hostError('configuration_unavailable');
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o077) || stat.size > 65536)
+    if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o077) || stat.size > maximum)
       throw hostError('configuration_unavailable');
     return JSON.parse(await handle.readFile('utf8'));
   } finally { await handle.close(); }

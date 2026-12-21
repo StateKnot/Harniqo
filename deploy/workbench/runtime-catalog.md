@@ -47,12 +47,12 @@ An identical retry returns the saved receipt while waiting. Refresh the desktop 
 Use this step to preserve a source revision before incompatible changes. Keep the job in `awaiting_data` and leave old workspaces intact. Run on the deployment host with the private migrator. Obtain the plan before taking snapshots.
 
 ```sh
-node deploy/workbench/bootstrap.mjs "$private" runtime plan-backup "$org" "$project" "$deployment" "$job"
+(umask 077 && set -C && node deploy/workbench/bootstrap.mjs "$private" runtime plan-backup "$org" "$project" "$deployment" "$job" > "$planfile")
 ```
 
 The returned `plan` includes the version check subject and the source revision's session ownership, workspace, input snapshot, runtime and preparation identifiers. Preserve the order of the sessions. Include branches and disabled sessions. Previously replaced revisions retain their own storage. A missing runtime binding blocks planning.
 
-Use a trusted offline exporter for the pinned Harness and host profile. First establish application consistency, including native session state, HOME and workspace files. A drained API does not prove the absence of native writers. Do not copy live volumes, the broker configuration, tokens or boot secrets into a new instance. Native export and conversion are separate from the copy commands below.
+For dedicated managed Hermes use the [offline export command](managed-host.md#export-a-drained-revision). Transfer the complete private plan file to the host and the resulting private directory back to the migrator over the approved secure channel. Use the returned `export_sha256` as `sha256`. For other profiles use a trusted offline exporter for that exact release and host profile. First establish application consistency, including native session state, HOME and workspace files. A drained API does not prove the absence of native writers. Do not copy live volumes, the broker configuration, tokens or boot secrets into a new instance. Native export and conversion are separate from the copy commands below.
 
 Prepare a private export directory on encrypted storage. Provide one nonempty `<workspace_id>.bin` per distinct workspace and an `export.json` of at most 4 MiB containing these fields.
 
@@ -65,9 +65,11 @@ Use the manifest digest from the trusted exporter, including any trailing newlin
 ```sh
 node deploy/workbench/bootstrap.mjs "$private" rollout-data backup "$org" "$project" "$deployment" "$job" "$exports" "$backup" "$sha256"
 node deploy/workbench/bootstrap.mjs "$private" rollout-data restore-copy "$org" "$project" "$deployment" "$job" "$backup" "$staging" "$sha256"
+# For a Harniqo Hermes PAX archive, expand only into a new private staging tree.
+node deploy/workbench/bootstrap.mjs "$private" rollout-data expand "$org" "$project" "$deployment" "$job" "$staging" "$trees" "$sha256"
 ```
 
-Each operation re-reads the plan before and after streaming. It verifies every destination file and publishes the manifest last (`backup.json` or `restored.json`). Treat a failed invocation as incomplete and retry with a new directory. Preserve the original digest separately. The restore copy provides isolated input for conversion or a restore drill on the same job. Neither operation authorizes publication, changes admission or installs data into a live runtime. A deployment with no source workspaces cannot produce a workspace backup.
+Each operation re-reads the plan before and after streaming. It verifies every destination file and publishes the manifest last (`backup.json`, `restored.json` or `expanded.json`). Treat a failed invocation as incomplete and retry with a new directory. Preserve the original digest separately. The restore copy provides isolated input for conversion or a restore drill on the same job. Expansion verifies the native profile format and each archive digest before reconstructing `<workspace_id>/home` and `<workspace_id>/workspace`. Keep the old configuration and memory scope isolated until a matching converter has run. No copy operation authorizes publication, changes admission or installs data into a live runtime. A deployment with no source workspaces cannot produce a workspace backup.
 
 ## Connect a provider-operated service
 

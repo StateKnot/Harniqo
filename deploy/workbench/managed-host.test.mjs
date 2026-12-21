@@ -3,6 +3,9 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { exportDedicated } from './rollout-export.mjs';
+import { copyRolloutData } from './rollout-data.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projections, reconcileManagedHost, attestTarget } from './managed-materialization.mjs';
@@ -93,6 +96,78 @@ test('prepare resumes the same container and workspace; cleanup fences running, 
   await writeFile(join(config.workspaceDirectory,'retained'),'test');
   assert.deepEqual(await prepare(),target); assert.equal(creates,1);
   assert.equal(await readFile(join(config.workspaceDirectory,'retained'),'utf8'),'test');
+  await t.test('offline export requires exact ownership and stopped writers and round-trips native data',async()=>{
+    const workspace_id=ids.workspaceId;
+    const plan={subject:{job_id:uid(),organization_id:ids.organizationId,project_id:ids.projectId,
+      deployment_id:ids.deploymentId,platform_epoch:ids.platformEpoch,source_id:ids.deploymentRevisionId,
+      source_sha256:c.configuration_sha256,releases:{source:{profile:'dedicated',harness_release_id:o.harness_release_id,
+        adapter_release_id:o.adapter_release_id,image_digest:o.image_digest}}},
+      sessions:[{workspace_id,runtime_instance_id:ids.runtimeInstanceId,principal_id:ids.principalId,session_id:ids.sessionId,
+        input_snapshot_id:ids.inputSnapshotId,preparation_id:c.preparation_id}]};
+    const root=join(config.workspaceDirectory,'..'),home=join(root,'home');
+    const offline={...effects,docker:async (...args)=>args[3]==='{{json .Mounts}}'?JSON.stringify([
+      {Type:'bind',Source:home,Destination:'/data/hermes',RW:true},
+      {Type:'bind',Source:config.workspaceDirectory,Destination:'/data/workspace',RW:true}]):effects.docker(...args)};
+    const output=join(tmp,'export'),backup=join(tmp,'backup'),staged=join(tmp,'stage');
+    const capture=(spec=plan)=>exportDedicated(p,spec,output,offline);
+    await assert.rejects(capture({...plan,sessions:[{...plan.sessions[0],principal_id:uid()}]}),/SCOPE_MISMATCH/);
+    await assert.rejects(capture({...plan,sessions:[{...plan.sessions[0],session_id:uid()}]}),/SCOPE_MISMATCH/);
+    running=true;
+    await assert.rejects(capture(),/INSTANCE_BUSY/);
+    running=false;
+    const assignment={...config.binding,inputSnapshotId:ids.inputSnapshotId,runId:uid(),commandId:uid(),
+      attemptId:uid(),leaseGeneration:1,nativeSessionId:'persisted-session'};
+    const journal=new DatabaseSync(join(config.stateDirectory,'connector.sqlite'));
+    journal.prepare("INSERT INTO assignments(attempt_id,assignment,phase) VALUES(?,?,'admitted')").run(assignment.attemptId,JSON.stringify(assignment));
+    journal.close();
+    await assert.rejects(capture());
+    const done=new DatabaseSync(join(config.stateDirectory,'connector.sqlite'));
+    done.exec("UPDATE assignments SET phase='terminal'");
+    done.close();
+    const grant=join(config.stateDirectory,'persistent-runtime.sqlite');
+    const expire=Date.now()-200;
+    const writer=new DatabaseSync(grant);
+    writer.exec('BEGIN EXCLUSIVE');
+    await assert.rejects(capture(),/locked/);
+    writer.exec('ROLLBACK');
+    writer.prepare("INSERT INTO grants VALUES(?,?,?,'running')").run(assignment.attemptId,JSON.stringify(assignment),expire);
+    writer.close();
+    await assert.rejects(capture());
+    const stopped=new DatabaseSync(grant);
+    stopped.exec("UPDATE grants SET phase='terminal'");
+    stopped.close();
+    await assert.rejects(capture());
+    const receipt=join(config.stateDirectory,'grant-'+assignment.attemptId);
+    await mkdir(receipt,{mode:0o700});
+    await writeFile(join(receipt,'deadline-'+id+'.json.receipt.json'),JSON.stringify({containerId:id,imageId:o.image_digest,
+      expiresAt:expire,state:'stopped',pid:0,running:false}),{mode:0o600});
+    const db=new DatabaseSync(join(home,'state.db'));
+    db.exec("CREATE TABLE sessions(id TEXT); INSERT INTO sessions VALUES('persisted-session')");
+    db.close();
+    let inspections=0;
+    const race={...offline,docker:async(...args)=>{
+      if (args[1]==='ls' && ++inspections===2) running=true;
+      return offline.docker(...args);
+    }};
+    await assert.rejects(exportDedicated(p,plan,join(tmp,'incomplete'),race),/INSTANCE_BUSY/);
+    running=false;
+    await assert.rejects(readFile(join(tmp,'incomplete','export.json')),{code:'ENOENT'});
+    const {export_sha256}=await capture();
+    assert.equal(hash(await readFile(join(output,'export.json'))),export_sha256);
+    await copyRolloutData(['backup',output,backup,export_sha256],async()=>plan);
+    await copyRolloutData(['restore-copy',backup,staged,export_sha256],async()=>plan);
+    const trees=join(tmp,'trees'),restored=join(trees,workspace_id);
+    const expand=()=>copyRolloutData(['expand',staged,trees,export_sha256],async()=>plan);
+    await expand();
+    assert.equal(hash(await readFile(join(trees,'expanded.json'))),export_sha256);
+    await assert.rejects(expand());
+    assert.deepEqual((await readdir(restored)).sort(),['home','workspace']);
+    assert.deepEqual(await readdir(join(restored,'home')),['state.db']);
+    assert.equal(await readFile(join(restored,'workspace','retained'),'utf8'),'test');
+    const restoredDb=new DatabaseSync(join(restored,'home','state.db'),{readOnly:true});
+    assert.equal(restoredDb.prepare('SELECT id FROM sessions').get().id,assignment.nativeSessionId);
+    restoredDb.close();
+  });
   const second={...c,preparation_id:uid(),binding:{...ids,runtimeInstanceId:uid()}};
   await assert.rejects(reconcileManagedHost('prepare',p,second,effects),{code:'capacity_unavailable'});
   running=true; await assert.rejects(cleanup(),{code:'instance_busy'}); running=false;

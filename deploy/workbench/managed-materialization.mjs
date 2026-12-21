@@ -63,7 +63,7 @@ const quoteUnit=v=>'"'+v.replaceAll('\\','\\\\').replaceAll('"','\\"').replaceAl
 
 // Select a genuine bounded mount. If the operator's device is not mounted after a reboot,
 // never allocate workspace data on the host filesystem below its mountpoint.
-async function storageFacts(path, mounts) {
+export async function storageFacts(path, mounts) {
   const stat=await privateDirectory(path);
   if (!mounts.includes(path)) throw hostError('configuration_unavailable');
   const fs=await statfs(path,{bigint:true});
@@ -74,7 +74,7 @@ async function storageFacts(path, mounts) {
   if (!/^[1-9][0-9]*$/u.test(sectors)) throw hostError('configuration_unavailable');
   return {device:fsid.toLowerCase(),inode:String(stat.ino),capacity:fs.blocks*fs.bsize,bytes:BigInt(sectors)*512n};
 }
-async function mountpoints() {
+export async function mountpoints() {
   return (await readFile('/proc/self/mountinfo','utf8')).trimEnd().split('\n')
     .map(line=>line.split(' ')[4].replace(/\\([0-7]{3})/gu,(_,v)=>String.fromCharCode(parseInt(v,8))));
 }
@@ -229,6 +229,10 @@ export async function runManagedHost(action,p,c) {
   return reconcileManagedHost(action,p,c,{docker,systemctl,mountpoints,storageFacts,loadConnector:loadHermesConnector});
 }
 
+export function preparationIdentity(c,executionTargetId) {
+  return checksum(JSON.stringify([c.preparation_id,...inspectIds.map(k=>c.binding[k]),c.configuration_revision_id,c.configuration_sha256,executionTargetId]));
+}
+
 // Host effects stay at the boundary. Durable ownership, connector config, ledgers
 // and reconciliation run through the same path in development and on the host.
 export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoints,storageFacts,loadConnector}) {
@@ -238,7 +242,7 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   const records=join(state,'operations'), tombstones=join(state,'cleaned'), objects=join(state,'instances');
   await ensurePrivateDir(records); await ensurePrivateDir(tombstones); await ensurePrivateDir(objects);
   const path=join(records,c.preparation_id+'.json');
-  const identity=checksum(JSON.stringify([c.preparation_id,...inspectIds.map(k=>c.binding[k]),b.configurationRevisionId,c.configuration_sha256,b.executionTargetId]));
+  const identity=preparationIdentity(c,b.executionTargetId);
   const tomb=join(tombstones,c.preparation_id+'.json');
   if (!await absent(tomb)) {
     if ((await privateJson(tomb)).identity!==identity || action!=='cleanup') throw conflict();

@@ -45,6 +45,20 @@ Under a kernel file lock, the driver reserves a matching slot and stores a rando
 
 Retry from the desktop with the existing preparation. A lost create acknowledgement is recovered by exact container name, full ID, image, owner label and scoped identities. A missing managed container after the ID was recorded, a mismatched owner, a busy writer or storage identity change is surfaced as a diagnostic. Inspect the private per-instance unit's journal on the host to diagnose service startup. Correct the identified resource and retry the existing operation. Never reset the SQLite ledgers to resolve an uncertain run.
 
+## Export a drained revision
+
+Start with the [rollout backup plan](runtime-catalog.md#back-up-offline-workspace-exports). This command runs on the non-root Linux dedicated host with its existing preparation profile, pinned Node runtime, Python 3 at `/usr/bin/python3` and util-linux. Keep the private migrator credentials on the control host. The input file contains the complete JSON response including `plan`. Use mode 0600 and an absolute path. Select a fresh, encrypted destination outside all slots, reference and state directories with a private 0700 parent.
+
+After the deployment reaches `awaiting_data`, confirm all Runs and Attempts are released. Quiesce these connectors only, using the instance units in the preparation records. Keep all other writers offline for the duration of the operation. Never force a stop, edit a receipt or remove a ledger. An active connector holds exclusive SQLite locks and the command will refuse to run. Keep the deployment drained until the version procedure has finished. If cancelling the rollout, restart the original connector units and verify readiness before resuming admission.
+
+```sh
+node deploy/workbench/rollout-export.mjs "$profile" "$planfile" "$exports"
+```
+
+The exporter takes the host preparation lock and both connector ledger locks for every source workspace before archiving. It checks the immutable preparation identity, exact deployment and release, ownership, volume and Docker mounts, stopped writer receipt for the latest grant, and container state before and after the copy. It never stops or launches containers. A busy writer, unknown binding, unsupported profile or incomplete plan fails closed. Preserve failed directories privately for diagnosis and retry with a new destination.
+
+Only the dedicated Hermes HOME and workspace are archived. The archives contain private conversation and file data. Mounted secrets, connector tokens, ledgers and service definitions live outside those roots. Symlinks, hard-linked files, special files, nested mounts and known HOME credential paths block export. Preserve the printed `export_sha256` independently. The export manifest uses the SHA-256 of the compact UTF-8 JSON array `["harniqo.hermes.home-workspace.pax.v1",harness_release_id,adapter_release_id,image_digest]` as the pinned format identifier. The [backup and staging commands](runtime-catalog.md#back-up-offline-workspace-exports) recheck this job against the control plane. Extraction never replaces a live workspace or reassigns its history.
+
 ## Cleanup
 
 The daemon authorizes cleanup against active Runs and removes the relevant worker target. The driver checks the pinned container and requires a stopped writer, stops the owning connector, checks the container a second time, and removes it by full ID without forced termination. It removes only the operation's private directories and unit, then atomically moves the ownership receipt into retained `cleaned/` history. The slot can accept another preparation. A late prepare for the cleaned ID is rejected. Platform Run history, published files and snapshots remain under their own retention policies; the instance's local HOME, native session files and writable Workspace are released by this cleanup.
