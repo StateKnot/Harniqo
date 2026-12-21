@@ -4800,6 +4800,64 @@
           }
         }
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/lifecycle": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readDeploymentLifecycle",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Manager-only deployment ownership, routing readiness and current drain status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentLifecycle"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12866,6 +12924,112 @@
             "additionalProperties": false
           }
         ]
+      },
+      "DeploymentLifecycle": {
+        "type": "object",
+        "properties": {
+          "deployment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "kind": {
+            "enum": [
+              "managed",
+              "external"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "accepting",
+              "draining"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "deployment_revision_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "external_release_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_runs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unreleased_attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "enabled_targets": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ready_targets": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "checked_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "kind",
+          "mode",
+          "revision",
+          "deployment_revision_id",
+          "external_release_id",
+          "active_runs",
+          "unreleased_attempts",
+          "enabled_targets",
+          "ready_targets",
+          "checked_at"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "external"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "deployment_revision_id": {
+              "$ref": "#/components/schemas/Identifier"
+            },
+            "external_release_id": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "external_release_id": {
+              "type": "null"
+            }
+          }
+        }
       }
     }
   },

@@ -12,15 +12,15 @@ import { type HandoffSource, respondToOutput, targetFixture, publishTarget, type
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment,source:HandoffSource) {
-  for (const approval of [false,true]) {
+  for (const profile of ['managed','external','approval']) {
     const server=new OpenCodeFixture();
     try {
-      await exercise(owner,env,server,approval?source:undefined);
+      await exercise(owner,env,server,profile==='approval'?source:undefined,profile==='external');
     } finally { server.close(); }
   }
 }
 
-async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,source:HandoffSource|undefined) {
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,source:HandoffSource|undefined,external:boolean) {
   const approval=!!source;
   const {organizationId,http,bearer}=env;
   const target=targetFixture(env);
@@ -36,7 +36,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
   const files=approval?{workspaceDirectory:workspace}:{};
   const {model}=options;
   const session=await new OpenCodeServer(options).createSession(AbortSignal.timeout(5000));
-  await publishTarget(owner,env,target,{harness:'opencode',session,approval,sharedProject:approval});
+  await publishTarget(owner,env,target,{harness:'opencode',session,approval,sharedProject:approval,external});
   const dir=join(env.temp,'opencode-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
@@ -89,6 +89,39 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal((await http(sessions+'/capabilities',env.other)).status,403);
     const targets=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
     assert.equal(targets.deployments.find(t=>t.id===deployment)?.harness,'opencode');
+    const adminPath=path+'/deployments/'+deployment;
+    const lifecycle=async()=>{
+      const response=await http(adminPath+'/lifecycle',bearer);
+      assert.equal(response.status,200);
+      return await response.json() as {active_runs:number;unreleased_attempts:number;external_release_id:string|null};
+    };
+    const policy=async(mode:string,revision:number)=>{
+      const response=await fetch('https://127.0.0.1:10073'+adminPath+'/admission',{method:'PUT',
+        headers:{authorization:'Bearer '+bearer,'idempotency-key':randomUUID(),'content-type':'application/json'},
+        body:JSON.stringify({mode,expected_revision:revision})});
+      assert.equal(response.status,200);
+    };
+    if(!approval) {
+      assert.equal((await http(adminPath+'/lifecycle',bearer)).status,403);
+      await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=true
+        WHERE organization_id=${organizationId} AND project_id=${projectId} AND principal_id=${env.principalId}`.execute(owner);
+      assert.equal((await http(adminPath+'/lifecycle',env.other)).status,403);
+      const status=await lifecycle();
+      assert.partialDeepStrictEqual(status,{kind:external?'external':'managed',mode:'accepting',
+        active_runs:0,unreleased_attempts:0,enabled_targets:1,ready_targets:1});
+      const capabilities=await (await http(sessions+'/capabilities',bearer)).json() as {release:{integration_mode:string;id:string}};
+      assert.equal(capabilities.release.integration_mode,external?'external_native':'managed_native');
+      assert.equal(status.external_release_id,external?capabilities.release.id:null);
+      if(external){
+        assert.equal((await http(adminPath+'/configuration',bearer)).status,422);
+        assert.equal((await http(adminPath+'/preparations',bearer,{},randomUUID())).status,422);
+        assert.equal((await http(adminPath+'/configuration/revisions',bearer,{expected_revision:1},randomUUID())).status,422);
+        await assert.rejects(sql`UPDATE harniqo.run_targets SET deployment_revision_id=${randomUUID()}
+          WHERE session_id=${sid}`.execute(owner),{code:'HQ051'});
+        await assert.rejects(sql`INSERT INTO harniqo.legacy_runtime_links VALUES(${sid},${b.deploymentRevisionId},${capabilities.release.id})`.execute(owner),
+          {code:'HQ051'});
+      }
+    }
     const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
       input_snapshot_id:b.inputSnapshotId as string,budget_policy_id:b.budgetPolicyId,prompt:'test'};
     const inputId=source?.inputId;
@@ -143,6 +176,11 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       const deadline=Date.now()+12000;
       while (!server.active && Date.now()<deadline) await delay(50);
       assert.ok(server.active,'OpenCode command did not reach Server');
+      if(external && n===1){
+        await policy('draining',1);
+        assert.partialDeepStrictEqual(await lifecycle(),{mode:'draining',active_runs:1,unreleased_attempts:1});
+        assert.equal(server.active,true);
+      }
       const content='文件内容 '+n;
       if (approval) {
         const prompt=(server.prompts[n-1]?.parts as {text:string}[])[0]!.text;
@@ -194,6 +232,12 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
           assert.equal(await (await http(file,bearer)).text(),content);
           assert.equal((await http(file,env.other)).status,403);
         }
+      }
+      if(external && n===1){
+        assert.partialDeepStrictEqual(await lifecycle(),{mode:'draining',active_runs:0,unreleased_attempts:0});
+        assert.equal((await send('blocked',['new_session'])).status,409);
+        assert.equal(server.prompts.length,1);
+        await policy('accepting',2);
       }
       const page=await (await http('/v1/workbench/tasks',bearer)).json() as {items:{id:string;target:{harness:string}}[]};
       assert.equal(page.items.find(item=>item.id===run_id)?.target.harness,'opencode');

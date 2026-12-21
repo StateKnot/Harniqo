@@ -73,3 +73,21 @@ export function listMcpInstallations(db: Kysely<unknown>, scope: ProjectPrincipa
     return page;
   });
 }
+
+export function readDeploymentLifecycle(db:Kysely<unknown>,scope:ProjectPrincipal,deploymentId:string,epoch:string) {
+  return inScope(db,scope,async tx=>{
+    const {rows}=await sql<{result:object|{error:RunStoreError['code']}}>`SELECT harniqo.deployment_lifecycle(
+      ${scope.projectId},${deploymentId},${epoch}) AS result`.execute(tx);
+    const result=rows[0]!.result;
+    if ('error' in result) throw new RunStoreError(result.error);
+    return result;
+  });
+}
+
+export function requireManagedDeployment(db:Kysely<unknown>,scope:ProjectPrincipal,deploymentId:string) {
+  return inScope(db,scope,async tx=>{
+    const {rows}=await sql<{external:boolean}>`SELECT harniqo.is_external_deployment(
+      ${scope.projectId},${deploymentId}) AS external`.execute(tx);
+    if(rows[0]!.external) throw new RunStoreError('CAPABILITY_UNSUPPORTED');
+  });
+}

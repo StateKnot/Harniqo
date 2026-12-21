@@ -268,6 +268,8 @@ async function emptyProject() {
   readyOnRead=false;
   head={deployment_id:deploymentId,revision:0,draft:null,published:null,binding_status:'unpublished'};
   let createKey='',firstGrants=0;
+  const externalId=crypto.randomUUID(),releaseId=crypto.randomUUID(),pin=crypto.randomUUID();
+  let external=true,unreleased=1;
   const extra:Partial<DesktopInterface>={
     listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
     listMcpInstallations:async()=>({ok:true,nextCursor:null,installations:[{
@@ -276,8 +278,15 @@ async function emptyProject() {
       manifest_sha256:'a'.repeat(64),tools:[{name:'lookup',sha256:'a'.repeat(64)}],skills:option.skills!,
       verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
     }]}),
-    listProjectDeployments:async()=>({ok:true,deployments:[],nextCursor:null}),
-    readDeploymentAdmission:async()=>({ok:true,admission:{id:deploymentId,mode:'accepting',revision:1,canManage:true}}),
+    listProjectDeployments:async()=>({ok:true,deployments:external
+      ? [{id:externalId,name:'外部 OpenCode',mode:'draining',revision:1}] : [],nextCursor:null}),
+    readDeploymentAdmission:async id=>({ok:true,admission:{id,mode:id===externalId?'draining':'accepting',revision:1,canManage:true}}),
+    readDeploymentLifecycle:async(_project,id)=>({ok:true,lifecycle:{
+      deployment_id:id,kind:id===externalId?'external':'managed',mode:id===externalId?'draining':'accepting',revision:1,
+      deployment_revision_id:id===externalId?pin:head.published?.deployment_revision_id??null,
+      external_release_id:id===externalId?releaseId:null,active_runs:0,unreleased_attempts:unreleased,
+      enabled_targets:1,ready_targets:1,checked_at:'2026-12-21T08:10:00Z',
+    }}),
     createProjectDeployment:async(project,name,key)=>{
       if (project!==projectId || name!=='研发助手') throw Error('wrong creation scope');
       if (!createKey) {createKey=key;return {ok:false,error:'business_unavailable'};}
@@ -310,6 +319,18 @@ async function emptyProject() {
     select.value=value;
     select.dispatchEvent(new Event('change',{bubbles:true}));
   }
+  await choose(projectId);
+  await until('external deployment',()=>textIncludes('外部 OpenCode'));
+  root.querySelector<HTMLButtonElement>('.project-deployment-list button')!.click();
+  await until('external draining',()=>textIncludes('排空中') && textIncludes(releaseId) && textIncludes('恢复接单'));
+  if (textIncludes('部署运行配置') || textIncludes('已排空')) throw Error('external deployment offered managed controls or premature drain');
+  unreleased=0;
+  click('刷新运行状态');
+  await until('execution released',()=>textIncludes('已排空') && textIncludes('外部服务连接'));
+  external=false;
+  tree.render(<ProjectDeploymentManagement key="empty" onPublished={()=>{}} onChange={()=>{}} />);
+  await until('empty management entry',()=>!textIncludes('外部 OpenCode') && textIncludes('项目部署管理'));
+  root.querySelector<HTMLElement>('summary')!.click();
   await choose(projectId);
   await until('MCP directory',()=>textIncludes('MCP 服务与工具'));
   const directory = [...root.querySelectorAll('summary')].find(s=>s.textContent==='MCP 服务与工具')!;

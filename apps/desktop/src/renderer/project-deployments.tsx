@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { DeploymentLifecycle } from '@harniqo/client/runtime';
 import type { ManagedDeployment, WorkspaceResult } from '../shared/interface';
 import { PageButtons, usePages, type Pages } from './directory-pages';
 import { DeploymentConfigurationPanel } from './deployment-configuration';
@@ -63,6 +64,58 @@ function CreateDeployment({projectId,onCreated,onLost}: {
   </form>;
 }
 
+function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, onLost, onPublished }: {
+  projectId: string; deploymentId: string; newlyCreated: boolean; controls: ReturnType<typeof useDeploymentAdmission>;
+  onLost: () => void; onPublished: () => void;
+}) {
+  const [snapshot, setSnapshot] = useState<DeploymentLifecycle>();
+  const [publication, setPublication] = useState(0);
+  const [status, setStatus] = useState<'loading'|'failed'|'current'>('loading');
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  const policy = controls.selected;
+  useEffect(() => {
+    if (!policy || policy.busy) return;
+    let current = true;
+    setStatus('loading');
+    void window.harniqo.readDeploymentLifecycle(projectId, deploymentId).catch(unavailable).then(result => {
+      if (!current) return;
+      if (!result.ok) {
+        if (result.error === 'access_denied') return lost.current();
+        setStatus('failed');
+        return;
+      }
+      setSnapshot(result.lifecycle);
+      setStatus('current');
+    });
+    return () => { current = false; };
+  }, [projectId, deploymentId, policy, publication]);
+  const external = snapshot?.kind === 'external';
+  const stale = snapshot && policy?.admission && snapshot.revision !== policy.admission.revision;
+  return <>
+    {snapshot && <p>{external ? '外部服务连接 · 仅控制 Harniqo 接单，不会启停或升级上游服务。' : '托管部署'}</p>}
+    <AdmissionControls control={controls} disabled={false} stale={!!stale} />
+    {status === 'failed' ? <p role="status">运行状态暂时无法读取，请刷新运行状态。</p>
+      : !snapshot || status === 'loading' || policy?.busy ? <p role="status">正在核对运行状态…</p>
+      : stale ? <p role="status">接单策略已变化，请刷新运行状态。</p>
+      : <>
+        <dl className="admission-facts">
+          {snapshot.mode === 'draining' && <div><dt>排空进度</dt><dd>
+            {snapshot.active_runs || snapshot.unreleased_attempts ? '排空中' : '已排空'}
+          </dd></div>}
+          <div><dt>活动任务</dt><dd>{snapshot.active_runs}</dd></div>
+          <div><dt>未释放的执行</dt><dd>{snapshot.unreleased_attempts}</dd></div>
+          <div><dt>就绪目标 / 已启用</dt><dd>{snapshot.ready_targets} / {snapshot.enabled_targets}</dd></div>
+        </dl>
+        {snapshot.external_release_id && <p>固定的运行时版本 <code>{snapshot.external_release_id}</code></p>}
+        {snapshot.deployment_revision_id && <p>部署版本 <code>{snapshot.deployment_revision_id}</code></p>}
+        <small>核对时间 {new Date(snapshot.checked_at).toLocaleString()} · 目标就绪后仍需通过成员授权与能力检查。</small>
+      </>}
+    {snapshot?.kind === 'managed' && <DeploymentConfigurationPanel newlyCreated={newlyCreated} projectId={projectId}
+      deploymentId={deploymentId} onLost={onLost} onPublished={() => { setPublication(n => n + 1); onPublished(); }} />}
+  </>;
+}
+
 function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { projectId: string; pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>();
   const [created,setCreated]=useState<Created>();
@@ -95,15 +148,15 @@ function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { 
       </button>}
     {page.deployments.length ? <ul className="project-deployment-list">{page.deployments.map(item => <li key={item.id}>
       <button type="button" aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>
-        <bdi>{item.name}</bdi> · {item.mode === 'draining' ? '排空中' : '允许接单'}
+        <bdi>{item.name}</bdi> · {item.mode === 'draining' ? '暂停接单' : '允许接单'}
         <small>{item.id}</small>
       </button>
     </li>)}</ul> : !created && <p>此页没有项目部署。填写名称即可创建。</p>}
     <PageButtons pages={pages} next={page.nextCursor} />
     {selected && <section aria-label="所选部署的管理设置">
       <h4><bdi>{selected===created?.id ? created.name : page.deployments.find(item => item.id === selected)?.name}</bdi></h4>
-      <AdmissionControls control={controls} disabled={false} />
-      <DeploymentConfigurationPanel key={selected} newlyCreated={created?.id===selected} projectId={projectId} deploymentId={selected} onLost={onLost} onPublished={onPublished} />
+      <DeploymentDetails key={selected} controls={controls} newlyCreated={created?.id===selected} projectId={projectId}
+        deploymentId={selected} onLost={onLost} onPublished={onPublished} />
     </section>}
   </>;
 }

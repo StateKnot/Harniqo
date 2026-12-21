@@ -22,6 +22,7 @@ const listDeploymentPreparationsChannel: typeof import('../shared/interface').LI
 const readDeploymentPreparationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:read-deployment-preparation';
 const startDeploymentPreparationChannel: typeof import('../shared/interface').START_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:start-deployment-preparation';
 const changeDeploymentPreparationChannel: typeof import('../shared/interface').CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-preparation';
+const lifecycleChannel: typeof import('../shared/interface').READ_DEPLOYMENT_LIFECYCLE_CHANNEL = 'harniqo:read-deployment-lifecycle';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
@@ -109,6 +110,7 @@ const desktop: DesktopInterface = Object.freeze({
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(publishDeploymentRevisionChannel, projectId, deploymentId, revision, key);
   },
+  readDeploymentLifecycle: (projectId: string, id: string) => ipcRenderer.invoke(lifecycleChannel, projectId, id),
   readDeploymentAdmission: (id: string, projectId?: string) => ipcRenderer.invoke(readAdmissionChannel, id, projectId),
   setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;

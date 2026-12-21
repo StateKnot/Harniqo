@@ -15,7 +15,7 @@ import {
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { branchInputs, createBranch, listBranches, readBranch, type BranchRequest } from './workbench-store/session-branches.ts';
-import { createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
+import { readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
   requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
@@ -86,6 +86,7 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  DeploymentLifecycle: contractValidator('DeploymentLifecycle'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
   WorkbenchDeploymentList: contractValidator('WorkbenchDeploymentList'),
   AcceptedRun: contractValidator('AcceptedRun'),
@@ -453,42 +454,50 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
   const configurationRoute = projectRoute + '/deployments/:deploymentId/configuration';
   type ConfigurationRequest = { Params: RouteParams; Querystring: Record<string, unknown> };
-  server.get<ConfigurationRequest>(configurationRoute + '/options', async (request, reply) => {
+  const managedOnly=async(request:FastifyRequest<ConfigurationRequest>)=>{
+    await requireManagedDeployment(db,scopeFor(principal(request),request.params),identifier(request.params.deploymentId));
+  };
+  server.get<ConfigurationRequest>(projectRoute+'/deployments/:deploymentId/lifecycle',async(request,reply)=>{
+    if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'DeploymentLifecycle',await readDeploymentLifecycle(db,scopeFor(principal(request),request.params),
+      identifier(request.params.deploymentId),platform.platform_epoch));
+  });
+  server.get<ConfigurationRequest>(configurationRoute + '/options', {preHandler:managedOnly}, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     const { cursor, limit } = idPage(request.query);
     const page = await listConfigurationOptions(db, scope, identifier(request.params.deploymentId), cursor, limit);
     return sendContract(reply, 'ConfigurationOptionPage', page);
   });
-  server.get<ConfigurationRequest>(configurationRoute, async (request, reply) => {
+  server.get<ConfigurationRequest>(configurationRoute, {preHandler:managedOnly}, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration',
       await readDeploymentConfiguration(db, scope, identifier(request.params.deploymentId)));
   });
-  server.put<ConfigurationRequest>(configurationRoute + '/draft', { bodyLimit: 4096 }, async (request, reply) => {
+  server.put<ConfigurationRequest>(configurationRoute + '/draft', { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration', await saveDeploymentDraft(db, scope,
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
-  server.post<ConfigurationRequest>(configurationRoute + '/checks', { bodyLimit: 4096 }, async (request, reply) => {
+  server.post<ConfigurationRequest>(configurationRoute + '/checks', { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'ModelCheck', await requestModelCheck(db, scope, identifier(request.params.deploymentId),
       idempotencyKey(request), request.body));
   });
-  server.get<ConfigurationRequest>(configurationRoute + '/revisions', async (request, reply) => {
+  server.get<ConfigurationRequest>(configurationRoute + '/revisions', {preHandler:managedOnly}, async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'ConfigurationHistoryPage', await configurationHistory(db, scopeFor(principal(request), request.params),
       identifier(request.params.deploymentId), cursor, limit));
   });
-  server.post<ConfigurationRequest>(configurationRoute + '/retirements', { bodyLimit: 4096 }, async (request, reply) => {
+  server.post<ConfigurationRequest>(configurationRoute + '/retirements', { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length || !validateRetirement(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration', await retireConfigurationOption(db, scope,
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
-  server.post<ConfigurationRequest>(configurationRoute + '/revisions', { bodyLimit: 4096 }, async (request, reply) => {
+  server.post<ConfigurationRequest>(configurationRoute + '/revisions', { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
     if (Object.keys(request.query).length || !validatePublish(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration', await publishDeploymentRevision(db, scope,
@@ -500,38 +509,38 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   const preparationScope = (request: FastifyRequest<ConfigurationRequest>) => ({
     ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch,
   });
-  server.get<ConfigurationRequest>(deploymentRoute + '/first-preparations', async (request, reply) => {
+  server.get<ConfigurationRequest>(deploymentRoute + '/first-preparations', {preHandler:managedOnly}, async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'PreparationMemberPage', await listFirstPreparationMembers(db, preparationScope(request),
       identifier(request.params.deploymentId), cursor, limit));
   });
-  server.post<ConfigurationRequest>(deploymentRoute + '/first-preparations', { bodyLimit: 4096 }, async (request, reply) => {
+  server.post<ConfigurationRequest>(deploymentRoute + '/first-preparations', { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     if (Object.keys(request.query).length || !validatePreparationCreate(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'ManagedPreparation', await grantFirstPreparation(db, preparationScope(request),
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
-  server.get<ConfigurationRequest>(deploymentRoute + '/preparation-members', async (request, reply) => {
+  server.get<ConfigurationRequest>(deploymentRoute + '/preparation-members', {preHandler:managedOnly}, async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'PreparationMemberPage', await listPreparationMembers(db, preparationScope(request),
       identifier(request.params.deploymentId), cursor, limit));
   });
-  server.get<ConfigurationRequest>(preparationsRoute, async (request, reply) => {
+  server.get<ConfigurationRequest>(preparationsRoute, {preHandler:managedOnly}, async (request, reply) => {
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'ManagedPreparationPage', await listPreparations(db, preparationScope(request),
       identifier(request.params.deploymentId), cursor, limit));
   });
-  server.get<ConfigurationRequest>(preparationRoute, async (request, reply) => {
+  server.get<ConfigurationRequest>(preparationRoute, {preHandler:managedOnly}, async (request, reply) => {
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'ManagedPreparation', await readPreparation(db, preparationScope(request),
       identifier(request.params.deploymentId), identifier(request.params.preparationId)));
   });
-  server.post<ConfigurationRequest>(preparationsRoute, { bodyLimit: 4096 }, async (request, reply) => {
+  server.post<ConfigurationRequest>(preparationsRoute, { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
     if (Object.keys(request.query).length || !validatePreparationCreate(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'ManagedPreparation', await createPreparation(db, preparationScope(request),
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
   });
   for (const action of ['retry', 'cleanup'] as const) {
-    server.post<ConfigurationRequest>(preparationRoute + '/' + action, { bodyLimit: 4096 }, async (request, reply) => {
+    server.post<ConfigurationRequest>(preparationRoute + '/' + action, { bodyLimit: 4096, preHandler:managedOnly }, async (request, reply) => {
       if (Object.keys(request.query).length || !validatePreparationChange(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
       return sendContract(reply, 'ManagedPreparation', await changePreparation(db, preparationScope(request),
         identifier(request.params.deploymentId), identifier(request.params.preparationId), idempotencyKey(request), action, request.body));

@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 055 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 072 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -17,6 +17,20 @@ node deploy/workbench/bootstrap.mjs "$private" runtime import "$private/catalog/
 ```
 
 Reimporting an identical active declaration is safe. Changed declarations need a new ID. To supersede a declaration for the same version, mode and profile, drain new work, retire its ID with `runtime retire "$release"`, then import the replacement. Keep old reports. Retirement preserves existing Run references and prevents new admissions under that declaration.
+
+## Connect a provider-operated service
+
+Use one dedicated, identity-bound connector per member. The provider manages the native service, isolation and execution fencing. Confirm its exact native version, Adapter and image against the evidence before registration. Configure the Worker with the preauthorized mTLS connector and the matching personal bootstrap profile. Keep credentials and endpoints in private operator configuration.
+
+1. Seed a new personal deployment and Session with no Runs, VM route, managed configuration options or legacy link. Keep submissions paused until registration and readiness checks finish.
+2. Import the verified release with `profile=external` and `integration_mode=external_native`. Use the catalog release UUID for `release` and the deployment revision UUID for `revision`.
+3. Bind the Session before opening admission.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime connect-external "$org" "$project" "$session" "$revision" "$release"
+```
+
+An identical registration returns the existing pin. A replacement needs a new deployment. In **项目部署管理**, confirm **外部服务连接**, the pinned release, the deployment revision and a ready target before resuming. Readiness reflects the binding, Worker heartbeat and catalog. It does not certify upstream availability. A manager can pause new Harniqo Runs and refresh the drain counts. This grants no authority to provision, reconfigure, upgrade or shut down provider services. Stopping a specific Run is subject to its own authorization and the connector's reported guarantee. Strong stop, VM memory and managed MCP tools are unavailable for this profile.
 
 ## Match deployments and set requirements
 

@@ -18,6 +18,16 @@ const checkPins=contractValidator<McpPin[]>('McpPins');
 export function validMcpPins(value:unknown):value is McpPin[] {
   return checkPins(value) && new Set(value.map(p=>p.installation_id)).size===value.length;
 }
+export type DeploymentLifecycle={
+  deployment_id:string; kind:'managed'|'external'; mode:'accepting'|'draining'; revision:number;
+  deployment_revision_id:string|null; external_release_id:string|null;
+  active_runs:number; unreleased_attempts:number; enabled_targets:number; ready_targets:number; checked_at:string;
+};
+const checkLifecycle=contractValidator<DeploymentLifecycle>('DeploymentLifecycle');
+export function validDeploymentLifecycle(value:unknown):value is DeploymentLifecycle {
+  return checkLifecycle(value) && value.ready_targets<=value.enabled_targets;
+}
+
 export type SessionCapabilities={
   mcp?: McpPin[];
   mcp_authorizations?: {installation_id:string;scopes:string[];grant_id:string|null}[];

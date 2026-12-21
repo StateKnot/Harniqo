@@ -47,7 +47,11 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 平台使用 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/admission` 返回当前接单策略、修订和当前成员的管理权限。获准成员使用 `PUT`、`Idempotency-Key` 和 `expected_revision` 变更策略。排空状态下，新命令收到 `DEPLOYMENT_DRAINING`，已受理命令可继续执行、取消及用原键查询。同键重放返回原操作回执；最新策略从 GET 读取。陈旧修订返回 `REVISION_CONFLICT`。恢复接单后仍须通过实际运行端健康和授权检查。
 
-管理员在同一部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
+部署管理员使用 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/lifecycle` 获取 `DeploymentLifecycle`。按 `checked_at` 展示同一快照的接单修订、部署版本、活动 Run、未释放的执行及就绪和已启用的目标数。仅当 `mode=draining` 且 `active_runs` 与 `unreleased_attempts` 同时为零时显示已排空。状态读取不锁定后续操作，接单变更仍须核对修订。就绪数不能替代成员权限和下发时的能力核验。
+
+`kind=external` 表示由运维绑定的外部专用连接，提供固定的 `external_release_id` 和 `deployment_revision_id`。接单策略仅影响经 Harniqo 提交的新任务。外部连接不接受托管配置与实例准备请求，有管理权限的调用者会收到 422。客户端不得在类型未知时推断托管权限。
+
+管理员在托管部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
 
 管理员通过 `POST /configuration/checks` 提交已保存草稿的 `option_id`、`expected_revision` 和请求头 `Idempotency-Key`，明确授权一次可能计费的固定模型请求。回执不明确时按原键重试。以 `GET /configuration` 中最新的 `model_check` 为准，`pending` 时只读轮询。检查限时 45 秒，每项目每分钟最多 10 次，已领取的请求不自动重发。草稿、平台代次和执行授权均匹配且最新检查在 10 分钟有效期内通过时才允许发布。验证缺失、失效或失败时，发布接口返回 `409 MODEL_CHECK_REQUIRED`。运行包能力和执行绑定仍独立核对。
 

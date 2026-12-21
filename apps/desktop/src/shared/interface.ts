@@ -1,4 +1,4 @@
-import type { RuntimeRelease, SessionCapabilities, RequiredCapability } from '@harniqo/client/runtime';
+import type { DeploymentLifecycle, RuntimeRelease, SessionCapabilities, RequiredCapability } from '@harniqo/client/runtime';
 export type { RuntimeRelease, SessionCapabilities, RequiredCapability };
 export const REQUIREMENTS = ['new_session','tool_approval','files','strong_stop','clarification','native_resume','usage','workspace_memory','mcp_tools'] as const;
 
@@ -49,6 +49,7 @@ export interface DesktopInterface {
   readonly readDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
   readonly startDeploymentPreparation: (projectId: string, deploymentId: string, principalId: string, revisionId: string, key: string, first?: boolean) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
   readonly changeDeploymentPreparation: (projectId: string, deploymentId: string, preparationId: string, action: 'retry' | 'cleanup', revision: number, key: string) => Promise<WorkspaceResult<{ preparation: DeploymentPreparation }>>;
+  readonly readDeploymentLifecycle: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ lifecycle: DeploymentLifecycle }>>;
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
@@ -460,6 +461,7 @@ export const LIST_DEPLOYMENT_PREPARATIONS_CHANNEL = 'harniqo:list-deployment-pre
 export const READ_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:read-deployment-preparation';
 export const START_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:start-deployment-preparation';
 export const CHANGE_DEPLOYMENT_PREPARATION_CHANNEL = 'harniqo:change-deployment-preparation';
+export const READ_DEPLOYMENT_LIFECYCLE_CHANNEL = 'harniqo:read-deployment-lifecycle';
 export const READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 export const SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
 export const LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';

@@ -66,6 +66,22 @@ export async function manageRuntime(client,args,privateText) {
     if (!updated.rowCount) throw Error('UNKNOWN_DEPLOYMENT');
     return {required:features};
   }
+  // Register a dedicated provider-owned connector. This never creates,
+  // modifies, or stops a remote service. Replays require the identical pin.
+  if (action==='connect-external' && values.length===5 && values.every(v=>identifier(v))) {
+    const target=await client.query(`SELECT deployment_id FROM harniqo.run_targets
+      WHERE (organization_id,project_id,session_id,deployment_revision_id)=($1,$2,$3,$4)`,values.slice(0,4));
+    if (!target.rowCount) throw Error('INVALID_EXTERNAL_BINDING');
+    const args=[...values,target.rows[0].deployment_id];
+    await client.query(`INSERT INTO harniqo.external_deployments
+      (organization_id,project_id,session_id,deployment_revision_id,release_id,deployment_id)
+      SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS(SELECT FROM harniqo.external_deployments WHERE session_id=$3)
+      ON CONFLICT DO NOTHING`,args);
+    const receipt=await client.query(`SELECT deployment_id,session_id,release_id FROM harniqo.external_deployments
+      WHERE (organization_id,project_id,session_id,deployment_revision_id,release_id,deployment_id)=($1,$2,$3,$4,$5,$6)`,args);
+    if (!receipt.rowCount) throw Error('INVALID_EXTERNAL_BINDING');
+    return receipt.rows[0];
+  }
   // Old personal targets have no immutable configuration snapshot. The operator
   // attests the exact active session, revision and release installed on that host.
   if (action==='link-legacy' && values.length===5 && values.every(v=>identifier(v))) {

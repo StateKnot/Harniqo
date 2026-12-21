@@ -7,7 +7,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
-import { validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import { validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
@@ -1164,6 +1164,14 @@ export class DesktopWorkbench {
         if (error instanceof WorkbenchError && error.message === 'access_denied') this.revokeAdmission(deploymentId, grants, projectId);
         throw error;
       }
+    });
+  }
+
+  deploymentLifecycle(projectId: unknown, deploymentId: unknown) {
+    return this.withManagedDeployment(projectId, deploymentId, async (path, id) => {
+      const lifecycle = await this.request(path + '/lifecycle', 200);
+      if (!validDeploymentLifecycle(lifecycle) || lifecycle.deployment_id !== id) throw new WorkbenchError('invalid_workbench_response');
+      return { lifecycle };
     });
   }
 

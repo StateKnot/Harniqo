@@ -9158,6 +9158,100 @@
         "token": "synthetic"
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "managed-DeploymentLifecycle",
+      "schema": "DeploymentLifecycle",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "managed",
+        "mode": "draining",
+        "revision": 3,
+        "deployment_revision_id": null,
+        "external_release_id": null,
+        "active_runs": 1,
+        "unreleased_attempts": 1,
+        "enabled_targets": 2,
+        "ready_targets": 1,
+        "checked_at": "2026-12-21T02:00:00.000000Z"
+      }
+    },
+    {
+      "id": "external-DeploymentLifecycle",
+      "schema": "DeploymentLifecycle",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "external",
+        "mode": "draining",
+        "revision": 3,
+        "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+        "external_release_id": "00000000-0000-4000-8000-000000000001",
+        "active_runs": 1,
+        "unreleased_attempts": 1,
+        "enabled_targets": 2,
+        "ready_targets": 1,
+        "checked_at": "2026-12-21T02:00:00.000000Z"
+      }
+    },
+    {
+      "id": "invalid-DeploymentLifecycle",
+      "schema": "DeploymentLifecycle",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "managed",
+        "mode": "draining",
+        "revision": 3,
+        "deployment_revision_id": null,
+        "external_release_id": null,
+        "active_runs": -1,
+        "unreleased_attempts": 1,
+        "enabled_targets": 2,
+        "ready_targets": 1,
+        "checked_at": "2026-12-21T02:00:00.000000Z"
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "leak-DeploymentLifecycle",
+      "schema": "DeploymentLifecycle",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "managed",
+        "mode": "draining",
+        "revision": 3,
+        "deployment_revision_id": null,
+        "external_release_id": null,
+        "active_runs": 1,
+        "unreleased_attempts": 1,
+        "enabled_targets": 2,
+        "ready_targets": 1,
+        "checked_at": "2026-12-21T02:00:00.000000Z",
+        "principal_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "no-release-DeploymentLifecycle",
+      "schema": "DeploymentLifecycle",
+      "valid": false,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "external",
+        "mode": "draining",
+        "revision": 3,
+        "deployment_revision_id": null,
+        "external_release_id": null,
+        "active_runs": 1,
+        "unreleased_attempts": 1,
+        "enabled_targets": 2,
+        "ready_targets": 1,
+        "checked_at": "2026-12-21T02:00:00.000000Z"
+      },
+      "expected_keyword": "type"
     }
   ]
 }

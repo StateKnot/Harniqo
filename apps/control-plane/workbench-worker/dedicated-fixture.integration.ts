@@ -20,7 +20,7 @@ export function targetFixture({organizationId,principalId,epoch}:DedicatedEnviro
 export type HandoffSource={target:ReturnType<typeof targetFixture>;runId:string;inputId:string;input:Buffer;snapshotId:string};
 
 export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean;sharedProject?:boolean}) {
+  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean;sharedProject?:boolean;external?:boolean}) {
   const {organizationId,principalId,epoch}=env;
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
@@ -47,7 +47,7 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
       VALUES(${organizationId},${projectId},${b.budgetPolicyId},${turns},1)`.execute(tx);
   });
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
-    image_digest:harness==='octop'?'sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7':harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'dedicated',
+    image_digest:harness==='octop'?'sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7':harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'external' in options && options.external?'external':'dedicated',
     [organizationId,projectId,sid,b.deploymentRevisionId],harness);
 }
 

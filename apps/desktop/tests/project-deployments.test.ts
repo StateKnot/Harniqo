@@ -26,6 +26,29 @@ function fixture(serve: (url: URL, init: RequestInit) => Response | Promise<Resp
   }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });
 }
 
+test('deployment status is manager scoped and rejects mismatched pins, counts and private fields', async () => {
+  const good = { ...deploymentRow(firstDeployment), kind: 'external', deployment_revision_id: randomUUID(),
+    external_release_id: randomUUID(), active_runs: 0, unreleased_attempts: 1, enabled_targets: 1, ready_targets: 0,
+    checked_at: '2026-12-21T08:10:00.123456Z' };
+  const { name, ...lifecycle } = good;
+  let patch = {};
+  const client = fixture(url => {
+    if (url.pathname === projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname === projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    assert.equal(url.pathname, projectPath(first) + '/' + firstDeployment + '/lifecycle');
+    return Response.json({ ...lifecycle, ...patch });
+  });
+  await client.managementProjects(undefined);
+  await client.projectDeployments(first, undefined);
+  assert.deepEqual(await client.deploymentLifecycle(second, firstDeployment), { ok: false, error: 'access_denied' });
+  assert.deepEqual(await client.deploymentLifecycle(first, firstDeployment), { ok: true, lifecycle });
+  for (patch of [{ deployment_id: secondDeployment }, { external_release_id: null }, { kind: 'managed' },
+    { ready_targets: 2 }, { active_runs: -1 }, { credential: 'private' }]) {
+    assert.deepEqual(await client.deploymentLifecycle(first, firstDeployment), { ok: false, error: 'invalid_workbench_response' });
+  }
+  client.close();
+});
+
 test('management-only account discovers projects and can drain/resume a trusted deployment without acquiring session or submit permission', async () => {
   let mode = 'accepting', revision = 1;
   const mutates: string[] = [];

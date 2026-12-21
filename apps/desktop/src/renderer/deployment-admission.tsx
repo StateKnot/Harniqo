@@ -108,8 +108,8 @@ export function useDeploymentAdmission(id: string | undefined, onEligibility?: (
   return { selected, change, refresh: () => void synchronize() };
 }
 
-export function AdmissionControls({ deployment, control, disabled }: {
-  deployment?: HarnessDeployment; control: ReturnType<typeof useDeploymentAdmission>; disabled: boolean;
+export function AdmissionControls({ deployment, control, disabled, stale }: {
+  deployment?: HarnessDeployment; stale?: boolean; control: ReturnType<typeof useDeploymentAdmission>; disabled: boolean;
 }) {
   const { selected } = control;
   const policy = selected?.admission;
@@ -118,14 +118,14 @@ export function AdmissionControls({ deployment, control, disabled }: {
     ? '暂不可下发' : eligible === true ? '可以下发' : '未知';
   return <div className="workbench-admission">
     <dl className="admission-facts">
-      {policy && <div><dt>接单策略</dt><dd>{policy.mode === 'draining' ? '排空中' : '允许接单'}</dd></div>}
+      {policy && <div><dt>接单策略</dt><dd>{policy.mode === 'draining' ? '暂停接单' : '允许接单'}</dd></div>}
       {deployment && <div><dt>当前账号下发状态</dt><dd>{effective}</dd></div>}
     </dl>
     {selected?.notice && <p role="status">{selected.notice}</p>}
     {selected?.issue && <p role="status">{issueText[selected.issue] ?? '无法确认部署的接单状态。'}</p>}
     {selected?.busy && <p role="status">正在核对平台状态…</p>}
-    {policy?.canManage && <button type="button" disabled={disabled || selected?.busy} onClick={control.change}>
+    {policy?.canManage && <button type="button" disabled={disabled || stale || selected?.busy} onClick={control.change}>
       {selected?.pending ? '重新确认上次变更' : policy.mode === 'accepting' ? '排空接单' : '恢复接单'}</button>}
-    <button type="button" disabled={disabled || !selected || selected.busy} onClick={control.refresh}>刷新接单状态</button>
+    <button type="button" disabled={disabled || !selected || selected.busy} onClick={control.refresh}>{deployment ? '刷新接单状态' : '刷新运行状态'}</button>
   </div>;
 }
