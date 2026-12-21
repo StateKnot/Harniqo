@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。跨节点自动协调、执行端重新部署和定时完整演练仍待完成。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。在线快照、执行端重新部署和定时完整业务演练仍待完成。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -34,6 +34,34 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 | workspaces/ | 由执行机导出，每个 UUID 目录包含 active.raw 与 manifest.json。配置中的 workspace-bindings.json 保存工作区归属，另存执行机安装计划与镜像来源。不要复制旧 Broker 日志密钥、注册票据或启动种子。 |
 | raft.snap | 使用 OpenBao 时必须提供一致的 Raft 快照。custody 引用可恢复该快照的独立托管记录。 |
 | postgres/ | 下方命令创建，须不存在。外部身份服务的数据及恢复责任由客户另行保障。 |
+
+### 跨节点协调采集
+
+[coordinate.py](coordinate.py) 在小型私有控制机运行，支持自有或外部身份、本地 SeaweedFS、可选本地 OpenBao 和独立受管 VM 执行机。使用此前已经批准的停写维护窗口。不要将该命令直接配置为线上每五分钟运行的任务。外部对象存储和客户自管快照按下节的逐项流程交接。
+
+**执行机。** 为每个 [预备账号](execution.md) 配置只接收备份控制机请求的专用 SSH 身份。该身份可读工作区全部用户数据，应单独保管、限制来源并审计。用服务端强制命令限制为以下入口，禁用终端、转发、用户启动脚本和其他远程命令。保持预备账号已有的 libvirt 权限和文件归属。不要向控制机开放通用远程 shell。示例为管理员控制的固定入口，不能拼接 SSH_ORIGINAL_COMMAND。
+
+```sh
+cd /opt/harniqo || exit 1
+exec /usr/bin/python3 -EsB -m scripts.deploy.workspace_snapshot /var/lib/harniqo-execution/preparer/config.json
+```
+
+控制机用专用 SSH 别名和已核准的主机密钥连接。请求仅允许 harniqo-workspace-backup-v1。执行机核对本机 Runner、epoch 和分配清单，在持有分配锁与每个工作区写锁时查验实际停机证据。双方确认绑定后才传输固定规格的数据块，接收方本地构造路径并校验 SHA-256。零块保留为稀疏文件。最后一个实例也通过二次停机与磁盘检查后，才允许交接这一组恢复数据。
+
+**控制机。** 按 [计划样例](coordinate.example.json) 生成安装管理员独占的 0600 文件，保存在采集目录之外。
+
+- 从 workbench.json 读取 platform 和 epoch，custody 引用独立保管记录。runners 使用实际 Runner UUID 和一一对应的 SSH 别名。包括已登记且未撤销的空闲 VM 宿主以及仍持有待恢复工作区的节点。没有执行机时使用空对象。
+- images 是 0700 的专用归档目录，只放 control、runner、bases 三个子目录。前两个是同版本离线包，第三个是 resources.py 导出的基础盘包。分别从独立发布记录填写两个 release.json 和 resources.json 的摘要。不要指向活动 VM 目录。
+- spool 是独立的 0700 暂存父目录，容量需覆盖控制与执行包、对象卷、数据库物理副本和全部工作区。使用 OpenBao 时 snapshotToken 指向单独保管的只读快照令牌文件。禁止把保管材料放进配置目录、离线包或暂存目录。
+
+先排空业务，停止 API、Runner API、执行和预备服务、外部写入与清理任务。确认身份写入、密钥变更已冻结，SeaweedFS 已正常停机且保留原容器。数据库和 OpenBao 保持在线。工具不代替现场停写，不会主动停止任何运行中的 VM。数据库表锁在有冲突时立即失败。采集窗口上限一小时，失败时检查各节点进程与锁释放情况，待确认恢复服务安全后结束维护。
+
+```bash
+cd /opt/harniqo
+python3 -EsB deploy/private/coordinate.py --maintenance-window "$PLAN"
+```
+
+默认使用 Btrfs 子卷和 btrfs 工具生成只读快照，核对只读属性后发布同级 ready.json。其他存储添加 `--stage-only`，仅生成 `spool/<point UUID>`，输出 announced=false。由受控存储封存该目录后，再按[定时发布流程](#定时异地发布与归档还原)运行 announce。恢复点内的 config/recovery-nodes.json 记录参与采集的节点。若中途断连、归属或磁盘变化、存储重启、数据库锁丢失，不更新 ready.json。核查失败残留和最近有效回执，切勿根据目录时间自行晋升恢复点。
 
 ### 采集受管数据
 

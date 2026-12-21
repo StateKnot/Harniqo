@@ -1,6 +1,6 @@
 """Capture an idle private Runner's persistent disks and salvage native data without booting them."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
 import json
@@ -52,15 +52,35 @@ def copy_disk(source, destination):
     return checksum.hexdigest()
 
 
-def capture(profile, point, output):
+def disk_stamp(path):
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+            and info.st_size == broker.WORKSPACE_DISK_BYTES, 'wrong_workspace_disk')
+    return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+@contextmanager
+def snapshot_lock(core):
+    # The broker treats OSError and ValueError escaping its critical section
+    # as local state failure. A busy VM or broken transfer must only cancel the
+    # export. BrokerError (including journal corruption) retains its own path.
+    failure = None
+    with core._locked():
+        try:
+            yield
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            failure = error
+    if failure is not None:
+        raise failure
+
+
+@contextmanager
+def locked(profile, point):
+    """Keep allocation and every writer fenced until the caller finishes its database cut."""
     state = Path(profile['stateRoot'])
     instances = Path(profile['imagesRoot'])/'vm/instances'
     archive.private_directory(state)
-    archive.private_directory(output.parent)
-    require(not os.path.lexists(output) and profile['kind'] == 'workspace-vm' and
-            profile['platformEpoch'] == broker._uuid(point['platformEpoch']))
-    for root in (state, Path(profile['imagesRoot']), *(Path(s['directory']) for s in profile['slots'])):
-        require(root != output and root not in output.parents)
+    require(profile['kind'] == 'workspace-vm' and profile['platformEpoch'] == broker._uuid(point['platformEpoch']))
     with ExitStack() as locks:
         fd = os.open(state/'allocation.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         locks.callback(os.close, fd)
@@ -72,12 +92,28 @@ def capture(profile, point, output):
             placement, binding = identify(profile, read(slot))
             require(placement.workspace not in resources)
             core = placement.checked_core()
-            locks.enter_context(core._locked())
+            locks.enter_context(snapshot_lock(core))
             vm.stopped(placement, core)
             resources[placement.workspace] = (placement, core, binding)
         disks = {p.name for p in instances.iterdir()} if instances.exists() else set()
         require(disks == set(resources) and disks <= set(point['workspaces']), 'unaccounted_workspace')
-        with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        original = {key:disk_stamp(p.disk/'active.raw') for key,(p,_,_) in resources.items()}
+        yield resources
+        require(slots == sorted(state.glob('slot-*.json')) and
+                disks == ({p.name for p in instances.iterdir()} if instances.exists() else set()),
+                'workspace_changed')
+        for key, (placement, core, _) in resources.items():
+            vm.stopped(placement, core)
+            require(original[key] == disk_stamp(placement.disk/'active.raw'), 'workspace_changed')
+
+
+def capture(profile, point, output):
+    archive.private_directory(output.parent)
+    require(not os.path.lexists(output))
+    for root in (Path(profile['stateRoot']), Path(profile['imagesRoot']), *(Path(s['directory']) for s in profile['slots'])):
+        require(root != output and root not in output.parents)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        with locked(profile, point) as resources:
             stage = Path(temp)
             for workspace, (placement, core, binding) in resources.items():
                 target = stage/workspace
@@ -86,10 +122,8 @@ def capture(profile, point, output):
                 record = dict(format='harniqo.recovery.workspace.v1', point=broker._uuid(point['id']),
                               binding=binding, disk=read(placement.disk/'manifest.json'), sha256=checksum)
                 broker._atomic_private(target/'manifest.json', broker._json(record))
-            for placement, core, _ in resources.values():
-                vm.stopped(placement, core)
-            stage.rename(output)
-            archive.sync(output.parent)
+        stage.rename(output)
+        archive.sync(output.parent)
     return sorted(resources)
 
 

@@ -1,6 +1,9 @@
 """Filesystem checks with a reduced disk and simulated libvirt and broker."""
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+import io
 import json
+import socket
+import threading
 import os
 from pathlib import Path
 import tempfile
@@ -8,12 +11,46 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from scripts.deploy import workspace_recovery as recovery
+from scripts.deploy import workspace_recovery as recovery, workspace_snapshot as snapshot
 from scripts.deploy.workspace_pool import Placement, SHA, slot_spec
 
 
 def uid():
     return str(uuid4())
+
+
+class Peer:
+    """Use the real exporter and duplex byte stream without requiring SSH accounts."""
+    def __init__(self, profile):
+        self.local, self.remote = socket.socketpair()
+        self.local.settimeout(5)
+        self.remote.settimeout(5)
+        self.stdin = self.local.makefile('wb')
+        self.stdout = self.local.makefile('rb')
+        self.status = None
+        self.thread = threading.Thread(target=self.run,args=(profile,),daemon=True)
+        self.thread.start()
+
+    def run(self, profile):
+        try:
+            with self.remote, self.remote.makefile('rb') as src, self.remote.makefile('wb') as dest:
+                snapshot.serve(profile,src,dest)
+            self.status = 0
+        except (ValueError,OSError,RuntimeError):
+            self.status = 1
+
+    def poll(self):
+        return self.status
+
+    def kill(self):
+        self.local.shutdown(socket.SHUT_RDWR)
+
+    def wait(self,timeout=5):
+        self.thread.join(timeout)
+        if self.thread.is_alive():
+            raise AssertionError('orphaned workspace lock')
+        self.local.close()
+        return self.status
 
 
 class Recovery(unittest.TestCase):
@@ -75,6 +112,85 @@ class Recovery(unittest.TestCase):
         restored.write_bytes(os.urandom(4096))
         with self.assertRaisesRegex(ValueError, 'recovery_disk'):
             recovery.checked_disk(folder, self.point, binding)
+
+    def members(self):
+        profile = {**self.profile,'runnerId':uid(),'stateRoot':str(self.target.parent/'other-state'),
+                   'imagesRoot':str(self.target.parent/'empty')}
+        Path(profile['stateRoot']).mkdir(mode=0o700)
+        profiles = {'host-a':self.profile, 'host-b':profile}
+        peers = []
+        def start(name):
+            peers.append(Peer(profiles[name]))
+            return peers[-1]
+        change = patch.object(snapshot,'connect',side_effect=start)
+        change.start()
+        self.addCleanup(change.stop)
+        state = Path(self.profile['stateRoot'])
+        _, binding = recovery.identify(self.profile,recovery.read(state/'slot-1.json'))
+        aliases = {p['runnerId']:name for name,p in profiles.items()}
+        return peers, aliases, {self.workspace:binding}
+
+    def test_fleet_cut(self):
+        peers, aliases, bindings = self.members()
+        self.disk.write_bytes(bytes(2048)+os.urandom(2048))
+        with patch.object(snapshot,'BLOCK',2048):
+            with snapshot.fleet(aliases,self.point,bindings,self.target):
+                self.assertEqual([p.status for p in peers],[None,None])
+                for name in ('state','other-state'):
+                    import fcntl
+                    with (self.target.parent/name/'allocation.lock').open() as stream:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        self.assertEqual([p.status for p in peers],[0,0])
+        path = recovery.checked_disk(self.target/self.workspace,self.point,bindings[self.workspace])
+        self.assertEqual(path.read_bytes(),self.disk.read_bytes())
+
+    def test_fleet_mutation_after_copy(self):
+        peers, aliases, bindings = self.members()
+        with self.assertRaises(ValueError):
+            with snapshot.fleet(aliases,self.point,bindings,self.target):
+                self.disk.write_bytes(os.urandom(4096))
+        self.assertIn(1,[p.status for p in peers])
+        self.assertTrue(all(not p.thread.is_alive() for p in peers))
+
+    def test_unavailable_host_aborts(self):
+        peers, aliases, bindings = self.members()
+        with self.assertRaises((OSError,ValueError)):
+            with snapshot.fleet(aliases,self.point,bindings,self.target):
+                peers[-1].kill()
+        self.assertTrue(all(not p.thread.is_alive() for p in peers))
+
+    def test_wrong_binding(self):
+        peers, aliases, bindings = self.members()
+        bindings[self.workspace]['principal_id']=uid()
+        with self.assertRaisesRegex(ValueError,'foreign_workspace'):
+            with snapshot.fleet(aliases,self.point,bindings,self.target):
+                self.fail('foreign data accepted')
+        self.assertFalse((self.target/self.workspace).exists())
+
+    def test_bad_block_or_hash(self):
+        _, _, bindings = self.members()
+        source = io.BytesIO()
+        snapshot.send(source,dict(binding=bindings[self.workspace],disk=recovery.read(self.disk.parent/'manifest.json')))
+        snapshot.export_disk(self.disk,source)
+        raw = bytearray(source.getvalue())
+        index = raw.index(b'\n')+1
+        for name, damaged in [('truncated',raw[:index+12]),('changed',raw)]:
+            damaged[index+1] ^= 1
+            with self.assertRaises(ValueError):
+                snapshot.import_disk(io.BytesIO(damaged),self.target.parent/name,self.point['id'],bindings[self.workspace],io.BytesIO())
+
+    def test_transfer_failure_is_not_broker_corruption(self):
+        @contextmanager
+        def trap():
+            try:
+                yield
+            except (ValueError,OSError):
+                self.fail('ordinary busy state sent to broker emergency handler')
+        self.core._locked.side_effect = trap
+        recovery.vm.physical_idle.side_effect = ValueError('instance_busy')
+        with self.assertRaisesRegex(ValueError,'instance_busy'):
+            self.capture()
 
     def test_offline_salvage(self):
         self.capture()

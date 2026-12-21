@@ -13,11 +13,14 @@ from control import ROOT, settings
 from recovery_plan import begin, compare
 
 
-def exercise(root, image, capture=None):
+def exercise(root, image, capture=None, *, coordinated=None):
     config = root/'config'
     run(sys.executable, '-I', ROOT/'deploy/workbench/prepare.py', '--directory', config,
         '--database-image', image, '--database-port', '10096')
     site = json.loads(Path(__file__).with_name('site.example.json').read_bytes())
+    if coordinated:
+        site['identity'] = json.loads(Path(__file__).with_name('external.example.json').read_bytes())
+        (config/'site.json').write_text(json.dumps(site))
     settings(config, site, dict(revision='a'*40))
     server = run('docker', 'run', '-d', '--rm', '--pull=never', '--tmpfs', '/var/lib/postgresql/data:rw,size=256m',
                  '-p','127.0.0.1:10096:5432','-e','POSTGRES_PASSWORD','-e','POSTGRES_USER=harniqo_admin',
@@ -33,6 +36,8 @@ def exercise(root, image, capture=None):
             seed['profile'] = json.loads((config/'profile.json').read_text())
             (config/'seed.json').write_text(json.dumps(seed))
         applied = json.loads(run('node', ROOT/'deploy/workbench/bootstrap.mjs',config,config/'seed.json'))
+        if coordinated:
+            return coordinated(server)
         point = begin(root, server, str(uuid4()))
         require(point['workspaces'] == [], 'unexpected initial placement')
         compare(root, server)
