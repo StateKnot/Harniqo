@@ -11022,6 +11022,196 @@
       },
       "valid": false,
       "expected_keyword": "required"
+    },
+    {
+      "id": "xlsx-check",
+      "schema": "DocumentVerifier",
+      "valid": true,
+      "instance": {
+        "kind": "file",
+        "filename": "report.xlsx",
+        "format": "xlsx",
+        "checks": [
+          {
+            "op": "cell",
+            "sheet": "Summary",
+            "address": "B2",
+            "expected": "17"
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-reject-script",
+      "schema": "DocumentVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "file",
+        "filename": "report.xlsx",
+        "format": "xlsx",
+        "checks": [
+          {
+            "op": "cell",
+            "sheet": "Summary",
+            "address": "B2",
+            "expected": "17"
+          }
+        ],
+        "script": "ignored"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "xlsx-reject-word",
+      "schema": "DocumentVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "file",
+        "filename": "report.xlsx",
+        "format": "xlsx",
+        "checks": [
+          {
+            "op": "tables",
+            "count": 2
+          }
+        ]
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "xlsx-duplicate",
+      "schema": "DocumentVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "file",
+        "filename": "report.xlsx",
+        "format": "xlsx",
+        "checks": [
+          {
+            "op": "cell",
+            "sheet": "Summary",
+            "address": "B2",
+            "expected": "17"
+          },
+          {
+            "op": "cell",
+            "sheet": "Summary",
+            "address": "B2",
+            "expected": "17"
+          }
+        ]
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "dataset-file-inline",
+      "schema": "DatasetImport",
+      "valid": true,
+      "instance": {
+        "name": "Arithmetic",
+        "license": "MIT",
+        "confidential": true,
+        "tasks": [
+          {
+            "id": "sum",
+            "prompt": "2+3",
+            "files": [],
+            "require_approval": false,
+            "success_condition": "Only the sum",
+            "verifier": {
+              "kind": "file",
+              "filename": "report.xlsx",
+              "format": "xlsx",
+              "checks": [
+                {
+                  "op": "cell",
+                  "sheet": "Summary",
+                  "address": "B2",
+                  "expected": "17"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "office-material",
+      "schema": "RunnerVerificationMaterial",
+      "valid": true,
+      "instance": {
+        "owner": {
+          "kind": "verification_attempt",
+          "trial_id": "00000000-0000-4000-8000-000000000023",
+          "verification_attempt_id": "00000000-0000-4000-8000-000000000034"
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "version_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "verifier_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "success_condition": "match",
+        "kind": "file",
+        "verifier": {
+          "kind": "file",
+          "filename": "report.xlsx",
+          "format": "xlsx",
+          "checks": [
+            {
+              "op": "cell",
+              "sheet": "Summary",
+              "address": "B2",
+              "expected": "17"
+            }
+          ]
+        },
+        "output": "ok",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": null
+      }
+    },
+    {
+      "id": "file-check-failed",
+      "schema": "TrialVerification",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "structure_mismatch",
+        "checks": [
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "id": "file-check-contradiction",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "structure_mismatch",
+        "checks": [
+          true
+        ]
+      },
+      "expected_keyword": "contains"
+    },
+    {
+      "id": "file-check-no-secret",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "structure_mismatch",
+        "checks": [
+          true,
+          false
+        ],
+        "expected": "hidden"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

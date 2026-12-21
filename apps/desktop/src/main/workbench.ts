@@ -649,7 +649,7 @@ function usageRecord(value: unknown): HarnessUsageRecord {
     recordedAt: raw.recorded_at, ...(typeof raw.model === 'string' ? { model: raw.model.replace(/[\p{Cc}\p{Cf}]/gu, '�') } : {}), measurement };
 }
 
-async function jsonResponse(response: Response): Promise<Record<string, unknown>> {
+async function jsonResponse(response: Response, maximum=maxResponseBytes): Promise<Record<string, unknown>> {
   if (!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type') ?? '') || !response.body) {
     await response.body?.cancel();
     throw new WorkbenchError('invalid_workbench_response');
@@ -663,7 +663,7 @@ async function jsonResponse(response: Response): Promise<Record<string, unknown>
       const { value, done } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maxResponseBytes) {
+      if (bytes > maximum) {
         await reader.cancel();
         throw new WorkbenchError('invalid_workbench_response');
       }
@@ -2001,17 +2001,20 @@ export class DesktopWorkbench {
           return {usage:page};
         }
         const url=path+'/'+request.id+'/execution';
+        // Up to 4096 Trials with retry identities and per-check evidence.
+        const readProgress=async(init?:RequestInit)=>jsonResponse(await this.response(url,200,init),4*1024*1024);
         let progress:unknown;
         if(request.action==='control') {
           if(!scope.can_submit) throw new WorkbenchError('access_denied');
           const command=request.command;
           if(!validExperimentCommand(command)||command.sha256!==plan.sha256) throw invalid();
           const key=['experiment',request.id,command.revision,command.action].join(':');
-          progress=await this.request(url,200,{method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
+          progress=await readProgress({method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
             body:JSON.stringify(command)});
-        } else progress=await this.request(url,200);
+        } else progress=await readProgress();
         if(!validExperimentProgress(progress)||progress.experiment_id!==request.id||progress.sha256!==plan.sha256
           ||progress.items.length!==plan.eligible.length||progress.items.some((t,i)=>t.ordinal!==i+1 ||
+            (t.verification && (t.state!=='succeeded'||!t.run_id||!t.attempt_id||t.verification.id===t.attempt_id)) ||
             (t.state==='incompatible')===plan.eligible[i] || (t.run_id && !t.session_id) || (t.attempt_id && !t.run_id)
             || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
               (t.attempt_id!==null && t.attempt_id!==t.retry.attempt_id)))

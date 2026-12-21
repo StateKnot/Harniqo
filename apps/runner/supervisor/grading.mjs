@@ -14,7 +14,7 @@ const validStop=contractValidator('WorkspaceVmStoppedProof');
 const validSlot=contractValidator('WorkspaceVmSlot');
 const unavailable='VERIFIER_UNAVAILABLE';
 const prefix='/runner/v1/verifications';
-const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch']],
+const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document']],
   ['verifier_error',['VERIFIER_VERSION_MISMATCH','VERIFIER_MATERIAL_MISMATCH','VERIFIER_UNSUPPORTED',
     'OUTPUT_INTEGRITY','ARTIFACT_INTEGRITY',unavailable]]]);
 function requireBinding(ok) {
@@ -28,12 +28,19 @@ function binding(lease) {
     input_artifact_sha256s:[...new Set([output_sha256,artifact_sha256].filter(Boolean))],evidence_file_ids:[]};
 }
 
-function checkReport(lease,report,kind) {
+function checkReport(lease,report,kind,expectedChecks) {
   const result=report?.result;
   requireBinding(validResult(result) && Object.keys(report).length===2 && labels.get(result.outcome)?.includes(report.reason));
-  const {score,outcome,error_code,...refs}=result;
+  const {score,outcome,error_code,checks,...refs}=result;
   requireBinding(equal(refs,binding(lease)) && (outcome==='verifier_error' ? error_code===report.reason :
     score===Number(outcome==='passed')));
+  if (kind==='file' && outcome!=='verifier_error' && lease.artifact_sha256) {
+    if (report.reason==='invalid_document') requireBinding(!checks);
+    else requireBinding(Array.isArray(checks) && checks.length===expectedChecks &&
+      (checks.every(Boolean)?report.reason==='matched':report.reason==='structure_mismatch'));
+    return;
+  }
+  requireBinding(!checks);
   if (outcome==='failed') requireBinding(report.reason===(kind==='exact_text'?'text_mismatch':
     lease.artifact_sha256?'artifact_mismatch':'artifact_missing'));
   if (outcome==='passed') requireBinding(kind==='exact_text' || lease.artifact_sha256);
@@ -70,8 +77,9 @@ async function runGuest({call,broker,channels,slot,lease,launch,path,signal,save
       (material.artifact?.sha256??null)===lease.artifact_sha256);
     const report=await exchange(socket,slot,material,
       ()=>call(path+'artifact',{}, {signal:timed,binary:true,timeout:30000}),timed);
-    checkReport(lease,report,material.kind);
-    save({report,kind:material.kind});
+    const count=material.verifier.checks?.length;
+    checkReport(lease,report,material.kind,count);
+    save({report,kind:material.kind,count});
   } finally {channel.close();}
 }
 
@@ -113,7 +121,7 @@ export async function advanceGrading({config,state,slot,broker,channels,post,sig
   const proof=job.proof;
   const report=job.report && proof.method!=='libvirt_absent_without_dispatch' && proof.confirmed_at<=launch.expires_at ?
     job.report : {reason:unavailable,result:{...binding(lease),outcome:'verifier_error',error_code:unavailable}};
-  checkReport(lease,report,job.kind);
+  checkReport(lease,report,job.kind,job.count);
   const result=await call(path+'complete',{report,proof});
   requireBinding(equal(result,report.result));
   state.save(key,{done:true,verification_attempt_id:launch.attempt_id});

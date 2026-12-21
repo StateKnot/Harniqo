@@ -61,3 +61,16 @@ HARNIQO_TEST_HARBOR_PYTHON="$base/env/bin/python" node --test apps/control-plane
 评分进程以 `python3 -I -B -S verifier.py` 启动。标准输入首行为含换行最多 4 MiB 的 UTF-8 JSON，内容遵循 `RunnerVerificationMaterial`。后面紧接已绑定文件的原始字节（最多 64 MiB），最后关闭写端。禁止传候选工作区、文件路径、凭据或对象存储定位符。标准输出只返回一份 `{result,reason}`。评分器校验程序、规则和输入摘要。通过记 1，任务失败记 0，`verifier_error` 不记分。未得到完整报告时，Runner 须按租约绑定报告 `VERIFIER_UNAVAILABLE`，保留停机证明。
 
 [Runner 接口](../../../packages/contracts/README.md#独立评分接口)只对专用身份开放。开发回归在本机隔离 Python 进程读取合成数据，使用真实数据库和受控签名。禁止通过本机子进程运行生产评分。[专用评分 Supervisor 和镜像准备](../../../deploy/runner/grading.md)已接入。真实 KVM 隔离、停机与回收待集中验收。
+
+## 文档结构评分
+
+在任务集导入页选择「载入 4 项文件与办公文档示例」，按[示例](../../desktop/src/renderer/dataset-documents.json)修改规则。`filename` 指定本次执行已发布的一个输出文件。`checks` 最多 16 项，位置从 1 开始。发布前保留规则原件。实验清单固定规则摘要及[程序](document_verifier.py)版本。实验页按检查顺序显示通过情况，不显示标准答案。所有项通过记 1，任一项失败、文件缺失或结构无效记 0。传输、摘要、资源上限或评分程序异常单列。
+
+| 格式 | 检查语义 |
+| --- | --- |
+| csv | UTF-8，允许 BOM，用逗号分隔。`rows` 包含表头，`cell` 按行列精确匹配。最多 8 MiB、100 万行、每行 16384 列。 |
+| xlsx | `sheets` 核对数量，`sheet` 核对名称。`cell` 和 `formula` 使用工作表名和大写 A1 坐标。按底层文本匹配，公式省略开头的等号。忽略公式缓存值，不运行公式。 |
+| docx | `paragraph` 在正文直接段落内查找连续文本。`tables` 统计正文直接表格，`table_cell` 按表、行、物理单元格匹配，段落之间用换行符。 |
+| pptx | `slides` 统计演示文稿列表页数。`slide_text` 在指定页形状树的单个段落中查找文本。页码按演示顺序确定。 |
+
+Office 使用常见的过渡版 OOXML 命名空间和 UTF-8 XML。只解析所需包内关系，不渲染、不执行宏、不读取外部资源。文件和解压总量各限 64 MiB，至多 2048 个条目，单个读取的 XML 限 12 MiB，累计标签标记限 30 万。评分只覆盖指定结构，不能证明文档完整符合 Office 规范或外观正确。开发检查使用 `python3 -I -B scripts/qualification/test_document_verifier.py -v`。生产按[专用 VM 部署](../../../deploy/runner/grading.md)准备 `documents` 资源。

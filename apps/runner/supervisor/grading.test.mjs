@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm} from 'node:fs/promises';
+import {mkdtemp,realpath,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,11 +10,13 @@ import {openState} from './state.mjs';
 import {advanceGrading} from './grading.mjs';
 
 const sha=x=>createHash('sha256').update(x).digest('hex');
-const program='548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44';
+const builtin='548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44';
 const id=randomUUID;
 const guest=fileURLToPath(new URL('../evaluation',import.meta.url));
 
-async function fixture(t,{file=false,badKey=false,truncate=false}={}) {
+async function fixture(t,{file=false,badKey=false,truncate=false,rows=0}={}) {
+  const filename=rows?'document_verifier.py':'verifier.py';
+  const program=rows?sha(await readFile(join(guest,filename))):builtin;
   const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-grading-')));
   let state=await openState(dir,'verification');
   const children=[];
@@ -24,7 +26,7 @@ async function fixture(t,{file=false,badKey=false,truncate=false}={}) {
   });
   const config={organizationId:id(),projectId:id(),buildId:'test'};
   const slot={resource_id:id(),workspace_id:id(),template_id:'grading',configuration_sha256:sha('cfg'),
-    recovery_generation:1,revision_id:'c346725f-3f64-4444-b3c8-55727dadc009',program_sha256:program,key:randomBytes(32)};
+    recovery_generation:1,revision_id:rows?'4c5e2549-97bb-47d2-8af9-ecf75bd225fc':'c346725f-3f64-4444-b3c8-55727dadc009',program_sha256:program,key:randomBytes(32)};
   const {resource_id,workspace_id,template_id,configuration_sha256,recovery_generation}=slot;
   const owner={kind:'verification_attempt',trial_id:id(),verification_attempt_id:id()};
   const now=Math.floor(Date.now()/1000);
@@ -32,21 +34,22 @@ async function fixture(t,{file=false,badKey=false,truncate=false}={}) {
     organization_id:config.organizationId,attempt_id:owner.verification_attempt_id};
   const claims={...fields,issued_at:now,expires_at:now+120,signature:sha('ticket')};
   const proof={...fields,method:'libvirt_destroy_then_absent',confirmed_at:now+2,signature:sha('proof')};
-  const output='response',bytes=randomBytes(175003);
-  const verifier=file?{filename:'report.txt',kind:'artifact_sha256',sha256:sha(bytes)}:{expected:output,kind:'exact_text'};
+  const output='response',bytes=rows?Buffer.from('a,b\n1,2\n'):randomBytes(175003);
+  const verifier=rows?{checks:[{count:rows,op:'rows'},{column:1,expected:'1',op:'cell',row:2}],
+    filename:'data.csv',format:'csv',kind:'file'}:file?{filename:'report.txt',kind:'artifact_sha256',sha256:sha(bytes)}:{expected:output,kind:'exact_text'};
   const material={owner,verifier_revision_id:slot.revision_id,agent_attempt_id:id(),version_sha256:program,kind:verifier.kind,
     success_condition:'private-condition',verifier,verifier_sha256:sha(JSON.stringify(['private-condition',verifier])),
-    output,output_sha256:sha(output),artifact:file?{filename:'report.txt',size_bytes:bytes.length,sha256:sha(bytes)}:null};
+    output,output_sha256:sha(output),artifact:file||rows?{filename:verifier.filename,size_bytes:bytes.length,sha256:sha(bytes)}:null};
   const lease={owner,scope:{organization_id:config.organizationId,project_id:config.projectId},
     verifier_revision_id:slot.revision_id,agent_attempt_id:material.agent_attempt_id,output_sha256:material.output_sha256,
     artifact_sha256:material.artifact?.sha256??null,broker_lease:{purpose:'assignment',claims}};
   const calls=[],reports=[],issues=[],requests=[];
   const channels={arm(){
     const child=spawn(process.env.HARNIQO_TEST_PYTHON??'python3',['-B','-S','-c',
-      "import guest,sys,os,json;v=json.load(sys.stdin);guest.serve(os.fdopen(3,'r+b',buffering=0),bytes.fromhex(v['key']),v['resource'],guest.Path('verifier.py'),v['sha'])"],
+      "import guest,sys,os,json;v=json.load(sys.stdin);guest.serve(os.fdopen(3,'r+b',buffering=0),bytes.fromhex(v['key']),v['resource'],guest.Path(v['filename']),v['sha'])"],
       {cwd:guest,stdio:['pipe','ignore','ignore','pipe'],env:{PATH:process.env.PATH}});
     children.push(child);
-    child.stdin.end(JSON.stringify({key:(badKey?randomBytes(32):slot.key).toString('hex'),resource:resource_id,sha:program}));
+    child.stdin.end(JSON.stringify({key:(badKey?randomBytes(32):slot.key).toString('hex'),resource:resource_id,sha:program,filename}));
     return {promise:Promise.resolve(child.stdio[3]),close(){child.stdio[3].destroy();}};
   }};
   const broker=async(op,launch)=>{
@@ -72,6 +75,15 @@ async function fixture(t,{file=false,badKey=false,truncate=false}={}) {
   return {calls,reports,issues,run,restart,broker,post,material,lease,proof,requests,claims,
     journal:()=>state.value('grade:'+resource_id)};
 }
+
+for (const rows of [2,3]) test('document grading preserves ordered evidence for row count '+rows,async t=>{
+  const f=await fixture(t,{rows});
+  await f.run();
+  assert.deepEqual(f.calls,['ensure','revoke']);
+  assert.equal(f.reports[0].reason,rows===2?'matched':'structure_mismatch');
+  assert.deepEqual(f.reports[0].result.checks,[rows===2,true]);
+  assert.doesNotMatch(JSON.stringify(f.journal()),/private-condition|expected|data.csv/);
+});
 
 for (const file of [false,true]) test('guest exchange and stopped-only replay for '+(file?'file':'text'),async t=>{
   const f=await fixture(t,{file});

@@ -57,6 +57,17 @@ export async function verifyDatasets(env:DedicatedEnvironment,project:string) {
   assert.equal((await http(path+'/'+v2.id,other)).status,403);
   assert.equal((await http(path.replace(project,randomUUID())+'/'+v2.id,bearer)).status,403);
   assert.equal((await http(path.replace(organizationId,randomUUID())+'/'+v2.id,bearer)).status,403);
+  const docs:DatasetImport=JSON.parse(readFileSync(new URL('../../desktop/src/renderer/dataset-documents.json',import.meta.url),'utf8'));
+  const review=await read<DatasetPreview>(preview(docs));
+  assert.doesNotMatch(JSON.stringify(review),/"checks"|"expected"/);
+  assert.equal(review.tasks.length,4);
+  assert.ok(review.tasks.every(t=>t.verifier==='file'));
+  const csv=docs.tasks[0]!;
+  for(const invalid of [{filename:'sales.xlsx'},{checks:[{op:'sheets',count:1}]},
+    {format:'xlsx',filename:'sales.xlsx',checks:[{op:'formula',sheet:'Q',address:'A1',expected:'=2'}]}])
+    assert.equal((await preview({...docs,tasks:[{...csv,verifier:{...csv.verifier,...invalid}}]})).status,400);
+  const documents=await read<DatasetVersion>(publish({dataset:docs,sha256:review.sha256,previous_id:null}));
+  assert.equal(documents.task_count,4);
   return async()=>{
     assert.equal((await preview(dataset,other)).status,403);
     assert.equal((await http(path,other,initial,randomUUID())).status,403);

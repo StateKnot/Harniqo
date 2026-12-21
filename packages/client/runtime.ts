@@ -190,7 +190,13 @@ export const validComparisonReport=contractValidator<ComparisonReport>('Comparis
 export type EvaluationProject={organization_id:string;project_id:string;can_publish:boolean;can_submit:boolean};
 export type EvaluationProjects={items:EvaluationProject[];next_cursor:string|null};
 type DatasetFile={filename:string;size_bytes:number;sha256:string};
-type VerifierSpec={kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
+type DocumentCheck={op:'rows'|'tables'|'sheets'|'slides';count:number}
+  |{op:'cell';row:number;column:number;expected:string}
+  |{op:'sheet';name:string}|{op:'cell'|'formula';sheet:string;address:string;expected:string}
+  |{op:'paragraph';contains:string}|{op:'table_cell';table:number;row:number;column:number;expected:string}
+  |{op:'slide_text';slide:number;contains:string};
+export type DocumentVerifier={kind:'file';format:'csv'|'docx'|'xlsx'|'pptx';filename:string;checks:DocumentCheck[]};
+type VerifierSpec=DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
   |{kind:'code'|'file'|'browser'|'judge'|'human';version_id:string;sha256:string};
 type TaskDefinition={id:string;prompt:string;success_condition:string;require_approval:boolean};
 type DatasetInfo={name:string;license:string;confidential:boolean};
@@ -244,10 +250,11 @@ export const validExperimentManifest=contractValidator<ExperimentManifest>('Expe
 export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
 export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
+export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[]};
 export type ExperimentProgress={
   experiment_id:string;sha256:string;revision:number;can_control:boolean;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
-  items:{ordinal:number;state:ComparisonProgress['items'][number]['state']|'incompatible';
+  items:{ordinal:number;verification?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
     retry?:{first_attempt_id:string;attempt_id:string;reason:'never_authorized'|'not_dispatched';first_environment_ms:number};
     session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null}[];
 };

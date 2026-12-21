@@ -46,6 +46,12 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
   assert.equal((await save(limited)).status,409);
   await adjust(200);
   try {
+    const docVersion=datasets.items.find(v=>v.name==='Harniqo 文件与办公文档')!;
+    const docPlan=await read<ExperimentManifest>(preview({dataset_id:docVersion.id}));
+    assert.equal(docPlan.tasks.length,4);
+    assert.ok(docPlan.tasks.every(t=>t.verifier==='file' && t.version_id==='4c5e2549-97bb-47d2-8af9-ecf75bd225fc' && t.version_sha256));
+    assert.ok(docPlan.trials.every(t=>!t.issues.includes('verifier')));
+    assert.doesNotMatch(JSON.stringify(docPlan),/"checks"|"expected"|SUM\(B2:B3\)/);
     const m=await read<ExperimentManifest>(preview());
     const {sha256,...body}=m;
     assert.equal(manifestHash(body),sha256);

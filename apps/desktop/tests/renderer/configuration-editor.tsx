@@ -1335,6 +1335,9 @@ async function configureDatasets() {
           execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
           execution.items[1]!.issue='PROVIDER_CONCURRENCY';
           execution.items[2]!.issue='PROVIDER_CONCURRENCY';
+          const graded=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
+          Object.assign(graded,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+            attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'structure_mismatch',checks:[true,false]}});
         }
         return {ok:true,progress:execution};
       }
@@ -1378,6 +1381,8 @@ async function configureDatasets() {
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
   const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入 4 项文件与办公文档示例');
+  await until('document examples',()=>!!root.querySelector('textarea')?.value.includes('brief.pptx'));
   click('载入 20 项示例');
   await until('starter data',()=>!!root.querySelector('textarea')?.value.includes('Harniqo Starter 20'));
   click('校验并预览');
@@ -1419,6 +1424,10 @@ async function configureDatasets() {
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  waitFilter.value='failedScore';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('one failed grade with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1
+    && textIncludes('评分未通过 · 1/2 项') && root.querySelectorAll('[aria-label="评分检查项"] li').length===2);
   waitFilter.value='retry';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1

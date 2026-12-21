@@ -5,7 +5,7 @@ import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
 type Props={projectId:string;errorMessage:(code:string)=>string;denied:()=>void};
 const labels:Record<TrialIssue,string>={
-  configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'不能读取附件',
+  configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'文件读写能力不足',
   approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',
 };
 const blockers:Record<ExperimentManifest['blockers'][number],string>={
@@ -69,13 +69,14 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     } finally {if(ticket===seq.current) setBusy(false);}
   }
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
+  const grading=progress?.items.some(t=>t.verification?.state==='pending'||t.verification?.state==='running');
   useEffect(()=>{
     void load();
     return ()=>{seq.current++;};
   },[id,projectId]);
   useEffect(()=>{
-    if(!active||busy||confirm||error) return;
-    const timer=setTimeout(()=>void load(),3000);
+    if((!active&&!grading)||busy||confirm||error) return;
+    const timer=setTimeout(()=>void load(),active?3000:15000);
     return ()=>clearTimeout(timer);
   },[progress,busy,confirm,error]);
   const button=(action:Action)=>progress&&<button type="button" disabled={busy} onClick={()=>{
@@ -87,6 +88,10 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     <section className="experiment-execution">
       {progress&&<p role="status">{stages[progress.state]} · 计划 {progress.items.length} · 运行成功 {count('succeeded')}
         {' · 失败 '}{count('failed')} · 已取消 {count('cancelled')} · 不兼容 {count('incompatible')}</p>}
+      {progress && <p>独立评分 · 通过 {progress.items.filter(i=>i.verification?.state==='passed').length}
+        {' · 未通过 '}{progress.items.filter(i=>i.verification?.state==='failed').length}
+        {' · 评分异常 '}{progress.items.filter(i=>i.verification?.state==='verifier_error').length}
+        {' · 待出分 '}{progress.items.filter(i=>i.verification?.state==='pending'||i.verification?.state==='running').length}</p>}
       {progress && <WaitSummary items={progress.items}/>}
       {error&&<p role="alert">{error}</p>}
       <div className="actions">
@@ -110,9 +115,26 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   </>;
 }
 
-function TrialExecution({item}:{item:TrialStatus}) {
-  const {run_id,attempt_id,retry,state,issue}=item;
+const gradeLabels={pending:'等待评分',running:'评分中',passed:'评分通过',failed:'评分未通过',verifier_error:'评分异常'};
+const gradeReasons=new Map([
+  ['text_mismatch','文本与预期不符'],['artifact_missing','未提交指定文件'],['artifact_mismatch','文件摘要不符'],
+  ['structure_mismatch','文件结构或内容不符'],['invalid_document','文件格式或结构无效'],
+  ['VERIFIER_VERSION_MISMATCH','评分程序版本不符'],['VERIFIER_MATERIAL_MISMATCH','评分材料不符'],
+  ['VERIFIER_UNSUPPORTED','评分器不支持该格式或文件超限'],['VERIFIER_UNAVAILABLE','评分器未能完成'],
+  ['OUTPUT_INTEGRITY','输出校验失败'],['ARTIFACT_INTEGRITY','文件传输校验失败'],
+]);
+function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['tasks'][number]}) {
+  const {run_id,attempt_id,retry,state,issue,verification:v}=item;
   return <td>{states[state]}
+    {v?<details>
+      <summary>{gradeLabels[v.state]}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
+      {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}
+      {v.checks && <ol aria-label="评分检查项">{v.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
+      <p>评分 ID · {v.id}</p>
+      <p>程序版本 · {task.verifier} · {task.version_id}</p>
+      <p>程序 SHA-256 · {task.version_sha256}</p>
+      <p>规则 SHA-256 · {task.verifier_sha256}</p>
+    </details>:state==='succeeded' && <div>暂无评分记录</div>}
     {state!=='incompatible' && issue && <div>{reasons.get(issue)??issue}</div>}
     {run_id && <details>
       <summary>{retry?'第 2 次尝试 · 查看首次结果':'运行标识'}</summary>
@@ -125,11 +147,13 @@ function TrialExecution({item}:{item:TrialStatus}) {
 }
 
 function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentProgress|undefined}) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
   const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
+    filter==='failedScore'?progress?.items[t.ordinal-1]?.verification?.state==='failed':
+    filter==='scoreError'?progress?.items[t.ordinal-1]?.verification?.state==='verifier_error':
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
   const current=Math.max(0,Math.min(page,ranges.length-1));
@@ -165,6 +189,7 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
+      {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option></>}
       {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
     {!rows.length?<p>没有匹配项。</p>:<>
@@ -176,7 +201,7 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
           <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
-          {progress&&<TrialExecution item={progress.items[t.ordinal-1]!}/>}
+          {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}/>}
         </tr>)}</tbody>
       </table>
     </>}

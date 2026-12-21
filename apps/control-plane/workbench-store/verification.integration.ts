@@ -15,9 +15,10 @@ const resultValid=contractValidator('VerificationResult');
 
 // Runs the actual verifier on synthetic bytes only. Production delivery
 // requires a dedicated VM. This check does not substantiate isolation.
-function grade(data:object,bytes=Buffer.alloc(0)){
+function grade(data:object,bytes=Buffer.alloc(0),program=script){
   const input=Buffer.concat([Buffer.from(JSON.stringify(data)+'\n'),bytes]);
-  const report=JSON.parse(execFileSync(process.env.HARNIQO_TEST_HARBOR_PYTHON!,['-I','-B','-S',script],{
+  const report=JSON.parse(execFileSync(process.env.HARNIQO_TEST_HARBOR_PYTHON!,['-I','-B','-S','-c',
+    "import sys,runpy,json;s=sys.stdin.buffer;print(json.dumps(runpy.run_path(sys.argv[1])['grade'](json.loads(s.readline()),s)))",program],{
     input,env:{},timeout:5000,maxBuffer:8192,
   }).toString());
   assert.ok(resultValid(report.result));
@@ -137,7 +138,55 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   const tx=await db.connect();
   try {
     await tx.query('BEGIN');
+    const {experiment_id:eid,principal_id:actor}=(await tx.query(
+      'SELECT experiment_id,principal_id FROM harniqo.verification_attempts WHERE id=$1',[id])).rows[0];
+    await tx.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[org,actor]);
+    const progress=async()=>{
+      const result=(await tx.query('SELECT harniqo.experiment_execution($1,$2) AS value',[project,eid])).rows[0].value;
+      assert.ok(contractValidator<import('@harniqo/client/runtime').ExperimentProgress>('ExperimentProgress')(result));
+      assert.equal(result.items[0]!.attempt_id,attemptId);
+      return result.items[0]!.verification;
+    };
+    assert.deepEqual(await progress(),{id,state:'running'});
+    // Reuse this synthetic Trial in a rollback-only fixture with a published CSV.
+    await tx.query('SAVEPOINT documents');
+    const bytes=Buffer.from('a,b\n1,2\n');
+    const csv={kind:'file',filename:'data.csv',format:'csv',checks:[{op:'rows',count:2},{op:'cell',row:2,column:1,expected:'9'}]};
+    const pin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'file'=ANY(kinds)")).rows[0];
+    const task={verifier:csv.kind,verifier_sha256:manifestHash([material.success_condition,csv]),
+      version_id:pin.id,version_sha256:pin.program_sha256};
+    await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0,verifier}',$2::jsonb)
+      WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,csv]);
+    await tx.query("UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{tasks,0}',$2::jsonb) WHERE id=$1",[eid,task]);
+    await tx.query(`WITH registered AS (
+      INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,run_id,attempt_id,
+        filename,size_bytes,sha256,published_at) VALUES($1,$2,$3,$4,'artifact',$5,$6,'data.csv',$7,$8,now()) RETURNING *)
+      INSERT INTO harniqo.workbench_artifacts(organization_id,project_id,principal_id,id,run_id,attempt_id,filename,
+        media_type,size_bytes,sha256,object_key) SELECT organization_id,project_id,principal_id,id,run_id,attempt_id,
+        filename,'text/csv',size_bytes,sha256,object_key FROM registered`,
+      [org,project,actor,['harniqo',org,project,actor,randomUUID()].join('/'),runId,attemptId,bytes.length,sha(bytes)]);
+    await tx.query('CREATE TEMP TABLE receipt AS SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WITH NO DATA');
+    await tx.query('CREATE TRIGGER grade AFTER INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION harniqo.request_verification()');
+    await tx.query('INSERT INTO receipt SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WHERE attempt_id=$1',[attemptId]);
+    const doc=(await tx.query(`SELECT harniqo.verification_material(id) AS material FROM harniqo.verification_attempts
+      WHERE agent_attempt_id=$1 AND kind='file'`,[attemptId])).rows[0].material;
+    assert.deepEqual(doc.verifier,csv);
+    const docId=doc.owner.verification_attempt_id;
+    assert.deepEqual(await progress(),{id:docId,state:'pending'});
+    const evidence=grade(doc,bytes,script.replace('/verifier.py','/document_verifier.py'));
+    assert.deepEqual(evidence.result.checks,[true,false]);
+    const record=(checks:unknown[])=>tx.query('SELECT harniqo.record_verification($1,$2)',[docId,
+      {...evidence,result:{...evidence.result,checks}}]);
+    for(const invalid of [[false],[true,true],['answer',false]]) {
+      await tx.query('SAVEPOINT rejected');
+      await assert.rejects(record(invalid),{code:'22023'});
+      await tx.query('ROLLBACK TO rejected');
+    }
+    await record(evidence.result.checks);
+    assert.deepEqual(await progress(),{id:docId,state:'failed',reason:'structure_mismatch',checks:[true,false]});
+    await tx.query('ROLLBACK TO documents');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
+    assert.deepEqual(await progress(),{id,state:'verifier_error',reason:'OUTPUT_INTEGRITY'});
     const error=(await tx.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id])).rows[0].result;
     assert.deepEqual(error,corrupt.result);
     assert.equal((await tx.query('SELECT state FROM harniqo.runs WHERE id=$1',[runId])).rows[0].state,'succeeded');
@@ -161,6 +210,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await send(),report.result);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:2,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

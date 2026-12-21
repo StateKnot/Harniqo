@@ -313,7 +313,7 @@ Verifier 使用另一台隔离 VM，只得到冻结评分材料和只读候选�
 
 [同题开发对照](../../apps/runner/evaluation/README.md)后选用 Harbor 0.30.0。平台持有 Trial、Attempt、预算和启动权，每次 Attempt 只运行一个 Harbor Trial，禁用 Job 调度与内置评分。原生工具、审批和文件仍由 Adapter 处理，ATIF 摘要引用平台事件流。[批测调度](../../apps/control-plane/workbench-execution/trial-dispatch.ts)用数据库原子授权统一控制受管 Runner 和专用 Worker 接单。原生系统负责恢复未结束的执行，签发后丢失的回执只可在终态按原 Attempt 重建。
 
-M6-05 已接入[内置评分协议](../../apps/runner/evaluation/README.md#独立评分)。新实验固定评分程序与题目规则的两份摘要。成功的 Harbor 回执在确认事务中创建独立评分记录。专用 Runner 通过 mTLS 领取一次性资源，使用验证身份读取材料。服务端核对 Broker 停机证明和结果绑定后，在同一事务持久化结果和关闭租约。评分失败不改写原 Run。[独立评分 Supervisor](../../deploy/runner/grading.md) 使用无网卡模板和专用 virtio 串口，按资源密钥认证后流式交付只读材料。已持久化启动意图的请求在恢复时只执行撤销和结算。真实 KVM 待集中验收，专项插件、费用、人审及证据交付仍在开发。
+M6-05 已接入[内置评分协议](../../apps/runner/evaluation/README.md#独立评分)。新实验固定评分程序与题目规则的两份摘要。成功的 Harbor 回执在确认事务中创建独立评分记录。专用 Runner 通过 mTLS 领取一次性资源，使用验证身份读取材料。服务端核对 Broker 停机证明和结果绑定后，在同一事务持久化结果和关闭租约。评分失败不改写原 Run。[独立评分 Supervisor](../../deploy/runner/grading.md) 使用无网卡模板和专用 virtio 串口，按资源密钥认证后流式交付只读材料。已持久化启动意图的请求在恢复时只执行撤销和结算。[文档结构评分](../../apps/runner/evaluation/README.md#文档结构评分)使用独立的程序版本和 VM 资源。实验进度以最终确认的 Harbor 回执关联评分身份和逐项布尔结果。运行结束后即使活动 Attempt 已清空，仍可追溯实际评分对象。真实 KVM 待集中验收，代码测试、浏览器状态、费用、模型评审、人审及完整证据交付仍在开发。
 
 验收基线为 20 任务 × 3 候选 × 3 次重复 = 180 个计划 Trial。自然效果基线与故障注入实验分开；失败、取消、不兼容和未知均保留。报告同时列有效评分成功率、全部计划成功交付率、评分覆盖率、首次/最终结果、波动、人工干预与累计成本，口径沿用 [ACCEPTANCE](../planning/ACCEPTANCE.md)。
 

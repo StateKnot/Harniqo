@@ -23,6 +23,9 @@ from scripts.deploy.workspace_vm_slot import copy_verified, ensure_directory, wr
 REVISION = 'c346725f-3f64-4444-b3c8-55727dadc009'
 PROGRAM = '548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44'
 GUEST = ROOT/'apps/runner/evaluation'
+DOCUMENT_REVISION = '4c5e2549-97bb-47d2-8af9-ecf75bd225fc'
+DOCUMENT_PROGRAM = '8072650c7b3efce8faaa0c73c6a8c34efce62cd6af6ba1644eea433d6113921d'
+PROFILES = {'builtin': ('verifier.py',REVISION,PROGRAM), 'documents': ('document_verifier.py',DOCUMENT_REVISION,DOCUMENT_PROGRAM)}
 UNIT = 'harniqo-grading.service'
 
 
@@ -31,12 +34,13 @@ def require(ok):
         raise ValueError('invalid_grading_catalog')
 
 
-def seed(resource, key):
+def seed(resource, key, profile='builtin'):
     broker._uuid(resource)
     require(len(key) == 32)
-    program = (GUEST/'verifier.py').read_bytes()
-    require(hashlib.sha256(program).hexdigest() == PROGRAM)
-    binding = dict(key=key.hex(), resource_id=resource, program_sha256=PROGRAM)
+    filename,_,program_sha = PROFILES[profile]
+    program = (GUEST/filename).read_bytes()
+    require(hashlib.sha256(program).hexdigest() == program_sha)
+    binding = dict(key=key.hex(), resource_id=resource, program_sha256=program_sha)
     directory = '/usr/local/lib/harniqo-grading/'
     files = [dict(path=directory + name, permissions=mode, content=data) for name, mode, data in [
         ('binding.json', '0600', json.dumps(binding)),
@@ -105,7 +109,8 @@ def units(config):
     return entries
 
 
-def build(config, template, output, project, epoch, generation):
+def build(config, template, output, project, epoch, generation, profile):
+    _,revision,program_sha = PROFILES[profile]
     validate(config)
     for identifier in (project, epoch):
         broker._uuid(identifier)
@@ -137,7 +142,7 @@ def build(config, template, output, project, epoch, generation):
                 copy_verified(base, tmp/'base.qcow2', template.source_base_sha256, capacity=broker.DISK_BYTES)
                 command(['qemu-img', 'convert', '-f', 'qcow2', '-O', 'raw', 'base.qcow2', '../active.raw'],
                         cwd=tmp, timeout=180)
-                write_file(tmp/'user', seed(rid, key))
+                write_file(tmp/'user', seed(rid, key, profile))
                 write_file(tmp/'network', b'{"version":2,"ethernets":{}}')
                 write_file(tmp/'meta', json.dumps({'instance-id':rid, 'local-hostname':'harniqo-grader'}).encode())
                 command(['cloud-localds', '--network-config', 'network', '../seed.iso', 'user', 'meta'],
@@ -160,7 +165,7 @@ def build(config, template, output, project, epoch, generation):
             if stage.exists():
                 shutil.rmtree(stage)
         slot = dict(resource_id=rid, template_id=template.template_id, configuration_sha256=template.configuration_sha256,
-                    workspace_id=grant.workspace_id, revision_id=REVISION, program_sha256=PROGRAM,
+                    workspace_id=grant.workspace_id, revision_id=revision, program_sha256=program_sha,
                     recovery_generation=generation)
         route = dict(slot, organization_id=grant.organization_id, project_id=project,
                      platform_epoch=epoch, issuer_id=issuer)
@@ -181,6 +186,7 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     for name in ('resource-id','project-id','platform-epoch'):
         parser.add_argument('--'+name)
+    parser.add_argument('--profile',choices=PROFILES,default='builtin')
     parser.add_argument('--generation',type=int,default=1)
     args=parser.parse_args()
     config=service.load_configuration(args.catalog,expected_sha256=args.sha256)
@@ -190,7 +196,7 @@ def main():
             write_file(args.output/name,data.encode())
     else:
         template=next(t for t in config.templates if t.resource_id==args.resource_id)
-        build(config,template,args.output,args.project_id,args.platform_epoch,args.generation)
+        build(config,template,args.output,args.project_id,args.platform_epoch,args.generation,args.profile)
 
 
 if __name__=='__main__':

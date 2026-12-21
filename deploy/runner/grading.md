@@ -27,6 +27,8 @@ python3 -I -B scripts/deploy/grading_slot.py build \
   --resource-id "$RESOURCE" --project-id "$PROJECT" --platform-epoch "$EPOCH"
 ```
 
+文本与文件摘要使用默认 `--profile builtin`。为 CSV、Excel、Word、PowerPoint 准备独立批次，在上述 `build` 命令中增加 `--profile documents`。该选项将迁移 094 固定的 [评分程序](../../apps/runner/evaluation/document_verifier.py) 写入磁盘种子，自动把对应版本和摘要写入资源登记文件。两类资源不能互代。实验执行结束后如果仍显示等待评分，核对项目、版本和未使用的一次性资源余量。
+
 逐个准备模板。脚本拒绝覆盖已存在的实例目录。仅向对应 Supervisor 私密交付 `<resource_id>.key` 和 `.slot.json`。把密钥放到 `/etc/harniqo-grading/<resource_id>.key`，所有者为 Supervisor，模式 0600。评分程序和每台机器的独立通道密钥写入只读 seed。禁止上传 seed、密钥和原始评分输入。
 
 确认所有模板已就绪后按 Broker 说明首次初始化全新资源组，启动独立的 serve 和 watch。先准备好 Supervisor 配置与私有状态目录。最后使用 [runner-enroll](../workbench/runner-api.md) 登记独立 Runner，记录返回的 ID，首次注册要在五分钟内完成。评分 Supervisor 必须使用自己的票据和持久状态。

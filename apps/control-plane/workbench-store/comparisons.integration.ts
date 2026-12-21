@@ -439,7 +439,8 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     await db.query(`INSERT INTO harniqo.project_spend_accounts(organization_id,project_id,currency,revision_id,held,settled)
       VALUES($1,$2,'CNY',$3,1.01,2.02)`,[organizationId,project,terms]);
     const projectUrl=path.replace('/comparisons','');
-    const dataset=(await (await http(projectUrl+'/datasets',bearer)).json() as {items:{id:string}[]}).items[0]!;
+    const dataset=(await (await http(projectUrl+'/datasets',bearer)).json() as import('@harniqo/client/runtime').DatasetPage)
+      .items.find(v=>v.name==='Harniqo Starter 20' && v.confidential)!;
     const estimate=async(max_spend:string)=>{
       const response=await http(projectUrl+'/experiments/preview',bearer,{experiment_id:randomUUID(),dataset_id:dataset.id,
         session_ids:[second.sid],purpose:'exploratory',repetitions:1,concurrency:1,require_approval:false,

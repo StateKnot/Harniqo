@@ -8609,6 +8609,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "boolean"
+            }
           }
         },
         "required": [
@@ -8648,6 +8656,23 @@
                 "required": [
                   "error_code"
                 ]
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "checks"
+              ]
+            },
+            "then": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "passed",
+                    "failed"
+                  ]
+                }
               }
             }
           }
@@ -17186,6 +17211,9 @@
                         "sha256"
                       ],
                       "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/DocumentVerifier"
                     }
                   ]
                 }
@@ -18395,6 +18423,9 @@
                     "first_environment_ms"
                   ],
                   "additionalProperties": false
+                },
+                "verification": {
+                  "$ref": "#/components/schemas/TrialVerification"
                 }
               },
               "required": [
@@ -19127,7 +19158,8 @@
           "kind": {
             "enum": [
               "exact_text",
-              "artifact_sha256"
+              "artifact_sha256",
+              "file"
             ]
           },
           "verifier": {
@@ -19172,6 +19204,9 @@
                   "sha256"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "$ref": "#/components/schemas/DocumentVerifier"
               }
             ]
           },
@@ -19227,6 +19262,26 @@
             "if": {
               "properties": {
                 "kind": {
+                  "const": "file"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "verifier": {
+                  "properties": {
+                    "kind": {
+                      "const": "file"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
                   "const": "exact_text"
                 }
               }
@@ -19244,8 +19299,17 @@
                   "type": "null"
                 }
               }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "artifact_sha256"
+                }
+              }
             },
-            "else": {
+            "then": {
               "properties": {
                 "verifier": {
                   "properties": {
@@ -19285,7 +19349,9 @@
                   "VERIFIER_UNSUPPORTED",
                   "OUTPUT_INTEGRITY",
                   "ARTIFACT_INTEGRITY",
-                  "VERIFIER_UNAVAILABLE"
+                  "VERIFIER_UNAVAILABLE",
+                  "invalid_document",
+                  "structure_mismatch"
                 ]
               },
               "result": {
@@ -19305,6 +19371,573 @@
           "report"
         ],
         "additionalProperties": false
+      },
+      "DocumentVerifier": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "file"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+              },
+              "format": {
+                "const": "csv"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "rows"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "cell"
+                        },
+                        "row": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "column": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 16384
+                        },
+                        "expected": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "row",
+                        "column",
+                        "expected"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "filename",
+              "format",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "file"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+              },
+              "format": {
+                "const": "docx"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "paragraph"
+                        },
+                        "contains": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "contains"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tables"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "table_cell"
+                        },
+                        "table": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "row": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "column": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "expected": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "table",
+                        "row",
+                        "column",
+                        "expected"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "filename",
+              "format",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "file"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+              },
+              "format": {
+                "const": "xlsx"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sheets"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sheet"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 31
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "cell"
+                        },
+                        "sheet": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 31
+                        },
+                        "address": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$",
+                          "maxLength": 10
+                        },
+                        "expected": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "sheet",
+                        "address",
+                        "expected"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "formula"
+                        },
+                        "sheet": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 31
+                        },
+                        "address": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$",
+                          "maxLength": 10
+                        },
+                        "expected": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "sheet",
+                        "address",
+                        "expected"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "filename",
+              "format",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "file"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+              },
+              "format": {
+                "const": "pptx"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slides"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_text"
+                        },
+                        "slide": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "contains": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "slide",
+                        "contains"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "filename",
+              "format",
+              "checks"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "TrialVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "pending"
+              }
+            },
+            "required": [
+              "id",
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "running"
+              }
+            },
+            "required": [
+              "id",
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "passed"
+              },
+              "reason": {
+                "const": "matched"
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "failed"
+              },
+              "reason": {
+                "enum": [
+                  "artifact_missing",
+                  "text_mismatch",
+                  "artifact_mismatch",
+                  "invalid_document"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "verifier_error"
+              },
+              "reason": {
+                "enum": [
+                  "VERIFIER_VERSION_MISMATCH",
+                  "VERIFIER_MATERIAL_MISMATCH",
+                  "VERIFIER_UNSUPPORTED",
+                  "OUTPUT_INTEGRITY",
+                  "ARTIFACT_INTEGRITY",
+                  "VERIFIER_UNAVAILABLE"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "passed"
+              },
+              "reason": {
+                "const": "matched"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "const": true
+                }
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "failed"
+              },
+              "reason": {
+                "const": "structure_mismatch"
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "boolean"
+                },
+                "contains": {
+                  "const": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason",
+              "checks"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     }
   },

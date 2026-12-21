@@ -54,6 +54,18 @@ function validate(dataset:DatasetImport):DatasetSample[] {
     ids.add(task.id);
     if(verifier.kind==='exact_text' && !usable(verifier.expected)) throw invalid();
     if(verifier.kind==='artifact_sha256') checkFile({...verifier,media_type:'application/octet-stream',size_bytes:0});
+    if(verifier.kind==='file' && 'checks' in verifier) {
+      checkFile({filename:verifier.filename,media_type:'application/octet-stream',size_bytes:0,sha256:'0'.repeat(64)});
+      if(!verifier.filename.toLowerCase().endsWith('.'+verifier.format)) throw invalid();
+      for(const check of verifier.checks) {
+        if(Object.values(check).some(v=>typeof v==='string' && !usable(v))) throw invalid();
+        if('address' in check) {
+          const col=check.address.match(/^[A-Z]+/u)?.[0];
+          if(!col || (col.length===3 && col>'XFD') || Number(check.address.slice(col.length))>1048576) throw invalid();
+          if(check.op==='formula' && check.expected.startsWith('=')) throw invalid();
+        }
+      }
+    }
     const names=new Set<string>();
     const inputs=files.map(({base64,...file})=>{
       checkFile({...file,media_type:'application/octet-stream'});
