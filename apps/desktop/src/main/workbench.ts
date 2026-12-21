@@ -796,10 +796,10 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
-  private reviewedExperiments=new Map<string,{sha256:string;project:string;eligible:boolean[]}>();
+  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;eligible:boolean[]}>();
   private rememberExperiment(plan:ExperimentManifest) {
     this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
-      eligible:plan.trials.map(t=>!t.issues.length)});
+      retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)});
   }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
@@ -1986,6 +1986,8 @@ export class DesktopWorkbench {
         if(!validExperimentProgress(progress)||progress.experiment_id!==request.id||progress.sha256!==plan.sha256
           ||progress.items.length!==plan.eligible.length||progress.items.some((t,i)=>t.ordinal!==i+1 ||
             (t.state==='incompatible')===plan.eligible[i] || (t.run_id && !t.session_id) || (t.attempt_id && !t.run_id)
+            || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
+              (t.attempt_id!==null && t.attempt_id!==t.retry.attempt_id)))
             || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
         return {progress};
       }

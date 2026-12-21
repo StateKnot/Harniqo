@@ -1020,6 +1020,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const ids=[deployment,key,org];
   const experiment=experimentFixture(org,project,revision,run,roots,ids);
   const {manifest}=experiment;
+  manifest.draft.retry_undispatched=true;
+  let retryProgress:ReturnType<typeof executionFixture>|undefined;
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
   const keys:string[]=[];
   const bodies:unknown[]=[];
@@ -1041,7 +1043,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
     if(p===path+'/'+manifest.draft.experiment_id+'/execution') {
-      if(init?.method!=='POST') return Response.json(executionFixture(manifest,'planned',0));
+      if(init?.method!=='POST') return Response.json(retryProgress??executionFixture(manifest,'planned',0));
       commandKeys.push(new Headers(init.headers).get('idempotency-key')!);
       assert.deepEqual(JSON.parse(String(init.body)),{action:'start',revision:0,sha256:manifest.sha256});
       const progress=executionFixture(manifest,'running',1);
@@ -1087,6 +1089,17 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   broken=false;
   assert.deepEqual(await client.experiment(control),{ok:true,progress:executionFixture(manifest,'running',1)});
   assert.ok(commandKeys[0] && commandKeys.length===3 && new Set(commandKeys).size===1);
+  retryProgress=executionFixture(manifest,'running',1);
+  const trial=retryProgress.items.find(t=>t.state==='pending')!;
+  Object.assign(trial,{state:'queued',session_id:firstSession,run_id:run,attempt_id:key});
+  trial.retry={attempt_id:key,first_attempt_id:revision,reason:'never_authorized',first_environment_ms:120};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:retryProgress});
+  trial.retry.first_attempt_id=key;
+  assert.equal((await client.experiment(read)).ok,false);
+  trial.retry.first_attempt_id=revision;
+  trial.attempt_id=org;
+  assert.equal((await client.experiment(read)).ok,false);
+  retryProgress=undefined;
   allowed=false;
   await client.dataset(directory);
   assert.equal((await client.experiment(preview)).ok,false);

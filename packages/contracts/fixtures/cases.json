@@ -10512,6 +10512,104 @@
         "items": []
       },
       "expected_keyword": "minItems"
+    },
+    {
+      "id": "trial-retry-opt-in",
+      "schema": "ExperimentDraft",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null,
+        "retry_undispatched": true
+      }
+    },
+    {
+      "id": "trial-retry-non-boolean",
+      "schema": "ExperimentDraft",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null,
+        "retry_undispatched": 1
+      },
+      "expected_keyword": "type"
+    },
+    {
+      "id": "trial-retry-queued",
+      "schema": "ExperimentProgress",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": true,
+        "state": "running",
+        "items": [
+          {
+            "ordinal": 1,
+            "state": "queued",
+            "session_id": "00000000-0000-4000-8000-000000000001",
+            "run_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000002",
+            "issue": null,
+            "retry": {
+              "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+              "attempt_id": "00000000-0000-4000-8000-000000000002",
+              "reason": "not_dispatched",
+              "first_environment_ms": 500
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trial-retry-uncertain",
+      "schema": "ExperimentProgress",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": true,
+        "state": "running",
+        "items": [
+          {
+            "ordinal": 1,
+            "state": "queued",
+            "session_id": "00000000-0000-4000-8000-000000000001",
+            "run_id": "00000000-0000-4000-8000-000000000001",
+            "attempt_id": "00000000-0000-4000-8000-000000000002",
+            "issue": null,
+            "retry": {
+              "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+              "attempt_id": "00000000-0000-4000-8000-000000000002",
+              "reason": "timeout",
+              "first_environment_ms": 500
+            }
+          }
+        ]
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

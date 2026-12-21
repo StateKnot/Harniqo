@@ -1315,6 +1315,7 @@ async function configureDatasets() {
   const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false;
+  experiment.manifest.draft.retry_undispatched=true;
   let execution=executionFixture(experiment.manifest,'planned',0);
   const extra:Partial<DesktopInterface>={
     experiment:async action=>{
@@ -1325,6 +1326,10 @@ async function configureDatasets() {
           throw Error('stale command');
         execution=executionFixture(experiment.manifest,c.action==='pause'?'paused':c.action==='cancel'?'cancelled':'running',c.revision+1);
         if(c.action==='start') {
+          const item=execution.items.find(t=>t.ordinal>3 && t.state==='pending')!;
+          const next=crypto.randomUUID();
+          Object.assign(item,{run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),state:'queued',attempt_id:next,
+            retry:{first_attempt_id:crypto.randomUUID(),attempt_id:next,reason:'not_dispatched',first_environment_ms:382}});
           execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
           execution.items[1]!.issue='PROVIDER_CONCURRENCY';
           execution.items[2]!.issue='PROVIDER_CONCURRENCY';
@@ -1333,7 +1338,7 @@ async function configureDatasets() {
       }
       if(action.action==='preview') {
         if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
-          ||action.draft.max_runs!==180) throw Error('wrong experiment draft');
+          ||action.draft.max_runs!==180 || !action.draft.retry_undispatched) throw Error('wrong experiment draft');
         return {ok:true,manifest:experiment.manifest};
       }
       if(action.action==='confirm') {
@@ -1387,6 +1392,9 @@ async function configureDatasets() {
   await until('saved dataset',()=>textIncludes('已发布 Harniqo Starter 20') && !publish() && root.querySelector('textarea')?.value==='');
   for(const option of [...root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')].slice(0,3)) option.click();
   await until('planned 180',()=>textIncludes('计划 180 项'));
+  const retry=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[4]!;
+  if(retry.checked) throw Error('retry must be opt-in');
+  retry.click();
   click('预检实验');
   await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('确认保存实验'));
   const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
@@ -1409,6 +1417,11 @@ async function configureDatasets() {
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  waitFilter.value='retry';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1
+    && textIncludes('已重试 1 项') && textIncludes('已确认未下发') && textIncludes('环境占用 382 毫秒')
+    && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
   waitFilter.value='waiting';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);

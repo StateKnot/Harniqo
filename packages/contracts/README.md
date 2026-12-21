@@ -278,3 +278,7 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 - `pause` 阻止新 Run 准入，`resume` 恢复派发。已受理 Run 仍受执行端、预算和审批约束。
 - `cancel` 可在运行或暂停时提交。未准入项立即取消，已准入项沿用 Run 停止协议，存在未确认的运行时保留 `cancelling`。
 未准入的 Trial 通过 `ExperimentProgress.items[].issue` 标明当前等待原因。`ORGANIZATION_CONCURRENCY`、`PROJECT_CONCURRENCY`、`EXPERIMENT_CONCURRENCY` 和 `PROVIDER_CONCURRENCY` 表示对应层级没有空闲名额。`PROVIDER_INTERACTIVE_RESERVE` 表示批量执行已达到服务商配置的批测上限。`PAUSED` 表示作者已暂停派发。等待原因会随资源变化，不能计为执行失败。进度响应不披露其他项目用量、账号标识或配额组成员。
+
+`ExperimentDraft.retry_undispatched` 可选，缺省关闭，随实验清单一起固定。启用后，远程 Runner 在首次未获启动授权即过期，或 Broker 签名确认 VM 从未下发且没有执行记录时，最多再尝试一次。已授权执行仅发生超时不能触发重试。原 Trial、Run、预算预留和网关计数保持不变。
+
+触发后，进度项保留 `retry`。`first_attempt_id` 和 `attempt_id` 分别指向首次及第二次尝试，`reason` 区分 `never_authorized` 和 `not_dispatched`，`first_environment_ms` 为首次环境占用毫秒数。外层 `attempt_id` 仍只表示当前活跃尝试，终态时为空。两次尝试都可按 Run 查询环境用量。

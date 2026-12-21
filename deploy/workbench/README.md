@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `087-provider-concurrency.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `088-trial-retries.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -355,7 +355,7 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `087-provider-concurrency.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `088-trial-retries.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.
 
@@ -507,3 +507,9 @@ Use the real endpoint references from approved deployment options or pinned dedi
 The command replaces the full endpoint set and returns the new revision. Use 0 for creation, then supply the last returned revision for changes. An exact retry returns the original receipt. An empty endpoint set detaches the pool. Review affected routes before detaching or moving a reference. Existing active reservations count under the current mapping. Lowering a limit blocks additional admissions until usage drops. It never stops an existing Run. A stop request, lease expiry or an unknown execution outcome keeps the slot until the original reservation is finalized.
 
 Trials rotate among eligible organizations, then projects, then experiments using their latest persisted dispatch times. The desktop lists the current constraint and can filter the matrix to waiting items. The scheduler skips saturated candidates and rechecks capacity inside the shared admission transaction. Provider membership and other tenants' utilization stay private.
+
+### Trial retries
+
+Drain Runner claims and apply `088-trial-retries.sql` after 087 before upgrading the control plane and desktop. This migration rebuilds the Attempt primary key and keeps the original Run and workspace writer fences. The new progress field requires a matching desktop before enabling retries. Do not roll back to a single-Attempt schema after a retry.
+
+An experiment may opt in to one remote Runner retry before dispatch. A VM requires the Broker's signed `libvirt_absent_without_dispatch` proof. A non-VM assignment must expire without ever receiving start authority. Expiry after authorization still requires reconciliation. A cancellation or prior gateway activity prevents retry. Pausing stops new Trial admission while admitted Runs retain their original reservation and continue. Inspect both environment allocations under the same Run in usage. The existing per-Run hold is not a final invoice.

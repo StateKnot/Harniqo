@@ -8,6 +8,7 @@ import { authorizeModel, authorizeStep, modelDispatch } from '../workspace-model
 import { commitRunnerEvents, claimAssignment, readAssignmentInput, renewAssignment, completeAssignment, acknowledgeRunnerStart } from './dispatch.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { assignmentArtifacts } from './artifacts.ts';
+import { retryFixture } from './dispatch.integration.ts';
 import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
@@ -20,7 +21,7 @@ type Setup = {
   capabilities(id:string):Promise<{mcp_authorizations:object[];missing:string[]}>;
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
-  usage(run:string):Promise<{gateway:object;records:{precision:string;source_id:string}[]}>;
+  usage(run:string):Promise<{gateway:object;environments:{attempt_id:string}[];records:{precision:string;source_id:string}[]}>;
   history(run:string):Promise<{recovery?:{category:string;can_rerun:boolean};continuation_refusal?:string;run:{state:string;revision:number};activity?:{state?:string};output?:{text:string}}>;
 };
 
@@ -118,6 +119,52 @@ export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabil
   await consent(session,prepare,409);
   const revoke={...pin,action:'revoke',grant_id:grant};
   await consent(session,{...revoke,grant_id:randomUUID()},409);
+  {
+    const {run_id}=await submit(session,snapshot);
+    const read=await retryFixture(owner,run_id,epoch);
+    const oldKey=randomUUID();
+    const first=await claimAssignment(...args,oldKey,[proof],keys);
+    assert.ok(first?.broker_lease);
+    const absent=(a:NonNullable<typeof first>)=>{
+      const {issued_at,expires_at,signature,...claims}=a.broker_lease!.claims;
+      const stopped={...claims,confirmed_at:Math.floor(Date.now()/1000),method:'libvirt_absent_without_dispatch'};
+      const signed={...stopped,signature:createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+        .update(JSON.stringify(stopped,Object.keys(stopped).sort())).digest('hex')};
+      return {signed,send:()=>recordVmStop(...args,a.id,a.binding,signed,true,keys)};
+    };
+    const {signed,send:replay}=absent(first);
+    // A model/step reservation contradicts a claim of no work. Check under
+    // rollback so the same proof can also exercise the clean path.
+    for(const counter of ['authorized_requests','authorized_tool_steps']) {
+      const tx=await owner.connect();
+      try {
+        await tx.query('BEGIN');
+        await tx.query('UPDATE harniqo.run_model_budgets SET '+counter+'=1 WHERE run_id=$1',[run_id]);
+        await tx.query('SELECT harniqo.record_vm_stop($1,$2,$3,$4,true)',[first.id,first.binding,issuer,signed]);
+        assert.equal((await tx.query('SELECT state FROM harniqo.runs WHERE id=$1',[run_id])).rows[0].state,'failed');
+      } finally {await tx.query('ROLLBACK');tx.release();}
+    }
+    const receipt=await replay();
+    const queued=await read();
+    assert.equal(queued.retry.first_attempt_id,receipt.attempt_id);
+    assert.equal(queued.retry.reason,'not_dispatched');
+    assert.equal(queued.state,'queued');
+    await assert.rejects(claimAssignment(...args,oldKey,[],keys),{code:'HQ410'});
+    const next=await offer();
+    assert.ok(next?.broker_lease);
+    assert.equal(next.broker_lease.claims.attempt_id,queued.retry.attempt_id);
+    assert.notEqual(queued.retry.attempt_id,receipt.attempt_id);
+    assert.ok(next.binding.lease_generation>first.binding.lease_generation);
+    assert.deepEqual(await replay(),receipt);
+    assert.equal((await read()).state,'provisioning');
+    assert.equal(await offer(),null);
+    await absent(next).send();
+    assert.equal((await read()).state,'failed');
+    assert.deepEqual((await read()).retry,queued.retry);
+    const usage=await readUsage(run_id);
+    assert.deepEqual(usage.environments.map(e=>e.attempt_id).sort(),[receipt.attempt_id,queued.retry.attempt_id].sort());
+    assert.equal(await offer(),null);
+  }
   let lastGeneration=0;
   for (const abandon of [false,true]) {
     const {run_id}=await submit(session,snapshot);

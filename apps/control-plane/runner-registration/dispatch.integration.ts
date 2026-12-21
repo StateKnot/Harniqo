@@ -3,6 +3,42 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, reconcileRunnerAssignments, renewAssignment } from './dispatch.ts';
 
+// The plan/dispatch integration uses independent workspaces. Here bind one
+// accepted HTTP Run to a frozen Trial to exercise the real Runner role and fences.
+export async function retryFixture(owner:Pool,id:string,epoch:string) {
+  const dataset=randomUUID(),eid=randomUUID();
+  const {organization_id:org,project_id:project,principal_id:actor}=(
+    await owner.query('SELECT organization_id,project_id,principal_id FROM harniqo.runs WHERE id=$1',[id])).rows[0];
+  await owner.query(`INSERT INTO harniqo.dataset_versions
+    (organization_id,project_id,author_id,id,name,license,confidential,version,sha256,task_count)
+    VALUES($1,$2,$3,$4,$5,'MIT',false,1,$6,1)`,[org,project,actor,dataset,eid,randomBytes(32).toString('hex')]);
+  await owner.query(`INSERT INTO harniqo.experiment_manifests
+    (organization_id,project_id,author_id,id,dataset_id,request_key,manifest)
+    VALUES($1,$2,$3,$4,$5,$6,$7)`,[org,project,actor,eid,dataset,randomUUID(),{
+      sha256:'a'.repeat(64),platform_epoch:epoch,draft:{experiment_id:eid,concurrency:1,retry_undispatched:true},
+      dataset:{id:dataset},candidates:[{}],trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]}]);
+  await owner.query(`INSERT INTO harniqo.experiment_commands VALUES($1,$2,$3,$4,$5,'{"action":"start"}',1)`,
+    [org,project,actor,eid,randomUUID()]);
+  await owner.query(`INSERT INTO harniqo.trial_jobs(organization_id,project_id,principal_id,experiment_id,ordinal,session_id,snapshot_id,run_id)
+    SELECT organization_id,project_id,principal_id,$2,1,session_id,input_snapshot_id,id FROM harniqo.runs WHERE id=$1`,[id,eid]);
+  return async()=>{
+    const c=await owner.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[org,actor]);
+      const {rows}=await c.query(`SELECT harniqo.experiment_execution($1,$2) AS progress,
+        harniqo.run_execution_reference($3) AS ref, finalized_at FROM harniqo.workbench_budget_reservations WHERE run_id=$3`,[project,eid,id]);
+      assert.equal(rows[0].progress.items.length,1);
+      const item=rows[0].progress.items[0];
+      assert.equal(item.run_id,id);
+      assert.equal(item.retry.attempt_id,rows[0].ref.attempt_id);
+      assert.equal(rows[0].finalized_at===null,rows[0].progress.state==='running');
+      assert.ok(Number.isSafeInteger(item.retry.first_environment_ms));
+      return item;
+    } finally {await c.query('ROLLBACK');c.release();}
+  };
+}
+
 type Setup = {
   owner: Pool; runner: Pool; scope: { organizationId: string; projectId: string; executionTargetId: string; platformEpoch: string };
   poolId: string; runtimeInstanceId: string; configurationSha256: string; sessionId: string;
@@ -71,10 +107,25 @@ export async function verifyDispatchRecovery(env: Setup) {
   // Missing start authority is positive evidence that this second Run cannot have obtained its executable input.
   assert.equal(await claim(),null);
   const unstarted=await env.submit();
-  const pending=await claim();
+  const read=await retryFixture(owner,unstarted.run_id,epoch);
+  const oldKey=randomUUID();
+  const pending=await claim(oldKey);
   assert.ok(pending);
   await owner.query("UPDATE harniqo.runner_assignments SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[pending.id]);
   await reconcileRunnerAssignments(runner,epoch);
+  const queued=await read();
+  assert.equal(queued.state,'queued');
+  assert.equal(queued.retry.reason,'never_authorized');
+  await reconcileRunnerAssignments(runner,epoch);
+  await assert.rejects(claim(oldKey),denied('HQ410'));
+  const retry=await claim();
+  assert.ok(retry && retry.binding.lease_generation>pending.binding.lease_generation);
+  await reconcileRunnerAssignments(runner,epoch);
+  assert.equal((await read()).state,'provisioning');
+  await owner.query("UPDATE harniqo.runner_assignments SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[retry.id]);
+  await reconcileRunnerAssignments(runner,epoch);
   assert.equal((await env.history(unstarted.run_id)).run.state,'failed');
+  assert.deepEqual((await read()).retry,queued.retry);
+  assert.equal(await claim(),null);
   await assert.rejects(readAssignmentInput(...args,pending.id,pending.binding),denied('HQ410'));
 }

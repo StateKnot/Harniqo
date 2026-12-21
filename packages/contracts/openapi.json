@@ -17487,6 +17487,9 @@
                 "type": "null"
               }
             ]
+          },
+          "retry_undispatched": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18104,6 +18107,35 @@
                       "type": "null"
                     }
                   ]
+                },
+                "retry": {
+                  "type": "object",
+                  "properties": {
+                    "first_attempt_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    "attempt_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    "reason": {
+                      "enum": [
+                        "never_authorized",
+                        "not_dispatched"
+                      ]
+                    },
+                    "first_environment_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "first_attempt_id",
+                    "attempt_id",
+                    "reason",
+                    "first_environment_ms"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

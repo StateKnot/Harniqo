@@ -108,13 +108,27 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   </>;
 }
 
+function TrialExecution({item}:{item:TrialStatus}) {
+  const {run_id,attempt_id,retry,state,issue}=item;
+  return <td>{states[state]}
+    {state!=='incompatible' && issue && <div>{reasons.get(issue)??issue}</div>}
+    {run_id && <details>
+      <summary>{retry?'第 2 次尝试 · 查看首次结果':'运行标识'}</summary>
+      <p>Run {run_id}</p>
+      {retry?<><p>首次 · {retry.reason==='not_dispatched'?'已确认未下发':'到期前未获启动授权'} · 环境占用 {retry.first_environment_ms} 毫秒</p>
+        <p>首次 Attempt {retry.first_attempt_id}</p><p>重试 Attempt {retry.attempt_id}</p></>
+        :attempt_id && <p>Attempt {attempt_id}</p>}
+    </details>}
+  </td>;
+}
+
 function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentProgress|undefined}) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'>('all');
   const [page,setPage]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
   const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
-    filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
+    filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
   const current=Math.max(0,Math.min(page,ranges.length-1));
   return <section className="experiment-matrix">
@@ -124,6 +138,8 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
     <p>实验 ID · {draft.experiment_id}</p>
     <p>清单 SHA-256 · {plan.sha256}</p>
     <p>空初始记忆 · 最大并发 {draft.concurrency} / 平台上限 {budget.concurrent_limit} · 实验最多 {draft.max_runs} 次运行</p>
+    <p>{draft.retry_undispatched?'远程 Runner 确认未下发时最多重试一次，沿用同一运行和预算。':'未启用自动重试。'}
+      {progress && draft.retry_undispatched && ' 已重试 '+progress.items.filter(t=>t.retry).length+' 项。'}</p>
     <p>预检时剩余次数 · 项目 {budget.project_remaining} · 组织 {budget.organization_remaining}</p>
     {budget.spend?<p>预计预留 {budget.spend.planned_hold} {budget.spend.currency} · 可用 {budget.spend.remaining}
       {' · 实验金额上限 '+(draft.max_spend??'沿用项目预算')}。预留金额不代表最终账单。</p>:<p>项目未设置金额预留。实际费用未知。</p>}
@@ -146,6 +162,7 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
+      {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
       {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
     {!rows.length?<p>没有匹配项。</p>:<>
@@ -157,15 +174,7 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
           <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
           <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
-          {progress&&<td>{states[progress.items[t.ordinal-1]!.state]}
-            {!t.issues.length && progress.items[t.ordinal-1]!.issue&&<div>
-              {reasons.get(progress.items[t.ordinal-1]!.issue!)??progress.items[t.ordinal-1]!.issue}
-            </div>}
-            {progress.items[t.ordinal-1]!.run_id&&<details><summary>运行标识</summary>
-              <p>Run {progress.items[t.ordinal-1]!.run_id}</p>
-              <p>Attempt {progress.items[t.ordinal-1]!.attempt_id??'待分配'}</p>
-            </details>}
-          </td>}
+          {progress&&<TrialExecution item={progress.items[t.ordinal-1]!}/>}
         </tr>)}</tbody>
       </table>
     </>}
@@ -225,6 +234,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const [repetitions,repeat]=useState(3);
   const [purpose,choose]=useState<ExperimentDraft['purpose']>('exploratory');
   const [approval,requireAll]=useState(false);
+  const [retry,setRetry]=useState(false);
   const [concurrency,limit]=useState(1);
   const [runs,setRuns]=useState('');
   const [amount,setAmount]=useState('');
@@ -259,6 +269,8 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
       </select></label>
       <label><input type="checkbox" checked={approval} onChange={e=>requireAll(e.currentTarget.checked)}/> 所有任务都要求支持人工审批</label>
       <p>默认保留任务自身的审批要求，工具调用不会自动批准。</p>
+      <label><input type="checkbox" checked={retry} onChange={e=>setRetry(e.currentTarget.checked)}/> 确认未下发时自动重试一次</label>
+      <p>仅适用于远程 Runner。执行情况不明时不会重发。两次环境占用分别计量。</p>
       <div className="comparison-grid">
         <label>重复次数<input type="number" min="1" max="100" value={repetitions||''} onChange={e=>repeat(Number(e.currentTarget.value))}/></label>
         <label>最大并发<input type="number" min="1" max="4096" value={concurrency||''} onChange={e=>limit(Number(e.currentTarget.value))}/></label>
@@ -279,7 +291,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
     {!valid&&sessions.length>0&&count<=4096&&<p role="alert">请检查次数、金额或填写完整的估算参数。</p>}
     <button type="button" disabled={!valid||busy} onClick={()=>void act({action:'preview',projectId,draft:{
       dataset_id:version.id,session_ids:sessions,repetitions,concurrency,purpose,require_approval:approval,
-      max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
+      ...(retry?{retry_undispatched:true}:{}),max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
     {current&&<>
       <Matrix plan={current} key={current.sha256}/>
       <p>确认后固定全部试验和版本。此步骤不启动运行。</p>

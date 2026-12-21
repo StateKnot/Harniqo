@@ -209,6 +209,7 @@ export const validDatasetPage=contractValidator<DatasetPage>('DatasetPage');
 export const validDatasetDetail=contractValidator<DatasetDetail>('DatasetDetail');
 export const validDatasetPreview=contractValidator<DatasetPreview>('DatasetPreview');
 export type ExperimentDraft={
+  retry_undispatched?:boolean;
   experiment_id:string;dataset_id:string;session_ids:string[];repetitions:number;concurrency:number;
   purpose:'baseline'|'exploratory'|'reliability';require_approval:boolean;max_runs:number;max_spend:string|null;
   estimate:{input_tokens:number;output_tokens:number;seconds:number}|null;
@@ -247,6 +248,7 @@ export type ExperimentProgress={
   experiment_id:string;sha256:string;revision:number;can_control:boolean;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
   items:{ordinal:number;state:ComparisonProgress['items'][number]['state']|'incompatible';
+    retry?:{first_attempt_id:string;attempt_id:string;reason:'never_authorized'|'not_dispatched';first_environment_ms:number};
     session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null}[];
 };
 export const validExperimentCommand=contractValidator<ExperimentCommand>('ExperimentCommand');
