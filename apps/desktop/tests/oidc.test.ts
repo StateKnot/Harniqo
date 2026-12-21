@@ -81,6 +81,7 @@ for (const { name, signatureValid } of loginCases) test(name, async t => {
     const redirect = new URL(authorizationUrl.searchParams.get('redirect_uri') ?? '');
     assert.equal(redirect.hostname, '127.0.0.1');
     assert.equal(redirect.protocol, 'http:');
+    if (signatureValid) assert.equal(redirect.port, '10098');
     assert.equal(redirect.pathname, '/oauth/callback');
     redirect.searchParams.set('code', 'wrong-code');
     redirect.searchParams.set('state', 'wrong-state');
@@ -94,7 +95,7 @@ for (const { name, signatureValid } of loginCases) test(name, async t => {
   const login = signIn({ issuer, client_id: clientId, required_scopes: ['openid', 'profile'] }, url => {
     browserActivity = browse(url);
     return browserActivity;
-  }, AbortSignal.timeout(5000));
+  }, AbortSignal.timeout(5000), fetch, signatureValid ? 10098 : 0);
 
   if (signatureValid) {
     assert.deepEqual(await login, {

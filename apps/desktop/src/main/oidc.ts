@@ -56,6 +56,7 @@ export async function browserAuthorization(
   openBrowser: (url: string) => Promise<void>,
   signal: AbortSignal,
   callbackPath = '/oauth/callback',
+  loginPort = 0,
 ): Promise<{ parameters: URLSearchParams; redirectUri: string }> {
   const state = oauth.generateRandomState();
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 5000 });
@@ -65,7 +66,7 @@ export async function browserAuthorization(
   try {
     signal.throwIfAborted();
     const mcp=callbackPath.startsWith('/oauth/mcp/');
-    for (let port=mcp?10078:0; ;port++) {
+    for (let port=mcp?10078:loginPort; ;port++) {
       try {
         server.listen({host:loopbackHost,port,signal});
         await once(server,'listening',{signal});
@@ -127,6 +128,7 @@ export async function signIn(
   openBrowser: (url: string) => Promise<void>,
   signal: AbortSignal,
   fetchIdentity: typeof fetch = fetch,
+  loginPort = 0,
 ): Promise<LoginSession> {
   const expiry = AbortSignal.timeout(180_000);
   const attempt = AbortSignal.any([signal, expiry]);
@@ -163,7 +165,7 @@ export async function signIn(
     authorizationUrl.searchParams.set('code_challenge_method', 'S256');
 
     stage = 'oidc_callback_failed';
-    const { parameters, redirectUri } = await browserAuthorization(provider, client, authorizationUrl, openBrowser, attempt);
+    const { parameters, redirectUri } = await browserAuthorization(provider, client, authorizationUrl, openBrowser, attempt, undefined, loginPort);
 
     stage = 'oidc_token_rejected';
     const response = await oauth.authorizationCodeGrantRequest(

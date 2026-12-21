@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。在线快照、执行端重新部署和定时完整业务演练仍待完成。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。已提供[全站业务恢复演练](#全站业务恢复演练)的宣告、业务检查与计时。在线快照、执行端重新部署和定时完整业务演练仍待完成。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -143,7 +143,7 @@ systemctl list-timers 'harniqo-backup-*'
 
 ## 离线恢复
 
-切断旧站点和旧执行端的写入权限，记录灾难时间。恢复机隔离网络，按回执取回匹配版本安装包、仓库口令与密钥保管记录。使用独立台账核准的回执，按回执中的 identity 和 database 分别设置 MODE 与 DATABASE_SHA。将 NEW 设为 0700 私有父目录下尚不存在的目标。
+切断旧站点和旧执行端的写入权限，记录灾难时间。演练时先[宣告恢复](#全站业务恢复演练)并保管声明摘要，再还原数据。恢复机隔离网络，按回执取回匹配版本安装包、仓库口令与密钥保管记录。使用独立台账核准的回执，按回执中的 identity 和 database 分别设置 MODE 与 DATABASE_SHA。将 NEW 设为 0700 私有父目录下尚不存在的目标。
 
 ```bash
 "${vault[@]}" recover "$receipt" "$NEW"
@@ -194,3 +194,49 @@ authority=(python3 -B deploy/private/recovery_authority.py --volume "$DATABASE_V
 `"${vault[@]}" retain` 仅预览。默认建议保留最近 2 天全部快照、30 个日点、12 个月点以及 hold 标记的快照。逐站核对独立回执、可用恢复点、保留义务和存储侧不可变副本，审批后才可用 `retain --apply` 移除过期快照引用。未自动执行 prune。不要把快照 ID 已改变的记录沿用为原回执。
 
 按[原始基线](../../docs/operations/ACCEPTANCE-BASELINE.md)在上线前、每月和破坏性迁移或恢复策略变更后做完整演练。计时从宣告恢复起到登录、查询、文件、提交与评分通过，保留丢失窗口和受影响清单。回执时间只说明采集起点，不能证明 RPO 或 RTO 达标。
+
+## 全站业务恢复演练
+
+由独立的 macOS 或 Linux 运维工作站运行[业务演练程序](../../apps/desktop/scripts/recovery-drill.mjs)。适用于自有身份与外部 OIDC。定时归档检查不会代替以下操作。只在获批的隔离恢复站点使用，禁止将恢复站与原站同时接入生产写路径。演练会真实创建一个实验、发出一条指令并评分，使用专用账号、项目和已批准的模型额度。
+
+**灾前准备**　在工作站准备对应版本源码、锁定依赖和 Node.js 24.22.1。使用受信 CA，确保工作站和站点使用同步的 UTC 时钟。预先保存下列核准信息到独立保管位置。文件由当前账号独占，目录 0700，输入文件 0600。命令从源码根目录运行。
+
+```bash
+set -euo pipefail
+umask 077
+(cd apps/desktop && node_modules/.bin/tsc -p tsconfig.main.json --outDir .state/drill)
+drill=(node apps/desktop/scripts/recovery-drill.mjs)
+```
+
+**宣告恢复**　在首次还原数据之前运行。FAULT 是实际故障时间，使用 UTC 的 YYYY-MM-DDTHH:mm:ss.sssZ。receipt 为站外核准的精确快照回执。DRILL 指向私有物理父目录下尚不存在的新路径。把输出的摘要独立保管，原目录和摘要保留到演练结束。禁止通过重新宣告缩短时间。
+
+```bash
+SEAL=$("${drill[@]}" declare "$DRILL" "$receipt" "$FAULT")
+printf '%s\n' "$SEAL"
+```
+
+执行[离线恢复](#离线恢复)与[授权隔离](#隔离旧执行端并绑定恢复卷)。保留 activated.json。按原站版本启动恢复站，重新授权执行端，核对旧写者已停止，恢复受控模型路由、评分执行槽和预算。准备同一项目下新的演练根会话。只允许演练工作站向经过核对的恢复站访问业务接口。
+
+**演练输入**　TARGET 是平铺的 JSON 对象，字段如下。UUID 与 SHA-256 均用小写。摘要按原始字节计算，文本使用 UTF-8，不增删换行。
+
+| 字段 | 来源与约束 |
+| --- | --- |
+| api、epoch | 独立核准的新站工作台 HTTPS origin，例如 `https://restore.example.invalid:10051`，不含尾斜线。新 epoch 必须匹配启用报告。HTTP 发现端口不接收凭据。 |
+| issuer、clientId、subjectSha256 | 核准的身份服务 issuer、桌面公开客户端 ID 和演练账号 sub 的 SHA-256。程序复用桌面 PKCE 登录，只在本机回环 10098 接收回调。 |
+| organization、project | 演练账号有读写授权的原组织、项目 UUID。 |
+| run、session、replySha256 | 灾前独立留存的已成功互动 Run UUID、所属会话 UUID、完整回复文本摘要。 |
+| artifact、bytes、fileSha256 | 同一 Run 的已发布文件 UUID、原始字节数和摘要。选择非空且不超过 8 MiB 的探针文件。另按基线验证全量数据。 |
+| dataset、datasetSha256 | 已保存的数据集版本 UUID 和版本摘要。只含一条无需审批、无需二次裁判的 exact_text 任务，评分器版本须可用。 |
+| root、deployment、configurationSha256 | 恢复后专用根会话 UUID、目标部署 UUID 和核准的配置摘要。用新会话，避免复用历史互动状态。 |
+| maxSpend | 核准的非负十进制金额字符串。仅按次数计额的演练可显式填 JSON null。始终限制一个候选、一次重复、最多一次运行。 |
+
+IMPACT 为独立核账的 JSON 对象。point 和 fault 对应回执 UUID 和故障时间，inventorySha256 指向完整对账清单摘要，affected 是受影响对象的脱敏标识数组。firstMissing 和 lastMissing 为实际缺失记录的最早及最晚 UTC 时间。已确认无丢失时使用空数组和两个 null。无法确认时应保留未完成状态。程序检查时间范围和关联，清单真实性与完整性由独立核账确认。
+
+**业务检查**　在独占终端运行并使用本机浏览器登录。不要转发或记录临时登录链接。完成耗时包含恢复、重新授权、人工核账及登录等待。
+
+```bash
+"${drill[@]}" verify "$DRILL" "$SEAL" "$RECEIPTS/activated.json" "$TARGET" "$IMPACT"
+```
+
+- 成功时生成 report.json，含五步完成时间、历史回复与下载摘要、执行与评分关联、缺失清单和时间指标。rpoMs 从采集开始算到故障，rtoMs 从宣告算到新运行的归档评分核对完成。退出码 0 表示业务及两个时间指标通过，2 表示业务恢复但至少一项时间超标。数据规模、链路带宽、独立故障域、所有受保护数据和现场证据仍需按 AC-24 单独核对。
+- 退出码 1 表示检查未完成或失败。查看私有目录的 failure-*.json 中最后阶段，先排查原因。单轮等待受令牌有效期及 15 分钟上限约束。超时不代表远端已取消。断线后使用原目录、原摘要和同一目标文件再次执行 verify。程序重新登录和检查历史，沿用第一次生成的实验 ID、清单摘要和请求键。已启动的实验只查询执行进度，禁止通过删除目录重复发起。已生成报告时拒绝覆盖。
