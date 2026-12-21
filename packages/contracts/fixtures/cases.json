@@ -10804,6 +10804,224 @@
         "items": []
       },
       "expected_keyword": "maximum"
+    },
+    {
+      "id": "valid-RunnerVerificationClaim",
+      "schema": "RunnerVerificationClaim",
+      "instance": {
+        "build_id": "fixture",
+        "request_id": "00000000-0000-4000-8000-000000000035",
+        "resource_id": "00000000-0000-4000-8000-000000000013"
+      },
+      "valid": true
+    },
+    {
+      "id": "valid-RunnerVerificationRead",
+      "schema": "RunnerVerificationRead",
+      "instance": {
+        "build_id": "fixture"
+      },
+      "valid": true
+    },
+    {
+      "id": "valid-RunnerVerificationLease",
+      "schema": "RunnerVerificationLease",
+      "instance": {
+        "owner": {
+          "kind": "verification_attempt",
+          "trial_id": "00000000-0000-4000-8000-000000000023",
+          "verification_attempt_id": "00000000-0000-4000-8000-000000000034"
+        },
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "broker_lease": {
+          "purpose": "assignment",
+          "claims": {
+            "resource_id": "00000000-0000-4000-8000-000000000013",
+            "template_id": "hermes-slot-a",
+            "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "00000000-0000-4000-8000-000000000008",
+            "attempt_id": "00000000-0000-4000-8000-000000000034",
+            "generation": 1,
+            "recovery_generation": 1,
+            "issued_at": 1800000000,
+            "expires_at": 1800000020,
+            "signature": "3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact_sha256": null
+      },
+      "valid": true
+    },
+    {
+      "id": "valid-RunnerVerificationMaterial",
+      "schema": "RunnerVerificationMaterial",
+      "instance": {
+        "owner": {
+          "kind": "verification_attempt",
+          "trial_id": "00000000-0000-4000-8000-000000000023",
+          "verification_attempt_id": "00000000-0000-4000-8000-000000000034"
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "version_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "verifier_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "success_condition": "match",
+        "kind": "exact_text",
+        "verifier": {
+          "kind": "exact_text",
+          "expected": "ok"
+        },
+        "output": "ok",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": null
+      },
+      "valid": true
+    },
+    {
+      "id": "wrong-owner-RunnerVerificationMaterial",
+      "schema": "RunnerVerificationMaterial",
+      "instance": {
+        "owner": {
+          "kind": "agent_attempt",
+          "run_id": "00000000-0000-4000-8000-000000000004",
+          "attempt_id": "00000000-0000-4000-8000-000000000005"
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "version_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "verifier_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "success_condition": "match",
+        "kind": "exact_text",
+        "verifier": {
+          "kind": "exact_text",
+          "expected": "ok"
+        },
+        "output": "ok",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": null
+      },
+      "valid": false,
+      "expected_keyword": "const"
+    },
+    {
+      "id": "additionalProperties-RunnerVerificationMaterial",
+      "schema": "RunnerVerificationMaterial",
+      "instance": {
+        "owner": {
+          "kind": "verification_attempt",
+          "trial_id": "00000000-0000-4000-8000-000000000023",
+          "verification_attempt_id": "00000000-0000-4000-8000-000000000034"
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "version_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "verifier_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "success_condition": "match",
+        "kind": "exact_text",
+        "verifier": {
+          "kind": "exact_text",
+          "expected": "ok"
+        },
+        "output": "ok",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": null,
+        "object_key": "not-allowed"
+      },
+      "valid": false,
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "wrong-kind-RunnerVerificationMaterial",
+      "schema": "RunnerVerificationMaterial",
+      "instance": {
+        "owner": {
+          "kind": "verification_attempt",
+          "trial_id": "00000000-0000-4000-8000-000000000023",
+          "verification_attempt_id": "00000000-0000-4000-8000-000000000034"
+        },
+        "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+        "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+        "version_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "verifier_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "success_condition": "match",
+        "kind": "artifact_sha256",
+        "verifier": {
+          "kind": "exact_text",
+          "expected": "ok"
+        },
+        "output": "ok",
+        "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": null
+      },
+      "valid": false,
+      "expected_keyword": "const"
+    },
+    {
+      "id": "valid-RunnerVerificationComplete",
+      "schema": "RunnerVerificationComplete",
+      "instance": {
+        "build_id": "fixture",
+        "proof": {
+          "resource_id": "00000000-0000-4000-8000-000000000013",
+          "template_id": "hermes-slot-a",
+          "configuration_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "workspace_id": "00000000-0000-4000-8000-000000000008",
+          "attempt_id": "00000000-0000-4000-8000-000000000034",
+          "generation": 1,
+          "recovery_generation": 1,
+          "confirmed_at": 1800000015,
+          "method": "libvirt_destroy_then_absent",
+          "signature": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "report": {
+          "result": {
+            "verification_attempt_id": "00000000-0000-4000-8000-000000000034",
+            "trial_id": "00000000-0000-4000-8000-000000000023",
+            "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+            "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+            "input_artifact_sha256s": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "outcome": "passed",
+            "score": 1,
+            "evidence_file_ids": []
+          },
+          "reason": "matched"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "required-RunnerVerificationComplete",
+      "schema": "RunnerVerificationComplete",
+      "instance": {
+        "build_id": "fixture",
+        "report": {
+          "result": {
+            "verification_attempt_id": "00000000-0000-4000-8000-000000000034",
+            "trial_id": "00000000-0000-4000-8000-000000000023",
+            "agent_attempt_id": "00000000-0000-4000-8000-000000000005",
+            "verifier_revision_id": "00000000-0000-4000-8000-000000000035",
+            "input_artifact_sha256s": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "outcome": "passed",
+            "score": 1,
+            "evidence_file_ids": []
+          },
+          "reason": "matched"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "required"
     }
   ]
 }

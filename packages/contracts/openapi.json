@@ -6558,6 +6558,212 @@
         },
         "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
       }
+    },
+    "/runner/v1/verifications:claim": {
+      "post": {
+        "operationId": "claimVerification",
+        "description": "Claim a single-use grading slot. Replay the request ID and resource after an uncertain response.",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerVerificationClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerVerificationLease"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No eligible verification"
+          }
+        }
+      }
+    },
+    "/runner/v1/verifications/{verification_attempt_id}/material": {
+      "post": {
+        "operationId": "materialVerification",
+        "description": "Read private grading material during the active scoring lease.",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerVerificationRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerVerificationMaterial"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "verification_attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/verifications/{verification_attempt_id}/artifact": {
+      "post": {
+        "operationId": "artifactVerification",
+        "description": "Read only the pinned candidate artifact. Discard partial responses.",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerVerificationRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "verification_attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
+    },
+    "/runner/v1/verifications/{verification_attempt_id}/complete": {
+      "post": {
+        "operationId": "completeVerification",
+        "description": "Submit a grading report with signed Broker stop evidence. Replay the identical pair on transport failure.",
+        "security": [
+          {
+            "RunnerMTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerVerificationComplete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "verification_attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6786,24 +6992,7 @@
             "additionalProperties": false
           },
           {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "const": "verification_attempt"
-              },
-              "trial_id": {
-                "$ref": "#/components/schemas/Identifier"
-              },
-              "verification_attempt_id": {
-                "$ref": "#/components/schemas/Identifier"
-              }
-            },
-            "required": [
-              "kind",
-              "trial_id",
-              "verification_attempt_id"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/VerificationOwner"
           }
         ]
       },
@@ -18800,6 +18989,320 @@
           "usage",
           "estimates",
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "VerificationOwner": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "verification_attempt"
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "verification_attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "kind",
+          "trial_id",
+          "verification_attempt_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVerificationClaim": {
+        "type": "object",
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "resource_id": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "build_id",
+          "request_id",
+          "resource_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVerificationLease": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "$ref": "#/components/schemas/VerificationOwner"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ProjectScope"
+          },
+          "verifier_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "broker_lease": {
+            "$ref": "#/components/schemas/WorkspaceVmLease"
+          },
+          "agent_attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "output_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "artifact_sha256": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "scope",
+          "verifier_revision_id",
+          "broker_lease",
+          "agent_attempt_id",
+          "output_sha256",
+          "artifact_sha256"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVerificationRead": {
+        "type": "object",
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          }
+        },
+        "required": [
+          "build_id"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerVerificationMaterial": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "$ref": "#/components/schemas/VerificationOwner"
+          },
+          "agent_attempt_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "verifier_revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "version_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "verifier_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "success_condition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S"
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 262144
+          },
+          "output_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "kind": {
+            "enum": [
+              "exact_text",
+              "artifact_sha256"
+            ]
+          },
+          "verifier": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "exact_text"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384
+                  }
+                },
+                "required": [
+                  "kind",
+                  "expected"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "artifact_sha256"
+                  },
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 180,
+                    "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                  },
+                  "sha256": {
+                    "$ref": "#/components/schemas/Sha256"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "filename",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "artifact": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 180,
+                    "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                  },
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 67108864
+                  },
+                  "sha256": {
+                    "$ref": "#/components/schemas/Sha256"
+                  }
+                },
+                "required": [
+                  "filename",
+                  "size_bytes",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "agent_attempt_id",
+          "verifier_revision_id",
+          "version_sha256",
+          "verifier_sha256",
+          "success_condition",
+          "output",
+          "output_sha256",
+          "kind",
+          "verifier",
+          "artifact"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "exact_text"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "verifier": {
+                  "properties": {
+                    "kind": {
+                      "const": "exact_text"
+                    }
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "verifier": {
+                  "properties": {
+                    "kind": {
+                      "const": "artifact_sha256"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "RunnerVerificationComplete": {
+        "type": "object",
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/WorkspaceVmStoppedProof"
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "enum": [
+                  "matched",
+                  "text_mismatch",
+                  "artifact_missing",
+                  "artifact_mismatch",
+                  "VERIFIER_VERSION_MISMATCH",
+                  "VERIFIER_MATERIAL_MISMATCH",
+                  "VERIFIER_UNSUPPORTED",
+                  "OUTPUT_INTEGRITY",
+                  "ARTIFACT_INTEGRITY",
+                  "VERIFIER_UNAVAILABLE"
+                ]
+              },
+              "result": {
+                "$ref": "#/components/schemas/VerificationResult"
+              }
+            },
+            "required": [
+              "reason",
+              "result"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "build_id",
+          "proof",
+          "report"
         ],
         "additionalProperties": false
       }

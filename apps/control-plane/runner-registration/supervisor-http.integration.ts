@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { request } from 'node:https';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -90,7 +91,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       await assets.put(...args);
       if (++writes===1) throw new ObjectStoreError('unavailable');
     }};
-    server=createRunnerApi({db:runner,assets:unreliable,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    const brokerKey=randomBytes(32);
+    const vmKeys=new Map([[createHash('sha256').update(brokerKey).digest('hex'),brokerKey]]);
+    server=createRunnerApi({db:runner,vmKeys,assets:unreliable,authority,tls:{cert,key},platform:env.platform,pollMs:300});
     const receipts:string[]=[];
     server.addHook('onSend',async (req,reply,payload)=>{
       if (req.url==='/runner/v1/events:batch' && reply.statusCode===200) {
@@ -394,7 +397,28 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     assert.equal(starts,2);
     const events=await owner.query("SELECT platform->'payload'->>'state' AS state FROM harniqo.run_events WHERE run_id=$1 ORDER BY seq",[run_id]);
     assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
-    await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
+    const gradingKey=join(env.temp,'grading.key');
+    const gradingCsr=execFileSync(openssl,['req','-new','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256',
+      '-nodes','-subj','/CN=Runner','-keyout',gradingKey],{timeout:5000,stdio:['ignore','pipe','ignore']});
+    const gradingLeaf=await authority.issue(randomUUID(),gradingCsr.toString());
+    const credentials={cert:gradingLeaf.certificatePem,key:await readFile(gradingKey),ca:cert};
+    const grading={key:brokerKey,fp:gradingLeaf.fingerprint,policy:runnerPolicyId(env.platform),
+      post:(path:string,body:object,status:number)=>new Promise<unknown>((resolve,reject)=>{
+        const requestHttp=request('https://127.0.0.1:10069/runner/v1/verifications'+path,{
+          ...credentials,agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(5000),
+        },response=>{
+          const chunks:Buffer[]=[];
+          response.on('data',chunk=>chunks.push(chunk)).on('error',reject).on('end',()=>{
+            try {
+              assert.equal(response.statusCode,status,path);
+              assert.equal(response.headers['cache-control'],'no-store');
+              resolve(status===204 ? null : JSON.parse(Buffer.concat(chunks).toString()));
+            } catch (error) { reject(error); }
+          });
+        });
+        requestHttp.on('error',reject).end(JSON.stringify(body));
+      })};
+    await verifyDispatchRecovery({owner,runner,grading,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
       fresh:async()=>{
         const sid=randomUUID(),runtime=randomUUID(),snapshot=randomUUID();
         await provision(sid,runtime,snapshot);

@@ -107,6 +107,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('owner',jsonb_build_object('kind','verification_attempt','trial_id',v.trial_id,
     'verification_attempt_id',v.id),'scope',jsonb_build_object('organization_id',v.organization_id,'project_id',v.project_id),
+    'agent_attempt_id',v.agent_attempt_id,'output_sha256',v.output_sha256,'artifact_sha256',v.artifact_sha256,
     'verifier_revision_id',slot.revision_id,'_broker',jsonb_build_object('issuer',slot.issuer_id,
     'purpose','assignment','claims',lease.claims));
 END $$;
@@ -144,7 +145,7 @@ BEGIN
      OR jsonb_typeof(proof->'confirmed_at') IS DISTINCT FROM 'number'
      OR (proof->>'confirmed_at')::bigint NOT BETWEEN (l.claims->>'issued_at')::bigint-5 AND floor(extract(epoch FROM clock_timestamp()))::bigint+5
      OR (l.stop_proof IS NOT NULL AND l.stop_proof<>proof)
-     OR ((proof->>'method'='libvirt_absent_without_dispatch' OR (proof->>'confirmed_at')::bigint>(l.claims->>'expires_at')::bigint
+     OR (l.finished_at IS NULL AND (proof->>'method'='libvirt_absent_without_dispatch' OR (proof->>'confirmed_at')::bigint>(l.claims->>'expires_at')::bigint
        OR NOT EXISTS(SELECT FROM harniqo.verification_slots WHERE resource_id=l.resource_id AND enabled))
        AND report#>>'{result,outcome}' IS DISTINCT FROM 'verifier_error') THEN
     RAISE EXCEPTION 'grading_stop_mismatch' USING ERRCODE='HQ409';

@@ -150,7 +150,7 @@ export async function loadWorkbench(
         AND to_regprocedure('harniqo.claim_preparation(uuid,uuid,uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.bind_prepared_vm(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.bind_prepared_vm_base(uuid,uuid,jsonb)') IS NOT NULL
-        AND to_regclass('harniqo.verification_attempts') IS NOT NULL
+        AND to_regclass('harniqo.verification_leases') IS NOT NULL
         AND to_regprocedure('harniqo.next_harbor(uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.input_snapshots') IS NOT NULL
         AND to_regclass('harniqo.workbench_uploads') IS NOT NULL

@@ -207,24 +207,7 @@
           "additionalProperties": false
         },
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "verification_attempt"
-            },
-            "trial_id": {
-              "$ref": "#/$defs/Identifier"
-            },
-            "verification_attempt_id": {
-              "$ref": "#/$defs/Identifier"
-            }
-          },
-          "required": [
-            "kind",
-            "trial_id",
-            "verification_attempt_id"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/VerificationOwner"
         }
       ]
     },
@@ -12221,6 +12204,320 @@
         "usage",
         "estimates",
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "VerificationOwner": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "verification_attempt"
+        },
+        "trial_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "verification_attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "kind",
+        "trial_id",
+        "verification_attempt_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVerificationClaim": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "request_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "build_id",
+        "request_id",
+        "resource_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVerificationLease": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/VerificationOwner"
+        },
+        "scope": {
+          "$ref": "#/$defs/ProjectScope"
+        },
+        "verifier_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "broker_lease": {
+          "$ref": "#/$defs/WorkspaceVmLease"
+        },
+        "agent_attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "artifact_sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Sha256"
+            }
+          ]
+        }
+      },
+      "required": [
+        "owner",
+        "scope",
+        "verifier_revision_id",
+        "broker_lease",
+        "agent_attempt_id",
+        "output_sha256",
+        "artifact_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVerificationRead": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "required": [
+        "build_id"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerVerificationMaterial": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/VerificationOwner"
+        },
+        "agent_attempt_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "verifier_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "version_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "verifier_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "success_condition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "\\S"
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "kind": {
+          "enum": [
+            "exact_text",
+            "artifact_sha256"
+          ]
+        },
+        "verifier": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "exact_text"
+                },
+                "expected": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384
+                }
+              },
+              "required": [
+                "kind",
+                "expected"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "artifact_sha256"
+                },
+                "filename": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 180,
+                  "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                },
+                "sha256": {
+                  "$ref": "#/$defs/Sha256"
+                }
+              },
+              "required": [
+                "kind",
+                "filename",
+                "sha256"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "artifact": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "filename": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 180,
+                  "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 67108864
+                },
+                "sha256": {
+                  "$ref": "#/$defs/Sha256"
+                }
+              },
+              "required": [
+                "filename",
+                "size_bytes",
+                "sha256"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "owner",
+        "agent_attempt_id",
+        "verifier_revision_id",
+        "version_sha256",
+        "verifier_sha256",
+        "success_condition",
+        "output",
+        "output_sha256",
+        "kind",
+        "verifier",
+        "artifact"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "exact_text"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verifier": {
+                "properties": {
+                  "kind": {
+                    "const": "exact_text"
+                  }
+                }
+              },
+              "artifact": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "verifier": {
+                "properties": {
+                  "kind": {
+                    "const": "artifact_sha256"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RunnerVerificationComplete": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "proof": {
+          "$ref": "#/$defs/WorkspaceVmStoppedProof"
+        },
+        "report": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "enum": [
+                "matched",
+                "text_mismatch",
+                "artifact_missing",
+                "artifact_mismatch",
+                "VERIFIER_VERSION_MISMATCH",
+                "VERIFIER_MATERIAL_MISMATCH",
+                "VERIFIER_UNSUPPORTED",
+                "OUTPUT_INTEGRITY",
+                "ARTIFACT_INTEGRITY",
+                "VERIFIER_UNAVAILABLE"
+              ]
+            },
+            "result": {
+              "$ref": "#/$defs/VerificationResult"
+            }
+          },
+          "required": [
+            "reason",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "build_id",
+        "proof",
+        "report"
       ],
       "additionalProperties": false
     }

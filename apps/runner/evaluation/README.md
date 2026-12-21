@@ -48,3 +48,16 @@ HARNIQO_TEST_HARBOR_PYTHON="$base/env/bin/python" node --test apps/control-plane
 ```
 
 未提供 `HARNIQO_TEST_HARBOR_PYTHON` 时会跳过进程交互测试。原生 Harness 联调、跨进程恢复、Linux 运行包与批测容量另行集中验收。
+
+## 独立评分
+
+迁移 091 中的版本 `c346725f-3f64-4444-b3c8-55727dadc009` 固定 [verifier.py](verifier.py) 的 SHA-256。修改程序须新增版本和镜像绑定，保留旧程序以复现旧实验。未固定评分程序的历史计划保持原样。只有使用匹配版本、执行成功且 Harbor 回执已确认的原生 Attempt 才进入评分。
+
+| 类型 | 通过 | 任务失败 | 评分异常 |
+| --- | --- | --- | --- |
+| `exact_text` | 去掉首尾空白后逐字相同，区分大小写 | 内容不匹配 | 输出摘要错误或夹带文件 |
+| `artifact_sha256` | 本次执行发布的同名文件摘要匹配预期 | 缺少文件或文件内容不符合预期 | 实际字节长度或摘要与已发布的元数据不符 |
+
+评分进程以 `python3 -I -B -S verifier.py` 启动。标准输入首行为含换行最多 4 MiB 的 UTF-8 JSON，内容遵循 `RunnerVerificationMaterial`。后面紧接已绑定文件的原始字节（最多 64 MiB），最后关闭写端。禁止传候选工作区、文件路径、凭据或对象存储定位符。标准输出只返回一份 `{result,reason}`。评分器校验程序、规则和输入摘要。通过记 1，任务失败记 0，`verifier_error` 不记分。未得到完整报告时，Runner 须按租约绑定报告 `VERIFIER_UNAVAILABLE`，保留停机证明。
+
+[Runner 接口](../../../packages/contracts/README.md#独立评分接口)只对专用身份开放。开发回归在本机隔离 Python 进程读取合成数据，使用真实数据库和受控签名。禁止通过本机子进程运行生产评分。专用虚拟机调度、无网络镜像、实际停机和回收仍待接入。

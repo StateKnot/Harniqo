@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { type ObjectStore, ObjectStoreError } from '../workbench-assets/object-store.ts';
 import { checkedBytes } from '../workbench-assets/store.ts';
 import { matchesLog, type NativeLog, validNativeText, validToolId, validToolName } from '../workbench-connector/event-protocol.ts';
+import {claimVerification,verificationMaterial,verificationArtifact,finishVerification} from './verification.ts';
 import { assignmentArtifacts } from './artifacts.ts';
 import { validArtifacts, validManifest, type ExecutionFile, FILE_MAX_BYTES } from '../workbench-connector/file-protocol.ts';
 import { TLSSocket } from 'node:tls';
@@ -50,6 +51,12 @@ type ProgressEvent = {type:string;payload:{text?:string;tool_call_id?:string;too
 const eventBatch = contractValidator<{events:ProgressEvent[];native_logs?:NativeLog[]}>('EventBatch');
 const batchReceipt = contractValidator('EventBatchReceipt');
 const validId = contractValidator<string>('Identifier');
+type VerificationRead = {build_id:string};
+const verificationClaim = contractValidator<VerificationRead & {request_id:string;resource_id:string}>('RunnerVerificationClaim');
+const verificationRead = contractValidator<VerificationRead>('RunnerVerificationRead');
+const verificationComplete = contractValidator<VerificationRead & {proof:VmStop;report:Parameters<typeof finishVerification>[3]}>('RunnerVerificationComplete');
+const validVerificationLease = contractValidator('RunnerVerificationLease');
+const validVerificationMaterial = contractValidator('RunnerVerificationMaterial');
 const validAssignment = contractValidator('Assignment');
 const validInput = contractValidator('RunnerAssignmentInput');
 const validPlatform = contractValidator<PlatformMetadata>('PlatformMetadata');
@@ -167,6 +174,35 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
       !body.native_logs.every((log,i)=>matchesLog(log,body.events[i]!)))) fail('VALIDATION_FAILED');
     const receipt=await commitRunnerEvents(db,peer(req),epoch,policy,body);
     return batchReceipt(receipt) ? receipt : fail('INTERNAL_ERROR');
+  });
+  const grading = (req:object, build:string) => ({runner:db,fp:peer(req),epoch,build,policy});
+  const verificationPath = '/runner/v1/verifications/:verification_attempt_id/';
+  const verificationId = (params:unknown) => id(params,'verification_attempt_id');
+  app.post('/runner/v1/verifications::claim', async (req,reply) => {
+    const body=req.body;
+    if (!verificationClaim(body)) fail('VALIDATION_FAILED');
+    const lease=await claimVerification(grading(req,body.build_id),body.request_id,body.resource_id,vmKeys);
+    if (!lease) return reply.code(204).send();
+    return validVerificationLease(lease) ? lease : fail('INTERNAL_ERROR');
+  });
+  app.post(verificationPath+'material', async req => {
+    if (!verificationRead(req.body)) fail('VALIDATION_FAILED');
+    const material=await verificationMaterial(grading(req,req.body.build_id),verificationId(req.params));
+    return validVerificationMaterial(material) ? material : fail('INTERNAL_ERROR');
+  });
+  app.post(verificationPath+'artifact', async (req,reply) => {
+    if (!verificationRead(req.body)) fail('VALIDATION_FAILED');
+    if (!assets) fail('UPSTREAM_UNAVAILABLE');
+    const controller=new AbortController();
+    reply.raw.once('close',()=>controller.abort());
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+    const stream=await verificationArtifact(grading(req,req.body.build_id),verificationId(req.params),assets,signal);
+    return reply.type('application/octet-stream').send(Readable.from(stream,{objectMode:false,signal}));
+  });
+  app.post(verificationPath+'complete', {bodyLimit:32768}, async req => {
+    const b=req.body;
+    if (!verificationComplete(b)) fail('VALIDATION_FAILED');
+    return finishVerification(grading(req,b.build_id),verificationId(req.params),b.proof,b.report,vmKeys);
   });
   let polling = 0;
   app.post('/runner/v1/assignments::claim', async (req, reply) => {

@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `090-harbor.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `092-verification-leases.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -532,3 +532,9 @@ An experiment may opt in to one remote Runner retry before dispatch. A VM requir
 Apply `089-experiment-usage.sql` after 088. The desktop reads the author's execution costs on demand. Operators continue using the existing [project settlement and adjustment commands](#project-spending-and-reconciliation). Submit all released attempts in a single statement, including the first attempt after a retry. Adjustments replace the current bill in reports while preserving prior evidence. Missing or partial bills never clear a hold.
 
 Each page carries a new timestamp and whole-experiment totals. Use the latest summary once, never sum summaries across pages. Prices come from frozen rate snapshots, grouped by currency, and estimates disappear when the corresponding Run settles. The execution ledger excludes storage and verification charges.
+
+### Independent grading
+
+Apply `091-verification.sql` and `092-verification-leases.sql` together after 090 with experiment admission paused. Back up grading versions, attempts, slots, leases and results together with experiment manifests and candidate assets. Existing unpinned plans do not acquire a new scoring rule.
+
+The [grading API](../../packages/contracts/README.md#独立评分接口) requires a separate enrolled Runner pool, dedicated Broker key and single-use workspace and resource IDs. Only the trusted provisioning operator can bind clean VM slots. Never share candidate disks or keys. Lease expiry does not prove the guest stopped. Keep unresolved resources reserved pending signed stop evidence. The VM provisioning and execution path is still under development. Leave grading slots unprovisioned on live installations until it is available.

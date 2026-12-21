@@ -6,7 +6,9 @@ import {signBrokerLease,verifyBrokerStop,type InternalBrokerLease,type VmKeys,ty
 
 export type GradingRunner={runner:Pool;fp:string;epoch:string;build:string;policy:string};
 type Owner={kind:'verification_attempt';verification_attempt_id:string;trial_id:string};
-type StoredLease={owner:Owner;scope:{organization_id:string;project_id:string};verifier_revision_id:string;_broker:InternalBrokerLease};
+type StoredLease={
+  owner:Owner;agent_attempt_id:string;output_sha256:string;artifact_sha256:string|null;
+  scope:{organization_id:string;project_id:string};verifier_revision_id:string;_broker:InternalBrokerLease};
 type Material={
   owner:Owner;agent_attempt_id:string;verifier_revision_id:string;version_sha256:string;verifier_sha256:string;
   kind:'exact_text'|'artifact_sha256';success_condition:string;

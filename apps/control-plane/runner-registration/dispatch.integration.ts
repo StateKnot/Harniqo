@@ -113,6 +113,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
 }
 
 type Setup = {
+  grading: Parameters<typeof verifyGrading>[4];
   owner: Pool; runner: Pool; scope: { organizationId: string; projectId: string; executionTargetId: string; platformEpoch: string };
   poolId: string; runtimeInstanceId: string; configurationSha256: string; sessionId: string;
   fresh():Promise<{runtime:string;submit():Promise<{run_id:string}>}>;
@@ -229,6 +230,6 @@ export async function verifyDispatchRecovery(env: Setup) {
   assert.equal(receipt.output_sha256,createHash('sha256').update(output).digest('hex'));
   assert.equal((await env.history(bound.runId)).output?.text,output);
   assert.doesNotMatch(JSON.stringify(receipt),/已完成/);
-  await verifyGrading(owner,bound.runId,bound.attemptId,{runner,fp,epoch,build,policy});
+  await verifyGrading(owner,bound.runId,bound.attemptId,{runner,fp,epoch,build,policy},env.grading);
   console.log(JSON.stringify({scope:'Harbor Runner result',outputVerified:true,receipt:receipt.schema_version}));
 }

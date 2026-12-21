@@ -290,3 +290,11 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 `billing.held` 包含执行中和待结算的预留，`pending_hold` 为其中待结算的部分。`amount`、`model` 和 `environment` 只计当前生效的结算单。更正后明细的 `previous_amount` 保存上一版金额。未设置金额策略的运行记为 `unpriced`，未生成运行的试验记为 `no_run`。金额以精确十进制字符串返回，`null` 表示没有对应记录，`"0"` 表示已记录为零。未结算估价按冻结价格和币种单列。
 
 `usage` 仅累计有记录的字段，总量用整数字符串，以免超过 JavaScript 安全整数上限。各字段的 `*_known` 表示记录覆盖的尝试数。环境时间来自已记录的分配与释放，单位为毫秒。`items[].attempts` 按租约代次保留首次和重试的用量及费用。此接口只覆盖执行阶段的模型和环境费用，独立评分和存储费用尚未接入。
+
+## 独立评分接口
+
+所有请求均通过 Runner mTLS 发送 POST。保留 `build_id`，不携带用户令牌。`verification_attempt_id` 独立于候选 Attempt 和 Trial。材料、答案及候选文件仅在有效租约下读取，禁止记录请求或响应正文。
+
+1. `/runner/v1/verifications:claim` 提交 `request_id` 和专用 `resource_id`。无可领任务返回 204。响应不确定时重用相同请求与资源。校验组织、项目、评分版本和 Broker 指派，保存租约中的身份、输出摘要和可空的文件摘要，以便材料交付中断时报告异常。
+2. `/runner/v1/verifications/{verification_attempt_id}/material` 读取冻结规则和候选输出。文件元数据存在时从同一路径的 `artifact` 读取原始字节。只提交构建标识。拒绝自选路径和对象键。传输中断必须丢弃不完整内容。
+3. `/runner/v1/verifications/{verification_attempt_id}/complete` 提交 `proof` 与 `report`。证据必须匹配资源、签发方、工作区、代次和评分身份。无下发证明、超期停机或资源已停用时只能首次写入评分异常。原样重放已提交的签名与报告返回原结果，更改内容会被拒绝。
