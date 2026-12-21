@@ -1,3 +1,5 @@
+import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
+import type { CreateExperiment,ExperimentDraft } from '@harniqo/client/runtime';
 import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
@@ -54,6 +56,8 @@ const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'drainin
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
+const validateExperimentDraft=contractValidator<ExperimentDraft>('ExperimentDraft');
+const validateCreateExperiment=contractValidator<CreateExperiment>('CreateExperiment');
 const validateDataset=contractValidator<DatasetImport>('DatasetImport');
 const validatePublishDataset=contractValidator<PublishDataset>('PublishDataset');
 const validatePreset=contractValidator<PublishComparisonPreset>('PublishComparisonPreset');
@@ -101,6 +105,9 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ExperimentManifest:contractValidator('ExperimentManifest'),
+  ExperimentPage:contractValidator('ExperimentPage'),
+  Experiment:contractValidator('Experiment'),
   EvaluationProjects:contractValidator('EvaluationProjects'),
   DatasetPage:contractValidator('DatasetPage'),
   DatasetDetail:contractValidator('DatasetDetail'),
@@ -466,6 +473,26 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/evaluation-projects',async(request,reply)=>{
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'EvaluationProjects',await evaluationProjects(db,principal(request),cursor,limit));
+  });
+  const experiments=projectRoute+'/experiments';
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(experiments,async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'ExperimentPage',await listExperiments(db,scopeFor(principal(request),request.params),cursor,limit));
+  });
+  server.get<{Params:RouteParams}>(experiments+'/:experimentId',async(request,reply)=>{
+    return sendContract(reply,'Experiment',await readExperiment(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId)));
+  });
+  server.post<{Params:RouteParams}>(experiments+'/preview',{bodyLimit:8192},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    idempotencyKey(request);
+    if(!validateExperimentDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'ExperimentManifest',await previewExperiment(db,scope,request.body,platform.platform_epoch));
+  });
+  server.post<{Params:RouteParams}>(experiments,{bodyLimit:8192},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validateCreateExperiment(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'Experiment',await createExperiment(db,scope,idempotencyKey(request),request.body,platform.platform_epoch));
   });
   const datasets=projectRoute+'/datasets';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(datasets,async(request,reply)=>{

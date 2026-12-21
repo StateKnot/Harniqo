@@ -10259,6 +10259,191 @@
         ],
         "next_cursor": null
       }
+    },
+    {
+      "id": "experiment-draft",
+      "schema": "ExperimentDraft",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null
+      }
+    },
+    {
+      "id": "experiment-confirm",
+      "schema": "CreateExperiment",
+      "valid": true,
+      "instance": {
+        "draft": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001",
+          "dataset_id": "00000000-0000-4000-8000-000000000001",
+          "session_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "repetitions": 3,
+          "concurrency": 2,
+          "purpose": "baseline",
+          "require_approval": false,
+          "max_runs": 3,
+          "max_spend": null,
+          "estimate": null
+        },
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "experiment-no-digest",
+      "schema": "CreateExperiment",
+      "valid": false,
+      "instance": {
+        "draft": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001",
+          "dataset_id": "00000000-0000-4000-8000-000000000001",
+          "session_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "repetitions": 3,
+          "concurrency": 2,
+          "purpose": "baseline",
+          "require_approval": false,
+          "max_runs": 3,
+          "max_spend": null,
+          "estimate": null
+        }
+      },
+      "expected_keyword": "required"
+    },
+    {
+      "id": "experiment-repeated",
+      "schema": "ExperimentDraft",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "experiment-empty",
+      "schema": "ExperimentDraft",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 0,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "experiment-purpose",
+      "schema": "ExperimentDraft",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "other",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null
+      },
+      "expected_keyword": "enum"
+    },
+    {
+      "id": "experiment-amount",
+      "schema": "ExperimentDraft",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": "1e9",
+        "estimate": null
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "experiment-blocked",
+      "schema": "PlannedTrial",
+      "valid": true,
+      "instance": {
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "issues": [
+          "capability"
+        ]
+      }
+    },
+    {
+      "id": "experiment-eligible",
+      "schema": "PlannedTrial",
+      "valid": true,
+      "instance": {
+        "ordinal": 1,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "issues": []
+      }
+    },
+    {
+      "id": "experiment-unplanned",
+      "schema": "PlannedTrial",
+      "valid": false,
+      "instance": {
+        "ordinal": 0,
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "issues": [
+          "capability"
+        ]
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }

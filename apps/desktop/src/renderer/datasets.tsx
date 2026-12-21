@@ -1,10 +1,11 @@
 import { useEffect,useState } from 'react';
 import type { DatasetDetail,DatasetPage,DatasetPreview,DatasetSample,DatasetVersion,
   EvaluationProject,EvaluationProjects } from '@harniqo/client/runtime';
-import type { DatasetAction } from '../shared/interface';
+import { ExperimentEditor, ExperimentHistory } from './experiments';
+import type { DatasetAction,HarnessDeployment } from '../shared/interface';
 import starter from './dataset-starter.json';
 
-type Props={errorMessage:(code:string)=>string};
+type Props={targets?:HarnessDeployment[];errorMessage:(code:string)=>string};
 const labels:Record<DatasetSample['verifier'],string>={
   exact_text:'文本匹配',artifact_sha256:'产物哈希',code:'代码测试',file:'文件结构',browser:'浏览器状态',judge:'模型评审',human:'人工复核',
 };
@@ -35,7 +36,7 @@ function Version({item}:{item:DatasetPreview|DatasetVersion}) {
   </>;
 }
 
-function ProjectDatasets({project,errorMessage,refresh}:{project:EvaluationProject;refresh:()=>void}&Props) {
+function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:EvaluationProject;refresh:()=>void}&Props) {
   const projectId=project.project_id;
   const [page,setPage]=useState<DatasetPage>();
   const [detail,setDetail]=useState<DatasetDetail>();
@@ -87,6 +88,7 @@ function ProjectDatasets({project,errorMessage,refresh}:{project:EvaluationProje
   return <>
     <p role="status">{busy?'正在读取或校验任务集…':notice}</p>
     {issue && <p role="alert">{issue}</p>}
+    <ExperimentHistory projectId={projectId} errorMessage={errorMessage} denied={refresh}/>
     <button type="button" disabled={busy} onClick={()=>list(null)}>刷新版本列表</button>
     {page && <div className="comparison-history">
       {!page.items.length && <p>项目还没有已发布的任务集。</p>}
@@ -97,6 +99,8 @@ function ProjectDatasets({project,errorMessage,refresh}:{project:EvaluationProje
     {detail && <section><Version item={detail.version}/>
       {detail.tasks?<Samples key={detail.version.id} tasks={detail.tasks}/>:<p>该版本保密，仅维护者可查看样本。</p>}
     </section>}
+    {detail && project.can_submit && <ExperimentEditor key={detail.version.id} projectId={projectId} version={detail.version}
+      targets={targets} errorMessage={errorMessage} denied={refresh}/>}
     {project.can_publish && <fieldset disabled={busy}>
       <legend>导入并发布任务集</legend>
       <p>可直接使用 20 项自编任务，或导入 UTF-8 JSON 文件（最多 1 MiB）。同名修改将创建新版本。请勿填写凭据。</p>
@@ -122,7 +126,7 @@ function ProjectDatasets({project,errorMessage,refresh}:{project:EvaluationProje
   </>;
 }
 
-function ProjectPicker({errorMessage}:Props) {
+function ProjectPicker({errorMessage,targets=[]}:Props) {
   const [directory,setDirectory]=useState<EvaluationProjects>();
   const [selected,setSelected]=useState('');
   const [issue,setIssue]=useState('');
@@ -145,13 +149,13 @@ function ProjectPicker({errorMessage}:Props) {
     </select></label>:<p>暂无可读取的项目。</p>)}
     <button type="button" disabled={!directory&&!issue} onClick={()=>void load(null)}>刷新项目与权限</button>
     {directory?.next_cursor && <button type="button" onClick={()=>void load(directory.next_cursor)}>下一页项目</button>}
-    {project && <ProjectDatasets key={selected} project={project} errorMessage={errorMessage} refresh={()=>void load(null)}/>}
+    {project && <ProjectDatasets targets={targets} key={selected} project={project} errorMessage={errorMessage} refresh={()=>void load(null)}/>}
   </>;
 }
 export function Datasets(props:Props) {
   const [open,setOpen]=useState(false);
   return <details className="comparison datasets" onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
-    <summary>批量评测 · 任务集</summary>
+    <summary>批量评测 · 任务集与实验</summary>
     {open && <ProjectPicker {...props}/>}
   </details>;
 }

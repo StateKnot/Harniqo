@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { verifyExperiments } from './experiments.integration.ts';
 import { verifyDatasets } from './datasets.integration.ts';
 import { runFromManifest } from './execution-manifest.ts';
 import type { ComparisonReport,ComparisonPreset,ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
@@ -275,11 +276,13 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal(recent.metrics[1]!.startup_ms,null);
     assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
     const checkDatasetMember=await verifyDatasets(env,project);
+    const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids);
     const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
       SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
     try {
       await checkDatasetMember();
+      await checkExperimentMember();
       assert.equal(await directory(other),true);
       const visible=await analysis(other);
       const exported=await http(reportPath,other);
@@ -418,6 +421,22 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     const terms=randomUUID();
     await db.query(`INSERT INTO harniqo.project_spend_revisions(organization_id,project_id,budget_policy_id,revision_id,
       currency,amount_limit,per_run_hold) VALUES($1,$2,$3,$4,'CNY',100,1)`,[organizationId,project,saved.plan.budget.budget_policy_id,terms]);
+    await db.query(`INSERT INTO harniqo.project_spend_accounts(organization_id,project_id,currency,revision_id,held,settled)
+      VALUES($1,$2,'CNY',$3,1.01,2.02)`,[organizationId,project,terms]);
+    const projectUrl=path.replace('/comparisons','');
+    const dataset=(await (await http(projectUrl+'/datasets',bearer)).json() as {items:{id:string}[]}).items[0]!;
+    const estimate=async(max_spend:string)=>{
+      const response=await http(projectUrl+'/experiments/preview',bearer,{experiment_id:randomUUID(),dataset_id:dataset.id,
+        session_ids:[second.sid],purpose:'exploratory',repetitions:1,concurrency:1,require_approval:false,
+        max_runs:20,max_spend,estimate:null},randomUUID());
+      assert.equal(response.status,200,await response.clone().text());
+      return await response.json() as import('@harniqo/client/runtime').ExperimentManifest;
+    };
+    const exact=await estimate('20');
+    assert.equal(exact.budget.spend?.remaining,'96.97');
+    assert.equal(exact.budget.spend?.planned_hold,'20');
+    assert.ok(!exact.blockers.includes('spend'));
+    assert.ok((await estimate('19.999999999999')).blockers.includes('spend'));
     for(const run of [first.run_id,next.run_id]) {
       const settlement=randomUUID();
       await db.query("INSERT INTO harniqo.run_spend_holds(run_id,revision_id,state) VALUES($1,$2,'awaiting_bill')",[run,terms]);

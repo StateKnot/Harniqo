@@ -7,7 +7,7 @@ import { checkMembership,inScope,RunStoreError,type Principal,type ProjectPrinci
 
 type Db=Kysely<unknown>;
 type Tx=Transaction<unknown>;
-const fields=sql`id,organization_id,project_id,author_id,name,license,confidential,version,previous_id,task_count,sha256,
+export const datasetFields=sql`id,organization_id,project_id,author_id,name,license,confidential,version,previous_id,task_count,sha256,
   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at`;
 
 export function evaluationProjects(db:Db,actor:Principal,after:string|null,limit:number) {
@@ -23,7 +23,7 @@ export function listDatasets(db:Db,scope:ProjectPrincipal,after:string|null,limi
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
     const {organizationId:org,projectId:pid}=scope;
-    const {rows}=await sql<DatasetVersion>`SELECT ${fields} FROM harniqo.dataset_versions
+    const {rows}=await sql<DatasetVersion>`SELECT ${datasetFields} FROM harniqo.dataset_versions
       WHERE organization_id=${org} AND project_id=${pid} AND (${after}::uuid IS NULL OR (created_at,id)<
       (SELECT created_at,id FROM harniqo.dataset_versions WHERE organization_id=${org} AND project_id=${pid} AND id=${after}))
       ORDER BY created_at DESC,id DESC LIMIT ${limit+1}`.execute(tx);
@@ -34,7 +34,7 @@ export function listDatasets(db:Db,scope:ProjectPrincipal,after:string|null,limi
 export function readDataset(db:Db,scope:ProjectPrincipal,id:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
-    const {rows}=await sql<DatasetVersion & {tasks:DatasetSample[]|null}>`SELECT ${fields},
+    const {rows}=await sql<DatasetVersion & {tasks:DatasetSample[]|null}>`SELECT ${datasetFields},
       harniqo.dataset_samples(project_id,id) AS tasks FROM harniqo.dataset_versions
       WHERE (organization_id,project_id,id)=(${scope.organizationId},${scope.projectId},${id})`.execute(tx);
     if(!rows[0]) throw new RunStoreError('NOT_FOUND');
@@ -81,7 +81,7 @@ async function inspect(tx:Tx,scope:ProjectPrincipal,dataset:DatasetImport) {
   const sha256=manifestHash(dataset);
   const {organizationId:org,projectId:pid}=scope;
   const {name,license,confidential}=dataset;
-  const {rows}=await sql<DatasetVersion>`SELECT ${fields} FROM harniqo.dataset_versions
+  const {rows}=await sql<DatasetVersion>`SELECT ${datasetFields} FROM harniqo.dataset_versions
     WHERE organization_id=${org} AND project_id=${pid} AND name=${name}
     ORDER BY (sha256=${sha256}) DESC,version DESC LIMIT 1`.execute(tx);
   const last=rows[0];
@@ -117,7 +117,7 @@ export function publishDataset(db:Db,scope:ProjectPrincipal,key:string,body:Publ
       version=(await sql<DatasetVersion>`INSERT INTO harniqo.dataset_versions
         (organization_id,project_id,author_id,name,license,confidential,version,previous_id,task_count,sha256)
         VALUES(${org},${pid},${actor},${p.name},${p.license},${p.confidential},${p.version},${p.previous_id},${p.task_count},${p.sha256})
-        RETURNING ${fields}`.execute(tx)).rows[0]!;
+        RETURNING ${datasetFields}`.execute(tx)).rows[0]!;
       await sql`INSERT INTO harniqo.dataset_material(organization_id,project_id,id,samples,document)
         VALUES(${org},${pid},${version.id},${JSON.stringify(p.tasks)}::jsonb,${JSON.stringify(body.dataset)}::jsonb)`.execute(tx);
     }

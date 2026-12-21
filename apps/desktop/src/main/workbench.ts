@@ -3,7 +3,9 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import type { DatasetResult,ComparisonResult } from '../shared/interface';
+import { validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+  type ExperimentManifest } from '@harniqo/client/runtime';
+import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -794,6 +796,7 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
+  private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
@@ -852,6 +855,7 @@ export class DesktopWorkbench {
     this.files.close();
     this.accessToken = '';
     this.openedComparisons.clear();
+    this.experimentPreview=undefined;
     this.evaluationScopes.clear();
     this.datasetDraft=undefined;
     this.comparisonScopes.clear();
@@ -948,6 +952,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
+      if (path.endsWith('/experiments') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
       if (path.endsWith('/datasets') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('dataset_changed');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
       if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
@@ -1924,6 +1929,67 @@ export class DesktopWorkbench {
     command.snapshotId = identifier(snapshot.id);
   }
 
+  experiment(value:unknown):Promise<WorkspaceResult<ExperimentResult>> {
+    return this.result<ExperimentResult>(async()=>{
+      const invalid=()=>new WorkbenchError('invalid_workbench_input');
+      const bad=()=>new WorkbenchError('invalid_workbench_response');
+      const request=object(value);
+      const scope=typeof request.projectId==='string'?this.evaluationScopes.get(request.projectId):undefined;
+      if(!scope) throw invalid();
+      const path=projectPath(scope)+'/experiments';
+      const matches=(m:ExperimentManifest)=>{
+        const {draft,dataset,candidates,tasks,trials}=m;
+        const width=candidates.length*draft.repetitions;
+        return projectPath(dataset)===projectPath(scope) && draft.dataset_id===dataset.id && tasks.length===dataset.task_count
+          && tasks.every((t,i)=>t.position===i+1 && (!dataset.confidential||t.id===null))
+          && candidates.length===draft.session_ids.length && new Set(candidates.map(c=>c.deployment_id)).size===candidates.length
+          && candidates.every((c,i)=>c.session_id===draft.session_ids[i] && (c.pin?
+            c.pin.deployment_id===c.deployment_id && c.pin.session_id===c.session_id:c.issues.length>0))
+          && trials.length===tasks.length*width && m.eligible===trials.filter(t=>!t.issues.length).length
+          && trials.every((t,i)=>t.ordinal===i+1 && t.task===Math.floor(i/width)+1
+            && t.candidate===Math.floor((i%width)/draft.repetitions)+1 && t.repetition===i%draft.repetitions+1
+            && candidates[t.candidate-1]!.issues.every(issue=>t.issues.includes(issue)));
+      };
+      if(request.action==='list') {
+        const page=await this.request(path+'?'+directoryQuery(request.cursor??undefined),200);
+        if(!validExperimentPage(page)||page.items.some(i=>i.eligible>i.planned)||
+          (page.next_cursor!==null&&page.next_cursor!==page.items.at(-1)?.id)) throw bad();
+        return {page};
+      }
+      if(request.action==='read') {
+        if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
+        const experiment=await this.request(path+'/'+request.id,200);
+        if(!validExperiment(experiment)||!matches(experiment.manifest)||experiment.manifest.draft.experiment_id!==request.id) throw bad();
+        return {experiment};
+      }
+      if(!scope.can_submit) throw new WorkbenchError('access_denied');
+      const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
+        headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
+      if(request.action==='preview') {
+        this.experimentPreview=undefined;
+        const draft:unknown={...object(request.draft),experiment_id:randomUUID()};
+        if(!validExperimentDraft(draft)) throw invalid();
+        const targets=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id));
+        if(targets.some(t=>!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope))) throw invalid();
+        const manifest=await post('/preview',draft,randomUUID());
+        if(!validExperimentManifest(manifest)||!matches(manifest)||!isDeepStrictEqual(manifest.draft,draft)
+          ||manifest.candidates.some((c,i)=>c.deployment_id!==targets[i]!.id||
+            (c.pin && (c.pin.harness!==targets[i]!.harness || c.pin.deployment_revision_id!==targets[i]!.deployment_revision_id
+              || c.pin.configuration_revision_id!==targets[i]!.configuration_revision_id)))) throw bad();
+        if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
+        this.experimentPreview={manifest,key:randomUUID()};
+        return {manifest};
+      }
+      const current=this.experimentPreview;
+      if(request.action!=='confirm'||!current||current.manifest.blockers.length||current.manifest.sha256!==request.sha256
+        || projectPath(current.manifest.dataset)!==projectPath(scope)) throw invalid();
+      const experiment=await post('',{draft:current.manifest.draft,sha256:current.manifest.sha256},current.key);
+      if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)) throw bad();
+      if(this.experimentPreview===current) this.experimentPreview=undefined;
+      return {experiment};
+    });
+  }
+
   dataset(value:unknown):Promise<WorkspaceResult<DatasetResult>> {
     return this.result<DatasetResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
@@ -1931,6 +1997,7 @@ export class DesktopWorkbench {
       const request=object(value);
       if(request.action==='projects') {
         this.datasetDraft=undefined;
+        this.experimentPreview=undefined;
         this.evaluationScopes.clear();
         const query=directoryQuery(request.cursor??undefined);
         await this.negotiate();

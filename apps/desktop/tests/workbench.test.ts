@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun } from './comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -1014,4 +1014,59 @@ test('dataset preview binds scope, content and retry key before publishing',asyn
   assert.deepEqual(await client.dataset(read),{ok:true,detail:{version:v,tasks:null}});
   corrupt=true;
   assert.equal((await client.dataset(read)).ok,false);
+});
+test('experiment creation requires an intact reviewed matrix and retries the original confirmation',async()=>{
+  const roots=[firstSession,otherSession,revision];
+  const ids=[deployment,key,org];
+  const experiment=experimentFixture(org,project,revision,run,roots,ids);
+  const {manifest}=experiment;
+  const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
+  const keys:string[]=[];
+  const bodies:unknown[]=[];
+  let broken=false,allowed=true;
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:allowed,can_publish:false}],next_cursor:null});
+    if(p==='/v1/workbench/deployments') return Response.json({deployments:roots.map((session_id,i)=>({
+      id:ids[i],session_id,organization_id:org,project_id:project,harness:i?'octop':'hermes',name:'Test '+i,
+      configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+    }))});
+    if(p===path+'/preview') {
+      manifest.draft=JSON.parse(String(init?.body));
+      return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
+    }
+    if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    assert.equal(p,path);
+    keys.push(new Headers(init!.headers).get('idempotency-key')!);
+    bodies.push(JSON.parse(String(init!.body)));
+    if(keys.length===1) throw Error('lost');
+    return Response.json(experiment);
+  },build);
+  const directory={action:'projects',cursor:null};
+  const {experiment_id:_,...draft}=manifest.draft;
+  const preview={action:'preview',projectId:project,draft};
+  const confirm={action:'confirm',projectId:project,sha256:manifest.sha256};
+  assert.equal((await client.list()).ok,true);
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.experiment({...preview,draft:{...draft,session_ids:[key]}})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.equal((await client.experiment(confirm)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+  assert.equal((await client.experiment({...confirm,sha256:'0'.repeat(64)})).ok,false);
+  assert.equal(keys.length,0);
+  assert.equal((await client.experiment(confirm)).ok,false);
+  assert.deepEqual(await client.experiment(confirm),{ok:true,experiment});
+  assert.ok(keys[0] && keys[0]===keys[1]);
+  assert.deepEqual(bodies,Array(2).fill({draft:manifest.draft,sha256:manifest.sha256}));
+  assert.equal((await client.experiment(confirm)).ok,false);
+  allowed=false;
+  await client.dataset(directory);
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.deepEqual(await client.experiment({action:'read',projectId:project,id:manifest.draft.experiment_id}),{ok:true,experiment});
 });

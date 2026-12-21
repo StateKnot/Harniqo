@@ -7,7 +7,7 @@ import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-ac
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun } from '../comparison-fixture';
+import { comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1309,7 +1309,29 @@ async function configureDatasets() {
   const published={...v,id:runtimeId,created_at:'2026-12-21T00:00:00.000Z',author_id:member};
   let exists=false;
   let retries=0;
+  const roots=[sessionId,crypto.randomUUID(),crypto.randomUUID()];
+  const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
+  const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
+  const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
+    harness:i?'octop' as const:'hermes' as const}));
+  let confirmed=false;
   const extra:Partial<DesktopInterface>={
+    experiment:async action=>{
+      if(action.action==='preview') {
+        if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
+          ||action.draft.max_runs!==180) throw Error('wrong experiment draft');
+        return {ok:true,manifest:experiment.manifest};
+      }
+      if(action.action==='confirm') {
+        if(action.sha256!==experiment.manifest.sha256) throw Error('wrong manifest digest');
+        confirmed=true;
+        return {ok:true,experiment};
+      }
+      if(action.action==='list') return {ok:true,page:{items:[{id:experiment.manifest.draft.experiment_id,
+        created_at:experiment.created_at,dataset_id:runtimeId,sha256:experiment.manifest.sha256,
+        planned:180,eligible:120,purpose:'exploratory'}],next_cursor:null}};
+      return {ok:true,experiment};
+    },
     dataset:async action=>{
       if(action.action==='projects') return {ok:true,directory:{items:[{...ident,can_publish:true,can_submit:true},
         {...ident,project_id:other,can_publish:false,can_submit:false}],next_cursor:null}};
@@ -1330,7 +1352,7 @@ async function configureDatasets() {
     },
   };
   Object.assign(api,extra);
-  tree.render(<Datasets errorMessage={code=>code}/>);
+  tree.render(<Datasets errorMessage={code=>code} targets={targets}/>);
   await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
@@ -1349,6 +1371,26 @@ async function configureDatasets() {
   await until('lost publication receipt',()=>textIncludes('interrupted'));
   click('发布任务集 v1');
   await until('saved dataset',()=>textIncludes('已发布 Harniqo Starter 20') && !publish() && root.querySelector('textarea')?.value==='');
+  for(const option of [...root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')].slice(0,3)) option.click();
+  await until('planned 180',()=>textIncludes('计划 180 项'));
+  click('预检实验');
+  await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('确认保存实验'));
+  const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
+    && root.querySelector('.experiment-matrix tbody tr')?.textContent?.includes('执行配置不可用')===true);
+  const all=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[3]!;
+  all.click();
+  await until('invalidate preview',()=>!textIncludes('确认保存实验'));
+  all.click();
+  click('预检实验');
+  await until('ready to confirm',()=>textIncludes('确认保存实验'));
+  click('确认保存实验');
+  await until('experiment receipt',()=>confirmed && textIncludes('已保存实验清单') && !textIncludes('确认保存实验'));
+  click('查看项目实验');
+  await until('listed experiment',()=>textIncludes('可执行 120/180'));
+  root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
+  await until('reopen manifest',()=>root.querySelectorAll('.experiment-matrix').length===2);
   click('载入 20 项示例');
   await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
   click('校验并预览');
@@ -1357,7 +1399,7 @@ async function configureDatasets() {
   project.value=other;
   project.dispatchEvent(new Event('change',{bubbles:true}));
   await until('read-only dataset',()=>textIncludes('Protected')&&!textIncludes('Harniqo Starter 20')&&!root.querySelector('textarea'));
-  root.querySelector<HTMLButtonElement>('.datasets .comparison-history button')!.click();
+  Array.from(root.querySelectorAll('button')).find(b=>b.textContent.includes('Protected'))!.click();
   await until('confidential content hidden',()=>textIncludes('该版本保密') && !textIncludes('orders.txt'));
   if(retries!==2) throw Error('unexpected write');
   tree.unmount();

@@ -243,3 +243,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .datasets [role=status]:empty {display:none;}
 .datasets fieldset,.datasets article {margin-top:14px;}
 .datasets {overflow-wrap:anywhere;}
+.experiment-editor, .experiment-matrix {margin-top:16px;border-top:1px solid #dce1e6;}
+.experiment-editor .comparison-grid input {display:block;width:100%;box-sizing:border-box;margin-top:6px;}
+.experiment-matrix table {width:100%;border-collapse:collapse;text-align:left;font-size:.9rem;}
+.experiment-matrix th,.experiment-matrix td {padding:7px;border-bottom:1px solid #dce1e6;vertical-align:top;}
+.experiment-matrix th {background:#eef3f2;}
+.experiment-matrix details {margin:10px 0;}
+.experiment-matrix pre {font-size:.88rem;background:#f5f6f8;padding:10px;}

@@ -33,21 +33,27 @@ export async function snapshotFiles(tx:Transaction<unknown>,scope:ProjectPrincip
   return rows.map(({ready:_,...file})=>file);
 }
 
+export function executionRequirements(c:ComparisonCandidate,hasFiles:boolean,requireApproval:boolean) {
+  const requirements=new Set(c.required_capabilities);
+  requirements.add('new_session');
+  if(hasFiles) requirements.add('files');
+  if(requireApproval) requirements.add('tool_approval');
+  if(c.stage==='incompatible' || (hasFiles && c.tool_policy?.read_inputs===false)
+    || (requirements.has('tool_approval')&&!c.approval_enabled)
+    || [...requirements].some(cap=>c.disabled_by_policy.includes(cap) || (cap==='strong_stop'
+      ? !c.capabilities.includes('reliable_stop') || !['process_tree','workspace_vm'].includes(c.stop_guarantee)
+      : !c.capabilities.includes(cap))))
+    return null;
+  return requirements;
+}
+
 export function runFromManifest(entry:ExecutionManifest,epoch:string,observed:ComparisonPlan['files']):SubmitRun {
   const {candidate:c,prompt,files,input_sha256}=entry;
   if(entry.platform_epoch!==epoch || entry.initial_memory!=='empty' ||
     manifestHash([prompt,files])!==input_sha256 || manifestHash([prompt,observed])!==input_sha256)
     throw new RunStoreError('REVISION_CONFLICT');
-  const requirements=new Set(c.required_capabilities);
-  requirements.add('new_session');
-  if(files.length) requirements.add('files');
-  if(entry.require_approval) requirements.add('tool_approval');
-  if(c.stage==='incompatible' || (files.length && c.tool_policy?.read_inputs===false)
-    || (requirements.has('tool_approval')&&!c.approval_enabled)
-    || [...requirements].some(cap=>c.disabled_by_policy.includes(cap) || (cap==='strong_stop'
-      ? !c.capabilities.includes('reliable_stop') || !['process_tree','workspace_vm'].includes(c.stop_guarantee)
-      : !c.capabilities.includes(cap))))
-    throw new RunStoreError('CAPABILITY_UNSUPPORTED');
+  const requirements=executionRequirements(c,!!files.length,entry.require_approval);
+  if(!requirements) throw new RunStoreError('CAPABILITY_UNSUPPORTED');
   return {prompt,input_snapshot_id:entry.input_snapshot_id,budget_policy_id:entry.budget_policy_id,
     deployment_revision_id:c.deployment_revision_id,configuration_revision_id:c.configuration_revision_id,
     required_capabilities:[...requirements]};

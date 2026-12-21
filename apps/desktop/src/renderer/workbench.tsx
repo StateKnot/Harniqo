@@ -495,7 +495,7 @@ export function Workbench() {
       </div>
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
-      <Datasets errorMessage={errorMessage}/>
+      <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>
       <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />

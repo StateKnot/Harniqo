@@ -10891,6 +10891,585 @@
         "previous_id"
       ],
       "additionalProperties": false
+    },
+    "ExperimentDraft": {
+      "type": "object",
+      "properties": {
+        "experiment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "dataset_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "session_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "purpose": {
+          "enum": [
+            "baseline",
+            "exploratory",
+            "reliability"
+          ]
+        },
+        "require_approval": {
+          "type": "boolean"
+        },
+        "max_runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "max_spend": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{1,24}(\\.[0-9]{1,12})?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "input_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
+                },
+                "output_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 31536000
+                }
+              },
+              "required": [
+                "input_tokens",
+                "output_tokens",
+                "seconds"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "experiment_id",
+        "dataset_id",
+        "session_ids",
+        "repetitions",
+        "concurrency",
+        "purpose",
+        "require_approval",
+        "max_runs",
+        "max_spend",
+        "estimate"
+      ],
+      "additionalProperties": false
+    },
+    "PlannedTrial": {
+      "type": "object",
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "task": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "candidate": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "repetition": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "configuration",
+              "draining",
+              "capability",
+              "files",
+              "approval",
+              "release",
+              "verifier",
+              "budget_policy"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "ordinal",
+        "task",
+        "candidate",
+        "repetition",
+        "issues"
+      ],
+      "additionalProperties": false
+    },
+    "ExperimentManifest": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "harniqo.experiment.v1"
+        },
+        "draft": {
+          "$ref": "#/$defs/ExperimentDraft"
+        },
+        "platform_epoch": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "initial_memory": {
+          "const": "empty"
+        },
+        "dataset": {
+          "$ref": "#/$defs/DatasetVersion"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "input_sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "verifier_sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "verifier": {
+                "enum": [
+                  "exact_text",
+                  "artifact_sha256",
+                  "file",
+                  "code",
+                  "browser",
+                  "human",
+                  "judge"
+                ]
+              },
+              "version_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version_sha256": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16
+              },
+              "require_approval": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "position",
+              "id",
+              "input_sha256",
+              "verifier_sha256",
+              "verifier",
+              "version_id",
+              "version_sha256",
+              "files",
+              "require_approval"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 500
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "deployment_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "pin": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ComparisonCandidate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "accepts_files": {
+                "type": "boolean"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "configuration",
+                    "draining",
+                    "capability",
+                    "files",
+                    "approval",
+                    "release",
+                    "verifier",
+                    "budget_policy"
+                  ]
+                },
+                "minItems": 0,
+                "maxItems": 8,
+                "uniqueItems": true
+              },
+              "estimate": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "model": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "environment": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "currency",
+                      "model",
+                      "environment"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "session_id",
+              "deployment_id",
+              "pin",
+              "accepts_files",
+              "issues",
+              "estimate"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlannedTrial"
+          },
+          "minItems": 1,
+          "maxItems": 4096
+        },
+        "eligible": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "budget_policy_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "project_remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "organization_remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "concurrent_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "spend": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "revision_id": {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "remaining": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                    },
+                    "per_run_hold": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                    },
+                    "planned_hold": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,32}(\\.[0-9]{1,12})?$"
+                    }
+                  },
+                  "required": [
+                    "revision_id",
+                    "currency",
+                    "remaining",
+                    "per_run_hold",
+                    "planned_hold"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "budget_policy_id",
+            "project_remaining",
+            "organization_remaining",
+            "concurrent_limit",
+            "spend"
+          ],
+          "additionalProperties": false
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "no_eligible",
+              "concurrency",
+              "quota",
+              "max_runs",
+              "spend",
+              "unpriced_budget"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 6,
+          "uniqueItems": true
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "format",
+        "draft",
+        "platform_epoch",
+        "initial_memory",
+        "dataset",
+        "tasks",
+        "candidates",
+        "trials",
+        "eligible",
+        "budget",
+        "blockers",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "CreateExperiment": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "$ref": "#/$defs/ExperimentDraft"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "draft",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "Experiment": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "author_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "manifest": {
+          "$ref": "#/$defs/ExperimentManifest"
+        }
+      },
+      "required": [
+        "created_at",
+        "author_id",
+        "manifest"
+      ],
+      "additionalProperties": false
+    },
+    "ExperimentPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "created_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "dataset_id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "purpose": {
+                "enum": [
+                  "baseline",
+                  "exploratory",
+                  "reliability"
+                ]
+              },
+              "planned": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4096
+              },
+              "eligible": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4096
+              }
+            },
+            "required": [
+              "id",
+              "created_at",
+              "dataset_id",
+              "sha256",
+              "purpose",
+              "planned",
+              "eligible"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "additionalProperties": false
     }
   }
 }

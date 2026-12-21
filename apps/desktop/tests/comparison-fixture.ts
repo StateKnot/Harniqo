@@ -56,3 +56,25 @@ export function comparisonPreset(plan:ComparisonPlan,id:string,presetId:string):
     deployment_id:c.deployment_id,deployment_revision_id:c.deployment_revision_id,
     configuration_sha256:c.configuration_sha256,release_id:c.release_id};
 }
+export function experimentFixture(org:string,project:string,revision:string,id:string,roots:string[],deployments:string[]):
+  import('@harniqo/client/runtime').Experiment {
+  const h='a'.repeat(64);
+  const base=comparisonPlan({mode:'configuration',prompt:'test',session_ids:roots,input_snapshot_id:null,
+    concurrency:1,require_approval:false},org,project,revision,deployments);
+  const at='2026-12-21T00:00:00.000Z';
+  const tasks=Array.from({length:20},(_,i)=>({position:i+1,id:'task-'+(i+1),input_sha256:h,verifier_sha256:h,
+    verifier:'exact_text' as const,version_id:null,version_sha256:null,files:0,require_approval:false}));
+  const candidates=base.candidates.map((pin,i)=>({session_id:pin.session_id,deployment_id:pin.deployment_id,
+    accepts_files:false,pin:i===2?null:pin,issues:i===2?['configuration' as const]:[],estimate:null}));
+  const trials=tasks.flatMap(t=>candidates.flatMap((c,i)=>[1,2,3].map(repetition=>({
+    ordinal:((t.position-1)*candidates.length+i)*3+repetition,task:t.position,candidate:i+1,repetition,issues:c.issues}))));
+  return {created_at:at,author_id:org,manifest:{
+    format:'harniqo.experiment.v1',draft:{experiment_id:id,dataset_id:revision,session_ids:roots,repetitions:3,
+      concurrency:1,purpose:'exploratory',require_approval:false,max_runs:trials.length,max_spend:null,estimate:null},
+    dataset:{organization_id:org,project_id:project,id:revision,name:'Harniqo Starter 20',license:'MIT',confidential:false,
+      created_at:at,author_id:org,version:1,previous_id:null,task_count:tasks.length,sha256:h},
+    platform_epoch:revision,initial_memory:'empty',tasks,candidates,trials,eligible:trials.filter(t=>!t.issues.length).length,
+    budget:{budget_policy_id:revision,project_remaining:500,organization_remaining:1000,concurrent_limit:4,spend:null},
+    blockers:[],sha256:h,
+  }};
+}

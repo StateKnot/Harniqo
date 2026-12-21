@@ -28,6 +28,17 @@ export interface RuntimeInfo extends BuildInfo {
 
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
+export type ExperimentAction =
+  | {action:'list';projectId:string;cursor:string|null}
+  | {action:'read';projectId:string;id:string}
+  | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'>}
+  | {action:'confirm';projectId:string;sha256:string};
+export type ExperimentResult =
+  | {page:import('@harniqo/client/runtime').ExperimentPage}
+  | {manifest:import('@harniqo/client/runtime').ExperimentManifest}
+  | {experiment:import('@harniqo/client/runtime').Experiment};
+export const EXPERIMENT_CHANNEL='harniqo:experiment';
+
 export type DatasetAction =
   | {action:'projects';cursor:string|null}
   | {action:'list';projectId:string;cursor:string|null}
@@ -73,6 +84,7 @@ export type ComparisonResult =
 export const COMPARISON_CHANNEL='harniqo:comparison';
 
 export interface DesktopInterface {
+  readonly experiment:(action:ExperimentAction)=>Promise<WorkspaceResult<ExperimentResult>>;
   readonly dataset:(action:DatasetAction)=>Promise<WorkspaceResult<DatasetResult>>;
   readonly comparison:(deploymentId:string,action:ComparisonAction)=>Promise<WorkspaceResult<ComparisonResult>>;
   readonly getRuntimeInfo: () => Promise<RuntimeInfo>;

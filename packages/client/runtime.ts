@@ -208,3 +208,37 @@ export const validDatasetVersion=contractValidator<DatasetVersion>('DatasetVersi
 export const validDatasetPage=contractValidator<DatasetPage>('DatasetPage');
 export const validDatasetDetail=contractValidator<DatasetDetail>('DatasetDetail');
 export const validDatasetPreview=contractValidator<DatasetPreview>('DatasetPreview');
+export type ExperimentDraft={
+  experiment_id:string;dataset_id:string;session_ids:string[];repetitions:number;concurrency:number;
+  purpose:'baseline'|'exploratory'|'reliability';require_approval:boolean;max_runs:number;max_spend:string|null;
+  estimate:{input_tokens:number;output_tokens:number;seconds:number}|null;
+};
+export type ExperimentTask={
+  position:number;id:string|null;input_sha256:string;verifier_sha256:string;
+  verifier:DatasetSample['verifier'];version_id:string|null;version_sha256:string|null;
+  files:number;require_approval:boolean;
+};
+export type TrialIssue='configuration'|'draining'|'capability'|'files'|'approval'|'release'|'verifier'|'budget_policy';
+export type ExperimentCandidate={
+  session_id:string;deployment_id:string;pin:ComparisonCandidate|null;accepts_files:boolean;issues:TrialIssue[];
+  estimate:{currency:string;model:string|null;environment:string|null}|null;
+};
+export type PlannedTrial={ordinal:number;task:number;candidate:number;repetition:number;issues:TrialIssue[]};
+export type ExperimentBudget={
+  budget_policy_id:string;project_remaining:number;organization_remaining:number;concurrent_limit:number;
+  spend:{revision_id:string;currency:string;remaining:string;per_run_hold:string;planned_hold:string}|null;
+};
+export type ExperimentManifest={
+  format:'harniqo.experiment.v1';draft:ExperimentDraft;platform_epoch:string;initial_memory:'empty';
+  dataset:DatasetVersion;tasks:ExperimentTask[];candidates:ExperimentCandidate[];trials:PlannedTrial[];
+  eligible:number;budget:ExperimentBudget;blockers:('no_eligible'|'concurrency'|'quota'|'max_runs'|'spend'|'unpriced_budget')[];
+  sha256:string;
+};
+export type CreateExperiment={draft:ExperimentDraft;sha256:string};
+export type Experiment={created_at:string;author_id:string;manifest:ExperimentManifest};
+export type ExperimentPage={items:{id:string;created_at:string;dataset_id:string;sha256:string;
+  purpose:ExperimentDraft['purpose'];planned:number;eligible:number}[];next_cursor:string|null};
+export const validExperimentDraft=contractValidator<ExperimentDraft>('ExperimentDraft');
+export const validExperimentManifest=contractValidator<ExperimentManifest>('ExperimentManifest');
+export const validExperiment=contractValidator<Experiment>('Experiment');
+export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');

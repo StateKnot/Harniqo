@@ -1,0 +1,185 @@
+import { useState } from 'react';
+import type { DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
+import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
+
+type Props={projectId:string;errorMessage:(code:string)=>string;denied:()=>void};
+const labels:Record<TrialIssue,string>={
+  configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'不能读取附件',
+  approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',
+};
+const blockers:Record<ExperimentManifest['blockers'][number],string>={
+  no_eligible:'没有可执行的试验',concurrency:'并发超过平台上限',quota:'项目或组织剩余次数不足',
+  max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'项目没有可用于金额限额的计费策略',
+};
+const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
+const perPage=30;
+
+function Matrix({plan}:{plan:ExperimentManifest}) {
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'>('all');
+  const [page,setPage]=useState(0);
+  const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
+  const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
+  const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:approval(t.task)));
+  const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
+  return <section className="experiment-matrix">
+    <h4>{dataset.name} · v{dataset.version} · {purposes[draft.purpose]}</h4>
+    <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
+    <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(t=>approval(t.task)).length}</p>
+    <p>实验 ID · {draft.experiment_id}</p>
+    <p>清单 SHA-256 · {plan.sha256}</p>
+    <p>空初始记忆 · 最大并发 {draft.concurrency} / 平台上限 {budget.concurrent_limit} · 实验最多 {draft.max_runs} 次运行</p>
+    <p>预检时剩余次数 · 项目 {budget.project_remaining} · 组织 {budget.organization_remaining}</p>
+    {budget.spend?<p>预计预留 {budget.spend.planned_hold} {budget.spend.currency} · 可用 {budget.spend.remaining}
+      {' · 实验金额上限 '+(draft.max_spend??'沿用项目预算')}。预留金额不代表最终账单。</p>:<p>项目未设置金额预留。实际费用未知。</p>}
+    {draft.estimate && <p>按每次运行输入 {draft.estimate.input_tokens}、输出 {draft.estimate.output_tokens} 个 token 和环境 {draft.estimate.seconds} 秒估算。评分与重试费用另计。</p>}
+    {plan.blockers.length>0 && <p role="alert">{plan.blockers.map(b=>blockers[b]).join('，')}。请调整条件后重新预检。</p>}
+    {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{
+      const count=trials.filter(t=>t.candidate===i+1&&!t.issues.length).length;
+      return <details key={session_id}>
+        <summary>候选 {i+1} · {pin?pin.name+' · '+pin.harness+' · '+pin.model:deployment_id} · 可执行 {count}</summary>
+        {issues.length>0 && <p>{issues.map(v=>labels[v]).join('，')}</p>}
+        {pin && <>
+          <p>{pin.harness_version} · Adapter {pin.adapter_version} · {pin.stage} · {pin.integration_mode}</p>
+          <p>每项 {pin.limits.vcpus} vCPU · 内存 {pin.limits.memory_mib} MiB · 磁盘 {pin.limits.disk_mib} MiB · 超时 {pin.limits.wall_time_seconds} 秒</p>
+          <p>记忆{pin.memory_policy==='workspace'?'限独立工作区':'关闭'} · {pin.approval_enabled?'启用审批':'未启用审批'}</p>
+          <p>候选费用估算 · 模型 {estimate?.model??'未知'} · 环境 {estimate?.environment??'未知'} {estimate?.currency}</p>
+          <details><summary>核对模型、环境、工具与版本</summary><pre>{JSON.stringify(pin,null,2)}</pre></details>
+        </>}
+      </details>;
+    })}
+    <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
+    <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
+      <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
+    </select></label>
+    {!rows.length?<p>没有匹配项。</p>:<>
+      {ranges.length>1 && <label>页码<select value={page} onChange={e=>setPage(Number(e.currentTarget.value))}>
+        {ranges.map(i=><option key={i} value={i}>{i+1} / {ranges.length}</option>)}
+      </select></label>}
+      <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th></tr></thead>
+        <tbody>{rows.slice(page*perPage,(page+1)*perPage).map(t=><tr key={t.ordinal}>
+          <td>{t.ordinal}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
+          <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
+          {approval(t.task)&&' · 需要审批'}</td>
+        </tr>)}</tbody>
+      </table>
+    </>}
+  </section>;
+}
+
+function useExperiment({projectId,denied,errorMessage}:Props) {
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [saved,setSaved]=useState<ExperimentManifest>();
+  const [page,setPage]=useState<ExperimentPage>();
+  const [preview,setPreview]=useState<ExperimentManifest>();
+  async function act(action:ExperimentAction) {
+    if(busy||projectId!==action.projectId) return;
+    setBusy(true);setIssue('');
+    if(action.action!=='confirm') {setPreview(undefined);setSaved(undefined);}
+    try {
+      const result=await window.harniqo.experiment(action);
+      if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        if(result.error==='experiment_changed') {
+          setPreview(undefined);setIssue('候选、版本或预算已改变，请重新预检。');
+        } else setIssue(result.error==='invalid_workbench_input'?'请检查候选、任务数量、预算和预估参数。':errorMessage(result.error));
+      } else if('page' in result) setPage(result.page);
+      else if('manifest' in result) setPreview(result.manifest);
+      else if('experiment' in result) {setPreview(undefined);setSaved(result.experiment.manifest);}
+    } catch {setIssue('未收到回执，保持原内容重试可找回本次提交。');}
+    finally {setBusy(false);}
+  }
+  const feedback=<>
+    {issue&&<p role="alert">{issue}</p>}
+    {busy&&<p role="status">正在核对实验…</p>}
+    {saved&&<><p role="status">已保存实验清单 · {saved.draft.experiment_id}</p>
+      <Matrix key={saved.sha256} plan={saved}/></>}
+  </>;
+  return {act,busy,preview,page,feedback,reset:()=>{setIssue('');setPreview(undefined);setSaved(undefined);}};
+}
+
+export function ExperimentHistory(props:Props) {
+  const {act,busy,page,feedback}=useExperiment(props);
+  const {projectId}=props;
+  const list=(cursor:string|null)=>void act({action:'list',projectId,cursor});
+  return <div className="comparison-history">
+    <button type="button" disabled={busy} onClick={()=>list(null)}>查看项目实验</button>
+    {page && !page.items.length && <p>暂无已保存实验。</p>}
+    {page?.items.map(p=><button type="button" key={p.id} disabled={busy} onClick={()=>void act({action:'read',projectId,id:p.id})}>
+      {new Date(p.created_at).toLocaleString()} · {purposes[p.purpose]} · 可执行 {p.eligible}/{p.planned} · {p.id}</button>)}
+    {page?.next_cursor && <button type="button" disabled={busy} onClick={()=>list(page.next_cursor)}>更早实验</button>}
+    {feedback}
+  </div>;
+}
+
+export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:HarnessDeployment[]}) {
+  const {version,targets,projectId}=props;
+  const {act,busy,preview,feedback,reset}=useExperiment(props);
+  const [selected,select]=useState<string[]>([]);
+  const [repetitions,repeat]=useState(3);
+  const [purpose,choose]=useState<ExperimentDraft['purpose']>('exploratory');
+  const [approval,requireAll]=useState(false);
+  const [concurrency,limit]=useState(1);
+  const [runs,setRuns]=useState('');
+  const [amount,setAmount]=useState('');
+  const [tokensIn,setIn]=useState('');
+  const [tokensOut,setOut]=useState('');
+  const [seconds,setTime]=useState('');
+  const options=targets.filter(t=>t.projectId===projectId&&t.canSubmit!==false&&t.handoffMode!=='reserved');
+  const sessions=selected.filter(s=>options.some(t=>t.sessionId===s));
+  const count=version.task_count*sessions.length*repetitions;
+  const maxRuns=runs?Number(runs):count;
+  const assumptions=[tokensIn,tokensOut,seconds];
+  const estimate=assumptions.some(Boolean)?{input_tokens:Number(tokensIn),output_tokens:Number(tokensOut),seconds:Number(seconds)}:null;
+  const valid=Number.isInteger(count)&&count>0&&count<=4096&&Number.isInteger(repetitions)&&repetitions<=100
+    && Number.isInteger(concurrency)&&concurrency>0&&concurrency<=4096&&Number.isInteger(maxRuns)&&maxRuns>0&&maxRuns<=4096
+    && (!amount||(/^[0-9]{1,24}(\.[0-9]{1,12})?$/.test(amount)&&Number(amount)>0))
+    && (!estimate||(assumptions.every(s=>/^\d+$/.test(s))&&estimate.seconds>0&&estimate.seconds<=31536000
+      &&estimate.input_tokens<=100000000&&estimate.output_tokens<=100000000));
+  const current=preview&&preview.draft.session_ids.join()===sessions.join()?preview:undefined;
+  return <section className="experiment-editor">
+    <h4>新建实验</h4>
+    <fieldset disabled={busy} onChange={reset}>
+      <legend>选择 1 至 16 个个人部署</legend>
+      {!options.length&&<p>请先在该项目配置可提交任务的部署。</p>}
+      {options.map(t=><label key={t.sessionId}>
+        <input type="checkbox" checked={sessions.includes(t.sessionId)} disabled={sessions.length>=16&&!sessions.includes(t.sessionId)}
+          onChange={e=>select(e.currentTarget.checked?[...sessions,t.sessionId]:sessions.filter(s=>s!==t.sessionId))}/>
+        {t.name} · {t.harness}
+      </label>)}
+      <label>实验用途<select value={purpose} onChange={e=>choose(e.currentTarget.value as typeof purpose)}>
+        <option value="exploratory">探索实验</option><option value="baseline">正式基线（仅稳定集成）</option>
+        <option value="reliability">可靠性实验（单独统计）</option>
+      </select></label>
+      <label><input type="checkbox" checked={approval} onChange={e=>requireAll(e.currentTarget.checked)}/> 所有任务都要求支持人工审批</label>
+      <p>默认保留任务自身的审批要求，工具调用不会自动批准。</p>
+      <div className="comparison-grid">
+        <label>重复次数<input type="number" min="1" max="100" value={repetitions||''} onChange={e=>repeat(Number(e.currentTarget.value))}/></label>
+        <label>最大并发<input type="number" min="1" max="4096" value={concurrency||''} onChange={e=>limit(Number(e.currentTarget.value))}/></label>
+        <label>运行次数上限<input type="number" min="1" max="4096" value={runs} placeholder={String(count)} onChange={e=>setRuns(e.currentTarget.value)}/></label>
+        <label>金额上限（项目币种）<input inputMode="decimal" value={amount} placeholder="沿用项目预算" onChange={e=>setAmount(e.currentTarget.value)}/></label>
+      </div>
+      <details><summary>估算每个候选的费用（可选）</summary>
+        <p>填写每次运行的估计用量。缺少价格的部分显示未知。</p>
+        <div className="comparison-grid">
+          <label>输入 token<input type="number" min="0" value={tokensIn} onChange={e=>setIn(e.currentTarget.value)}/></label>
+          <label>输出 token<input type="number" min="0" value={tokensOut} onChange={e=>setOut(e.currentTarget.value)}/></label>
+          <label>环境秒数<input type="number" min="1" value={seconds} onChange={e=>setTime(e.currentTarget.value)}/></label>
+        </div>
+      </details>
+    </fieldset>
+    <p>{version.task_count} 项任务 × {sessions.length} 个候选 × {repetitions} 次重复 · 计划 {count} 项</p>
+    {count>4096&&<p role="alert">每份清单最多 4096 项，请减少候选或重复次数。</p>}
+    {!valid&&sessions.length>0&&count<=4096&&<p role="alert">请检查次数、金额或填写完整的估算参数。</p>}
+    <button type="button" disabled={!valid||busy} onClick={()=>void act({action:'preview',projectId,draft:{
+      dataset_id:version.id,session_ids:sessions,repetitions,concurrency,purpose,require_approval:approval,
+      max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
+    {current&&<>
+      <Matrix plan={current} key={current.sha256}/>
+      <p>确认后固定全部试验和版本。此步骤不启动运行。</p>
+      <button type="button" disabled={busy||!!current.blockers.length} onClick={()=>void act({action:'confirm',projectId,
+        sha256:current.sha256})}>确认保存实验</button>
+    </>}
+    {feedback}
+  </section>;
+}

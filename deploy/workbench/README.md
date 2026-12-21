@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `084-datasets.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `085-experiments.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -355,7 +355,7 @@ Apply `049-task-center.sql` before starting the updated API. The migration adds 
 
 ### Interactive failure recovery
 
-Apply migrations through `084-datasets.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
+Apply migrations through `085-experiments.sql` before upgrading the API and workspace model gateway. The gateway records the upstream HTTP status with the confirmed response, without headers or response bodies. Older gateways continue to use the three-argument receipt function and supply no status. With no reliable model status or refusal evidence, the desktop reports an execution failure and points to the trace.
 
 Interactive reruns share the normal admission, budget, queue, native-session and stop paths. Preserve the original Run, Attempt, events, artifact references, approvals and charges. A successor is a separate billable Run in the same session. It may encounter changes to the workspace made by the previous attempt. A model receipt is evidence of a specific request only.
 
@@ -468,3 +468,8 @@ Each Run records its initial grant IDs. A later grant cannot replace one of thos
 Apply `084-datasets.sql` before upgrading the API. It adds append-only project versions, material and publication receipts. Back up and restore the three tables together. Raw dataset documents contain inputs and expected answers. Restrict backups and do not log request bodies. The project directory uses existing read, submit and deployment management grants. Publishing requires project read and deployment management. Running an experiment will require a separate submit grant.
 
 The desktop entry is **Harness 工作台 → 批量评测 · 任务集**. A maintainer can load the [20 original MIT tasks](../../apps/desktop/src/renderer/dataset-starter.json) or select a UTF-8 JSON file. The app keeps the import local until preview, then sends the document to the selected project for validation. Verify rights and confidentiality before publication. No included task depends on a third-party benchmark. See the [import format and visibility rules](../../packages/contracts/README.md#任务集导入与发布).
+## Experiment planning
+
+Apply `085-experiments.sql` after the dataset migration. Each confirmation inserts one immutable project manifest. A transaction trigger creates exactly the planned Trial rows, including incompatible entries. Retain both tables together with their dataset and deployment versions. The control role cannot update plans or insert extra Trials.
+
+Open **批量评测 · 任务集与实验** and select a published dataset version. Submitting members select personal deployments, repetitions, purpose, concurrency, run and optional monetary limits. Review compatibility and costs before saving. Saved manifests are visible under **查看项目实验**. Confirmation only persists the reviewed plan. It does not admit a Run or reserve capacity. See [manifest semantics](../../packages/contracts/README.md#实验清单与计划试验).

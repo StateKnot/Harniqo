@@ -44,6 +44,7 @@ const listHarnessRunsChannel: typeof import('../shared/interface').LIST_HARNESS_
 const startHarnessRunChannel: typeof import('../shared/interface').START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 const followChannel: typeof import('../shared/interface').FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
 const unfollowChannel: typeof import('../shared/interface').UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
+const experimentChannel:typeof import('../shared/interface').EXPERIMENT_CHANNEL='harniqo:experiment';
 const datasetChannel:typeof import('../shared/interface').DATASET_CHANNEL='harniqo:dataset';
 const comparisonChannel:typeof import('../shared/interface').COMPARISON_CHANNEL='harniqo:comparison';
 const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
@@ -167,6 +168,11 @@ const desktop: DesktopInterface = Object.freeze({
   },
   removeHarnessFile: (handle: string) => ipcRenderer.invoke(removeHarnessFileChannel, handle),
   clearHarnessFiles: () => ipcRenderer.invoke(clearHarnessFilesChannel),
+  experiment: async (request:import('../shared/interface').ExperimentAction)=>{
+    if ((request.action==='preview'||request.action==='confirm') && !navigator.userActivation.isActive)
+      return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(experimentChannel,request);
+  },
   dataset: async (request:import('../shared/interface').DatasetAction)=>{
     if ((request.action==='preview'||request.action==='publish') && !navigator.userActivation.isActive)
       return {ok:false,error:'user_action_required'} as const;
