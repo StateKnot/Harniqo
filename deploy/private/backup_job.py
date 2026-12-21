@@ -158,7 +158,7 @@ def freshness(ledger, platform, epoch, clock=None):
     return dict(point=receipt['point'], started=receipt['started'], ageSeconds=int(elapsed.total_seconds()))
 
 
-def restore_check(ledger, scratch, vault, epoch):
+def restore_check(ledger, scratch, vault, epoch, *, handoff=False):
     """Restore every file to a fresh location without interrupting the publisher."""
     private(scratch)
     with exclusive(scratch):
@@ -167,20 +167,41 @@ def restore_check(ledger, scratch, vault, epoch):
         result = dict(check=str(uuid4()), declared=declared.isoformat(), stage='receipt',
                       archiveVerified=False, businessVerified=False)
         try:
+            pending = scratch/'pending-drill'
+            if handoff:
+                require(not os.path.lexists(pending), 'previous drill still pending')
             receipt, stamp = latest(ledger,vault.platform,epoch)
             result.update(snapshot=receipt['snapshot'], point=receipt['point'], started=receipt['started'],
                           ageSeconds=(declared-stamp).total_seconds(), withinWindow=timedelta(0)<=declared-stamp<=MAX_AGE)
+            if handoff:
+                # The timer simulates the fault at declaration, not at the end of restore.
+                fault = declared.isoformat(timespec='milliseconds').replace('+00:00','Z')
+                declaration = dict(receipt=receipt, declared=fault, fault=fault, experiment=str(uuid4()))
+                record = ledger/(result['check']+'.drill.json')
+                save(record,declaration)
+                result['seal'] = digest(record)
             result['stage'] = 'remote'
             vault.verify_receipt(receipt)
             with tempfile.TemporaryDirectory(dir=scratch) as tmp:
-                root = Path(tmp)/'site'
+                staging = Path(tmp)/'verified'
+                staging.mkdir(mode=0o700)
+                root = staging/'site'
                 result['stage'] = 'restore'
                 vault.recover(receipt,root)
                 result['stage'] = 'inventory'
                 require_startup_files(root)
                 result.update(identity=receipt['identity'], workspaces=len(read(root/'point.json')['workspaces']),
                               clusters=sorted(read(root/'postgres/clusters.json')['clusters']))
-            result.update(archiveVerified=True,stage='archive')
+                if handoff:
+                    result['stage'] = 'handoff'
+                    operator = staging/'operator'
+                    operator.mkdir(mode=0o700)
+                    save(operator/'declaration.json',declaration)
+                    require(digest(operator/'declaration.json') == result['seal'], 'declaration mismatch')
+                    save(staging/'receipt.json',receipt)
+                    require(not os.path.lexists(pending), 'previous drill still pending')
+                    staging.rename(pending)
+            result.update(archiveVerified=True,stage='handoff' if handoff else 'archive')
             if not result['withinWindow']:
                 raise StalePoint(result['ageSeconds'])
         finally:
@@ -213,9 +234,9 @@ def run_job(action, spec):
         return freshness(ledger,platform,epoch)
     for name in ('passwordFile','restic'):
         require(spec[name].resolve(strict=True) == spec[name], 'physical files required')
-    if action == 'restore-check':
+    if action in ('restore-check','restore-drill'):
         vault = Vault(spec['restic'],spec['repository'],spec['passwordFile'],platform)
-        return restore_check(ledger,spec['scratch'],vault,epoch)
+        return restore_check(ledger,spec['scratch'],vault,epoch,handoff=action=='restore-drill')
     if action == 'publish':
         source = spec['source']
         require(source.stat().st_dev != ledger.stat().st_dev and
@@ -227,7 +248,7 @@ def run_job(action, spec):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['announce','publish','health','restore-check'])
+    parser.add_argument('action', choices=['announce','publish','health','restore-check','restore-drill'])
     parser.add_argument('path',type=Path)
     args = parser.parse_args()
     os.umask(0o077)

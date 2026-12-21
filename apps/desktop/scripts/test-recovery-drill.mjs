@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs';
+import {writeFileSync,mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {declare,verify} from './recovery-drill.mjs';
@@ -109,8 +109,8 @@ function scenario(ctx,mode='',age=900000) {
       default: throw Error();
     }
   };
-  const run=()=>verify(dir,seal,a,t,impact,{login,request,now:()=>time,wait:async ms=>{time+=ms;}});
-  return {run,t,a,impact,dir,starts:()=>starts,reads:()=>reads,keys};
+  const verifyWithSeal=key=>verify(dir,key,a,t,impact,{login,request,now:()=>time,wait:async ms=>{time+=ms;}});
+  return {run:()=>verifyWithSeal(seal),t,a,impact,dir,verifyWithSeal,starts:()=>starts,reads:()=>reads,keys};
 }
 
 test('recovery checks actual file bytes and waits for a linked score after execution',async ctx=>{
@@ -157,4 +157,15 @@ test('rejects unrelated activated site and missing loss window before login',asy
   f.impact.affected=['object/1'];
   await assert.rejects(f.run(),/authority/);
   assert.equal(f.starts(),0);
+});
+
+test('monthly operator handoff verifies the exact ledger file bytes, including whitespace',async ctx=>{
+  const f=scenario(ctx);
+  const path=join(f.dir,'declaration.json');
+  const original=JSON.parse(readFileSync(path,'utf8'));
+  const serialized=JSON.stringify(original,null,2)+'\n';
+  writeFileSync(path,serialized);
+  await assert.rejects(f.run(),/authority/);
+  assert.equal(f.starts(),0);
+  assert.equal((await f.verifyWithSeal(sha(serialized))).rtoMs,3604000);
 });

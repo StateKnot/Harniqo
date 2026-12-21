@@ -12,7 +12,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from backup_job import announce, config, exclusive, freshness, instant, latest, publish, restore_check, run_job
-from bundle import require
+from bundle import digest, require
 from test_vault import fixture, hashes, rejected, write
 from vault import ROLES, Vault, read
 
@@ -107,6 +107,23 @@ def exercise(parent, binary, subsystem):
     require(len(reports)==2 and any(not r['archiveVerified'] and r['stage']=='restore' for r in reports),
             'failure report missing')
     print('full archive check and failure report recorded separately from business acceptance')
+    pending = scratch/'pending-drill'
+    require(not pending.exists(),'ordinary archive check retained decrypted data')
+    with patch.object(vault,'recover',side_effect=ValueError('interrupted')):
+        rejected(lambda:restore_check(ledger,scratch,vault,epoch,handoff=True),'interrupted')
+    require(not pending.exists(),'interrupted drill exposed partial site')
+    drill = restore_check(ledger,scratch,vault,epoch,handoff=True)
+    declaration = pending/'operator'/'declaration.json'
+    record = ledger/(drill['check']+'.drill.json')
+    require(drill['stage']=='handoff' and drill['archiveVerified'] and not drill['businessVerified']
+            and digest(record)==digest(declaration)==drill['seal']
+            and read(record)['receipt']==read(pending/'receipt.json')==receipt
+            and read(record)['fault']==read(record)['declared']
+            and abs((instant(drill['declared'])-instant(read(record)['declared'].replace('Z','+00:00'))).total_seconds())<0.001,
+            'timer did not preserve the original declaration and receipt')
+    rejected(lambda:restore_check(ledger,scratch,vault,epoch,handoff=True),'previous drill')
+    require(hashes(pending/'site')==expected,'retained recovery point changed')
+    print('scheduled handoff, original start, interrupted recovery and pending overwrite guard OK')
     vault.recover(read(ledger/(root.name+'.json')),parent/'restore')
     require(hashes(parent/'restore')==expected,'restored files differ')
     print('independent ledger selected exact encrypted snapshot after source removal, all files match')

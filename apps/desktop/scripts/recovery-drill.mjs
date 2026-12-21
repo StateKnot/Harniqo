@@ -22,9 +22,11 @@ function privatePath(path,dir=false) {
   const s=lstatSync(path);
   check((dir?s.isDirectory():s.isFile()) && s.uid===process.getuid() && !(s.mode&0o077));
 }
-function read(path) {
+function read(path,seal) {
   privatePath(path);
-  return JSON.parse(readFileSync(path,'utf8'));
+  const data=readFileSync(path);
+  if(seal!==undefined) check(sha(data)===seal);
+  return JSON.parse(data.toString('utf8'));
 }
 // Atomic create-only checkpoints. A retry after a lost POST uses the original body and key.
 function pin(dir,name,value) {
@@ -50,7 +52,7 @@ export function declare(dir,receipt,fault,now=Date.now()) {
   checkDeclaration(d,now);
   mkdirSync(dir,{mode:0o700});
   pin(dir,'declaration',d);
-  return sha(JSON.stringify(d));
+  return sha(JSON.stringify(d)+'\n');
 }
 
 function target(d,a,t,impact,now) {
@@ -119,8 +121,8 @@ export async function verify(dir,seal,a,t,impact,{login,request=fetch,now=Date.n
     stages[name]=new Date(time).toISOString();
   }
   try {
-    const d=read(join(dir,'declaration.json'));
-    check(sha(JSON.stringify(d))===seal && !saved(dir,'report'));
+    check(digest(seal) && !saved(dir,'report'));
+    const d=read(join(dir,'declaration.json'),seal);
     checkDeclaration(d,last);
     target(d,a,t,impact,last);
     const r=d.receipt;
