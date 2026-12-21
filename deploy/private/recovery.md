@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。跨节点自动协调、恢复后执行授权切换、定时完整演练尚未接通。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。跨节点自动协调、执行端重新部署和定时完整演练仍待完成。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -98,7 +98,31 @@ python3 -B -m scripts.deploy.workspace_recovery salvage --point "$POINT_FILE" \
   --binding "$BINDING_FILE" --directory "$RECOVERED_DISK_DIR" --output "$WORKSPACE_ARCHIVE"
 ```
 
-工具不会覆盖运行卷、启动 Compose 或授予执行权限。仅在隔离网络恢复密钥与存储，检查数据库、对象、工作区引用和权限。核销旧授权，生成新恢复代次，逐一确认旧写者和 VM 已停止并重绑执行节点。无法核实的外部消耗和副作用保持待核对，禁止自动重试。上述切换仍待自动化，未满足时保持隔离。
+## 隔离旧执行端并绑定恢复卷
+
+在隔离的替代控制机上，以安装管理员身份操作。禁止直接运行备份里的配置或将旧执行节点连入新站。使用原安装路径、相同版本、相同身份模式及主机名。保留离线恢复的原始材料和独立回执。每次操作只接受未挂载的恢复卷，临时数据库无网络，仅使用本地套接字。
+
+将前两条恢复命令输出的 JSON 对象合并保存为权限 0600 的 `VOLUMES` 文件。键为 `database`、自有身份的 `identity` 和实际使用的本地服务 `seaweed`、`bao`，值为本次生成的完整卷 ID。将 `DATABASE_VOLUME` 设为其中的 database 值。指定 `FRESH` 为 0700 私有父目录下尚不存在的绝对路径。按站外代次台账预留高于所有历史分配的 `NEXT_GENERATION`，不能只按快照推算。
+
+```bash
+authority=(python3 -B deploy/private/recovery_authority.py --volume "$DATABASE_VOLUME" --receipt "$receipt")
+"${authority[@]}" isolate --point "$NEW" --target "$FRESH" --generation "$NEXT_GENERATION"
+"${authority[@]}" report > "$RECEIPTS/review.json"
+```
+
+1. 隔离事务禁用服务登录、旧 Runner、执行绑定、授权和租约，保留历史。新目录包含新的平台 epoch、Broker 密钥、Runner 签发密钥和数据库登录材料。隔离后如有异常，先用 report 确认事务状态。配置丢失时从原恢复点生成全新卷并重新预留代次。不要手动放开角色。
+2. 按报告 `checks` 中每一条 `writer=true` 的完整键，核对旧站网络与存储隔离、执行机、工作区、VM、评分和准备任务的实际停止记录。站点证据还要覆盖备份后新增的写者。独立保管经核准的记录原文。将其 SHA-256 小写摘要按键存入 `STOP_FILE` 的 `proofs` 对象，同级 `epoch` 使用报告中的新值。程序校验代次、摘要格式和键集合，无法代替现场停止确认或鉴定证据真伪。任一不明则保持隔离。
+3. 确认无其他恢复站点被批准运行，再执行下面两步。启用事务把未结束的 Run 收口为失败，保留待核账资金，停止旧队列投递。配置与回执不符、缺卷、错卷或占用均应停止。bind 仅登记挂载信息，未启动服务。
+
+```bash
+"${authority[@]}" activate --target "$FRESH" --evidence "$STOP_FILE"
+"${authority[@]}" bind --target "$FRESH" --volumes "$VOLUMES"
+"${authority[@]}" report > "$RECEIPTS/activated.json"
+```
+
+对 `writer=false` 的记录，核实恢复窗口内的模型请求、工具副作用、任务和资金。使用含 `epoch`、`reference`（完整键）、`outcome`（confirmed、unused 或 disputed）及 `evidence`（原始凭据的 SHA-256）的 0600 JSON 文件，执行 `"${authority[@]}" record --evidence "$DECISION_FILE"`。同一凭据重复提交幂等，冲突会拒绝。该操作只登记判断，实际对账、资金处置和外部补偿须按独立审核流程完成。未知结果禁止重放。后续追加判断也须在停机且卸载卷的状态下进行。
+
+在隔离环境复核恢复窗口内的权限变更、账号与已撤销令牌，补做外部身份、模型网关、对象存储和 OpenBao 的凭据撤销或轮换。控制面 TLS、身份库与存储原有配置仍随快照恢复。按原属主与权限将已绑定的 FRESH 部署到空白机器的 `/etc/harniqo-private`。先运行 [control.py 的 check 和 services](README.md)，使用原份额执行 bao-unseal，再以独立管理员材料执行 bao-provision，重新签发所需网关与 MCP 授权。禁止运行 init 或 bao-init。执行 up 时沿用恢复卷、验证已激活代次及八个数据库角色，跳过初始建站和授权。恢复旧节点前须按新 epoch 和恢复代次重建并登记执行端，重建评分签发密钥，旧运行盘只作离线数据恢复。完成登录、历史、文件、提交、评分和权限复核后才能解除业务隔离。
 
 ## 保留与演练
 

@@ -23,15 +23,25 @@ SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY workspace_id), '[]'::jsonb) FROM 
  JOIN harniqo.deployment_configuration_revisions r
    USING(organization_id,project_id,deployment_id,deployment_revision_id)
  WHERE p.state <> 'cleaned' AND (p.vm_slot IS NOT NULL OR p.state IN ('ready','awaiting_binding'))
+ {exclude}
 ) t
+"""
+
+QUARANTINED = """
+ AND NOT EXISTS (
+    SELECT FROM harniqo_recovery.review r JOIN harniqo_recovery.sites s USING(generation)
+    WHERE r.kind='preparation' AND r.reference=p.preparation_id::text AND s.prior_epoch=p.platform_epoch
+      AND s.activated_at IS NOT NULL AND s.evidence ? ('preparation/'||r.reference))
 """
 
 
 def catalog(container, config):
     profile = read(config/'profile.json')
     platform = read(config/'workbench.json')['platform']
+    restored = read(config/'deployment.json').get('recovery')
+    query = ROWS.replace('{exclude}',QUARANTINED if restored else '')
     rows = json.loads(run('docker', 'exec', '-u', 'postgres', container, 'psql', '-XAtw', '-U', 'harniqo_admin',
-                          '-d', 'harniqo', '-v', 'ON_ERROR_STOP=1', '-c', ROWS))
+                          '-d', 'harniqo', '-v', 'ON_ERROR_STOP=1', '-c', query))
     catalog = {}
     for binding in rows:
         require(binding['runner_id'] and binding['platform_epoch'] == platform['platform_epoch']

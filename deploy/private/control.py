@@ -15,7 +15,7 @@ import tempfile
 from uuid import uuid4
 
 import services
-from bundle import FORMAT, IMAGES, require, verify_image
+from bundle import FORMAT, IMAGES, require, run, verify_image
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE = ROOT / 'node/bin/node'
@@ -210,7 +210,29 @@ def references(meta):
     return refs
 
 
-def compose(site, refs, action):
+def recovery_volumes(site, binding, platform):
+    require(binding and binding['epoch']==platform['platform_epoch'] and binding['platform']==platform['platform_id'],
+            'recovery not bound to this site')
+    names = {'database'}
+    if site['identity']['mode']=='standalone':
+        names.add('identity')
+    if 'objects' in site:
+        names.add('seaweed')
+    if 'openbao' in site:
+        names.add('bao')
+    volumes = binding['volumes']
+    require(set(volumes)==names and len(set(volumes.values()))==len(names), 'incomplete recovery volume set')
+    for name, volume in volumes.items():
+        manifest = binding['database'] if name in ('database','identity') else binding['snapshot']
+        require(re.fullmatch('[0-9a-f]{64}',volume) and re.fullmatch('[0-9a-f]{64}',manifest),
+                'invalid recovery identifiers')
+        labels = json.loads(run('docker','volume','inspect','--format','{{json .Labels}}',volume))
+        require(labels and labels.get('harniqo.manifest')==manifest and labels.get('harniqo.cluster')==name
+                and labels.get('harniqo.recovery'), 'wrong recovery volume')
+    return volumes
+
+
+def compose(site, refs, action, restored=None, *, project='harniqo-private'):
     env = {'PATH': '/usr/bin:/bin:/usr/local/bin', 'HOME': str(Path.home()),
            'HARNIQO_WORKBENCH_POSTGRES_IMAGE': refs['postgres'],
            'HARNIQO_WORKBENCH_DATABASE_PORT': str(site['databasePort']),
@@ -228,8 +250,15 @@ def compose(site, refs, action):
                    HARNIQO_IDENTITY_TLS_KEY_FILE=str(ADMIN / 'identity.key'))
         plans.append(('identity', 'identity/standalone'))
     for label, folder in plans:
-        execute('docker', 'compose', '--env-file', '/dev/null', '-p', 'harniqo-private-' + label,
-                '-f', ROOT / 'deploy' / folder / 'compose.yaml', *action, env=env)
+        command = ['docker', 'compose', '--env-file', '/dev/null', '-p', project+'-'+label,
+                   '-f', ROOT / 'deploy' / folder / 'compose.yaml']
+        if restored is None:
+            execute(*command, *action, env=env)
+        else:
+            key = 'workbench-data' if label=='database' else 'identity-data'
+            override = dict(volumes={key:dict(name=restored[label],external=True)})
+            subprocess.run([*command,'-f','-',*action], input=json.dumps(override).encode(),
+                           cwd=ROOT, check=True, env=env)
 
 
 def projection_unit(action):
@@ -267,8 +296,13 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
             'insecure deployment directory')
     site = json.loads(secure(ADMIN / 'site.json'))
     validate(site, release['identity'])
-    require(json.loads(secure(ADMIN / 'deployment.json')) == dict(revision=release['revision'], root=str(ROOT), site=site),
-            'wrong release for this site')
+    deployment = json.loads(secure(ADMIN / 'deployment.json'))
+    restored = data = None
+    if 'recovery' in deployment:
+        restored = recovery_volumes(site, deployment.pop('recovery'), json.loads(secure(ADMIN/'workbench.json'))['platform'])
+        data = {k:v for k,v in restored.items() if k in ('seaweed','bao')}
+        require(action!='bao-init', 'cannot initialize recovered key storage')
+    require(deployment == dict(revision=release['revision'], root=str(ROOT), site=site), 'wrong release for this site')
     if action in ('model-import', 'model-grant', 'model-bind', 'model-unbind'):
         require('openbao' in site and input_path is not None and admin_file is not None,
                 'managed OpenBao, private --input and --admin-file required')
@@ -307,8 +341,8 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
                 execute('systemctl', 'disable', '--now', name)
                 (UNITS / name).unlink()
         execute('systemctl', 'daemon-reload')
-        compose(site, IMAGES, ['down'])
-        services.compose(ADMIN, site, IMAGES, ['down'])
+        compose(site, IMAGES, ['down'], restored)
+        services.compose(ADMIN, site, IMAGES, ['down'], restored=data)
         return
     for name in ('assets.json', 'api.key', 'runner.key', 'runner-issuer.key', 'broker.key', 'admin.password',
                  'discovery.json', 'workbench.json', 'seed.json', 'trust.pem'):
@@ -317,12 +351,12 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
         secure(ADMIN / 'identity.key')
     probe(ADMIN, 'local')
     refs = references(release)
-    services.compose(ADMIN, site, refs, ['config', '-q'])
+    services.compose(ADMIN, site, refs, ['config', '-q'], restored=data)
     start = ['up', '-d', '--pull', 'never', '--no-build', '--wait', '--wait-timeout', '240']
     if action in ('services', 'up'):
-        services.compose(ADMIN, site, refs, start)
+        services.compose(ADMIN, site, refs, start, restored=data)
         if 'objects' in site:
-            probe(ADMIN, 'objects')
+            probe(ADMIN, 'objects' if restored is None else 'restored-objects')
         if 'openbao' in site:
             status = services.ready(ADMIN, site)
             print(json.dumps({k: status[k] for k in ('initialized', 'sealed')}))
@@ -334,21 +368,25 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
         services.check_access(ADMIN, site, json.loads(secure(ADMIN/'gateway-openbao.json')), True)
     if 'openbao' in site:
         projection_unit(action)
-    compose(site, refs, ['config', '-q'])
+    compose(site, refs, ['config', '-q'], restored)
     if action == 'check':
         return
     if action == 'diagnose':
-        services.compose(ADMIN, site, refs, ['ps'])
-        compose(site, refs, ['ps'])
+        services.compose(ADMIN, site, refs, ['ps'], restored=data)
+        compose(site, refs, ['ps'], restored)
         execute('systemctl', 'is-active', *units)
         probe(ADMIN, 'live')
         return
-    compose(site, refs, start)
+    compose(site, refs, start, restored)
+    if restored is not None:
+        probe(ADMIN, 'recovered')
     probe(ADMIN, 'dependencies')
     bootstrap = [NODE, ROOT / 'deploy/workbench/bootstrap.mjs', ADMIN]
-    execute(*bootstrap, ADMIN / 'seed.json')
+    # The physical image already contains the original permissions, including revocations.
+    if restored is None:
+        execute(*bootstrap, ADMIN / 'seed.json')
     receipt = ADMIN / 'initial-grant.json'
-    if not receipt.exists():
+    if restored is None and not receipt.exists():
         profile = json.loads(secure(ADMIN / 'profile.json'))
         execute(*bootstrap, 'deployment-permission', 'grant', profile['organizationId'],
                 profile['projectId'], profile['principalId'])

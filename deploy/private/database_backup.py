@@ -115,7 +115,8 @@ def restore(source, expected, identity, image):
     volumes = {}
     try:
         for name in meta['clusters']:
-            volume = run('docker', 'volume', 'create', '--label', 'harniqo.recovery=' + str(uuid4()))
+            volume = run('docker', 'volume', 'create', '--label', 'harniqo.recovery=' + str(uuid4()),
+                         '--label', 'harniqo.cluster=' + name, '--label', 'harniqo.manifest=' + expected)
             require(re.fullmatch('[a-f0-9]{64}', volume), 'unexpected new volume identity')
             volumes[name] = volume
             with (source/(name + '.tar')).open('rb') as stream:

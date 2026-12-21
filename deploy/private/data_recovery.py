@@ -22,7 +22,7 @@ from vault import inspect, read, regular
 ISOLATED = ['--network', 'none', '--pull=never', '--security-opt=no-new-privileges', '--cap-drop=ALL']
 
 
-def stopped_volume(project):
+def stopped_volume(project, expected=None):
     ids = run('docker', 'ps', '-aq', '--no-trunc', '--filter', 'label=com.docker.compose.project='+project,
               '--filter', 'label=com.docker.compose.service=seaweed').splitlines()
     require(len(ids) == 1, 'one stopped SeaweedFS container required')
@@ -30,14 +30,14 @@ def stopped_volume(project):
     require(state['Status'] == 'exited' and state['ExitCode'] == 0, 'cleanly stop SeaweedFS first')
     mounts = json.loads(run('docker', 'inspect', '-f', '{{json .Mounts}}', ids[0]))
     volumes = [m['Name'] for m in mounts if m['Destination'] == '/data' and m['Type'] == 'volume']
-    require(volumes == [project+'_seaweed'] and not run('docker', 'ps', '-q', '--filter', 'volume='+volumes[0]),
+    require(volumes == [expected or project+'_seaweed'] and not run('docker', 'ps', '-q', '--filter', 'volume='+volumes[0]),
             'unexpected or busy object volume')
     return volumes[0], ids[0], state['FinishedAt']
 
 
-def save_objects(directory, helper, project='harniqo-private-data'):
+def save_objects(directory, helper, project='harniqo-private-data', expected=None):
     private(directory.parent)
-    before = stopped_volume(project)
+    before = stopped_volume(project,expected)
     with tempfile.TemporaryDirectory(dir=directory.parent) as tmp:
         archive = Path(tmp)/'seaweed.tar'
         with archive.open('xb') as out:
@@ -47,14 +47,16 @@ def save_objects(directory, helper, project='harniqo-private-data'):
                            stdin=subprocess.DEVNULL, stdout=out, check=True)
             out.flush()
             os.fsync(out.fileno())
-        require(before == stopped_volume(project), 'object volume changed during backup')
+        require(before == stopped_volume(project,expected), 'object volume changed during backup')
         require(not os.path.lexists(directory), 'object destination already exists')
         Path(tmp).rename(directory)
 
 
 @contextmanager
-def fresh(helper, owner):
-    volume = run('docker', 'volume', 'create', '--label', 'harniqo.recovery='+str(uuid4()))
+def fresh(helper, owner, name, snapshot):
+    require(name in ('bao','seaweed') and re.fullmatch('[a-f0-9]{64}',snapshot), 'invalid data recovery input')
+    volume = run('docker', 'volume', 'create', '--label', 'harniqo.recovery='+str(uuid4()),
+                 '--label', 'harniqo.cluster='+name, '--label', 'harniqo.manifest='+snapshot)
     require(re.fullmatch('[a-f0-9]{64}', volume), 'unexpected volume ID')
     try:
         run('docker', 'run', '--rm', *ISOLATED, '--cap-add=CHOWN', '-v', volume+':/new',
@@ -197,7 +199,9 @@ def main():
         save_raft(root, site, args.credential, point)
     elif args.action == 'objects':
         require('objects' in site, 'use external storage provider export')
-        save_objects(point/'objects', ref('postgres'))
+        deployment = read(point/'config'/'deployment.json')
+        recovery = deployment.get('recovery', {})
+        save_objects(point/'objects', ref('postgres'), expected=recovery['volumes']['seaweed'] if recovery else None)
     else:
         require(args.receipt, 'supply the independent receipt')
         receipt = read(args.receipt)
@@ -209,10 +213,10 @@ def main():
             if 'openbao' in site:
                 require(len(args.share) == 3 and all(point not in p.resolve().parents for p in args.share),
                         'three independent recovery shares required')
-                volumes['bao'] = stack.enter_context(fresh(helper, '100:1000'))
+                volumes['bao'] = stack.enter_context(fresh(helper, '100:1000', 'bao', receipt['snapshot']))
                 import_raft(volumes['bao'], point, ref('bao'), args.share)
             if 'objects' in site:
-                volumes['seaweed'] = stack.enter_context(fresh(helper, '1000:1000'))
+                volumes['seaweed'] = stack.enter_context(fresh(helper, '1000:1000', 'seaweed', receipt['snapshot']))
                 import_objects(volumes['seaweed'], point/'objects/seaweed.tar', helper)
             print(json.dumps(volumes))
 

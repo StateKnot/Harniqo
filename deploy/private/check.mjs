@@ -55,7 +55,7 @@ async function roundTrip(store,profile) {
   }
 }
 
-async function ensureBucket(site) {
+async function ensureBucket(site,create) {
   const {S3Client,HeadBucketCommand,CreateBucketCommand}=createRequire(
     new URL('../../apps/control-plane/package.json',import.meta.url))('@aws-sdk/client-s3');
   const {region,endpoint,bucket}=await json('assets.json');
@@ -70,11 +70,11 @@ async function ensureBucket(site) {
         await client.send(new HeadBucketCommand({Bucket:bucket}),{abortSignal:signal});
         return;
       } catch(error) {
-        if(error.$metadata?.httpStatusCode===404) {
+        if(error.$metadata?.httpStatusCode===404&&create) {
           await client.send(new CreateBucketCommand({Bucket:bucket}),{abortSignal:signal});
           return;
         }
-        if(error.$metadata?.httpStatusCode===403) throw error;
+        if([403,404].includes(error.$metadata?.httpStatusCode)) throw error;
         await wait(1000);
       }
     }
@@ -139,13 +139,43 @@ async function checkControl(site) {
   } finally {store.close();}
 }
 
+// On restore the cluster has already been migrated. Check the real logins and
+// epoch before enabling any writer, without replaying initialization grants.
+async function checkRecovered(site) {
+  const {Client}=createRequire(new URL('../../apps/control-plane/package.json',import.meta.url))('pg');
+  const {recovery}=await json('deployment.json');
+  const {platform}=await json('workbench.json');
+  require(recovery.epoch===platform.platform_epoch&&recovery.platform===platform.platform_id);
+  for(const role of ['admin','migrator','control','worker','runner_api','runner_operator','provisioner','model_gateway']) {
+    const name='harniqo_'+role;
+    const url=new URL((await file(role+'.database-url')).toString().trim());
+    require(url.protocol==='postgresql:'&&url.username===name&&url.hostname==='127.0.0.1'&&
+      Number(url.port)===site.databasePort&&url.pathname==='/harniqo'&&!url.search&&!url.hash);
+    const client=new Client({connectionString:url.href,connectionTimeoutMillis:5000,query_timeout:5000});
+    try {
+      await client.connect();
+      require((await client.query('SELECT current_user')).rows[0].current_user===name);
+      if(role==='admin') {
+        const result=await client.query(
+          'SELECT platform,epoch,generation,snapshot,activated_at FROM harniqo_recovery.sites ORDER BY generation DESC LIMIT 1');
+        const row=result.rows[0];
+        require(row.activated_at&&row.epoch===recovery.epoch&&row.platform===recovery.platform&&
+          Number(row.generation)===recovery.generation&&row.snapshot===recovery.snapshot);
+      }
+    } finally {await client.end();}
+  }
+}
+
 let phase='configuration';
 try {
-  require(['local','objects','dependencies','live'].includes(mode));
+  require(['local','objects','dependencies','live','recovered','restored-objects'].includes(mode));
   const site=await json('site.json');
-  if(mode==='objects') {
+  if(mode==='recovered') {
+    phase='restored_authority';
+    await checkRecovered(site);
+  } else if(mode==='objects'||mode==='restored-objects') {
     phase='s3_bucket';
-    await ensureBucket(site);
+    await ensureBucket(site,mode==='objects');
     phase='s3_round_trip';
     const store=await loadS3ObjectStore(join(dir,'assets.json'));
     try {await roundTrip(store,await json('profile.json'));} finally {store.close();}

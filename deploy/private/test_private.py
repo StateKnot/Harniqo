@@ -57,6 +57,10 @@ class Installation(unittest.TestCase):
                     if shutil.which('docker'):
                         control.services.compose(temp, cfg, bundle.IMAGES, ['config', '-q'])
                         control.compose(cfg, bundle.IMAGES, ['config', '-q'])
+                        restored = dict(database='d'*64)
+                        if mode=='standalone':
+                            restored['identity'] = 'a'*64
+                        control.compose(cfg,bundle.IMAGES,['config','-q'],restored)
                     (temp/'broker.key').write_bytes(b'x')
                     with self.assertRaises(subprocess.CalledProcessError):
                         control.probe(temp, 'local')

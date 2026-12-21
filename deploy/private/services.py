@@ -68,6 +68,8 @@ def compose(root, site, refs, action, project='harniqo-private-data', *, restore
             '-ip.bind=0.0.0.0', '-volume.max=8', '-s3', '-s3.port=8333', '-s3.config=/etc/seaweedfs/s3.json',
             '-s3.autoCreateBucket=false'], [f"127.0.0.1:{site['objects']['port']}:8333"], '/data',
             {'s3.json': '/etc/seaweedfs/s3.json'})
+        # Allow SeaweedFS to flush its directories before a cold backup or shutdown.
+        plan['services']['seaweed']['stop_grace_period'] = '60s'
         # The S3 socket is live before the master can allocate writable volumes.
         plan['services']['seaweed']['healthcheck'] = dict(
             test=['CMD-SHELL', 'curl -fsS --max-time 2 http://127.0.0.1:9333/cluster/status | '

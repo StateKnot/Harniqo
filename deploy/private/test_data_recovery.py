@@ -93,10 +93,10 @@ def exercise(parent, selection):
     volumes = {}
     with ExitStack() as stack:
         if 'bao' in selection:
-            volumes['bao'] = stack.enter_context(fresh(helper, '100:1000'))
+            volumes['bao'] = stack.enter_context(fresh(helper, '100:1000', 'bao', 'a'*64))
             import_raft(volumes['bao'], point, IMAGES['bao'], [custody/f'share-{n}' for n in range(1, 4)])
         if 'seaweed' in selection:
-            volumes['seaweed'] = stack.enter_context(fresh(helper, '1000:1000'))
+            volumes['seaweed'] = stack.enter_context(fresh(helper, '1000:1000', 'seaweed', 'a'*64))
             import_objects(volumes['seaweed'], point/'objects/seaweed.tar', helper)
         try:
             start(volumes)
@@ -106,8 +106,11 @@ def exercise(parent, selection):
                 require(services.request(root, site, key, token)['data']['data']['value'] == value, 'lost KV value')
                 print('Raft restored on new volume, original quorum and protected KV value verified')
             if 'seaweed' in volumes:
+                subprocess.run(['node','deploy/private/check.mjs',root,'restored-objects'],check=True,timeout=90)
                 object_check(root, 'read', payload)
-                print('SeaweedFS restored on new volume, existing bucket, key and object bytes verified')
+                compose('stop','seaweed',restored=volumes)
+                save_objects(point/'next', helper, project, expected=volumes['seaweed'])
+                print('SeaweedFS restored on new volume, bucket/key/bytes verified and next cold backup captured')
         finally:
             compose('down', restored=volumes)
     run('docker', 'volume', 'rm', *volumes.values())

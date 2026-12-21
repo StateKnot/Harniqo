@@ -13,7 +13,7 @@ from control import ROOT, settings
 from recovery_plan import begin, compare
 
 
-def exercise(root, image):
+def exercise(root, image, capture=None):
     config = root/'config'
     run(sys.executable, '-I', ROOT/'deploy/workbench/prepare.py', '--directory', config,
         '--database-image', image, '--database-port', '10096')
@@ -28,10 +28,16 @@ def exercise(root, image):
                                   stdout=subprocess.DEVNULL).returncode:
                 break
             time.sleep(.2)
+        if capture:
+            seed = json.loads((config/'seed.json').read_text())
+            seed['profile'] = json.loads((config/'profile.json').read_text())
+            (config/'seed.json').write_text(json.dumps(seed))
         applied = json.loads(run('node', ROOT/'deploy/workbench/bootstrap.mjs',config,config/'seed.json'))
         point = begin(root, server, str(uuid4()))
         require(point['workspaces'] == [], 'unexpected initial placement')
         compare(root, server)
+        if capture:
+            return capture(server)
         (config/'workspace-bindings.json').write_text(json.dumps({str(uuid4()):{}}))
         try:
             compare(root, server)
