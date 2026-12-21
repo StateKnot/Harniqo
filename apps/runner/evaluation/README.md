@@ -74,3 +74,12 @@ HARNIQO_TEST_HARBOR_PYTHON="$base/env/bin/python" node --test apps/control-plane
 | pptx | `slides` 统计演示文稿列表页数。`slide_text` 在指定页形状树的单个段落中查找文本。页码按演示顺序确定。 |
 
 Office 使用常见的过渡版 OOXML 命名空间和 UTF-8 XML。只解析所需包内关系，不渲染、不执行宏、不读取外部资源。文件和解压总量各限 64 MiB，至多 2048 个条目，单个读取的 XML 限 12 MiB，累计标签标记限 30 万。评分只覆盖指定结构，不能证明文档完整符合 Office 规范或外观正确。开发检查使用 `python3 -I -B scripts/qualification/test_document_verifier.py -v`。生产按[专用 VM 部署](../../../deploy/runner/grading.md)准备 `documents` 资源。
+
+## 代码测试评分
+
+维护者在「导入并发布任务集」选择「载入 Python 代码测试示例」。替换[公开的示例输入与答案](../../desktop/src/renderer/dataset-code.json)，写清提交文件名和输入输出要求，预览后发布。候选须获准写出文件。仅引用旧版 `version_id` 的代码任务保留为不可执行，须新发带 `cases` 的版本。
+
+- `filename` 对应本次尝试发布的一个 UTF-8 Python 源文件，最多 256 KiB。采用机器可判定的标准输入与标准输出。按 UTF-8 字节完整比较输出，空格、末尾换行均计入。退出码须为 0。全部用例通过记 1，任意用例失败、缺少文件或源码超限记 0。
+- [评分程序](code_verifier.py) 在专用无网 Linux VM 中核对版本、规则、输出和产物摘要。每个用例启动新的非 root CPython 3.12 进程，清空继承环境，关闭其他描述符。源码和该用例的输入通过封印的匿名内存文件交付。子进程只返回标准输出，评分进程保留其他输入、预期值和评分密钥。标准错误丢弃。进度仅保存逐项结论。
+- 在读取源码之前加载 Linux seccomp 系统调用允许列表，禁止打开文件、创建网络连接、启动其他进程等操作。代码可使用预载的 `math`、`collections`、`itertools`、`heapq`、`functools`、`json`、`re`、`bisect`、`statistics`、`decimal`、`fractions` 和 `string` 等模块。每项虚拟内存上限 128 MiB，CPU 软限制 1 秒、硬限制 2 秒，执行墙钟上限 3 秒，标准输出上限 64 KiB。隔离初始化失败或评分输入完整性错误单列为评分异常。
+- 开发检查仅在一次性无网络、无特权、只读的 Linux 容器中运行 `python3 -I -B -S scripts/qualification/test_code_verifier.py -v`，仅需挂载测试文件、评分程序和桌面示例并保留其相对目录。生产使用[独立 VM](../../../deploy/runner/grading.md)，真实停机、无网与跨身份隔离须集中验收。

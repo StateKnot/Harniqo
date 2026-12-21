@@ -27,7 +27,9 @@ python3 -I -B scripts/deploy/grading_slot.py build \
   --resource-id "$RESOURCE" --project-id "$PROJECT" --platform-epoch "$EPOCH"
 ```
 
-文本与文件摘要使用默认 `--profile builtin`。为 CSV、Excel、Word、PowerPoint 准备独立批次，在上述 `build` 命令中增加 `--profile documents`。该选项将迁移 094 固定的 [评分程序](../../apps/runner/evaluation/document_verifier.py) 写入磁盘种子，自动把对应版本和摘要写入资源登记文件。两类资源不能互代。实验执行结束后如果仍显示等待评分，核对项目、版本和未使用的一次性资源余量。
+文本与文件摘要使用默认 `--profile builtin`。为 CSV、Excel、Word、PowerPoint 准备独立批次，在上述 `build` 命令中增加 `--profile documents`。该选项将迁移 094 固定的 [评分程序](../../apps/runner/evaluation/document_verifier.py) 写入磁盘种子，自动把对应版本和摘要写入资源登记文件。各类资源不能互代。实验执行结束后如果仍显示等待评分，核对项目、版本和未使用的一次性资源余量。
+
+为 [Python 单文件测试](../../apps/runner/evaluation/README.md#代码测试评分)使用单独的 `build --profile code` 批次。复用固定的 Ubuntu 24.04 无网基础镜像，须有系统 CPython 3.12、`libseccomp.so.2`，内核支持 seccomp 过滤和 memfd 封印。迁移 095 登记程序版本。每个新基础镜像在集中验收环境先跑合成用例，核对内核限制、启动异常、超时、停机和回收。程序不安装软件，隔离初始化失败会报告评分异常。禁止用宿主机或候选工作区代跑。
 
 逐个准备模板。脚本拒绝覆盖已存在的实例目录。仅向对应 Supervisor 私密交付 `<resource_id>.key` 和 `.slot.json`。把密钥放到 `/etc/harniqo-grading/<resource_id>.key`，所有者为 Supervisor，模式 0600。评分程序和每台机器的独立通道密钥写入只读 seed。禁止上传 seed、密钥和原始评分输入。
 

@@ -25,7 +25,10 @@ PROGRAM = '548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44'
 GUEST = ROOT/'apps/runner/evaluation'
 DOCUMENT_REVISION = '4c5e2549-97bb-47d2-8af9-ecf75bd225fc'
 DOCUMENT_PROGRAM = '8072650c7b3efce8faaa0c73c6a8c34efce62cd6af6ba1644eea433d6113921d'
-PROFILES = {'builtin': ('verifier.py',REVISION,PROGRAM), 'documents': ('document_verifier.py',DOCUMENT_REVISION,DOCUMENT_PROGRAM)}
+CODE_REVISION = '53432448-8d75-4b38-a9e3-06ac5f749857'
+CODE_PROGRAM = 'e7b9c69b1075bc6a9a30a6117312d11b915ea79e02c46075579b04fa8065e89d'
+PROFILES = {'code': ('code_verifier.py',CODE_REVISION,CODE_PROGRAM),
+            'builtin': ('verifier.py',REVISION,PROGRAM), 'documents': ('document_verifier.py',DOCUMENT_REVISION,DOCUMENT_PROGRAM)}
 UNIT = 'harniqo-grading.service'
 
 

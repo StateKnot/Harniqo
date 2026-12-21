@@ -11212,6 +11212,242 @@
         "expected": "hidden"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "python-stdio",
+      "schema": "CodeVerifier",
+      "valid": true,
+      "instance": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "solution.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "python-reject-runtime-const",
+      "schema": "CodeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "code",
+        "runtime": "shell",
+        "filename": "solution.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          }
+        ]
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "python-reject-filename-pattern",
+      "schema": "CodeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "../s.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          }
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "python-reject-cases-minItems",
+      "schema": "CodeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "solution.py",
+        "cases": []
+      },
+      "expected_keyword": "minItems"
+    },
+    {
+      "id": "python-reject-cases-maxItems",
+      "schema": "CodeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "solution.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          },
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          },
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          }
+        ]
+      },
+      "expected_keyword": "maxItems"
+    },
+    {
+      "id": "python-reject-cases-additionalProperties",
+      "schema": "CodeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "solution.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n",
+            "exec": "script"
+          }
+        ]
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "python-verdicts",
+      "schema": "TrialVerification",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "tests_failed",
+        "verdicts": [
+          "passed",
+          "wrong_output"
+        ]
+      }
+    },
+    {
+      "id": "python-reject-stdout",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "tests_failed",
+        "verdicts": [
+          "passed",
+          "wrong_output"
+        ],
+        "stdout": "leak"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "python-all-pass-not-failed",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "failed",
+        "reason": "tests_failed",
+        "verdicts": [
+          "passed"
+        ]
+      },
+      "expected_keyword": "contains"
+    },
+    {
+      "id": "python-wrong-not-pass",
+      "schema": "TrialVerification",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "state": "passed",
+        "reason": "matched",
+        "verdicts": [
+          "passed",
+          "wrong_output"
+        ]
+      },
+      "expected_keyword": "const"
     }
   ]
 }

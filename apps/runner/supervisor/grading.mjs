@@ -14,7 +14,7 @@ const validStop=contractValidator('WorkspaceVmStoppedProof');
 const validSlot=contractValidator('WorkspaceVmSlot');
 const unavailable='VERIFIER_UNAVAILABLE';
 const prefix='/runner/v1/verifications';
-const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document']],
+const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document','tests_failed','source_limit']],
   ['verifier_error',['VERIFIER_VERSION_MISMATCH','VERIFIER_MATERIAL_MISMATCH','VERIFIER_UNSUPPORTED',
     'OUTPUT_INTEGRITY','ARTIFACT_INTEGRITY',unavailable]]]);
 function requireBinding(ok) {
@@ -31,9 +31,17 @@ function binding(lease) {
 function checkReport(lease,report,kind,expectedChecks) {
   const result=report?.result;
   requireBinding(validResult(result) && Object.keys(report).length===2 && labels.get(result.outcome)?.includes(report.reason));
-  const {score,outcome,error_code,checks,...refs}=result;
+  const {score,outcome,error_code,checks,verdicts,...refs}=result;
   requireBinding(equal(refs,binding(lease)) && (outcome==='verifier_error' ? error_code===report.reason :
     score===Number(outcome==='passed')));
+  if (kind==='code' && outcome!=='verifier_error' && lease.artifact_sha256) {
+    requireBinding(!checks);
+    if(report.reason==='source_limit') requireBinding(!verdicts);
+    else requireBinding(Array.isArray(verdicts) && verdicts.length===expectedChecks &&
+      (verdicts.every(v=>v==='passed')?report.reason==='matched':report.reason==='tests_failed'));
+    return;
+  }
+  requireBinding(!verdicts);
   if (kind==='file' && outcome!=='verifier_error' && lease.artifact_sha256) {
     if (report.reason==='invalid_document') requireBinding(!checks);
     else requireBinding(Array.isArray(checks) && checks.length===expectedChecks &&
@@ -77,7 +85,7 @@ async function runGuest({call,broker,channels,slot,lease,launch,path,signal,save
       (material.artifact?.sha256??null)===lease.artifact_sha256);
     const report=await exchange(socket,slot,material,
       ()=>call(path+'artifact',{}, {signal:timed,binary:true,timeout:30000}),timed);
-    const count=material.verifier.checks?.length;
+    const count=material.kind==='code'?material.verifier.cases.length:material.verifier.checks?.length;
     checkReport(lease,report,material.kind,count);
     save({report,kind:material.kind,count});
   } finally {channel.close();}

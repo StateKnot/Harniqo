@@ -14,6 +14,8 @@ M1-03 联调从 Quay 拉取摘要固定的官方 Keycloak 26.8.2 镜像。镜像
 
 M3-05 桌面隔离预览使用 [pdfjs-dist 6.5.438](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438)（Apache-2.0）和 [fflate 0.8.4](https://www.npmjs.com/package/fflate/v/0.8.4)（MIT）。2026-12-20 已核对下载包的 package.json 和 LICENSE。完整性值见 [pnpm 锁文件](../../pnpm-lock.yaml)。桌面打包脚本将两份许可证和 PDF.js 署名加入 THIRD-PARTY-LICENSES.txt。仅在隔离的 Chromium 解析窗口加载预览代码。发布前按最终包复核依赖树、第三方声明及发行内容。
 
+M6-05 的 [Python 代码评分](../../apps/runner/evaluation/code_verifier.py) 使用受信 Ubuntu 24.04 基础镜像内 CPython 3.12 及系统 `libseccomp2` 提供的 `libseccomp.so.2`。不引入 pip 包，运行时不下载库。按现有基础镜像 SHA-256 锁定来源。发行前须从实际镜像导出包版本与校验值，核对系统包许可证和分发材料，记录到镜像清单和 SBOM。开发回归用的 Linux ARM64 容器不作为发布依赖。
+
 M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两者均为 Apache-2.0，仓库只保存锁文件和自有桥接代码。分发前按实际 Linux 运行包生成 SBOM，复核传递依赖和 LICENSE、NOTICE。
 
 | 组件 | 使用范围 | wheel SHA-256 |

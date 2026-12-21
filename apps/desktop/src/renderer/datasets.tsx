@@ -3,6 +3,7 @@ import type { DatasetDetail,DatasetPage,DatasetPreview,DatasetSample,DatasetVers
   EvaluationProject,EvaluationProjects } from '@harniqo/client/runtime';
 import { ExperimentEditor, ExperimentHistory } from './experiments';
 import type { DatasetAction,HarnessDeployment } from '../shared/interface';
+import code from './dataset-code.json';
 import documents from './dataset-documents.json';
 import starter from './dataset-starter.json';
 
@@ -108,6 +109,8 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
       <button type="button" onClick={()=>edit(JSON.stringify(starter,null,2))}>载入 20 项示例</button>
       <button type="button" onClick={()=>edit(JSON.stringify(documents,null,2))}>载入 4 项文件与办公文档示例</button>
       <p>示例覆盖 CSV、Excel、Word 和 PowerPoint。按顺序填写检查项，所有检查通过才计为通过。规则和预期值仅用于独立评分。</p>
+      <button type="button" onClick={()=>edit(JSON.stringify(code,null,2))}>载入 Python 代码测试示例</button>
+      <p>提交一个 Python 3.12 文件（最多 256 KiB）。每题可设置 1 至 8 个独立用例，按字节匹配标准输出，包含换行。示例用例公开，正式评测请替换为私有用例。</p>
       <label>选择任务集文件<input type="file" accept=".json,application/json" onChange={e=>{
         const file=e.currentTarget.files?.[0];
         e.currentTarget.value='';

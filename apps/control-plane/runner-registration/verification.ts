@@ -1,4 +1,4 @@
-import type {DocumentVerifier} from '@harniqo/client/runtime';
+import type {CodeVerifier,DocumentVerifier} from '@harniqo/client/runtime';
 import type {Pool} from 'pg';
 import {contractValidator} from '@harniqo/contracts/validation';
 import type {ObjectStore} from '../workbench-assets/object-store.ts';
@@ -12,8 +12,8 @@ type StoredLease={
   scope:{organization_id:string;project_id:string};verifier_revision_id:string;_broker:InternalBrokerLease};
 type Material={
   owner:Owner;agent_attempt_id:string;verifier_revision_id:string;version_sha256:string;verifier_sha256:string;
-  kind:'exact_text'|'artifact_sha256'|'file';success_condition:string;
-  verifier:DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string};
+  kind:'exact_text'|'artifact_sha256'|'file'|'code';success_condition:string;
+  verifier:CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string};
   output:string;output_sha256:string;artifact:null|{filename:string;size_bytes:number;sha256:string};
 };
 type Delivery={material:Material;object_key:string|null;expires_at:number};

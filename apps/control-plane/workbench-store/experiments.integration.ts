@@ -46,6 +46,12 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
   assert.equal((await save(limited)).status,409);
   await adjust(200);
   try {
+    const python=datasets.items.find(v=>v.name==='Harniqo Python 代码测试')!;
+    const codePlan=await read<ExperimentManifest>(preview({dataset_id:python.id}));
+    assert.equal(codePlan.tasks[0]?.version_id,'53432448-8d75-4b38-a9e3-06ac5f749857');
+    assert.equal(codePlan.tasks[0]?.verifier,'code');
+    assert.ok(codePlan.trials.every(t=>!t.issues.includes('verifier')));
+    assert.doesNotMatch(JSON.stringify(codePlan),/"cases"|"expected"|"stdin"/);
     const docVersion=datasets.items.find(v=>v.name==='Harniqo 文件与办公文档')!;
     const docPlan=await read<ExperimentManifest>(preview({dataset_id:docVersion.id}));
     assert.equal(docPlan.tasks.length,4);
@@ -133,10 +139,8 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const replies=await Promise.all([start(),start()]);
     assert.ok(replies.every(p=>p.revision===1 && p.items.length===180));
     assert.equal((await command('pause',1,startKey)).status,409);
-    assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
-    assert.equal((await start()).state,'paused');
-    assert.equal((await command('resume',1)).status,409);
-    assert.equal((await read<ExperimentProgress>(command('resume',2))).state,'running');
+    // Pausing during input staging can requeue that Trial behind its siblings.
+    // Pin the intended orders.txt Run before checking pause/resume and its ledger.
     let live=await status();
     for(let i=0;i<100 && !live.items[0]?.run_id && live.items[0]?.state!=='failed';i++) {
       await new Promise(resolve=>setTimeout(resolve,100));
@@ -145,6 +149,12 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const first=live.items[0]!;
     assert.ok(first.run_id,JSON.stringify(first));
     assert.equal(first.session_id,isolated);
+    assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
+    assert.equal((await start()).state,'paused');
+    assert.equal((await command('resume',1)).status,409);
+    assert.equal((await read<ExperimentProgress>(command('resume',2))).state,'running');
+    live=await status();
+    assert.equal(live.items[0]?.run_id,first.run_id);
     const ledger=await usage();
     assert.equal(ledger.items[0]?.run_id,first.run_id);
     assert.equal(ledger.admitted,1);

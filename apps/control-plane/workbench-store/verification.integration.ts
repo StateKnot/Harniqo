@@ -148,43 +148,54 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       return result.items[0]!.verification;
     };
     assert.deepEqual(await progress(),{id,state:'running'});
-    // Reuse this synthetic Trial in a rollback-only fixture with a published CSV.
-    await tx.query('SAVEPOINT documents');
-    const bytes=Buffer.from('a,b\n1,2\n');
-    const csv={kind:'file',filename:'data.csv',format:'csv',checks:[{op:'rows',count:2},{op:'cell',row:2,column:1,expected:'9'}]};
-    const pin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'file'=ANY(kinds)")).rows[0];
-    const task={verifier:csv.kind,verifier_sha256:manifestHash([material.success_condition,csv]),
-      version_id:pin.id,version_sha256:pin.program_sha256};
-    await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0,verifier}',$2::jsonb)
-      WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,csv]);
-    await tx.query("UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{tasks,0}',$2::jsonb) WHERE id=$1",[eid,task]);
-    await tx.query(`WITH registered AS (
-      INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,run_id,attempt_id,
-        filename,size_bytes,sha256,published_at) VALUES($1,$2,$3,$4,'artifact',$5,$6,'data.csv',$7,$8,now()) RETURNING *)
-      INSERT INTO harniqo.workbench_artifacts(organization_id,project_id,principal_id,id,run_id,attempt_id,filename,
-        media_type,size_bytes,sha256,object_key) SELECT organization_id,project_id,principal_id,id,run_id,attempt_id,
-        filename,'text/csv',size_bytes,sha256,object_key FROM registered`,
-      [org,project,actor,['harniqo',org,project,actor,randomUUID()].join('/'),runId,attemptId,bytes.length,sha(bytes)]);
-    await tx.query('CREATE TEMP TABLE receipt AS SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WITH NO DATA');
-    await tx.query('CREATE TRIGGER grade AFTER INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION harniqo.request_verification()');
-    await tx.query('INSERT INTO receipt SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WHERE attempt_id=$1',[attemptId]);
-    const doc=(await tx.query(`SELECT harniqo.verification_material(id) AS material FROM harniqo.verification_attempts
-      WHERE agent_attempt_id=$1 AND kind='file'`,[attemptId])).rows[0].material;
-    assert.deepEqual(doc.verifier,csv);
-    const docId=doc.owner.verification_attempt_id;
-    assert.deepEqual(await progress(),{id:docId,state:'pending'});
-    const evidence=grade(doc,bytes,script.replace('/verifier.py','/document_verifier.py'));
-    assert.deepEqual(evidence.result.checks,[true,false]);
-    const record=(checks:unknown[])=>tx.query('SELECT harniqo.record_verification($1,$2)',[docId,
-      {...evidence,result:{...evidence.result,checks}}]);
-    for(const invalid of [[false],[true,true],['answer',false]]) {
-      await tx.query('SAVEPOINT rejected');
-      await assert.rejects(record(invalid),{code:'22023'});
-      await tx.query('ROLLBACK TO rejected');
+    // Reuse a synthetic Trial with two separately published outputs, each rolled back.
+    for(const policy of [
+      {kind:'file',filename:'data.csv',format:'csv',checks:[{op:'rows',count:2},{op:'cell',row:2,column:1,expected:'9'}]},
+      {kind:'code',filename:'solution.py',runtime:'python3.12',cases:[{stdin:'x',expected:'1'},{stdin:'y',expected:'2'}]}
+    ]) {
+      await tx.query('SAVEPOINT documents');
+      const code=policy.kind==='code';
+      const bytes=Buffer.from(code?'print(1,end="")':'a,b\n1,2\n');
+      const pin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE $1=ANY(kinds)",[policy.kind])).rows[0];
+      const task={verifier:policy.kind,verifier_sha256:manifestHash([material.success_condition,policy]),
+        version_id:pin.id,version_sha256:pin.program_sha256};
+      await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0,verifier}',$2::jsonb)
+        WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,policy]);
+      await tx.query("UPDATE harniqo.experiment_manifests SET manifest=jsonb_set(manifest,'{tasks,0}',$2::jsonb) WHERE id=$1",[eid,task]);
+      await tx.query(`WITH registered AS (
+        INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,run_id,attempt_id,
+          filename,size_bytes,sha256,published_at) VALUES($1,$2,$3,$4,'artifact',$5,$6,$9,$7,$8,now()) RETURNING *)
+        INSERT INTO harniqo.workbench_artifacts(organization_id,project_id,principal_id,id,run_id,attempt_id,filename,
+          media_type,size_bytes,sha256,object_key) SELECT organization_id,project_id,principal_id,id,run_id,attempt_id,
+          filename,'application/octet-stream',size_bytes,sha256,object_key FROM registered`,
+        [org,project,actor,['harniqo',org,project,actor,randomUUID()].join('/'),runId,attemptId,bytes.length,sha(bytes),policy.filename]);
+      await tx.query('CREATE TEMP TABLE receipt AS SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WITH NO DATA');
+      await tx.query('CREATE TRIGGER grade AFTER INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION harniqo.request_verification()');
+      await tx.query('INSERT INTO receipt SELECT run_id,attempt_id,receipt FROM harniqo.harbor_exchanges WHERE attempt_id=$1',[attemptId]);
+      const doc=(await tx.query(`SELECT harniqo.verification_material(id) AS material FROM harniqo.verification_attempts
+        WHERE agent_attempt_id=$1 AND kind=$2`,[attemptId,policy.kind])).rows[0].material;
+      assert.deepEqual(doc.verifier,policy);
+      const docId=doc.owner.verification_attempt_id;
+      assert.deepEqual(await progress(),{id:docId,state:'pending'});
+      // Candidate programs run only in isolated Linux. Exercise the DB with a controlled code receipt.
+      const evidence=code?{reason:'tests_failed',result:{...report.result,verification_attempt_id:docId,
+        verifier_revision_id:pin.id,input_artifact_sha256s:[doc.output_sha256,sha(bytes)],outcome:'failed',score:0,
+        verdicts:['passed','wrong_output']}}:grade(doc,bytes,script.replace('/verifier.py','/document_verifier.py'));
+      const field=code?'verdicts':'checks';
+      const expected=code?['passed','wrong_output']:[true,false];
+      assert.deepEqual(evidence.result[field],expected);
+      const record=(items:unknown[])=>tx.query('SELECT harniqo.record_verification($1,$2)',[docId,
+        {...evidence,result:{...evidence.result,[field]:items}}]);
+      for(const invalid of code?[['passed'],['passed','passed'],['passed','stdin'],[false,'runtime_error']]:
+        [[false],[true,true],['answer',false]]) {
+        await tx.query('SAVEPOINT rejected');
+        await assert.rejects(record(invalid),{code:'22023'});
+        await tx.query('ROLLBACK TO rejected');
+      }
+      await record(expected);
+      assert.deepEqual(await progress(),{id:docId,state:'failed',reason:evidence.reason,[field]:expected});
+      await tx.query('ROLLBACK TO documents');
     }
-    await record(evidence.result.checks);
-    assert.deepEqual(await progress(),{id:docId,state:'failed',reason:'structure_mismatch',checks:[true,false]});
-    await tx.query('ROLLBACK TO documents');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
     assert.deepEqual(await progress(),{id,state:'verifier_error',reason:'OUTPUT_INTEGRITY'});
     const error=(await tx.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id])).rows[0].result;
@@ -210,6 +221,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await send(),report.result);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,controlledCodeReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

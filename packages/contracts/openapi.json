@@ -8617,6 +8617,9 @@
             "items": {
               "type": "boolean"
             }
+          },
+          "verdicts": {
+            "$ref": "#/components/schemas/CodeVerdicts"
           }
         },
         "required": [
@@ -8666,6 +8669,28 @@
               ]
             },
             "then": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "passed",
+                    "failed"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "verdicts"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "checks"
+                ]
+              },
               "properties": {
                 "outcome": {
                   "enum": [
@@ -17214,6 +17239,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DocumentVerifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodeVerifier"
                     }
                   ]
                 }
@@ -19159,7 +19187,8 @@
             "enum": [
               "exact_text",
               "artifact_sha256",
-              "file"
+              "file",
+              "code"
             ]
           },
           "verifier": {
@@ -19207,6 +19236,9 @@
               },
               {
                 "$ref": "#/components/schemas/DocumentVerifier"
+              },
+              {
+                "$ref": "#/components/schemas/CodeVerifier"
               }
             ]
           },
@@ -19320,6 +19352,26 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "code"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "verifier": {
+                  "properties": {
+                    "kind": {
+                      "const": "code"
+                    }
+                  }
+                }
+              }
+            }
           }
         ]
       },
@@ -19351,7 +19403,9 @@
                   "ARTIFACT_INTEGRITY",
                   "VERIFIER_UNAVAILABLE",
                   "invalid_document",
-                  "structure_mismatch"
+                  "structure_mismatch",
+                  "source_limit",
+                  "tests_failed"
                 ]
               },
               "result": {
@@ -19838,7 +19892,8 @@
                   "artifact_missing",
                   "text_mismatch",
                   "artifact_mismatch",
-                  "invalid_document"
+                  "invalid_document",
+                  "source_limit"
                 ]
               }
             },
@@ -19936,8 +19991,128 @@
               "checks"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "passed"
+              },
+              "reason": {
+                "const": "matched"
+              },
+              "verdicts": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "const": "passed"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason",
+              "verdicts"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "state": {
+                "const": "failed"
+              },
+              "reason": {
+                "const": "tests_failed"
+              },
+              "verdicts": {
+                "$ref": "#/components/schemas/CodeVerdicts",
+                "contains": {
+                  "not": {
+                    "const": "passed"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "reason",
+              "verdicts"
+            ],
+            "additionalProperties": false
           }
         ]
+      },
+      "CodeVerifier": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "code"
+          },
+          "runtime": {
+            "const": "python3.12"
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 180,
+            "pattern": "^[^/\\\\:\\x00-\\x1f]+\\.[pP][yY]$"
+          },
+          "cases": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "stdin": {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                "expected": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              },
+              "required": [
+                "stdin",
+                "expected"
+              ],
+              "additionalProperties": false
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "kind",
+          "runtime",
+          "filename",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "CodeVerdicts": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "enum": [
+            "passed",
+            "wrong_output",
+            "runtime_error",
+            "time_limit",
+            "output_limit"
+          ]
+        }
       }
     }
   },

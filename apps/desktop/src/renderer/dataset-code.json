@@ -1,0 +1,37 @@
+{
+  "name": "Harniqo Python 代码测试",
+  "license": "MIT",
+  "confidential": false,
+  "tasks": [
+    {
+      "id": "sum-squares",
+      "prompt": "提交 UTF-8 单文件 solution.py，使用 Python 3.12。从标准输入读取一行以空白分隔的整数，输出它们的平方和，空行输出 0。仅输出十进制整数和一个换行。",
+      "success_condition": "所有输入均以退出码 0 结束，标准输出逐字节匹配。",
+      "require_approval": true,
+      "files": [],
+      "verifier": {
+        "kind": "code",
+        "runtime": "python3.12",
+        "filename": "solution.py",
+        "cases": [
+          {
+            "stdin": "2 3 4\n",
+            "expected": "29\n"
+          },
+          {
+            "stdin": "-5 0 6\n",
+            "expected": "61\n"
+          },
+          {
+            "stdin": "\n",
+            "expected": "0\n"
+          },
+          {
+            "stdin": "  12\t-2  \n",
+            "expected": "148\n"
+          }
+        ]
+      }
+    }
+  ]
+}

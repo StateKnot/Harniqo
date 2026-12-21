@@ -196,7 +196,9 @@ type DocumentCheck={op:'rows'|'tables'|'sheets'|'slides';count:number}
   |{op:'paragraph';contains:string}|{op:'table_cell';table:number;row:number;column:number;expected:string}
   |{op:'slide_text';slide:number;contains:string};
 export type DocumentVerifier={kind:'file';format:'csv'|'docx'|'xlsx'|'pptx';filename:string;checks:DocumentCheck[]};
-type VerifierSpec=DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
+export type CodeVerifier={kind:'code';runtime:'python3.12';filename:string;cases:{stdin:string;expected:string}[]};
+export type CodeVerdict='passed'|'wrong_output'|'runtime_error'|'time_limit'|'output_limit';
+type VerifierSpec=CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
   |{kind:'code'|'file'|'browser'|'judge'|'human';version_id:string;sha256:string};
 type TaskDefinition={id:string;prompt:string;success_condition:string;require_approval:boolean};
 type DatasetInfo={name:string;license:string;confidential:boolean};
@@ -250,7 +252,7 @@ export const validExperimentManifest=contractValidator<ExperimentManifest>('Expe
 export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
 export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
-export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[]};
+export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[];verdicts?:CodeVerdict[]};
 export type ExperimentProgress={
   experiment_id:string;sha256:string;revision:number;can_control:boolean;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';

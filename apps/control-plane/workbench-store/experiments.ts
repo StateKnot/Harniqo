@@ -22,10 +22,12 @@ function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   const pin=c.pin;
   // Inline algorithms receive a platform release pin at plan time. External
   // grading packages remain ineligible until a project release is authorized.
-  if(!task.version_id||!task.version_sha256||!['exact_text','artifact_sha256','file'].includes(task.verifier))
+  const known=task.verifier==='code' ? task.version_id==='53432448-8d75-4b38-a9e3-06ac5f749857'
+    : ['exact_text','artifact_sha256','file'].includes(task.verifier);
+  if(!task.version_id||!task.version_sha256||!known)
     issues.add('verifier');
   if(pin) {
-    if(task.verifier==='file' && (!pin.capabilities.includes('files') || pin.disabled_by_policy.includes('files')
+    if((task.verifier==='file'||task.verifier==='code') && (!pin.capabilities.includes('files') || pin.disabled_by_policy.includes('files')
       || pin.tool_policy?.write_output==='disabled')) issues.add('files');
     if(task.files && (!c.accepts_files || pin.tool_policy?.read_inputs===false || !pin.capabilities.includes('files')))
       issues.add('files');

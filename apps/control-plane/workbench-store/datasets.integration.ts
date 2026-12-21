@@ -68,7 +68,18 @@ export async function verifyDatasets(env:DedicatedEnvironment,project:string) {
     assert.equal((await preview({...docs,tasks:[{...csv,verifier:{...csv.verifier,...invalid}}]})).status,400);
   const documents=await read<DatasetVersion>(publish({dataset:docs,sha256:review.sha256,previous_id:null}));
   assert.equal(documents.task_count,4);
+  const code:DatasetImport=JSON.parse(readFileSync(new URL('../../desktop/src/renderer/dataset-code.json',import.meta.url),'utf8'));
+  const checks=await read<DatasetPreview>(preview(code));
+  assert.equal(checks.tasks[0]?.verifier,'code');
+  assert.doesNotMatch(JSON.stringify(checks),/"cases"|"expected"|"stdin"/);
+  const program=code.tasks[0]!;
+  const duplicate=[{stdin:'a',expected:'a'},{stdin:'a',expected:'b'}];
+  for(const cases of [duplicate,[{stdin:'\0',expected:'x'}]])
+    assert.equal((await preview({...code,tasks:[{...program,verifier:{...program.verifier,cases}}]})).status,400);
+  const python=await read<DatasetVersion>(publish({dataset:code,sha256:checks.sha256,previous_id:null}));
+  assert.equal(python.task_count,1);
   return async()=>{
+    assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+python.id,other))),/"cases"|"expected"|"stdin"/);
     assert.equal((await preview(dataset,other)).status,403);
     assert.equal((await http(path,other,initial,randomUUID())).status,403);
     assert.deepEqual(await read<DatasetDetail>(http(path+'/'+v2.id,other)),{version:v2,tasks:null});
