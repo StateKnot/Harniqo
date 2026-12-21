@@ -1,0 +1,23 @@
+{
+  "task": "M4-06",
+  "source": "5c97bd28f98fd5ba528efec7d3ad297fd39aafef",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "管理员在桌面核对失败作业与两端版本后可以创建回退作业。服务端保持暂停接单并锁定原配置，拒绝迟到绑定。回退草稿通过模型复核后按新修订准备成员实例。发布前取消回退会用新作业编号恢复准备，旧命令不能推进它。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 下 410 项契约、三包类型、13 项桌面管理测试、隔离 Electron 与 PostgreSQL 17.11 HTTPS 集成回归通过。",
+    "受控准备端和模拟心跳覆盖租约失效、并发重放、权限、错误部署与修订、取消后重入、重新验证、准备就绪和旧工作区归属。未执行实体 VM、真实模型或跨版本数据迁移。",
+    "隔离 Electron 窗口使用模拟 IPC 核对部分成员未就绪时的二次确认、继续等待及回退草稿提示。"
+  ],
+  "private_report_sha256": {
+    "m406-recover-contract.json": "8195e7bfb7b34f4af3192f5c9d113c1f62bbf337c3619215ed99eaebfc41c224",
+    "m406-recover-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m406-recover-desktop.log": "7c24355416f174a61c061f26e207b980a321d8ccbb394a11116d7254ddb4949c",
+    "m406-recover-renderer.log": "fb65c6193fa01946a8fdc568aeb9cad90a0452f7e9181ac3cd65e52dbc77fdb5",
+    "m201-supervisor-http/route-m406-recover.json": "371e8870a1000196a039cf58bea3963318f033d748e2d6c5c23d9e2f928d1346"
+  },
+  "remaining": [
+    "跨发行包数据兼容核验、匹配的实际备份、迁移和回退恢复流程。",
+    "在集中验收阶段核对真实准备失败和进程中断、不同成员归属、旧会话可读以及三端操作。"
+  ]
+}
