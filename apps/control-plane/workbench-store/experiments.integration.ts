@@ -5,7 +5,7 @@ import {type Client,Pool} from 'pg';
 import {Kysely,PostgresDialect} from 'kysely';
 import {databaseConnectionString} from '../workbench-runtime.ts';
 import {assignHermesJob,cancelUnstartedAssignment} from '../workbench-execution/store.ts';
-import type { ExperimentUsage,Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
+import type { ExperimentReport,ExperimentUsage,Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment } from '../workbench-worker/dedicated-fixture.integration.ts';
 import { manifestHash } from './execution-manifest.ts';
 import { checkPool,configurePool } from './trial-capacity.integration.ts';
@@ -134,6 +134,14 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(url.replace(org,randomUUID()),bearer)).status,403);
     assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
     const usage=(after=0)=>read<ExperimentUsage>(http(url+'/usage?after='+after,bearer));
+    const report=()=>read<ExperimentReport>(http(url+'/report',bearer));
+    const planned=await report();
+    assert.equal(planned.summary.final.planned,180);
+    assert.equal(planned.summary.final.valid,0);
+    assert.equal(planned.items.filter(r=>r.final==='pending').length,120);
+    assert.equal(planned.items.filter(r=>r.final==='incompatible').length,60);
+    assert.equal((await http(url+'/report',other)).status,403);
+    assert.equal((await http(url.replace(project,randomUUID())+'/report',bearer)).status,403);
     const empty=await usage();
     assert.equal(empty.planned,180);
     assert.equal(empty.admitted,0);
@@ -272,12 +280,25 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal(done.state,'cancelled');
     assert.equal(done.items.length,180);
     assert.equal(done.items.filter(i=>i.state==='cancelled').length,120);
+    const cancelled=await report();
+    assert.equal(cancelled.summary.final.delivered,0);
+    assert.equal(cancelled.summary.final.planned,180);
+    assert.deepEqual(cancelled.summary.final,cancelled.summary.first);
+    assert.equal(cancelled.summary.candidates.length,3);
+    assert.equal(cancelled.items.filter(r=>r.final==='cancelled').length,120);
+    assert.equal(cancelled.items.filter(r=>r.final==='incompatible').length,60);
+    assert.equal(new Set(cancelled.items.map(r=>r.trial_id)).size,180);
+    assert.ok(cancelled.items.filter(r=>r.final==='cancelled').every(r=>r.wait_ms!==null));
+    assert.equal(cancelled.items[0]?.first_attempt_id,issued.attempt_id);
+    assert.equal(cancelled.usage.admitted,1);
+    assert.doesNotMatch(JSON.stringify(cancelled),/orders\.txt|East=|object_key|expected|secret_ref/);
     assert.equal((await command('start',4)).status,409);
-    console.log(JSON.stringify({scope:'controlled experiment execution',planned:done.items.length,
+    console.log(JSON.stringify({scope:'controlled experiment execution',reportDenominator:cancelled.summary.final.planned,planned:done.items.length,
       cancelled:120,incompatible:60,admitted:1,modelCalls:0}));
     return async()=>{
       assert.deepEqual(await status(other),{...done,can_control:false,can_review:false});
       assert.equal((await http(url+'/usage',other)).status,404);
+      assert.equal((await http(url+'/report',other)).status,404);
       assert.equal((await command('cancel',3,cancelKey,other)).status,403);
       assert.deepEqual(await read<Experiment>(http(url,other)),a);
       assert.equal((await preview({},other)).status,403);

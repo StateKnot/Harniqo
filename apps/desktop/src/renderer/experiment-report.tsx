@@ -1,0 +1,187 @@
+import {Fragment,useEffect,useState} from 'react';
+import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
+import type {HarnessRun} from '../shared/interface';
+import {RunTimeline,RunActivity} from './run-activity';
+import {RunUsage} from './run-usage';
+import {ArtifactList,type Baseline} from './artifact-list';
+import {VerificationFile} from './verification-file';
+import {Summary,TrialBill} from './experiment-usage';
+
+type Props={plan:ExperimentManifest;projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
+  states:Record<string,string>;reasons:Map<string,string>;gradeReasons:Map<string,string>};
+type Measure=ExperimentReport['summary']['final'];
+const labels:Record<TrialOutcome,string>={
+  passed:'评分通过',task_failed:'任务未通过',verifier_error:'评分异常',infrastructure_error:'启动或基础设施异常',
+  execution_error:'运行异常',skipped:'跳过（准入失败）',incompatible:'不兼容',cancelled:'已取消',
+  unknown:'状态未知',missing:'缺少评分',pending:'尚未完成',grading:'等待评分',
+};
+const grades={passed:'通过',failed:'未通过',pending:'等待评分',running:'评分中',verifier_error:'评分异常'};
+const delivery={verified:'交付已核验',unavailable:'交付内容缺失或损坏',unknown:'交付未确认',not_passed:'未计入交付'};
+const timers={wait_ms:'等待',startup_ms:'资源启动',execution_ms:'执行',human_ms:'人工等待',grading_ms:'独立评分'};
+const times=Object.keys(timers) as (keyof typeof timers)[];
+const pct=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:2});
+const ratio=(a:number,b:number)=>b?a+' / '+b+' · '+pct.format(a/b):'无有效样本（0 / 0）';
+
+function Rates({name,value:v}:{name:string;value:Measure}) {
+  return <tr><th scope="row">{name}</th><td>{ratio(v.passed,v.valid)}</td><td>{ratio(v.delivered,v.planned)}</td>
+    <td>{ratio(v.valid,v.planned)}</td><td>{v.repeated?v.mixed+' / '+v.repeated:'重复样本不足'}</td></tr>;
+}
+
+function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
+  const {plan,projectId,states,errorMessage,denied}=opts;
+  const [run,setRun]=useState<HarnessRun>();
+  const [usage,setUsage]=useState<ExperimentUsage>();
+  const [baseline,pin]=useState<Baseline>();
+  const [error,setError]=useState('');
+  const runId=report.progress.items[row.ordinal-1]!.run_id!;
+  const id=report.progress.experiment_id;
+  useEffect(()=>{
+    let active=true;
+    async function read(){
+      const [detail,bill]=await Promise.all([
+        window.harniqo.experiment({action:'trialRun',projectId,id,ordinal:row.ordinal,runId}),
+        window.harniqo.experiment({action:'usage',projectId,id,after:row.ordinal-1}),
+      ]);
+      if(!active) return;
+      for(const result of [detail,bill]) if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        setError(errorMessage(result.error));
+      }
+      if(detail.ok && 'run' in detail) setRun(detail.run);
+      if(bill.ok && 'usage' in bill && bill.usage.items[0]?.run_id===runId) setUsage(bill.usage);
+    }
+    void read().catch(()=>{if(active) setError('读取执行记录失败，请重新展开。');});
+    return ()=>{active=false;};
+  },[id,projectId,row.ordinal,runId]);
+  return <>
+    {error && <p role="alert">{error}</p>}
+    {!error&&!run&&<p role="status">正在读取运行记录…</p>}
+    {run&&<>
+      <p>当前运行 · {states[run.state]} {run.recovery?.category} {run.message}</p>
+      <details><summary>指令与回复</summary>
+        <pre>{run.prompt??'未记录指令'}</pre><pre>{run.reply||run.preview||'暂无文本回复'}</pre>
+      </details>
+      <RunTimeline run={run} labels={states}/>
+      <RunActivity run={run}/>
+      <RunUsage runId={runId} terminal={['failed','succeeded','cancelled'].includes(run.state)}/>
+      <ArtifactList runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
+    </>}
+    {usage&&<><p>当前费用 · {new Date(usage.as_of).toLocaleString()}</p>
+      <table><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
+        <tbody><TrialBill item={usage.items[0]!} currency={usage.currency} grades={usage.grading.items.filter(x=>x.ordinal===row.ordinal)}/></tbody></table>
+    </>}
+  </>;
+}
+
+function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
+  const {plan,states,reasons,gradeReasons,projectId,denied}=opts;
+  const task=plan.tasks[row.task-1]!;
+  const status=report.progress.items[row.ordinal-1]!;
+  return <section className="report-detail" aria-label="试验记录">
+    <h5>试验 {row.ordinal} · {task.id??'任务 '+row.task} · 候选 {row.candidate} · 第 {row.repetition} 次</h5>
+    <p>试验 ID · {row.trial_id}</p>
+    <p>采样时 · {states[status.state]} {status.issue&&(reasons.get(status.issue)??status.issue)} · {delivery[row.delivery]}</p>
+    <p>{times.map(k=>timers[k]+' '+(row[k]===null?'未知':row[k]+' ms')).join(' · ')}</p>
+    <p>审批 {row.decisions} 次 · 回答 {row.answers} 次 · 人审 {status.review_count??0} 次</p>
+    {status.run_id&&<p>Run · {status.run_id}</p>}
+    {row.first_attempt_id&&<p>首次 Attempt · {row.first_attempt_id}</p>}
+    {status.retry&&<p>首次{status.retry.reason==='not_dispatched'?'已确认未下发':'未获启动授权'} · 重试 Attempt · {status.retry.attempt_id}</p>}
+    {row.pruned&&<p>部分早期事件已过保留期。</p>}
+    {row.artifact_id&&<p>评分产物 · {row.artifact_id}</p>}
+    {[status.verification,status.judge].map((v,i)=>v&&<div key={v.id}>
+      <p>{i?'附加模型评审':'主评分'} · {grades[v.state]}{v.reason&&v.state!=='passed'&&' · '+(gradeReasons.get(v.reason)??v.reason)} · {v.id}</p>
+      <VerificationFile id={report.progress.experiment_id} projectId={projectId} ordinal={row.ordinal} grade={v} denied={denied}/>
+    </div>)}
+    {status.run_id&&<Execution row={row} report={report} opts={opts}/>}
+  </section>;
+}
+function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
+  const {items,summary:s}=report;
+  const {plan}=opts;
+  const [candidate,choose]=useState(0);
+  const [filter,select]=useState('all');
+  const [offset,page]=useState(0);
+  const [expanded,expand]=useState(0);
+  const rows=candidate?items.filter(r=>r.candidate===candidate):items;
+  const counts=(key:string)=>rows.filter(r=>r.final===key).length;
+  const visible=rows.filter(r=>filter==='all'||filter===r.final||
+    (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
+    (filter==='assisted'&&(r.answers+r.decisions>0||report.progress.items[r.ordinal-1]!.review_count))||
+    (filter==='undelivered'&&r.final==='passed'&&r.delivery!=='verified'));
+  const candidateName=(i:number)=>plan.candidates[i-1]?.pin?.name??'候选 '+i;
+  const move=(n:number)=>{page(n);expand(0);};
+  return <>
+    <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
+    {plan.draft.purpose==='reliability' && <p role="status">可靠性实验，单独统计，不参与自然运行比较。</p>}
+    <table aria-label="首次与最终结果"><thead><tr><th>样本</th><th>有效评分成功率</th><th>全部计划交付率</th><th>有效评分覆盖率</th><th>重复结果波动</th></tr></thead>
+      <tbody>
+        <Rates name="全部 · 首次" value={s.first}/><Rates name="全部 · 最终" value={s.final}/>
+        {s.candidates.map(c=><Fragment key={c.candidate}>
+          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first}/>
+          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final}/>
+        </Fragment>)}
+      </tbody>
+    </table>
+    <p>首次按第一次执行统计，最终按最后一次获准执行的主评分统计。重试不增加分母，附加评审和人审不覆盖主评分。通过后仍需核验回复及任务要求的文件。</p>
+    <p>重复波动按同一任务和候选分组，列出结果有分歧的组数与至少两次有效评分的组数。小样本仅供参考。</p>
+    <p>审批或回答 {s.assisted} 项 · 抽样人审 {s.reviewed} 项 · 主评分与附加评审冲突 {s.conflicts} 项 · 通过但未确认交付 {s.final.passed-s.final.delivered} 项</p>
+    <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
+    <div className="actions">
+      <label>报告候选<select value={candidate} onChange={e=>{choose(Number(e.target.value));move(0);}}>
+        <option value={0}>全部候选</option>
+        {s.candidates.map(c=><option key={c.candidate} value={c.candidate}>{c.candidate} · {candidateName(c.candidate)}</option>)}
+      </select></label>
+      <label>筛选最终结果<select value={filter} onChange={e=>{select(e.target.value);move(0);}}>
+        <option value="all">全部 {rows.length} 项</option>
+        {Object.entries(labels).map(([key,name])=><option key={key} value={key}>{name} · {counts(key)} 项</option>)}
+        <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
+        <option value="retry">发生重试</option>
+      </select></label>
+      <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页结果</button>
+      <span>共 {visible.length} 项{visible.length>0&&' · 第 '+(offset/20+1)+' 页'}</span>
+      <button type="button" disabled={offset+20>=visible.length} onClick={()=>move(offset+20)}>下一页结果</button>
+    </div>
+    <p>当前筛选的累计耗时（毫秒，括号内为有记录的项数）</p>
+    <div className="report-times">{times.map(k=>{
+      const observed=visible.flatMap(i=>i[k]===null?[]:[i[k]]);
+      return <div key={k}>{timers[k]}<br/><strong>{observed.length?observed.reduce((a,b)=>a+b,0).toLocaleString():'未知'}</strong>（{observed.length}）</div>;
+    })}</div>
+    <p>资源启动含未下发重试的等待，执行已扣除人工等待。并行评分按起止跨度计时。运行中耗时截至报告时间。</p>
+    <table aria-label="报告试验明细"><thead><tr><th>试验</th><th>任务 / 候选 / 重复</th><th>首次</th><th>最终</th><th>交付</th></tr></thead>
+    {visible.slice(offset,offset+20).map(r=><tbody key={r.trial_id}>
+      <tr><td><button type="button" aria-expanded={expanded===r.ordinal}
+        onClick={()=>expand(expanded===r.ordinal?0:r.ordinal)}>{expanded===r.ordinal?'收起':'查看'}试验 {r.ordinal}</button></td>
+        <td>{plan.tasks[r.task-1]!.id??r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
+        <td>{labels[r.first]}</td><td>{labels[r.final]}</td><td>{delivery[r.delivery]}</td></tr>
+      {expanded===r.ordinal&&<tr><td colSpan={5}><Detail row={r} report={report} opts={opts}/></td></tr>}
+    </tbody>)}</table>
+  </>;
+}
+
+export function ReportPanel(opts:Props) {
+  const [report,setReport]=useState<ExperimentReport>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const {plan,projectId,errorMessage,denied}=opts;
+  async function load() {
+    setBusy(true);setError('');setReport(undefined);
+    try {
+      const result=await window.harniqo.experiment({action:'report',id:plan.draft.experiment_id,projectId});
+      if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        setError(result.error==='history_not_found'?'仅仍有项目读取权限的实验作者可以查看含费用的报告。':errorMessage(result.error));
+      } else if('report' in result) setReport(result.report);
+      else throw Error();
+    } catch {setError('报告读取失败，请重试。');}
+    finally {setBusy(false);}
+  }
+  return <section className="experiment-usage experiment-report">
+    <div className="actions">
+      <button type="button" disabled={busy} onClick={()=>void load()}>{report?'刷新实验报告':'查看实验报告'}</button>
+      {report&&<button type="button" onClick={()=>setReport(undefined)}>收起实验报告</button>}
+    </div>
+    {busy&&<p role="status">正在核对评分与交付文件…</p>}
+    {error&&<p role="alert">{error}</p>}
+    {report&&<Results opts={opts} report={report}/>}
+  </section>;
+}

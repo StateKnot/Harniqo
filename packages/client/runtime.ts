@@ -332,3 +332,71 @@ export type ExperimentUsage={
   items:ExperimentTrialUsage[];
 };
 export const validExperimentUsage=contractValidator<ExperimentUsage>('ExperimentUsage');
+export type TrialOutcome='passed'|'task_failed'|'verifier_error'|'infrastructure_error'|'execution_error'|
+  'skipped'|'incompatible'|'cancelled'|'unknown'|'missing'|'pending'|'grading';
+export type ReportTrial={
+  ordinal:number;trial_id:string;candidate:number;task:number;repetition:number;
+  first_attempt_id:string|null;pruned:boolean;answers:number;decisions:number;
+  wait_ms:number|null;startup_ms:number|null;execution_ms:number|null;human_ms:number|null;grading_ms:number|null;
+  artifact_id:string|null;delivery:'not_passed'|'verified'|'unavailable'|'unknown';
+  archived:boolean;first:TrialOutcome;final:TrialOutcome;
+};
+export type ExperimentReport={
+  format:'harniqo.report.v1';progress:ExperimentProgress;usage:ExperimentUsage;items:ReportTrial[];
+  summary:ReturnType<typeof experimentSummary>;
+};
+export const validExperimentReport=contractValidator<ExperimentReport>('ExperimentReport');
+
+type Status=ExperimentProgress['items'][number];
+export function trialOutcome(status:Status,row:Pick<ReportTrial,'archived'|'execution_ms'>):TrialOutcome {
+  switch(status.state) {
+    case 'incompatible':case 'cancelled':return status.state;
+    case 'reconciling':return 'unknown';
+    case 'failed':
+      if(!status.run_id) return 'skipped';
+      return row.execution_ms===null?'infrastructure_error':'execution_error';
+    case 'succeeded': {
+      const grade=status.verification?.state;
+      if(!grade) return 'missing';
+      if(grade==='running'||grade==='pending') return 'grading';
+      if(!row.archived) return 'unknown';
+      return grade==='failed'?'task_failed':grade;
+    }
+    default:return 'pending';
+  }
+}
+
+// One planned Trial remains one observation even if its first Attempt could
+// never dispatch. A secondary Judge or review cannot override the primary grade.
+export function experimentSummary(items:ReportTrial[],progress:ExperimentProgress) {
+  function measure(rows:ReportTrial[],field:'first'|'final') {
+    const groups=new Map<string,{valid:number;passed:number}>();
+    let passed=0,valid=0,delivered=0;
+    for(const r of rows) {
+      if(r[field]!=='passed' && r[field]!=='task_failed') continue;
+      const key=r.task+'-'+r.candidate;
+      const pair=groups.get(key)??{valid:0,passed:0};
+      pair.valid++;valid++;
+      if(r[field]==='passed') {
+        passed++;pair.passed++;
+        if(r.delivery==='verified') delivered++;
+      }
+      groups.set(key,pair);
+    }
+    const repeated=[...groups.values()].filter(g=>g.valid>1);
+    return {planned:rows.length,valid,passed,delivered,repeated:repeated.length,
+      mixed:repeated.filter(g=>g.passed>0&&g.passed<g.valid).length};
+  }
+  function both(rows:ReportTrial[]) {
+    return {first:measure(rows,'first'),final:measure(rows,'final')};
+  }
+  return {...both(items),candidates:[...new Set(items.map(r=>r.candidate))].sort((a,b)=>a-b)
+    .map(candidate=>({candidate,...both(items.filter(r=>r.candidate===candidate))})),
+    retries:progress.items.filter(i=>i.retry).length,
+    assisted:items.filter(r=>r.answers+r.decisions>0).length,
+    reviewed:progress.items.filter(i=>i.review_count).length,
+    conflicts:items.filter(r=>{
+      const judge=progress.items[r.ordinal-1]?.judge?.state;
+      return (r.final==='passed' && judge==='failed') || (r.final==='task_failed' && judge==='passed');
+    }).length};
+}

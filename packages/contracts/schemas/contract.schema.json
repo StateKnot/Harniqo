@@ -14649,6 +14649,356 @@
           }
         }
       ]
+    },
+    "TrialOutcome": {
+      "enum": [
+        "passed",
+        "task_failed",
+        "verifier_error",
+        "infrastructure_error",
+        "execution_error",
+        "skipped",
+        "incompatible",
+        "cancelled",
+        "unknown",
+        "missing",
+        "pending",
+        "grading"
+      ]
+    },
+    "ReportTrial": {
+      "type": "object",
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "trial_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "candidate": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "task": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "repetition": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "first_attempt_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pruned": {
+          "type": "boolean"
+        },
+        "answers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "decisions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "wait_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startup_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "human_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grading_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "artifact_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delivery": {
+          "enum": [
+            "not_passed",
+            "verified",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "first": {
+          "$ref": "#/$defs/TrialOutcome"
+        },
+        "final": {
+          "$ref": "#/$defs/TrialOutcome"
+        }
+      },
+      "required": [
+        "ordinal",
+        "trial_id",
+        "candidate",
+        "task",
+        "repetition",
+        "first_attempt_id",
+        "pruned",
+        "answers",
+        "decisions",
+        "wait_ms",
+        "startup_ms",
+        "execution_ms",
+        "human_ms",
+        "grading_ms",
+        "artifact_id",
+        "delivery",
+        "archived",
+        "first",
+        "final"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "final": {
+                "const": "passed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "delivery": {
+                "enum": [
+                  "verified",
+                  "unavailable",
+                  "unknown"
+                ]
+              },
+              "archived": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "delivery": {
+                "const": "not_passed"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TrialMeasure": {
+      "type": "object",
+      "properties": {
+        "planned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "valid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "delivered": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "repeated": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "mixed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        }
+      },
+      "required": [
+        "planned",
+        "valid",
+        "passed",
+        "delivered",
+        "repeated",
+        "mixed"
+      ],
+      "additionalProperties": false
+    },
+    "ExperimentReport": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "harniqo.report.v1"
+        },
+        "progress": {
+          "$ref": "#/$defs/ExperimentProgress"
+        },
+        "usage": {
+          "$ref": "#/$defs/ExperimentUsage"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/ReportTrial"
+          }
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "first": {
+              "$ref": "#/$defs/TrialMeasure"
+            },
+            "final": {
+              "$ref": "#/$defs/TrialMeasure"
+            },
+            "candidates": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "candidate": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16
+                  },
+                  "first": {
+                    "$ref": "#/$defs/TrialMeasure"
+                  },
+                  "final": {
+                    "$ref": "#/$defs/TrialMeasure"
+                  }
+                },
+                "required": [
+                  "candidate",
+                  "first",
+                  "final"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "assisted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "reviewed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "conflicts": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            }
+          },
+          "required": [
+            "first",
+            "final",
+            "candidates",
+            "retries",
+            "assisted",
+            "reviewed",
+            "conflicts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "progress",
+        "usage",
+        "items",
+        "summary"
+      ],
+      "additionalProperties": false
     }
   }
 }

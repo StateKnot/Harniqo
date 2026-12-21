@@ -125,3 +125,25 @@ export function archiveFixture(m:import('@harniqo/client/runtime').ExperimentMan
     ...(secondary?{judge:{profile_id:definition.judge!.profile_id,criteria:2,model:definition.judge!.model,
       usage:{prompt_tokens:43,completion_tokens:7}}}:{})};
 }
+export function reportFixture(m:import('@harniqo/client/runtime').ExperimentManifest):
+  import('@harniqo/client/runtime').ExperimentReport {
+  const progress=executionFixture(m,'cancelled',3);
+  const usage=usageFixture(m,0);
+  const [a,b]=usage.items[0]!.attempts;
+  const retry={first_attempt_id:a!.attempt_id,attempt_id:b!.attempt_id,reason:'not_dispatched' as const,first_environment_ms:450};
+  progress.items[0]={...progress.items[0]!,state:'succeeded',session_id:m.candidates[1]!.session_id,
+    run_id:m.draft.experiment_id,attempt_id:b!.attempt_id,retry,
+    verification:{id:usage.grading.items[0]!.verification_id!,state:'passed',reason:'matched'}};
+  const items=m.trials.map(({ordinal,task,candidate,repetition,issues}):import('@harniqo/client/runtime').ReportTrial=>{
+    const ok=ordinal===1;
+    const final=ok?'passed':issues.length?'incompatible':'cancelled';
+    return {ordinal,task,candidate,repetition,first_attempt_id:ok?a!.attempt_id:null,pruned:false,answers:0,decisions:0,
+      trial_id:'c0000000-0000-4000-8000-'+String(ordinal).padStart(12,'0'),wait_ms:issues.length?null:13,
+      startup_ms:ok?500:null,execution_ms:ok?401:null,human_ms:ok?0:null,grading_ms:ok?68:null,
+      artifact_id:null,delivery:ok?'verified':'not_passed',archived:ok,first:ok?'infrastructure_error':final,final};
+  });
+  const first={planned:180,valid:0,passed:0,delivered:0,repeated:0,mixed:0};
+  const final={...first,valid:1,passed:1,delivered:1};
+  return {format:'harniqo.report.v1',items,usage,progress,summary:{first,final,retries:1,assisted:0,reviewed:0,conflicts:0,
+    candidates:[1,2,3].map(candidate=>({candidate,first:{...first,planned:60},final:{...(candidate===1?final:first),planned:60}}))}};
+}

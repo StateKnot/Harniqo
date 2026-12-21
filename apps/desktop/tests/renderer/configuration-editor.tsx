@@ -7,7 +7,7 @@ import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-ac
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
-import { archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
+import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -1321,7 +1321,10 @@ async function configureDatasets() {
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
   const extra:Partial<DesktopInterface>={
+    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='report') return {ok:true,report:reportFixture(experiment.manifest)};
+      if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       if(action.action==='progress') return {ok:true,progress:{...execution}};
       if(action.action==='evidence'||action.action==='exportEvidence') {
@@ -1525,6 +1528,19 @@ async function configureDatasets() {
   await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
     &&textIncludes('评分已结算 1 项 · 0.03 USD')&&!textIncludes('更正前 0.08 USD')&&!textIncludes('更正前 0.75 USD'));
   click('收起费用');
+  click('查看实验报告');
+  await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
+    && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
+    && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
+  click('查看试验 1');
+  await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
+    && textIncludes('首次已确认未下发') && textIncludes('当前费用'));
+  const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  resultFilter.value='incompatible';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
+  click('下一页结果');
+  await until('report page',()=>textIncludes('第 2 页'));
+  click('收起实验报告');
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();

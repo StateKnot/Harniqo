@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
-import { archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
+import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -1051,6 +1051,22 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    const resultPath=path.slice(0,-'/experiments'.length)+'/runs/'+manifest.draft.experiment_id;
+    if(p===path+'/'+manifest.draft.experiment_id+'/report') {
+      const data=reportFixture(manifest);
+      if(wrongGrade==='denominator') data.summary.final.planned=120;
+      if(wrongGrade==='order') data.items[0]!.repetition=3;
+      if(wrongGrade==='first') data.items[0]!.first='passed';
+      if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
+      return Response.json(data);
+    }
+    if(p===resultPath) return Response.json({prompt:'original request',last_seq:1,run:{
+      id:manifest.draft.experiment_id,scope:{organization_id:org,project_id:project},session_id:otherSession,
+      revision:3,deployment_revision_id:revision,configuration_revision_id:revision,input_snapshot_id:key,
+      configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,state:'succeeded'}});
+    if(p===resultPath+'/events') return Response.json({run_id:manifest.draft.experiment_id,events:[
+      {run_id:manifest.draft.experiment_id,seq:1,source:{run_id:manifest.draft.experiment_id,type:'text.delta',payload:{text:'original reply'}}}],
+      next_after:1,has_more:false});
     if(p===path+'/'+manifest.draft.experiment_id+'/evidence/'+revision) {
       if(refuse) return Response.json({},{status:403});
       const document=JSON.stringify(download);
@@ -1181,6 +1197,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(hash(readFileSync(output,'utf8')),sha256);
   } finally {rmSync(tmp,{recursive:true,force:true});}
   retryProgress=undefined;
+  const reportAction={...read,action:'report'};
+  assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
+  const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id};
+  const opened=await client.experiment(drill);
+  assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
+  assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
+  wrongGrade='pin';
+  assert.equal((await client.experiment(drill)).ok,false);
+  for(wrongGrade of ['denominator','order','first','attempt']) assert.equal((await client.experiment(reportAction)).ok,false);
+  wrongGrade='';
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
   assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});

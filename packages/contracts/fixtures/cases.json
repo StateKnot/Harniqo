@@ -12205,6 +12205,303 @@
         "output_tokens": 5
       },
       "expected_keyword": "type"
+    },
+    {
+      "id": "experiment-report-delivered",
+      "schema": "ExperimentReport",
+      "valid": true,
+      "instance": {
+        "format": "harniqo.report.v1",
+        "progress": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "revision": 1,
+          "can_control": true,
+          "state": "finished",
+          "items": [
+            {
+              "ordinal": 1,
+              "state": "succeeded",
+              "session_id": "00000000-0000-4000-8000-000000000001",
+              "run_id": "00000000-0000-4000-8000-000000000001",
+              "attempt_id": "00000000-0000-4000-8000-000000000001",
+              "issue": null,
+              "verification": {
+                "id": "00000000-0000-4000-8000-000000000022",
+                "state": "passed",
+                "reason": "matched",
+                "checks": [
+                  true
+                ]
+              }
+            }
+          ]
+        },
+        "usage": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "as_of": "2026-12-21T01:00:00.000Z",
+          "planned": 1,
+          "admitted": 1,
+          "currency": "USD",
+          "billing": {
+            "reserved": 0,
+            "awaiting_bill": 0,
+            "released": 0,
+            "settled": 1,
+            "corrected": 1,
+            "unpriced": 0,
+            "held": null,
+            "pending_hold": null,
+            "amount": "0.02",
+            "model": "0",
+            "environment": "0.02",
+            "over_limit": false
+          },
+          "usage": {
+            "attempts": 1,
+            "retries": 0,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": null,
+            "environment_ms": "23",
+            "inputs_known": 0,
+            "outputs_known": 0,
+            "tokens_known": 0,
+            "duration_known": 1
+          },
+          "estimates": [],
+          "items": [
+            {
+              "ordinal": 1,
+              "run_id": "00000000-0000-4000-8000-000000000001",
+              "billing": "settled",
+              "held": null,
+              "amount": "0.02",
+              "settlement_id": "00000000-0000-4000-8000-000000000001",
+              "previous_amount": "0.03",
+              "attempts": [
+                {
+                  "attempt_id": "00000000-0000-4000-8000-000000000001",
+                  "retry": false,
+                  "input_tokens": null,
+                  "output_tokens": null,
+                  "total_tokens": null,
+                  "environment_ms": 23,
+                  "model": "0",
+                  "environment": "0.02",
+                  "estimate": null
+                }
+              ]
+            }
+          ],
+          "grading": {
+            "reserved": 0,
+            "awaiting_bill": 0,
+            "settled": 1,
+            "corrected": 1,
+            "released": 0,
+            "unpriced": 0,
+            "held": null,
+            "amount": "0.03",
+            "model": "0.02",
+            "environment": "0.01",
+            "combined_amount": "0.05",
+            "combined_held": null,
+            "items": [
+              {
+                "ordinal": 1,
+                "judge": true,
+                "verification_id": "00000000-0000-4000-8000-000000000022",
+                "billing": "settled",
+                "held": null,
+                "amount": "0.03",
+                "previous_amount": "0.04",
+                "settlement_id": "00000000-0000-4000-8000-000000000023",
+                "model": "0.02",
+                "environment": "0.01",
+                "input_tokens": 10,
+                "output_tokens": 5
+              }
+            ]
+          }
+        },
+        "items": [
+          {
+            "ordinal": 1,
+            "trial_id": "00000000-0000-4000-8000-000000000024",
+            "task": 1,
+            "candidate": 1,
+            "repetition": 1,
+            "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+            "pruned": false,
+            "answers": 0,
+            "decisions": 0,
+            "wait_ms": 10,
+            "startup_ms": 8,
+            "execution_ms": 15,
+            "human_ms": 0,
+            "grading_ms": 25,
+            "artifact_id": null,
+            "archived": true,
+            "delivery": "verified",
+            "first": "passed",
+            "final": "passed"
+          }
+        ],
+        "summary": {
+          "first": {
+            "planned": 1,
+            "valid": 1,
+            "passed": 1,
+            "delivered": 1,
+            "repeated": 0,
+            "mixed": 0
+          },
+          "final": {
+            "planned": 1,
+            "valid": 1,
+            "passed": 1,
+            "delivered": 1,
+            "repeated": 0,
+            "mixed": 0
+          },
+          "candidates": [
+            {
+              "candidate": 1,
+              "first": {
+                "planned": 1,
+                "valid": 1,
+                "passed": 1,
+                "delivered": 1,
+                "repeated": 0,
+                "mixed": 0
+              },
+              "final": {
+                "planned": 1,
+                "valid": 1,
+                "passed": 1,
+                "delivered": 1,
+                "repeated": 0,
+                "mixed": 0
+              }
+            }
+          ],
+          "retries": 0,
+          "assisted": 0,
+          "reviewed": 0,
+          "conflicts": 0
+        }
+      }
+    },
+    {
+      "id": "report-trial-without-archive",
+      "schema": "ReportTrial",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned": false,
+        "answers": 0,
+        "decisions": 0,
+        "wait_ms": 10,
+        "startup_ms": 8,
+        "execution_ms": 15,
+        "human_ms": 0,
+        "grading_ms": 25,
+        "artifact_id": null,
+        "archived": false,
+        "delivery": "verified",
+        "first": "passed",
+        "final": "passed"
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "report-trial-failed-delivery",
+      "schema": "ReportTrial",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned": false,
+        "answers": 0,
+        "decisions": 0,
+        "wait_ms": 10,
+        "startup_ms": 8,
+        "execution_ms": 15,
+        "human_ms": 0,
+        "grading_ms": 25,
+        "artifact_id": null,
+        "archived": true,
+        "delivery": "verified",
+        "first": "passed",
+        "final": "task_failed"
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "report-trial-negative-wait",
+      "schema": "ReportTrial",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned": false,
+        "answers": 0,
+        "decisions": 0,
+        "wait_ms": -1,
+        "startup_ms": 8,
+        "execution_ms": 15,
+        "human_ms": 0,
+        "grading_ms": 25,
+        "artifact_id": null,
+        "archived": true,
+        "delivery": "verified",
+        "first": "passed",
+        "final": "passed"
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "report-trial-hidden-answer",
+      "schema": "ReportTrial",
+      "valid": false,
+      "instance": {
+        "ordinal": 1,
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "task": 1,
+        "candidate": 1,
+        "repetition": 1,
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned": false,
+        "answers": 0,
+        "decisions": 0,
+        "wait_ms": 10,
+        "startup_ms": 8,
+        "execution_ms": 15,
+        "human_ms": 0,
+        "grading_ms": 25,
+        "artifact_id": null,
+        "archived": true,
+        "delivery": "verified",
+        "first": "passed",
+        "final": "passed",
+        "expected": "secret"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

@@ -263,3 +263,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .experiment-execution .actions {display:flex;flex-wrap:wrap;gap:8px;}
 .experiment-execution .actions button + button {margin-left:6px;}
 .experiment-usage td details,.experiment-matrix td details {max-width:18rem;overflow-wrap:anywhere;}
+.experiment-report {margin-block:12px;}
+.experiment-report .actions {margin-block:12px;}
+.experiment-report .actions label {display:grid;gap:4px;}
+.report-times {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));}
+.report-times > div {background:#eef3f2;padding:10px;border-radius:6px;}
+.experiment-report .report-detail details {max-width:none;}
+.report-detail pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;}
+.report-detail {padding:10px;border-left:3px solid #276857;}
+.report-detail h5 {font-size:1rem;margin:0;}

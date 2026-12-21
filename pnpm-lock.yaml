@@ -17,6 +17,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1188.0
         version: 3.1188.0
+      '@harniqo/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@harniqo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -42,9 +45,6 @@ importers:
         specifier: 7.8.5
         version: 7.8.5
     devDependencies:
-      '@harniqo/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2

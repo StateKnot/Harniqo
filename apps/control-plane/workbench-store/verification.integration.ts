@@ -393,6 +393,19 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.equal(files[0].sha256,sha(Buffer.from(files[0].document)));
   const snapshot=verificationDocument(files[0].document);
   assert.equal(snapshot?.verification.id,id);
+  assert.ok(snapshot);
+  const metrics=await db.connect();
+  try {
+    await metrics.query('BEGIN');
+    await metrics.query(`SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',
+      (SELECT principal_id::text FROM harniqo.verification_attempts WHERE id=$2),true)`,[org,id]);
+    const [fact]=(await metrics.query('SELECT harniqo.report_facts($1,$2) AS items',[project,snapshot.experiment_id])).rows[0].items;
+    assert.equal(fact.archive_id,id);
+    assert.equal(fact.output_intact,true);
+    assert.equal(fact.requires_file,false);
+    assert.equal(fact.trial_id,trial);
+    assert.equal(typeof fact.grading_ms,'number');
+  } finally {await metrics.query('ROLLBACK');metrics.release();}
   assert.equal(snapshot?.score,1);
   assert.equal(snapshot?.program_sha256,material.version_sha256);
   assert.equal(snapshot?.environment_sha256,claims.configuration_sha256);

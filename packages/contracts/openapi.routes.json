@@ -6536,7 +6536,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Agent usage, holds and current statements. Excludes independent scoring.",
+            "description": "Execution, independent grading and combined balances.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6965,6 +6965,65 @@
           }
         },
         "description": "Read the sealed, redacted grading document for a completed verification attempt in this experiment."
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/report": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "experiment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readExperimentReport",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Experiment owner report, all planned Trials, first and final outcomes and the first usage page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
       }
     }
   },

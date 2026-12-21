@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `101-verification-spend.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `102-experiment-report.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -533,6 +533,12 @@ An experiment may opt in to one remote Runner retry before dispatch. A VM requir
 Apply `089-experiment-usage.sql` after 088. The desktop reads the author's execution costs on demand. Operators continue using the existing [project settlement and adjustment commands](#project-spending-and-reconciliation). Submit all released attempts in a single statement, including the first attempt after a retry. Adjustments replace the current bill in reports while preserving prior evidence. Missing or partial bills never clear a hold.
 
 Each page carries a new timestamp and whole-experiment totals. Use the latest summary once, never sum summaries across pages. Prices come from frozen rate snapshots, grouped by currency, and estimates disappear when the corresponding Run settles. The execution ledger excludes storage. The independent grading ledger appears beside it. Use the combined totals once.
+
+### Experiment reports
+
+Pause experiment admission and job updates while applying `102-experiment-report.sql` after 101. Deploy the control plane with the workspace runtime dependency `@harniqo/client`. Queue timestamps for earlier jobs stay unknown. The immutable first enqueue time for new jobs is independent of retry deadlines.
+
+Only the experiment author with current project read access can request a report. The report reads execution and billing together. It then checks required artifact bytes outside the database transaction with at most four simultaneous reads per request and a shared 12-second object read deadline. Check store connectivity and credentials when delivery is unconfirmed. Refresh the report after recovery or late invoices. Live run details and paged bills can be newer than the report. See the [report semantics](../../packages/contracts/README.md#实验报告).
 
 ### Verification billing
 

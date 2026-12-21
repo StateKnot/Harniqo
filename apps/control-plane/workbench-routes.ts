@@ -1,5 +1,6 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {harborDispatcher,type HarborConfig} from './workbench-execution/trial-dispatch.ts';
+import { experimentReport } from './workbench-store/experiment-report.ts';
 import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
 import {verificationArchive} from './workbench-store/verification-archives.ts';
 import {trialReviews} from './workbench-store/trial-reviews.ts';
@@ -116,6 +117,7 @@ const responseValidators = {
   TrialReviewPage:contractValidator('TrialReviewPage'),
   TrialReview:contractValidator('TrialReview'),
   ExperimentUsage:contractValidator('ExperimentUsage'),
+  ExperimentReport:contractValidator('ExperimentReport'),
   ExperimentProgress:contractValidator('ExperimentProgress'),
   ExperimentPage:contractValidator('ExperimentPage'),
   Experiment:contractValidator('Experiment'),
@@ -524,6 +526,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const after=queryInteger(request.query.after,0,0,4095);
     return sendContract(reply,'ExperimentUsage',await experimentUsage(db,scopeFor(principal(request),request.params),
       identifier(request.params.experimentId),after));
+  });
+  server.get<{Params:RouteParams}>(experiments+'/:experimentId/report',async(request,reply)=>{
+    return sendContract(reply,'ExperimentReport',await experimentReport(db,scopeFor(principal(request),request.params),
+      identifier(request.params.experimentId),options.assets));
   });
   server.get<{Params:RouteParams}>(experiments+'/:experimentId/evidence/:verificationId',async(request,reply)=>{
     return sendContract(reply,'VerificationArchive',await verificationArchive(db,scopeFor(principal(request),request.params),

@@ -6,7 +6,7 @@ const labels:Record<ExperimentTrialUsage['billing'],string>={
 };
 const money=(value:string|null,currency:string|null)=>value===null||!currency?'未知':value+' '+currency;
 
-function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;currency:string|null;grades:ExperimentUsage['grading']['items']}) {
+export function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;currency:string|null;grades:ExperimentUsage['grading']['items']}) {
   const {run_id,settlement_id,amount,previous_amount,held,billing,attempts}=item;
   return <tr>
     <td>{item.ordinal}</td><td>{labels[billing]}</td>
@@ -39,7 +39,7 @@ function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;currency:st
   </tr>;
 }
 
-function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifest}) {
+export function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifest}) {
   const {currency,billing:b,usage:u,grading:g}=page;
   const known=(value:string|null,n:number)=>(value??'未知')+'（'+n+'/'+u.attempts+' 次有记录）';
   return <>

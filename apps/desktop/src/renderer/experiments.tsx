@@ -1,6 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
+import { ReportPanel } from './experiment-report';
 import { UsagePanel } from './experiment-usage';
 import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
@@ -26,6 +27,7 @@ const states:Record<ExperimentProgress['items'][number]['state'],string>={
   succeeded:'运行成功',failed:'失败',cancelled:'已取消',
 };
 const reasons=new Map<string,string>([
+  ...Object.entries(labels),
   ['ORGANIZATION_CONCURRENCY','组织并发已满'],['PROJECT_CONCURRENCY','项目并发已满'],
   ['EXPERIMENT_CONCURRENCY','实验并发已满'],['PROVIDER_CONCURRENCY','模型服务商并发已满'],
   ['PROVIDER_INTERACTIVE_RESERVE','模型服务商剩余名额已为交互运行预留'],
@@ -118,6 +120,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     </section>
     {progress?.can_review && <TrialReviews plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
       gradeReasons={gradeReasons} errorMessage={errorMessage}/>}
+    <ReportPanel key={id} plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage} states={states} reasons={reasons} gradeReasons={gradeReasons}/>
     <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
     <Matrix plan={plan} progress={progress} denied={denied}/>
   </>;
@@ -219,7 +222,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     })}
     {tasks.some(t=>t.judge) && <div>
       <p>评审模型 · {[...new Set(tasks.map(t=>t.judge?.model).filter(Boolean))].join('、')}</p>
-      <p>评审服务会收到成功条件、评审标准和候选回复。请确认项目已配置对应的评审模型。评审费用尚未定价，启用金额上限的实验暂不能启动模型评审。</p>
+      <p>评审服务会收到成功条件、评审标准和候选回复。请确认项目已配置对应的评审模型。启用金额策略时，每次模型评审单独预留评分额度。</p>
     </div>}
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
