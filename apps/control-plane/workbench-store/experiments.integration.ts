@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import type { Client } from 'pg';
+import {type Client,Pool} from 'pg';
+import {Kysely,PostgresDialect} from 'kysely';
+import {databaseConnectionString} from '../workbench-runtime.ts';
+import {assignHermesJob,cancelUnstartedAssignment} from '../workbench-execution/store.ts';
 import type { ExperimentUsage,Experiment,ExperimentDraft,ExperimentManifest,ExperimentPage,ExperimentProgress,DatasetPage } from '@harniqo/client/runtime';
 import type { DedicatedEnvironment } from '../workbench-worker/dedicated-fixture.integration.ts';
 import { manifestHash } from './execution-manifest.ts';
@@ -190,6 +193,22 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal(admitted.rowCount,1);
     assert.equal(admitted.rows[0].filename,'orders.txt');
     assert.doesNotMatch(admitted.rows[0].prompt,/East=55/);
+    const exchange=async()=> (await db.query('SELECT * FROM harniqo.harbor_exchanges WHERE run_id=$1',[first.run_id])).rows[0];
+    for(let i=0;i<100 && !(await exchange())?.issued_at;i++) await new Promise(resolve=>setTimeout(resolve,100));
+    const issued=await exchange();
+    assert.ok(issued?.issued_at);
+    const job={organizationId:org,projectId:project,principalId:env.principalId,runId:first.run_id,
+      commandId:(await db.query("SELECT id FROM harniqo.commands WHERE resource_id=$1 AND operation='submit_run'",[first.run_id])).rows[0].id};
+    const native=async<T>(run:(worker:Kysely<unknown>)=>Promise<T>)=>{
+      const pool=new Pool({connectionString:await databaseConnectionString(env.workerDatabase)});
+      const worker=new Kysely<unknown>({dialect:new PostgresDialect({pool})});
+      try { return await run(worker); } finally { await worker.destroy(); }
+    };
+    assert.equal(await native(worker=>assignHermesJob(worker,job)),'assigned');
+    assert.equal((await status()).items[0]?.attempt_id,issued.attempt_id);
+    // Lose the original observer. An issued Run cannot be reclaimed until terminal.
+    await db.query("UPDATE harniqo.harbor_exchanges SET due=now()-interval '1 second' WHERE run_id=$1",[first.run_id]);
+    assert.equal((await db.query('SELECT harniqo.next_harbor($1,$2) AS job',[org,env.epoch])).rows[0].job,null);
     const cancelKey=randomUUID();
     const stop=()=>read<ExperimentProgress>(command('cancel',3,cancelKey));
     const stopping=await stop();
@@ -197,8 +216,16 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.deepEqual(await capacity(),{free:0,trial_free:0});
     assert.equal(stopping.items.filter(i=>i.state==='cancelled').length,119);
     assert.equal(stopping.items[0]?.state,'stopping');
-    await db.query("UPDATE harniqo.runs SET state='cancelled',ended_at=now(),revision=revision+1 WHERE id=$1",[first.run_id]);
-    await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[first.run_id]);
+    assert.equal(await native(worker=>cancelUnstartedAssignment(worker,job)),true);
+    for(let i=0;i<100 && !(await exchange()).receipt;i++) await new Promise(resolve=>setTimeout(resolve,100));
+    const stored=await exchange();
+    assert.equal(stored.disposition,'confirmed');
+    assert.equal(stored.receipt.state,'cancelled');
+    assert.equal(stored.receipt.attempt_id,issued.attempt_id);
+    assert.equal(stored.receipt.schema_version,'ATIF-v1.8');
+    assert.equal(stored.issued_at.getTime(),issued.issued_at.getTime());
+    assert.equal((await db.query('SELECT * FROM harniqo.hermes_attempts WHERE run_id=$1',[first.run_id])).rowCount,1);
+    console.log(JSON.stringify({scope:'Harbor terminal recovery',nativeAttempts:1,reissued:0,receipt:stored.disposition}));
     assert.deepEqual(await capacity(),{free:1,trial_free:1});
     console.log(JSON.stringify({scope:'controlled trial capacity',organizations:2,projects:3,plans:4,fairTurns:8,
       sharedEndpoints:refs.length,heldUntilFinalized:true}));

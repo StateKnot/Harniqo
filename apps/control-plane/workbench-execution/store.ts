@@ -278,7 +278,7 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
       return 'terminal';
     }
     const attemptId = randomUUID();
-    const result = await sql<{ created: boolean }>`
+    const result = await sql<{ attempt_id: string }>`
       INSERT INTO harniqo.hermes_attempts (organization_id, project_id, principal_id, run_id, attempt_id,
         workspace_id, execution_target_id, deployment_revision_id, runtime_instance_id, harness_release_id,
         platform_epoch, instance_generation, native_session_id)
@@ -294,7 +294,7 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
         (b.organization_id, b.project_id, b.principal_id, b.execution_target_id, b.deployment_revision_id, b.workspace_id) =
         (r.organization_id, r.project_id, r.principal_id, r.execution_target_id, r.deployment_revision_id, r.workspace_id)
       WHERE r.id = ${job.runId} AND b.enabled AND b.ready_until > statement_timestamp()
-      ON CONFLICT (workspace_id) WHERE released_at IS NULL DO NOTHING RETURNING TRUE AS created`.execute(tx);
+      ON CONFLICT (workspace_id) WHERE released_at IS NULL DO NOTHING RETURNING attempt_id`.execute(tx);
     if (!result.rows[0]) {
       const { rows } = await sql`SELECT 1 FROM harniqo.runs r
         JOIN harniqo.hermes_execution_bindings b ON
@@ -303,7 +303,7 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
         WHERE r.id = ${job.runId} AND b.enabled AND b.ready_until > statement_timestamp()`.execute(tx);
       throw new HermesExecutionError(rows.length ? 'workspace_busy' : 'assignment_unavailable');
     }
-    await transition(tx, job, run, 'queued', { attemptId });
+    await transition(tx, job, run, 'queued', { attemptId:result.rows[0].attempt_id });
     return 'assigned';
   });
 }

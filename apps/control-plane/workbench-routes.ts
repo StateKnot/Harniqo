@@ -1,4 +1,5 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
+import {harborDispatcher,type HarborConfig} from './workbench-execution/trial-dispatch.ts';
 import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
 import type { CreateExperiment,ExperimentDraft,ExperimentCommand } from '@harniqo/client/runtime';
 import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDataset } from './workbench-store/datasets.ts';
@@ -162,6 +163,7 @@ export type PlatformMetadata = {
 type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
+  harbor?:HarborConfig;
   mcpDirectory?:string;
   db: Kysely<unknown>;
   authenticate: (authorization: string | undefined) => Promise<Principal>;
@@ -381,16 +383,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   const comparisonTimer=setInterval(dispatch,1500);
   comparisonTimer.unref();
   server.addHook('preClose',async()=>{closing=true;clearInterval(comparisonTimer);await comparing;});
+  const harbor=options.harbor && harborDispatcher(db,options.harbor,epoch);
   let trials:Promise<void>|undefined;
   const dispatchTrials=()=>{
-    if(closing || trials) return;
+    if(closing || trials || !harbor) return;
     trials=(async()=>{
+      void harbor.poll();
       for(let n=0;n<16 && !closing;n++) if(!await dispatchTrial(db,epoch,reserveAndEnqueue,options.assets)) break;
+      if(!closing) void harbor.poll();
     })().catch(()=>console.error('Trial queue unavailable, retrying.')).finally(()=>{trials=undefined;});
   };
   const trialTimer=setInterval(dispatchTrials,1500);
   trialTimer.unref();
-  server.addHook('preClose',async()=>{closing=true;clearInterval(trialTimer);await trials;});
+  server.addHook('preClose',async()=>{closing=true;clearInterval(trialTimer);await trials;await harbor?.close();});
   const directory=options.mcpDirectory;
   if(directory) {
     let running:Promise<unknown>|undefined;
@@ -522,6 +527,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:1024},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateExperimentCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    if(!harbor && ['start','resume'].includes(request.body.action)) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
     const progress=await experimentExecution(db,scope,identifier(request.params.experimentId),
       epoch,{key:idempotencyKey(request),body:request.body});
     if(progress.state==='running') dispatchTrials();

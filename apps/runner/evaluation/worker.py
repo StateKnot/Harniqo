@@ -2,6 +2,7 @@
 
 import asyncio
 from hashlib import sha256
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -67,7 +68,12 @@ async def serve():
 if __name__ == "__main__":
     os.umask(0o077)
     try:
-        asyncio.run(serve())
+        if sys.argv[1:] == ["--check"]:
+            if version("harbor") != VERSION:
+                raise RuntimeError("wrong_harbor_version")
+            print(VERSION)
+        else:
+            asyncio.run(serve())
     except Exception:
         # A missing receipt must lead to platform reconciliation, never a second dispatch.
         sys.exit(1)

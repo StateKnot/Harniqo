@@ -1,8 +1,8 @@
-import {spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
-import {isDeepStrictEqual} from 'node:util';
+import {isDeepStrictEqual,promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import type {ComparisonPlan,ExperimentManifest} from '@harniqo/client/runtime';
 import {manifestHash} from '../workbench-store/execution-manifest.ts';
@@ -12,6 +12,19 @@ const protocol='harniqo.harbor.v1';
 const worker=fileURLToPath(new URL('../../runner/evaluation/worker.py',import.meta.url));
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex');
 const interrupted=()=>new Error('evaluation_receipt_unconfirmed');
+const environment=(cwd:string)=>({
+  HOME:cwd,TMPDIR:cwd,HARBOR_TELEMETRY:'0',LITELLM_LOCAL_MODEL_COST_MAP:'True',HF_HUB_OFFLINE:'1',DO_NOT_TRACK:'1',
+});
+
+export async function verifyHarbor(python:string,scratch:string) {
+  if(!isAbsolute(python)||!isAbsolute(scratch)) throw Error('invalid_harbor_configuration');
+  const cwd=await mkdtemp(join(scratch,'harniqo-check-'));
+  try {
+    const {stdout}=await promisify(execFile)(python,['-I','-B',worker,'--check'],
+      {cwd,env:environment(cwd),timeout:15000,killSignal:'SIGKILL',maxBuffer:16384});
+    if(stdout.trim()!==harborVersion) throw Error('invalid_harbor_configuration');
+  } finally {await rm(cwd,{recursive:true,force:true});}
+}
 
 export type TrialAssignment={
   plan:ExperimentManifest;ordinal:number;runId:string;attemptId:string;
@@ -64,9 +77,7 @@ export async function executeHarborTrial(config:{python:string;scratch:string},a
   try {
     const lost=new AbortController();
     const op=AbortSignal.any([signal,lost.signal,AbortSignal.timeout(timeout*1000+15000)]);
-    const child=spawn(config.python,['-I','-B',worker],{cwd,stdio:['pipe','pipe','ignore'],env:{
-      HOME:cwd,TMPDIR:cwd,HARBOR_TELEMETRY:'0',LITELLM_LOCAL_MODEL_COST_MAP:'True',HF_HUB_OFFLINE:'1',DO_NOT_TRACK:'1',
-    }});
+    const child=spawn(config.python,['-I','-B',worker],{cwd,stdio:['pipe','pipe','ignore'],env:environment(cwd)});
     const done=new Promise<boolean>(resolve=>{
       child.once('error',()=>{lost.abort();resolve(false);});
       child.once('close',code=>{lost.abort();resolve(code===0);});
@@ -108,7 +119,7 @@ export async function executeHarborTrial(config:{python:string;scratch:string},a
         } else throw interrupted();
       }
       if(!await done||!terminal||!trace||signal.aborted) throw interrupted();
-      return {terminal,trace};
+      return {terminal,trace,receipt:(trace.steps as {extra:unknown}[])[1]!.extra};
     } finally {
       op.removeEventListener('abort',kill);
       kill();

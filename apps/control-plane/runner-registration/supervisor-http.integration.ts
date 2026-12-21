@@ -59,17 +59,19 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
   try {
     await Promise.all([state,nativeState,workspace].map(p=>mkdir(p,{mode:0o700})));
     initializeConnectorState(nativeState);
-    const admin = await owner.connect();
-    let binding;
-    try {
-      await admin.query('BEGIN');
-      const result=await bindConfiguration(admin,{organizationId:scope.organizationId,projectId:scope.projectId,
-        deploymentId:scope.deploymentId,principalId:scope.principalId,deploymentRevisionId:published.deployment_revision_id,
-        runtimeInstanceId,sessionId,workspaceId:randomUUID(),inputSnapshotId,platformEpoch:scope.platformEpoch});
-      binding=result.binding;
-      await admin.query('SELECT harniqo.configure_runner_route($1,$2,$3,$4,$5)',[scope.organizationId,scope.projectId,sessionId,poolId,scope.platformEpoch]);
-      await admin.query('COMMIT');
-    } catch(error) {await admin.query('ROLLBACK');throw error;} finally {admin.release();}
+    const provision=async(sessionId:string,runtimeInstanceId:string,inputSnapshotId:string)=>{
+      const admin = await owner.connect();
+      try {
+        await admin.query('BEGIN');
+        const result=await bindConfiguration(admin,{organizationId:scope.organizationId,projectId:scope.projectId,
+          deploymentId:scope.deploymentId,principalId:scope.principalId,deploymentRevisionId:published.deployment_revision_id,
+          runtimeInstanceId,sessionId,workspaceId:randomUUID(),inputSnapshotId,platformEpoch:scope.platformEpoch});
+        await admin.query('SELECT harniqo.configure_runner_route($1,$2,$3,$4,$5)',[scope.organizationId,scope.projectId,sessionId,poolId,scope.platformEpoch]);
+        await admin.query('COMMIT');
+        return result.binding;
+      } catch(error) {await admin.query('ROLLBACK');throw error;} finally {admin.release();}
+    };
+    const binding=await provision(sessionId,runtimeInstanceId,inputSnapshotId);
     const adminScope={...scope,poolId};
     const bootstrap=await mintEnrollment(owner,adminScope,1);
     await writeFile(tokenFile,bootstrap.token,{mode:0o600});
@@ -393,6 +395,11 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const events=await owner.query("SELECT platform->'payload'->>'state' AS state FROM harniqo.run_events WHERE run_id=$1 ORDER BY seq",[run_id]);
     assert.ok(events.rows.some(e=>e.state==='running'),'the acknowledged native start must publish running');
     await verifyDispatchRecovery({owner,runner,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
+      fresh:async()=>{
+        const sid=randomUUID(),runtime=randomUUID(),snapshot=randomUUID();
+        await provision(sid,runtime,snapshot);
+        return {runtime,submit:()=>client(env.projectUrl+'/sessions/'+sid+'/runs',{...submit,input_snapshot_id:snapshot},202)};
+      },
       submit:()=>client(submitUrl,submit,202),history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
     const control = new Pool({connectionString:env.runtimeUrl.href,max:1});
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});

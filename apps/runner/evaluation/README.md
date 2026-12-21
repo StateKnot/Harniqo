@@ -21,7 +21,15 @@
 1. `assignment` 携带实验 ID、Trial 序号、Run ID、Attempt ID、输入指纹、Harness 名称和版本。控制面保存实际文件及其平台 ID。
 2. `dispatch` 必须匹配绑定、版本与原文 SHA-256。只有父进程可以用当前授权调用原生 Adapter，原始提示、工具参数、文件、审批链路保持不变。
 3. `terminal` 来自同一个 Attempt，包含平台终态、原生输出和最后事件序号。`result` 返回的 ATIF 仅投影用户输入和最终输出两个步骤，附带状态、摘要与平台事件引用。工具和审批细节以平台事件流为准。轨迹包含私有正文，不得写入公共日志。
-4. 进程异常、超时、错配和丢回执均不再调用 Adapter。持久恢复须通过平台原有 Run 和 Attempt 核对，禁止据此判定原生任务已经退出。此进程接口仍待接入批测调度和持久回执。
+4. 进程异常、超时、错配和丢回执均不再调用 Adapter。持久恢复须通过平台原有 Run 和 Attempt 核对，禁止据此判定原生任务已经退出。批测调度由[控制面](../../control-plane/workbench-execution/trial-dispatch.ts)接入，运行配置见[部署指南](../../../deploy/workbench/README.md#trial-execution)。
+
+## 平台持久化与恢复
+
+[迁移 090](../../control-plane/workbench-store/090-harbor.sql) 在 Trial 绑定 Run 的原事务中预分配首次 Attempt UUID。此时尚未占用原生写租约。只有控制面校验输入与身份、Harbor 请求派发并完成数据库授权后，专用 Worker 和受管 Runner 才可使用这个 ID 接单。两者继续检查自身的就绪状态、权限和预算。普通对话与单任务比较沿用其原来的 Attempt 分配。
+
+每个 API 副本同时最多保留四个评测子进程。30 秒观察租约独立于原生租约。尚未授权的过期任务可重新认领，已授权但未结束的任务只由原生系统恢复。终态回执丢失时，新观察进程只能读取同一个 Attempt 的结果，不能重新放行。088 确认未下发的重试会保留上一条记录为 `superseded`，新 Attempt 重新申请派发。原生 Attempt 创建前取消记为 `no_attempt`。以上两类都不伪造成功轨迹。
+
+记录为 `confirmed` 表示数据库已核对回执，实际结果另看 `receipt.state`。表中保存输入指纹、版本、事件位置和输出摘要，完整原文仍按平台数据生命周期管理。不得通过手动清空签发时间来重放任务。
 
 ## 开发检查
 

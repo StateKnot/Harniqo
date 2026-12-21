@@ -1,4 +1,5 @@
 import { constants } from 'node:fs';
+import {verifyHarbor} from './workbench-execution/harbor.ts';
 import { open, readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { parseAuthenticationDiscovery } from '@harniqo/contracts';
@@ -64,6 +65,12 @@ export async function loadWorkbench(
   const config = configuration(JSON.parse(await readFile(configPath, 'utf8')));
   if (config.access.issuer !== metadata.issuer || config.access.desktopClientId !== metadata.client_id) {
     throw new Error('workbench_discovery_mismatch');
+  }
+  const python=process.env.HARNIQO_HARBOR_PYTHON;
+  const scratch=process.env.HARNIQO_HARBOR_SCRATCH;
+  if(python || scratch) {
+    if(!python || !scratch) throw Error('invalid_harbor_configuration');
+    await verifyHarbor(python,scratch);
   }
   const connectionString = await databaseConnectionString(databasePath);
   const pool = new Pool({
@@ -143,6 +150,7 @@ export async function loadWorkbench(
         AND to_regprocedure('harniqo.claim_preparation(uuid,uuid,uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.bind_prepared_vm(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.bind_prepared_vm_base(uuid,uuid,jsonb)') IS NOT NULL
+        AND to_regprocedure('harniqo.next_harbor(uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.input_snapshots') IS NOT NULL
         AND to_regclass('harniqo.workbench_uploads') IS NOT NULL
         AND to_regclass('harniqo.workbench_artifacts') IS NOT NULL
@@ -171,7 +179,8 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
+    return { ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
+      ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {
     await close();
     throw error;

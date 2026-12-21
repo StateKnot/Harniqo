@@ -3,9 +3,9 @@ name: Multi-Harness contract and fault regression
 on:
   push:
     branches: [main]
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   pull_request:
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,6 +45,12 @@ jobs:
           "$RUNNER_TEMP/pnpm/node_modules/.bin/pnpm" install --frozen-lockfile --ignore-scripts --store-dir "$RUNNER_TEMP/store"
       - name: Hermes, OpenClaw, OpenCode, Octop and shared fault cases
         run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/runtime-matrix.test.mjs
+      - name: Install pinned Harbor executor
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/harbor"
+          "$RUNNER_TEMP/harbor/bin/python" -m pip install --only-binary=:all: --require-hashes -r apps/runner/evaluation/requirements.lock
+          "$RUNNER_TEMP/harbor/bin/python" -m pip check
+          echo "HARNIQO_TEST_HARBOR_PYTHON=$RUNNER_TEMP/harbor/bin/python" >> "$GITHUB_ENV"
       - name: PostgreSQL admission, approvals and isolated execution fixtures
         if: "!cancelled() && steps.install.outcome == 'success'"
         env:

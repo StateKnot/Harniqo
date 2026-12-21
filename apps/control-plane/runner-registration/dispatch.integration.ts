@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { manifestHash } from '../workbench-store/execution-manifest.ts';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { Pool,PoolClient } from 'pg';
 import { validExperimentUsage,type ExperimentUsage } from '@harniqo/client/runtime';
 import { acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, reconcileRunnerAssignments, renewAssignment } from './dispatch.ts';
@@ -55,21 +56,36 @@ async function checkRetryCosts(c:PoolClient,org:string,project:string,id:string,
 // accepted HTTP Run to a frozen Trial to exercise the real Runner role and fences.
 export async function retryFixture(owner:Pool,id:string,epoch:string) {
   const dataset=randomUUID(),eid=randomUUID();
-  const {organization_id:org,project_id:project,principal_id:actor}=(
-    await owner.query('SELECT organization_id,project_id,principal_id FROM harniqo.runs WHERE id=$1',[id])).rows[0];
+  const {organization_id:org,project_id:project,principal_id:actor,prompt,input_snapshot_id:snapshot}=(
+    await owner.query('SELECT organization_id,project_id,principal_id,prompt,input_snapshot_id FROM harniqo.runs WHERE id=$1',[id])).rows[0];
+  const files=(await owner.query(`SELECT u.filename,u.size_bytes::int,u.sha256 FROM harniqo.input_snapshot_files f
+    JOIN harniqo.workbench_uploads u ON u.id=f.file_id WHERE f.snapshot_id=$1 ORDER BY f.ordinal`,[snapshot])).rows;
+  const body={platform_epoch:epoch,budget:{spend:{currency:'USD'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
+    dataset:{id:dataset},tasks:[{input_sha256:manifestHash([prompt,files])}],
+    candidates:[{pin:{harness:'hermes',harness_version:'fixture',limits:{wall_time_seconds:60}}}],
+    trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]};
   await owner.query(`INSERT INTO harniqo.dataset_versions
     (organization_id,project_id,author_id,id,name,license,confidential,version,sha256,task_count)
     VALUES($1,$2,$3,$4,$5,'MIT',false,1,$6,1)`,[org,project,actor,dataset,eid,randomBytes(32).toString('hex')]);
   await owner.query(`INSERT INTO harniqo.experiment_manifests
     (organization_id,project_id,author_id,id,dataset_id,request_key,manifest)
     VALUES($1,$2,$3,$4,$5,$6,$7)`,[org,project,actor,eid,dataset,randomUUID(),{
-      sha256:'a'.repeat(64),platform_epoch:epoch,budget:{spend:{currency:'USD'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
-      dataset:{id:dataset},candidates:[{}],trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]}]);
+      ...body,sha256:manifestHash(body)}]);
   await owner.query(`INSERT INTO harniqo.experiment_commands VALUES($1,$2,$3,$4,$5,'{"action":"start"}',1)`,
     [org,project,actor,eid,randomUUID()]);
   await owner.query(`INSERT INTO harniqo.trial_jobs(organization_id,project_id,principal_id,experiment_id,ordinal,session_id,snapshot_id,run_id)
     SELECT organization_id,project_id,principal_id,$2,1,session_id,input_snapshot_id,id FROM harniqo.runs WHERE id=$1`,[id,eid]);
+  async function issued(retry:boolean){
+    for(let i=0;i<100;i++){
+      const row=(await owner.query('SELECT issued_at FROM harniqo.harbor_exchanges WHERE run_id=$1 AND retry=$2',[id,retry])).rows[0];
+      if(row?.issued_at) return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    assert.fail('Harbor did not issue the assigned attempt');
+  }
+  await issued(false);
   return async()=>{
+    await issued(true);
     const c=await owner.connect();
     try {
       await c.query('BEGIN');
@@ -91,6 +107,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
 type Setup = {
   owner: Pool; runner: Pool; scope: { organizationId: string; projectId: string; executionTargetId: string; platformEpoch: string };
   poolId: string; runtimeInstanceId: string; configurationSha256: string; sessionId: string;
+  fresh():Promise<{runtime:string;submit():Promise<{run_id:string}>}>;
   submit(): Promise<{ run_id: string }>;
   history(id: string): Promise<{ run: { state: string }; output?: { text: string } }>;
 };
@@ -177,4 +194,32 @@ export async function verifyDispatchRecovery(env: Setup) {
   assert.deepEqual((await read()).retry,queued.retry);
   assert.equal(await claim(),null);
   await assert.rejects(readAssignmentInput(...args,pending.id,pending.binding),denied('HQ410'));
+
+  // Exercise a successful Runner exchange with a controlled native reply.
+  const fresh=await env.fresh();
+  const offer=()=>claimAssignment(...args,randomUUID(),[{runtime_instance_id:fresh.runtime,configuration_sha256:configurationSha256}]);
+  assert.equal(await offer(),null);
+  const successful=await fresh.submit();
+  await retryFixture(owner,successful.run_id,epoch);
+  const assignment=await offer();
+  assert.ok(assignment);
+  const lease=[assignment.id,assignment.binding] as const;
+  const {assignment:bound}=await readAssignmentInput(...args,...lease);
+  assert.equal(bound.runId,successful.run_id);
+  const started={native_session_id:bound.nativeSessionId,native_run_id:'run_'+randomBytes(16).toString('hex')};
+  await acknowledgeRunnerStart(...args,...lease,started);
+  const resource=(await owner.query('SELECT resource_identity FROM harniqo.runner_assignments WHERE id=$1',[assignment.id])).rows[0];
+  const output='  已完成 📦\r\n';
+  await completeAssignment(...args,...lease,{...started,state:'succeeded',output_text:output,
+    stop_proof:{resource_identity:resource.resource_identity,runtime_instance_id:fresh.runtime,
+      attempt_id:bound.attemptId,writer_exited:true}});
+  const stored=async()=> (await owner.query('SELECT receipt FROM harniqo.harbor_exchanges WHERE run_id=$1',[bound.runId])).rows[0].receipt;
+  for(let i=0;i<100 && !await stored();i++) await new Promise(resolve=>setTimeout(resolve,100));
+  const receipt=await stored();
+  assert.equal(receipt?.state,'succeeded');
+  assert.equal(receipt.attempt_id,bound.attemptId);
+  assert.equal(receipt.output_sha256,createHash('sha256').update(output).digest('hex'));
+  assert.equal((await env.history(bound.runId)).output?.text,output);
+  assert.doesNotMatch(JSON.stringify(receipt),/已完成/);
+  console.log(JSON.stringify({scope:'Harbor Runner result',outputVerified:true,receipt:receipt.schema_version}));
 }

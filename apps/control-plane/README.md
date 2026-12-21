@@ -76,7 +76,7 @@ HTTP 仅用于无凭据的公开发现。OIDC issuer 仍要求 HTTPS，后续登
 
 只有具备当前授权和有效执行就绪期限的目标出现在部署列表。受理时在数据库事务中再次校验目标和预算。实际执行还需要已登记的隔离运行环境及能验证当前授权和已服务模型的执行端。未接上该执行端的环境应保持目标停用，独立验证接口与队列。
 
-接口集成验证使用一次性 PostgreSQL（数据库名 `harniqo_workbench_route_test`）及临时 HTTPS 测试身份提供方。通过私有环境变量 `HARNIQO_TEST_POSTGRES_URL` 提供本机回环数据库 URL 后运行 `pnpm --filter @harniqo/control-plane test:workbench-routes`。
+接口集成验证使用一次性 PostgreSQL（数据库名 `harniqo_workbench_route_test`）及临时 HTTPS 测试身份提供方。通过私有环境变量 `HARNIQO_TEST_POSTGRES_URL` 提供本机回环数据库 URL，设置 `HARNIQO_TEST_HARBOR_PYTHON` 指向[固定版本的 Harbor 环境](../runner/evaluation/README.md)中的 Python 绝对路径后运行 `pnpm --filter @harniqo/control-plane test:workbench-routes`。
 
 ## 后台 Hermes Worker
 

@@ -1,6 +1,6 @@
 # Persistent workbench
 
-Apply migrations in order through `089-experiment-usage.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `090-harbor.sql`. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -474,6 +474,19 @@ Apply `085-experiments.sql` after the dataset migration. Each confirmation inser
 
 Open **批量评测 · 任务集与实验** and select a published dataset version. Submitting members select personal deployments, repetitions, purpose, concurrency, run and optional monetary limits. Review compatibility and costs before saving. Saved manifests are visible under **查看项目实验**. Confirmation only persists the reviewed plan. It does not admit a Run or reserve capacity. See [manifest semantics](../../packages/contracts/README.md#实验清单与计划试验).
 ## Trial execution
+
+Before applying `090-harbor.sql` in a migration transaction, stop new experiment admissions and drain existing Trial Runs on 089. Keep the native workers available until those Runs are terminal. Upgrade the API and workers together before resuming. Include `harniqo.harbor_exchanges` in the same backups as Runs and reservations. Never rewind a dispatch timestamp to retry.
+
+Install the pinned [Harbor executor](../../apps/runner/evaluation/README.md) alongside the control-plane source on every batch-enabled API replica. Preserve the relative `apps/runner/evaluation` path. On Linux x86_64 with CPython 3.12, run the following from the repository root with a service-owned runtime directory.
+
+```sh
+uv venv --python 3.12 /opt/harniqo/harbor
+uv pip sync --python /opt/harniqo/harbor/bin/python --only-binary :all: --require-hashes apps/runner/evaluation/requirements.lock
+uv pip check --python /opt/harniqo/harbor/bin/python
+install -d -m 700 /var/lib/harniqo/harbor
+```
+
+Set `HARNIQO_HARBOR_PYTHON=/opt/harniqo/harbor/bin/python` and `HARNIQO_HARBOR_SCRATCH=/var/lib/harniqo/harbor` in the API service environment. Keep Python packages read-only for the service and its private scratch writable. Startup checks imports and the pinned version. Omitting both settings disables new experiment starts and resumes on that replica with HTTP 503. Other workbench features remain available. Allow for up to four Python processes per replica. Pending claims can recover after 30 seconds. A native writer with uncertain state remains under the existing reconciliation and budget rules.
 
 Drain old control-plane replicas before applying `086-trial-execution.sql`. This migration shares the comparison workspace pool with experiments. Upgrade all API replicas before starting an experiment. Keep the command and Trial job tables with their plans, Run history, input objects and budget ledgers on backup and restore. Never clear an execution link or reset a workspace to retry a request.
 

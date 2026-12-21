@@ -62,7 +62,7 @@ async function removeDisposableRuntime(directory: string): Promise<void> {
   await rm(directory, { force: true, recursive: true });
 }
 
-test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: liveCredentials ? 120_000 : 60_000 }, async () => {
+test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: 120_000 }, async () => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
   assert.equal(adminUrl.protocol, 'postgresql:');
   assert.equal(adminUrl.hostname, host);
@@ -114,6 +114,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   let requestedModel: string | undefined;
   let storage: ReturnType<typeof createS3Fixture> | undefined;
   const originalAssetsFile = process.env.HARNIQO_ASSETS_FILE;
+  const originalHarbor=[process.env.HARNIQO_HARBOR_PYTHON,process.env.HARNIQO_HARBOR_SCRATCH] as const;
   const assetsFile = join(temp, 'assets.json');
   const inputBytes = Buffer.from('frozen input for the same native attempt');
   const outputBytes = Buffer.from('verified downloadable output');
@@ -176,6 +177,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/087-provider-concurrency.sql',
       './workbench-store/088-trial-retries.sql',
       './workbench-store/089-experiment-usage.sql',
+      './workbench-store/090-harbor.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -305,6 +307,11 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         accessKeyId:'fixture-access',secretAccessKey:'fixture-secret-for-local-test-only'}), {mode:0o600});
       process.env.HARNIQO_ASSETS_FILE=assetsFile;
       await mkdir(workspaceDirectory,{mode:0o700});
+    }
+    if(!liveCredentials) {
+      assert.ok(process.env.HARNIQO_TEST_HARBOR_PYTHON,'Set HARNIQO_TEST_HARBOR_PYTHON to the pinned Harbor environment');
+      process.env.HARNIQO_HARBOR_PYTHON=process.env.HARNIQO_TEST_HARBOR_PYTHON;
+      process.env.HARNIQO_HARBOR_SCRATCH=temp;
     }
     workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile,temp);
     assert.throws(() => createControlPlane(discovery, null, workbench), /workbench_tls_required/u);
@@ -1243,6 +1250,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       server = undefined;
     }
   } finally {
+    for(const [i,key] of ['HARNIQO_HARBOR_PYTHON','HARNIQO_HARBOR_SCRATCH'].entries()){
+      if(originalHarbor[i]===undefined) delete process.env[key]; else process.env[key]=originalHarbor[i];
+    }
     if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;
     else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
     await stopWorkerProcess();
