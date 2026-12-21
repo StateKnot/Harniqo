@@ -1,3 +1,4 @@
+import { verifyRuntimeRun } from './verify-runtime-run.ts';
 import assert from 'node:assert/strict';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -99,6 +100,8 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
         const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output:{text:string}};
         if (snapshot.run.state==='succeeded') {
           assert.equal(snapshot.output.text,text);
+          await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId:sid,
+            runId:run_id,harness:'openclaw',state:'succeeded'});
           assert.partialDeepStrictEqual(snapshot,{run:{native_session:{native_id:session}}});
           break;
         }

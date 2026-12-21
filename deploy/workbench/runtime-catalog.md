@@ -120,3 +120,15 @@ node deploy/workbench/bootstrap.mjs "$private" runtime require "$org" "$project"
 The second example replaces the deployment's additional mandatory capabilities. Omit the feature arguments to clear only the additional policy. Valid names are `new_session`, `native_resume`, `tool_approval`, `clarification`, `files`, `strong_stop` and `usage`. New Runs always require session creation. A nonempty input snapshot requires file support and enabled file intake. Strong stop requires verified reliable stopping of the process tree or workspace VM. A logical turn stop is insufficient.
 
 Check the desktop's **查看运行时目录** and the selected Session's **本次任务必需能力** before opening traffic. A missing declaration, unsupported requirement or unknown feature yields `422 CAPABILITY_UNSUPPORTED` before enqueue. Resolve the underlying evidence or deployment mismatch and refresh capabilities. With no applicable evidence, keep the affected deployment drained.
+
+## Multi-Harness release matrix
+
+Run the [shared qualification procedure](../../scripts/qualification/runtime-runs.md) on the exact installed releases. Use the same private evidence files as for registration, collected into one private directory. The following read-only operation queries every active registration in one database snapshot. It applies the installed admission function for the published version and image with file support enabled. Deployment-specific restrictions still apply when submitting a Run.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime matrix "$reports"
+```
+
+The result includes version IDs, profiles, integration modes, stop guarantees, blocked or unverified feature claims and missing fault cases. Missing, malformed and changed reports invalidate their own release. Inspect `eligible` per row and `minimum_distinct_met` for at least three different stable native Harnesses. Check `missing_targets`, every preview decision, external ownership and managed installation separately. The command succeeding only confirms the matrix was calculated. It cannot promote a release, grant admission or close acceptance.
+
+For this matrix, the registration report must use `suite=harniqo.native.v1` and `environment=native`. Add a `cases` array to the report before computing its registration digest. Every entry has a distinct `name`, `result=passed` and a `trace_sha256` of the original private evidence. For a supported feature, include its exact feature name both in the report's `passed` array and in `cases`, and reference that report from the feature. Include the required fault cases in `cases`. Preserve failed trials independently and leave failing features unclaimed. The operator must review original traces and provenance before registering evidence. The matrix checks the registered report digest and case references, not physical execution. A component report, a delegated combination or a preview cannot supply a formal slot.

@@ -36,6 +36,12 @@ export async function registerFixture(ownerUrl:URL, option:{memory_policy?:strin
     const load=async(path:string)=>path.includes(id)?report:JSON.stringify(doc);
     await manageRuntime(client,['import','/fixture/release.json'],load);
     await manageRuntime(client,['import','/fixture/release.json'],load);
+    const matrix=await manageRuntime(client,['matrix','/fixture'],load);
+    const row=matrix.releases.find((r:{id:string})=>r.id===doc.id);
+    assert.equal(row.evidence,'checked');
+    assert.equal(row.eligible,false,'protocol fixtures never qualify a real release');
+    assert.ok(row.missing_faults.includes('fault_isolated'));
+    assert.deepEqual(matrix.qualified,[]);
     if (legacy) {
       const command=[profile==='external'?'connect-external':'link-legacy',...legacy,doc.id];
       await manageRuntime(client,command,load);

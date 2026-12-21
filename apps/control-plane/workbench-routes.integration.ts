@@ -29,6 +29,7 @@ import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
 import { verifySupervisorHttp } from './runner-registration/supervisor-http.integration.ts';
 import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
 import { registerFixture } from './workbench-store/runtime-catalog.integration.ts';
+import { verifyRuntimeRun } from './workbench-worker/verify-runtime-run.ts';
 import { verifyOctop } from './workbench-worker/octop.integration.ts';
 import { assignHermesJob } from './workbench-execution/index.ts';
 import { verifyOpenCode } from './workbench-worker/opencode.integration.ts';
@@ -998,6 +999,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     backgroundWorker = undefined;
     await stopWorkerProcess();
     workerProcess = undefined;
+    await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId,runId:receipt.run_id,
+      harness:'hermes',state:'succeeded',releaseId:release.id});
     // A late stop is an audited no-op; stale revisions cannot rewrite a terminal result.
     const lateStopKey = randomUUID();
     const lateStop = { reason: 'user_requested', expected_run_revision: 1 };

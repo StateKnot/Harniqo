@@ -1,3 +1,4 @@
+import { verifyRuntimeRun } from './verify-runtime-run.ts';
 import assert from 'node:assert/strict';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -103,6 +104,8 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
         }
         if (['succeeded','cancelled','failed'].includes(state)) {
           assert.equal(state,n===4?'failed':n===3?'cancelled':'succeeded');
+          await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId:sid,
+            runId:run_id,harness:'octop',state:n===4?'failed':n===3?'cancelled':'succeeded'});
           if (n<=2) {
             assert.equal(snapshot.output?.text,'reply-'+n);
             if (approval) {

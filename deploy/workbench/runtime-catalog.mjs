@@ -6,7 +6,7 @@ import { contractValidator } from '../../packages/contracts/validation.ts';
 const valid = contractValidator('RuntimeRelease');
 const identifier = contractValidator('Identifier');
 const requirements = new Set(['new_session','native_resume','tool_approval','clarification','files','strong_stop','usage','workspace_memory','mcp_tools']);
-const core = ['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration'];
+export const core = ['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration'];
 export async function verifyRelease(doc, readReport) {
   if (!valid(doc) || Buffer.byteLength(JSON.stringify(doc))>49152) throw Error('INVALID_RUNTIME_RELEASE');
   const {features,evidence,stage,...subject}=doc;
@@ -79,6 +79,13 @@ async function rolloutCompatibility(client,action,values,privateText) {
 export async function manageRuntime(client,args,privateText) {
   const [action,...values]=args;
   if (['inspect-rollout','plan-backup','verify-compatible'].includes(action)) return rolloutCompatibility(client,action,values,privateText);
+  if (action==='matrix' && values.length===1) {
+    const {releaseMatrix}=await import('./runtime-matrix.mjs');
+    const rows=await client.query(`SELECT manifest,
+      harniqo.missing_features(manifest,$1::text[],true) AS blocked
+      FROM harniqo.runtime_releases WHERE retired_at IS NULL ORDER BY manifest->>'harness',id`,[[...requirements]]);
+    return releaseMatrix(rows.rows,id=>privateText(join(values[0],id+'.json'),1048576));
+  }
   if (action==='import' && values.length===1) {
     const [path]=values;
     const doc=await verifyRelease(JSON.parse(await privateText(path,49152)),
