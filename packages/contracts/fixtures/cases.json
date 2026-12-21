@@ -11649,6 +11649,94 @@
         ]
       },
       "expected_keyword": "contains"
+    },
+    {
+      "id": "judge-rubric",
+      "schema": "JudgeVerifier",
+      "valid": true,
+      "instance": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "qwen3.8-flash",
+        "rubric": [
+          "说明预计周五送达，没有承诺必达",
+          "对客户的等待表示感谢"
+        ]
+      }
+    },
+    {
+      "id": "judge-reject-no-url",
+      "schema": "JudgeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "qwen3.8-flash",
+        "rubric": [
+          "说明预计周五送达，没有承诺必达",
+          "对客户的等待表示感谢"
+        ],
+        "url": "https://example.invalid"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "judge-reject-duplicate",
+      "schema": "JudgeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "qwen3.8-flash",
+        "rubric": [
+          "x",
+          "x"
+        ]
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "judge-reject-empty",
+      "schema": "JudgeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "qwen3.8-flash",
+        "rubric": [
+          "  "
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "judge-reject-bad-model",
+      "schema": "JudgeVerifier",
+      "valid": false,
+      "instance": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "?",
+        "rubric": [
+          "说明预计周五送达，没有承诺必达",
+          "对客户的等待表示感谢"
+        ]
+      },
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "judge-verdict",
+      "schema": "TrialVerification",
+      "valid": true,
+      "instance": {
+        "id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "state": "failed",
+        "reason": "rubric_mismatch",
+        "checks": [
+          false,
+          true
+        ]
+      }
     }
   ]
 }

@@ -3,6 +3,7 @@ import type { DatasetDetail,DatasetPage,DatasetPreview,DatasetSample,DatasetVers
   EvaluationProject,EvaluationProjects } from '@harniqo/client/runtime';
 import { ExperimentEditor, ExperimentHistory } from './experiments';
 import type { DatasetAction,HarnessDeployment } from '../shared/interface';
+import judge from './dataset-judge.json';
 import browser from './dataset-browser.json';
 import code from './dataset-code.json';
 import documents from './dataset-documents.json';
@@ -21,6 +22,11 @@ function Samples({tasks}:{tasks:DatasetSample[]}) {
       {tasks.map((t,i)=><option key={t.id} value={i}>{i+1} · {t.id}</option>)}
     </select></label>
     <p>{labels[task.verifier]} · {task.require_approval?'需要人工审批':'未额外要求审批'}</p>
+    {task.judge_sha256 && <p>模型评审规则 SHA-256 · {task.judge_sha256}</p>}
+    {task.judge && <details><summary>查看评审标准 · {task.judge.model}</summary>
+      <p>评审配置 · {task.judge.profile_id}</p>
+      <ol>{task.judge.rubric.map((criterion,i)=><li key={i}>{criterion}</li>)}</ol>
+    </details>}
     <pre>{task.prompt}</pre>
     <p>成功条件 · {task.success_condition}</p>
     <details><summary>核对输入与评分摘要 · {task.files.length} 个附件</summary>
@@ -112,6 +118,7 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
       <p>示例覆盖 CSV、Excel、Word 和 PowerPoint。按顺序填写检查项，所有检查通过才计为通过。规则和预期值仅用于独立评分。</p>
       <button type="button" onClick={()=>edit(JSON.stringify(code,null,2))}>载入 Python 代码测试示例</button>
       <p>提交一个 Python 3.12 文件（最多 256 KiB）。每题可设置 1 至 8 个独立用例，按字节匹配标准输出，包含换行。示例用例公开，正式评测请替换为私有用例。</p>
+      <button type="button" onClick={()=>edit(JSON.stringify(judge,null,2))}>载入模型评审示例</button>
       <button type="button" onClick={()=>edit(JSON.stringify(browser,null,2))}>载入浏览器预约示例</button>
       <p>浏览器评分会在离线页面重放点击、填写和选择操作。请附上单个可信的 page.html（最多 128 KiB），并在规则中填写同一份文件的 SHA-256。预期结果请只放在评分规则中。</p>
       <label>选择任务集文件<input type="file" accept=".json,application/json" onChange={e=>{

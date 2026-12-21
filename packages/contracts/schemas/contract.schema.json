@@ -10460,8 +10460,14 @@
                   },
                   {
                     "$ref": "#/$defs/BrowserVerifier"
+                  },
+                  {
+                    "$ref": "#/$defs/JudgeVerifier"
                   }
                 ]
+              },
+              "judge": {
+                "$ref": "#/$defs/JudgeVerifier"
               }
             },
             "required": [
@@ -10472,7 +10478,33 @@
               "files",
               "verifier"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "judge"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "verifier": {
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "exact_text",
+                            "artifact_sha256",
+                            "file",
+                            "code",
+                            "browser"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
           },
           "minItems": 1,
           "maxItems": 500
@@ -10765,6 +10797,9 @@
               },
               "verifier_sha256": {
                 "$ref": "#/$defs/Sha256"
+              },
+              "judge_sha256": {
+                "$ref": "#/$defs/Sha256"
               }
             },
             "required": [
@@ -10878,6 +10913,12 @@
                   },
                   "verifier_sha256": {
                     "$ref": "#/$defs/Sha256"
+                  },
+                  "judge_sha256": {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  "judge": {
+                    "$ref": "#/$defs/JudgeVerifier"
                   }
                 },
                 "required": [
@@ -11174,6 +11215,42 @@
               },
               "require_approval": {
                 "type": "boolean"
+              },
+              "judge": {
+                "type": "object",
+                "properties": {
+                  "profile_id": {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                    "maxLength": 128
+                  },
+                  "criteria": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "verifier_sha256": {
+                    "$ref": "#/$defs/Sha256"
+                  },
+                  "version_id": {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  "version_sha256": {
+                    "$ref": "#/$defs/Sha256"
+                  }
+                },
+                "required": [
+                  "profile_id",
+                  "model",
+                  "criteria",
+                  "verifier_sha256",
+                  "version_id",
+                  "version_sha256"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -11671,6 +11748,9 @@
                 "additionalProperties": false
               },
               "verification": {
+                "$ref": "#/$defs/TrialVerification"
+              },
+              "judge": {
                 "$ref": "#/$defs/TrialVerification"
               }
             },
@@ -12407,7 +12487,8 @@
             "artifact_sha256",
             "file",
             "code",
-            "browser"
+            "browser",
+            "judge"
           ]
         },
         "verifier": {
@@ -12461,6 +12542,9 @@
             },
             {
               "$ref": "#/$defs/BrowserVerifier"
+            },
+            {
+              "$ref": "#/$defs/JudgeVerifier"
             }
           ]
         },
@@ -12632,6 +12716,29 @@
               ]
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "judge"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "artifact": {
+                "type": "null"
+              },
+              "verifier": {
+                "properties": {
+                  "kind": {
+                    "const": "judge"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -12668,11 +12775,34 @@
                 "tests_failed",
                 "invalid_actions",
                 "action_unavailable",
-                "state_mismatch"
+                "state_mismatch",
+                "JUDGE_INVALID_REPLY",
+                "JUDGE_ROUTE_MISMATCH",
+                "rubric_mismatch"
               ]
             },
             "result": {
               "$ref": "#/$defs/VerificationResult"
+            },
+            "usage": {
+              "type": "object",
+              "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "completion_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "prompt_tokens",
+                "completion_tokens"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -13185,7 +13315,9 @@
                 "VERIFIER_UNSUPPORTED",
                 "OUTPUT_INTEGRITY",
                 "ARTIFACT_INTEGRITY",
-                "VERIFIER_UNAVAILABLE"
+                "VERIFIER_UNAVAILABLE",
+                "JUDGE_INVALID_REPLY",
+                "JUDGE_ROUTE_MISMATCH"
               ]
             }
           },
@@ -13237,7 +13369,8 @@
             "reason": {
               "enum": [
                 "structure_mismatch",
-                "state_mismatch"
+                "state_mismatch",
+                "rubric_mismatch"
               ]
             },
             "checks": {
@@ -13474,6 +13607,41 @@
         "kind",
         "page_sha256",
         "checks"
+      ],
+      "additionalProperties": false
+    },
+    "JudgeVerifier": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "judge"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+          "maxLength": 128
+        },
+        "rubric": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "\\S"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "profile_id",
+        "model",
+        "rubric"
       ],
       "additionalProperties": false
     }

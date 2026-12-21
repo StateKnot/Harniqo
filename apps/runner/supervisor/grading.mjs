@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {contractValidator} from '../../../packages/contracts/validation.ts';
+import {judgeReceipt} from './judge.mjs';
 import {privateFile} from './state.mjs';
 import {openBroker} from './workspace-vm.mjs';
 import {exchange,listenForGuests} from './grading-channel.mjs';
@@ -15,9 +16,9 @@ const validSlot=contractValidator('WorkspaceVmSlot');
 const unavailable='VERIFIER_UNAVAILABLE';
 const prefix='/runner/v1/verifications';
 const labels=new Map([['passed',['matched']],['failed',['text_mismatch','artifact_missing','artifact_mismatch','structure_mismatch','invalid_document','tests_failed','source_limit',
-    'invalid_actions','action_unavailable','state_mismatch']],
+    'invalid_actions','action_unavailable','state_mismatch','rubric_mismatch']],
   ['verifier_error',['VERIFIER_VERSION_MISMATCH','VERIFIER_MATERIAL_MISMATCH','VERIFIER_UNSUPPORTED',
-    'OUTPUT_INTEGRITY','ARTIFACT_INTEGRITY',unavailable]]]);
+    'OUTPUT_INTEGRITY','ARTIFACT_INTEGRITY','JUDGE_ROUTE_MISMATCH','JUDGE_INVALID_REPLY',unavailable]]]);
 function requireBinding(ok) {
   if (!ok) throw Error('grading_binding_mismatch');
 }
@@ -35,6 +36,12 @@ function checkReport(lease,report,kind,expectedChecks) {
   const {score,outcome,error_code,checks,verdicts,...refs}=result;
   requireBinding(equal(refs,binding(lease)) && (outcome==='verifier_error' ? error_code===report.reason :
     score===Number(outcome==='passed')));
+  if (kind==='judge') {
+    requireBinding(!verdicts && !lease.artifact_sha256 && (outcome==='verifier_error' ? !checks :
+      Array.isArray(checks) && checks.length===expectedChecks &&
+      report.reason===(checks.every(Boolean)?'matched':'rubric_mismatch')));
+    return;
+  }
   if (kind==='code' && outcome!=='verifier_error' && lease.artifact_sha256) {
     requireBinding(!checks);
     if(report.reason==='source_limit') requireBinding(!verdicts);
@@ -69,7 +76,7 @@ function launchFor(config,slot,lease) {
   return c;
 }
 
-async function runGuest({call,broker,channels,slot,lease,launch,path,signal,save}) {
+async function runGuest({config,call,broker,channels,slot,lease,launch,path,signal,save}) {
   // Reserve time for a physical stop. The Broker's independent deadline remains authoritative.
   const ms=launch.expires_at*1000-Date.now()-10000;
   if (ms<1000 || signal.aborted) throw Error('grading_lease_expired');
@@ -87,9 +94,14 @@ async function runGuest({call,broker,channels,slot,lease,launch,path,signal,save
       material.agent_attempt_id===lease.agent_attempt_id && material.verifier_revision_id===lease.verifier_revision_id &&
       material.version_sha256===slot.program_sha256 && material.output_sha256===lease.output_sha256 &&
       (material.artifact?.sha256??null)===lease.artifact_sha256);
+    const prepare=material.kind!=='judge'?undefined:async()=>{
+      const {reply,usage}=await judgeReceipt(config,material,timed);
+      if(usage) save({usage});
+      return {...material,judge_reply:reply};
+    };
     const report=await exchange(socket,slot,material,
-      ()=>call(path+'artifact',{}, {signal:timed,binary:true,timeout:30000}),timed);
-    const count=material.kind==='code'?material.verifier.cases.length:material.verifier.checks?.length;
+      ()=>call(path+'artifact',{}, {signal:timed,binary:true,timeout:30000}),timed,prepare);
+    const count=material.kind==='code'?material.verifier.cases.length:material.verifier.rubric?.length??material.verifier.checks?.length;
     checkReport(lease,report,material.kind,count);
     save({report,kind:material.kind,count});
   } finally {channel.close();}
@@ -117,7 +129,7 @@ export async function advanceGrading({config,state,slot,broker,channels,post,sig
   if (!job.intent) {
     save({intent:true});
     if (online) {
-      try {await runGuest({call,broker,channels,slot,lease,launch,path,signal,save});}
+      try {await runGuest({config,call,broker,channels,slot,lease,launch,path,signal,save});}
       catch {onIssue('grading_guest_unconfirmed');}
     }
   }
@@ -134,7 +146,7 @@ export async function advanceGrading({config,state,slot,broker,channels,post,sig
   const report=job.report && proof.method!=='libvirt_absent_without_dispatch' && proof.confirmed_at<=launch.expires_at ?
     job.report : {reason:unavailable,result:{...binding(lease),outcome:'verifier_error',error_code:unavailable}};
   checkReport(lease,report,job.kind,job.count);
-  const result=await call(path+'complete',{report,proof});
+  const result=await call(path+'complete',{report:job.usage?{...report,usage:job.usage}:report,proof});
   requireBinding(equal(result,report.result));
   state.save(key,{done:true,verification_attempt_id:launch.attempt_id});
 }

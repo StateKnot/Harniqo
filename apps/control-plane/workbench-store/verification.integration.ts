@@ -141,11 +141,11 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     const {experiment_id:eid,principal_id:actor}=(await tx.query(
       'SELECT experiment_id,principal_id FROM harniqo.verification_attempts WHERE id=$1',[id])).rows[0];
     await tx.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[org,actor]);
-    const progress=async()=>{
+    const progress=async(secondary=false)=>{
       const result=(await tx.query('SELECT harniqo.experiment_execution($1,$2) AS value',[project,eid])).rows[0].value;
       assert.ok(contractValidator<import('@harniqo/client/runtime').ExperimentProgress>('ExperimentProgress')(result));
       assert.equal(result.items[0]!.attempt_id,attemptId);
-      return result.items[0]!.verification;
+      return secondary?result.items[0]!.judge:result.items[0]!.verification;
     };
     assert.deepEqual(await progress(),{id,state:'running'});
     // Reuse a synthetic Trial with two separately published outputs, each rolled back.
@@ -200,7 +200,12 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     await tx.query('SAVEPOINT browser');
     const booking=JSON.parse(await readFile(new URL('../../desktop/src/renderer/dataset-browser.json',import.meta.url),'utf8')).tasks[0];
     const browserPin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'browser'=ANY(kinds)")).rows[0];
-    const reference={verifier:'browser',verifier_sha256:manifestHash([booking.success_condition,booking.verifier]),
+    const policy=JSON.parse(await readFile(new URL('../../desktop/src/renderer/dataset-judge.json',import.meta.url),'utf8')).tasks[0].judge;
+    booking.judge=policy;
+    const pin=(await tx.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'judge'=ANY(kinds)")).rows[0];
+    const judge={model:policy.model,profile_id:policy.profile_id,criteria:2,version_id:pin.id,
+      version_sha256:pin.program_sha256,verifier_sha256:manifestHash([booking.success_condition,policy])};
+    const reference={judge,verifier:'browser',verifier_sha256:manifestHash([booking.success_condition,booking.verifier]),
       version_id:browserPin.id,version_sha256:browserPin.program_sha256};
     await tx.query(`UPDATE harniqo.dataset_material SET document=jsonb_set(document,'{tasks,0}',$2::jsonb)
       WHERE id=(SELECT dataset_id FROM harniqo.experiment_manifests WHERE id=$1)`,[eid,booking]);
@@ -225,6 +230,35 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     const browserChecks=[true,true,true,false,true,true];
     await browserRecord(browserChecks);
     assert.deepEqual(await progress(),{id:browserId,state:'failed',reason:'state_mismatch',checks:browserChecks});
+    const judgeInput=(await tx.query(`SELECT harniqo.verification_material(id) AS material FROM harniqo.verification_attempts
+      WHERE agent_attempt_id=$1 AND kind='judge'`,[attemptId])).rows[0].material;
+    const judgeId=judgeInput.owner.verification_attempt_id;
+    assert.notEqual(judgeId,browserId);
+    assert.ok(contractValidator<{verifier:object}>('RunnerVerificationMaterial')(judgeInput));
+    assert.deepEqual(judgeInput.verifier,policy);
+    assert.doesNotMatch(JSON.stringify(judgeInput),/page_base64|booking|expected/);
+    assert.deepEqual(await progress(true),{id:judgeId,state:'pending'});
+    const evaluate=(content:string)=>grade({...judgeInput,judge_reply:{model:policy.model,profile_id:policy.profile_id,content}},
+      Buffer.alloc(0),script.replace('/verifier.py','/judge_verifier.py'));
+    const receipt=evaluate('{"checks":[true,true]}');
+    const usage={prompt_tokens:10,completion_tokens:5};
+    const recordJudge=(body:object)=>tx.query('SELECT harniqo.record_verification($1,$2)',[judgeId,body]);
+    for(const bad of [{...receipt,result:{...receipt.result,checks:[true]}},{...receipt,usage:{...usage,amount:1}},
+        {...receipt,result:{...receipt.result,checks:[true,false]}},{...receipt,result:{...receipt.result,verification_attempt_id:browserId}}]) {
+      await tx.query('SAVEPOINT bad_judge');
+      await assert.rejects(recordJudge(bad),{code:'22023'});
+      await tx.query('ROLLBACK TO bad_judge');
+    }
+    await tx.query('SAVEPOINT invalid_judge');
+    await recordJudge(evaluate('{"checks":[1,true]}'));
+    assert.deepEqual(await progress(true),{id:judgeId,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'});
+    await tx.query('ROLLBACK TO invalid_judge');
+    await recordJudge({...receipt,usage});
+    await recordJudge({...receipt,usage});
+    assert.deepEqual((await tx.query('SELECT judge_usage FROM harniqo.score_results WHERE verification_attempt_id=$1',[judgeId])).rows[0].judge_usage,usage);
+    assert.deepEqual(await progress(true),{id:judgeId,state:'passed',reason:'matched',checks:[true,true]});
+    assert.deepEqual(await progress(),{id:browserId,state:'failed',reason:'state_mismatch',checks:browserChecks});
+    await assert.rejects(recordJudge({...receipt,usage:{...usage,completion_tokens:3}}),{code:'HQ409'});
     await tx.query('ROLLBACK TO browser');
     await tx.query('SELECT harniqo.record_verification($1,$2)',[id,corrupt]);
     assert.deepEqual(await progress(),{id,state:'verifier_error',reason:'OUTPUT_INTEGRITY'});
@@ -251,6 +285,6 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   assert.deepEqual(await send(),report.result);
   const stored=await db.query('SELECT result FROM harniqo.score_results WHERE verification_attempt_id=$1',[id]);
   assert.deepEqual(stored.rows,[{result:report.result}]);
-  console.log(JSON.stringify({scope:'Independent built-in verification',verifiers:3,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
+  console.log(JSON.stringify({scope:'Independent built-in verification',judgeConflictPreserved:true,judgeErrorSeparated:true,judgeUsageReplay:true,documentEvidence:true,controlledCodeReceipt:true,controlledBrowserReceipt:true,separateRunnerRole:true,mtls:true,brokerProof:'controlled',
     outcomes:['passed','failed','verifier_error'],results:stored.rowCount,guestVM:false}));
 }

@@ -64,7 +64,7 @@ export async function listenForGuests(slots, env=process.env) {
   };
 }
 
-export async function exchange(socket,slot,material,readArtifact,signal) {
+export async function exchange(socket,slot,material,readArtifact,signal,prepare) {
   signal.throwIfAborted();
   requireFrame(socket && !socket.destroyed);
   const cancel=()=>socket.destroy();
@@ -90,7 +90,7 @@ export async function exchange(socket,slot,material,readArtifact,signal) {
       .update('harniqo-grade-v1\0'+slot.resource_id+'\0').update(nonce).update(label).update(data).digest();
     await send(nonce);
     requireFrame(timingSafeEqual(await take(32),mac('guest')) && !buffer.length);
-    const header=Buffer.from(JSON.stringify(material));
+    const header=Buffer.from(JSON.stringify(prepare?await prepare():material));
     requireFrame(header.length<=4*1024*1024);
     const length=Buffer.alloc(4);
     length.writeUInt32BE(header.length);

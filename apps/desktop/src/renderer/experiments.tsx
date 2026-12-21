@@ -10,7 +10,7 @@ const labels:Record<TrialIssue,string>={
 };
 const blockers:Record<ExperimentManifest['blockers'][number],string>={
   no_eligible:'没有可执行的试验',concurrency:'并发超过平台上限',quota:'项目或组织剩余次数不足',
-  max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'项目没有可用于金额限额的计费策略',
+  max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'部分费用尚未定价，无法保证金额上限',
 };
 const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
 const perPage=30;
@@ -69,7 +69,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     } finally {if(ticket===seq.current) setBusy(false);}
   }
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
-  const grading=progress?.items.some(t=>t.verification?.state==='pending'||t.verification?.state==='running');
+  const grading=progress?.items.some(t=>[t.verification,t.judge].some(v=>v?.state==='pending'||v?.state==='running'));
   useEffect(()=>{
     void load();
     return ()=>{seq.current++;};
@@ -92,6 +92,10 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         {' · 未通过 '}{progress.items.filter(i=>i.verification?.state==='failed').length}
         {' · 评分异常 '}{progress.items.filter(i=>i.verification?.state==='verifier_error').length}
         {' · 待出分 '}{progress.items.filter(i=>i.verification?.state==='pending'||i.verification?.state==='running').length}</p>}
+      {progress?.items.some(i=>i.judge) && <p>附加模型评审 · 通过 {progress.items.filter(i=>i.judge?.state==='passed').length}
+        {' · 未通过 '}{progress.items.filter(i=>i.judge?.state==='failed').length}
+        {' · 评分异常 '}{progress.items.filter(i=>i.judge?.state==='verifier_error').length}
+        {' · 待出分 '}{progress.items.filter(i=>i.judge?.state==='pending'||i.judge?.state==='running').length}</p>}
       {progress && <WaitSummary items={progress.items}/>}
       {error&&<p role="alert">{error}</p>}
       <div className="actions">
@@ -118,6 +122,8 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
 const verdictLabels={passed:'通过',wrong_output:'输出不符',runtime_error:'运行出错',time_limit:'执行超时',output_limit:'输出超限'};
 const gradeLabels={pending:'等待评分',running:'评分中',passed:'评分通过',failed:'评分未通过',verifier_error:'评分异常'};
 const gradeReasons=new Map([
+  ['rubric_mismatch','部分评审标准未满足'],['JUDGE_INVALID_REPLY','评审回复格式无效'],
+  ['JUDGE_ROUTE_MISMATCH','评审模型或项目配置与计划不符'],
   ['text_mismatch','文本与预期不符'],['artifact_missing','未提交指定文件'],['artifact_mismatch','文件摘要不符'],
   ['tests_failed','代码测试未全部通过'],['source_limit','源码超过 256 KiB'],
   ['state_mismatch','浏览器最终状态与目标不符'],['invalid_actions','回复须为 1 至 32 步的 JSON 操作数组'],
@@ -134,6 +140,7 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
       {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}
       {v.verdicts && <ol aria-label="代码测试结果">{v.verdicts.map((x,i)=><li key={i}>{verdictLabels[x]}</li>)}</ol>}
+      {task.verifier==='judge' && <p>模型评审 · {task.judge?.model}</p>}
       {task.verifier==='browser' && v.checks && <p>浏览器目标检查 · 按规则顺序</p>}
       {v.checks && <ol aria-label="评分检查项">{v.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
       <p>评分 ID · {v.id}</p>
@@ -141,6 +148,15 @@ function TrialExecution({item,task}:{item:TrialStatus;task:ExperimentManifest['t
       <p>程序 SHA-256 · {task.version_sha256}</p>
       <p>规则 SHA-256 · {task.verifier_sha256}</p>
     </details>:state==='succeeded' && <div>暂无评分记录</div>}
+    {item.judge && <details>
+      <summary>附加模型评审 · {item.judge.state==='passed'?'通过':gradeLabels[item.judge.state]} · {task.judge?.model}</summary>
+      {item.judge.reason && item.judge.reason!=='matched' && <p>{gradeReasons.get(item.judge.reason)??item.judge.reason}</p>}
+      {item.judge.checks && <ol aria-label="模型评审结果">{item.judge.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
+      <p>评审 ID · {item.judge.id}</p>
+      <p>程序 SHA-256 · {task.judge?.version_sha256}</p>
+      <p>规则 SHA-256 · {task.judge?.verifier_sha256}</p>
+    </details>}
+    {v?.state==='failed' && item.judge?.state==='passed' && <p>模型评审通过，客观评分仍为未通过。</p>}
     {state!=='incompatible' && issue && <div>{reasons.get(issue)??issue}</div>}
     {run_id && <details>
       <summary>{retry?'第 2 次尝试 · 查看首次结果':'运行标识'}</summary>
@@ -158,8 +174,8 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
   const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
-    filter==='failedScore'?progress?.items[t.ordinal-1]?.verification?.state==='failed':
-    filter==='scoreError'?progress?.items[t.ordinal-1]?.verification?.state==='verifier_error':
+    filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
+      .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
   const current=Math.max(0,Math.min(page,ranges.length-1));
@@ -191,6 +207,10 @@ function Matrix({plan,progress}:{plan:ExperimentManifest;progress?:ExperimentPro
         </>}
       </details>;
     })}
+    {tasks.some(t=>t.judge) && <div>
+      <p>评审模型 · {[...new Set(tasks.map(t=>t.judge?.model).filter(Boolean))].join('、')}</p>
+      <p>评审服务会收到成功条件、评审标准和候选回复。请确认项目已配置对应的评审模型。评审费用尚未定价，启用金额上限的实验暂不能启动模型评审。</p>
+    </div>}
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {type Client,Pool} from 'pg';
@@ -46,6 +47,18 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
   assert.equal((await save(limited)).status,409);
   await adjust(200);
   try {
+    const judged=datasets.items.find(v=>v.name===JSON.parse(readFileSync(
+      new URL('../../desktop/src/renderer/dataset-judge.json',import.meta.url),'utf8')).name)!;
+    const judgePlan=await read<ExperimentManifest>(preview({dataset_id:judged.id}));
+    assert.deepEqual(judgePlan.tasks.map(t=>t.verifier),['exact_text','judge']);
+    assert.ok(judgePlan.tasks.every(t=>t.judge?.criteria===2 && t.judge.model==='qwen3.8-flash'));
+    assert.notEqual(judgePlan.tasks[0]!.version_id,judgePlan.tasks[0]!.judge!.version_id);
+    assert.equal(judgePlan.tasks[1]!.version_id,judgePlan.tasks[1]!.judge!.version_id);
+    assert.ok(judgePlan.eligible>0 && judgePlan.trials.every(t=>!t.issues.includes('verifier')));
+    const capped=await read<ExperimentManifest>(preview({dataset_id:judged.id,max_spend:'100'}));
+    assert.ok(capped.blockers.includes('unpriced_budget'));
+    assert.equal((await save(capped)).status,409);
+    assert.doesNotMatch(JSON.stringify(judgePlan),/rubric|expected/);
     const browser=datasets.items.find(v=>v.name==='Harniqo 浏览器预约')!;
     const replayPlan=await read<ExperimentManifest>(preview({dataset_id:browser.id}));
     assert.equal(replayPlan.tasks[0]?.version_id,'ec10ecd0-4c15-41ad-b769-bb08144de5a0');

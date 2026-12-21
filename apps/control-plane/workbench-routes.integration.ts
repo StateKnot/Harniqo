@@ -184,6 +184,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/094-document-verification.sql',
       './workbench-store/095-code-verification.sql',
       './workbench-store/096-browser-verification.sql',
+      './workbench-store/097-judge-verification.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {

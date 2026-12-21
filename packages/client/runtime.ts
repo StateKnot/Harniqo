@@ -201,15 +201,16 @@ export type CodeVerdict='passed'|'wrong_output'|'runtime_error'|'time_limit'|'ou
 export type BrowserVerifier={kind:'browser';page_sha256:string;checks:(
   {op:'title';expected:string}|{op:'value'|'text';id:string;expected:string}|
   {op:'visible'|'checked';id:string;expected:boolean})[]};
-type VerifierSpec=BrowserVerifier|CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
+export type JudgeVerifier={kind:'judge';profile_id:string;model:string;rubric:string[]};
+type VerifierSpec=JudgeVerifier|BrowserVerifier|CodeVerifier|DocumentVerifier|{kind:'exact_text';expected:string}|{kind:'artifact_sha256';filename:string;sha256:string}
   |{kind:'code'|'file'|'browser'|'judge'|'human';version_id:string;sha256:string};
 type TaskDefinition={id:string;prompt:string;success_condition:string;require_approval:boolean};
 type DatasetInfo={name:string;license:string;confidential:boolean};
-export type DatasetImport=DatasetInfo & {tasks:(TaskDefinition & {files:(DatasetFile & {base64:string})[];verifier:VerifierSpec})[]};
+export type DatasetImport=DatasetInfo & {tasks:(TaskDefinition & {files:(DatasetFile & {base64:string})[];verifier:VerifierSpec;judge?:JudgeVerifier})[]};
 type DatasetSummary=DatasetInfo & {organization_id:string;project_id:string;sha256:string;version:number;previous_id:string|null;task_count:number};
 export type DatasetVersion=DatasetSummary & {id:string;created_at:string;author_id:string};
 export type DatasetPage={items:DatasetVersion[];next_cursor:string|null};
-export type DatasetSample=TaskDefinition & {files:DatasetFile[];verifier:VerifierSpec['kind'];input_sha256:string;verifier_sha256:string};
+export type DatasetSample=TaskDefinition & {judge_sha256?:string;judge?:JudgeVerifier;files:DatasetFile[];verifier:VerifierSpec['kind'];input_sha256:string;verifier_sha256:string};
 export type DatasetPreview=DatasetSummary & {existing_id:string|null;tasks:DatasetSample[]};
 export type DatasetDetail={version:DatasetVersion;tasks:DatasetSample[]|null};
 export type PublishDataset={dataset:DatasetImport;sha256:string;previous_id:string|null};
@@ -226,6 +227,7 @@ export type ExperimentDraft={
   estimate:{input_tokens:number;output_tokens:number;seconds:number}|null;
 };
 export type ExperimentTask={
+  judge?:{profile_id:string;model:string;criteria:number;verifier_sha256:string;version_id:string;version_sha256:string};
   position:number;id:string|null;input_sha256:string;verifier_sha256:string;
   verifier:DatasetSample['verifier'];version_id:string|null;version_sha256:string|null;
   files:number;require_approval:boolean;
@@ -259,7 +261,7 @@ export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'fai
 export type ExperimentProgress={
   experiment_id:string;sha256:string;revision:number;can_control:boolean;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
-  items:{ordinal:number;verification?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
+  items:{ordinal:number;verification?:TrialVerification;judge?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
     retry?:{first_attempt_id:string;attempt_id:string;reason:'never_authorized'|'not_dispatched';first_environment_ms:number};
     session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null}[];
 };

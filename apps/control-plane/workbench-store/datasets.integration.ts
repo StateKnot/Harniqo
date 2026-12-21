@@ -89,7 +89,21 @@ export async function verifyDatasets(env:DedicatedEnvironment,project:string) {
     assert.equal((await preview({...browser,tasks:[{...booking,files}]})).status,400);
   assert.equal((await preview({...browser,tasks:[{...booking,verifier:{...booking.verifier,page_sha256:'f'.repeat(64)}}]})).status,400);
   const frozen=await read<DatasetVersion>(publish({dataset:browser,sha256:previewPage.sha256,previous_id:null}));
+  const judged:DatasetImport=JSON.parse(readFileSync(new URL('../../desktop/src/renderer/dataset-judge.json',import.meta.url),'utf8'));
+  const paired=judged.tasks[0]!;
+  const {judge,...rest}=paired;
+  judged.tasks.push({...rest,id:'only-judge',verifier:judge!});
+  const summary=await read<DatasetPreview>(preview(judged));
+  assert.ok(summary.tasks.every(t=>t.judge_sha256 && !t.judge));
+  assert.doesNotMatch(JSON.stringify(summary),/rubric|expected/);
+  assert.equal((await preview({...judged,tasks:[{...paired,verifier:judge}]})).status,400);
+  assert.equal((await preview({...judged,tasks:[{...paired,judge:{...judge,rubric:['x\u0000y']}}]})).status,400);
+  const published=await read<DatasetVersion>(publish({dataset:judged,sha256:summary.sha256,previous_id:null}));
+  const judgeDetail=await read<DatasetDetail>(http(path+'/'+published.id,bearer));
+  assert.deepEqual(judgeDetail.tasks?.map(t=>t.judge),[judge,judge]);
+  assert.doesNotMatch(JSON.stringify(judgeDetail),/"expected"/);
   return async()=>{
+    assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+published.id,other))),/rubric|expected|profile_id/);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+frozen.id,other))),/"checks"|"expected"|"base64"/);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+python.id,other))),/"cases"|"expected"|"stdin"/);
     assert.equal((await preview(dataset,other)).status,403);

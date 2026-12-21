@@ -1343,7 +1343,10 @@ async function configureDatasets() {
             attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'tests_failed',
               verdicts:['passed','time_limit','runtime_error','wrong_output','output_limit']}});
           const browser=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
-          Object.assign(browser,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+          const task=experiment.manifest.trials[browser.ordinal-1]!.task;
+          experiment.manifest.tasks[task-1]!.judge={profile_id:crypto.randomUUID(),model:'judge-fixture',
+            criteria:2,verifier_sha256:digest,version_id:crypto.randomUUID(),version_sha256:digest};
+          Object.assign(browser,{judge:{id:crypto.randomUUID(),state:'passed',checks:[true,true],reason:'matched'},state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
             attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'state_mismatch',checks:[false,true,true]}});
         }
         return {ok:true,progress:execution};
@@ -1388,6 +1391,8 @@ async function configureDatasets() {
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
   const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入模型评审示例');
+  await until('judge example',()=>!!root.querySelector('textarea')?.value.includes('"rubric"'));
   click('载入浏览器预约示例');
   await until('browser example',()=>!!root.querySelector('textarea')?.value.includes('page.html'));
   click('载入 Python 代码测试示例');
@@ -1438,6 +1443,8 @@ async function configureDatasets() {
   waitFilter.value='failedScore';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3
+    && textIncludes('模型评审通过，客观评分仍为未通过。') && textIncludes('附加模型评审 · 通过 · judge-fixture')
+    && root.querySelectorAll('[aria-label="模型评审结果"] li').length===2
     && textIncludes('浏览器最终状态与目标不符') && textIncludes('评分未通过 · 2/3 项')
     && textIncludes('评分未通过 · 1/5 个用例') && textIncludes('执行超时') && textIncludes('输出超限')
     && root.querySelectorAll('[aria-label="代码测试结果"] li').length===5

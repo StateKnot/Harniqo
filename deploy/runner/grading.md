@@ -58,6 +58,8 @@ python3 -I -B scripts/deploy/grading_slot.py build \
 
 为 [Python 单文件测试](../../apps/runner/evaluation/README.md#代码测试评分)使用单独的 `build --profile code` 批次。复用固定的 Ubuntu 24.04 无网基础镜像，须有系统 CPython 3.12、`libseccomp.so.2`，内核支持 seccomp 过滤和 memfd 封印。迁移 095 登记程序版本。每个新基础镜像在集中验收环境先跑合成用例，核对内核限制、启动异常、超时、停机和回收。程序不安装软件，隔离初始化失败会报告评分异常。禁止用宿主机或候选工作区代跑。
 
+为[模型评审](../../apps/runner/evaluation/README.md#模型评审)使用独立的 `build --profile judge` 批次。迁移 097 固定专用程序。附加评审与客观评分各消耗一个槽位。离线 VM 不安装模型客户端，不接触供应商密钥。
+
 逐个准备模板。脚本拒绝覆盖已存在的实例目录。仅向对应 Supervisor 私密交付 `<resource_id>.key` 和 `.slot.json`。把密钥放到 `/etc/harniqo-grading/<resource_id>.key`，所有者为 Supervisor，模式 0600。评分程序和每台机器的独立通道密钥写入只读 seed。禁止上传 seed、密钥和原始评分输入。
 
 确认所有模板已就绪后按 Broker 说明首次初始化全新资源组，启动独立的 serve 和 watch。先准备好 Supervisor 配置与私有状态目录。最后使用 [runner-enroll](../workbench/runner-api.md) 登记独立 Runner，记录返回的 ID，首次注册要在五分钟内完成。评分 Supervisor 必须使用自己的票据和持久状态。
@@ -78,6 +80,20 @@ Supervisor 的 `/etc/harniqo-grading/config.json` 使用 [Supervisor 配置](sup
 | slots | 将每份私有 .slot.json 原样作为一个数组元素，最多 64 个 |
 
 配置文件归 Supervisor 私有。启动 `harniqo-grading.service`。只有 Supervisor 使用 mTLS 与控制面通信，Guest 没有网卡。输入经专用 virtio 通道传输，每次启动发送随机挑战，以每台 VM 的密钥认证对端和消息。流式文件完整收到并通过摘要核对后才发送结束标志。控制台输出有界且丢弃。
+
+### 评审模型配置
+
+在专用 Supervisor 的发行目录内保留 `apps/model-egress` 和其锁文件对应的运行时依赖。仅在项目已批准向指定模型发送成功条件、评审标准与候选回复后，为 `verification.judge` 配置以下字段。当前每项目使用一个评审配置，该项目所有同版本评审槽位须保持一致。切换前等旧任务结算完毕，分配新的配置 ID 并发布新任务集。
+
+| 字段 | 要求 |
+| --- | --- |
+| organization_id、project_id | 与当前专属 Supervisor 的组织和项目 UUID 相同 |
+| profile_id、model | 与任务集一致的评审配置 UUID 和模型 ID |
+| providerBase | 获准的 OpenAI 兼容 HTTPS 服务，域名和以 `/v1` 结尾的路径 |
+| providerTokenFile | 仅当前服务账号可读的绝对文件路径，模式 0600，单独保管评审密钥 |
+| caFile、privateAddressExceptions | 可选的受信任 CA 文件及明确授权的内网地址数组。默认仅公开地址 |
+
+只向宿主 Supervisor 开放获准的评审端点。数据集不能提供端点、请求头或密钥。评审出站连接与桌面控制面独立，控制面仍支持 HTTP 和 HTTPS。启动前核对项目与模型路由。缺槽位时等待评分，配置不符或调用失败时报告评分异常。网络超时或回执丢失后不重新发起模型请求。服务商未返回用量时须单独核账。
 
 ## 3. 停机、恢复和保留
 

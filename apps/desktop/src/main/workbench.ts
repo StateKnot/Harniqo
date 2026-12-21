@@ -3,7 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+import { type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
@@ -796,9 +796,13 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
-  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[]}>();
+  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];judges:({primary:boolean;count:number}|null)[]}>();
   private rememberExperiment(plan:ExperimentManifest) {
     this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
+      judges:plan.trials.map(t=>{
+        const task=plan.tasks[t.task-1]!;
+        return task.judge?{primary:task.verifier==='judge',count:task.judge.criteria}:null;
+      }),
       currency:plan.budget.spend?.currency??null,retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)});
   }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
@@ -2012,8 +2016,19 @@ export class DesktopWorkbench {
           progress=await readProgress({method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
             body:JSON.stringify(command)});
         } else progress=await readProgress();
+        const judgeMatches=(item:ExperimentProgress['items'][number],i:number)=>{
+          const policy=plan.judges[i];
+          if(!policy || !item.verification) return !item.judge;
+          if(policy.primary===!!item.judge) return false;
+          const rating=item.judge??item.verification;
+          if(rating.state==='passed'||rating.state==='failed')
+            return rating.checks?.length===policy.count && rating.reason===(rating.state==='passed'?'matched':'rubric_mismatch');
+          return true;
+        };
         if(!validExperimentProgress(progress)||progress.experiment_id!==request.id||progress.sha256!==plan.sha256
           ||progress.items.length!==plan.eligible.length||progress.items.some((t,i)=>t.ordinal!==i+1 ||
+            !judgeMatches(t,i) ||
+            (t.judge && (!t.verification || t.judge.id===t.verification.id || t.judge.id===t.attempt_id)) ||
             (t.verification && (t.state!=='succeeded'||!t.run_id||!t.attempt_id||t.verification.id===t.attempt_id)) ||
             (t.state==='incompatible')===plan.eligible[i] || (t.run_id && !t.session_id) || (t.attempt_id && !t.run_id)
             || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
@@ -2083,7 +2098,7 @@ export class DesktopWorkbench {
         const detail=await this.request(path+'/'+request.id,200);
         if(!validDatasetDetail(detail)||!scoped(detail.version)||detail.version.id!==request.id
           || (detail.tasks && (detail.tasks.length!==detail.version.task_count ||
-            (detail.version.confidential&&!scope.can_publish)))) throw bad();
+            (!scope.can_publish && (detail.version.confidential||detail.tasks.some(task=>task.judge)))))) throw bad();
         return {detail};
       }
       if(!scope.can_publish) throw new WorkbenchError('access_denied');
@@ -2100,8 +2115,9 @@ export class DesktopWorkbench {
           || preview.license!==dataset.license || preview.confidential!==dataset.confidential
           || preview.task_count!==dataset.tasks.length || preview.tasks.length!==dataset.tasks.length) throw bad();
         for(const [i,task] of dataset.tasks.entries()) {
-          const {verifier,files,...rest}=task;
-          const {input_sha256:_,verifier_sha256:__,...sample}=preview.tasks[i]!;
+          const {verifier,judge,files,...rest}=task;
+          const {input_sha256:_,verifier_sha256:__,judge_sha256,...sample}=preview.tasks[i]!;
+          if(!!judge_sha256!==!!(judge || (verifier.kind==='judge' && 'rubric' in verifier))) throw bad();
           if(!isDeepStrictEqual(sample,{...rest,verifier:verifier.kind,files:files.map(({base64:_,...file})=>file)})) throw bad();
         }
         if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();

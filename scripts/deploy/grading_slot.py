@@ -29,7 +29,10 @@ CODE_REVISION = '53432448-8d75-4b38-a9e3-06ac5f749857'
 CODE_PROGRAM = 'e7b9c69b1075bc6a9a30a6117312d11b915ea79e02c46075579b04fa8065e89d'
 BROWSER_REVISION = 'ec10ecd0-4c15-41ad-b769-bb08144de5a0'
 BROWSER_PROGRAM = '2b321fc0f8c8e1f59d7c828a6c00c59d2ae4d90839582a9e1e3f562f643118ec'
-PROFILES = {'browser': ('browser_verifier.py',BROWSER_REVISION,BROWSER_PROGRAM),
+JUDGE_REVISION = '0e977841-e69f-4674-a490-8c76298e4fda'
+JUDGE_PROGRAM = '3cc4f8c3d85325d82c650eed1ceb7c9bc98cbefd4f9dbbd09049e54bbe2490a9'
+PROFILES = {'judge': ('judge_verifier.py',JUDGE_REVISION,JUDGE_PROGRAM),
+            'browser': ('browser_verifier.py',BROWSER_REVISION,BROWSER_PROGRAM),
             'code': ('code_verifier.py',CODE_REVISION,CODE_PROGRAM),
             'builtin': ('verifier.py',REVISION,PROGRAM), 'documents': ('document_verifier.py',DOCUMENT_REVISION,DOCUMENT_PROGRAM)}
 UNIT = 'harniqo-grading.service'

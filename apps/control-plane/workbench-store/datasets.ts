@@ -49,9 +49,12 @@ function validate(dataset:DatasetImport):DatasetSample[] {
   if([dataset.name,dataset.license].some(s=>!usable(s)||s!==s.trim()||/[\p{Cc}\p{Cf}]/u.test(s))
     || Buffer.byteLength(JSON.stringify(dataset))>1048576) throw invalid();
   const ids=new Set<string>();
-  return dataset.tasks.map(({verifier,files,...task})=>{
+  return dataset.tasks.map(({verifier,judge,files,...task})=>{
     if(ids.has(task.id)||!usable(task.prompt)||!usable(task.success_condition)) throw invalid();
     ids.add(task.id);
+    const policy=verifier.kind==='judge' && 'rubric' in verifier ? verifier : judge;
+    if((judge && (verifier.kind==='judge'||verifier.kind==='human')) ||
+      policy?.rubric.some(text=>!usable(text)||text.trim()!==text||/[\p{Cc}\p{Cf}]/u.test(text))) throw invalid();
     if(verifier.kind==='exact_text' && !usable(verifier.expected)) throw invalid();
     if(verifier.kind==='artifact_sha256') checkFile({...verifier,media_type:'application/octet-stream',size_bytes:0});
     if(verifier.kind==='browser' && 'checks' in verifier) {
@@ -96,7 +99,7 @@ function validate(dataset:DatasetImport):DatasetSample[] {
       names.add(name);
       return file;
     });
-    return {...task,files:inputs,verifier:verifier.kind,input_sha256:manifestHash([task.prompt,inputs]),
+    return {...task,...(policy?{judge_sha256:manifestHash([task.success_condition,policy])}:{}),files:inputs,verifier:verifier.kind,input_sha256:manifestHash([task.prompt,inputs]),
       verifier_sha256:manifestHash([task.success_condition,verifier])};
   });
 }

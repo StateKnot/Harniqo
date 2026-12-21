@@ -257,7 +257,7 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 
 客户端单个文件上限为 1 MiB，使用 UTF-8。任务数为 1 到 500，同一任务集内 ID 唯一。每项最多 16 个输入文件，填写 `filename`、`size_bytes`、`sha256` 和标准带填充的 `base64`。文件名不能含路径或在规范化、忽略大小写后重名。哈希基于原始字节。输入摘要固定指令和有序文件元数据，评分摘要固定成功条件与评分规则。完整内容摘要还覆盖名称、许可、保密标记、任务顺序和审批要求。所有对象键按 UTF-16 代码单元升序排列，紧凑 JSON 的 UTF-8 字节计算 SHA-256。
 
-`exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。`file` 采用 `DocumentVerifier`，指定单个输出文件的 `filename`、与扩展名匹配的 `format` 及 1 至 16 个有序且不重复的 `checks`。见[规则与示例](../../apps/runner/evaluation/README.md#文档结构评分)。`code` 可采用 `CodeVerifier`，指定 `.py` 文件、`runtime` 为 `python3.12`，以及 1 至 8 组有序 `cases`。每组 `stdin` 互异，`expected` 为标准输出，两者分别限 8192 个字符。见[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)。`browser` 可采用 `BrowserVerifier`，指定 `page_sha256` 和 1 至 16 项 `checks`。唯一输入 `page.html` 限 128 KiB，内容为 UTF-8，须与摘要一致。见[浏览器目标状态评分](../../apps/runner/evaluation/README.md#浏览器目标状态评分)。历史 `file`、`code` 和 `browser` 引用及 `judge`、`human` 提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回评分材料、标准答案或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。
+`exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。`file` 采用 `DocumentVerifier`，指定单个输出文件的 `filename`、与扩展名匹配的 `format` 及 1 至 16 个有序且不重复的 `checks`。见[规则与示例](../../apps/runner/evaluation/README.md#文档结构评分)。`code` 可采用 `CodeVerifier`，指定 `.py` 文件、`runtime` 为 `python3.12`，以及 1 至 8 组有序 `cases`。每组 `stdin` 互异，`expected` 为标准输出，两者分别限 8192 个字符。见[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)。`browser` 可采用 `BrowserVerifier`，指定 `page_sha256` 和 1 至 16 项 `checks`。唯一输入 `page.html` 限 128 KiB，内容为 UTF-8，须与摘要一致。见[浏览器目标状态评分](../../apps/runner/evaluation/README.md#浏览器目标状态评分)。历史 `file`、`code`、`browser`、`judge` 引用及 `human` 提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回标准答案、隐藏测试或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。
 ## 实验清单与计划试验
 
 项目级 `POST /experiments/preview` 和 `POST /experiments` 使用同一项目身份与各自的 `Idempotency-Key`。平台每次检查读取和提交权限。第一步提交 `ExperimentDraft`，第二步提交相同的 `draft` 和预检的 `sha256`。确认时重新读取已发布版本、授权、能力与预算，条件变化时返回冲突。确认响应中断后以原键和原内容重试。新实验使用新的 `experiment_id` 和确认键。已保存实验可由有项目读取权的成员通过 `GET /experiments` 分页列出，通过 `GET /experiments/{experiment_id}` 回读。
@@ -290,6 +290,12 @@ POST to the same path with an idempotency key and `ComparisonCommand`. Send `act
 `billing.held` 包含执行中和待结算的预留，`pending_hold` 为其中待结算的部分。`amount`、`model` 和 `environment` 只计当前生效的结算单。更正后明细的 `previous_amount` 保存上一版金额。未设置金额策略的运行记为 `unpriced`，未生成运行的试验记为 `no_run`。金额以精确十进制字符串返回，`null` 表示没有对应记录，`"0"` 表示已记录为零。未结算估价按冻结价格和币种单列。
 
 `usage` 仅累计有记录的字段，总量用整数字符串，以免超过 JavaScript 安全整数上限。各字段的 `*_known` 表示记录覆盖的尝试数。环境时间来自已记录的分配与释放，单位为毫秒。`items[].attempts` 按租约代次保留首次和重试的用量及费用。此接口只覆盖执行阶段的模型和环境费用，独立评分和存储费用尚未接入。
+
+### 模型评审
+
+任务可用 `JudgeVerifier` 作为 `verifier`，也可在客观 `verifier` 旁增加 `judge`。二者不能同时为模型评审。预览仅增加 `judge_sha256`。发布者在任务集详情中可核对 `judge` 原文，其他项目成员不可读取评审标准。实验清单固定评审模型、配置 ID、条目数、程序与规则摘要。历史引用不会自动启用模型调用。
+
+单独评审通过 `verification` 返回。附加评审通过同一 Trial 下独立的 `judge` 返回。两者各有评分 ID 和状态，附加评审不得改变主评分。模型判断仅保留按顺序排列的 `checks`，任一不通过为 `rubric_mismatch`。模型或配置不符、返回无效分别为 `JUDGE_ROUTE_MISMATCH`、`JUDGE_INVALID_REPLY`，均归类为评分异常。仅模型评审的 `complete.report` 可带 `usage`，包含服务商报告的 `prompt_tokens` 和 `completion_tokens`。缺失表示未知。重放不得更改用量。
 
 ## 独立评分接口
 

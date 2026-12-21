@@ -22,10 +22,13 @@ function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   const pin=c.pin;
   // Inline algorithms receive a platform release pin at plan time. External
   // grading packages remain ineligible until a project release is authorized.
-  const known=task.verifier==='code' ? task.version_id==='53432448-8d75-4b38-a9e3-06ac5f749857'
+  const known=task.verifier==='judge' ? !!task.judge && task.version_id===task.judge.version_id &&
+      task.version_sha256===task.judge.version_sha256 && task.verifier_sha256===task.judge.verifier_sha256
+    : task.verifier==='code' ? task.version_id==='53432448-8d75-4b38-a9e3-06ac5f749857'
     : task.verifier==='browser' ? task.version_id==='ec10ecd0-4c15-41ad-b769-bb08144de5a0' && task.files===1
     : ['exact_text','artifact_sha256','file'].includes(task.verifier);
-  if(!task.version_id||!task.version_sha256||!known)
+  if(!task.version_id||!task.version_sha256||!known||
+    (task.judge && task.judge.version_id!=='0e977841-e69f-4674-a490-8c76298e4fda'))
     issues.add('verifier');
   if(pin) {
     if((task.verifier==='file'||task.verifier==='code') && (!pin.capabilities.includes('files') || pin.disabled_by_policy.includes('files')
@@ -96,7 +99,10 @@ async function plan(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft,epoch:str
   if(draft.concurrency>budget.concurrent_limit) blockers.push('concurrency');
   if(eligible>Math.min(budget.project_remaining,budget.organization_remaining)) blockers.push('quota');
   if(eligible>draft.max_runs) blockers.push('max_runs');
-  if(draft.max_spend!==null && !budget.spend) blockers.push('unpriced_budget');
+  // Until Judge holds are priced, never admit a billable call outside a monetary cap.
+  if((draft.max_spend!==null && !budget.spend) ||
+     ((draft.max_spend!==null || budget.spend) && trials.some(t=>!t.issues.length && tasks[t.task-1]!.judge)))
+    blockers.push('unpriced_budget');
   const spend=budget.spend;
   if(spend && (decimal(spend.planned_hold)>decimal(spend.remaining) ||
     (draft.max_spend!==null && decimal(spend.planned_hold)>decimal(draft.max_spend)))) blockers.push('spend');

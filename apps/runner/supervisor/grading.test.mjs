@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {createServer} from 'node:https';
+import {once} from 'node:events';
+import {execFileSync,spawn} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,realpath,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -14,9 +16,9 @@ const builtin='548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44'
 const id=randomUUID;
 const guest=fileURLToPath(new URL('../evaluation',import.meta.url));
 
-async function fixture(t,{file=false,badKey=false,truncate=false,rows=0,code=false,browser=false}={}) {
-  const filename=browser?'browser_verifier.py':code?'code_verifier.py':rows?'document_verifier.py':'verifier.py';
-  const program=browser||code||rows?sha(await readFile(join(guest,filename))):builtin;
+async function fixture(t,{file=false,badKey=false,truncate=false,rows=0,code=false,browser=false,judge=false}={}) {
+  const filename=judge?'judge_verifier.py':browser?'browser_verifier.py':code?'code_verifier.py':rows?'document_verifier.py':'verifier.py';
+  const program=judge||browser||code||rows?sha(await readFile(join(guest,filename))):builtin;
   const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-grading-')));
   let state=await openState(dir,'verification');
   const children=[];
@@ -26,7 +28,7 @@ async function fixture(t,{file=false,badKey=false,truncate=false,rows=0,code=fal
   });
   const config={organizationId:id(),projectId:id(),buildId:'test'};
   const slot={resource_id:id(),workspace_id:id(),template_id:'grading',configuration_sha256:sha('cfg'),
-    recovery_generation:1,revision_id:browser?'ec10ecd0-4c15-41ad-b769-bb08144de5a0':code?'53432448-8d75-4b38-a9e3-06ac5f749857':rows?'4c5e2549-97bb-47d2-8af9-ecf75bd225fc':'c346725f-3f64-4444-b3c8-55727dadc009',program_sha256:program,key:randomBytes(32)};
+    recovery_generation:1,revision_id:judge?'0e977841-e69f-4674-a490-8c76298e4fda':browser?'ec10ecd0-4c15-41ad-b769-bb08144de5a0':code?'53432448-8d75-4b38-a9e3-06ac5f749857':rows?'4c5e2549-97bb-47d2-8af9-ecf75bd225fc':'c346725f-3f64-4444-b3c8-55727dadc009',program_sha256:program,key:randomBytes(32)};
   const {resource_id,workspace_id,template_id,configuration_sha256,recovery_generation}=slot;
   const owner={kind:'verification_attempt',trial_id:id(),verification_attempt_id:id()};
   const now=Math.floor(Date.now()/1000);
@@ -36,7 +38,8 @@ async function fixture(t,{file=false,badKey=false,truncate=false,rows=0,code=fal
   const proof={...fields,method:'libvirt_destroy_then_absent',confirmed_at:now+2,signature:sha('proof')};
   const output='response',bytes=code?Buffer.alloc(262145):rows?Buffer.from('a,b\n1,2\n'):randomBytes(175003);
   const page='<title>synthetic</title>';
-  const verifier=browser?{checks:[{expected:'hidden-title',op:'title'}],kind:'browser',page_sha256:sha(page)}:code?{cases:[{expected:'private-answer',stdin:'private-input'},{expected:'0',stdin:'0'}],
+  const verifier=judge?{kind:'judge',model:'test-v1',profile_id:id(),rubric:['hidden-rubric','polite']}:
+    browser?{checks:[{expected:'hidden-title',op:'title'}],kind:'browser',page_sha256:sha(page)}:code?{cases:[{expected:'private-answer',stdin:'private-input'},{expected:'0',stdin:'0'}],
     filename:'solution.py',kind:'code',runtime:'python3.12'}:rows?{checks:[{count:rows,op:'rows'},{column:1,expected:'1',op:'cell',row:2}],
     filename:'data.csv',format:'csv',kind:'file'}:file?{filename:'report.txt',kind:'artifact_sha256',sha256:sha(bytes)}:{expected:output,kind:'exact_text'};
   const material={...(browser?{page_base64:Buffer.from(page).toString('base64')}:{}),owner,verifier_revision_id:slot.revision_id,agent_attempt_id:id(),version_sha256:program,kind:verifier.kind,
@@ -74,7 +77,7 @@ async function fixture(t,{file=false,badKey=false,truncate=false,rows=0,code=fal
   const run=(overrides={})=>advanceGrading({config,state,slot,broker,channels,post,signal:AbortSignal.timeout(8000),
     online:true,onIssue:code=>issues.push(code),...overrides});
   const restart=async()=>{state.close();state=await openState(dir,'verification');};
-  return {calls,reports,issues,run,restart,broker,post,material,lease,proof,requests,claims,
+  return {dir,config,calls,reports,issues,run,restart,broker,post,material,lease,proof,requests,claims,
     restore:job=>state.save('grade:'+resource_id,job),journal:()=>state.value('grade:'+resource_id)};
 }
 
@@ -211,4 +214,73 @@ for(const fault of ['key','short','material','late']) test('fail closed for '+fa
   await f.run();
   assert.deepEqual(f.calls,['ensure','revoke']);
   assert.equal(f.reports[0].reason,'VERIFIER_UNAVAILABLE');
+});
+
+test('authenticated Judge route, strict guest verdict and durable recovery after lost acknowledgement',async t=>{
+  const f=await fixture(t,{judge:true});
+  const key=join(f.dir,'key.pem'),caFile=join(f.dir,'ca.pem'),providerTokenFile=join(f.dir,'token');
+  const conf=join(f.dir,'req.cnf');
+  await writeFile(conf,'[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=DNS:localhost\n');
+  execFileSync(process.env.HARNIQO_OPENSSL||'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,
+    '-days','2','-out',caFile,'-subj','/CN=localhost','-config',conf],{stdio:'ignore'});
+  await writeFile(providerTokenFile,'fixture-token',{mode:0o600});
+  const requests=[];
+  let response='{"checks":[true,false]}';
+  const server=createServer({key:await readFile(key),cert:await readFile(caFile)},async (req,res)=>{
+    const chunks=[];
+    for await(const chunk of req) chunks.push(chunk);
+    requests.push({path:req.url,auth:req.headers.authorization,...JSON.parse(Buffer.concat(chunks).toString())});
+    res.end(JSON.stringify({model:'test-v1',usage:{prompt_tokens:36,completion_tokens:9},
+      choices:[{finish_reason:'stop',message:{role:'assistant',content:response}}]}));
+  });
+  server.listen(10089,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const route=g=>({model:g.material.verifier.model,profile_id:g.material.verifier.profile_id,
+    organization_id:g.config.organizationId,project_id:g.config.projectId,
+    providerBase:'https://localhost:10089/v1',privateAddressExceptions:['127.0.0.1','::1'],caFile,providerTokenFile});
+  f.config.verification={judge:route(f)};
+  await assert.rejects(f.run({post:async(...args)=>{
+    const value=await f.post(...args);
+    if(args[0].endsWith('complete')) throw Error('lost');
+    return value;
+  }}),/lost/);
+  assert.equal(f.reports[0].reason,'rubric_mismatch');
+  assert.deepEqual(f.reports[0].result.checks,[true,false]);
+  assert.deepEqual(f.reports[0].usage,{prompt_tokens:36,completion_tokens:9});
+  assert.doesNotMatch(JSON.stringify(f.journal()),/token"|hidden-rubric|fixture-token|private-condition|response/);
+  await f.restart();
+  await f.run();
+  assert.deepEqual(f.reports[1],f.reports[0]);
+  assert.equal(requests.length,1);
+  const body=requests[0];
+  assert.equal(body.path,'/v1/chat/completions');
+  assert.equal(body.auth,'Bearer fixture-token');
+  assert.equal(body.model,'test-v1');
+  assert.equal(body.tools,undefined);
+  assert.deepEqual(body.messages.map(m=>m.role),['system','user']);
+  assert.deepEqual(JSON.parse(body.messages[1].content),{answer:f.material.output});
+  assert.match(body.messages[0].content,/hidden-rubric/);
+  const wrong=await fixture(t,{judge:true});
+  wrong.config.verification={judge:{...route(wrong),project_id:id()}};
+  await wrong.run();
+  assert.equal(wrong.reports[0].reason,'JUDGE_ROUTE_MISMATCH');
+  const tampered=await fixture(t,{judge:true});
+  tampered.config.verification={judge:route(tampered)};
+  tampered.material.verifier.rubric[0]='replacement';
+  await tampered.run();
+  assert.equal(tampered.reports[0].reason,'VERIFIER_UNAVAILABLE');
+  const unauthorized=await fixture(t,{judge:true,badKey:true});
+  unauthorized.config.verification={judge:route(unauthorized)};
+  await unauthorized.run();
+  assert.equal(unauthorized.reports[0].reason,'VERIFIER_UNAVAILABLE');
+  assert.equal(requests.length,1);
+  for(response of ['{"checks":[true]}','{"checks":[false,true],"checks":[true,true]}','{"checks":[true,true],"notes":"leak"}']) {
+    const bad=await fixture(t,{judge:true});
+    bad.config.verification={judge:route(bad)};
+    await bad.run();
+    assert.equal(bad.reports[0].reason,'JUDGE_INVALID_REPLY');
+    assert.equal(bad.reports[0].result.outcome,'verifier_error');
+    assert.equal(bad.reports[0].result.score,undefined);
+  }
 });
