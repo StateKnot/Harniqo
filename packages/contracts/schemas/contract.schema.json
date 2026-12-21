@@ -8347,6 +8347,656 @@
         "job"
       ],
       "additionalProperties": false
+    },
+    "ComparisonDraft": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "harness",
+            "configuration"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "session_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "minItems": 2,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "input_snapshot_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "require_approval": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "prompt",
+        "session_ids",
+        "input_snapshot_id",
+        "concurrency",
+        "require_approval"
+      ],
+      "additionalProperties": false
+    },
+    "CreateComparison": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "$ref": "#/$defs/ComparisonDraft"
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "draft",
+        "snapshot_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonProfile": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$",
+          "not": {
+            "pattern": "://"
+          }
+        },
+        "endpoint_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceLimits"
+        },
+        "environment_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "parameters_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "network_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "tool_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "read_inputs",
+            "write_output",
+            "clarify"
+          ],
+          "properties": {
+            "read_inputs": {
+              "type": "boolean"
+            },
+            "write_output": {
+              "type": "string",
+              "enum": [
+                "disabled",
+                "approval"
+              ]
+            },
+            "clarify": {
+              "type": "boolean"
+            }
+          }
+        },
+        "memory_policy": {
+          "type": "string",
+          "enum": [
+            "disabled",
+            "workspace"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "endpoint_ref",
+        "limits",
+        "environment_sha256",
+        "parameters_sha256",
+        "network_sha256",
+        "tool_policy",
+        "memory_policy"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonCandidate": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "configuration_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "execution_target_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "harness_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "adapter_release_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "harness_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "adapter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "image_digest": {
+          "$ref": "#/$defs/ImageDigest"
+        },
+        "integration_mode": {
+          "$ref": "#/$defs/IntegrationMode"
+        },
+        "profile": {
+          "type": "string",
+          "enum": [
+            "dedicated",
+            "workspace_vm",
+            "external"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "preview",
+            "incompatible"
+          ]
+        },
+        "stop_guarantee": {
+          "type": "string",
+          "enum": [
+            "none",
+            "request_acknowledged",
+            "logical_turn",
+            "process_tree",
+            "workspace_vm"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$",
+          "not": {
+            "pattern": "://"
+          }
+        },
+        "endpoint_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceLimits"
+        },
+        "tool_policy": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "read_inputs",
+                "write_output",
+                "clarify"
+              ],
+              "properties": {
+                "read_inputs": {
+                  "type": "boolean"
+                },
+                "write_output": {
+                  "type": "string",
+                  "enum": [
+                    "disabled",
+                    "approval"
+                  ]
+                },
+                "clarify": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memory_policy": {
+          "type": "string",
+          "enum": [
+            "disabled",
+            "workspace"
+          ]
+        },
+        "skills": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "version",
+              "sha256"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
+        },
+        "mcp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpPins"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environment_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "parameters_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "network_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "disabled_by_policy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "approval_enabled": {
+          "type": "boolean"
+        },
+        "rate_version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "session_id",
+        "deployment_id",
+        "name",
+        "deployment_revision_id",
+        "configuration_revision_id",
+        "configuration_sha256",
+        "execution_target_id",
+        "release_id",
+        "harness",
+        "harness_release_id",
+        "adapter_release_id",
+        "harness_version",
+        "adapter_version",
+        "image_digest",
+        "integration_mode",
+        "profile",
+        "stage",
+        "stop_guarantee",
+        "model",
+        "endpoint_ref",
+        "limits",
+        "tool_policy",
+        "memory_policy",
+        "skills",
+        "mcp",
+        "environment_sha256",
+        "parameters_sha256",
+        "network_sha256",
+        "required_capabilities",
+        "disabled_by_policy",
+        "capabilities",
+        "approval_enabled",
+        "rate_version"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonPlan": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "$ref": "#/$defs/ComparisonDraft"
+        },
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "platform_epoch": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "initial_memory": {
+          "const": "empty"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 67108864
+              },
+              "sha256": {
+                "$ref": "#/$defs/Sha256"
+              }
+            },
+            "required": [
+              "id",
+              "filename",
+              "size_bytes",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComparisonCandidate"
+          },
+          "minItems": 2,
+          "maxItems": 16
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 0,
+          "maxItems": 32
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 0,
+          "maxItems": 32
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "budget_policy_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "run_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "concurrent_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "planned_runs": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 16
+            },
+            "spend": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "revision_id": {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 3
+                    },
+                    "amount_limit": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,28}(\\.[0-9]{1,12})?$"
+                    },
+                    "per_run_hold": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,28}(\\.[0-9]{1,12})?$"
+                    },
+                    "planned_hold": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,28}(\\.[0-9]{1,12})?$"
+                    }
+                  },
+                  "required": [
+                    "revision_id",
+                    "currency",
+                    "amount_limit",
+                    "per_run_hold",
+                    "planned_hold"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "budget_policy_id",
+            "run_limit",
+            "concurrent_limit",
+            "planned_runs",
+            "spend"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "draft",
+        "organization_id",
+        "project_id",
+        "platform_epoch",
+        "snapshot_sha256",
+        "input_sha256",
+        "initial_memory",
+        "files",
+        "candidates",
+        "differences",
+        "blockers",
+        "budget"
+      ],
+      "additionalProperties": false
+    },
+    "Comparison": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "plan": {
+          "$ref": "#/$defs/ComparisonPlan"
+        }
+      },
+      "required": [
+        "id",
+        "created_at",
+        "plan"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "created_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "prompt_preview": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "candidates": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 16
+              }
+            },
+            "required": [
+              "id",
+              "created_at",
+              "prompt_preview",
+              "candidates"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -9402,6 +9402,73 @@
         }
       },
       "expected_keyword": "oneOf"
+    },
+    {
+      "id": "comparison-positive",
+      "schema": "ComparisonDraft",
+      "valid": true,
+      "instance": {
+        "mode": "harness",
+        "prompt": "Compare the attached input",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000002"
+        ],
+        "input_snapshot_id": null,
+        "concurrency": 2,
+        "require_approval": false
+      }
+    },
+    {
+      "id": "comparison-duplicate",
+      "schema": "ComparisonDraft",
+      "valid": false,
+      "instance": {
+        "mode": "harness",
+        "prompt": "Compare the attached input",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "input_snapshot_id": null,
+        "concurrency": 2,
+        "require_approval": false
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "comparison-single",
+      "schema": "ComparisonDraft",
+      "valid": false,
+      "instance": {
+        "mode": "harness",
+        "prompt": "Compare the attached input",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "input_snapshot_id": null,
+        "concurrency": 2,
+        "require_approval": false
+      },
+      "expected_keyword": "minItems"
+    },
+    {
+      "id": "comparison-override",
+      "schema": "ComparisonDraft",
+      "valid": false,
+      "instance": {
+        "mode": "harness",
+        "prompt": "Compare the attached input",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000002"
+        ],
+        "input_snapshot_id": null,
+        "concurrency": 2,
+        "require_approval": false,
+        "model": "untrusted"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

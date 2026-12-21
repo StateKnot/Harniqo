@@ -83,3 +83,32 @@ export type McpConsentResult=
   | {status:'prepared';ticket:string;client_id:string;authorization_endpoint:string;resource:string;scopes:string[]}
   | {status:'authorized'|'revoked'|'cleanup_pending';grant_id:string};
 export const validMcpConsentResult=contractValidator<McpConsentResult>('McpConsentResult');
+
+export type ComparisonDraft={
+  mode:'harness'|'configuration'; prompt:string; session_ids:string[]; input_snapshot_id:string|null;
+  concurrency:number; require_approval:boolean;
+};
+export type ComparisonCandidate=Pick<RuntimeRelease,'harness'|'harness_version'|'adapter_version'|'harness_release_id'|
+  'adapter_release_id'|'image_digest'|'integration_mode'|'profile'|'stage'|'stop_guarantee'> & {
+  session_id:string; deployment_id:string; name:string; deployment_revision_id:string; configuration_revision_id:string;
+  configuration_sha256:string; execution_target_id:string; release_id:string; model:string; endpoint_ref:string;
+  limits:{vcpus:number;memory_mib:number;disk_mib:number;wall_time_seconds:number;max_output_bytes:number};
+  tool_policy:{read_inputs:boolean;write_output:'approval'|'disabled';clarify:boolean}|null;
+  memory_policy:'disabled'|'workspace'; skills:{name:string;version:string;sha256:string}[]; mcp:McpPin[]|null;
+  environment_sha256:string; parameters_sha256:string; network_sha256:string; rate_version:string|null;
+  required_capabilities:string[];disabled_by_policy:string[];capabilities:string[];approval_enabled:boolean;
+};
+export type ComparisonPlan={
+  draft:ComparisonDraft; organization_id:string; project_id:string; platform_epoch:string;
+  snapshot_sha256:string; input_sha256:string; initial_memory:'empty';
+  files:{id:string;filename:string;size_bytes:number;sha256:string}[];
+  candidates:ComparisonCandidate[]; differences:string[]; blockers:string[];
+  budget:{budget_policy_id:string;run_limit:number;concurrent_limit:number;planned_runs:number;
+    spend:null|{revision_id:string;currency:string;amount_limit:string;per_run_hold:string;planned_hold:string}};
+};
+export type Comparison={id:string;created_at:string;plan:ComparisonPlan};
+export type ComparisonPage={items:{id:string;created_at:string;prompt_preview:string;candidates:number}[];next_cursor:string|null};
+export const validComparisonDraft=contractValidator<ComparisonDraft>('ComparisonDraft');
+export const validComparisonPlan=contractValidator<ComparisonPlan>('ComparisonPlan');
+export const validComparison=contractValidator<Comparison>('Comparison');
+export const validComparisonPage=contractValidator<ComparisonPage>('ComparisonPage');

@@ -28,7 +28,19 @@ export interface RuntimeInfo extends BuildInfo {
 
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
+export type ComparisonAction =
+  | {action:'preview';draft:import('@harniqo/client/runtime').ComparisonDraft;handles:string[]}
+  | {action:'save';digest:string;key:string}
+  | {action:'read';id:string}
+  | {action:'list';cursor:string|null};
+export type ComparisonResult =
+  | {plan:import('@harniqo/client/runtime').ComparisonPlan}
+  | {comparison:import('@harniqo/client/runtime').Comparison}
+  | {page:import('@harniqo/client/runtime').ComparisonPage};
+export const COMPARISON_CHANNEL='harniqo:comparison';
+
 export interface DesktopInterface {
+  readonly comparison:(deploymentId:string,action:ComparisonAction)=>Promise<WorkspaceResult<ComparisonResult>>;
   readonly getRuntimeInfo: () => Promise<RuntimeInfo>;
   readonly probePlatform: (origin: string) => Promise<PlatformProbe>;
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;

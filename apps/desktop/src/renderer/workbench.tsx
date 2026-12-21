@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ComparisonPanel } from './comparisons';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
 import { TaskCenter } from './task-center';
@@ -22,6 +23,8 @@ const initialReconnectInterval = 1_000;
 const maxReconnectInterval = 10_000;
 
 const errors: Record<string, string> = {
+  comparison_unconfigured: '缺少可用的发布配置。请刷新部署，或请管理员为预绑定服务登记模型与环境。',
+  comparison_changed: '候选、预算或输入已变化，请重新预览。',
   capability_unsupported: '所选部署未通过任务所需的能力检查。请刷新能力或更换部署，指令已保留。',
   branch_unsupported: '此目标不能准备独立工作区或不支持所选文件，请选择支持该能力的受管部署。',
   files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
@@ -556,6 +559,9 @@ export function Workbench() {
         </div>
         <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
         </form>
+        {deployment && !branch && <ComparisonPanel key={'comparison-'+deployment.sessionId} target={deployment} targets={catalog.deployments}
+          prompt={draft} files={files} errorMessage={errorMessage}
+          disabled={switching || submitting || fileBusy || reviewing || changedSession || pendingHandoff || draft.length>maxInputLength}/>}
       </div>}
       {execution.status === 'sending' && <UploadStatus command={execution.command} files={files} />}
       {execution.status === 'interrupted' && <div className="workbench-notice">

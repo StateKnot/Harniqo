@@ -204,3 +204,15 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .runtime-release table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 14px; }
 .runtime-release th, .runtime-release td { text-align: left; vertical-align: top; border-bottom: 1px solid #dce4eb; padding: 8px; }
 .runtime-release th:nth-child(-n+2) { width: 22%; }
+
+.comparison { border-top: 1px solid #dce1e6; padding-top: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.comparison > summary { color: #1f3b37; font-size: 16px; font-weight: 650; }
+.comparison fieldset, .comparison article { min-width: 0; border: 1px solid #dce1e6; border-radius: 8px; padding: 14px; }
+.comparison .comparison-prompt, .comparison pre { white-space: pre-wrap; }
+.comparison .comparison-prompt { max-height: 12em; overflow: auto; }
+.comparison-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr)); gap: 10px; }
+.comparison article { background: #f5f6f8; }
+.comparison article p { margin: 8px 0; }
+.comparison [role="alert"] { color: #8b3026; }
+.comparison > button, .comparison-history button { margin: 10px 8px 0 0; }
+.comparison-history button { width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }

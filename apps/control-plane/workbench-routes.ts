@@ -1,3 +1,5 @@
+import { createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
+import type { ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
@@ -44,6 +46,8 @@ const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
 const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
+const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
 const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
@@ -87,6 +91,9 @@ const responseValidators = {
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
+  ComparisonPlan: contractValidator('ComparisonPlan'),
+  Comparison: contractValidator('Comparison'),
+  ComparisonPage: contractValidator('ComparisonPage'),
   RolloutStatus: contractValidator('RolloutStatus'),
   DeploymentLifecycle: contractValidator('DeploymentLifecycle'),
   DeploymentAdmission: contractValidator('DeploymentAdmission'),
@@ -420,6 +427,25 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const { cursor, limit } = idPage(request.query);
     return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit));
   });
+  server.post<{Params:RouteParams}>(projectRoute+'/comparisons/preview',{bodyLimit:524288},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    idempotencyKey(request);
+    if(!validateComparisonDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'ComparisonPlan',await previewComparison(db,scope,request.body,platform.platform_epoch));
+  });
+  server.post<{Params:RouteParams}>(projectRoute+'/comparisons',{bodyLimit:524288},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    if(!validateCreateComparison(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'Comparison',await createComparison(db,scope,idempotencyKey(request),request.body,platform.platform_epoch));
+  });
+  server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(projectRoute+'/comparisons',async(request,reply)=>{
+    const {cursor,limit}=idPage(request.query);
+    return sendContract(reply,'ComparisonPage',await listComparisons(db,scopeFor(principal(request),request.params),cursor,limit));
+  });
+  server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId',async(request,reply)=>{
+    return sendContract(reply,'Comparison',await readComparison(db,scopeFor(principal(request),request.params),identifier(request.params.comparisonId)));
+  });
+
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/budget', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
+import { comparisonPlan } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -15,6 +16,45 @@ const run = '4cc7534d-9121-4765-9ce7-c080e4e77112';
 const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
+
+test('comparison saves only a matching same-project preview and verifies the returned snapshot',async()=>{
+  const draft={mode:'configuration' as const,prompt:'test',session_ids:[firstSession,otherSession],
+    input_snapshot_id:null,concurrency:1,require_approval:false};
+  const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
+  const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
+  const posted:unknown[]=[];
+  let corrupt=false;
+  const transport:typeof fetch=async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/deployments') return Response.json({deployments:plan.candidates.map(c=>({
+      id:c.deployment_id,name:c.name,harness:c.harness,organization_id:org,project_id:project,session_id:c.session_id,
+      configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+    }))});
+    if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
+    if(p===path+'/'+run) return Response.json(saved);
+    assert.equal(p,path);
+    posted.push(JSON.parse(String(init?.body)));
+    return Response.json(corrupt?{...saved,plan:{...plan,initial_memory:'inherited'}}:saved);
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.list()).ok,true);
+  const preview={action:'preview',draft,handles:[]};
+  const save={action:'save',digest:plan.snapshot_sha256,key};
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal((await client.comparison(deployment,{...save,digest:'f'.repeat(64)})).ok,false);
+  assert.equal((await client.comparison(run,save)).ok,false);
+  assert.deepEqual(await client.comparison(deployment,save),{ok:true,comparison:saved});
+  assert.deepEqual(posted,[{draft,snapshot_sha256:plan.snapshot_sha256}]);
+  assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:true,comparison:saved});
+  corrupt=true;
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  assert.equal((await client.comparison(deployment,preview)).ok,false);
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+});
 
 test('runtime catalog binds capabilities to evidence, target revision and the submitted command',async()=>{
   const cases=JSON.parse(readFileSync(resolve(__dirname,'../../../../packages/contracts/fixtures/cases.json'),'utf8')).cases;

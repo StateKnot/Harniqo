@@ -1,3 +1,6 @@
+import { validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
+import type { ComparisonResult } from '../shared/interface';
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -787,6 +790,8 @@ function parseAlert(value: unknown) {
 
 export class DesktopWorkbench {
   private readonly signal = new AbortController();
+  private comparisonPreview:ComparisonPlan|undefined;
+  private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
   private readonly branches = new Map<string, { target: Target; transferId?: string; handoffSource?: string }>();
   private readonly follows = new Map<string, Follow>();
@@ -836,6 +841,8 @@ export class DesktopWorkbench {
     for (const key of this.follows.keys()) this.unfollow(key);
     this.files.close();
     this.accessToken = '';
+    this.comparisonPreview=undefined;
+    this.comparisonInputs=undefined;
     this.targets.clear();
     this.branches.clear();
     this.taskRead++;
@@ -925,6 +932,8 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
+      if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
+      if (path.includes('/comparisons') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
       if (problem.code === 'IDEMPOTENCY_CONFLICT') throw new WorkbenchError('idempotency_conflict');
       if (response.status === 409 && preparationRoute) {
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('preparation_conflict');
@@ -1896,6 +1905,67 @@ export class DesktopWorkbench {
       seen.add(id);
     }
     command.snapshotId = identifier(snapshot.id);
+  }
+
+  comparison(deploymentId:unknown,value:unknown):Promise<WorkspaceResult<ComparisonResult>> {
+    return this.result<ComparisonResult>(async()=>{
+      const invalid=()=>new WorkbenchError('invalid_workbench_input');
+      const bad=()=>new WorkbenchError('invalid_workbench_response');
+      if(typeof deploymentId!=='string' || !uuid.test(deploymentId)) throw invalid();
+      const target=this.targets.get(deploymentId);
+      if(!target) throw new WorkbenchError('deployment_changed');
+      const path=projectPath(target)+'/comparisons';
+      const request=object(value);
+      const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
+        headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
+      const scoped=(plan:ComparisonPlan)=>plan.organization_id===target.organization_id && plan.project_id===target.project_id
+        && plan.candidates.length===plan.draft.session_ids.length
+        && plan.candidates.every((c,i)=>c.session_id===plan.draft.session_ids[i]);
+      if(request.action==='list') {
+        if(request.cursor!==null && (typeof request.cursor!=='string'||!uuid.test(request.cursor))) throw invalid();
+        const page=await this.request(path+(request.cursor?'?cursor='+request.cursor:''),200);
+        if(!validComparisonPage(page)) throw bad();
+        return {page};
+      }
+      if(request.action==='read') {
+        if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
+        const comparison=await this.request(path+'/'+request.id,200);
+        if(!validComparison(comparison)||comparison.id!==request.id||!scoped(comparison.plan)) throw bad();
+        return {comparison};
+      }
+      if(request.action==='save') {
+        const plan=this.comparisonPreview;
+        if(!plan || !scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
+          || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
+        const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},request.key);
+        if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)) throw bad();
+        return {comparison};
+      }
+      const {draft,handles}=request;
+      if(request.action!=='preview'||!validComparisonDraft(draft)||draft.input_snapshot_id!==null
+        || !draft.prompt.trim()||draft.prompt.length>16384||draft.session_ids[0]!==target.session_id
+        || draft.concurrency>draft.session_ids.length||!Array.isArray(handles)||handles.length>maxFiles
+        || handles.some(h=>typeof h!=='string'||!uuid.test(h))||new Set(handles).size!==handles.length) throw invalid();
+      const candidates=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id && projectPath(t)===projectPath(target)));
+      if(candidates.some(c=>!c)) throw new WorkbenchError('deployment_changed');
+      if(handles.length && candidates.some(c=>!c?.canUpload)) throw new WorkbenchError('files_unavailable');
+      this.comparisonPreview=undefined;
+      const files=handles.map(handle=>this.files.get(handle,target.id+projectPath(target)));
+      const previous=this.comparisonInputs;
+      const submission:Submission=previous?.target.session_id===target.session_id && isDeepStrictEqual(previous.handles,handles)
+        ? previous : {target,input:'',requirements:[],sending:true,transfer:false,handles,
+          uploads:files.map(file=>({file,key:randomUUID()})),snapshotKey:randomUUID()};
+      if(handles.length && !submission.snapshotId) await this.prepareInputs(submission);
+      this.comparisonInputs=handles.length ? submission : undefined;
+      const body={...draft,input_snapshot_id:submission.snapshotId??null};
+      const plan=await post('/preview',body,randomUUID());
+      if(!validComparisonPlan(plan)||!scoped(plan)||!isDeepStrictEqual(plan.draft,body)
+        ||plan.files.length!==handles.length||plan.files.some((f,i)=>f.id!==submission.uploads[i]?.fileId || f.sha256!==submission.uploads[i]?.file.sha256)
+        ||plan.candidates.some((c,i)=>c.deployment_id!==candidates[i]?.id||c.harness!==candidates[i]?.harness||c.configuration_revision_id!==candidates[i]?.configuration_revision_id
+          ||c.deployment_revision_id!==candidates[i]?.deployment_revision_id)) throw bad();
+      this.comparisonPreview=plan;
+      return {plan};
+    });
   }
 
   projectBudget(deploymentId: unknown): Promise<WorkspaceResult<ProjectRunBudget>> {

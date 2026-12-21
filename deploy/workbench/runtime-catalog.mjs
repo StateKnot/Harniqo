@@ -79,6 +79,26 @@ async function rolloutCompatibility(client,action,values,privateText) {
 export async function manageRuntime(client,args,privateText) {
   const [action,...values]=args;
   if (['inspect-rollout','plan-backup','verify-compatible'].includes(action)) return rolloutCompatibility(client,action,values,privateText);
+  if (action==='pin-comparison' && values.length===6) {
+    const [org,project,session,configuration,release,path]=values;
+    if (![org,project,session,configuration,release].every(v=>identifier(v))) throw Error('INVALID_TARGET');
+    const profile=JSON.parse(await privateText(path,16384));
+    if(!contractValidator('ComparisonProfile')(profile)) throw Error('INVALID_COMPARISON_PROFILE');
+    const params=[org,project,session,configuration,release,profile];
+    await client.query(`INSERT INTO harniqo.comparison_profiles(session_id,configuration_revision_id,release_id,profile)
+      SELECT t.session_id,t.configuration_revision_id,c.id,$6::jsonb FROM harniqo.run_targets t
+      LEFT JOIN harniqo.legacy_runtime_links l USING(session_id,deployment_revision_id)
+      LEFT JOIN harniqo.external_deployments x USING(session_id,deployment_revision_id)
+      JOIN harniqo.runtime_releases c ON c.id=coalesce(x.release_id,l.release_id)
+      WHERE (t.organization_id,t.project_id,t.session_id,t.configuration_revision_id,c.id)=($1,$2,$3,$4,$5)
+        AND c.retired_at IS NULL AND t.enabled AND NOT t.is_branch
+        AND NOT EXISTS(SELECT FROM harniqo.deployment_configuration_revisions r WHERE r.deployment_revision_id=t.deployment_revision_id)
+      ON CONFLICT DO NOTHING`,params);
+    const match=await client.query(`SELECT FROM harniqo.comparison_profiles p JOIN harniqo.run_targets t USING(session_id)
+      WHERE (t.organization_id,t.project_id,p.session_id,p.configuration_revision_id,p.release_id,p.profile)=($1,$2,$3,$4,$5,$6::jsonb)`,params);
+    if(!match.rowCount) throw Error('COMPARISON_PROFILE_CONFLICT');
+    return {session_id:session,release_id:release};
+  }
   if (action==='matrix' && values.length===1) {
     const {releaseMatrix}=await import('./runtime-matrix.mjs');
     const rows=await client.query(`SELECT manifest,

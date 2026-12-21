@@ -215,3 +215,9 @@ Authenticated `GET /v1/workbench/harness-releases` returns a UUID-cursor page of
 - `revoke` 传入当前授权 ID。重复撤销不会触及后续授权。返回 `cleanup_pending` 表示本地授权已撤销，上游清理待重试。撤销不回滚已发出的调用。
 
 桌面页面只能传入部署、会话、安装和当前授权 ID。浏览器地址、票据、授权码和 verifier 不经渲染层，供应商令牌不发给桌面或 guest。
+
+## Single-task comparison plans
+
+Under `/v1/organizations/{organization_id}/projects/{project_id}/comparisons`, POST `/preview` with `ComparisonDraft` to resolve 2–16 distinct published targets belonging to the caller. Use a project input snapshot or null and select `harness` or `configuration`. A successful preview may contain blockers. POST to the collection with the same draft and returned `snapshot_sha256` only after resolving blockers. Include `Idempotency-Key` on both requests and reuse the creation key only to recover the same save. A changed snapshot requires a fresh preview. Configuration mode records differences but preserves mandatory permissions, file, approval and budget constraints.
+
+GET the collection with optional `cursor` and `limit` or GET `/{comparison_id}` to retrieve the immutable project record. Plans expose pinned IDs and policy facts without credentials. Preview and save do not reserve funds, start a Run or grant access to another member's files.

@@ -5,6 +5,8 @@ import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, De
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import { RunUsage } from '../../src/renderer/run-usage';
+import { ComparisonPanel } from '../../src/renderer/comparisons';
+import { comparisonPlan } from '../comparison-fixture';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -312,7 +314,8 @@ async function run() {
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
   const tasks = await taskCenter();
-  return { retired, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  const comparisons=await configureComparison();
+  return { retired, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -822,7 +825,7 @@ async function branchSession(reserve = false) {
   const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
   if (reserve) await until('fresh session',()=>textIncludes(child) && textIncludes('Hermes → OpenCode') && !textIncludes('返回主会话'));
   else await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
-  if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation');
+  if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation '+JSON.stringify({reserve,sent:sent.length,creations,unexpectedFile:textIncludes('不带入'),source:textIncludes(source),creator:!!root.querySelector('.branch-create')}));
   if (!reserve) { ready=true; click('刷新分支状态'); }
   await until('branch ready with editable content',()=>enabled() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
   if (sent.length) throw Error('unexpected automatic submission');
@@ -1086,6 +1089,58 @@ async function taskCenter() {
   revoked=true;
   click('刷新任务');
   await until('no revoked data',()=>textIncludes('当前账号无权') && !textIncludes('报表任务') && !textIncludes('任务失败原因'));
+  tree.unmount();
+  return true;
+}
+
+async function configureComparison() {
+  const tree=createRoot(root);
+  const current={sessionId,id:deploymentId,projectId,name:'A',harness:'hermes' as const};
+  const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
+  const keys:string[]=[];
+  let plan:ReturnType<typeof comparisonPlan>;
+  const id=crypto.randomUUID();
+  const extra:Partial<DesktopInterface>={
+    comparison:async(_,action)=>{
+      if(action.action==='preview') {
+        plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
+        return {ok:true,plan};
+      }
+      if(action.action==='save') {
+        keys.push(action.key);
+        if(keys.length===1) return {ok:false,error:'interrupted'};
+      }
+      return {ok:true,comparison:{id,created_at:new Date().toISOString(),plan}};
+    },
+  };
+  Object.assign(api,extra);
+  const render=(prompt:string)=>tree.render(<ComparisonPanel target={current} targets={[current,other,
+    {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
+    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>);
+  render('task');
+  await until('comparison entry',()=>textIncludes('单任务对比'));
+  root.querySelector('summary')!.click();
+  if(textIncludes('Wrong project')) throw Error('project leak');
+  root.querySelectorAll<HTMLInputElement>('input')[1]!.click();
+  const button=(label:string)=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent===label);
+  await until('selected candidates',()=>button('预览条件与预算')?.disabled===false);
+  click('预览条件与预算');
+  await until('blocked comparison',()=>textIncludes('受管原生') && textIncludes('委派组合') && !!button('保存对比')?.disabled);
+  const mode=root.querySelector('select')!;
+  mode.value='configuration';
+  mode.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('mode invalidates preview',()=>!button('保存对比'));
+  click('预览条件与预算');
+  await until('combination preview',()=>button('保存对比')?.disabled===false);
+  render('edited');
+  await until('input invalidates preview',()=>!button('保存对比'));
+  click('预览条件与预算');
+  await until('edited preview',()=>textIncludes('edited') && button('保存对比')?.disabled===false);
+  click('保存对比');
+  await until('lost acknowledgement',()=>textIncludes('interrupted'));
+  click('保存对比');
+  await until('recovered save',()=>textIncludes(id) && !button('保存对比'));
+  if(keys.length!==2 || keys[0]!==keys[1]) throw Error('changed retry identity');
   tree.unmount();
   return true;
 }

@@ -1,6 +1,6 @@
 # Runtime catalog and submission policy
 
-Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 077 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
+Prepare the verified release manifests and their private reports before upgrading. Drain submissions, apply the [workbench bootstrap](README.md) through migration 078 and import the exact installed profiles before reopening the service. An empty catalog permits browsing but prevents publishing configurations and accepting new Runs. The migration preserves history and does not infer capabilities from a deployment name.
 
 ## Register evidence
 
@@ -132,3 +132,16 @@ node deploy/workbench/bootstrap.mjs "$private" runtime matrix "$reports"
 The result includes version IDs, profiles, integration modes, stop guarantees, blocked or unverified feature claims and missing fault cases. Missing, malformed and changed reports invalidate their own release. Inspect `eligible` per row and `minimum_distinct_met` for at least three different stable native Harnesses. Check `missing_targets`, every preview decision, external ownership and managed installation separately. The command succeeding only confirms the matrix was calculated. It cannot promote a release, grant admission or close acceptance.
 
 For this matrix, the registration report must use `suite=harniqo.native.v1` and `environment=native`. Add a `cases` array to the report before computing its registration digest. Every entry has a distinct `name`, `result=passed` and a `trace_sha256` of the original private evidence. For a supported feature, include its exact feature name both in the report's `passed` array and in `cases`, and reference that report from the feature. Include the required fault cases in `cases`. Preserve failed trials independently and leave failing features unclaimed. The operator must review original traces and provenance before registering evidence. The matrix checks the registered report digest and case references, not physical execution. A component report, a delegated combination or a preview cannot supply a formal slot.
+
+## Single-task comparison profiles (M5-01)
+
+Managed deployments use the current published revision. The service derives conservative environment and network identifiers from the execution target and host pins. Runtime defaults are scoped to the adapter and image. When these differ, use an explicit configuration comparison.
+
+For each pre-bound session, register its effective profile under the operator account after linking the exact release. Use a private JSON file owned by the operator (mode 0600, up to 16 KiB). Supply the model ID, non-secret endpoint UUID, effective resource limits, tool policy, memory policy and three lowercase SHA-256 digests of the effective environment, network policy and model parameters. Use the same canonical representation across installations. Exclude credentials and URLs. The operator must verify these facts against the installed service. If unknown, leave the session unregistered for comparisons.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime pin-comparison \
+  "$org" "$project" "$session" "$configuration_revision" "$release" "$profile_file"
+```
+
+The exact fields are in `ComparisonProfile` in the [contract](../../packages/contracts/schemas/contract.schema.json). Repeating the same registration is safe. Changing an installed profile requires a new binding. A desktop cannot supply or replace a profile. This operation does not enable a disabled runtime or qualify a delegated integration as native.
