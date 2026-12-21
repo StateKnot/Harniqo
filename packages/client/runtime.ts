@@ -221,6 +221,7 @@ export const validDatasetPage=contractValidator<DatasetPage>('DatasetPage');
 export const validDatasetDetail=contractValidator<DatasetDetail>('DatasetDetail');
 export const validDatasetPreview=contractValidator<DatasetPreview>('DatasetPreview');
 export type ExperimentDraft={
+  rerun_of?:{experiment_id:string;sha256:string};
   retry_undispatched?:boolean;
   experiment_id:string;dataset_id:string;session_ids:string[];repetitions:number;concurrency:number;
   purpose:'baseline'|'exploratory'|'reliability';require_approval:boolean;max_runs:number;max_spend:string|null;
@@ -245,7 +246,7 @@ export type ExperimentBudget={
 export type ExperimentManifest={
   format:'harniqo.experiment.v1';draft:ExperimentDraft;platform_epoch:string;initial_memory:'empty';
   dataset:DatasetVersion;tasks:ExperimentTask[];candidates:ExperimentCandidate[];trials:PlannedTrial[];
-  eligible:number;budget:ExperimentBudget;blockers:('no_eligible'|'concurrency'|'quota'|'max_runs'|'spend'|'unpriced_budget')[];
+  eligible:number;budget:ExperimentBudget;blockers:('no_eligible'|'concurrency'|'quota'|'max_runs'|'spend'|'unpriced_budget'|'source_platform'|'source_tasks'|'source_candidates'|'source_matrix'|'source_budget')[];
   sha256:string;
 };
 export type CreateExperiment={draft:ExperimentDraft;sha256:string};
@@ -345,6 +346,8 @@ export type ExperimentReport={
   format:'harniqo.report.v1';progress:ExperimentProgress;usage:ExperimentUsage;items:ReportTrial[];
   summary:ReturnType<typeof experimentSummary>;
 };
+export const validExperimentExchange=contractValidator('ExperimentExchange');
+export const validTrialTrace=contractValidator('TrialTrace');
 export const validExperimentReport=contractValidator<ExperimentReport>('ExperimentReport');
 
 type Status=ExperimentProgress['items'][number];

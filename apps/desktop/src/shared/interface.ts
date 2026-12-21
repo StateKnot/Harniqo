@@ -29,6 +29,9 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
+  | {action:'reference';projectId:string;currentId:string;id:string;sha256:string}
+  | {action:'exportExperiment';projectId:string;id:string;sha256:string;asOf:string}
+  | {action:'exportTrace';projectId:string;id:string;sha256:string;asOf:string;ordinal:number;runId:string}
   | {action:'report';projectId:string;id:string}
   | {action:'trialRun';projectId:string;id:string;ordinal:number;runId:string}
   | {action:'evidence';projectId:string;id:string;ordinal:number;verificationId:string}
@@ -40,9 +43,11 @@ export type ExperimentAction =
   | {action:'control';projectId:string;id:string;command:import('@harniqo/client/runtime').ExperimentCommand}
   | {action:'list';projectId:string;cursor:string|null}
   | {action:'read';projectId:string;id:string}
-  | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'>}
+  | {action:'rerunPreview';projectId:string;id:string;sha256:string}
+  | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'|'rerun_of'>}
   | {action:'confirm';projectId:string;sha256:string};
 export type ExperimentResult =
+  | {reference:{manifest:import('@harniqo/client/runtime').ExperimentManifest;report:import('@harniqo/client/runtime').ExperimentReport}}
   | {run:HarnessRun}
   | {report:import('@harniqo/client/runtime').ExperimentReport}
   | {evidence:import('@harniqo/client/runtime').VerificationEvidence;sha256:string}

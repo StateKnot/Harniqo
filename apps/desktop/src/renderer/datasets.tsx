@@ -97,7 +97,7 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
   return <>
     <p role="status">{busy?'正在读取或校验任务集…':notice}</p>
     {issue && <p role="alert">{issue}</p>}
-    <ExperimentHistory projectId={projectId} errorMessage={errorMessage} denied={refresh}/>
+    <ExperimentHistory key={projectId} canSubmit={project.can_submit} projectId={projectId} errorMessage={errorMessage} denied={refresh}/>
     <button type="button" disabled={busy} onClick={()=>list(null)}>刷新版本列表</button>
     {page && <div className="comparison-history">
       {!page.items.length && <p>项目还没有已发布的任务集。</p>}

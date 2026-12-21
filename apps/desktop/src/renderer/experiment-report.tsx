@@ -2,6 +2,7 @@ import {Fragment,useEffect,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
+import {HistoricalComparison} from './experiment-history-comparison';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {VerificationFile} from './verification-file';
@@ -25,6 +26,39 @@ const ratio=(a:number,b:number)=>b?a+' / '+b+' · '+pct.format(a/b):'无有效�
 function Rates({name,value:v}:{name:string;value:Measure}) {
   return <tr><th scope="row">{name}</th><td>{ratio(v.passed,v.valid)}</td><td>{ratio(v.delivered,v.planned)}</td>
     <td>{ratio(v.valid,v.planned)}</td><td>{v.repeated?v.mixed+' / '+v.repeated:'重复样本不足'}</td></tr>;
+}
+
+function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:ReportTrial}) {
+  const [busy,setBusy]=useState(false);
+  const [message,notify]=useState('');
+  const [error,fail]=useState('');
+  const trial=row&&report.progress.items[row.ordinal-1];
+  if(row && (!trial?.run_id || !['succeeded','failed','cancelled'].includes(trial.state))) return null;
+  const label=row?'脱敏轨迹':'清单与报告';
+  async function save() {
+    setBusy(true);notify('');fail('');
+    const source={projectId:opts.projectId,id:report.progress.experiment_id,sha256:report.progress.sha256,asOf:report.usage.as_of};
+    try {
+      const result=await window.harniqo.experiment(row&&trial?.run_id
+        ?{action:'exportTrace',...source,ordinal:row.ordinal,runId:trial.run_id}
+        :{action:'exportExperiment',...source});
+      if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {opts.denied();return;}
+        fail(result.error==='file_limit_exceeded'?'超出单文件 64 MiB 或单条轨迹 25 万个事件的限制，未保存。':
+          result.error==='invalid_workbench_input'||result.error==='cursor_expired'?'报告或轨迹已变化，请刷新实验报告。':
+          result.error==='history_not_found'?'实验或运行已不可读取，未保存。':opts.errorMessage(result.error));
+      } else if('exported' in result) notify(result.exported?label+'已保存。':'已取消保存。');
+      else throw Error();
+    } catch {fail('保存失败，请重试。');}
+    finally {setBusy(false);}
+  }
+  return <div>
+    <p>{row?'仅导出保留期内的事件顺序、状态、耗时与关联编号，省略指令、回复和工具参数。':
+      '保存当前快照的全部试验和费用汇总，筛选不会缩小范围。文件含内部标识和摘要，省略名称、地址和原文。'}</p>
+    <button type="button" disabled={busy} onClick={()=>void save()}>{busy?'正在导出…':'导出'+label}</button>
+    {message&&<p role="status">{message}</p>}
+    {error&&<p role="alert">{error}</p>}
+  </div>;
 }
 
 function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
@@ -62,6 +96,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
         <pre>{run.prompt??'未记录指令'}</pre><pre>{run.reply||run.preview||'暂无文本回复'}</pre>
       </details>
       <RunTimeline run={run} labels={states}/>
+      <ExportFile report={report} row={row} opts={opts}/>
       <RunActivity run={run}/>
       <RunUsage runId={runId} terminal={['failed','succeeded','cancelled'].includes(run.state)}/>
       <ArtifactList runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
@@ -125,6 +160,8 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     <p>首次按第一次执行统计，最终按最后一次获准执行的主评分统计。重试不增加分母，附加评审和人审不覆盖主评分。通过后仍需核验回复及任务要求的文件。</p>
     <p>重复波动按同一任务和候选分组，列出结果有分歧的组数与至少两次有效评分的组数。小样本仅供参考。</p>
     <p>审批或回答 {s.assisted} 项 · 抽样人审 {s.reviewed} 项 · 主评分与附加评审冲突 {s.conflicts} 项 · 通过但未确认交付 {s.final.passed-s.final.delivered} 项</p>
+    <ExportFile report={report} opts={opts}/>
+    <HistoricalComparison {...opts} manifest={plan} report={report}/>
     <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
     <div className="actions">
       <label>报告候选<select value={candidate} onChange={e=>{choose(Number(e.target.value));move(0);}}>

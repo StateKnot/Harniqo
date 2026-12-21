@@ -58,8 +58,39 @@ export function planTrials(draft:ExperimentDraft,tasks:ExperimentTask[],candidat
   return {trials,counts,eligible:counts.reduce((a,b)=>a+b,0)};
 }
 
+// The caller may choose only the new identity. Even a chained rerun references
+// its immediate immutable parent, never caller-supplied replacement pins.
+async function rerunSource(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft) {
+  const ref=draft.rerun_of;
+  if(!ref) return;
+  if(ref.experiment_id===draft.experiment_id) throw new RunStoreError('VALIDATION_FAILED');
+  const {organizationId:org,projectId:pid,principalId:actor}=scope;
+  const prior=(await sql<{manifest:ExperimentManifest}>`SELECT manifest FROM harniqo.experiment_manifests
+    WHERE (organization_id,project_id,author_id,id)=(${org},${pid},${actor},${ref.experiment_id})`.execute(tx)).rows[0];
+  if(!prior) throw new RunStoreError('NOT_FOUND');
+  const {sha256,...body}=prior.manifest;
+  if(!valid(prior.manifest)||ref.sha256!==sha256||manifestHash(body)!==sha256||
+    !isDeepStrictEqual(draft,{...body.draft,experiment_id:draft.experiment_id,rerun_of:ref}))
+    throw new RunStoreError('REVISION_CONFLICT');
+  return prior.manifest;
+}
+
+function rerunBlockers(source:ExperimentManifest,next:Omit<ExperimentManifest,'sha256'>) {
+  const {blockers}=next;
+  if(source.platform_epoch!==next.platform_epoch) blockers.push('source_platform');
+  if(!isDeepStrictEqual(source.dataset,next.dataset)||!isDeepStrictEqual(source.tasks,next.tasks)) blockers.push('source_tasks');
+  if(!isDeepStrictEqual(source.candidates,next.candidates)||source.initial_memory!==next.initial_memory) blockers.push('source_candidates');
+  if(!isDeepStrictEqual(source.trials,next.trials)||source.eligible!==next.eligible) blockers.push('source_matrix');
+  // Consumed balances change after a run. Recompute all holds against current
+  // balances, but do not silently switch budget policies or pricing revisions.
+  const policy=({budget:b}:Omit<ExperimentManifest,'sha256'>)=>[b.budget_policy_id,b.spend?.revision_id,
+    b.spend?.currency,b.spend?.per_run_hold,b.spend?.per_verification_hold];
+  if(!isDeepStrictEqual(policy(source),policy(next))) blockers.push('source_budget');
+}
+
 async function plan(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft,epoch:string):Promise<ExperimentManifest> {
   const {projectId:pid,organizationId:org,principalId:actor}=scope;
+  const parent=await rerunSource(tx,scope,draft);
   const row=(await sql<DatasetVersion & {tasks:ExperimentTask[]}>`SELECT ${datasetFields},
     harniqo.experiment_tasks(project_id,id) AS tasks FROM harniqo.dataset_versions
     WHERE (organization_id,project_id,id)=(${org},${pid},${draft.dataset_id})`.execute(tx)).rows[0];
@@ -116,6 +147,7 @@ async function plan(tx:Tx,scope:ProjectPrincipal,draft:ExperimentDraft,epoch:str
   }
   const body={format:'harniqo.experiment.v1',draft,platform_epoch:epoch,initial_memory:'empty',dataset,tasks,candidates,
     trials,eligible,budget,blockers} as const;
+  if(parent) rerunBlockers(parent,body);
   const manifest={...body,sha256:manifestHash(body)};
   if(!valid(manifest)) throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
   return manifest;
@@ -142,7 +174,7 @@ export function createExperiment(db:Db,scope:ProjectPrincipal,key:string,body:Cr
     const prior=await old();
     if(prior) return prior;
     const manifest=await plan(tx,scope,body.draft,epoch);
-    if(body.sha256!==manifest.sha256) throw new RunStoreError('REVISION_CONFLICT');
+    if(body.sha256!==manifest.sha256||manifest.blockers.some(k=>k.startsWith('source_'))) throw new RunStoreError('REVISION_CONFLICT');
     if(manifest.blockers.includes('no_eligible')) throw new RunStoreError('CAPABILITY_UNSUPPORTED');
     if(manifest.blockers.length) throw new RunStoreError('BUDGET_EXCEEDED');
     const {rows}=await sql<Experiment>`INSERT INTO harniqo.experiment_manifests

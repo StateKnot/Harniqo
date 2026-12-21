@@ -1318,11 +1318,39 @@ async function configureDatasets() {
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let execution=executionFixture(experiment.manifest,'planned',0);
+  const replay=structuredClone(experiment.manifest);
+  replay.sha256='e'.repeat(64);
+  replay.draft.experiment_id=crypto.randomUUID();
+  replay.draft.rerun_of={experiment_id:experiment.manifest.draft.experiment_id,sha256:experiment.manifest.sha256};
+  let incompatible=true;
+  const earlier=structuredClone(experiment.manifest);
+  earlier.draft.experiment_id=crypto.randomUUID();
+  earlier.sha256='b'.repeat(64);
+  earlier.candidates[0]!.pin!.model='earlier-model';
+  earlier.tasks[0]!.verifier_sha256='c'.repeat(64);
+  const fault=crypto.randomUUID();
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
   const extra:Partial<DesktopInterface>={
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='rerunPreview') {
+        if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
+        return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
+      }
+      if(action.action==='confirm'&&action.sha256===replay.sha256) return {ok:true,experiment:{...experiment,manifest:replay}};
+      if(action.action==='progress'&&action.id===replay.draft.experiment_id) return {ok:true,progress:executionFixture(replay,'planned',0)};
+      if(action.action==='reference') {
+        if(action.id!==earlier.draft.experiment_id||action.sha256!==earlier.sha256||
+           action.currentId!==experiment.manifest.draft.experiment_id) throw Error('wrong report identity');
+        return {ok:true,reference:{manifest:earlier,report:reportFixture(earlier)}};
+      }
+      if(action.action==='exportExperiment'||action.action==='exportTrace') {
+        const report=reportFixture(experiment.manifest);
+        return {ok:true,exported:action.id===report.progress.experiment_id && action.sha256===report.progress.sha256 &&
+          action.asOf===report.usage.as_of && (action.action==='exportExperiment'||
+            (action.ordinal===1 && action.runId===report.progress.items[0]!.run_id))};
+      }
       if(action.action==='report') return {ok:true,report:reportFixture(experiment.manifest)};
       if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
@@ -1391,7 +1419,10 @@ async function configureDatasets() {
       }
       if(action.action==='list') return {ok:true,page:{items:[{id:experiment.manifest.draft.experiment_id,
         created_at:experiment.created_at,dataset_id:runtimeId,sha256:experiment.manifest.sha256,
-        planned:180,eligible:120,purpose:'exploratory'}],next_cursor:null}};
+        planned:180,eligible:120,purpose:'exploratory'},
+        {id:fault,created_at:experiment.created_at,dataset_id:runtimeId,sha256:'d'.repeat(64),planned:180,eligible:120,purpose:'reliability'},
+        {id:earlier.draft.experiment_id,created_at:experiment.created_at,dataset_id:runtimeId,sha256:earlier.sha256,
+          planned:180,eligible:120,purpose:'exploratory'}],next_cursor:null}};
       return {ok:true,experiment};
     },
     dataset:async action=>{
@@ -1532,15 +1563,35 @@ async function configureDatasets() {
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
+  click('对比历史实验');
+  await until('historical results exclude injected faults',()=>textIncludes(earlier.draft.experiment_id)&&!textIncludes(fault));
+  Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
+  await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
+    &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
+  click('收起历史对比');
+  click('导出清单与报告');
+  await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
   click('查看试验 1');
   await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
     && textIncludes('首次已确认未下发') && textIncludes('当前费用'));
+  click('导出脱敏轨迹');
+  await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
   const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   resultFilter.value='incompatible';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
   click('下一页结果');
   await until('report page',()=>textIncludes('第 2 页'));
   click('收起实验报告');
+  click('预检固定版本重跑');
+  await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&
+    !!Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认保存重跑实验')?.disabled);
+  click('取消重跑预检');
+  await until('source preserved',()=>!textIncludes('重跑预检 · 新实验')&&textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id));
+  incompatible=false;
+  click('预检固定版本重跑');
+  await until('frozen rerun preview',()=>textIncludes('重跑来源 · '+experiment.manifest.draft.experiment_id));
+  click('确认保存重跑实验');
+  await until('new run remains planned',()=>textIncludes('已保存实验清单 · '+replay.draft.experiment_id)&&textIncludes('未启动'));
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();

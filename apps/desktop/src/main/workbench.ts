@@ -3,8 +3,9 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
-import { experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
-  type ExperimentManifest } from '@harniqo/client/runtime';
+import { exchangeDocument,traceProjection } from './experiment-exchange';
+import { validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
+  type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
@@ -800,20 +801,26 @@ function parseAlert(value: unknown) {
   };
 }
 
-export class DesktopWorkbench {
-  private readonly signal = new AbortController();
-  private reviewedExperiments=new Map<string,{sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
+type ReviewedExperiment={manifest:ExperimentManifest;sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
     tasks:ExperimentManifest['tasks'];candidates:ExperimentManifest['candidates'];policy:string;width:number;repetitions:number;
     progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number};
-    judges:({primary:boolean;count:number}|null)[]}>();
-  private rememberExperiment(plan:ExperimentManifest) {
-    this.reviewedExperiments.set(plan.draft.experiment_id,{sha256:plan.sha256,project:projectPath(plan.dataset),
+    judges:({primary:boolean;count:number}|null)[]};
+
+export class DesktopWorkbench {
+  private readonly signal = new AbortController();
+  private exportableReports=new Map<string,ExperimentReport>();
+  private reviewedExperiments=new Map<string,ReviewedExperiment>();
+  private reviewedExperiment(plan:ExperimentManifest):ReviewedExperiment {
+    return {manifest:plan,sha256:plan.sha256,project:projectPath(plan.dataset),
       tasks:plan.tasks,candidates:plan.candidates,policy:plan.budget.budget_policy_id,width:plan.candidates.length*plan.draft.repetitions,repetitions:plan.draft.repetitions,
       judges:plan.trials.map(t=>{
         const task=plan.tasks[t.task-1]!;
         return task.judge?{primary:task.verifier==='judge',count:task.judge.criteria}:null;
       }),
-      currency:plan.budget.spend?.currency??null,retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)});
+      currency:plan.budget.spend?.currency??null,retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)};
+  }
+  private rememberExperiment(plan:ExperimentManifest) {
+    this.reviewedExperiments.set(plan.draft.experiment_id,this.reviewedExperiment(plan));
   }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
@@ -876,6 +883,7 @@ export class DesktopWorkbench {
     this.openedComparisons.clear();
     this.experimentPreview=undefined;
     this.reviewedExperiments.clear();
+    this.exportableReports.clear();
     this.evaluationScopes.clear();
     this.datasetDraft=undefined;
     this.comparisonScopes.clear();
@@ -972,7 +980,7 @@ export class DesktopWorkbench {
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
-      if ((path.endsWith('/experiments') || (path.includes('/experiments/') && (path.endsWith('/execution')||path.endsWith('/reviews')))) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
+      if ((path.endsWith('/experiments') || path.endsWith('/experiments/preview') || (path.includes('/experiments/') && (path.endsWith('/execution')||path.endsWith('/reviews')))) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('experiment_changed');
       if (path.endsWith('/datasets') && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('dataset_changed');
       if (path.includes('/comparisons') && problem.code==='CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('comparison_unconfigured');
       if ((path.includes('/comparisons')||path.endsWith('/comparison-presets')) && problem.code==='REVISION_CONFLICT') throw new WorkbenchError('comparison_changed');
@@ -1949,6 +1957,43 @@ export class DesktopWorkbench {
     command.snapshotId = identifier(snapshot.id);
   }
 
+  private async trialTrace(plan:ExperimentManifest,report:ExperimentReport,ordinal:number) {
+    const row=report.items[ordinal-1]!,status=report.progress.items[ordinal-1]!;
+    const runId=status.run_id!,location=this.runs.get(runId);
+    const pin=plan.candidates[row.candidate-1]?.pin;
+    if(!location||!pin||projectPath(location.target)!==projectPath(plan.dataset)||
+      location.target.session_id!==status.session_id||location.target.id!==pin.deployment_id||
+      location.deploymentRevisionId!==pin.deployment_revision_id) throw new WorkbenchError('invalid_workbench_input');
+    const path=projectPath(plan.dataset)+'/runs/'+runId;
+    const snapshot=await this.request(path,200);
+    const run=this.snapshotRun(runId,location,snapshot);
+    const raw=object(snapshot.run);
+    const bad=()=>new WorkbenchError('invalid_workbench_response');
+    if(run.state!==status.state||raw.configuration_revision_id!==pin.configuration_revision_id||
+      (raw.configuration_sha256!==undefined && raw.configuration_sha256!==pin.configuration_sha256)) throw bad();
+    const last=configurationNumber(snapshot.last_seq,0);
+    const pruned=configurationNumber(snapshot.events_pruned_through??0,0,last);
+    if(last-pruned>250000) throw new FileInputError('file_limit_exceeded');
+    const events=[],project=traceProjection();
+    const seen=new Set<string>();
+    for(let after=pruned;after<last;) {
+      const limit=Math.min(16,last-after);
+      const page=await jsonResponse(await this.response(path+'/events?after='+after+'&limit='+limit,200),8*1024*1024);
+      if(page.run_id!==runId||!Array.isArray(page.events)||page.events.length!==limit||
+        page.next_after!==after+limit||page.has_more!==(after+limit<last)) throw bad();
+      for(const raw of page.events) {
+        const event=journalEntry(raw,location.target,runId,++after);
+        if(seen.has(event.id)||(event.source && event.source.attemptId!==status.attempt_id &&
+          event.source.attemptId!==row.first_attempt_id)) throw bad();
+        seen.add(event.id);
+        events.push(project(event));
+      }
+    }
+    return {format:'harniqo.trace.v1',manifest_sha256:plan.sha256,experiment_id:plan.draft.experiment_id,
+      trial_id:row.trial_id,ordinal,run_id:runId,first_attempt_id:row.first_attempt_id,attempt_id:status.attempt_id,
+      pruned_through:pruned,last_seq:last,state:run.state,events};
+  }
+
   experiment(value:unknown,picker?:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<ExperimentResult>> {
     return this.result<ExperimentResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
@@ -1976,18 +2021,60 @@ export class DesktopWorkbench {
           (page.next_cursor!==null&&page.next_cursor!==page.items.at(-1)?.id)) throw bad();
         return {page};
       }
-      if(request.action==='read') {
+      let reference:ReviewedExperiment|undefined;
+      if(request.action==='read'||request.action==='reference') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const experiment=await this.request(path+'/'+request.id,200);
         if(!validExperiment(experiment)||!matches(experiment.manifest)||experiment.manifest.draft.experiment_id!==request.id) throw bad();
-        this.rememberExperiment(experiment.manifest);
-        return {experiment};
+        if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
+        if(request.action==='read') {
+          this.rememberExperiment(experiment.manifest);
+          return {experiment};
+        }
+        const current=typeof request.currentId==='string'?this.reviewedExperiments.get(request.currentId):undefined;
+        if(!current||current.project!==projectPath(scope)||request.currentId===request.id||
+          experiment.manifest.sha256!==request.sha256||
+          (current.manifest.draft.purpose==='reliability')!==(experiment.manifest.draft.purpose==='reliability')) throw invalid();
+        reference=this.reviewedExperiment(experiment.manifest);
       }
-      if(request.action==='trialRun'||request.action==='report'||request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||
+      if(reference||request.action==='exportExperiment'||request.action==='exportTrace'||request.action==='trialRun'||request.action==='report'||request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||
         request.action==='review'||request.action==='evidence'||request.action==='exportEvidence') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
-        const plan=this.reviewedExperiments.get(request.id);
+        const plan=reference??this.reviewedExperiments.get(request.id);
         if(!plan||plan.project!==projectPath(scope)) throw invalid();
+        if(request.action==='exportExperiment'||request.action==='exportTrace') {
+          const snapshot=this.exportableReports.get(request.id);
+          const id=request.id;
+          if(!picker||!snapshot||snapshot.progress.experiment_id!==id||snapshot.usage.as_of!==request.asOf||
+            snapshot.progress.sha256!==plan.sha256||request.sha256!==plan.sha256) throw invalid();
+          const ordinal=request.action==='exportTrace'?configurationNumber(request.ordinal,1,snapshot.items.length):undefined;
+          const trial=ordinal?snapshot.progress.items[ordinal-1]:undefined;
+          if(ordinal && (!trial?.run_id||request.runId!==trial.run_id||!['succeeded','failed','cancelled'].includes(trial.state))) throw invalid();
+          if(this.downloading) throw new WorkbenchError('file_selection_busy');
+          this.downloading=true;
+          try {
+            const destination=await picker(ordinal?'harniqo-trace-'+id+'-'+ordinal+'.json':'harniqo-experiment-'+id+'.json');
+            if(!destination) return {exported:false};
+            if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+            const current=()=>this.exportableReports.get(id)===snapshot&&this.reviewedExperiments.get(id)===plan&&
+              this.evaluationScopes.get(scope.project_id)===scope;
+            if(!current()) throw invalid();
+            const file=ordinal?await this.trialTrace(plan.manifest,snapshot,ordinal):exchangeDocument(plan.manifest,snapshot);
+            if(!(ordinal?validTrialTrace(file):validExperimentExchange(file))) throw bad();
+            // Reauthorize *after* the dialog and trace pagination. Use the owner-only
+            // bill for the same row, never mix newer billing data into the visible snapshot.
+            const after=ordinal?ordinal-1:0;
+            const auth=await this.request(path+'/'+id+'/usage?after='+after,200);
+            if(!current()||!validExperimentUsage(auth)||auth.experiment_id!==id||auth.sha256!==plan.sha256||
+              auth.planned!==snapshot.items.length||auth.items[0]?.ordinal!==after+1||
+              (trial && auth.items[0].run_id!==trial.run_id)) throw bad();
+            const bytes=Buffer.from(JSON.stringify(file)+'\n');
+            if(bytes.length>maxFileBytes) throw new FileInputError('file_limit_exceeded');
+            await saveVerifiedDownload(destination,{sha256:createHash('sha256').update(bytes).digest('hex'),sizeBytes:bytes.length},
+              async()=>new Response(bytes),this.signal.signal);
+            return {exported:true};
+          } finally {this.downloading=false;}
+        }
         if(request.action==='trialRun') {
           const {runId,ordinal}=request;
           if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||typeof runId!=='string'||!uuid.test(runId)) throw invalid();
@@ -2100,7 +2187,7 @@ export class DesktopWorkbench {
           return {reviews};
         }
         let report:ExperimentReport|undefined;
-        if(request.action==='report') {
+        if(reference||request.action==='report') {
           const data=await jsonResponse(await this.response(path+'/'+request.id+'/report',200,undefined,undefined,25000),8*1024*1024);
           if(!validExperimentReport(data)) throw bad();
           report=data;
@@ -2197,6 +2284,12 @@ export class DesktopWorkbench {
               (r.archived && !status.verification) || (r.delivery==='verified' && needsFile!==!!r.artifact_id)) throw bad();
           }
           if(!isDeepStrictEqual(summary,experimentSummary(items,progress))) throw bad();
+          if(reference) return {reference:{manifest:reference.manifest,report}};
+          if(this.reviewedExperiments.get(request.id)!==plan) throw bad();
+          // The editor and project history can each have a report open.
+          this.exportableReports.delete(request.id);
+          this.exportableReports.set(request.id,report);
+          if(this.exportableReports.size>2) this.exportableReports.delete(this.exportableReports.keys().next().value!);
         }
         plan.progress=progress;
         if(!progress.can_review||!scope.can_publish) delete plan.opened;
@@ -2205,10 +2298,29 @@ export class DesktopWorkbench {
       if(!scope.can_submit) throw new WorkbenchError('access_denied');
       const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
         headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
+      if(request.action==='rerunPreview') {
+        this.experimentPreview=undefined;
+        const source=typeof request.id==='string'?this.reviewedExperiments.get(request.id):undefined;
+        if(!source||source.project!==projectPath(scope)||source.sha256!==request.sha256) throw invalid();
+        const from=source.manifest;
+        const draft:ExperimentDraft={...from.draft,experiment_id:randomUUID(),
+          rerun_of:{experiment_id:from.draft.experiment_id,sha256:from.sha256}};
+        const manifest=await post('/preview',draft,randomUUID());
+        if(!validExperimentManifest(manifest)||!matches(manifest)||!isDeepStrictEqual(manifest.draft,draft)) throw bad();
+        if(this.evaluationScopes.get(scope.project_id)!==scope||this.reviewedExperiments.get(from.draft.experiment_id)!==source) throw invalid();
+        if(!manifest.blockers.length) {
+          const pins=(m:ExperimentManifest)=>[m.platform_epoch,m.dataset,m.initial_memory,m.tasks,m.candidates,m.trials,
+            m.budget.budget_policy_id,m.budget.spend?.revision_id,m.budget.spend?.currency,
+            m.budget.spend?.per_run_hold,m.budget.spend?.per_verification_hold];
+          if(!isDeepStrictEqual(pins(from),pins(manifest))) throw bad();
+          this.experimentPreview={manifest,key:randomUUID()};
+        }
+        return {manifest};
+      }
       if(request.action==='preview') {
         this.experimentPreview=undefined;
         const draft:unknown={...object(request.draft),experiment_id:randomUUID()};
-        if(!validExperimentDraft(draft)) throw invalid();
+        if(!validExperimentDraft(draft)||draft.rerun_of) throw invalid();
         const targets=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id));
         if(targets.some(t=>!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope))) throw invalid();
         const manifest=await post('/preview',draft,randomUUID());
@@ -2224,7 +2336,8 @@ export class DesktopWorkbench {
       if(request.action!=='confirm'||!current||current.manifest.blockers.length||current.manifest.sha256!==request.sha256
         || projectPath(current.manifest.dataset)!==projectPath(scope)) throw invalid();
       const experiment=await post('',{draft:current.manifest.draft,sha256:current.manifest.sha256},current.key);
-      if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)) throw bad();
+      if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)||
+        this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
       this.rememberExperiment(experiment.manifest);
       if(this.experimentPreview===current) this.experimentPreview=undefined;
       return {experiment};
@@ -2240,6 +2353,7 @@ export class DesktopWorkbench {
         this.datasetDraft=undefined;
         this.experimentPreview=undefined;
         this.reviewedExperiments.clear();
+        this.exportableReports.clear();
         this.evaluationScopes.clear();
         const query=directoryQuery(request.cursor??undefined);
         await this.negotiate();

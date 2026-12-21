@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -1021,6 +1022,12 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const ids=[deployment,key,org];
   const experiment=experimentFixture(org,project,revision,run,roots,ids);
   const {manifest}=experiment;
+  let tracing=false;
+  let replay:typeof manifest|undefined;
+  const earlierId='fbefa23d-c8b0-49f1-90d2-5f14692db819';
+  const earlier=()=>({...manifest,sha256:'b'.repeat(64),draft:{...manifest.draft,experiment_id:earlierId}});
+  manifest.dataset.name='private-dataset';
+  manifest.candidates[0]!.pin!.model='private-model';
   manifest.draft.retry_undispatched=true;
   manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let wrongGrade='',retryProgress:ReturnType<typeof executionFixture>|undefined;
@@ -1047,8 +1054,26 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
     }))});
     if(p===path+'/preview') {
-      manifest.draft=JSON.parse(String(init?.body));
+      const proposal=JSON.parse(String(init?.body));
+      if(proposal.rerun_of) {
+        replay=structuredClone(manifest);
+        replay.draft=proposal;
+        replay.sha256='f'.repeat(64);
+        if(wrongGrade==='drift'||wrongGrade==='blocked') replay.candidates[0]!.pin!.model='changed';
+        if(wrongGrade==='blocked') replay.blockers=['source_candidates'];
+        return Response.json(replay);
+      }
+      manifest.draft=proposal;
       return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
+    }
+    if(p===path+'/'+earlierId) {
+      const peer=earlier();
+      if(wrongGrade==='fault') peer.draft.purpose='reliability';
+      return Response.json({...experiment,manifest:peer});
+    }
+    if(p===path+'/'+earlierId+'/report') {
+      if(refuse) return Response.json({},{status:404});
+      return Response.json(reportFixture(wrongGrade==='different'?manifest:earlier()));
     }
     if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
     const resultPath=path.slice(0,-'/experiments'.length)+'/runs/'+manifest.draft.experiment_id;
@@ -1060,10 +1085,25 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
       return Response.json(data);
     }
-    if(p===resultPath) return Response.json({prompt:'original request',last_seq:1,run:{
+    if(p===resultPath) return Response.json({prompt:'original request',last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
       id:manifest.draft.experiment_id,scope:{organization_id:org,project_id:project},session_id:otherSession,
       revision:3,deployment_revision_id:revision,configuration_revision_id:revision,input_snapshot_id:key,
       configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,state:'succeeded'}});
+    if(tracing && p===resultPath+'/events') {
+      const query=new URL(String(url)).searchParams;
+      const after=Number(query.get('after')),limit=Number(query.get('limit'));
+      const run_id=manifest.draft.experiment_id;
+      const events=Array.from({length:limit},(_,i)=>{
+        const seq=after+i+1;
+        const type=seq===3?'tool.started':seq===19?'tool.completed':seq===4?'private.event':'text.delta';
+        return {event_id:'a0000000-0000-4000-8000-'+String(seq).padStart(12,'0'),run_id,seq,
+          persisted_at:'2026-12-21T00:00:00.000Z',source:{type,scope:{organization_id:org,project_id:project},run_id,
+            attempt_id:wrongGrade==='foreignAttempt'?org:manifest.candidates[0]!.session_id,
+            stream_id:revision,runtime_instance_id:otherSession,source_seq:seq,
+            payload:{tool_call_id:'private-call',tool_name:'private-tool',text:'private-response',outcome:'succeeded',elapsed_ms:50}}};
+      });
+      return Response.json({run_id,events,next_after:after+limit,has_more:wrongGrade==='truncated'?false:after+limit<19});
+    }
     if(p===resultPath+'/events') return Response.json({run_id:manifest.draft.experiment_id,events:[
       {run_id:manifest.draft.experiment_id,seq:1,source:{run_id:manifest.draft.experiment_id,type:'text.delta',payload:{text:'original reply'}}}],
       next_after:1,has_more:false});
@@ -1086,6 +1126,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       return Response.json({evidence,evidence_sha256:evidenceDigest,records:[],revision:0,next_before:null});
     }
     if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
+      if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
@@ -1105,8 +1146,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(p,path);
     keys.push(new Headers(init!.headers).get('idempotency-key')!);
     bodies.push(JSON.parse(String(init!.body)));
-    if(keys.length===1) throw Error('lost');
-    return Response.json(experiment);
+    if(keys.length===1||keys.length===3) throw Error('lost');
+    return Response.json(replay?{...experiment,manifest:replay}:experiment);
   },build);
   const directory={action:'projects',cursor:null};
   const {experiment_id:_,...draft}=manifest.draft;
@@ -1202,6 +1243,70 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id};
   const opened=await client.experiment(drill);
   assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
+  const reference={action:'reference',projectId:project,id:earlierId,sha256:earlier().sha256,currentId:read.id};
+  assert.equal((await client.experiment({...reference,currentId:earlierId})).ok,false);
+  assert.equal((await client.experiment({...reference,sha256:manifest.sha256})).ok,false);
+  for(wrongGrade of ['fault','different']) assert.equal((await client.experiment(reference)).ok,false);
+  wrongGrade='';
+  refuse=true;
+  assert.equal((await client.experiment(reference)).ok,false);
+  refuse=false;
+  assert.deepEqual(await client.experiment(reference),{ok:true,reference:{manifest:earlier(),report:reportFixture(earlier())}});
+  const exchange={...read,action:'exportExperiment',sha256:manifest.sha256,asOf:reportFixture(manifest).usage.as_of};
+  const trace={...exchange,action:'exportTrace',ordinal:1,runId:drill.runId};
+  const files=mkdtempSync(resolve(tmpdir(),'harniqo-exchange-'));
+  try {
+    const file=resolve(files,'report.json'),timeline=resolve(files,'trace.json');
+    const save=async()=>file;
+    assert.deepEqual(await client.experiment(exchange,async()=>undefined),{ok:true,exported:false});
+    assert.equal((await client.experiment({...exchange,asOf:'stale'},save)).ok,false);
+    assert.equal((await client.experiment({...exchange,sha256:'0'.repeat(64)},save)).ok,false);
+    assert.equal((await client.experiment(exchange,async()=>file+'.txt')).ok,false);
+    assert.equal((await client.experiment(exchange,async()=>{refuse=true;return file;})).ok,false);
+    refuse=false;
+    assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    assert.deepEqual(await client.experiment(exchange,save),{ok:true,exported:true});
+    const bytes=readFileSync(file,'utf8');
+    assert.doesNotMatch(bytes,/private-|Service A|model-a|endpoint_ref|price_version|settlement_id|author_id|task-1|fixture-token/);
+    const exported=JSON.parse(bytes);
+    assert.equal(exported.manifest_sha256,manifest.sha256);
+    assert.equal(exported.manifest.trials.length,180);
+    assert.equal(exported.manifest.candidates[0].pin.model_sha256,hash(manifest.candidates[0]!.pin!.model));
+    assert.equal(exported.report.items.length,180);
+    assert.equal(exported.report.execution[0].retry.reason,'not_dispatched');
+    assert.equal(exported.report.totals.grading.combined_amount,'0.17');
+    assert.equal(exported.report.summary.first.passed,0);
+    assert.equal(exported.report.summary.final.passed,1);
+    tracing=true;
+    const saveTrace=async()=>timeline;
+    assert.equal((await client.experiment({...trace,ordinal:2},saveTrace)).ok,false);
+    assert.equal((await client.experiment({...trace,runId:org},saveTrace)).ok,false);
+    for(wrongGrade of ['foreignAttempt','truncated','pin']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
+    wrongGrade='';
+    assert.equal((await client.experiment(trace,async()=>{refuse=true;return timeline;})).ok,false);
+    refuse=false;
+    assert.throws(()=>readFileSync(timeline),{code:'ENOENT'});
+    assert.deepEqual(await client.experiment(trace,saveTrace),{ok:true,exported:true});
+    const log=readFileSync(timeline,'utf8');
+    assert.doesNotMatch(log,/private|payload|original reply|fixture-token/);
+    const data=JSON.parse(log);
+    assert.equal(data.trial_id,exported.report.items[0].trial_id);
+    assert.equal(data.pruned_through,2);
+    assert.equal(data.last_seq,19);
+    assert.equal(data.events.length,17);
+    assert.equal(data.events[0].seq,3);
+    assert.equal(data.events[1].type,'other');
+    assert.equal(data.events[2].characters,16);
+    assert.equal(data.events[0].link,1);
+    assert.equal(data.events.at(-1).link,1);
+    assert.equal(data.events.at(-1).elapsed_ms,50);
+    assert.equal(data.events.at(-1).outcome,'succeeded');
+    const reader=resolve(require.resolve('@harniqo/client/runtime'),'../../../scripts/contracts/read-exchange.mjs');
+    const offline=JSON.parse(execFileSync(process.execPath,[reader,file,timeline],{encoding:'utf8'}));
+    assert.deepEqual(offline.final,exported.report.summary.final);
+    assert.equal(offline.events,17);
+    tracing=false;
+  } finally {rmSync(files,{recursive:true,force:true});}
   assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
   wrongGrade='pin';
   assert.equal((await client.experiment(drill)).ok,false);
@@ -1217,8 +1322,30 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   broken=true;
   assert.equal((await client.experiment(usage)).ok,false);
   broken=false;
+  const rerun={...read,action:'rerunPreview',sha256:manifest.sha256};
+  const rerunConfirm={...confirm,sha256:'f'.repeat(64)};
+  assert.equal((await client.experiment({...rerun,sha256:'0'.repeat(64)})).ok,false);
+  assert.equal((await client.experiment({...preview,draft:{...draft,rerun_of:{experiment_id:read.id,sha256:manifest.sha256}}})).ok,false);
+  wrongGrade='drift';
+  assert.equal((await client.experiment(rerun)).ok,false);
+  wrongGrade='blocked';
+  const drift=await client.experiment(rerun);
+  assert.ok(drift.ok&&'manifest' in drift&&drift.manifest.blockers.includes('source_candidates'));
+  assert.equal((await client.experiment(rerunConfirm)).ok,false);
+  wrongGrade='';
+  const next=await client.experiment(rerun);
+  assert.ok(next.ok&&'manifest' in next);
+  assert.notEqual(next.manifest.draft.experiment_id,read.id);
+  assert.deepEqual(next.manifest.draft.rerun_of,{experiment_id:read.id,sha256:manifest.sha256});
+  assert.equal((await client.experiment(rerunConfirm)).ok,false);
+  assert.deepEqual(await client.experiment(rerunConfirm),{ok:true,experiment:{...experiment,manifest:next.manifest}});
+  assert.equal(keys.length,4);
+  assert.ok(keys[2]&&keys[2]===keys[3]&&keys[2]!==keys[0]);
+  assert.deepEqual(bodies[2],bodies[3]);
+  assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
   allowed=false;
   await client.dataset(directory);
+  assert.equal((await client.experiment(rerun)).ok,false);
   assert.equal((await client.experiment(preview)).ok,false);
   assert.deepEqual(await client.experiment({action:'read',projectId:project,id:manifest.draft.experiment_id}),{ok:true,experiment});
 });

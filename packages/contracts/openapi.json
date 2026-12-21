@@ -18110,6 +18110,22 @@
           },
           "retry_undispatched": {
             "type": "boolean"
+          },
+          "rerun_of": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "experiment_id",
+              "sha256"
+            ],
+            "properties": {
+              "experiment_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Sha256"
+              }
+            }
           }
         },
         "required": [
@@ -18524,11 +18540,16 @@
                 "quota",
                 "max_runs",
                 "spend",
-                "unpriced_budget"
+                "unpriced_budget",
+                "source_platform",
+                "source_tasks",
+                "source_candidates",
+                "source_matrix",
+                "source_budget"
               ]
             },
             "minItems": 0,
-            "maxItems": 6,
+            "maxItems": 11,
             "uniqueItems": true
           },
           "sha256": {
@@ -22043,6 +22064,809 @@
           "usage",
           "items",
           "summary"
+        ],
+        "additionalProperties": false
+      },
+      "ExperimentExchange": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "harniqo.exchange.v1"
+          },
+          "manifest_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "manifest": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "$ref": "#/components/schemas/ExperimentManifest/properties/draft"
+              },
+              "platform_epoch": {
+                "$ref": "#/components/schemas/ExperimentManifest/properties/platform_epoch"
+              },
+              "initial_memory": {
+                "$ref": "#/components/schemas/ExperimentManifest/properties/initial_memory"
+              },
+              "dataset": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "sha256": {
+                    "$ref": "#/components/schemas/Sha256"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "confidential": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "sha256",
+                  "version",
+                  "confidential"
+                ],
+                "additionalProperties": false
+              },
+              "tasks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "position": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/position"
+                    },
+                    "input_sha256": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/input_sha256"
+                    },
+                    "files": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/files"
+                    },
+                    "require_approval": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/require_approval"
+                    },
+                    "verifier": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/verifier"
+                    },
+                    "verifier_sha256": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/verifier_sha256"
+                    },
+                    "version_id": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/version_id"
+                    },
+                    "version_sha256": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/version_sha256"
+                    },
+                    "judge": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "profile_id": {
+                              "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/judge/properties/profile_id"
+                            },
+                            "criteria": {
+                              "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/judge/properties/criteria"
+                            },
+                            "verifier_sha256": {
+                              "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/judge/properties/verifier_sha256"
+                            },
+                            "version_id": {
+                              "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/judge/properties/version_id"
+                            },
+                            "version_sha256": {
+                              "$ref": "#/components/schemas/ExperimentManifest/properties/tasks/items/properties/judge/properties/version_sha256"
+                            },
+                            "model_sha256": {
+                              "$ref": "#/components/schemas/Sha256"
+                            }
+                          },
+                          "required": [
+                            "profile_id",
+                            "criteria",
+                            "verifier_sha256",
+                            "version_id",
+                            "version_sha256",
+                            "model_sha256"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "position",
+                    "input_sha256",
+                    "files",
+                    "require_approval",
+                    "verifier",
+                    "verifier_sha256",
+                    "version_id",
+                    "version_sha256",
+                    "judge"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "candidates": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "deployment_id": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/candidates/items/properties/deployment_id"
+                    },
+                    "issues": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/candidates/items/properties/issues"
+                    },
+                    "accepts_files": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/candidates/items/properties/accepts_files"
+                    },
+                    "estimate": {
+                      "$ref": "#/components/schemas/ExperimentManifest/properties/candidates/items/properties/estimate"
+                    },
+                    "pin": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "harness": {
+                              "enum": [
+                                "hermes",
+                                "opencode",
+                                "openclaw",
+                                "octop",
+                                "other"
+                              ]
+                            },
+                            "model_sha256": {
+                              "$ref": "#/components/schemas/Sha256"
+                            },
+                            "harness_release_id": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/harness_release_id"
+                            },
+                            "adapter_release_id": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/adapter_release_id"
+                            },
+                            "release_id": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/release_id"
+                            },
+                            "integration_mode": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/integration_mode"
+                            },
+                            "profile": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/profile"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/stage"
+                            },
+                            "stop_guarantee": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/stop_guarantee"
+                            },
+                            "deployment_revision_id": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/deployment_revision_id"
+                            },
+                            "configuration_revision_id": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/configuration_revision_id"
+                            },
+                            "configuration_sha256": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/configuration_sha256"
+                            },
+                            "image_digest": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/image_digest"
+                            },
+                            "parameters_sha256": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/parameters_sha256"
+                            },
+                            "network_sha256": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/network_sha256"
+                            },
+                            "environment_sha256": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/environment_sha256"
+                            },
+                            "limits": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/limits"
+                            },
+                            "approval_enabled": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/approval_enabled"
+                            },
+                            "tool_policy": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/tool_policy"
+                            },
+                            "memory_policy": {
+                              "$ref": "#/components/schemas/ComparisonCandidate/properties/memory_policy"
+                            },
+                            "skills": {
+                              "type": "array",
+                              "minItems": 0,
+                              "maxItems": 8,
+                              "items": {
+                                "$ref": "#/components/schemas/Sha256"
+                              }
+                            },
+                            "mcp": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "minItems": 0,
+                                  "maxItems": 64,
+                                  "items": {
+                                    "$ref": "#/components/schemas/Sha256"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "harness",
+                            "model_sha256",
+                            "harness_release_id",
+                            "adapter_release_id",
+                            "release_id",
+                            "integration_mode",
+                            "profile",
+                            "stage",
+                            "stop_guarantee",
+                            "deployment_revision_id",
+                            "configuration_revision_id",
+                            "configuration_sha256",
+                            "image_digest",
+                            "parameters_sha256",
+                            "network_sha256",
+                            "environment_sha256",
+                            "limits",
+                            "approval_enabled",
+                            "tool_policy",
+                            "memory_policy",
+                            "skills",
+                            "mcp"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "deployment_id",
+                    "issues",
+                    "accepts_files",
+                    "estimate",
+                    "pin"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "budget": {
+                "type": "object",
+                "properties": {
+                  "budget_policy_id": {
+                    "$ref": "#/components/schemas/Identifier"
+                  },
+                  "spend": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "revision_id": {
+                            "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/revision_id"
+                          },
+                          "currency": {
+                            "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/currency"
+                          },
+                          "planned_hold": {
+                            "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/planned_hold"
+                          },
+                          "per_run_hold": {
+                            "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/per_run_hold"
+                          },
+                          "per_verification_hold": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/per_verification_hold"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "verification_count": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/verification_count"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "revision_id",
+                          "currency",
+                          "planned_hold",
+                          "per_run_hold",
+                          "per_verification_hold",
+                          "verification_count"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "budget_policy_id",
+                  "spend"
+                ],
+                "additionalProperties": false
+              },
+              "eligible": {
+                "$ref": "#/components/schemas/ExperimentManifest/properties/eligible"
+              },
+              "trials": {
+                "$ref": "#/components/schemas/ExperimentManifest/properties/trials"
+              }
+            },
+            "required": [
+              "draft",
+              "platform_epoch",
+              "initial_memory",
+              "dataset",
+              "tasks",
+              "candidates",
+              "budget",
+              "eligible",
+              "trials"
+            ],
+            "additionalProperties": false
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "as_of": {
+                "$ref": "#/components/schemas/ExperimentUsage/properties/as_of"
+              },
+              "state": {
+                "$ref": "#/components/schemas/ExperimentProgress/properties/state"
+              },
+              "revision": {
+                "$ref": "#/components/schemas/ExperimentProgress/properties/revision"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/ExperimentReport/properties/summary"
+              },
+              "items": {
+                "$ref": "#/components/schemas/ExperimentReport/properties/items"
+              },
+              "execution": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4096,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ordinal": {
+                      "$ref": "#/components/schemas/ExperimentProgress/properties/items/items/properties/ordinal"
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/ExperimentProgress/properties/items/items/properties/state"
+                    },
+                    "run_id": {
+                      "$ref": "#/components/schemas/ExperimentProgress/properties/items/items/properties/run_id"
+                    },
+                    "attempt_id": {
+                      "$ref": "#/components/schemas/ExperimentProgress/properties/items/items/properties/attempt_id"
+                    },
+                    "retry": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ExperimentProgress/properties/items/items/properties/retry"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "verification": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "$ref": "#/components/schemas/Identifier"
+                            },
+                            "state": {
+                              "enum": [
+                                "pending",
+                                "running",
+                                "passed",
+                                "failed",
+                                "verifier_error"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "judge": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "$ref": "#/components/schemas/Identifier"
+                            },
+                            "state": {
+                              "enum": [
+                                "pending",
+                                "running",
+                                "passed",
+                                "failed",
+                                "verifier_error"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reviews": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "ordinal",
+                    "state",
+                    "run_id",
+                    "attempt_id",
+                    "retry",
+                    "verification",
+                    "judge",
+                    "reviews"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "totals": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "$ref": "#/components/schemas/ExperimentUsage/properties/currency"
+                  },
+                  "admitted": {
+                    "$ref": "#/components/schemas/ExperimentUsage/properties/admitted"
+                  },
+                  "billing": {
+                    "$ref": "#/components/schemas/ExperimentUsage/properties/billing"
+                  },
+                  "usage": {
+                    "$ref": "#/components/schemas/ExperimentUsage/properties/usage"
+                  },
+                  "estimates": {
+                    "$ref": "#/components/schemas/ExperimentUsage/properties/estimates"
+                  },
+                  "grading": {
+                    "type": "object",
+                    "properties": {
+                      "reserved": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/reserved"
+                      },
+                      "awaiting_bill": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/awaiting_bill"
+                      },
+                      "released": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/released"
+                      },
+                      "unpriced": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/unpriced"
+                      },
+                      "settled": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/settled"
+                      },
+                      "corrected": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/corrected"
+                      },
+                      "held": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/held"
+                      },
+                      "amount": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/amount"
+                      },
+                      "model": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/model"
+                      },
+                      "environment": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/environment"
+                      },
+                      "combined_amount": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/combined_amount"
+                      },
+                      "combined_held": {
+                        "$ref": "#/components/schemas/ExperimentUsage/properties/grading/properties/combined_held"
+                      }
+                    },
+                    "required": [
+                      "reserved",
+                      "awaiting_bill",
+                      "released",
+                      "unpriced",
+                      "settled",
+                      "corrected",
+                      "held",
+                      "amount",
+                      "model",
+                      "environment",
+                      "combined_amount",
+                      "combined_held"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "currency",
+                  "admitted",
+                  "billing",
+                  "usage",
+                  "estimates",
+                  "grading"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "as_of",
+              "state",
+              "revision",
+              "summary",
+              "items",
+              "execution",
+              "totals"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "format",
+          "manifest_sha256",
+          "manifest",
+          "report"
+        ],
+        "additionalProperties": false
+      },
+      "TrialTrace": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "harniqo.trace.v1"
+          },
+          "manifest_sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "experiment_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "run_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "first_attempt_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pruned_through": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 250000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "at": {
+                  "$ref": "#/components/schemas/Timestamp"
+                },
+                "attempt_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "enum": [
+                    "run.status_changed",
+                    "attempt.result_observed",
+                    "text.delta",
+                    "text.preview_delta",
+                    "tool.started",
+                    "tool.completed",
+                    "approval.requested",
+                    "input.requested",
+                    "artifact.ready",
+                    "native.observed",
+                    "usage.recorded",
+                    "subtask.updated",
+                    "other"
+                  ]
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RunState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "link": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        "denied",
+                        "cancelled",
+                        "started",
+                        "completed",
+                        "timeout",
+                        "unknown"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "elapsed_ms": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "characters": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "seq",
+                "at",
+                "attempt_id",
+                "type",
+                "state",
+                "link",
+                "outcome",
+                "elapsed_ms",
+                "characters"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "format",
+          "manifest_sha256",
+          "experiment_id",
+          "trial_id",
+          "ordinal",
+          "run_id",
+          "first_attempt_id",
+          "attempt_id",
+          "pruned_through",
+          "last_seq",
+          "state",
+          "events"
         ],
         "additionalProperties": false
       }

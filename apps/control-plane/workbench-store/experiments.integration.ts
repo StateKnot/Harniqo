@@ -133,6 +133,45 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(url.replace(project,randomUUID()),bearer)).status,403);
     assert.equal((await http(url.replace(org,randomUUID()),bearer)).status,403);
     assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
+    const parent={experiment_id:draft.experiment_id,sha256:m.sha256};
+    const repeat={experiment_id:randomUUID(),rerun_of:parent};
+    assert.equal((await preview({rerun_of:parent})).status,400);
+    assert.equal((await preview({...repeat,repetitions:1})).status,409);
+    assert.equal((await preview({...repeat,purpose:'reliability'})).status,409);
+    assert.equal((await preview({...repeat,rerun_of:{...parent,sha256:'0'.repeat(64)}})).status,409);
+    assert.equal((await preview({...repeat,rerun_of:{...parent,experiment_id:randomUUID()}})).status,404);
+    assert.equal((await preview(repeat,other)).status,403);
+    const original=await read<ExperimentManifest>(preview(repeat));
+    assert.deepEqual(original.blockers,[]);
+    const flipFiles=()=>db.query('UPDATE harniqo.run_targets SET accepts_files=NOT accepts_files WHERE session_id=$1',[roots[0]]);
+    await flipFiles();
+    try {
+      const drift=await read<ExperimentManifest>(preview(repeat));
+      assert.ok(drift.blockers.includes('source_candidates'));
+      assert.equal((await save(original)).status,409);
+      assert.equal((await save(drift)).status,409);
+    } finally {await flipFiles();}
+    await adjust(-1);
+    try {
+      const copy=await read<ExperimentManifest>(preview(repeat));
+      assert.deepEqual(copy.blockers,[]);
+      assert.deepEqual(copy.tasks,m.tasks);
+      assert.deepEqual(copy.candidates,m.candidates);
+      assert.deepEqual(copy.trials,m.trials);
+      assert.notEqual(copy.sha256,m.sha256);
+      assert.equal((await save(original)).status,409);
+      const retry=randomUUID();
+      const child=await read<Experiment>(save(copy,retry));
+      assert.deepEqual(child.manifest.draft.rerun_of,parent);
+      assert.deepEqual(await read<Experiment>(save(copy,retry)),child);
+      const rerun=await read<ExperimentReport>(http(path+'/'+repeat.experiment_id+'/report',bearer));
+      const prior=await read<ExperimentReport>(http(url+'/report',bearer));
+      assert.equal(rerun.progress.state,'planned');
+      assert.equal(rerun.usage.admitted,0);
+      assert.equal(new Set([...rerun.items,...prior.items].map(t=>t.trial_id)).size,360);
+      assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
+      console.log(JSON.stringify({scope:'fixed rerun',planned:rerun.items.length,distinctTrials:360,priorUnchanged:true,modelCalls:0}));
+    } finally {await adjust(1);}
     const usage=(after=0)=>read<ExperimentUsage>(http(url+'/usage?after='+after,bearer));
     const report=()=>read<ExperimentReport>(http(url+'/report',bearer));
     const planned=await report();

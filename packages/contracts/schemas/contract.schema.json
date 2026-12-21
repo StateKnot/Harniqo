@@ -11064,6 +11064,22 @@
         },
         "retry_undispatched": {
           "type": "boolean"
+        },
+        "rerun_of": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "experiment_id",
+            "sha256"
+          ],
+          "properties": {
+            "experiment_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "sha256": {
+              "$ref": "#/$defs/Sha256"
+            }
+          }
         }
       },
       "required": [
@@ -11478,11 +11494,16 @@
               "quota",
               "max_runs",
               "spend",
-              "unpriced_budget"
+              "unpriced_budget",
+              "source_platform",
+              "source_tasks",
+              "source_candidates",
+              "source_matrix",
+              "source_budget"
             ]
           },
           "minItems": 0,
-          "maxItems": 6,
+          "maxItems": 11,
           "uniqueItems": true
         },
         "sha256": {
@@ -14997,6 +15018,809 @@
         "usage",
         "items",
         "summary"
+      ],
+      "additionalProperties": false
+    },
+    "ExperimentExchange": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "harniqo.exchange.v1"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "manifest": {
+          "type": "object",
+          "properties": {
+            "draft": {
+              "$ref": "#/$defs/ExperimentManifest/properties/draft"
+            },
+            "platform_epoch": {
+              "$ref": "#/$defs/ExperimentManifest/properties/platform_epoch"
+            },
+            "initial_memory": {
+              "$ref": "#/$defs/ExperimentManifest/properties/initial_memory"
+            },
+            "dataset": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "sha256": {
+                  "$ref": "#/$defs/Sha256"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "confidential": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "sha256",
+                "version",
+                "confidential"
+              ],
+              "additionalProperties": false
+            },
+            "tasks": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "position": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/position"
+                  },
+                  "input_sha256": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/input_sha256"
+                  },
+                  "files": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/files"
+                  },
+                  "require_approval": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/require_approval"
+                  },
+                  "verifier": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/verifier"
+                  },
+                  "verifier_sha256": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/verifier_sha256"
+                  },
+                  "version_id": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/version_id"
+                  },
+                  "version_sha256": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/version_sha256"
+                  },
+                  "judge": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "profile_id": {
+                            "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/judge/properties/profile_id"
+                          },
+                          "criteria": {
+                            "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/judge/properties/criteria"
+                          },
+                          "verifier_sha256": {
+                            "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/judge/properties/verifier_sha256"
+                          },
+                          "version_id": {
+                            "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/judge/properties/version_id"
+                          },
+                          "version_sha256": {
+                            "$ref": "#/$defs/ExperimentManifest/properties/tasks/items/properties/judge/properties/version_sha256"
+                          },
+                          "model_sha256": {
+                            "$ref": "#/$defs/Sha256"
+                          }
+                        },
+                        "required": [
+                          "profile_id",
+                          "criteria",
+                          "verifier_sha256",
+                          "version_id",
+                          "version_sha256",
+                          "model_sha256"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "position",
+                  "input_sha256",
+                  "files",
+                  "require_approval",
+                  "verifier",
+                  "verifier_sha256",
+                  "version_id",
+                  "version_sha256",
+                  "judge"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "candidates": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "deployment_id": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/candidates/items/properties/deployment_id"
+                  },
+                  "issues": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/candidates/items/properties/issues"
+                  },
+                  "accepts_files": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/candidates/items/properties/accepts_files"
+                  },
+                  "estimate": {
+                    "$ref": "#/$defs/ExperimentManifest/properties/candidates/items/properties/estimate"
+                  },
+                  "pin": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "harness": {
+                            "enum": [
+                              "hermes",
+                              "opencode",
+                              "openclaw",
+                              "octop",
+                              "other"
+                            ]
+                          },
+                          "model_sha256": {
+                            "$ref": "#/$defs/Sha256"
+                          },
+                          "harness_release_id": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/harness_release_id"
+                          },
+                          "adapter_release_id": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/adapter_release_id"
+                          },
+                          "release_id": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/release_id"
+                          },
+                          "integration_mode": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/integration_mode"
+                          },
+                          "profile": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/profile"
+                          },
+                          "stage": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/stage"
+                          },
+                          "stop_guarantee": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/stop_guarantee"
+                          },
+                          "deployment_revision_id": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/deployment_revision_id"
+                          },
+                          "configuration_revision_id": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/configuration_revision_id"
+                          },
+                          "configuration_sha256": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/configuration_sha256"
+                          },
+                          "image_digest": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/image_digest"
+                          },
+                          "parameters_sha256": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/parameters_sha256"
+                          },
+                          "network_sha256": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/network_sha256"
+                          },
+                          "environment_sha256": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/environment_sha256"
+                          },
+                          "limits": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/limits"
+                          },
+                          "approval_enabled": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/approval_enabled"
+                          },
+                          "tool_policy": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/tool_policy"
+                          },
+                          "memory_policy": {
+                            "$ref": "#/$defs/ComparisonCandidate/properties/memory_policy"
+                          },
+                          "skills": {
+                            "type": "array",
+                            "minItems": 0,
+                            "maxItems": 8,
+                            "items": {
+                              "$ref": "#/$defs/Sha256"
+                            }
+                          },
+                          "mcp": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "minItems": 0,
+                                "maxItems": 64,
+                                "items": {
+                                  "$ref": "#/$defs/Sha256"
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "harness",
+                          "model_sha256",
+                          "harness_release_id",
+                          "adapter_release_id",
+                          "release_id",
+                          "integration_mode",
+                          "profile",
+                          "stage",
+                          "stop_guarantee",
+                          "deployment_revision_id",
+                          "configuration_revision_id",
+                          "configuration_sha256",
+                          "image_digest",
+                          "parameters_sha256",
+                          "network_sha256",
+                          "environment_sha256",
+                          "limits",
+                          "approval_enabled",
+                          "tool_policy",
+                          "memory_policy",
+                          "skills",
+                          "mcp"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "deployment_id",
+                  "issues",
+                  "accepts_files",
+                  "estimate",
+                  "pin"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "budget_policy_id": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "spend": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "revision_id": {
+                          "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/revision_id"
+                        },
+                        "currency": {
+                          "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/currency"
+                        },
+                        "planned_hold": {
+                          "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/planned_hold"
+                        },
+                        "per_run_hold": {
+                          "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/per_run_hold"
+                        },
+                        "per_verification_hold": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/per_verification_hold"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "verification_count": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/$defs/ExperimentManifest/properties/budget/properties/spend/anyOf/0/properties/verification_count"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "revision_id",
+                        "currency",
+                        "planned_hold",
+                        "per_run_hold",
+                        "per_verification_hold",
+                        "verification_count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "budget_policy_id",
+                "spend"
+              ],
+              "additionalProperties": false
+            },
+            "eligible": {
+              "$ref": "#/$defs/ExperimentManifest/properties/eligible"
+            },
+            "trials": {
+              "$ref": "#/$defs/ExperimentManifest/properties/trials"
+            }
+          },
+          "required": [
+            "draft",
+            "platform_epoch",
+            "initial_memory",
+            "dataset",
+            "tasks",
+            "candidates",
+            "budget",
+            "eligible",
+            "trials"
+          ],
+          "additionalProperties": false
+        },
+        "report": {
+          "type": "object",
+          "properties": {
+            "as_of": {
+              "$ref": "#/$defs/ExperimentUsage/properties/as_of"
+            },
+            "state": {
+              "$ref": "#/$defs/ExperimentProgress/properties/state"
+            },
+            "revision": {
+              "$ref": "#/$defs/ExperimentProgress/properties/revision"
+            },
+            "summary": {
+              "$ref": "#/$defs/ExperimentReport/properties/summary"
+            },
+            "items": {
+              "$ref": "#/$defs/ExperimentReport/properties/items"
+            },
+            "execution": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4096,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ordinal": {
+                    "$ref": "#/$defs/ExperimentProgress/properties/items/items/properties/ordinal"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/ExperimentProgress/properties/items/items/properties/state"
+                  },
+                  "run_id": {
+                    "$ref": "#/$defs/ExperimentProgress/properties/items/items/properties/run_id"
+                  },
+                  "attempt_id": {
+                    "$ref": "#/$defs/ExperimentProgress/properties/items/items/properties/attempt_id"
+                  },
+                  "retry": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ExperimentProgress/properties/items/items/properties/retry"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "verification": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/Identifier"
+                          },
+                          "state": {
+                            "enum": [
+                              "pending",
+                              "running",
+                              "passed",
+                              "failed",
+                              "verifier_error"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "judge": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/Identifier"
+                          },
+                          "state": {
+                            "enum": [
+                              "pending",
+                              "running",
+                              "passed",
+                              "failed",
+                              "verifier_error"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reviews": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "ordinal",
+                  "state",
+                  "run_id",
+                  "attempt_id",
+                  "retry",
+                  "verification",
+                  "judge",
+                  "reviews"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "totals": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "$ref": "#/$defs/ExperimentUsage/properties/currency"
+                },
+                "admitted": {
+                  "$ref": "#/$defs/ExperimentUsage/properties/admitted"
+                },
+                "billing": {
+                  "$ref": "#/$defs/ExperimentUsage/properties/billing"
+                },
+                "usage": {
+                  "$ref": "#/$defs/ExperimentUsage/properties/usage"
+                },
+                "estimates": {
+                  "$ref": "#/$defs/ExperimentUsage/properties/estimates"
+                },
+                "grading": {
+                  "type": "object",
+                  "properties": {
+                    "reserved": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/reserved"
+                    },
+                    "awaiting_bill": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/awaiting_bill"
+                    },
+                    "released": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/released"
+                    },
+                    "unpriced": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/unpriced"
+                    },
+                    "settled": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/settled"
+                    },
+                    "corrected": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/corrected"
+                    },
+                    "held": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/held"
+                    },
+                    "amount": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/amount"
+                    },
+                    "model": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/model"
+                    },
+                    "environment": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/environment"
+                    },
+                    "combined_amount": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/combined_amount"
+                    },
+                    "combined_held": {
+                      "$ref": "#/$defs/ExperimentUsage/properties/grading/properties/combined_held"
+                    }
+                  },
+                  "required": [
+                    "reserved",
+                    "awaiting_bill",
+                    "released",
+                    "unpriced",
+                    "settled",
+                    "corrected",
+                    "held",
+                    "amount",
+                    "model",
+                    "environment",
+                    "combined_amount",
+                    "combined_held"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "currency",
+                "admitted",
+                "billing",
+                "usage",
+                "estimates",
+                "grading"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "as_of",
+            "state",
+            "revision",
+            "summary",
+            "items",
+            "execution",
+            "totals"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "format",
+        "manifest_sha256",
+        "manifest",
+        "report"
+      ],
+      "additionalProperties": false
+    },
+    "TrialTrace": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "harniqo.trace.v1"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "experiment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "trial_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "first_attempt_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pruned_through": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "events": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 250000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "attempt_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "run.status_changed",
+                  "attempt.result_observed",
+                  "text.delta",
+                  "text.preview_delta",
+                  "tool.started",
+                  "tool.completed",
+                  "approval.requested",
+                  "input.requested",
+                  "artifact.ready",
+                  "native.observed",
+                  "usage.recorded",
+                  "subtask.updated",
+                  "other"
+                ]
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RunState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "link": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "succeeded",
+                      "failed",
+                      "denied",
+                      "cancelled",
+                      "started",
+                      "completed",
+                      "timeout",
+                      "unknown"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "elapsed_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "characters": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "seq",
+              "at",
+              "attempt_id",
+              "type",
+              "state",
+              "link",
+              "outcome",
+              "elapsed_ms",
+              "characters"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "format",
+        "manifest_sha256",
+        "experiment_id",
+        "trial_id",
+        "ordinal",
+        "run_id",
+        "first_attempt_id",
+        "attempt_id",
+        "pruned_through",
+        "last_seq",
+        "state",
+        "events"
       ],
       "additionalProperties": false
     }

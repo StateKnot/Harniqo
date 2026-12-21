@@ -12502,6 +12502,602 @@
         "expected": "secret"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "redacted-experiment",
+      "schema": "ExperimentExchange",
+      "valid": true,
+      "instance": {
+        "format": "harniqo.exchange.v1",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "manifest": {
+          "draft": {
+            "experiment_id": "00000000-0000-4000-8000-000000000001",
+            "dataset_id": "00000000-0000-4000-8000-000000000001",
+            "session_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "repetitions": 1,
+            "concurrency": 1,
+            "purpose": "baseline",
+            "require_approval": false,
+            "max_runs": 1,
+            "max_spend": null,
+            "estimate": null
+          },
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "initial_memory": "empty",
+          "dataset": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": 1,
+            "confidential": true
+          },
+          "tasks": [
+            {
+              "position": 1,
+              "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "files": 0,
+              "require_approval": false,
+              "verifier": "exact_text",
+              "verifier_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "version_id": "00000000-0000-4000-8000-000000000001",
+              "version_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "judge": null
+            }
+          ],
+          "candidates": [
+            {
+              "deployment_id": "00000000-0000-4000-8000-000000000001",
+              "issues": [],
+              "accepts_files": false,
+              "estimate": null,
+              "pin": {
+                "harness": "hermes",
+                "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "harness_release_id": "00000000-0000-4000-8000-000000000001",
+                "adapter_release_id": "00000000-0000-4000-8000-000000000001",
+                "release_id": "00000000-0000-4000-8000-000000000001",
+                "integration_mode": "managed_native",
+                "profile": "dedicated",
+                "stage": "preview",
+                "stop_guarantee": "none",
+                "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+                "configuration_revision_id": "00000000-0000-4000-8000-000000000001",
+                "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "parameters_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "network_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "limits": {
+                  "vcpus": 1,
+                  "memory_mib": 1024,
+                  "disk_mib": 8192,
+                  "wall_time_seconds": 60,
+                  "max_output_bytes": 2000
+                },
+                "approval_enabled": false,
+                "tool_policy": null,
+                "memory_policy": "disabled",
+                "skills": [],
+                "mcp": null
+              }
+            }
+          ],
+          "budget": {
+            "budget_policy_id": "00000000-0000-4000-8000-000000000001",
+            "spend": null
+          },
+          "eligible": 1,
+          "trials": [
+            {
+              "ordinal": 1,
+              "task": 1,
+              "candidate": 1,
+              "repetition": 1,
+              "issues": []
+            }
+          ]
+        },
+        "report": {
+          "as_of": "2026-12-21T01:00:00.000Z",
+          "state": "finished",
+          "revision": 1,
+          "summary": {
+            "first": {
+              "planned": 1,
+              "valid": 1,
+              "passed": 1,
+              "delivered": 1,
+              "repeated": 0,
+              "mixed": 0
+            },
+            "final": {
+              "planned": 1,
+              "valid": 1,
+              "passed": 1,
+              "delivered": 1,
+              "repeated": 0,
+              "mixed": 0
+            },
+            "candidates": [
+              {
+                "candidate": 1,
+                "first": {
+                  "planned": 1,
+                  "valid": 1,
+                  "passed": 1,
+                  "delivered": 1,
+                  "repeated": 0,
+                  "mixed": 0
+                },
+                "final": {
+                  "planned": 1,
+                  "valid": 1,
+                  "passed": 1,
+                  "delivered": 1,
+                  "repeated": 0,
+                  "mixed": 0
+                }
+              }
+            ],
+            "retries": 0,
+            "assisted": 0,
+            "reviewed": 0,
+            "conflicts": 0
+          },
+          "items": [
+            {
+              "ordinal": 1,
+              "trial_id": "00000000-0000-4000-8000-000000000024",
+              "task": 1,
+              "candidate": 1,
+              "repetition": 1,
+              "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+              "pruned": false,
+              "answers": 0,
+              "decisions": 0,
+              "wait_ms": 10,
+              "startup_ms": 8,
+              "execution_ms": 15,
+              "human_ms": 0,
+              "grading_ms": 25,
+              "artifact_id": null,
+              "archived": true,
+              "delivery": "verified",
+              "first": "passed",
+              "final": "passed"
+            }
+          ],
+          "execution": [
+            {
+              "ordinal": 1,
+              "state": "succeeded",
+              "run_id": "00000000-0000-4000-8000-000000000001",
+              "attempt_id": "00000000-0000-4000-8000-000000000001",
+              "retry": null,
+              "verification": {
+                "id": "00000000-0000-4000-8000-000000000022",
+                "state": "passed"
+              },
+              "judge": null,
+              "reviews": 0
+            }
+          ],
+          "totals": {
+            "currency": "USD",
+            "admitted": 1,
+            "billing": {
+              "reserved": 0,
+              "awaiting_bill": 0,
+              "released": 0,
+              "settled": 1,
+              "corrected": 1,
+              "unpriced": 0,
+              "held": null,
+              "pending_hold": null,
+              "amount": "0.02",
+              "model": "0",
+              "environment": "0.02",
+              "over_limit": false
+            },
+            "usage": {
+              "attempts": 1,
+              "retries": 0,
+              "input_tokens": null,
+              "output_tokens": null,
+              "total_tokens": null,
+              "environment_ms": "23",
+              "inputs_known": 0,
+              "outputs_known": 0,
+              "tokens_known": 0,
+              "duration_known": 1
+            },
+            "estimates": [],
+            "grading": {
+              "reserved": 0,
+              "awaiting_bill": 0,
+              "settled": 1,
+              "corrected": 1,
+              "released": 0,
+              "unpriced": 0,
+              "held": null,
+              "amount": "0.03",
+              "model": "0.02",
+              "environment": "0.01",
+              "combined_amount": "0.05",
+              "combined_held": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "redacted-experiment-private-field",
+      "schema": "ExperimentExchange",
+      "valid": false,
+      "instance": {
+        "format": "harniqo.exchange.v1",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "manifest": {
+          "draft": {
+            "experiment_id": "00000000-0000-4000-8000-000000000001",
+            "dataset_id": "00000000-0000-4000-8000-000000000001",
+            "session_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "repetitions": 1,
+            "concurrency": 1,
+            "purpose": "baseline",
+            "require_approval": false,
+            "max_runs": 1,
+            "max_spend": null,
+            "estimate": null
+          },
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "initial_memory": "empty",
+          "dataset": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": 1,
+            "confidential": true
+          },
+          "tasks": [
+            {
+              "position": 1,
+              "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "files": 0,
+              "require_approval": false,
+              "verifier": "exact_text",
+              "verifier_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "version_id": "00000000-0000-4000-8000-000000000001",
+              "version_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "judge": null
+            }
+          ],
+          "candidates": [
+            {
+              "deployment_id": "00000000-0000-4000-8000-000000000001",
+              "issues": [],
+              "accepts_files": false,
+              "estimate": null,
+              "pin": {
+                "harness": "hermes",
+                "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "harness_release_id": "00000000-0000-4000-8000-000000000001",
+                "adapter_release_id": "00000000-0000-4000-8000-000000000001",
+                "release_id": "00000000-0000-4000-8000-000000000001",
+                "integration_mode": "managed_native",
+                "profile": "dedicated",
+                "stage": "preview",
+                "stop_guarantee": "none",
+                "deployment_revision_id": "00000000-0000-4000-8000-000000000001",
+                "configuration_revision_id": "00000000-0000-4000-8000-000000000001",
+                "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "parameters_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "network_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "limits": {
+                  "vcpus": 1,
+                  "memory_mib": 1024,
+                  "disk_mib": 8192,
+                  "wall_time_seconds": 60,
+                  "max_output_bytes": 2000
+                },
+                "approval_enabled": false,
+                "tool_policy": null,
+                "memory_policy": "disabled",
+                "skills": [],
+                "mcp": null,
+                "endpoint_ref": "00000000-0000-4000-8000-000000000001"
+              }
+            }
+          ],
+          "budget": {
+            "budget_policy_id": "00000000-0000-4000-8000-000000000001",
+            "spend": null
+          },
+          "eligible": 1,
+          "trials": [
+            {
+              "ordinal": 1,
+              "task": 1,
+              "candidate": 1,
+              "repetition": 1,
+              "issues": []
+            }
+          ]
+        },
+        "report": {
+          "as_of": "2026-12-21T01:00:00.000Z",
+          "state": "finished",
+          "revision": 1,
+          "summary": {
+            "first": {
+              "planned": 1,
+              "valid": 1,
+              "passed": 1,
+              "delivered": 1,
+              "repeated": 0,
+              "mixed": 0
+            },
+            "final": {
+              "planned": 1,
+              "valid": 1,
+              "passed": 1,
+              "delivered": 1,
+              "repeated": 0,
+              "mixed": 0
+            },
+            "candidates": [
+              {
+                "candidate": 1,
+                "first": {
+                  "planned": 1,
+                  "valid": 1,
+                  "passed": 1,
+                  "delivered": 1,
+                  "repeated": 0,
+                  "mixed": 0
+                },
+                "final": {
+                  "planned": 1,
+                  "valid": 1,
+                  "passed": 1,
+                  "delivered": 1,
+                  "repeated": 0,
+                  "mixed": 0
+                }
+              }
+            ],
+            "retries": 0,
+            "assisted": 0,
+            "reviewed": 0,
+            "conflicts": 0
+          },
+          "items": [
+            {
+              "ordinal": 1,
+              "trial_id": "00000000-0000-4000-8000-000000000024",
+              "task": 1,
+              "candidate": 1,
+              "repetition": 1,
+              "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+              "pruned": false,
+              "answers": 0,
+              "decisions": 0,
+              "wait_ms": 10,
+              "startup_ms": 8,
+              "execution_ms": 15,
+              "human_ms": 0,
+              "grading_ms": 25,
+              "artifact_id": null,
+              "archived": true,
+              "delivery": "verified",
+              "first": "passed",
+              "final": "passed"
+            }
+          ],
+          "execution": [
+            {
+              "ordinal": 1,
+              "state": "succeeded",
+              "run_id": "00000000-0000-4000-8000-000000000001",
+              "attempt_id": "00000000-0000-4000-8000-000000000001",
+              "retry": null,
+              "verification": {
+                "id": "00000000-0000-4000-8000-000000000022",
+                "state": "passed"
+              },
+              "judge": null,
+              "reviews": 0
+            }
+          ],
+          "totals": {
+            "currency": "USD",
+            "admitted": 1,
+            "billing": {
+              "reserved": 0,
+              "awaiting_bill": 0,
+              "released": 0,
+              "settled": 1,
+              "corrected": 1,
+              "unpriced": 0,
+              "held": null,
+              "pending_hold": null,
+              "amount": "0.02",
+              "model": "0",
+              "environment": "0.02",
+              "over_limit": false
+            },
+            "usage": {
+              "attempts": 1,
+              "retries": 0,
+              "input_tokens": null,
+              "output_tokens": null,
+              "total_tokens": null,
+              "environment_ms": "23",
+              "inputs_known": 0,
+              "outputs_known": 0,
+              "tokens_known": 0,
+              "duration_known": 1
+            },
+            "estimates": [],
+            "grading": {
+              "reserved": 0,
+              "awaiting_bill": 0,
+              "settled": 1,
+              "corrected": 1,
+              "released": 0,
+              "unpriced": 0,
+              "held": null,
+              "amount": "0.03",
+              "model": "0.02",
+              "environment": "0.01",
+              "combined_amount": "0.05",
+              "combined_held": null
+            }
+          }
+        }
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "retained-trial-events",
+      "schema": "TrialTrace",
+      "valid": true,
+      "instance": {
+        "format": "harniqo.trace.v1",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "ordinal": 1,
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned_through": 1,
+        "last_seq": 2,
+        "state": "succeeded",
+        "events": [
+          {
+            "seq": 2,
+            "at": "2026-12-21T01:00:00.000Z",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "type": "text.delta",
+            "state": null,
+            "link": null,
+            "outcome": null,
+            "elapsed_ms": null,
+            "characters": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "retained-trial-events-private-field",
+      "schema": "TrialTrace",
+      "valid": false,
+      "instance": {
+        "format": "harniqo.trace.v1",
+        "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "trial_id": "00000000-0000-4000-8000-000000000024",
+        "ordinal": 1,
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "first_attempt_id": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000001",
+        "pruned_through": 1,
+        "last_seq": 2,
+        "state": "succeeded",
+        "events": [
+          {
+            "seq": 2,
+            "at": "2026-12-21T01:00:00.000Z",
+            "attempt_id": "00000000-0000-4000-8000-000000000001",
+            "type": "text.delta",
+            "state": null,
+            "link": null,
+            "outcome": null,
+            "elapsed_ms": null,
+            "characters": 3,
+            "payload": {
+              "text": "private"
+            }
+          }
+        ]
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "experiment-rerun-parent",
+      "schema": "ExperimentDraft",
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null,
+        "rerun_of": {
+          "experiment_id": "00000000-0000-4000-8000-000000000002",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "experiment-rerun-without-digest",
+      "schema": "ExperimentDraft",
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null,
+        "rerun_of": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "required"
+    },
+    {
+      "id": "experiment-rerun-bad-digest",
+      "schema": "ExperimentDraft",
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "dataset_id": "00000000-0000-4000-8000-000000000001",
+        "session_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "repetitions": 3,
+        "concurrency": 2,
+        "purpose": "baseline",
+        "require_approval": false,
+        "max_runs": 3,
+        "max_spend": null,
+        "estimate": null,
+        "rerun_of": {
+          "experiment_id": "00000000-0000-4000-8000-000000000001",
+          "sha256": "x"
+        }
+      },
+      "valid": false,
+      "expected_keyword": "pattern"
     }
   ]
 }

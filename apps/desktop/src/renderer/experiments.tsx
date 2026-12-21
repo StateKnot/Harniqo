@@ -12,6 +12,8 @@ const labels:Record<TrialIssue,string>={
   approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',
 };
 const blockers:Record<ExperimentManifest['blockers'][number],string>={
+  source_platform:'来源平台版本已变化',source_tasks:'任务输入或评分版本已变化',source_candidates:'候选、配置或环境已变化',
+  source_matrix:'试验兼容性已变化',source_budget:'预算策略或计价版本已变化',
   no_eligible:'没有可执行的试验',concurrency:'并发超过平台上限',quota:'项目或组织剩余次数不足',
   max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'请先配置项目金额策略和单次评分预留额度',
 };
@@ -196,6 +198,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
     <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(t=>approval(t.task)).length}</p>
     <p>实验 ID · {draft.experiment_id}</p>
+    {draft.rerun_of&&<p>重跑来源 · {draft.rerun_of.experiment_id}<br/>原清单 SHA-256 · {draft.rerun_of.sha256}</p>}
     <p>清单 SHA-256 · {plan.sha256}</p>
     <p>空初始记忆 · 最大并发 {draft.concurrency} / 平台上限 {budget.concurrent_limit} · 实验最多 {draft.max_runs} 次运行</p>
     <p>{draft.retry_undispatched?'远程 Runner 确认未下发时最多重试一次，沿用同一运行和预算。':'未启用自动重试。'}
@@ -248,7 +251,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   </section>;
 }
 
-function useExperiment({projectId,denied,errorMessage}:Props) {
+function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {canSubmit?:boolean}) {
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [saved,setSaved]=useState<ExperimentManifest>();
@@ -257,13 +260,16 @@ function useExperiment({projectId,denied,errorMessage}:Props) {
   async function act(action:ExperimentAction) {
     if(busy||projectId!==action.projectId) return;
     setBusy(true);setIssue('');
-    if(action.action!=='confirm') {setPreview(undefined);setSaved(undefined);}
+    if(action.action!=='confirm') setPreview(undefined);
+    if(action.action!=='confirm'&&action.action!=='rerunPreview') setSaved(undefined);
     try {
       const result=await window.harniqo.experiment(action);
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
         if(result.error==='experiment_changed') {
           setPreview(undefined);setIssue('候选、版本或预算已改变，请重新预检。');
+        } else if(action.action==='rerunPreview'&&result.error==='history_not_found') {
+          setIssue('仅原作者可重跑。请检查原部署和任务集是否仍可读取。');
         } else setIssue(result.error==='invalid_workbench_input'?'请检查候选、任务数量、预算和预估参数。':errorMessage(result.error));
       } else if('page' in result) setPage(result.page);
       else if('manifest' in result) setPreview(result.manifest);
@@ -275,12 +281,25 @@ function useExperiment({projectId,denied,errorMessage}:Props) {
     {issue&&<p role="alert">{issue}</p>}
     {busy&&<p role="status">正在核对实验…</p>}
     {saved&&<><p role="status">已保存实验清单 · {saved.draft.experiment_id}</p>
+      {canSubmit&&<section className="experiment-rerun">
+        <button type="button" disabled={busy} onClick={()=>void act({action:'rerunPreview',projectId,
+          id:saved.draft.experiment_id,sha256:saved.sha256})}>预检固定版本重跑</button>
+        {preview?.draft.rerun_of&&<>
+          <h4>重跑预检 · 新实验</h4>
+          <p>复用原任务、部署版本、评分规则与运行条件，重新检查剩余额度。模型回复可能不同。</p>
+          <Matrix key={preview.sha256} plan={preview}/>
+          <p>确认后单独保存新实验，保留原结果。启动仍需另行确认。</p>
+          <button type="button" disabled={busy||preview.blockers.length>0} onClick={()=>void act({
+            action:'confirm',projectId,sha256:preview.sha256})}>确认保存重跑实验</button>
+          <button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>取消重跑预检</button>
+        </>}
+      </section>}
       <SavedExperiment key={saved.sha256} plan={saved} projectId={projectId} denied={denied} errorMessage={errorMessage}/></>}
   </>;
   return {act,busy,preview,page,feedback,reset:()=>{setIssue('');setPreview(undefined);setSaved(undefined);}};
 }
 
-export function ExperimentHistory(props:Props) {
+export function ExperimentHistory(props:Props & {canSubmit:boolean}) {
   const {act,busy,page,feedback}=useExperiment(props);
   const {projectId}=props;
   const list=(cursor:string|null)=>void act({action:'list',projectId,cursor});
@@ -319,7 +338,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
     && (!amount||(/^[0-9]{1,24}(\.[0-9]{1,12})?$/.test(amount)&&Number(amount)>0))
     && (!estimate||(assumptions.every(s=>/^\d+$/.test(s))&&estimate.seconds>0&&estimate.seconds<=31536000
       &&estimate.input_tokens<=100000000&&estimate.output_tokens<=100000000));
-  const current=preview&&preview.draft.session_ids.join()===sessions.join()?preview:undefined;
+  const current=preview&&!preview.draft.rerun_of&&preview.draft.session_ids.join()===sessions.join()?preview:undefined;
   return <section className="experiment-editor">
     <h4>新建实验</h4>
     <fieldset disabled={busy} onChange={reset}>
