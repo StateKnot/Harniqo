@@ -1,0 +1,22 @@
+{
+  "task": "M7-01",
+  "source": "9f571c6c501a179a1d072a88fd6b6408b6c5e497",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[私有安装器](../../deploy/private/README.md#授权模型网关)可将模型凭据写入初始项目的 OpenBao KV，签发单条路径的只读授权。宿主网关和连通性检查共用凭据读取逻辑，保留原独立令牌文件。",
+  "checks": [
+    "控制面类型、凭据配置、4 项受管网关与 5 项安装回归通过。Linux 隔离 OpenBao 与 Node 24.22.1 实测临时授权读取和越权拒绝。",
+    "11 服务器 Ubuntu 24.04 amd64 使用一次性随机值。验证重复导入拒绝、模型授权不得读取 MCP 或另一模型引用、地址和引用不符时拒绝。未连接模型供应商、未使用真实 API Key。",
+    "macOS arm64 的临时 Unix 套接字首次因沙箱 EPERM 失败。获准后在沙箱外重跑受影响的网关套件通过。真实部署、操作员 CLI 与跨机投放未验收。"
+  ],
+  "private_report_sha256": {
+    "m701-model-local.log": "8fa0b41e045140611abed1fb62d1f0729523459f1fd25a467a0e270e5bf7937a",
+    "m701-model-linux.log": "65d21a51d7b8e78ade2372222452b51170c06d3eb2964fc5654dd656abf6aaf9",
+    "m701-model-checks.log": "e51d288309b05a4e84483e3bd46f9f8bb0831260caf5432da70a34accd355704",
+    "m701-gateway-socket.log": "922874fb4ecdb0352674d57855512f1ec7627613bdfed4bd5d1305d852f37788"
+  },
+  "remaining": [
+    "当前授权不超过一小时，需按安装说明受控换发。仅适用于能在回环访问本站 OpenBao 的受信网关。跨主机投放与自动换发、执行资源离线交付及 Harbor 完整控制包仍须推进。",
+    "集中验收按 AC-23、AC-26 完成干净节点安装、客户依赖、真实模型对话和实验，核对断网、权限、轮换与恢复。"
+  ]
+}
