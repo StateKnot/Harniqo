@@ -151,7 +151,7 @@ export async function advanceGrading({config,state,slot,broker,channels,post,sig
   state.save(key,{done:true,verification_attempt_id:launch.attempt_id});
 }
 
-export async function gradingPool(config,state) {
+export async function gradingConfiguration(config) {
   const {slots,capacity,runnerId,broker:options}=config.verification;
   requireBinding(config.targets.length===0 && !config.managedWorkspaces && !config.workspaceBroker &&
     validId(runnerId) && Array.isArray(slots) && slots.length<=64 &&
@@ -172,6 +172,11 @@ export async function gradingPool(config,state) {
   }
   for (const name of ['resource_id','workspace_id','template_id'])
     requireBinding(new Set(pool.map(s=>s[name])).size===pool.length);
+  return {pool,broker,slots,capacity};
+}
+
+export async function gradingPool(config,state) {
+  const {pool,broker,slots,capacity}=await gradingConfiguration(config);
   const previous=state.value('gradeSlots')??[];
   for (const old of previous)
     requireBinding(state.value('grade:'+old.resource_id)?.done || slots.some(s=>equal(old,s)));

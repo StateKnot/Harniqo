@@ -1,0 +1,18 @@
+{
+  "host": "harniqo.example.invalid",
+  "bind": "127.0.0.1",
+  "httpPort": 10050,
+  "httpsPort": 10051,
+  "databasePort": 10052,
+  "runnerPort": 10068,
+  "identity": {
+    "mode": "standalone",
+    "port": 10055,
+    "username": "maintainer"
+  },
+  "budget": {
+    "organizationRunLimit": 1000,
+    "projectRunLimit": 500,
+    "concurrentLimit": 4
+  }
+}

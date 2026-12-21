@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +7,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
 import { openState, privateFile } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
-import { gradingPool } from './grading.mjs';
+import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
@@ -41,14 +41,29 @@ function fenced(error) { return [401,403,404,409,410,412,426].includes(error?.st
 const authDenied = error => [401,403].includes(error?.status);
 const short = (signal,ms) => AbortSignal.any([signal,AbortSignal.timeout(ms)]);
 
-export async function startSupervisor(config,{signal,onIssue=code=>console.error('Harniqo Runner: '+code)}={}) {
-  if (!signal) throw Error('shutdown_signal_required');
+async function configuration(config) {
   const pin = publicConfig(config);
   const post = transport(config.platformOrigin,await privateFile(config.platformCaFile,262144,false));
   const fixedBroker=openBroker(config.workspaceBroker);
   const managed=await managedReader(config);
   const connectors = await openTargets(config);
-  const verification=config.verification;
+  return {pin,post,fixedBroker,managed,connectors,verification:config.verification};
+}
+
+// Validate the first enrollment without contacting the platform, binding grading
+// sockets, or creating the durable identity and claim database.
+export async function checkInstallation(config, role) {
+  const {managed,connectors,verification}=await configuration(config);
+  const issuer=new X509Certificate(await privateFile(config.platformCaFile,262144,false));
+  if(issuer.validFromDate.getTime()>Date.now()||issuer.validToDate.getTime()<=Date.now()) throw Error('invalid_runner_trust');
+  if(role==='grading' && verification) await gradingConfiguration(config);
+  else if(role!=='execution'||verification||(!managed&&!connectors.size)) throw Error('invalid_runner_role');
+  if(!/^[A-Za-z0-9_-]{43}$/u.test((await privateFile(config.tokenFile,256)).trim())) throw Error('invalid_enrollment_token');
+}
+
+export async function startSupervisor(config,{signal,onIssue=code=>console.error('Harniqo Runner: '+code)}={}) {
+  if (!signal) throw Error('shutdown_signal_required');
+  const {pin,post,fixedBroker,managed,connectors,verification}=await configuration(config);
   const state = await openState(config.stateDirectory,verification ? JSON.stringify(['grading',pin,verification.runnerId]) : pin);
   let grading;
   const jobs = new Map();
@@ -266,6 +281,13 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const shutdown=new AbortController();
   process.once('SIGTERM',()=>shutdown.abort());
   process.once('SIGINT',()=>shutdown.abort());
-  try { await startSupervisor(JSON.parse(await privateFile(process.argv[2],131072)),{signal:shutdown.signal}); }
+  try {
+    const config=JSON.parse(await privateFile(process.argv[2],131072));
+    if(process.argv.length===5&&process.argv[3]==='--check-install') {
+      await checkInstallation(config,process.argv[4]);
+      console.log('Runner installation configuration checked. No enrollment attempted.');
+    } else if(process.argv.length===3) await startSupervisor(config,{signal:shutdown.signal});
+    else throw Error('invalid_arguments');
+  }
   catch { console.error('Harniqo Runner could not start with this configuration and state directory.'); process.exitCode=1; }
 }

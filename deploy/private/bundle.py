@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Build on a connected Linux machine, verify and install without a registry."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+NODE = 'node-v24.22.1-linux-x64'
+NODE_SHA = '6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6'
+CONFIGS = {
+    'postgres': 'sha256:7296f210ae81031ec955dbad9a67a84fe958572a2153b8d0826a647522904dc1',
+    'identity': 'sha256:909341c6881cbf498410217bfafa3fc70b37a653dc5588befc7737ceb61974a4',
+    'proxy': 'sha256:1ae82dcc4a34bcd976195b3c4c5a6b7e569505527a1e2a28c2101e032159a5c7',
+}
+IMAGES = {
+    'postgres': 'postgres@sha256:67f41722b7a8cbdb868a44a4995c846eddfdc2973bccb291ce937dce88ad5675',
+    'identity': 'quay.io/keycloak/keycloak@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41',
+    'proxy': 'nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c',
+}
+SOURCES = ['LICENSE', 'package.json', '.npmrc', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+           'apps/control-plane', 'apps/model-egress', 'apps/runner', 'packages', 'deploy',
+           'scripts/deploy', 'docs/compliance', 'images/README.md']
+REQUIREMENTS = 'apps/runner/evaluation/requirements.lock'
+FORMAT = 'harniqo.linux-amd64.v1'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def run(*args, cwd=None, env=None):
+    return subprocess.check_output(args, cwd=cwd, env=env, text=True, stdin=subprocess.DEVNULL).strip()
+
+
+def image_info(ref):
+    raw = json.loads(run('docker', 'image', 'inspect', ref))[0]
+    require(raw['Os'] == 'linux' and raw['Architecture'] == 'amd64', 'Linux amd64 image required')
+    require(re.fullmatch('sha256:[0-9a-f]{64}', raw['Id']), 'invalid image identity')
+    return raw
+
+
+def export_image(directory, name, offline):
+    ref = IMAGES[name]
+    if not offline:
+        run('docker', 'image', 'pull', '--platform=linux/amd64', ref)
+    image = image_info(ref)
+    require(ref in image['RepoDigests'], 'unexpected upstream digest')
+    target = directory / (name + '.tar')
+    run('docker', 'image', 'save', '-o', target, ref)
+    # A docker archive can lose RepoDigests on import. Keep the config hash,
+    # which identifies the exact filesystem layers and command independently.
+    with tarfile.open(target) as archive:
+        entries = json.load(archive.extractfile('manifest.json'))
+        require(len(entries) == 1, 'expected one platform per Docker archive')
+        config = archive.extractfile(entries[0]['Config']).read()
+        require(json.loads(config)['architecture'] == 'amd64', 'wrong platform')
+    require('sha256:' + hashlib.sha256(config).hexdigest() == CONFIGS[name], 'unexpected platform config')
+    return {'source': ref, 'id': image['Id'], 'config': CONFIGS[name]}
+
+
+def check_runtime(root):
+    node = root / 'node/bin/node'
+    require(run(node, '--version') == 'v24.22.1', 'wrong Node')
+    run(node, '--input-type=module', '-e',
+        "await import('./apps/control-plane/workbench-runtime.ts');"
+        "await import('./apps/control-plane/main-runner-api.ts');"
+        "await import('./apps/runner/supervisor/service.mjs');"
+        "await import('./deploy/workbench/bootstrap.mjs');", cwd=root)
+
+
+def runtime(repo, revision, output, pnpm, offline):
+    node_archive = repo / 'images/toolchains/node/v24.22.1' / (NODE + '.tar.xz')
+    require(digest(node_archive) == NODE_SHA, 'unexpected Node archive')
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        root = Path(tmp)
+        source = root / 'source.tar'
+        run('git', 'archive', '--output', source, revision, '--', *SOURCES, cwd=repo)
+        with tarfile.open(source) as archive:
+            archive.extractall(root, filter='data')
+        source.unlink()
+        with tarfile.open(node_archive) as archive:
+            for rel in ('bin/node', 'LICENSE', 'README.md'):
+                archive.extract(NODE + '/' + rel, root, filter='data')
+        (root / NODE).rename(root / 'node')
+        node = root / 'node/bin/node'
+        env = dict(os.environ, PATH=str(node.parent) + os.pathsep + os.environ['PATH'],
+                   CI='true', npm_config_manage_package_manager_versions='false')
+        require(run(node, pnpm, '--version', cwd=root, env=env) == '11.5.2', 'wrong pnpm')
+        run(node, pnpm, 'install', '--frozen-lockfile', '--prod', '--ignore-scripts',
+            '--package-import-method=copy', *(['--offline'] if offline else []), cwd=root, env=env)
+        # Avoid embedding package manager state, host paths or installer logs.
+        for name in ('.modules.yaml', '.pnpm-workspace-state-v1.json'):
+            (root / 'node_modules' / name).unlink(missing_ok=True)
+        for p in root.rglob('*'):
+            if p.is_symlink():
+                require(not os.path.isabs(os.readlink(p)) and p.resolve(strict=True).is_relative_to(root),
+                        'nonportable runtime link')
+        check_runtime(root)
+        with tarfile.open(output / 'runtime.tar.gz', 'w:gz', compresslevel=3, dereference=False) as archive:
+            archive.add(root, arcname='runtime')
+
+
+def pip(*args):
+    # Do not consult the builder's user/global indexes, config or cached wheels.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('PIP_', 'PYTHON'))}
+    env['PIP_CONFIG_FILE'] = os.devnull
+    run(sys.executable, '-I', '-m', 'pip', '--disable-pip-version-check', '--no-cache-dir', *args, env=env)
+
+
+def build(args):
+    repo = Path.cwd()
+    revision = run('git', 'rev-parse', '--verify', 'HEAD', cwd=repo)
+    require(Path(__file__).resolve() == repo / 'deploy/private/bundle.py' and
+            not run('git', 'status', '--porcelain', '--', *SOURCES), 'build from clean committed sources')
+    base = repo / 'images/private'
+    base.mkdir(exist_ok=True, parents=True)
+    target = base / (revision + '-' + args.identity)
+    require(not target.exists(), 'release already exists')
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        output = Path(tmp) / 'release'
+        output.mkdir()
+        runtime(repo, revision, output, args.pnpm.resolve(strict=True), args.offline)
+        names = []
+        if args.identity != 'runner':
+            require(not args.offline or args.wheels, 'offline build requires local wheel directory')
+            pip('download', '--dest', output / 'wheels', '--require-hashes', '--only-binary=:all:',
+                *(['--no-index', '--find-links', args.wheels.resolve(strict=True)] if args.wheels else
+                  ['--index-url', 'https://pypi.org/simple']), '-r', repo / REQUIREMENTS)
+            names = list(IMAGES) if args.identity == 'standalone' else ['postgres']
+        images = {k: export_image(output, k, args.offline) for k in names}
+        shutil.copyfile(__file__, output / 'bundle.py')
+        files = {str(p.relative_to(output)): digest(p) for p in sorted(output.rglob('*')) if p.is_file()}
+        manifest = dict(format=FORMAT, revision=revision, identity=args.identity, images=images,
+                        node=NODE_SHA, files=files, pnpm_lock=digest(repo / 'pnpm-lock.yaml'),
+                        harbor_lock=digest(repo / REQUIREMENTS))
+        (output / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        output.rename(target)
+    print(json.dumps({'release': target.name, 'sha256': digest(target / 'release.json'),
+                      'installer_sha256': digest(target / 'bundle.py')}))
+
+
+def verify(folder, expected):
+    path = folder / 'release.json'
+    require(re.fullmatch('[a-f0-9]{64}', expected) and not path.is_symlink() and
+            digest(path) == expected, 'release manifest digest mismatch')
+    meta = json.loads(path.read_text())
+    require(meta['format'] == FORMAT and meta['node'] == NODE_SHA and
+            re.fullmatch('[a-f0-9]{40}', meta['revision']) and meta['identity'] in ('standalone', 'external', 'runner'),
+            'incompatible release')
+    names = {'standalone': set(IMAGES), 'external': {'postgres'}, 'runner': set()}[meta['identity']]
+    require(set(meta['images']) == names, 'wrong image inventory')
+    for name, item in meta['images'].items():
+        require(item['source'] == IMAGES[name] and item['config'] == CONFIGS[name] and
+                item['id'] in (CONFIGS[name], IMAGES[name].split('@')[1]), 'unapproved source')
+    files = meta['files']
+    fixed = {'bundle.py', 'runtime.tar.gz'} | {k + '.tar' for k in names}
+    wheels = set(files) - fixed
+    require(fixed <= set(files) and bool(wheels) == bool(names) and all(re.fullmatch(r'wheels/[\w.+-]+\.whl', f) for f in wheels),
+            'missing payload or invalid filename')
+    found = set()
+    for p in folder.rglob('*'):
+        require(not p.is_symlink() and (p.is_file() or p == folder / 'wheels' and p.is_dir()), 'unexpected file type')
+        if p.is_file() and p != path:
+            name = str(p.relative_to(folder))
+            require(name in files and digest(p) == files[name], 'unlisted or corrupt payload')
+            found.add(name)
+    require(found == set(files), 'missing payload')
+    return meta
+
+
+def install_runtime(folder, meta, destination):
+    require(destination.is_absolute() and destination.resolve() == destination and not destination.exists()
+            and not destination.is_symlink() and destination.parent.is_dir(), 'use a new absolute physical path')
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        root = Path(tmp) / 'runtime'
+        with tarfile.open(folder / 'runtime.tar.gz') as archive:
+            archive.extractall(tmp, filter='data')
+        require(digest(root / REQUIREMENTS) == meta['harbor_lock'] and
+                digest(root / 'pnpm-lock.yaml') == meta['pnpm_lock'], 'wrong source locks')
+        check_runtime(root)
+        root.rename(destination)
+    if meta['identity'] == 'runner':
+        return
+    # Venv entry points contain absolute paths. Build in final location. A
+    # failed install has no ready receipt and is never activated automatically.
+    venv = destination / 'harbor'
+    run(sys.executable, '-I', '-m', 'venv', '--without-pip', venv)
+    python = venv / 'bin/python'
+    pip('--python', python, 'install', '--no-index', '--find-links', folder / 'wheels',
+        '--only-binary=:all:', '--require-hashes', '-r', destination / REQUIREMENTS)
+    pip('--python', python, 'check')
+    with tempfile.TemporaryDirectory(dir=destination) as scratch:
+        run(destination / 'node/bin/node', '--input-type=module', '-e',
+            "import {verifyHarbor} from './apps/control-plane/workbench-execution/harbor.ts';"
+            "await verifyHarbor(process.argv[1],process.argv[2]);", python, scratch, cwd=destination)
+
+def install(folder, meta, destination):
+    install_runtime(folder, meta, destination)
+    for name, image in meta['images'].items():
+        run('docker', 'image', 'load', '-i', folder / (name + '.tar'))
+        verify_image(image)
+    # Services run under dynamic Unix identities. Only source and dependencies
+    # are public to them. Installation credentials live outside the release.
+    for path in destination.rglob('*'):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+    (destination / 'release.json').write_text(json.dumps(meta, indent=2) + '\n')
+    destination.chmod(0o755)
+
+
+def verify_image(image):
+    for ref in (image['source'], image['source'].split('@')[1], image['config']):
+        try:
+            raw = image_info(ref)
+        except subprocess.CalledProcessError:
+            continue
+        if raw['Id'] in (image['source'].split('@')[1], image['config']):
+            return ref
+    raise ValueError('offline image identity missing')
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    builder = commands.add_parser('build')
+    builder.add_argument('--pnpm', type=Path, required=True)
+    builder.add_argument('--identity', choices=['standalone', 'external'], required=True)
+    builder.add_argument('--offline', action='store_true')
+    builder.add_argument('--wheels', type=Path)
+    runner = commands.add_parser('build-runner')
+    runner.add_argument('--pnpm', type=Path, required=True)
+    runner.add_argument('--offline', action='store_true')
+    runner.set_defaults(identity='runner')
+    for name in ('verify', 'install'):
+        command = commands.add_parser(name)
+        command.add_argument('folder', type=Path)
+        command.add_argument('sha256')
+        if name == 'install':
+            command.add_argument('destination', type=Path)
+    args = parser.parse_args()
+    if args.action == 'verify':
+        verify(args.folder.resolve(strict=True), args.sha256)
+        print('Verified release files')
+        return
+    require(sys.platform == 'linux' and platform.machine() == 'x86_64' and sys.version_info[:2] == (3, 12),
+            'requires Linux x86_64 with Python 3.12')
+    if args.action in ('build', 'build-runner'):
+        build(args)
+    else:
+        folder = args.folder.resolve(strict=True)
+        install(folder, verify(folder, args.sha256), args.destination)
+        print('Installed and checked offline payload. No services started.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc) if isinstance(exc, ValueError) else 'Private distribution operation failed: ' + type(exc).__name__)

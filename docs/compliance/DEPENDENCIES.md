@@ -307,3 +307,7 @@ workspace 默认严格引擎、peer 与 store 完整性，安装脚本权限限�
 ## Managed VM offline transfer
 
 M4-06 的受管 VM 离线迁移使用 Linux 宿主的 [Ubuntu Noble python3-guestfs](https://packages.ubuntu.com/en/noble/python3-guestfs) 和配套 libguestfs。参考包版本为 `1:1.52.0-5ubuntu3`，按 [Python 绑定](https://libguestfs.org/guestfs-python.3.html)和[离线磁盘 API](https://libguestfs.org/guestfs.3.html#guestfs_mount_loop) 接入。只在执行离线导出或恢复时加载，不打入客户端或工作区基础盘。集中验收前须核对目标宿主签名包索引、实际版本、包摘要、appliance 内核、许可及 SBOM，记录可用的安全更新与差异。未做目标机实装核验。
+
+## M7-01 私有安装包
+
+[离线构建器](../../deploy/private/bundle.py) 只打包固定 Git 提交的服务源码、Node 24.22.1 Linux x64 及其 LICENSE、pnpm 11.5.2 按完整性锁安装的生产依赖。控制包另含 [Harbor 0.30.0 的 CPython 3.12 wheel 锁](../../apps/runner/evaluation/requirements.lock) 和 PostgreSQL 17.11。独立身份包另含 Keycloak 26.8.2 与 Nginx 1.30.4。来源分别为 Docker Hub 的官方 postgres、nginx 仓库与 quay.io/keycloak/keycloak。源 digest 和 linux/amd64 config 摘要均在构建器固定。每个归档的实际文件摘要随 release.json 私有交付。客户自用包不发布至公共 GitHub。公开分发前仍需核查操作系统层、Java、具体 wheel 与 npm 组件许可、NOTICE、SBOM 及签名。

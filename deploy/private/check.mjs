@@ -1,0 +1,114 @@
+// Run from the release tree. Report a bounded phase only, never an SDK error.
+import {createHash,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createSecureContext} from 'node:tls';
+import {isIP} from 'node:net';
+import {parseAuthenticationDiscovery} from '../../packages/contracts/discovery.ts';
+import {createAccessTokenVerifier} from '../../apps/control-plane/workbench-access/index.ts';
+import {loadS3ObjectStore} from '../../apps/control-plane/workbench-assets/object-store.ts';
+import {loadRunnerAuthority} from '../../apps/control-plane/runner-registration/authority.ts';
+import {contractValidator} from '../../packages/contracts/validation.ts';
+import {validateSeed} from '../workbench/bootstrap.mjs';
+
+const [dir,mode]=process.argv.slice(2);
+const file=name=>readFile(join(dir,name));
+const json=async name=>JSON.parse(await file(name));
+const require=ok=>{if(!ok) throw Error();};
+
+async function request(url) {
+  const result=await fetch(url,{signal:AbortSignal.timeout(8000),redirect:'error'});
+  require(result.status===200);
+  let data='';
+  for await(const chunk of result.body) {
+    data+=Buffer.from(chunk).toString('latin1');
+    require(data.length<=256*1024);
+  }
+  return JSON.parse(Buffer.from(data,'latin1').toString('utf8'));
+}
+
+async function tls(prefix,host) {
+  const cert=await file(prefix+'.pem'),key=await file(prefix+'.key');
+  createSecureContext({cert,key});
+  const x=new X509Certificate(cert);
+  require(Date.parse(x.validFrom)<=Date.now()&&Date.now()<Date.parse(x.validTo));
+  require(isIP(host)?x.checkIP(host):x.checkHost(host));
+}
+
+async function roundTrip(store,profile) {
+  const key=['harniqo',profile.organizationId,profile.projectId,randomUUID(),randomUUID()].join('/');
+  const data=randomBytes(32);
+  await store.put(key,[data],data.length,createHash('sha256').update(data).digest('hex'),AbortSignal.timeout(15000));
+  try {
+    const chunks=[];
+    let bytes=0;
+    for await(const chunk of await store.get(key,AbortSignal.timeout(15000))) {
+      bytes+=chunk.length;
+      require(bytes<=data.length);
+      chunks.push(chunk);
+    }
+    require(Buffer.concat(chunks).equals(data));
+  } finally {
+    await store.remove(key,AbortSignal.timeout(15000));
+  }
+}
+
+let phase='configuration';
+try {
+  require(['local','dependencies','live'].includes(mode));
+  const site=await json('site.json');
+  const discovery=parseAuthenticationDiscovery(await json('discovery.json'));
+  const {access,platform}=await json('workbench.json'),seed=await json('seed.json');
+  validateSeed(seed);
+  require(contractValidator('PlatformMetadata')(platform));
+  createAccessTokenVerifier(access);
+  require(access.issuer===discovery.issuer&&access.desktopClientId===discovery.client_id&&
+    seed.profile.organizationId===access.organizationId&&seed.identities[0].issuer===access.issuer);
+  phase='api_tls';
+  await tls('api',site.host);
+  phase='runner_tls';
+  await tls('runner',site.host);
+  const authority=await loadRunnerAuthority('/usr/bin/openssl',join(dir,'runner-issuer.pem'),join(dir,'runner-issuer.key'));
+  const issuer=new X509Certificate(authority.ca);
+  require(issuer.validFromDate<=new Date()&&issuer.validToDate.getTime()>Date.now()+86401000);
+  require((await file('broker.key')).length===32);
+  if(site.identity.mode==='standalone') {
+    phase='identity_tls';
+    await tls('identity',site.host);
+  }
+  phase='object_store';
+  const assets=await json('assets.json'),url=new URL(assets.endpoint);
+  require(url.protocol==='https:'||['127.0.0.1','[::1]'].includes(url.hostname));
+  const store=await loadS3ObjectStore(join(dir,'assets.json'));
+  try {
+    if(mode!=='local') {
+      phase='oidc';
+      const provider=await request(access.issuer.replace(/\/$/,'')+'/.well-known/openid-configuration');
+      require(provider.issuer===access.issuer&&provider.jwks_uri===access.jwksUri);
+      for(const field of ['token_endpoint','authorization_endpoint']) {
+        const ep=new URL(provider[field]);
+        require(ep.protocol==='https:'&&!ep.username&&!ep.password&&!ep.hash);
+      }
+      require(!provider.code_challenge_methods_supported||provider.code_challenge_methods_supported.includes('S256'));
+      phase='jwks';
+      const jwks=await request(access.jwksUri);
+      require(jwks.keys.some(k=>(!k.use||k.use==='sig')&&(!k.alg||k.alg===access.algorithm)&&
+        k.kty===(access.algorithm==='RS256'?'RSA':'EC')));
+      if(mode==='dependencies') {
+        phase='s3_round_trip';
+        await roundTrip(store,seed.profile);
+      } else {
+        for(const origin of [`https://${site.host}:${site.httpsPort}`,
+            ...(site.httpPort?[`http://${site.host}:${site.httpPort}`]:[])]) {
+          phase=origin.startsWith('https:')?'api_discovery':'http_discovery';
+          const doc=parseAuthenticationDiscovery(await request(origin+'/v1/auth/discovery'));
+          require(doc.issuer===access.issuer&&doc.client_id===access.desktopClientId);
+        }
+      }
+    }
+  } finally {store.close();}
+  console.log(JSON.stringify({checked:mode}));
+} catch {
+  console.error(JSON.stringify({failed:phase}));
+  process.exitCode=1;
+}
