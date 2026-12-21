@@ -9,12 +9,13 @@ import { UpstreamTransport } from '../model-egress/transport.ts';
 import { matchesModelCredential, type ModelAttempt } from '../runner/hermes-connector/workspace-credential.ts';
 import { databaseConnectionString } from './workbench-runtime.ts';
 import { modelCheckLoop, gatewayProvider } from './workbench-worker/model-checks.ts';
+import { providerToken, type Provider as Credential } from './provider-token.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
 
 type Current = ModelAttempt & { maxRequestTokens: number; remainingOutputTokens: number; model: string; endpointRef: string; secretRef: string; expiresAtMs: number };
 type Route = { guest: string; path: string; endpointRef: string; secretRef: string };
-type Config = Omit<Route,'path'> & { mcpDirectory?:string; host: string; port: number; resourceId: string; providerBase: string;
-  certFile: string; keyFile: string; modelKeyFile: string; providerTokenFile: string; databaseFile: string };
+type Config = Omit<Route,'path'> & Credential & { mcpDirectory?:string; host: string; port: number; resourceId: string;
+  certFile: string; keyFile: string; modelKeyFile: string; databaseFile: string };
 
 export function modelDispatch(pool: Pool, resourceId: string) {
   return {
@@ -141,8 +142,7 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
     if (!ca.ca || createHash('sha256').update(ca.raw).digest('hex')!==trust.hash || !leaf.verify(ca.publicKey)
       || leaf.ca || !leaf.checkIP(host) || [leaf,ca].some(c=>Date.parse(c.validFrom)>Date.now() || Date.parse(c.validTo)<=Date.now()))
       throw Error('invalid_gateway_certificate');
-    const token=(await readServiceFile(config.providerTokenFile,true)).toString('utf8').trim();
-    if (!/^[!-~]{1,8192}$/u.test(token)) throw Error('invalid_provider_token');
+    await providerToken(config,config);
   }
   if (modelKey.length !== 32 || new URL(connectionString).username !== 'harniqo_model_gateway') throw Error('invalid_gateway_identity');
   const operation = base.pathname + '/chat/completions';
@@ -150,8 +150,7 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
     routes:[{ id:endpointRef, origin:base.origin, operations:[{method:'POST',path:operation}], secretRef }],
     getSecret:async id => {
       if (id !== secretRef) throw Error('unexpected_secret_reference');
-      const token = (await readServiceFile(config.providerTokenFile,true)).toString('utf8').trim();
-      if (!/^[!-~]{1,8192}$/u.test(token)) throw Error('invalid_provider_token');
+      const token=await providerToken(config,config);
       return { authorization:'Bearer '+token };
     },
   });
@@ -168,7 +167,7 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
   } catch (error) { await pool.end(); throw error; }
 }
 
-type Provider=Pick<Config,'endpointRef'|'secretRef'|'providerBase'|'providerTokenFile'>;
+type Provider=Pick<Config,'endpointRef'|'secretRef'|keyof Credential>;
 type ManagedGateway=Omit<Config,keyof Provider|'resourceId'> & {
   networkId:string; runnerId:string; directory:string; statusFile:string; brokerUid:number; caFile:string; routes:Provider[];
 };

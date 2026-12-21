@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import tempfile
 from uuid import uuid4
 
@@ -50,6 +51,40 @@ def run(root, parent):
             else:
                 raise ValueError('unexpected permission')
         print('KV access boundaries OK', flush=True)
+        route = dict(endpointRef=str(uuid4()), secretRef=str(uuid4()), providerBase='https://model.example.invalid/v1')
+        sample = secrets.token_hex(24)
+        services.model(root, site, admin, dict(**route, key=sample), 'model-import')
+        try:
+            services.model(root, site, admin, dict(**route, key=sample), 'model-import')
+        except ValueError as error:
+            require(str(error).endswith('400'), 'expected CAS rejection')
+        else:
+            raise ValueError('model key overwritten')
+        services.model(root, site, admin, route, 'model-grant')
+        grant = next(root.glob('*.grant.json'))
+        require(sample.encode() not in control.secure(grant), 'provider key in grant')
+        token = json.loads(control.secure(grant))['token']
+        for forbidden in (path, 'secret/data/harniqo/models/'+'/'.join(services.project(root).values())+'/'
+                          +route['endpointRef']+'/'+str(uuid4())):
+            try:
+                services.request(root, site, forbidden, token)
+            except ValueError as error:
+                require(str(error).endswith('403'), 'wrong model denial')
+            else:
+                raise ValueError('model grant exceeded scope')
+        subprocess.run([control.NODE, '--input-type=module', '-e', '''
+            import {providerToken} from './apps/control-plane/provider-token.ts';
+            import {readFileSync} from 'node:fs';
+            import assert from 'node:assert/strict';
+            const providerGrantFile=process.argv[1], ref=JSON.parse(readFileSync(providerGrantFile));
+            const cfg={providerGrantFile,providerBase:ref.providerBase};
+            assert.ok(await providerToken(cfg,ref)===readFileSync(0,'utf8'));
+            await assert.rejects(providerToken({...cfg,providerBase:'https://elsewhere.invalid/v1'},ref));
+            await assert.rejects(providerToken(cfg,{...ref,secretRef:crypto.randomUUID()}));
+            await assert.rejects(providerToken({...cfg,providerTokenFile:providerGrantFile},ref));
+            await assert.rejects(providerToken({providerTokenFile:providerGrantFile},ref));
+        ''', grant], input=sample.encode(), cwd=control.ROOT, check=True)
+        print('model credential and immutable route OK', flush=True)
         control.probe(root, 'objects')
         compose('down')
         compose('up', '-d', '--pull', 'never', '--no-build', '--wait', '--wait-timeout', '100')

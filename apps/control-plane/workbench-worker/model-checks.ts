@@ -3,11 +3,11 @@ import { Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Client, Pool } from 'pg';
 import { UpstreamTransport, type Route, type TransportOptions } from '../../model-egress/transport.ts';
+import { providerToken, type Provider } from '../provider-token.ts';
 import { readServiceFile } from '../runner-registration/authority.ts';
 
 type Claim = { id:string; lease:string; model:string; endpointRef:string; secretRef:string };
 type Scope = { organizationId:string; projectId:string; executionTargetId:string; platformEpoch:string } | { runnerId:string };
-type Provider = { providerBase:string; providerTokenFile:string };
 type Resolve = (claim:Claim)=>Promise<Provider>;
 type Result = 'passed'|'credential_rejected'|'model_mismatch'|'invalid_response'|'route_unavailable'|'unreachable'|'throttled';
 
@@ -32,13 +32,13 @@ export async function checkModel(claim:Claim, resolve:Resolve, confirm:()=>Promi
   local?:Pick<Route,'ca'|'privateAddressExceptions'> & Pick<TransportOptions,'resolve'>):Promise<Result> {
   let transport:UpstreamTransport, path:string;
   try {
-    const { providerBase, providerTokenFile }=await resolve(claim);
+    const provider=await resolve(claim);
+    const { providerBase }=provider;
     const base=new URL(providerBase);
     if (base.protocol!=='https:' || base.username || base.password || base.search || base.hash ||
       !/^\/(?:[a-zA-Z0-9._-]+\/)*v1\/?$/u.test(base.pathname)) return 'route_unavailable';
     path=base.pathname.replace(/\/$/u,'')+'/chat/completions';
-    const token=(await readServiceFile(providerTokenFile,true)).toString('utf8').trim();
-    if (!/^[!-~]{1,8192}$/u.test(token)) return 'route_unavailable';
+    const token=await providerToken(provider,claim,signal);
     transport=new UpstreamTransport({
       routes:[{ id:claim.endpointRef,origin:base.origin,operations:[{method:'POST',path}],secretRef:claim.secretRef,
         ...(local?.ca ? {ca:local.ca} : {}), ...(local?.privateAddressExceptions ? {privateAddressExceptions:local.privateAddressExceptions} : {}) }],

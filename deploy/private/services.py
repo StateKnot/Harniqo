@@ -1,13 +1,16 @@
 """Private loopback data services. No bootstrap material in Compose or argv."""
+from hashlib import sha256
 from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import ssl
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from bundle import require
@@ -133,9 +136,13 @@ def initialize(root, site, custody):
     (custody/'recovery.json').unlink()
 
 
-def scope(root):
+def project(root):
     profile = json.loads((root/'profile.json').read_bytes())
-    return 'secret/data/harniqo/mcp/'+'/'.join(str(UUID(profile[k])) for k in ('organizationId','projectId'))+'/'
+    return {k: str(UUID(profile[k])) for k in ('organizationId', 'projectId')}
+
+
+def scope(root):
+    return 'secret/data/harniqo/mcp/'+'/'.join(project(root).values())+'/'
 
 
 def check_access(root, site, store, gateway=False):
@@ -174,3 +181,43 @@ def provision(root, site, admin):
             file.write(json.dumps(store).encode())
         os.replace(file.name, target)
         print(f"{policy} TTL {auth['lease_duration']}s")
+
+
+def model(root, site, admin, route, action):
+    require(action in ('model-import', 'model-grant'), 'unsupported model action')
+    fields = {'providerBase', 'endpointRef', 'secretRef'}
+    require(set(route) == (fields | {'key'} if action == 'model-import' else fields), 'unexpected model fields')
+    base = route['providerBase']
+    require(isinstance(base, str) and len(base) <= 2048 and
+            re.fullmatch(r'https://[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/(?:[A-Za-z0-9._-]+/)*v1', base) and
+            not re.search(r'/\.{1,2}/', base) and urlsplit(base).port != 0, 'invalid HTTPS model base')
+    ids = project(root)
+    for key in ('endpointRef', 'secretRef'):
+        require(str(UUID(route[key])) == route[key], 'noncanonical model reference')
+        ids[key] = route[key]
+    suffix = 'harniqo/models/'+'/'.join(ids.values())
+    path = 'secret/data/'+suffix
+    config = request(root, site, 'secret/config', admin)['data']
+    require(config['cas_required'] and config['max_versions'] == 1, 'expected dedicated KV v2')
+    if action == 'model-import':
+        require(re.fullmatch('[!-~]{1,8192}', route['key']), 'invalid provider key')
+        request(root, site, path, admin, dict(options=dict(cas=0), data=dict(providerBase=base, key=route['key'])))
+        return
+    # A grant issuer does not need to read the model secret. The gateway
+    # checks the bound origin and immutable version against the actual value.
+    meta = request(root, site, 'secret/metadata/'+suffix, admin)['data']
+    version = meta['versions']['1']
+    require(meta['current_version'] == 1 and not version['destroyed'] and not version['deletion_time'],
+            'expected a live immutable model reference')
+    policy = 'harniqo-model-'+sha256(path.encode()).hexdigest()
+    acl = {'path': {path: {'capabilities': ['read']}}}
+    request(root, site, 'sys/policies/acl/'+policy, admin, dict(policy=json.dumps(acl)))
+    auth = request(root, site, 'auth/token/create-orphan', admin, dict(
+        policies=[policy], no_default_policy=True, ttl='1h', renewable=False, display_name=policy))['auth']
+    grant = dict(kind='harniqo.openbao.model.v1', **ids, providerBase=base, origin=origin(site),
+                 ca=(root/'bao.pem').read_text(), token=auth['client_token'])
+    name = route['endpointRef']+'.'+route['secretRef']+'.grant.json'
+    with tempfile.NamedTemporaryFile(dir=root, delete=False) as file:
+        file.write(json.dumps(grant, indent=2).encode())
+    os.replace(file.name, root/name)
+    print(f"{name} TTL {auth['lease_duration']}s")

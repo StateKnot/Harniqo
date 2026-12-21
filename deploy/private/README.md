@@ -2,7 +2,7 @@
 
 M7-01 开发中的安装入口。适用于客户边界内的单控制节点、独立受控 Linux 执行节点和独立评分身份。各节点使用 Ubuntu 24.04 x86_64。控制节点提供 PostgreSQL 17、数据库队列、API、Harbor 批测调度、Runner mTLS API、可选 HTTP 发现和可选独立 Keycloak。数据保留在客户环境。此拓扑存在单节点故障窗口。
 
-默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。当前 OpenBao 接入覆盖本机 MCP 成员授权，远端网关、模型凭据投放和执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
+默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。当前 OpenBao 接入覆盖本机 MCP 成员授权和宿主模型网关的短期授权。跨主机投放、自动换发和执行槽位自动交付仍在开发。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
 
 ## 组装和传递
 
@@ -80,6 +80,21 @@ python3 -B deploy/private/control.py diagnose
 - `check` 检查本地文件、镜像身份及 Compose 配置。`up` 禁止镜像拉取和构建，检查身份提供方元数据和公钥，向 S3 创建、读取并删除随机的 32 字节探针，应用同版本迁移及空项目授权。首次赋予初始维护者部署管理权限。API、Runner API、HTTP 发现用不同动态账号和 systemd 凭据运行。安装期不会创建可接单的虚假 Harness。
 - 外部 OIDC 需支持系统浏览器 PKCE S256 和桌面回环重定向。按[身份接口](../../docs/operations/IDENTITY.md)配置公开客户端、业务 audience、令牌类型与用户映射。
 - `diagnose` 显示 Compose 和服务状态，核验发现接口与 OIDC。不会发送对话或读取客户对象。配置错误按阶段排查。`runner_tls` 同时检查签发 CA 和 Broker 密钥。`s3_round_trip` 需核对权限、证书、校验和与条件写。进一步排查可在本机用 `journalctl -u harniqo-private-api -u harniqo-private-runner` 查看，日志留在受控环境。服务状态不证明执行和评分链路已就绪。
+
+### 授权模型网关
+
+适用于能在本机回环访问本站 OpenBao 的受信任宿主网关。先完成 `bao-provision` 和项目模型配置审批。以下操作只在站点控制机执行。使用获批的操作员令牌文件。导入需要读取专用 KV 配置及创建目标密钥的权限，签发另需读取该密钥的元数据、配置对应 ACL 和创建受限孤立令牌的权限。分开保管这些权限和网关授权。禁止把操作员令牌交给网关。
+
+1. 在受保护介质上准备 `route.json`，只含三个字符串字段。`endpointRef`、`secretRef` 分别为已批准的 endpoint_ref 和新 secret_ref 的小写 UUID，`providerBase` 为对应的 HTTPS 模型地址，以 `/v1` 结尾。`import.json` 复制这三个字段并增加 `key`，值为模型 API Key。两份文件和操作员令牌文件均为 root 所有的 0600 普通文件，放在站点目录之外。
+2. 在 `/opt/harniqo` 执行以下命令。导入以 CAS 0 写入本站组织和项目下的新引用，同一引用不允许覆盖。确认写入后按客户流程移除明文导入文件。换模型密钥需重新审批新引用。
+
+```sh
+python3 -B deploy/private/control.py model-import --input /mnt/custody/import.json --admin-file /mnt/custody/import-operator
+python3 -B deploy/private/control.py model-grant --input /mnt/custody/route.json --admin-file /mnt/custody/grant-operator
+```
+
+3. `model-grant` 在 `/etc/harniqo-private` 生成 `<endpointRef>.<secretRef>.grant.json`。它包含单条 KV 路径的只读令牌和信任证书，须当作敏感凭据保管。将其安全投放到对应网关账号独占的目录，以 0600 保存。该网关路由用 `providerGrantFile` 指向其绝对路径，与原 `providerTokenFile` 二选一。连接检查和实际转发都会核对端点、引用、地址和 KV 第一版，访问被拒时停止调用。只向模型供应商发送模型凭据，禁止将上述文件交给客户桌面端、Runner 进程或虚机。
+4. 授权有效期至多一小时，以命令输出为准。提前使用 `model-grant` 换发，原子替换网关读取的文件，按站点流程撤销旧授权。当前无自动续期。一个授权文件不适用于其他服务或其他项目。执行机没有同一受信回环路径时，不要复制该文件或对外发布密钥端口。
 
 ## 接入独立执行节点
 
