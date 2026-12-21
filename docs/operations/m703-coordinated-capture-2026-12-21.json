@@ -1,0 +1,22 @@
+{
+  "task": "M7-03",
+  "source": "637f1fd84409ec6d0855c38576d13ef4ea490a2e",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[控制机与执行机协调采集](../../deploy/private/recovery.md#跨节点协调采集)以同一恢复点核对执行节点、工作区和版本。在数据库表锁、分配锁和工作区写锁内传输稀疏磁盘，复核配置与存储状态。支持 Btrfs 只读快照交接及其他存储的暂存模式。",
+  "checks": [
+    "macOS arm64、Docker 临时 PostgreSQL 17，真实迁移、并发写锁冲突、物理备份和锁释放通过。合成发行包、模拟数据服务和维护状态下生成可核对的暂存目录，未封存未发布。",
+    "双向套接字模拟两个执行端，4 KiB 工作区和模拟 Broker、libvirt，13 项工作区回归通过。首次错误归属场景暴露发送端阻塞，修正为先确认归属后发送磁盘。断连、传输损坏、额外磁盘、复制后变更均拒绝。",
+    "首次数据库夹具缺 site.json，已按自有对象服务、外部身份部署补齐配置并复测。拒绝未登记的节点、对象容器重启，覆盖失败后的数据库解锁。"
+  ],
+  "private_report_sha256": {
+    "m703-coordinated-postgres.log.1797862022": "345f5bafec8975d88052ebab5d435319b9c2f27c4ebd6785b9fcf033dac70b11",
+    "m703-coordinated-postgres.log": "5f7edce905666df79783ebc0c600520dbd2fd89af5aa78942e35bea4f47f75fd",
+    "m703-snapshot.log.1797862119": "ef924d701d891688ab059580c024bdbcdb00d948d1d9699f94ea4e917cf74a5a",
+    "m703-snapshot.log": "5573ca686866b232c94ae7b7b94aae4d19b980cbbb6871d3b9785d924fcfe1cb"
+  },
+  "remaining": [
+    "只适用已协调停写的私有站点。未联调多机 SSH、真实 KVM、Btrfs 封存及外部存储快照。持续保护仍需在线快照集成，不能用维护窗口推断 15 分钟 RPO。",
+    "待接入完整恢复演练的业务检查、定时调度和报告。AC-24 需独立故障域与目标规模的真实站点实测。11 服务器 LAN 超时，FRP 握手前断开，未部署或改动在线服务。"
+  ]
+}
