@@ -1,0 +1,25 @@
+{
+  "task": "M5-03",
+  "source": "da857ec7745c07d9e5ce172820ef553e795519d0",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台新增独立的对比记录入口。项目成员可并排查看候选的状态、回复、工具、产物与错误，核对实际指令、附件和版本，进入各原始运行翻看事件。断线重读同一对比，单条运行缺失时保留其余结果。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 控制面和桌面类型检查、423 项契约样例、44 项桌面工作台和附件测试、隔离 Electron 控件及本机 PostgreSQL 17.11 和 HTTPS 回归通过。",
+    "受控数据覆盖只读成员、无权访问与撤权、错配运行、输入不一致、产物登记、错误码、工具事件分页和敏感字段排除。首次产物夹具缺少对象登记被数据库拒绝，补齐登记后复验通过。",
+    "桌面受控回归覆盖独立历史、单项连接中断与恢复、原始运行、失效记录和权限撤销。未调用真实模型，未更换安装包或运行服务。"
+  ],
+  "private_report_sha256": {
+    "m503-results.json": "d0d963d04f5bbcb01e3d7ce5a9ae3634bbcb0b7ec29feaf686038baf52a54efb",
+    "m503-detail-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m503-detail.json": "db95002f41652da72bfe8c15e1657c8375a86e3629ba4e7fad9cbfb4b8aac978",
+    "m503-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m503-ui-final.log": "4740c95adb7623bb830c51fad1cb45eca3a05b1d47ef8f26392bc6d9cf1309af",
+    "m503-unit.log": "d54e7ead91c1ac3bcc947bd4c937c6017caee072f8aff1db25d1650b208e7fd1"
+  },
+  "remaining": [
+    "在指定环境应用 081，使用三端安装包和至少三个正式 Harness 完成真实执行、断网与重新登录恢复、原始事件及产物核验。",
+    "共享明细最多列出 64 项产物，超过时提示。原始文件下载沿用运行权限。事件保留期外的过程不可回放。",
+    "11 服务器局域网 SSH 与 FRP 超时，服务器开发分支待同步。"
+  ]
+}
