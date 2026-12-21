@@ -44,6 +44,16 @@ def fixture(source, platform):
     for item in ('workspaces/'+workspace+'/manifest.json', 'objects/filer', 'objects/object', 'images/base',
                  'workspaces/'+workspace+'/active.raw', 'raft.snap'):
         (source/item).write_bytes(secrets.token_bytes(200))
+    scope = dict(organizationId=str(uuid4()), projectId=str(uuid4()))
+    write(source/'config/profile.json', scope)
+    write(source/'config/raft-recovery.json', dict(cluster=str(uuid4()), sha256=digest(source/'raft.snap')))
+    folder = source/'workspaces'/workspace
+    binding = dict(workspace_id=workspace, platform_epoch=epoch, organization_id=scope['organizationId'],
+                   project_id=scope['projectId'])
+    write(source/'config/workspace-bindings.json', {workspace:binding})
+    point = json.loads((source/'point.json').read_bytes())
+    write(folder/'manifest.json', dict(format='harniqo.recovery.workspace.v1', point=point['id'],
+                                       binding=binding, sha256=digest(folder/'active.raw')))
     index(source)
 
 
@@ -82,6 +92,9 @@ def exercise(parent, binary):
     (parent/'object').replace(source/'objects/object')
     receipt = vault.publish(source)
     require(json.loads(vault.retain())[0]['keep'][0]['id'] == receipt['snapshot'], 'retention dropped point')
+    (source/'config/api.key').write_bytes(secrets.token_bytes(20))
+    from vault import inspect
+    require(inspect(source, platform)['content'] != receipt['content'], 'configuration mutation not detected')
     shutil.rmtree(source)
     rejected(lambda: vault.recover(dict(receipt, snapshot='latest'), target), 'wrong platform')
     rejected(lambda: vault.recover(dict(receipt, epoch=str(uuid4())), target), 'differs from receipt')

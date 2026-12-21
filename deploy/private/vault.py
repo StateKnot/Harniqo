@@ -1,5 +1,6 @@
 """Publish and reconstruct a coordinated, immutable site snapshot in an encrypted repository."""
 import argparse
+import hashlib
 from datetime import datetime, timezone
 import json
 import os
@@ -34,7 +35,7 @@ def entries(root):
 def inventory(root, area, point):
     directory = root/area
     files = {str(path.relative_to(directory)): dict(size=path.stat().st_size, sha256=digest(path))
-             for path in directory.rglob('*') if path.is_file() and path != directory/'manifest.json'}
+             for path in directory.rglob('*') if path.is_file() and (area == 'config' or path != directory/'manifest.json')}
     return dict(point=point, area=area, files=files)
 
 
@@ -68,11 +69,14 @@ def inspect(root, platform):
     areas = {'config', 'objects', 'images', 'workspaces', 'postgres', 'point.json', 'release.json'}
     if 'openbao' in site:
         areas.add('raft.snap')
-        regular(root/'raft.snap')
+        raft = read(config/'raft-recovery.json')
+        require(digest(regular(root/'raft.snap')) == raft['sha256'] and str(UUID(raft['cluster'])) == raft['cluster'],
+                'wrong Raft snapshot')
         for name in ('bao.json', 'bao.pem', 'bao.key'):
             regular(config/name)
     if 'objects' in site:
         regular(config/'s3.json')
+        regular(root/'objects/seaweed.tar')
     require({x.name for x in root.iterdir()} == areas, 'unexpected or missing snapshot root')
     for filename in ('admin.database-url', 'assets.json', 'trust.pem', 'broker.key', 'seed.json',
                      'api.key', 'api.pem', 'runner-issuer.key', 'runner-issuer.pem', 'runner.key',
@@ -83,23 +87,35 @@ def inspect(root, platform):
         regular(config/'identity.key')
         regular(config/'identity.pem')
         regular(config/'realm.json')
+    seals = dict(release=digest(root/'release.json'), config=inventory(root, 'config', point['id']))
     for area in ('objects', 'images', 'workspaces'):
+        seals[area] = digest(root/area/'manifest.json')
         manifest = read(root/area/'manifest.json')
         require(manifest == inventory(root, area, point['id']), 'snapshot inventory mismatch: ' + area)
+    workspace_files = read(root/'workspaces/manifest.json')['files']
+    info_scope = read(config/'profile.json')
+    bindings = read(config/'workspace-bindings.json')
     workspaces = point['workspaces']
-    require(isinstance(workspaces, list) and len(set(workspaces)) == len(workspaces) and
+    require(isinstance(workspaces, list) and sorted(bindings) == workspaces and
             set(workspaces) == {p.name for p in (root/'workspaces').iterdir() if p.name != 'manifest.json'},
             'workspace inventory mismatch')
     for item in workspaces:
         require(str(UUID(item)) == item, 'invalid workspace identity')
-        for name in ('manifest.json', 'active.raw'):
-            regular(root/'workspaces'/item/name)
+        folder = root/'workspaces'/item
+        disk = read(folder/'manifest.json')
+        binding = disk['binding']
+        require(disk['format'] == 'harniqo.recovery.workspace.v1' and disk['point'] == point['id']
+                and bindings[item] == binding and binding['workspace_id'] == item and binding['platform_epoch'] == point['platformEpoch']
+                and binding['organization_id'] == info_scope['organizationId']
+                and binding['project_id'] == info_scope['projectId']
+                and disk['sha256'] == workspace_files[item+'/active.raw']['sha256'], 'wrong workspace binding')
     for area in ('objects', 'images'):
         require(any(p.is_file() and p != root/area/'manifest.json' and p.stat().st_size
                     for p in (root/area).rglob('*')), 'empty ' + area)
     return dict(format=TAG, platform=platform, epoch=info['platform_epoch'], revision=release['revision'],
                 identity=identity, point=point['id'], started=point['started'], custody=point['custody'],
-                manifest=digest(root/'point.json'), database=pg_sha)
+                manifest=digest(root/'point.json'), database=pg_sha,
+                content=hashlib.sha256(json.dumps(seals, sort_keys=True).encode()).hexdigest())
 
 
 class Vault:

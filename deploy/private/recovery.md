@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、加密存储、保留预览及恢复到隔离目录和新卷。跨节点一致性采集、恢复后执行授权切换、定时完整演练尚未接通。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。跨节点自动协调、恢复后执行授权切换、定时完整演练尚未接通。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -26,14 +26,35 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 
 | 路径 | 内容 |
 | --- | --- |
-| point.json | 采集前生成的下述元数据。started 使用带时区的 UTC 时间。workspaces 必须来自完整资产清单。 |
+| point.json | 由 recovery_plan.py begin 生成。started 使用带时区的 UTC 时间。workspaces 取自业务库的受管实例。 |
 | config/ | 控制机私有配置目录的同批快照，保留 UID 和权限。包括站点、数据库访问、TLS、身份、对象、执行和密钥引用。 |
 | release.json | 对应安装版本的清单，匹配站点 build_id 和身份模式。 |
 | objects/ | SeaweedFS Volume、Filer、Master 数据与配置，或外部对象服务的一致导出，包含可恢复的元数据。 |
 | images/ | 基础镜像、发行物和来源摘要，包含重建所需的控制与执行包。 |
-| workspaces/ | 每个持久工作区按 UUID 建子目录，包含 active.raw、manifest.json 和对应原生文件。另存各执行节点的配置和盘归属至 config 下的独立子目录。 |
+| workspaces/ | 由执行机导出，每个 UUID 目录包含 active.raw 与 manifest.json。配置中的 workspace-bindings.json 保存工作区归属，另存执行机安装计划与镜像来源。不要复制旧 Broker 日志密钥、注册票据或启动种子。 |
 | raft.snap | 使用 OpenBao 时必须提供一致的 Raft 快照。custody 引用可恢复该快照的独立托管记录。 |
 | postgres/ | 下方命令创建，须不存在。外部身份服务的数据及恢复责任由客户另行保障。 |
+
+### 采集受管数据
+
+先把受控配置复制到 `$POINT/config`，复制匹配的 release.json 和镜像。执行机基础盘可用 [resources.py](resources.py) 导出到 images 的子目录。不得让备份进程改写在线配置。以下过程用于默认私有部署的维护窗口。外部身份库、外部对象与密钥服务按客户恢复约定导出。未使用的本地服务跳过对应命令。
+
+1. 控制机在应用写入已冻结、数据库在线时执行下列命令。`CUSTODY_ID` 是保管记录 UUID。可从已授权的独立密钥保管路径提供 OpenBao 快照读取凭据。快照读取只需 [Raft 快照接口](https://openbao.org/docs/commands/operator/raft/) 的读取权限。SeaweedFS 由运维在窗口内先正常停止，保留容器和卷，采集工具会检查退出码与前后容器状态。整个过程中禁止重新调度写者。
+
+```bash
+python3 -B deploy/private/recovery_plan.py begin "$POINT" --custody "$CUSTODY_ID"
+python3 -B deploy/private/data_recovery.py raft "$POINT" --credential "$SNAPSHOT_TOKEN_FILE"
+python3 -B deploy/private/data_recovery.py objects "$POINT"
+```
+
+2. 各执行机只接收匹配的 point.json，文件归预备账号且权限 0600。以预备账号在安装目录执行，下方输出目录必须不存在，上级为该账号的 0700 物理目录。工具在分配锁和各工作区 Broker 锁内检查实际网络、VM 和停止记录，复制原始磁盘前后都要确认停止。缺盘、额外盘或未确认停止时放弃本轮。通过客户专用加密链路归并各节点 UUID 目录至 `$POINT/workspaces`，拒绝重复 UUID。空站点也要建立空目录。
+
+```bash
+python3 -B -m scripts.deploy.workspace_recovery capture --point "$POINT_FILE" \
+  --profile /var/lib/harniqo-execution/preparer/config.json --output "$EXPORT"
+```
+
+3. 控制机在数据库物理备份前后核对工作区、成员、Runner、部署版本与执行代次。发现已绑定的非受管持久工作区、归属漂移或服务切换时停止。此检查只能证明清单一致，跨节点停写仍须由维护流程保证。生成的 point.json 示例如下。
 
 ```json
 {
@@ -46,7 +67,7 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 ```
 
 ```bash
-python3 -B deploy/private/database_backup.py capture "$POINT/postgres" --identity "$MODE"
+python3 -B deploy/private/recovery_plan.py capture "$POINT"
 python3 -B deploy/private/vault.py index "$POINT"
 # 在此封存整个 POINT 为只读快照，后续步骤读取该快照。
 receipt=$(mktemp "$RECEIPTS/point.XXXXXXXX")
@@ -61,11 +82,23 @@ receipt=$(mktemp "$RECEIPTS/point.XXXXXXXX")
 
 ```bash
 "${vault[@]}" recover "$receipt" "$NEW"
+# 使用自有 OpenBao 时由保管人共同提供三份独立恢复材料。无本地 OpenBao 时省略 --share。
+python3 -B deploy/private/data_recovery.py recover "$NEW" --receipt "$receipt" \
+  --share "$SHARE_1" --share "$SHARE_2" --share "$SHARE_3"
 python3 -B deploy/private/database_backup.py restore "$NEW/postgres" \
   --identity "$MODE" --manifest-sha256 "$DATABASE_SHA"
 ```
 
-输出为新建的 Docker 卷 ID。不会覆盖运行卷、启动 Compose 或授予执行权限。仅在隔离网络恢复密钥与存储，检查数据库、对象、工作区引用和权限。核销旧授权，生成新恢复代次，逐一确认旧写者和 VM 已停止并重绑执行节点。无法核实的外部消耗和副作用保持待核对，禁止自动重试。上述切换仍待自动化，未满足时保持隔离。
+保留两次输出的新 Docker 卷 ID。数据服务恢复首先复核独立回执中配置、对象、镜像、工作区、数据库及密钥快照的摘要。OpenBao 在无网络、无映射端口的临时实例中向空卷导入快照，重启后用旧集群的三份材料解封并核对集群 ID，退出后卷重新处于密封状态。SeaweedFS 归档在无网络的容器内用非特权账号写入独立新卷。
+
+原生数据还原需要执行机的 libguestfs。由管理员从核对过摘要的 config/workspace-bindings.json 中取出该 UUID 对应的完整绑定对象，验证数据库归属后将其保存为独立的 0600 文件。向隔离的预备账号交付该对象、point.json 及该 UUID 的恢复目录。确保文件归该账号，文件权限 0600，目录权限 0700。运行以下命令生成已有工作区导入格式的私有归档。只读取访客系统内的 home 和 workspace。导入新授权的受管工作区前须重新检查目标成员、配置和版本。禁止直接启动原磁盘。
+
+```bash
+python3 -B -m scripts.deploy.workspace_recovery salvage --point "$POINT_FILE" \
+  --binding "$BINDING_FILE" --directory "$RECOVERED_DISK_DIR" --output "$WORKSPACE_ARCHIVE"
+```
+
+工具不会覆盖运行卷、启动 Compose 或授予执行权限。仅在隔离网络恢复密钥与存储，检查数据库、对象、工作区引用和权限。核销旧授权，生成新恢复代次，逐一确认旧写者和 VM 已停止并重绑执行节点。无法核实的外部消耗和副作用保持待核对，禁止自动重试。上述切换仍待自动化，未满足时保持隔离。
 
 ## 保留与演练
 

@@ -49,12 +49,12 @@ def prepare(root, site, write):
                                        tls_key_file='/openbao/config/bao.key'))))
 
 
-def compose(root, site, refs, action, project='harniqo-private-data'):
+def compose(root, site, refs, action, project='harniqo-private-data', *, restored=None, subnets=None):
     plan = dict(services={}, volumes={}, networks={})
 
     def add(name, user, command, ports, data, mounts):
         plan['volumes'][name] = {}
-        plan['networks'][name] = {}
+        plan['networks'][name] = {} if subnets is None else dict(ipam=dict(config=[dict(subnet=subnets[name])]))
         volumes = [dict(type='volume', source=name, target=data)]
         for filename, target in mounts.items():
             volumes.append(dict(type='bind', source=str(root/filename), target=target,
@@ -78,6 +78,12 @@ def compose(root, site, refs, action, project='harniqo-private-data'):
         add('bao', '100:1000', ['/usr/bin/bao', 'server', '-config=/openbao/config/bao.json'],
             [f'127.0.0.1:{port}:8200', f'[::1]:{port}:8200'], '/openbao/file',
             {n: '/openbao/config/'+n for n in ('bao.json', 'bao.key', 'bao.pem')})
+    if restored is not None:
+        require(set(restored) == set(plan['volumes']) and len(set(restored.values())) == len(restored),
+                'incomplete recovery volume set')
+        for name, volume in restored.items():
+            require(re.fullmatch('[a-f0-9]{64}', volume), 'invalid recovery volume')
+            plan['volumes'][name] = dict(name=volume, external=True)
     if plan['services']:
         subprocess.run(['docker', 'compose', '--env-file', '/dev/null', '-p', project, '-f', '-', *action],
                        input=json.dumps(plan).encode(), check=True,
