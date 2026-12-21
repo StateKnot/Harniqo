@@ -1,0 +1,23 @@
+{
+  "task": "M4-06",
+  "source": "4f2a9e1160f7ae765a0baf10df444a712c6cf03c",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "专用主机可按待核验作业清单核对原始实例与卷，锁定两份执行记录，检查停止回执和容器状态，导出 HOME 和工作区。运维可核验备份后在新目录恢复原生文件，原实例保持不变。",
+  "checks": [
+    "本机 Node 24 类型检查、16 项连接器与工作区测试、补充的 5 项解包和停写回归及 2 项 Python 归档测试通过。两组 Node 测试部分重叠。",
+    "首次沙箱拒绝回环监听，在本机 10085 和 10086 重跑 mTLS 通过。受控 Docker、挂载与服务夹具结合真实 SQLite 和临时文件，覆盖忙碌、缺停止回执、错归属、归档时重启、恢复后读回原生会话和文件。",
+    "归档拒绝凭据路径、软硬链接、特殊文件和越界路径。未对生产主机、模型或运行中的工作区执行操作。"
+  ],
+  "private_report_sha256": {
+    "m406-export-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m406-native.log": "dc39ecf9f994e11222eae1c5cb0f5bfab599789675fafe2a425966ebdd38433d",
+    "m406-native-host.log": "576941d5bf2ec9a793b93aada88845ef59d5191e1cf16e4f91b5490b90a654fa",
+    "m406-native-expand.log": "df22d91401b72a494b61ee122b1fc29e8615641607ca4a12589a3f3d08a118ba",
+    "m406-native-archive.log": "ad61be9b74efb8a4b8ae7d0427622d79c722d44dc55c2f4aeb51140568dfc278"
+  },
+  "remaining": [
+    "专用主机要求先排空并停用相应连接器。Linux 容器、真实写入负载和主机锁待集中验收。",
+    "VM 数据导出、不同格式迁移、匹配备份的实例恢复和发布控制待开发。"
+  ]
+}
