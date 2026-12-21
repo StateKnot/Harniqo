@@ -33,7 +33,12 @@ PINS = ('base_sha256','base_manifest_sha256','adapter_sha256','image_digest')
 def validate(plan):
     fields = {'accounts','platformOrigin','platformId','runnerId','recoveryGeneration',
               'imagesRoot','base','slots','routes',*SCOPE}
-    require(set(plan)==fields and set(plan['accounts'])=={*ROLES,'readGroup'}, 'wrong execution plan fields')
+    require(set(plan) in (fields,fields|{'mcpDirectory'}) and set(plan['accounts'])=={*ROLES,'readGroup'},
+            'wrong execution plan fields')
+    if 'mcpDirectory' in plan:
+        folder=Path(plan['mcpDirectory'])
+        require(folder.is_absolute() and str(folder)==plan['mcpDirectory'] and '..' not in folder.parts
+                and folder.name=='mcp','invalid gateway MCP directory')
     for name in plan['accounts'].values():
         require(re.fullmatch('[a-z_][a-z0-9_-]{0,30}',name) and name!='root','invalid account')
     for name in ('platformId','runnerId',*SCOPE):
@@ -181,6 +186,8 @@ def render(source, stage, dest, plan, users, build):
                      certFile=str(final_g/(stem+'.pem')),keyFile=str(final_g/(stem+'.key')),
                      caFile=str(final_g/(stem+'.ca')),databaseFile=str(final_g/'database-url'),
                      modelKeyFile=str(final_g/(stem+'.master')))
+            if 'mcpDirectory' in plan:
+                model['mcpDirectory']=plan['mcpDirectory']
             write(gateway/(stem+'.json'),model)
             write(operator/('harniqo-model-'+str(i)+'.service'), unit(stem,users['gateway'].pw_name,
                   'apps/control-plane/main-workspace-model.ts',dict(HARNIQO_WORKSPACE_MODEL_FILE=final_g/(stem+'.json')),

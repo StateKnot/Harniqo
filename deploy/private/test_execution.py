@@ -70,6 +70,7 @@ class Execution(unittest.TestCase):
                      ca=trust.decode(),origin='https://localhost:10091',fingerprint=fingerprint,
                      binding=sha256(path.encode()).hexdigest())
         write(ref,binding)
+        self.plan['mcpDirectory']=str(self.source/'mcp')
         self.render()
         operator=self.stage/'operator'
         reg=load(operator/'registration.json')
@@ -87,6 +88,7 @@ class Execution(unittest.TestCase):
             name='slot-'+str(i)
             model=load(gateway/(name+'.json'))
             self.assertEqual(model['directory'],slot['directory'])
+            self.assertEqual(model['mcpDirectory'],str(self.source/'mcp'))
             self.assertEqual(model['statusFile'],slot['statusFile'])
             self.assertEqual(model['networkId'],slot['networkId'])
             self.assertEqual((prep/(name+'.master')).read_bytes(),Path(model['modelKeyFile']).read_bytes())
