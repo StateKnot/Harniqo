@@ -1,7 +1,8 @@
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
-import {harborDispatcher,type HarborConfig} from './workbench-execution/trial-dispatch.ts';
+import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
+import type {HarborConfig} from './workbench-execution/trial-dispatch.ts';
 import { experimentReport } from './workbench-store/experiment-report.ts';
-import { dispatchTrial,experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
+import { experimentExecution,experimentUsage } from './workbench-store/experiment-dispatch.ts';
 import {verificationArchive} from './workbench-store/verification-archives.ts';
 import {trialReviews} from './workbench-store/trial-reviews.ts';
 import {validTrialReviewDraft} from '@harniqo/client/runtime';
@@ -11,7 +12,7 @@ import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
 import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
 import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
-import { comparisonExecution,dispatchComparison } from './workbench-store/comparison-dispatch.ts';
+import { comparisonExecution } from './workbench-store/comparison-dispatch.ts';
 import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
@@ -172,6 +173,7 @@ type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
   harbor?:HarborConfig;
+  site?:Site;
   mcpDirectory?:string;
   db: Kysely<unknown>;
   authenticate: (authorization: string | undefined, phase?: 'recheck') => Promise<Principal>;
@@ -378,32 +380,14 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const {cursor,limit}=idPage(request.query);
     return sendContract(reply,'RuntimeCatalogPage',await runtimeCatalog(db,principal(request),cursor,limit));
   });
-  // The durable queue outlives the requesting desktop. Other replicas can
-  // progress unrelated comparisons and resume this work after shutdown.
   const epoch=platform.platform_epoch;
-  let comparing:Promise<void>|undefined;
-  const dispatch=()=>{
-    if(closing || comparing) return;
-    comparing=(async()=>{
-      for(let n=0;n<16 && !closing;n++) if(!await dispatchComparison(db,epoch,reserveAndEnqueue)) break;
-    })().catch(()=>console.error('Comparison queue unavailable, retrying.')).finally(()=>{comparing=undefined;});
-  };
-  const comparisonTimer=setInterval(dispatch,1500);
-  comparisonTimer.unref();
-  server.addHook('preClose',async()=>{closing=true;clearInterval(comparisonTimer);await comparing;});
-  const harbor=options.harbor && harborDispatcher(db,options.harbor,epoch);
-  let trials:Promise<void>|undefined;
-  const dispatchTrials=()=>{
-    if(closing || trials || !harbor) return;
-    trials=(async()=>{
-      void harbor.poll();
-      for(let n=0;n<16 && !closing;n++) if(!await dispatchTrial(db,epoch,reserveAndEnqueue,options.assets)) break;
-      if(!closing) void harbor.poll();
-    })().catch(()=>console.error('Trial queue unavailable, retrying.')).finally(()=>{trials=undefined;});
-  };
-  const trialTimer=setInterval(dispatchTrials,1500);
-  trialTimer.unref();
-  server.addHook('preClose',async()=>{closing=true;clearInterval(trialTimer);await trials;await harbor?.close();});
+  // SaaS APIs enqueue only. Dedicated workers own queue polling and Harbor.
+  const local=options.site ? undefined : startDispatch(options,epoch);
+  if (local) server.addHook('preClose',async()=>local.close());
+  async function requireDispatcher(trial:boolean) {
+    if (options.site ? !await workerAvailable(db) : trial && !local?.trials)
+      throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
+  }
   const directory=options.mcpDirectory;
   if(directory) {
     let running:Promise<unknown>|undefined;
@@ -557,10 +541,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:1024},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateExperimentCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
-    if(!harbor && ['start','resume'].includes(request.body.action)) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
+    if(['start','resume'].includes(request.body.action)) await requireDispatcher(true);
     const progress=await experimentExecution(db,scope,identifier(request.params.experimentId),
       epoch,{key:idempotencyKey(request),body:request.body});
-    if(progress.state==='running') dispatchTrials();
+    if(progress.state==='running') local?.trials?.();
     return sendContract(reply,'ExperimentProgress',progress);
   });
   const datasets=projectRoute+'/datasets';
@@ -644,9 +628,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.post<{Params:RouteParams}>(executionPath,{bodyLimit:8192},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateComparisonCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    if(request.body.action==='start') await requireDispatcher(false);
     const progress=await comparisonExecution(db,scope,identifier(request.params.comparisonId),epoch,
       {body:request.body,key:idempotencyKey(request)});
-    dispatch();
+    local?.compare();
     return sendContract(reply,'ComparisonProgress',progress);
   });
   server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId',async(request,reply)=>{

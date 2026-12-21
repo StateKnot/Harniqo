@@ -51,7 +51,7 @@ async function exchange(db:Db,config:HarborConfig,job:Claim,signal:AbortSignal) 
   if((await step('record',receipt))?.state!=='recorded') throw lost();
 }
 
-// Bound the Python processes per API instance. No transactions, workspace
+// Bound the Python processes per dispatch process. No transactions, workspace
 // leases or queue receipts are kept open while awaiting a remote result.
 export function harborDispatcher(db:Db,config:HarborConfig,epoch:string) {
   const stop=new AbortController();

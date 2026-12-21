@@ -1,4 +1,5 @@
 import { constants } from 'node:fs';
+import {requireSite} from './workbench-worker/dispatch.ts';
 import {verifyHarbor} from './workbench-execution/harbor.ts';
 import { open, readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -60,7 +61,7 @@ export async function databaseConnectionString(path: string): Promise<string> {
 }
 
 export async function loadWorkbench(
-  discovery: unknown, configPath: string, databasePath: string, assetsConfigPath?: string, mcpDirectory?:string,
+  discovery: unknown, configPath: string, databasePath: string, assetsConfigPath?: string, mcpDirectory?:string, role:'api'|'worker'='api',
 ): Promise<WorkbenchOptions> {
   const metadata = parseAuthenticationDiscovery(discovery);
   const config = configuration(JSON.parse(await readFile(configPath, 'utf8')));
@@ -69,6 +70,10 @@ export async function loadWorkbench(
   }
   const python=process.env.HARNIQO_HARBOR_PYTHON;
   const scratch=process.env.HARNIQO_HARBOR_SCRATCH;
+  const site=config.access.admission==='saas' ? { organizationId:config.access.organizationId,
+    platformId:config.platform.platform_id, epoch:config.platform.platform_epoch } : undefined;
+  if ((role==='worker' && (!site || !python || !scratch)) ||
+      (site && (!assetsConfigPath || (role==='api' && (python || scratch))))) throw Error('invalid_dispatch_role');
   if(python || scratch) {
     if(!python || !scratch) throw Error('invalid_harbor_configuration');
     await verifyHarbor(python,scratch);
@@ -168,6 +173,7 @@ export async function loadWorkbench(
         ) AS allowed
       FROM pg_roles p WHERE p.rolname = current_user`.execute(db);
     if (roleCheck.rows[0]?.allowed !== true) throw new Error('invalid_workbench_database_role');
+    await requireSite(pool,site);
     const started = await startWorkbenchProducer(connectionString);
     producer = started;
     const enqueue = createWorkbenchQueue(started);
@@ -182,7 +188,7 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
+    return { ...(site?{site}:{}), ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
       ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {
     await close();

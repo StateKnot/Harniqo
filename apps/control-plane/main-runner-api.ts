@@ -1,3 +1,4 @@
+import { requireSite } from './workbench-worker/dispatch.ts';
 import { X509Certificate } from 'node:crypto';
 import { Pool } from 'pg';
 import { databaseConnectionString } from './workbench-runtime.ts';
@@ -50,12 +51,14 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
     loadRunnerAuthority(env.HARNIQO_OPENSSL ?? '/usr/bin/openssl', required('HARNIQO_RUNNER_CA_FILE'), required('HARNIQO_RUNNER_CA_KEY_FILE')),
     loadVmKeys(env.HARNIQO_VM_BROKER_KEYS_FILE),
   ]);
-  const { platform } = JSON.parse(config.toString('utf8'));
+  const { platform,access } = JSON.parse(config.toString('utf8'));
   const opFields = ['HARNIQO_RUNNER_OPERATOR_CERT_FILE', 'HARNIQO_RUNNER_OPERATOR_CA_FILE', 'HARNIQO_RUNNER_OPERATOR_DB_FILE'];
   const db = await connect(required('HARNIQO_RUNNER_API_DB_FILE'), 'harniqo_runner_api');
   let operatorDb: Pool | undefined;
   let assets: import('./workbench-assets/object-store.ts').ObjectStore | undefined;
   try {
+    await requireSite(db,access?.admission==='saas' ? {organizationId:access.organizationId,
+      platformId:platform.platform_id,epoch:platform.platform_epoch} : undefined);
     let operator;
     if (opFields.some(k => env[k])) {
       const cert = new X509Certificate(await readServiceFile(required(opFields[0]!), false));

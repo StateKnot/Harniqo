@@ -279,6 +279,11 @@ async function main() {
   if (seedPath === 'organization') {
     stage = seedPath;
     const [org,action,revision,reference,rpm,burst]=args;
+    if (action==='bind' && args.length===4) return withMigrator(directory,async client=>{
+      const [, ,platform,epoch]=args;
+      await client.query('SELECT harniqo.bind_saas_site($1,$2,$3)',[org,platform,epoch]);
+      return {organizationId:org,platformId:platform,platformEpoch:epoch};
+    });
     if (action==='status' && args.length===2) return withMigrator(directory,async client=>{
       const result=await client.query(`SELECT organization_id,state,revision,requests_per_minute,burst
         FROM harniqo.organization_admission WHERE organization_id=$1`,[org]);
