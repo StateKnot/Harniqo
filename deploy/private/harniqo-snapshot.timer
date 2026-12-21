@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture online Harniqo snapshots every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:02/5:00 UTC
+Persistent=yes
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

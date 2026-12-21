@@ -21,7 +21,8 @@ def uid():
 
 class Peer:
     """Use the real exporter and duplex byte stream without requiring SSH accounts."""
-    def __init__(self, profile):
+    def __init__(self, profile, version):
+        self.version = version
         self.local, self.remote = socket.socketpair()
         self.local.settimeout(5)
         self.remote.settimeout(5)
@@ -34,7 +35,7 @@ class Peer:
     def run(self, profile):
         try:
             with self.remote, self.remote.makefile('rb') as src, self.remote.makefile('wb') as dest:
-                snapshot.serve(profile,src,dest)
+                snapshot.serve(profile,src,dest,self.version)
             self.status = 0
         except (ValueError,OSError,RuntimeError):
             self.status = 1
@@ -119,8 +120,8 @@ class Recovery(unittest.TestCase):
         Path(profile['stateRoot']).mkdir(mode=0o700)
         profiles = {'host-a':self.profile, 'host-b':profile}
         peers = []
-        def start(name):
-            peers.append(Peer(profiles[name]))
+        def start(name,version=snapshot.VERSION):
+            peers.append(Peer(profiles[name],version))
             return peers[-1]
         change = patch.object(snapshot,'connect',side_effect=start)
         change.start()
@@ -144,6 +145,33 @@ class Recovery(unittest.TestCase):
         self.assertEqual([p.status for p in peers],[0,0])
         path = recovery.checked_disk(self.target/self.workspace,self.point,bindings[self.workspace])
         self.assertEqual(path.read_bytes(),self.disk.read_bytes())
+
+    def test_online_streams_original_after_writer_resumes(self):
+        import fcntl
+        peers, aliases, bindings = self.members()
+        original = self.disk.read_bytes()
+        self.core._load.return_value = {'records':{'job':{'state':'running'}}}
+        def reflink(dst, op, src):
+            self.assertEqual(op,0x40049409)
+            os.pwrite(dst,os.pread(src,len(original),0),0)
+        with patch.object(fcntl,'ioctl',side_effect=reflink):
+            with snapshot.fleet(aliases,self.point,bindings,self.target,online=True):
+                with (Path(self.profile['stateRoot'])/'allocation.lock').open() as stream:
+                    fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    self.disk.write_bytes(os.urandom(4096))
+                self.assertFalse((self.target/self.workspace).exists())
+        self.assertEqual([p.status for p in peers],[0,0])
+        path = recovery.checked_disk(self.target/self.workspace,self.point,bindings[self.workspace])
+        self.assertEqual(path.read_bytes(),original)
+
+    def test_no_live_fallback(self):
+        peers, aliases, bindings = self.members()
+        with patch.object(snapshot.fcntl,'ioctl',side_effect=OSError('no reflink')):
+            with self.assertRaises(ValueError):
+                with snapshot.fleet(aliases,self.point,bindings,self.target,online=True):
+                    self.fail('missing clone accepted')
+        self.assertFalse((self.target/self.workspace).exists())
+        self.assertTrue(all(not p.thread.is_alive() for p in peers))
 
     def test_fleet_mutation_after_copy(self):
         peers, aliases, bindings = self.members()
@@ -172,7 +200,8 @@ class Recovery(unittest.TestCase):
         _, _, bindings = self.members()
         source = io.BytesIO()
         snapshot.send(source,dict(binding=bindings[self.workspace],disk=recovery.read(self.disk.parent/'manifest.json')))
-        snapshot.export_disk(self.disk,source)
+        with self.disk.open('rb') as disk:
+            snapshot.export_disk(disk,source)
         raw = bytearray(source.getvalue())
         index = raw.index(b'\n')+1
         for name, damaged in [('truncated',raw[:index+12]),('changed',raw)]:

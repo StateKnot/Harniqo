@@ -38,16 +38,22 @@ def stopped_volume(project, expected=None):
 def save_objects(directory, helper, project='harniqo-private-data', expected=None):
     private(directory.parent)
     before = stopped_volume(project,expected)
+    with object_archive(directory,helper,['-v',before[0]+':/source:ro']):
+        require(before == stopped_volume(project,expected), 'object volume changed during backup')
+
+
+@contextmanager
+def object_archive(directory, helper, mount):
+    private(directory.parent)
     with tempfile.TemporaryDirectory(dir=directory.parent) as tmp:
         archive = Path(tmp)/'seaweed.tar'
         with archive.open('xb') as out:
-            subprocess.run(['docker', 'run', '--rm', *ISOLATED, '--user', '1000:1000', '-v',
-                            before[0]+':/source:ro', '--entrypoint', 'sh', helper, '-ec',
+            subprocess.run(['docker', 'run', '--rm', *ISOLATED, '--user', '1000:1000', *mount, '--entrypoint', 'sh', helper, '-ec',
                             'cd /source; test -n "$(ls -A)"; exec tar -Scf - .'],
                            stdin=subprocess.DEVNULL, stdout=out, check=True)
             out.flush()
             os.fsync(out.fileno())
-        require(before == stopped_volume(project,expected), 'object volume changed during backup')
+        yield
         require(not os.path.lexists(directory), 'object destination already exists')
         Path(tmp).rename(directory)
 

@@ -75,8 +75,8 @@ def snapshot_lock(core):
 
 
 @contextmanager
-def locked(profile, point):
-    """Keep allocation and every writer fenced until the caller finishes its database cut."""
+def locked(profile, point, *, live=False):
+    """Pin allocation. Live callers may only snapshot the disk with an atomic clone."""
     state = Path(profile['stateRoot'])
     instances = Path(profile['imagesRoot'])/'vm/instances'
     archive.private_directory(state)
@@ -84,7 +84,7 @@ def locked(profile, point):
     with ExitStack() as locks:
         fd = os.open(state/'allocation.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         locks.callback(os.close, fd)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if live else 0))
         slots = sorted(state.glob('slot-*.json'))
         require(all(p.name in {f'slot-{i+1}.json' for i in range(len(profile['slots']))} for p in slots))
         resources = {}
@@ -92,8 +92,9 @@ def locked(profile, point):
             placement, binding = identify(profile, read(slot))
             require(placement.workspace not in resources)
             core = placement.checked_core()
-            locks.enter_context(snapshot_lock(core))
-            vm.stopped(placement, core)
+            if not live:
+                locks.enter_context(snapshot_lock(core))
+                vm.stopped(placement, core)
             resources[placement.workspace] = (placement, core, binding)
         disks = {p.name for p in instances.iterdir()} if instances.exists() else set()
         require(disks == set(resources) and disks <= set(point['workspaces']), 'unaccounted_workspace')
@@ -103,8 +104,12 @@ def locked(profile, point):
                 disks == ({p.name for p in instances.iterdir()} if instances.exists() else set()),
                 'workspace_changed')
         for key, (placement, core, _) in resources.items():
-            vm.stopped(placement, core)
-            require(original[key] == disk_stamp(placement.disk/'active.raw'), 'workspace_changed')
+            current = disk_stamp(placement.disk/'active.raw')
+            if live:
+                require(original[key][:2] == current[:2], 'workspace_replaced')
+            else:
+                vm.stopped(placement, core)
+                require(original[key] == current, 'workspace_changed')
 
 
 def capture(profile, point, output):

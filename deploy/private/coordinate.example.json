@@ -3,6 +3,7 @@
   "epoch": "90aae591-9026-42cb-891f-efad4ff04ed0",
   "custody": "7478fe67-2bec-48ef-bbdb-f938d67149ec",
   "images": "/srv/harniqo/images/backup-input",
+  "snapshotScratch": "/srv/harniqo/volume-snapshots",
   "spool": "/srv/harniqo/snapshots",
   "controlSha256": "replace-with-control-release-sha256",
   "runnerSha256": "replace-with-runner-release-sha256",

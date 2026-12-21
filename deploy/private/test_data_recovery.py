@@ -1,6 +1,7 @@
 """Disposable private data services. Never address the production Compose project."""
 from contextlib import ExitStack
 import json
+import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -12,7 +13,7 @@ from uuid import uuid4
 import control
 import services
 from bundle import IMAGES, require, run
-from data_recovery import save_raft, save_objects, fresh, import_objects, import_raft
+from data_recovery import object_archive, save_raft, save_objects, fresh, import_objects, import_raft
 
 
 def object_check(root, action, data):
@@ -31,7 +32,7 @@ def object_check(root, action, data):
     ''', root/'assets.json', action], input=data, cwd=control.ROOT/'apps/control-plane', check=True, timeout=30)
 
 
-def exercise(parent, selection):
+def exercise(parent, selection, crash=False):
     os.umask(0o077)
     point = parent/'point'
     root = point/'config'
@@ -79,15 +80,29 @@ def exercise(parent, selection):
         if 'seaweed' in selection:
             subprocess.run(['node', 'deploy/private/check.mjs', root, 'objects'], check=True, timeout=90)
             object_check(root, 'write', payload)
+            print('synthetic source sha256',hashlib.sha256(payload).hexdigest(),flush=True)
             try:
                 save_objects(point/'objects', helper, project)
             except ValueError as error:
                 require('cleanly stop' in str(error), 'wrong rejection')
             else:
                 raise ValueError('copied running object volume')
-            compose('stop', '-t', '30', 'seaweed')
-            save_objects(point/'objects', helper, project)
-            print('rejected running volume and captured stopped SeaweedFS', flush=True)
+            if crash:
+                # Only the random disposable Compose project created above.
+                volume = project+'_seaweed'
+                server = run('docker','ps','-q','--no-trunc','--filter','volume='+volume)
+                require(run('docker','inspect','-f','{{index .Config.Labels "com.docker.compose.project"}}',server)
+                        ==project,'wrong test service')
+                run('docker','update','--restart=no',server)
+                run('docker','kill','--signal=KILL',server)
+                require(not run('docker','ps','-q','--filter','volume='+volume),'test writer still active')
+                with object_archive(point/'objects',helper,['--mount','type=volume,src='+volume+',dst=/source,readonly']):
+                    pass
+                print('archived read-only SeaweedFS volume after abrupt exit',flush=True)
+            else:
+                compose('stop', '-t', '30', 'seaweed')
+                save_objects(point/'objects', helper, project)
+                print('rejected running volume and captured stopped SeaweedFS', flush=True)
     finally:
         compose('down', '--volumes')
     volumes = {}
@@ -108,6 +123,7 @@ def exercise(parent, selection):
             if 'seaweed' in volumes:
                 subprocess.run(['node','deploy/private/check.mjs',root,'restored-objects'],check=True,timeout=90)
                 object_check(root, 'read', payload)
+                print('restored payload matched original bytes',flush=True)
                 compose('stop','seaweed',restored=volumes)
                 save_objects(point/'next', helper, project, expected=volumes['seaweed'])
                 print('SeaweedFS restored on new volume, bucket/key/bytes verified and next cold backup captured')
@@ -118,6 +134,8 @@ def exercise(parent, selection):
 
 if __name__ == '__main__':
     selected = set(sys.argv[1:] or ('bao', 'seaweed'))
-    require(selected <= {'bao', 'seaweed'}, 'invalid test selection')
+    crash = '--crash' in selected
+    selected.discard('--crash')
+    require(selected and selected <= {'bao', 'seaweed'} and (not crash or 'seaweed' in selected), 'invalid test selection')
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
-        exercise(Path(tmp).resolve(), selected)
+        exercise(Path(tmp).resolve(), selected, crash)

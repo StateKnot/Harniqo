@@ -1,4 +1,4 @@
-"""Collect one sealed recovery point during a private site's approved write freeze."""
+"""Seal a private recovery point during maintenance or a bounded live snapshot."""
 import argparse
 from contextlib import contextmanager, ExitStack
 import fcntl
@@ -52,12 +52,15 @@ WHERE r.revoked_at IS NULL
 
 
 @contextmanager
-def freeze(server, cluster):
+def freeze(server, cluster, *, online=False):
     user,database = pg.CLUSTERS[cluster]
     command = ['docker','exec','-i','-u','postgres',server,'psql','-XqAtw','-U',user,
                '-d',database,'-v','ON_ERROR_STOP=1']
     with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as session:
         try:
+            # PostgreSQL 17 enforces the limit even if SSH or the controller stalls.
+            if online:
+                session.stdin.write(b"SET transaction_timeout='10s';\n")
             session.stdin.write(HOLD.encode())
             session.stdin.flush()
             xid = session.stdout.readline(64).strip()
@@ -117,10 +120,7 @@ def capture(root, spec, servers, image, pins):
         point = recovery_plan.begin(root,database,spec['custody'])
         bindings = check_hosts(database,spec['runners'],root,pins)
         with fleet(spec['runners'],point,bindings,root/'workspaces'):
-            for workspace in bindings:
-                disk = vault.read(root/'workspaces'/workspace/'manifest.json')['disk']
-                require((disk['base_sha256'],disk['base_manifest_sha256'])==(pins['workspace'],pins['manifest']),
-                        'workspace base missing from release')
+            check_bases(root,bindings,pins)
             if 'openbao' in site:
                 data_recovery.save_raft(config,site,Path(spec['snapshotToken']),root)
             data_recovery.save_objects(root/'objects',image,expected=expected)
@@ -131,6 +131,57 @@ def capture(root, spec, servers, image, pins):
             require(cold == data_recovery.stopped_volume('harniqo-private-data',expected),
                     'object storage restarted')
             unchanged(control.ADMIN,root)
+    return point
+
+
+def check_bases(root, bindings, pins):
+    for workspace in bindings:
+        disk = vault.read(root/'workspaces'/workspace/'manifest.json')['disk']
+        require((disk['base_sha256'],disk['base_manifest_sha256'])==(pins['workspace'],pins['manifest']),
+                'workspace base missing from release')
+
+
+def capture_live(root, spec, servers, image, pins):
+    import live_snapshot as live
+    config = root/'config'
+    site = vault.read(config/'site.json')
+    identity = site['identity']['mode']
+    require('objects' in site and set(servers)==(set(pg.CLUSTERS) if identity=='standalone' else {'database'}),
+            'local SeaweedFS and all database clusters required')
+    scratch = Path(spec['snapshotScratch'])
+    for path in (control.ROOT,control.ADMIN,Path(spec['images']),Path(spec['spool'])):
+        require(scratch!=path and path not in scratch.parents and scratch not in path.parents,'overlapping scratch')
+    overrides = vault.read(config/'deployment.json').get('recovery',{}).get('volumes',{})
+    images = dict(postgres=image,seaweed=bundle.verify_image(vault.read(root/'release.json')['images']['seaweed']))
+    inventory = live.volumes(servers,overrides,images)
+    systems = {key:live.system_id(server,key) for key,server in servers.items()}
+    with live.snapshots(scratch) as take:
+        # SSH acknowledges only after every immutable clone exists. The context
+        # exits in reverse order, so no transfer or pg_basebackup holds DB locks.
+        with ExitStack() as exports:
+            with ExitStack() as locks:
+                for key, server in sorted(servers.items()):
+                    locks.enter_context(freeze(server,key,online=True))
+                database = servers['database']
+                point = recovery_plan.begin(root,database,spec['custody'])
+                bindings = check_hosts(database,spec['runners'],root,pins)
+                exports.enter_context(fleet(spec['runners'],point,bindings,root/'workspaces',online=True))
+                copies = take(inventory)
+                if 'openbao' in site:
+                    data_recovery.save_raft(config,site,Path(spec['snapshotToken']),root)
+                require(servers==pg.sources(identity) and inventory==live.volumes(servers,overrides,images),
+                        'live volume or container changed')
+        check_bases(root,bindings,pins)
+        with data_recovery.object_archive(root/'objects',image,['--mount',copies['seaweed']]):
+            pass
+        with ExitStack() as clones:
+            isolated = {key:clones.enter_context(live.replay(image,copies[key],key,systems[key])) for key in servers}
+            recovery_plan.compare(root,isolated['database'])
+            check_hosts(isolated['database'],spec['runners'],root,pins)
+            pg.capture(root/'postgres',isolated,image)
+        unchanged(control.ADMIN,root)
+        control.write(config/'snapshot.json',dict(point=point['id'],mode='online',databases=systems,
+                      objects='btrfs-crash',workspaces='reflink-crash',writeBarrierSecondsLimit=10))
     return point
 
 
@@ -177,7 +228,7 @@ def maintenance():
         require(state == 'inactive','write services must be stopped during maintenance')
 
 
-def coordinate(spec, *, stage_only=False):
+def coordinate(spec, *, stage_only=False, online=False):
     release = vault.read(control.ROOT/'release.json')
     spool = Path(spec['spool'])
     pg.private(spool)
@@ -192,7 +243,8 @@ def coordinate(spec, *, stage_only=False):
                 'keep snapshot token separate')
         control.secure(credential)
     image = bundle.verify_image(release['images']['postgres'])
-    maintenance()
+    if not online:
+        maintenance()
     with staging(spool,stage_only) as root:
         pins = images(root,spec,release)
         shutil.copyfile(control.ROOT/'release.json',root/'release.json')
@@ -204,8 +256,13 @@ def coordinate(spec, *, stage_only=False):
         require(platform['platform_id']==spec['platform'] and platform['platform_epoch']==spec['epoch']
                 and platform['build_id']==release['revision'], 'wrong control identity')
         servers = pg.sources(release['identity'])
-        point = capture(root,spec,servers,image,pins)
-        maintenance()
+        if online:
+            point = capture_live(root,spec,servers,image,pins)
+        else:
+            point = capture(root,spec,servers,image,pins)
+            maintenance()
+        if online and not stage_only and 'handoffRetention' in spec:
+            control.write(root/'config/online-handoff.json',dict(point=point['id'],disposable=True))
         control.write(root/'config/recovery-nodes.json',dict(point=point['id'],runners=sorted(spec['runners'])))
         vault.index(root)
         receipt = vault.inspect(root,spec['platform'])
@@ -219,6 +276,10 @@ def coordinate(spec, *, stage_only=False):
             run('btrfs','subvolume','snapshot','-r',root,target)
             require(run('btrfs','property','get','-ts',target,'ro')=='ro=true', 'snapshot is writable')
             backup_job.announce(target)
+    # A missing receipt store must never stop capture of a new point.
+    if online and not stage_only and 'handoffRetention' in spec:
+        from live_snapshot import retire
+        retire(spool,spec['platform'],spec['epoch'],spec['handoffRetention'])
     return dict(point=point['id'],announced=not stage_only, started=point['started'],workspaces=len(point['workspaces']),
                 runners=len(spec['runners']),content=receipt['content'])
 
@@ -226,15 +287,22 @@ def coordinate(spec, *, stage_only=False):
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('plan',type=Path)
-    parser.add_argument('--maintenance-window',action='store_true',required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--maintenance-window',action='store_true')
+    mode.add_argument('--online',action='store_true',help='Btrfs volumes and reflink-capable Runner disks')
     parser.add_argument('--stage-only',action='store_true',help='stage for a separate storage snapshot provider')
     args = parser.parse_args()
     os.umask(0o077)
     require(os.getuid()==0 and control.ROOT.is_relative_to('/opt'),'installed control node required')
     def timeout(*_):
-        raise TimeoutError('maintenance snapshot expired')
+        raise TimeoutError('site snapshot expired')
     signal.signal(signal.SIGALRM,timeout)
     with open('/run/harniqo-private.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
-        signal.alarm(3600)
-        print(json.dumps(coordinate(json.loads(control.secure(args.plan)),stage_only=args.stage_only)))
+        signal.alarm(840 if args.online else 3600)
+        try:
+            result = coordinate(json.loads(control.secure(args.plan)),stage_only=args.stage_only,online=args.online)
+        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+            print(json.dumps(dict(online=args.online,failed=type(error).__name__)),file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps(result))

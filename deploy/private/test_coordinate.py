@@ -1,4 +1,5 @@
-"""Exercise maintenance locks against all migrations on disposable PostgreSQL, not a real deployment."""
+"""Exercise both capture modes on disposable PostgreSQL. Storage and secret providers are simulated."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -7,10 +8,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 from uuid import uuid4
 
 import coordinate
+import live_snapshot as live
+from test_database_backup import query
 import bundle
 import vault
 from bundle import require
@@ -49,6 +53,67 @@ def prepare(parent, admin):
     return dict(platform=platform['platform_id'],epoch=platform['platform_epoch'],spool=str(spool),
                 images=str(images),controlSha256=release(images/'control','external'),
                 runnerSha256=release(images/'runner','runner'),resourcesSha256=bundle.digest(bases/'resources.json'))
+
+
+def online(parent, config, image, meta, guard):
+    # Reuse the matching migrated cluster as the storage fixture. Give it a
+    # committed row with a dirty shutdown to exercise actual WAL replay.
+    volume = coordinate.pg.restore(meta.parent,bundle.digest(meta),'external',image)['database']
+    run = bundle.run
+    try:
+        server = run('docker','run','-d','--pull=never','--network','none','-v',
+                     volume+':'+coordinate.pg.DATA,image)
+        try:
+            query(server,'database','CREATE TABLE live_marker(n int); INSERT INTO live_marker VALUES (17)')
+            run('docker','kill','--signal=KILL',server)
+        finally:
+            run('docker','rm','-fv',server)
+        mount = 'type=volume,src='+volume+',dst=/source,readonly'
+
+        @contextmanager
+        def snapshots(_):
+            def take(_):
+                guard(True)
+                return dict(database=mount,seaweed=mount)
+            yield take
+
+        @contextmanager
+        def objects(path, helper, args):
+            guard(False)
+            path.mkdir()
+            (path/'seaweed.tar').write_bytes(secrets.token_bytes(100))
+            yield
+
+        config['snapshotScratch'] = str(parent/'snapshots')
+        with patch.object(live,'volumes',return_value={'database':'before'}) as volumes, \
+                patch.object(live,'snapshots',snapshots), patch.object(coordinate.data_recovery,'object_archive',objects):
+            point = coordinate.coordinate(config,stage_only=True,online=True)
+            result = parent/'spool'/point['point']
+            require(vault.inspect(result,config['platform'])['content']==point['content'],'wrong snapshot')
+            record = vault.read(result/'config/snapshot.json')
+            require(record['point']==point['point'] and record['mode']=='online','missing live capture receipt')
+            target = result/'postgres'
+            copy = coordinate.pg.restore(target,bundle.digest(target/'clusters.json'),'external',image)['database']
+            try:
+                with live.replay(image,'type=volume,src='+copy+',dst=/source,readonly',
+                                 'database',record['databases']['database']) as recovered:
+                    require(query(recovered,'database','SELECT n FROM live_marker')=='17','lost committed row')
+            finally:
+                run('docker','volume','rm',copy)
+            print('online barrier released before export, isolated crash replay and verified physical restore OK',flush=True)
+            before = set((parent/'spool').iterdir())
+            volumes.side_effect = [{'database':'before'},{'database':'after'}]
+            try:
+                coordinate.coordinate(config,stage_only=True,online=True)
+            except ValueError as exc:
+                require('live volume' in str(exc),'unexpected failure')
+            else:
+                raise AssertionError('accepted changed source')
+            guard(False)
+            require(set((parent/'spool').iterdir())==before,'partial stage published')
+            print('changed storage refused, no partial publication, write locks released')
+    finally:
+        run('docker','volume','rm',volume)
 
 
 def test(parent, image):
@@ -108,6 +173,7 @@ def test(parent, image):
             with patch.object(coordinate.control,'ROOT',parent/'images/control'), patch.object(coordinate,'maintenance'), \
                     patch.object(coordinate.bundle,'verify_image',return_value=image):
                 point = coordinate.coordinate(config,stage_only=True)
+                online(parent,config,image,parent/"spool"/point["point"]/"postgres/clusters.json",guard)
             require(not point['workspaces'] and not point['announced'] and not (parent/'spool/ready.json').exists(),
                     'unsealed stage announced')
             result = parent/'spool'/point['point']
@@ -116,6 +182,16 @@ def test(parent, image):
             meta = result/'postgres/clusters.json'
             coordinate.pg.audit(meta.parent,coordinate.digest(meta),'external')
             guard(False)
+            try:
+                with coordinate.freeze(server,'database',online=True):
+                    guard(True)
+                    time.sleep(10.2)
+                    guard(False)
+            except (ValueError,BrokenPipeError) as error:
+                require(isinstance(error,BrokenPipeError) or 'database lock lost' in str(error),'wrong timeout')
+            else:
+                raise AssertionError('expired database barrier accepted')
+            print('server expired stalled online barrier and rejected continuation',flush=True)
             print('migrated PostgreSQL: unexpected host refused, competing writer blocked, physical archive verified, locks released',
                   flush=True)
             with patch.object(coordinate.pg,'capture'):

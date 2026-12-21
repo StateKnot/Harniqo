@@ -1,6 +1,6 @@
 # 私有站点的备份与离线恢复
 
-M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。已提供[全站业务恢复演练](#全站业务恢复演练)的宣告、业务检查与计时。已支持按月定时还原并交给隔离恢复站继续演练。已接通[执行端重建](#恢复执行端和成员工作区)。在线快照仍待完成。使用本流程前，源站须已应用迁移 105。按原发行版本恢复较早的备份，禁止直接混用不同版本的恢复脚本。恢复目录不得直接用作在线站点。
+M7-03 开发中。当前工具处理 PostgreSQL 17 物理备份、SeaweedFS 冷卷、OpenBao Raft、受管工作区、加密存储、保留预览与隔离恢复。已接入离线授权切换与恢复卷绑定。已支持维护窗口内跨节点协调采集。已提供[全站业务恢复演练](#全站业务恢复演练)的宣告、业务检查与计时。已支持按月定时还原并交给隔离恢复站继续演练。已接通[执行端重建](#恢复执行端和成员工作区)。[在线定时快照](#在线定时快照)已接入控制机与执行机。真实 Btrfs、VM 和跨站恢复时限待集中验收。使用本流程前，源站须已应用迁移 105。按原发行版本恢复较早的备份，禁止直接混用不同版本的恢复脚本。恢复目录不得直接用作在线站点。
 
 ## 环境与保管
 
@@ -20,7 +20,7 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 
 ## 生成恢复点
 
-仅在完成业务一致性协调后使用。先停止新增写入，记录已运行的任务、外部调用与所有执行节点，等待实际写者停止或由可信存储提供一致快照。保持数据库在线。不得把运行中的数据库目录、写入中的 VM 盘或分开采集的对象数据和索引拼成恢复点。采集期间发生写入或节点失联则废弃本轮。停写流程仅用于隔离开发或已批准的维护窗口，周期备份需要一致性快照集成。
+仅在完成业务一致性协调后使用。先停止新增写入，记录已运行的任务、外部调用与所有执行节点，等待实际写者停止或由可信存储提供一致快照。保持数据库在线。不得把运行中的数据库目录、写入中的 VM 盘或分开采集的对象数据和索引拼成恢复点。维护模式下发生写入或节点失联则废弃本轮。停写流程仅用于隔离开发或已批准的维护窗口，周期备份按[在线定时快照](#在线定时快照)操作。
 
 在 0700 的 `POINT` 中准备下列目录及文件。使用物理文件和独立副本，禁止硬链接、符号链接和设备文件。
 
@@ -37,7 +37,7 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 
 ### 跨节点协调采集
 
-[coordinate.py](coordinate.py) 在小型私有控制机运行，支持自有或外部身份、本地 SeaweedFS、可选本地 OpenBao 和独立受管 VM 执行机。使用此前已经批准的停写维护窗口。不要将该命令直接配置为线上每五分钟运行的任务。外部对象存储和客户自管快照按下节的逐项流程交接。
+[coordinate.py](coordinate.py) 在小型私有控制机运行，支持自有或外部身份、本地 SeaweedFS、可选本地 OpenBao 和独立受管 VM 执行机。下列维护模式要求事先批准的停写窗口。禁止把 --maintenance-window 配置为周期任务。外部对象存储和客户自管快照按下节的逐项流程交接。
 
 **执行机。** 为每个 [预备账号](execution.md) 配置只接收备份控制机请求的专用 SSH 身份。该身份可读工作区全部用户数据，应单独保管、限制来源并审计。用服务端强制命令限制为以下入口，禁用终端、转发、用户启动脚本和其他远程命令。保持预备账号已有的 libvirt 权限和文件归属。不要向控制机开放通用远程 shell。示例为管理员控制的固定入口，不能拼接 SSH_ORIGINAL_COMMAND。
 
@@ -62,6 +62,30 @@ python3 -EsB deploy/private/coordinate.py --maintenance-window "$PLAN"
 ```
 
 默认使用 Btrfs 子卷和 btrfs 工具生成只读快照，核对只读属性后发布同级 ready.json。其他存储添加 `--stage-only`，仅生成 `spool/<point UUID>`，输出 announced=false。由受控存储封存该目录后，再按[定时发布流程](#定时异地发布与归档还原)运行 announce。恢复点内的 config/recovery-nodes.json 记录参与采集的节点。若中途断连、归属或磁盘变化、存储重启、数据库锁丢失，不更新 ready.json。核查失败残留和最近有效回执，切勿根据目录时间自行晋升恢复点。
+
+### 在线定时快照
+
+本模式用于 Linux 私有控制机。对话和任务服务保持运行。每个数据库的写入最多受该采集事务阻挡 10 秒，遇到已经持有冲突锁的业务立即退出。先确认业务的超时和重试策略能承受这个窗口。运行中的每个工作区和对象卷提供磁盘崩溃一致性。控制面业务表在采集时保持稳定，各盘的快照时间可能不同。内存、进行中的外部副作用、未落盘的原生状态须在恢复时按未知结果核对。需要应用主动落盘或精确停机点时使用维护模式。
+
+1. 按上节准备配置和受限 SSH 账号。在线执行机要求 Linux 工作盘支持同目录 FICLONE。把上节强制命令末尾加上 `--allow-live`，同时允许原停机协议和 `harniqo-workspace-live-v1`。分配锁忙、工作区清单不一致、无法创建原子克隆时整轮失败。不会改用逐块读取活动盘。
+2. 控制机使用本机 Docker、PostgreSQL 17、本地 SeaweedFS、可选本地 OpenBao、Btrfs 工具和 findmnt。业务库、自有身份库和对象各自的命名卷根目录须是独立 Btrfs 子卷。安装前由存储管理员提供本地子卷挂载，也支持 local 驱动以 type=none、o=bind 挂载同一个物理子卷。卷名依次为 harniqo-private-database_workbench-data、harniqo-private-identity_identity-data、harniqo-private-data_seaweed。还原站使用已登记的新卷名，启用定时器前也要检查新卷布局。普通目录、额外表空间、独立 WAL 设备、子挂载、嵌套子卷及其他写容器均不适用。禁止在已有数据上覆盖挂载空卷。
+3. 在[采集计划](coordinate.example.json)中指定 `snapshotScratch` 为与各卷同一 Btrfs 文件系统上的空闲私有目录，root 持有，0700，不与 spool、镜像或站点配置重叠。禁止向备份机共享此目录。spool 也需 Btrfs，按业务规模为快照变化量、匿名数据库副本和多轮完整暂存预留空间并设置容量告警。OpenBao 快照凭据以只读文件提供，避开密钥轮换、配置变更、DDL 和升级窗口。外部 OIDC 与外部密钥的备份和恢复由对应服务负责。
+4. 将计划保存到 /etc/harniqo-snapshot/plan.json，root 持有，0600。控制机以 root 在有维护授权的环境执行以下命令。仅在首轮快照和异地回执已核对、写延迟和容量可接受后启用计时器。
+
+```bash
+cd /opt/harniqo
+systemd-analyze verify --man=no deploy/private/harniqo-snapshot.{service,timer}
+install -m 0644 deploy/private/harniqo-snapshot.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl start harniqo-snapshot.service
+journalctl -u harniqo-snapshot.service -n 20
+# 在独立备份机按下文执行 publish 和 health，确认同一 point 的异地回执
+systemctl enable --now harniqo-snapshot.timer
+```
+
+[服务](harniqo-snapshot.service)按[定时器](harniqo-snapshot.timer)在每小时第 2、7、12 分钟等采集。锁内固定各 Runner 的匿名磁盘克隆、只读数据子卷及可选 Raft 快照。核对所有来源后，释放数据库锁，再接收克隆，以无外网的临时容器在新卷上重放数据库日志，核对工作区与数据库系统标识，执行物理备份并验证。config/snapshot.json 记录采集方式和一致性等级。只有完成清单检查并封存只读子卷后才更新 ready.json。单轮设置 14 分钟超时，超时和源变化时检查服务日志及最近异地回执时间。失效恢复点不能靠重新宣告来刷新。五分钟采集间隔不保证 RPO，必须实测传输、异地发布和还原总耗时。
+
+默认保留所有本地交接副本。若已批准回收，可在计划增加 `"handoffRetention": {"minutes": 120, "ledger": "/mnt/harniqo-receipts"}`。ledger 为另一设备上的独立台账只读挂载，映射为执行账号独占。新快照宣告后，以台账最新核准回执作为时间基准。仅回收启用此选项后生成、同站点同代次、达到保留分钟数的只读在线暂存副本，最短 30 分钟。保留当前交接点、最新核准点、维护快照以及未标为可回收的目录。尚未被发布器选中过的较旧暂存点也可能被回收。台账缺失或不符时不回收。若回收步骤报错，先核对 ready.json，新一轮可能已经宣告。此操作不修改独立仓库或台账。
 
 ### 采集受管数据
 
