@@ -14,6 +14,8 @@ from bundle import digest, require
 from database_backup import audit, private
 
 TAG = 'harniqo-site-v1'
+REPOSITORY = r'sftp:[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[a-zA-Z0-9_-]+)+'
+ROLES = ('admin','migrator','control','worker','runner_api','runner_operator','provisioner','model_gateway')
 
 
 def regular(path):
@@ -118,6 +120,17 @@ def inspect(root, platform):
                 content=hashlib.sha256(json.dumps(seals, sort_keys=True).encode()).hexdigest())
 
 
+def require_startup_files(root):
+    # A successful archive must also have the inputs consumed by authority.setup.
+    config = root/'config'
+    deployment = read(config/'deployment.json')
+    site = read(config/'site.json')
+    require(deployment['site'] == site and deployment['revision'] == read(root/'release.json')['revision']
+            and deployment.get('recovery', True), 'incomplete deployment')
+    for name in ('broker.keys', *(role+'.database-url' for role in ROLES)):
+        regular(config/name)
+
+
 class Vault:
     def __init__(self, binary, repository, password, platform):
         self.platform = str(UUID(platform))
@@ -131,7 +144,7 @@ class Vault:
         require(self.run('version').startswith(b'restic 0.18.1 '), 'unexpected restic version')
 
     def run(self, *args, cwd=None):
-        return subprocess.check_output([*self.command, *args], cwd=cwd, stdin=subprocess.DEVNULL,
+        return subprocess.check_output([*self.command, *args], cwd=cwd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 env={k: os.environ[k] for k in ('PATH', 'HOME', 'SSH_AUTH_SOCK', 'TMPDIR') if k in os.environ})
 
     def publish(self, root):
@@ -143,6 +156,22 @@ class Vault:
         require(summary['message_type'] == 'summary' and re.fullmatch('[a-f0-9]{64}', summary['snapshot_id']),
                 'missing snapshot receipt')
         return dict(data, snapshot=summary['snapshot_id'])
+
+    def verify_receipt(self, receipt):
+        snapshot = receipt['snapshot']
+        require(receipt['format'] == TAG and receipt['platform'] == self.platform
+                and re.fullmatch('[a-f0-9]{64}', snapshot), 'wrong recovery receipt')
+        records = json.loads(self.run('snapshots', '--json', snapshot))
+        require(len(records) == 1 and records[0]['id'] == snapshot and
+                records[0]['hostname'] == self.platform and TAG in records[0]['tags'], 'wrong snapshot metadata')
+        for key, path in (('manifest','point.json'),('database','postgres/clusters.json')):
+            payload = self.run('dump', snapshot, path)
+            require(hashlib.sha256(payload).hexdigest() == receipt[key], 'remote manifest mismatch')
+            if key == 'manifest':
+                point = json.loads(payload)
+                require((point['id'],point['started'],point['platformEpoch'],point['custody']) ==
+                        (receipt['point'],receipt['started'],receipt['epoch'],receipt['custody']),
+                        'remote point identity mismatch')
 
     def recover(self, receipt, target):
         private(target.parent)
@@ -182,7 +211,7 @@ def main():
         return
     if not all((args.restic, args.repository, args.password_file, args.platform)):
         parser.error('supply --restic, --repository, --password-file and --platform')
-    require(re.fullmatch(r'sftp:[a-zA-Z0-9][a-zA-Z0-9.-]*:(/[a-zA-Z0-9_-]+)+', args.repository),
+    require(re.fullmatch(REPOSITORY, args.repository),
             'use a dedicated SSH host alias and remote repository path')
     vault = Vault(args.restic, args.repository, args.password_file, args.platform)
     if args.action == 'publish':

@@ -1,0 +1,10 @@
+{
+  "platform": "518bfd49-a514-470a-91ba-f17af9c13448",
+  "epoch": "90aae591-9026-42cb-891f-efad4ff04ed0",
+  "source": "/mnt/harniqo-snapshots",
+  "ledger": "/var/lib/harniqo-backup/ledger",
+  "scratch": "/var/lib/harniqo-backup/restore",
+  "repository": "sftp:harniqo-backup:/archive/harniqo",
+  "restic": "/opt/backup/restic",
+  "passwordFile": "/etc/harniqo-backup/keys/password"
+}

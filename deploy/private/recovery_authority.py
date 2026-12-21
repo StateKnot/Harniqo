@@ -17,9 +17,8 @@ from uuid import UUID, uuid4
 from bundle import CONFIGS, IMAGES, digest, require, run, verify_image
 from control import recovery_volumes, secure, validate, write
 from database_backup import DATA, private
-from vault import inspect, read
+from vault import ROLES, inspect, read
 
-ROLES = ('admin','migrator','control','worker','runner_api','runner_operator','provisioner','model_gateway')
 HERE = Path(__file__).resolve().parent
 HASH = r'[a-f0-9]{64}'
 REPORT = """

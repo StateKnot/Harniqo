@@ -1,0 +1,22 @@
+[Unit]
+Description=Harniqo backup job (%i)
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=harniqo-backup
+Group=harniqo-backup
+WorkingDirectory=/opt/harniqo
+ExecStart=/usr/bin/python3 -EsB deploy/private/backup_job.py %i /etc/harniqo-backup/job.json
+TimeoutStartSec=4h
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

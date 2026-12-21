@@ -76,6 +76,43 @@ receipt=$(mktemp "$RECEIPTS/point.XXXXXXXX")
 
 数据库工具按部署标签定位唯一运行实例，使用已安装的同版本镜像和服务网络命名空间的回环复制连接。仅支持默认表空间，要求本地复制策略允许该连接。归档含角色、业务数据和恢复所需 WAL，打包前检查数据库系统标识并运行 pg_verifybackup。index 为三个数据目录生成独立清单，后续恢复重新计算文件摘要。暂存文件不具备不可变性时不要发布。仅将退出码为零且内容完整的 JSON 回执存入独立可信台账。部分上传、无回执或仓库中的最新快照均不能自动晋升为恢复点。
 
+## 定时异地发布与归档还原
+
+只在独立备份机上安装 [备份任务](backup_job.py) 和 [定时器](systemd/)。控制机向它提供经过一致性协调并封存的只读快照。定时器不在运行中的站点停机、暂停任务或读取活跃磁盘。上游必须持续生成新的协调快照，只有维护窗口冷备的站点不能据此承诺 15 分钟 RPO。
+
+**快照交接。** 每次采集结束后，以 point.json 的 id 作为封存子目录名。在生产方可写的私有父目录内准备好封存目录，运行下方命令原子发布同级的 ready.json。不同恢复点不能复用目录。仅允许更新父目录的通知文件，已封存的目录须由底层存储保证不可变。等备份机核准对应回执后再按保留策略移除本地副本。
+
+```bash
+python3 -B deploy/private/backup_job.py announce "$SEALED_POINT"
+```
+
+**部署。** 使用同版本安装包中的脚本。模板使用 /opt/harniqo、专用的 harniqo-backup 用户与同名组。按 [配置样例](backup.example.json) 准备 /etc/harniqo-backup/job.json，文件归任务账号，权限 0600。平台与 epoch 必须来自实际部署，灾备切换后同步更新。预先准备 SSH 主机别名、主机密钥、受限身份与加密仓库。定时任务只接受 SFTP 目的地。对仓库、快照源、独立台账和密钥保管位置分别登记真实故障域及权限。设备号检查只能识别同文件系统。
+
+| 配置 | 用途与约束 |
+| --- | --- |
+| source | 快照源的只读挂载，包含 ready.json 与各 UUID 目录。给任务账号映射私有目录所有权和文件读取权，保留原始文件权限，禁止为了备份公开配置或令牌。 |
+| ledger | 备份机上独立于 source 的持久目录。每个站点独占，单写者，支持文件锁、硬链接、原子改名和目录同步。另行保留不可变副本。 |
+| scratch | 只供还原检查使用的加密暂存目录，容量覆盖完整恢复点，结果 JSON 保存在此。独立还原机可只读挂载台账。 |
+| passwordFile / restic | 独立保管的口令文件与校验过的程序绝对路径，两者都在上述目录之外。 |
+
+三个目录均为任务账号独占的 0700 物理路径。不要把密钥保管目录或仓库挂入快照源。先由安装管理员验证并安装单元，再触发一次发布和归档检查。按机器分工启用定时器。以下示例将三项安装在同一独立备份机。
+
+```bash
+cd /opt/harniqo
+systemd-analyze verify --man=no deploy/private/systemd/*.service deploy/private/systemd/*.timer
+install -m 0644 deploy/private/systemd/* /etc/systemd/system/
+systemctl daemon-reload
+systemctl start harniqo-backup@publish.service
+systemctl start harniqo-backup@restore-check.service
+systemctl enable --now harniqo-backup-{publish,health,restore-check}.timer
+systemctl list-timers 'harniqo-backup-*'
+```
+
+- 每 5 分钟读取一次 ready.json。核对站点、epoch、采集时间、启动文件和清单，按平台标记写入加密仓库。从仓库按完整快照 ID 读回元数据、point.json 和数据库清单。成功后写入 `<point UUID>.json` 并原子替换 current.json。恢复时将核准的独立台账回执用作下文的 receipt。
+- 上传后已登记 .pending 但尚未通过读回时，重试只检查同一快照。上传完成前后若尚未落盘就崩溃，可能遗留没有回执的快照。核对仓库后处理，不要直接将该快照或 .pending 晋升为恢复点。错误或过期的通知不能让已登记的恢复时间倒退。
+- 每分钟单独检查台账，按原采集时间算年龄。超过 900 秒、无完整回执、站点或 epoch 错误均返回失败。健康检查无需访问快照挂载或远端。监控系统需要订阅三个 service 的失败状态及定时器缺失，用 journalctl 检查原因。检查通过仅说明回执时效，独立的仓库访问故障由发布任务报告。
+- 每月 1 日 02:17 UTC 将确切快照完整还原到新临时目录，校验文件摘要、集群和工作区清单并清理临时数据。结果包含声明时间、恢复点、窗口、耗时和最后阶段。超窗仍尝试还原并报告失败。异常退出后清查残留暂存目录。archiveVerified 只表示归档还原成功，businessVerified 保持 false。下方的全站业务恢复与计时仍须执行。
+
 ## 离线恢复
 
 切断旧站点和旧执行端的写入权限，记录灾难时间。恢复机隔离网络，按回执取回匹配版本安装包、仓库口令与密钥保管记录。使用独立台账核准的回执，按回执中的 identity 和 database 分别设置 MODE 与 DATABASE_SHA。将 NEW 设为 0700 私有父目录下尚不存在的目标。
