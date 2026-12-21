@@ -25,7 +25,8 @@ function fields(value: unknown, keys: readonly string[]): value is Record<string
 
 function configuration(value: unknown): Configuration {
   const accessFields = ['organizationId', 'issuer', 'jwksUri', 'audience', 'desktopClientId', 'accessTokenProfile', 'algorithm'];
-  if (!fields(value, ['access', 'platform']) || !fields(value.access, accessFields)
+  if (!fields(value, ['access', 'platform']) || !(fields(value.access, accessFields)
+      || (fields(value.access,[...accessFields,'admission']) && value.access.admission==='saas'))
     || !Object.values(value.access).every(field => typeof field === 'string') || !validatePlatform(value.platform)) {
     throw new Error('invalid_workbench_configuration');
   }
@@ -92,6 +93,7 @@ export async function loadWorkbench(
     const authenticate = createWorkbenchAccess(db, config.access);
     const roleCheck = await sql<{ allowed: boolean }>`
       SELECT current_user = 'harniqo_control' AND NOT p.rolsuper AND NOT p.rolbypassrls
+        AND (${config.access.admission==='saas'}::boolean IS FALSE OR to_regprocedure('harniqo.admit_request()') IS NOT NULL)
         AND to_regclass('harniqo.external_identities') IS NOT NULL
         AND to_regclass('harniqo.runs') IS NOT NULL
         AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('harniqo.deployment_configuration_options')

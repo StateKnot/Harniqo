@@ -174,7 +174,7 @@ export type WorkbenchOptions = {
   harbor?:HarborConfig;
   mcpDirectory?:string;
   db: Kysely<unknown>;
-  authenticate: (authorization: string | undefined) => Promise<Principal>;
+  authenticate: (authorization: string | undefined, phase?: 'recheck') => Promise<Principal>;
   reserveAndEnqueue: ReserveAndEnqueue;
   platform: unknown;
   assets?: ObjectStore;
@@ -194,7 +194,7 @@ const problems = {
   CONFIGURATION_UNAVAILABLE: [409, 'The selected runtime configuration is unavailable.'],
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
-  QUOTA_EXCEEDED: [429, 'The session or project has reached its execution limit.'],
+  QUOTA_EXCEEDED: [429, 'The organization, project or session has reached a request or execution limit.'],
   INTERACTION_EXPIRED: [410, 'The interaction is no longer actionable. Refresh its current state.'],
   CURSOR_EXPIRED: [410, 'This event cursor has expired. Read the Run snapshot before continuing.'],
   ARTIFACT_NOT_READY: [409, 'The requested file has not completed verification.'],
@@ -351,7 +351,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (request.protocol !== 'https') throw new WorkbenchProblem('UNAUTHENTICATED');
     authByRequest.set(request, await authenticate(request.headers.authorization));
   });
-  if (options.assets) await registerAssets(server, db, options.assets, request => authenticate(request.headers.authorization));
+  if (options.assets) await registerAssets(server, db, options.assets, request => authenticate(request.headers.authorization, 'recheck'));
 
   // Bound retained DB pages, sockets and outstanding reads on each API process.
   const streams = new Map<AbortController, string>();
@@ -916,7 +916,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
         const started = performance.now();
         const refresh = started - checkedAt >= 1500;
         if (refresh && Number.isFinite(checkedAt)) {
-          const current = await authenticate(request.headers.authorization);
+          const current = await authenticate(request.headers.authorization, 'recheck');
           if (current.organizationId !== scope.organizationId || current.principalId !== scope.principalId) {
             throw new WorkbenchProblem('FORBIDDEN');
           }

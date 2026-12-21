@@ -276,6 +276,23 @@ async function main() {
     const { manageRunner } = await import('./runner-registration.mjs');
     return withMigrator(directory, client => manageRunner(client, seedPath, args));
   }
+  if (seedPath === 'organization') {
+    stage = seedPath;
+    const [org,action,revision,reference,rpm,burst]=args;
+    if (action==='status' && args.length===2) return withMigrator(directory,async client=>{
+      const result=await client.query(`SELECT organization_id,state,revision,requests_per_minute,burst
+        FROM harniqo.organization_admission WHERE organization_id=$1`,[org]);
+      if (!result.rowCount) throw Error('UNKNOWN_ORGANIZATION');
+      return result.rows[0];
+    });
+    if (args.length!==(['register','limits'].includes(action)?6:4) || !/^(0|[1-9][0-9]*)$/u.test(revision))
+      throw Error('INVALID_ORGANIZATION_COMMAND');
+    return withMigrator(directory,async client=>{
+      const result=await client.query('SELECT harniqo.change_organization_admission($1,$2,$3,$4,$5,$6) AS receipt',
+        [org,action,revision,reference,rpm??null,burst??null]);
+      return result.rows[0].receipt;
+    });
+  }
   if (seedPath === 'spend-budget') {
     stage = seedPath;
     if (args.length !== 2) throw new Error('EXPECTED_ACTION_AND_SPEND_FILE');
