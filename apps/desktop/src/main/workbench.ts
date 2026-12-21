@@ -6,7 +6,7 @@ import { previewFormat, previewLimit, type Format, type Preview } from '../share
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import { validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
-import { REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -185,14 +185,27 @@ function publication(published: Record<string,unknown>) {
   };
 }
 
+function modelCheck(value: unknown, option: string | undefined, revision: number): ModelCheck {
+  const row = object(value);
+  const status = MODEL_CHECK_STATES.find(item => item === row.status);
+  const started_at = usageTime(row.started_at);
+  const valid_until = row.valid_until === null ? null : usageTime(row.valid_until);
+  if (!option || row.option_id !== option || row.revision !== revision || !status || !started_at || valid_until === undefined
+    || (status === 'passed' && !valid_until) || (valid_until && (Date.parse(valid_until) <= Date.parse(started_at)
+      || (status !== 'passed' && status !== 'expired')))) throw new WorkbenchError('invalid_workbench_response');
+  return { id: identifier(row.id), option_id: option, revision, status, started_at, valid_until };
+}
+
 function parseConfiguration(raw: Record<string, unknown>, deploymentId: string): DeploymentConfiguration {
   const binding = raw.binding_status;
   if (raw.deployment_id !== deploymentId || (binding !== 'unpublished' && binding !== 'awaiting_binding' && binding !== 'ready')
     || (binding === 'unpublished') !== (raw.published === null)) throw new WorkbenchError('invalid_workbench_response');
   const published = raw.published === null ? null : object(raw.published);
+  const draft = raw.draft === null ? null : configurationOption(raw.draft);
+  const revision = configurationNumber(raw.revision, 0);
   return {
-    deployment_id: deploymentId, revision: configurationNumber(raw.revision, 0), binding_status: binding,
-    draft: raw.draft === null ? null : configurationOption(raw.draft),
+    deployment_id: deploymentId, revision, binding_status: binding, draft,
+    ...(raw.model_check === undefined ? {} : { model_check: modelCheck(raw.model_check, draft?.option_id, revision) }),
     published: published && publication(published),
   };
 }
@@ -856,6 +869,7 @@ export class DesktopWorkbench {
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
       if (response.status === 409 && /\/configuration\//u.test(path)) {
+        if (problem.code === 'MODEL_CHECK_REQUIRED') throw new WorkbenchError('model_check_required');
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('configuration_revision_changed');
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
@@ -1113,6 +1127,18 @@ export class DesktopWorkbench {
       if (new Set(ids).size !== ids.length || ids.some(value => value === cursor)
         || (nextCursor && nextCursor !== ids.at(-1))) throw new WorkbenchError('invalid_workbench_response');
       return { revisions, nextCursor };
+    });
+  }
+
+  requestModelCheck(projectId: unknown, deploymentId: unknown, option: unknown, revision: unknown, key: unknown) {
+    return this.withManagedDeployment(projectId, deploymentId, async path => {
+      if (typeof option !== 'string' || !uuid.test(option) || typeof revision !== 'number' || !Number.isSafeInteger(revision)
+        || revision < 1 || typeof key !== 'string' || !uuid.test(key)) throw new WorkbenchError('invalid_workbench_input');
+      const raw = await this.request(path + '/configuration/checks', 200, {
+        method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({option_id:option,expected_revision:revision}),
+      });
+      return {check:modelCheck(raw, option, revision)};
     });
   }
 

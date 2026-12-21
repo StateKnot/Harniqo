@@ -9,13 +9,14 @@ import { initializeConnectorState, openHermesConnector } from '../../runner/herm
 import type { HermesConnector } from '../../runner/hermes-connector/index.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 import { readManagedTargets } from './managed-targets.ts';
+import { checkModel, gatewayProvider, reconcileModelCheck } from './model-checks.ts';
 import { reconcileOnePreparation } from './preparations.ts';
 import type { PreparationHost } from './preparations.ts';
 
 type Scope = { organizationId: string; projectId: string; principalId: string; deploymentId: string;
   executionTargetId: string; platformEpoch: string };
 type Environment = { projectUrl: string; token: string; temp: string; certPath: string; keyPath: string;
-  workerDatabase: string; provisionerUrl: URL };
+  workerDatabase: string; provisionerUrl: URL; gatewayUrl: URL };
 
 export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope: Scope, env: Environment) {
   const base = env.projectUrl + '/deployments/' + scope.deploymentId;
@@ -39,8 +40,10 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
       deployment_id,deployment_name,deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id)
       VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},gen_random_uuid(),gen_random_uuid(),
         ${scope.deploymentId},'Hermes manager',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),${option.budget_policy_id},${scope.executionTargetId})`.execute(tx);
-    await sql`INSERT INTO harniqo.deployment_preparation_hosts (login_role,organization_id,project_id,execution_target_id,platform_epoch)
-      VALUES ('harniqo_provisioner',${scope.organizationId},${scope.projectId},${scope.executionTargetId},${scope.platformEpoch})`.execute(tx);
+    // The model verifier was granted this exact host before publication.
+    assert.equal((await sql`SELECT 1 FROM harniqo.deployment_preparation_hosts WHERE
+      (login_role,organization_id,project_id,execution_target_id,platform_epoch)=
+      ('harniqo_provisioner',${scope.organizationId},${scope.projectId},${scope.executionTargetId},${scope.platformEpoch})`.execute(tx)).rows.length,1);
     await sql`UPDATE harniqo.workbench_project_budgets SET run_limit=100,concurrent_limit=3
       WHERE (organization_id,project_id)=(${scope.organizationId},${scope.projectId})`.execute(tx);
     await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit=100,concurrent_limit=3 WHERE organization_id=${scope.organizationId}`.execute(tx);
@@ -341,7 +344,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.deepEqual((await readdir(join(registry, 'retired'))).sort(), [queued.runtime_instance_id,branchRuntime].sort());
     assert.deepEqual(await request(catalogUrl), { deployments: [] });
     assert.equal((await request(runUrl)).output.text, answer);
-    await verifyManagedVm(owner,scope,pool,registry,request,base,catalogUrl);
+    await verifyManagedVm(owner,scope,pool,registry,request,base,catalogUrl,env);
   } finally {
     await worker?.stop();
     await Promise.all([...connectors.values()].map(c=>c.close()));
@@ -353,7 +356,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
 // Host disk operations are controlled here. Placement, offers, permissions,
 // lease fencing, catalog visibility and cleanup are real PostgreSQL operations.
 async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool, registry: string,
-  request: (url:string,body?:object,expected?:number)=>Promise<any>, base: string, catalog: string) {
+  request: (url:string,body?:object,expected?:number)=>Promise<any>, base: string, catalog: string, env: Environment) {
   const {organizationId:org, projectId:project, executionTargetId:target, platformEpoch:epoch}=scope;
   const {published}=await request(base+'/configuration');
   const runner=randomUUID(), issuer='4'.repeat(64), policy='e'.repeat(64), fp=randomBytes(32).toString('hex');
@@ -369,6 +372,38 @@ async function verifyManagedVm(owner: Kysely<unknown>, scope: Scope, pool: Pool,
   await assert.rejects(sql`SELECT harniqo.register_vm_preparer(${JSON.stringify(invalid)}::jsonb)`.execute(owner),{code:'22023'});
   await sql`SELECT harniqo.register_vm_preparer(${JSON.stringify(pins)}::jsonb)`.execute(owner);
   await assert.rejects(pool.query('SELECT harniqo.register_vm_preparer($1)',[pins]),{code:'42501'});
+  // An unused VM slot can verify the draft before provisioning. The dedicated
+  // host and a gateway with another Runner ID must both leave it unclaimed.
+  const config=base+'/configuration';
+  const {revision}=await request(config);
+  const saved=await fetch(config+'/draft',{method:'PUT',headers:{authorization:'Bearer '+env.token,
+    'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({
+      option_id:published.option.option_id,expected_revision:revision}),redirect:'error',signal:AbortSignal.timeout(5000)});
+  assert.equal(saved.status,200);
+  const body={option_id:published.option.option_id,expected_revision:revision+1};
+  const providerTokenFile=join(env.temp,'gateway-probe-token');
+  const gatewayDb=new Pool({connectionString:env.gatewayUrl.href,max:1});
+  const resolve=gatewayProvider([{providerTokenFile,providerBase:'https://provider.test:10074/v1',
+    endpointRef:published.option.endpoint_ref,secretRef:published.option.secret_ref}]);
+  try {
+    const ca=await readFile(env.certPath);
+    const signal=AbortSignal.timeout(10000);
+    for (const token of ['alias-fixture','model-fixture']) {
+      await writeFile(providerTokenFile,token,{mode:0o600});
+      const pending=await request(config+'/checks',body);
+      assert.equal(pending.status,'pending');
+      assert.equal(await reconcileModelCheck(pool,scope,resolve,signal),false);
+      assert.equal(await reconcileModelCheck(gatewayDb,{runnerId:randomUUID()},resolve,signal),false);
+      assert.equal(await reconcileModelCheck(gatewayDb,{runnerId:runner},resolve,signal,
+        (job,provider,confirm,abort)=>checkModel(job,provider,confirm,abort,{ca,privateAddressExceptions:['127.0.0.1'],
+          resolve:async()=>[{address:'127.0.0.1',family:4}]})),true);
+      const result=await request(config);
+      assert.equal(result.model_check.id,pending.id);
+      assert.equal(result.model_check.status,token==='alias-fixture'?'model_mismatch':'passed');
+      if (token==='alias-fixture') assert.equal((await request(config+'/revisions',
+        {expected_revision:body.expected_revision},409)).code,'MODEL_CHECK_REQUIRED');
+    }
+  } finally { await gatewayDb.end(); }
   const create=()=>request(base+'/preparations',{principal_id:scope.principalId,deployment_revision_id:published.deployment_revision_id});
   const item=await create(), url=base+'/preparations/'+item.preparation_id;
   const claim=async ()=>(await pool.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS value',[org,project,target,epoch])).rows[0].value;

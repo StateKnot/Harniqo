@@ -7,6 +7,7 @@ import type { GuestIngressOptions } from '../model-egress/guest-ingress.ts';
 import { UpstreamTransport } from '../model-egress/transport.ts';
 import { matchesModelCredential, type ModelAttempt } from '../runner/hermes-connector/workspace-credential.ts';
 import { databaseConnectionString } from './workbench-runtime.ts';
+import { modelCheckLoop, gatewayProvider } from './workbench-worker/model-checks.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
 
 type Current = ModelAttempt & { maxRequestTokens: number; remainingOutputTokens: number; model: string; endpointRef: string; secretRef: string; expiresAtMs: number };
@@ -96,13 +97,23 @@ export async function startWorkspaceModel(path: string) {
   const config = JSON.parse((await readServiceFile(path,true)).toString('utf8'));
   if (config.kind!=='workspace-vm') return startModel(config);
   const gateway=managedGateway(config);
+  const connectionString=await databaseConnectionString(config.databaseFile);
+  if (new URL(connectionString).username!=='harniqo_model_gateway') throw Error('invalid_gateway_identity');
+  const checks=new Pool({connectionString,max:1,connectionTimeoutMillis:2000,statement_timeout:4000,query_timeout:5000});
+  checks.on('error',()=>console.error('Model verification connection failed'));
+  const stop=new AbortController();
+  const verification=modelCheckLoop(checks,{runnerId:config.runnerId},gatewayProvider(config.routes),stop.signal);
   let stopped=false, pending:Promise<void>, timer:NodeJS.Timeout;
   function run() {
     pending=gateway.refresh().catch(()=>console.error('Workspace gateway waiting for matching slot and local route.'))
       .finally(()=>{ if (!stopped) timer=setTimeout(run,2000); });
   }
   run();
-  return async () => { stopped=true; clearTimeout(timer); await pending; await gateway.close(); };
+  return async () => {
+    stopped=true; clearTimeout(timer); stop.abort();
+    try { await Promise.all([pending,verification]); await gateway.close(); }
+    finally { await checks.end(); }
+  };
 }
 
 async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:string; hash:string}) {

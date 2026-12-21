@@ -8356,6 +8356,33 @@
         "option_id": "00000000-0000-4000-8000-000000000001",
         "secret": "forbidden"
       }
+    },
+    {
+      "id": "valid-ModelCheck",
+      "schema": "ModelCheck",
+      "valid": true,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "option_id": "00000000-0000-4000-8000-000000000002",
+        "revision": 1,
+        "status": "passed",
+        "started_at": "2026-12-20T10:00:00Z",
+        "valid_until": "2026-12-20T10:10:05Z"
+      }
+    },
+    {
+      "id": "deny-ModelCheck",
+      "schema": "ModelCheck",
+      "valid": false,
+      "instance": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "option_id": "00000000-0000-4000-8000-000000000002",
+        "revision": 1,
+        "status": "online",
+        "started_at": "2026-12-20T10:00:00Z",
+        "valid_until": "2026-12-20T10:10:05Z"
+      },
+      "expected_keyword": "enum"
     }
   ]
 }

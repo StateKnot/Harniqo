@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { databaseConnectionString } from './workbench-runtime.ts';
 import { checkManagedDirectory } from './workbench-worker/managed-targets.ts';
+import { modelCheckLoop, dedicatedProvider } from './workbench-worker/model-checks.ts';
 import { reconcileOnePreparation } from './workbench-worker/preparations.ts';
 
 async function serve() {
@@ -41,7 +42,9 @@ async function serve() {
         await delay(1500, undefined, { signal: stopping.signal }).catch(() => {});
       }
     };
-    await Promise.all(Array.from({ length: Math.min(4, profile.slots.length) }, loop));
+    const loops=Array.from({ length: Math.min(4, profile.slots.length) }, loop);
+    if (profile.kind!=='workspace-vm') loops.push(modelCheckLoop(db,scope,dedicatedProvider(profile.referenceDirectory),stopping.signal));
+    await Promise.all(loops);
   } finally {
     stop(); process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop);
     await db.end();

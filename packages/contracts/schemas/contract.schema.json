@@ -111,7 +111,8 @@
         "INTERNAL_ERROR",
         "REVISION_CONFLICT",
         "DEPLOYMENT_DRAINING",
-        "CONFIGURATION_UNAVAILABLE"
+        "CONFIGURATION_UNAVAILABLE",
+        "MODEL_CHECK_REQUIRED"
       ]
     },
     "Problem": {
@@ -4597,6 +4598,9 @@
             "awaiting_binding",
             "ready"
           ]
+        },
+        "model_check": {
+          "$ref": "#/$defs/ModelCheck"
         }
       },
       "required": [
@@ -4630,6 +4634,20 @@
                   "awaiting_binding",
                   "ready"
                 ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "model_check"
+            ]
+          },
+          "then": {
+            "properties": {
+              "draft": {
+                "$ref": "#/$defs/ConfigurationOption"
               }
             }
           }
@@ -7430,6 +7448,76 @@
         "expected_revision"
       ],
       "additionalProperties": false
+    },
+    "ModelCheck": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "option_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "timeout",
+            "expired",
+            "passed",
+            "credential_rejected",
+            "model_mismatch",
+            "invalid_response",
+            "route_unavailable",
+            "unreachable",
+            "throttled"
+          ]
+        },
+        "started_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "valid_until": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "option_id",
+        "revision",
+        "status",
+        "started_at",
+        "valid_until"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "passed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valid_until": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

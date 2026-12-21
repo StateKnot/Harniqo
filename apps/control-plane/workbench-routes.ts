@@ -17,7 +17,7 @@ import { branchInputs, createBranch, listBranches, readBranch, type BranchReques
 import { createProjectDeployment, listDeploymentProjects, listProjectDeployments } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
-  configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
+  requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
 } from './workbench-store/deployment-configuration.ts';
 import {
   grantFirstPreparation, listFirstPreparationMembers, listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
@@ -78,6 +78,7 @@ const responseValidators = {
   ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
   ManagedPreparation: contractValidator('ManagedPreparation'),
   DeploymentConfiguration: contractValidator('DeploymentConfiguration'),
+  ModelCheck: contractValidator('ModelCheck'),
   ConfigurationHistoryPage: contractValidator('ConfigurationHistoryPage'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
@@ -131,6 +132,7 @@ const problems = {
   VERSION_INCOMPATIBLE: [409, 'This desktop and platform do not share a supported version.'],
   IDEMPOTENCY_CONFLICT: [409, 'This command key has been used for another request.'],
   REVISION_CONFLICT: [409, 'The resource revision has changed.'],
+  MODEL_CHECK_REQUIRED: [409, 'The saved draft requires a current successful model check.'],
   CONFIGURATION_UNAVAILABLE: [409, 'The selected runtime configuration is unavailable.'],
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
@@ -154,6 +156,7 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof Error && 'code' in error && error.code==='HQ064') return 'MODEL_CHECK_REQUIRED';
   if (error instanceof Error && 'code' in error && error.code==='HQ062') return 'REVISION_CONFLICT';
   if (error instanceof Error && 'code' in error && error.code==='HQ051') return 'CAPABILITY_UNSUPPORTED';
   if (error instanceof ObjectStoreError) return 'UPSTREAM_UNAVAILABLE';
@@ -443,6 +446,12 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply, 'DeploymentConfiguration', await saveDeploymentDraft(db, scope,
       identifier(request.params.deploymentId), idempotencyKey(request), request.body));
+  });
+  server.post<ConfigurationRequest>(configurationRoute + '/checks', { bodyLimit: 4096 }, async (request, reply) => {
+    const scope = { ...scopeFor(principal(request), request.params), platformEpoch: platform.platform_epoch };
+    if (Object.keys(request.query).length || !validateDraft(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply, 'ModelCheck', await requestModelCheck(db, scope, identifier(request.params.deploymentId),
+      idempotencyKey(request), request.body));
   });
   server.get<ConfigurationRequest>(configurationRoute + '/revisions', async (request, reply) => {
     const { cursor, limit } = idPage(request.query);

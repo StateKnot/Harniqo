@@ -2256,7 +2256,7 @@
             }
           }
         },
-        "description": "Freeze a new deployment and configuration revision from the saved draft.",
+        "description": "Publish the saved draft after a current, successful model check and runtime admission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4578,6 +4578,88 @@
           }
         }
       ]
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/checks": {
+      "post": {
+        "operationId": "requestModelCheck",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current status of the requested model check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Request one bounded model call on the saved draft. Poll the configuration for the current check. No automatic redispatch.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentConfigurationDraft"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "deployment_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -4710,7 +4792,8 @@
           "INTERNAL_ERROR",
           "REVISION_CONFLICT",
           "DEPLOYMENT_DRAINING",
-          "CONFIGURATION_UNAVAILABLE"
+          "CONFIGURATION_UNAVAILABLE",
+          "MODEL_CHECK_REQUIRED"
         ]
       },
       "Problem": {
@@ -9196,6 +9279,9 @@
               "awaiting_binding",
               "ready"
             ]
+          },
+          "model_check": {
+            "$ref": "#/components/schemas/ModelCheck"
           }
         },
         "required": [
@@ -9229,6 +9315,20 @@
                     "awaiting_binding",
                     "ready"
                   ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "model_check"
+              ]
+            },
+            "then": {
+              "properties": {
+                "draft": {
+                  "$ref": "#/components/schemas/ConfigurationOption"
                 }
               }
             }
@@ -12029,6 +12129,76 @@
           "expected_revision"
         ],
         "additionalProperties": false
+      },
+      "ModelCheck": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "option_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "timeout",
+              "expired",
+              "passed",
+              "credential_rejected",
+              "model_mismatch",
+              "invalid_response",
+              "route_unavailable",
+              "unreachable",
+              "throttled"
+            ]
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "valid_until": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "option_id",
+          "revision",
+          "status",
+          "started_at",
+          "valid_until"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "passed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valid_until": {
+                  "$ref": "#/components/schemas/Timestamp"
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },

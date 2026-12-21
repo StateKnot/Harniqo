@@ -60,6 +60,17 @@ function changeConfiguration(db: Kysely<unknown>, scope: ConfigurationScope, dep
   });
 }
 
+export function requestModelCheck(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, key: string,
+  input: { option_id: string; expected_revision: number }) {
+  return inScope(db, scope, async tx => {
+    await sql`SELECT set_config('app.platform_epoch',${scope.platformEpoch ?? ''},true)`.execute(tx);
+    const { rows } = await sql<{ result: StoreResult<{ id: string; status: string }> }>`
+      SELECT harniqo.request_model_check(${scope.projectId}::uuid,${deploymentId}::uuid,${input.expected_revision}::bigint,
+        ${input.option_id}::uuid,${key}) AS result`.execute(tx);
+    return unwrap(rows[0]!.result);
+  });
+}
+
 export function configurationHistory(db: Kysely<unknown>, scope: ConfigurationScope, deploymentId: string, after: string | null, limit: number) {
   return inScope(db, scope, async tx => {
     const { rows } = await sql<{ result: StoreResult<{ deployment_id: string; revisions: object[]; next_cursor: string | null }> }>`

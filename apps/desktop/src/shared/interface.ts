@@ -41,6 +41,7 @@ export interface DesktopInterface {
   readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listDeploymentConfigurationHistory: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ revisions: ConfigurationPublication[]; nextCursor: string | null }>>;
   readonly retireConfigurationOption: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
+  readonly requestModelCheck: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ check: ModelCheck }>>;
   readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listPreparationMembers: (projectId: string, deploymentId: string, cursor?: string, first?: boolean) => Promise<WorkspaceResult<{ members: string[]; nextCursor: string | null }>>;
   readonly listDeploymentPreparations: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ preparations: DeploymentPreparation[]; nextCursor: string | null }>>;
@@ -121,7 +122,15 @@ export interface DeploymentConfigurationOption {
   limits: { vcpus: number; memory_mib: number; disk_mib: number; wall_time_seconds: number; max_output_bytes: number };
 }
 
+export const MODEL_CHECK_STATES = ['pending','passed','expired','timeout','credential_rejected','model_mismatch',
+  'invalid_response','route_unavailable','unreachable','throttled'] as const;
+export type ModelCheck = {
+  id: string; option_id: string; revision: number; status: typeof MODEL_CHECK_STATES[number];
+  started_at: string; valid_until: string | null;
+};
+
 export interface DeploymentConfiguration {
+  model_check?: ModelCheck;
   deployment_id: string;
   revision: number;
   draft: DeploymentConfigurationOption | null;
@@ -426,6 +435,7 @@ export const READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-co
 export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deployment-configuration-options';
 export const SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
 export const LIST_CONFIGURATION_HISTORY_CHANNEL = 'harniqo:list-configuration-history';
+export const REQUEST_MODEL_CHECK_CHANNEL = 'harniqo:request-model-check';
 export const RETIRE_CONFIGURATION_OPTION_CHANNEL = 'harniqo:retire-configuration-option';
 export const PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 export const LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';

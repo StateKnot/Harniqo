@@ -4,12 +4,15 @@ import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { registerFixture } from './runtime-catalog.integration.ts';
 import { Client } from 'pg';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { checkModel, dedicatedProvider, reconcileModelCheck } from '../workbench-worker/model-checks.ts';
 import type { ProjectPrincipal } from './index.ts';
 
 // Exercise the public routes against the same authenticated service used to submit real commands.
 export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: ProjectPrincipal,
   projectUrl: string, deployment: string, originalSession: string, previousRun: string,
-  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL) {
+  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL, temp: string, ca: Buffer) {
   const url = projectUrl + '/deployments/' + deployment + '/configuration';
   const request = (url: string, token: string, method = 'GET', body?: object, key?: string) => fetch(url, {
     method, headers: { authorization: 'Bearer ' + token, ...(key && { 'idempotency-key': key }),
@@ -48,6 +51,55 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   assert.equal(unverified.code,'CAPABILITY_UNSUPPORTED');
   await registerFixture(ownerUrl,options.options[0],'dedicated');
   await registerFixture(ownerUrl,options.options[0],'workspace_vm');
+  assert.equal((await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),409)).code,'MODEL_CHECK_REQUIRED');
+  const option=options.options[0];
+  await sql`INSERT INTO harniqo.deployment_preparation_hosts(login_role,organization_id,project_id,execution_target_id,platform_epoch)
+    VALUES ('harniqo_provisioner',${manager.organizationId},${manager.projectId},${option.execution_target_id},${platformEpoch})
+    ON CONFLICT DO NOTHING`.execute(owner);
+  const refs=join(temp,'model-checks');
+  await mkdir(join(refs,'endpoints',option.endpoint_ref),{recursive:true,mode:0o700});
+  await mkdir(join(refs,'secrets'),{mode:0o700});
+  await writeFile(join(refs,'endpoints',option.endpoint_ref,'base-url'),'https://provider.test:10074/v1',{mode:0o600});
+  const secret=join(refs,'secrets',option.secret_ref);
+  async function verifyDraft(base:string,projectId:string,option_id:string,expected_revision:number,fail=false) {
+    const body={option_id,expected_revision}, checkKey=randomUUID();
+    async function requestCheck() {return request(base+'/checks',managerToken,'POST',body,checkKey);}
+    const pending=await get(await requestCheck());
+    assert.equal(pending.status,'pending');
+    assert.deepEqual(await get(await requestCheck()),pending);
+    const db=new Client({connectionString:provisionerUrl.href});
+    await db.connect();
+    try {
+      const scope={organizationId:manager.organizationId,projectId,executionTargetId:option.execution_target_id,platformEpoch};
+      await writeFile(secret,fail?'wrong':'model-fixture',{mode:0o600});
+      let calls=0;
+      const consume=()=>reconcileModelCheck(db,scope,dedicatedProvider(refs),new AbortController().signal,
+        async (claim,resolve,confirm,signal)=>{
+          calls++;
+          return checkModel(claim,resolve,confirm,signal,{ca,privateAddressExceptions:['127.0.0.1'],
+            resolve:async ()=>[{address:'127.0.0.1',family:4}]});
+        });
+      assert.deepEqual((await Promise.all([consume(),consume()])).sort(),[false,true]);
+      assert.equal(calls,1);
+    } finally {await db.end();}
+    const report=await get(await requestCheck());
+    assert.equal(report.id,pending.id);
+    assert.equal(report.status,fail?'credential_rejected':'passed');
+    assert.deepEqual((await get(await request(base,managerToken))).model_check,report);
+    assert.ok(!JSON.stringify(report).includes('model-fixture'));
+    return report;
+  }
+  const checkBody={expected_revision:1,option_id:optionId};
+  await get(await request(url+'/checks',readerToken,'POST',checkBody,randomUUID()),403);
+  await get(await request(url+'/checks',managerToken,'POST',{...checkBody,base_url:'https://example.invalid'},randomUUID()),400);
+  await get(await request(url+'/checks',managerToken,'POST',{...checkBody,expected_revision:0},randomUUID()),409);
+  await verifyDraft(url,manager.projectId,optionId,1,true);
+  await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),409);
+  const oldCheck=await verifyDraft(url,manager.projectId,optionId,1);
+  await sql`UPDATE harniqo.model_checks SET completed_at=now()-interval '11 minutes' WHERE check_id=${oldCheck.id}`.execute(owner);
+  assert.equal((await get(await request(url,managerToken))).model_check.status,'expired');
+  await get(await request(url+'/revisions',managerToken,'POST',{expected_revision:1},key),409);
+  await verifyDraft(url,manager.projectId,optionId,1);
   const published = await get(await request(url + '/revisions', managerToken, 'POST', { expected_revision: 1 }, key));
   assert.equal(published.binding_status, 'awaiting_binding');
   assert.equal(published.revision, 2);
@@ -155,6 +207,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   const available=await get(await request(path+'/configuration/options',managerToken));
   assert.deepEqual(available.options,[template]);
   await get(await request(path+'/configuration/draft',managerToken,'PUT',{option_id:template.option_id,expected_revision:0},randomUUID()));
+  await verifyDraft(path+'/configuration',project,template.option_id,1);
   const revision=await getRequest(path+'/configuration/revisions',{expected_revision:1},randomUUID());
   const grant={principal_id:readerId,deployment_revision_id:revision.published.deployment_revision_id};
   assert.deepEqual((await get(await request(firstPath,managerToken))).members,[{principal_id:readerId}]);
@@ -201,6 +254,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
   await get(await request(versions,readerToken),403);
   assert.deepEqual((await get(await request(versions,managerToken))).revisions,[]);
   await save(template.option_id,0);
+  await verifyDraft(config,project,template.option_id,1);
   const before=await getRequest(versions,{expected_revision:1},randomUUID());
   await getRequest(retire,{expected_revision:2,option_id:template.option_id},randomUUID(),409);
   const replacement=randomUUID();
@@ -211,6 +265,8 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
       image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,4096
       FROM harniqo.deployment_configuration_options WHERE deployment_id=${separate.deployment_id} AND option_id=${template.option_id}`.execute(owner);
   await save(replacement,2);
+  await getRequest(versions,{expected_revision:3},randomUUID(),409);
+  await verifyDraft(config,project,replacement,3);
   const after=await getRequest(versions,{expected_revision:3},randomUUID());
   const page=await get(await request(versions+'?limit=1',managerToken));
   assert.equal(page.next_cursor,after.published.deployment_revision_id);

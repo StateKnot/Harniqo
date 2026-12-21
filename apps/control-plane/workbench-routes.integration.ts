@@ -159,7 +159,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       './workbench-store/055-output-capabilities.sql','./workbench-store/056-opencode.sql',
       './workbench-store/057-opencode-output.sql','./workbench-store/058-opencode-diagnostics.sql','./workbench-store/059-octop.sql','./workbench-store/060-octop-output.sql',
       './workbench-store/061-octop-usage.sql','./workbench-store/062-cross-harness.sql',
-      './workbench-store/063-configuration-history.sql',
+      './workbench-store/063-configuration-history.sql', './workbench-store/064-model-checks.sql',
     ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
@@ -190,12 +190,26 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const certPath = join(temp, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
       '-keyout', keyPath, '-out', certPath, '-days', '1', '-subj', '/CN=harniqo-workbench-test',
-      '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore', timeout: 5000 });
+      '-addext', 'subjectAltName=IP:127.0.0.1,DNS:provider.test'], { stdio: 'ignore', timeout: 5000 });
     const tls = { key: await readFile(keyPath), cert: await readFile(certPath) };
     setDefaultCACertificates([...ca, tls.cert]);
     const { publicKey, privateKey } = await generateKeyPair('RS256');
     const identityKey = { ...await exportJWK(publicKey), kid: 'fixture', use: 'sig', alg: 'RS256' };
     provider = createServer(tls, (req, res) => {
+      if (req.url==='/v1/chat/completions' && req.method==='POST') {
+        let raw='';
+        req.on('data',chunk=>{raw+=chunk;});
+        req.on('end',()=>{
+          if (!['Bearer model-fixture','Bearer alias-fixture'].includes(req.headers.authorization ?? '')) { res.writeHead(401).end(); return; }
+          const payload=JSON.parse(raw);
+          if (payload.max_tokens!==16 || payload.messages[0].content!=='Reply with OK.' || payload.stream!==false) {
+            res.writeHead(400).end(); return;
+          }
+          res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({model:req.headers.authorization==='Bearer alias-fixture'?'other/model':payload.model,
+            choices:[{message:{role:'assistant',content:'OK'}}]}));
+        });
+        return;
+      }
       if (req.url !== '/jwks') { res.writeHead(404).end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ keys: [identityKey] }));
     });
@@ -1152,10 +1166,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
       await verifyConfigurationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
         origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
-        bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl);
+        bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert);
       await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
         platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
-        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl });
+        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl });
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
           certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });

@@ -51,7 +51,7 @@ const fixtureRelease:RuntimeRelease={
     passed:['new_session','files','reliable_stop']}],
 };
 const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
-  | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
+  | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
@@ -105,6 +105,18 @@ const api: Pick<DesktopInterface, 'listRuntimeReleases' | 'readSessionCapabiliti
   },
   readDeploymentConfiguration: async () => authorized ? { ok: true, configuration: { ...head } } : denied,
   listDeploymentConfigurationOptions: async () => authorized ? { ok: true, options: approved ? [option] : [], nextCursor: null } : denied,
+  requestModelCheck: async (project,deployment,id,revision) => {
+    if (project!==projectId || deployment!==deploymentId || revision!==head.revision || id!==head.draft?.option_id)
+      throw Error('invalid verification scope');
+    const check = {id:crypto.randomUUID(),option_id:id,revision,started_at:new Date().toISOString(),
+      status:'pending' as const,valid_until:null};
+    head={...head,model_check:check};
+    setTimeout(()=>{
+      if (head.model_check?.id===check.id) head={...head,model_check:{...check,status:'passed',
+        valid_until:new Date(Date.now()+600000).toISOString()}};
+    },100);
+    return {ok:true,check};
+  },
   saveDeploymentDraft: async (project, deployment, id, revision) => {
     if (project !== projectId || deployment !== deploymentId || id !== option.option_id || revision !== 0) throw new Error('unexpected draft');
     writes.push('draft');
@@ -147,6 +159,13 @@ function click(label: string) {
   if (!button || button.disabled) throw new Error('Missing enabled button: ' + label);
   button.click();
 }
+async function verifyModel() {
+  const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布已保存草稿');
+  if (!publish()?.disabled) throw Error('unverified publication enabled');
+  click('测试草稿模型连接');
+  await until('model check pending',()=>textIncludes('正在验证模型') && !!publish()?.disabled);
+  await until('checked draft enables publish',()=>textIncludes('模型连接验证通过') && publish()?.disabled===false);
+}
 async function run() {
   await until('configuration control mounted', () => !!root.querySelector('details > summary'));
   root.querySelector<HTMLElement>('details > summary')!.click();
@@ -157,6 +176,7 @@ async function run() {
   await until('approved option selected', () => textIncludes(option.execution_target_id));
   click('保存草稿');
   await until('saved draft', () => textIncludes('草稿保存已确认。'));
+  await verifyModel();
   click('发布已保存草稿');
   await until('uncertain publication and live state', () => textIncludes('重试上次操作') && textIncludes('当前版本正在等待执行绑定'));
   click('重试上次操作');
@@ -281,6 +301,7 @@ async function emptyProject() {
   await until('option selected',()=>textIncludes(option.execution_target_id));
   click('保存草稿');
   await until('new draft saved',()=>textIncludes('草稿保存已确认。'));
+  await verifyModel();
   click('发布已保存草稿');
   await choose(member);
   await until('first grant enabled',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='授权并准备实例' && !b.disabled));

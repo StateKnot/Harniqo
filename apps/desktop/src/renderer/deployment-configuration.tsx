@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageButtons, usePages } from './directory-pages';
 import { PreparationPanel } from './deployment-preparations';
-import type { DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
+import type { ModelCheck, DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
 type Props = { newlyCreated?: boolean; projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
 type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: string | null };
-type Command = { retire?: string; option?: string; revision: number; key: string };
+type Command = { check?: string; retire?: string; option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 const messages: Record<string, string> = {
+  model_check_required: '发布前请重新测试已保存草稿的模型连接。',
+  quota_exceeded: '项目每分钟最多测试 10 次，请稍后再试。',
   capability_unsupported: '缺少可用的发行包或必需能力证据。请在运行时目录核对版本、镜像和运行方式，或联系管理员。',
   configuration_unavailable: '此部署未提供配置管理接口。',
   configuration_revision_changed: '配置已由其他操作更新。请核对当前版本后再操作。',
@@ -20,6 +22,19 @@ const messages: Record<string, string> = {
   user_action_required: '请点击按钮提交配置操作。',
 };
 const message = (error: string) => messages[error] ?? '配置发生变化，请刷新后重试。';
+
+const outcomes: Record<ModelCheck['status'],string> = {
+  pending: '正在验证模型和凭据，请稍候…',
+  timeout: '验证超时。请检查执行主机或模型网关，先前请求可能已计费。',
+  expired: '验证已失效，请重新测试。',
+  credential_rejected: '供应商拒绝凭据，请核对模型权限和凭据引用。',
+  model_mismatch: '回复中的模型与草稿不一致，请核对路由。',
+  invalid_response: '未收到有效的模型回复，请核对接口与模型设置。',
+  route_unavailable: '执行端缺少可用的模型路由或凭据。',
+  unreachable: '模型请求未完成，请核对执行端网络和供应商状态。',
+  throttled: '供应商限制了请求频率，请稍后再试。',
+  passed: '模型连接验证通过。',
+};
 
 function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   const { limits } = option;
@@ -122,9 +137,11 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     const turn = ++ticket.current;
     setBusy(true);
     setNotice('');
-    let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration }> | undefined;
+    let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration } | { check: ModelCheck }> | undefined;
     if (command) {
-      receipt = await (command.retire
+      receipt = await (command.check
+        ? window.harniqo.requestModelCheck(projectId, deploymentId, command.check, command.revision, command.key)
+        : command.retire
         ? window.harniqo.retireConfigurationOption(projectId, deploymentId, command.retire, command.revision, command.key)
         : command.option
         ? window.harniqo.saveDeploymentDraft(projectId, deploymentId, command.option, command.revision, command.key)
@@ -153,12 +170,12 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       const uncertain = !receipt.ok && (receipt.error === 'business_unavailable' || receipt.error === 'invalid_workbench_response');
       setPending(uncertain ? command : undefined);
       setNotice(uncertain ? '操作回执未确认。可使用原操作编号重试。' : !receipt.ok ? message(receipt.error)
-        : command.retire ? '配置组合已弃用。' : command.option ? '草稿保存已确认。' : '发布已确认。');
+        : command.check ? '测试请求已受理。' : command.retire ? '配置组合已弃用。' : command.option ? '草稿保存已确认。' : '发布已确认。');
     }
     if (configuration.ok && (current?.published?.deployment_revision_id !== configuration.configuration.published?.deployment_revision_id
       || (current !== undefined && current.binding_status !== configuration.configuration.binding_status))) {
       onPublished();
-    } else if (command && !command.option && !command.retire && receipt?.ok && !configuration.ok) {
+    } else if (command && !command.check && !command.option && !command.retire && receipt?.ok && !configuration.ok) {
       onPublished();
     }
   }
@@ -167,6 +184,33 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     void synchronize([undefined]);
     return () => { ticket.current++; working.current = false; };
   }, [projectId, deploymentId]);
+
+  const check = current?.model_check;
+  const [now, setNow] = useState(Date.now);
+  const expires = check?.valid_until ? Date.parse(check.valid_until) : 0;
+  const status = check?.status === 'passed' && expires <= now ? 'expired' : check?.status;
+  useEffect(() => {
+    if (check?.status !== 'passed') return;
+    setNow(Date.now());
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expires - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [check, expires]);
+  useEffect(() => {
+    if (busy || check?.status !== 'pending') return;
+    let active = true;
+    const turn = ticket.current;
+    const timer = setTimeout(async () => {
+      const next = await window.harniqo.readDeploymentConfiguration(projectId, deploymentId).catch(unavailable);
+      if (!active || turn !== ticket.current) return;
+      if (!next.ok && next.error === 'access_denied') { onPublished(); onLost(); return; }
+      if (next.ok && next.configuration.revision !== current?.revision) {
+        void synchronize(cursors);
+        return;
+      }
+      setHead(next);
+    }, 1500);
+    return () => { active = false; clearTimeout(timer); };
+  }, [check, busy, projectId, deploymentId, current?.revision]);
 
   const published = current?.published;
   const draft = current?.draft;
@@ -200,6 +244,15 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       <h5>配置草稿</h5>
       <p>当前编辑版本 {current.revision}</p>
       {draft ? <details><summary>已保存草稿 · {draft.model}</summary><OptionFacts option={draft} /></details> : <p>尚未保存草稿。</p>}
+      {draft && <section aria-label="草稿模型验证">
+        <p>测试 {draft.model} 会向供应商发送一次固定短指令，最多请求 16 个输出 token，可能产生费用。不会发送工作区内容。</p>
+        <button type="button" disabled={busy || !!pending || status === 'pending' || (!!selection && selection !== draft.option_id)}
+          onClick={() => void synchronize(cursors, { check: draft.option_id, revision: current.revision, key: crypto.randomUUID() })}>
+          测试草稿模型连接
+        </button>
+        <p role="status">{status ? outcomes[status] : '发布前须验证此草稿的模型连接。'}
+          {status === 'passed' && <> 有效至 {new Date(expires).toLocaleString()}。发布时还会核对运行时能力。</>}</p>
+      </section>}
       {page && !page.ok && <p role="alert">{message(page.error)}</p>}
       {page?.ok && <>
         {!page.options.length && cursors.length===1 && <p role="status">此项目暂无可用配置。请管理员为项目批准 Hermes 模型、执行目标和预算，再刷新配置。</p>}
@@ -221,7 +274,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       <div className="workbench-history-pages">
         <button type="button" disabled={busy || !!pending || !selected || selected.option_id === draft?.option_id}
           onClick={() => selected && void synchronize(cursors, { option: selected.option_id, revision: current.revision, key: crypto.randomUUID() })}>保存草稿</button>
-        <button type="button" disabled={busy || !!pending || !draft || (!!selection && selection !== draft.option_id) || draft.option_id === published?.option.option_id}
+        <button type="button" disabled={busy || !!pending || status !== 'passed' || !draft || (!!selection && selection !== draft.option_id) || draft.option_id === published?.option.option_id}
           onClick={() => void synchronize(cursors, { revision: current.revision, key: crypto.randomUUID() })}>发布已保存草稿</button>
       </div>
     </>}

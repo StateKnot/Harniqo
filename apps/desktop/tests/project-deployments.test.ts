@@ -326,3 +326,31 @@ test('configuration history pins the deployment, filters raw data and rejects st
   assert.ok((await client.retireConfiguration(first,firstDeployment,option.option_id,4,key)).ok);
   client.close();
 });
+
+test('model checks bind to the saved option and revision and strip provider data from both receipts and polling',async()=>{
+  const report={id:randomUUID(),option_id:option.option_id,revision:1,status:'passed',
+    started_at:'2026-12-21T01:00:00Z',valid_until:'2026-12-21T01:10:08Z'};
+  const key=randomUUID();
+  let wrong=true;
+  const client=configuredManager((path,init)=>{
+    const raw={...report,revision:wrong?2:1,upstream:'private'};
+    if (path==='') return Response.json({...emptyConfiguration,revision:1,draft:option,model_check:raw});
+    if (path==='/revisions') return Response.json({code:'MODEL_CHECK_REQUIRED'},{status:409});
+    assert.equal(path,'/checks');
+    assert.equal(init.method,'POST');
+    assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+    assert.deepEqual(JSON.parse(String(init.body)),{option_id:option.option_id,expected_revision:1});
+    return Response.json(raw);
+  });
+  const request=()=>client.requestModelCheck(first,firstDeployment,option.option_id,1,key);
+  const read=()=>client.readConfiguration(first,firstDeployment);
+  assert.deepEqual(await request(),{ok:false,error:'access_denied'});
+  await selectManagementPage(client);
+  assert.deepEqual(await request(),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await read(),{ok:false,error:'invalid_workbench_response'});
+  wrong=false;
+  assert.deepEqual(await request(),{ok:true,check:report});
+  assert.deepEqual(await read(),{ok:true,configuration:{...emptyConfiguration,revision:1,draft:option,model_check:report}});
+  assert.deepEqual(await client.publishConfiguration(first,firstDeployment,1,key),{ok:false,error:'model_check_required'});
+  client.close();
+});
