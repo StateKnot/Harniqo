@@ -371,7 +371,9 @@
 
 **M1-08 身份、部署配置和授权变更审计。父任务 IMPLEMENTED。** [桌面组织与项目审计](../../apps/desktop/README.md#review-access-and-configuration-changes)按权限分页展示操作人、时间、对象和变更前后值。迁移 126 与原操作同事务，17 类事件仅保留指定字段。结合[请求与后台执行诊断](../operations/m108-command-diagnostics-2026-12-22.json)、监控和日志保留模板完成开发。[开发记录](../operations/m108-access-changes-2026-12-22.json)
 
-**当前开发为 M2-07 核对并补齐 Hermes 原生附件读取与产物交付，确保客户端能从原任务追溯文件与执行尝试。**
+**M2-07 Hermes 原生附件与桌面产物交付。父任务 IMPLEMENTED。** [Hermes 读取工具](../../deploy/qualification/hermes/entrypoint.py)按完整字符分页并控制 JSON 大小。连接器、存储和[桌面产物列表](../../apps/desktop/README.md#运行产物)按 Unicode 码点核对名称。保留原名、Run 和 Attempt，本地不兼容的文件名在保存时建议使用 `download.bin`。结合前期快照上传、审批、Runner 发布和回收完成开发。[开发记录](../operations/m207-native-file-2026-12-22.json)
+
+**当前开发为 M2-03 核对 Hermes 声明的能力与真实执行入口，补齐原生会话、工具事件和不支持操作的错误反馈。**
 
 生产 VM 文件交付须在集中验收验证。Hermes 写产物工具目前单文件限制 2 MiB，支持 UTF-8 和 Base64 二进制。连接器与专用资源授权日志已支持超过 128 条历史后持续接单，旧回执按 Attempt 可查。M2-04 的 Linux 托管工作区须在指定环境执行冷启动、连续对话、故障恢复与清理验收。M2-08 的金额控制作用于新任务准入，已执行任务保留预留至真实对账。受管 VM 步数、输入预留、输出额度与客户端反馈须在更新镜像后集中验收。Linux 实装、真实存储、安装版、模型、隔离、大文件、故障和长期容量集中验收。
 
