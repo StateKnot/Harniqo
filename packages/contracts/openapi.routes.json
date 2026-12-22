@@ -7778,6 +7778,119 @@
         },
         "description": "Review the impact of revoking an approved model reference. Requires deployment management rights."
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/mcp-installations/{installation_id}/credential": {
+      "post": {
+        "operationId": "revokeMcpSecret",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reference status and enabled binding counts only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSecretInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Permanently withdraw all installations, member grants and configuration bindings using this exact project MCP credential version. Requires deployment management rights and the reviewed revision.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeMcpSecret"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "installation_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readMcpSecret",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reference status and enabled binding counts only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSecretInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Review the project-wide impact of withdrawing the credential version pinned to this MCP installation."
+      }
     }
   },
   "components": {

@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import {registerFixture} from '../workbench-store/runtime-catalog.integration.ts';
 import { applySchema } from '../release-schema.ts';
 import { registerWorkbench } from '../workbench-routes.ts';
+import { mcpSecretCurrent } from '../../../deploy/workbench/mcp.mjs';
 import { seedDatabase } from '../../../deploy/workbench/bootstrap.mjs';
 
 // Disposable PG cluster, no TCP listener. Caller provisions the runtime roles.
@@ -222,6 +223,87 @@ test('team API binds authority to the verified identity and a committed project 
     const listed=await resource(owner,projectUrl+'/deployments/'+dep+'/configuration/options');
     assert.deepEqual(listed.options.map(o=>o.option_id),[next]);
     assert.equal((await resource(owner,url.replace(ref,replacement))).revoked,false);
+  });
+  await t.test('MCP credential withdrawal spans installations and consent, scoped to one project and version',async()=>{
+    const ref=randomUUID(),endpoint=randomUUID(),other=randomUUID();
+    const directory='/v1/organizations/'+org+'/projects/'+project+'/mcp-installations';
+    const pathFor=id=>directory+'/'+id+'/credential';
+    async function install(version,pid=project) {
+      const hash=createHash('sha256').update(randomUUID()).digest('hex');
+      const doc={name:'lookup',version:'1.2.0',protocol:'2025-11-25',secret_ref:ref,secret_version:version,
+        route_sha256:'a'.repeat(64),endpoint_ref:endpoint,oauth_scopes:['reports.read'],
+        tools:[{name:'lookup',sha256:'b'.repeat(64)}],skills:[],manifest_sha256:hash};
+      const {rows}=await admin.query(`INSERT INTO harniqo.mcp_installations(organization_id,project_id,manifest_sha256,manifest)
+        VALUES($1,$2,$3,$4) RETURNING installation_id`,[org,pid,hash,doc]);
+      return {installation_id:rows[0].installation_id,manifest_sha256:hash,name:doc.name,version:doc.version,tools:['lookup']};
+    }
+    const a=await install(1),b=await install(1),c=await install(2),remote=await install(1,other);
+    const url=pathFor(a.installation_id),urlB=pathFor(b.installation_id),urlC=pathFor(c.installation_id);
+    await resource(member,url,403);
+    await resource(owner,pathFor(remote.installation_id),404);
+    await resource(owner,url.replace(project,other),403);
+    const current=(version,pid=project)=>mcpSecretCurrent(admin,org,pid,ref,version);
+    assert.equal(await current(1),true);
+    const enabled=async pin=>(await admin.query('SELECT harniqo.active_mcp_pins($1,$2,$3,null) AS ok',
+      [org,project,JSON.stringify([pin])])).rows[0].ok;
+    assert.equal(await enabled(b),true);
+    async function configure(pin) {
+      const id=randomUUID();
+      await admin.query(`INSERT INTO harniqo.deployment_configuration_options
+        (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
+          image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes,tool_policy,mcp)
+        VALUES($1,$2,$3,$4,$5,$6,gen_random_uuid(),$7,'fixture',gen_random_uuid(),gen_random_uuid(),$8,1,512,1024,60,1024,$9,$10)`,
+        [org,project,seed.profile.deploymentId,id,seed.profile.executionTargetId,seed.profile.harnessReleaseId,
+          'sha256:'+'b'.repeat(64),seed.profile.budgetPolicyId,{read_inputs:true,write_output:'disabled',clarify:false},JSON.stringify([pin])]);
+      await admin.query(`INSERT INTO harniqo.project_configuration_templates(organization_id,project_id,option_id,snapshot)
+        SELECT organization_id,project_id,option_id,harniqo.configuration_option_snapshot(o)
+        FROM harniqo.deployment_configuration_options o WHERE option_id=$1`,[id]);
+      return id;
+    }
+    const old=await configure(a),fresh=await configure(c);
+    const initial=await resource(owner,url);
+    const grant=async pin=>{
+      const id=randomUUID();
+      await admin.query(`INSERT INTO harniqo.mcp_member_grants
+        (grant_id,organization_id,project_id,principal_id,deployment_revision_id,installation_id) VALUES($1,$2,$3,$4,$5,$6)`,
+        [id,org,project,member,seed.profile.deploymentRevisionId,pin.installation_id]);
+      return id;
+    };
+    const oldGrant=await grant(b),freshGrant=await grant(c),pending=randomUUID();
+    await admin.query(`INSERT INTO harniqo.mcp_consent_tickets(ticket,organization_id,project_id,principal_id,
+      session_id,deployment_revision_id,installation_id,challenge) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [pending,org,project,owner,seed.profile.sessionId,seed.profile.deploymentRevisionId,a.installation_id,'a'.repeat(43)]);
+    await resource(owner,url,409,{expected_revision:initial.revision});
+    const info=await resource(owner,url);
+    assert.deepEqual(info,{secret_ref:ref,secret_version:1,revoked:false,installations:2,grants:1,options:1,
+      deployments:1,templates:1,revision:info.revision});
+    const body={expected_revision:info.revision},key=randomUUID();
+    await resource(member,url,403,body);
+    await resource(owner,url,400,{...body,token:'forbidden'});
+    await resource(owner,urlC,409,body);
+    const receipts=await Promise.all([1,2].map(()=>resource(owner,url,200,body,key)));
+    const gone=receipts[0];
+    assert.deepEqual(receipts[1],gone);
+    assert.deepEqual(gone,{secret_ref:ref,secret_version:1,revoked:true,installations:0,grants:0,options:0,
+      deployments:0,templates:0,revision:gone.revision});
+    assert.deepEqual(await resource(owner,urlB),gone);
+    await resource(owner,urlB,409,body,key);
+    assert.equal(await current(1),false);
+    assert.equal(await current(1,other),true);
+    assert.equal(await current(2),true);
+    assert.equal(await enabled(a),false);
+    assert.equal(await enabled(b),false);
+    assert.equal(await enabled(c),true);
+    const next=await resource(owner,urlC);
+    assert.deepEqual([next.revoked,next.installations,next.grants,next.templates,next.options],[false,1,1,1,1]);
+    const rows=(await resource(owner,directory)).installations;
+    assert.deepEqual(rows.filter(r=>!r.revoked_at).map(r=>r.installation_id),[c.installation_id]);
+    assert.deepEqual((await admin.query(`SELECT ticket,cleanup_after IS NOT NULL AS cleanup FROM harniqo.mcp_consent_tickets
+      WHERE ticket=ANY($1::uuid[])`,[[oldGrant,freshGrant,pending]])).rows,[{ticket:oldGrant,cleanup:true}]);
+    assert.deepEqual((await admin.query(`SELECT option_id FROM harniqo.deployment_configuration_options
+      WHERE enabled AND option_id=ANY($1::uuid[])`,[[old,fresh]])).rows,[{option_id:fresh}]);
+    await assert.rejects(install(1),{code:'HQ123'});
+    await assert.rejects(configure(a),{code:'HQ051'});
   });
   const shared=(await resource(member,tasks)).items[0];
   assert.equal(shared?.id,run,'a project member should see the submitted task');

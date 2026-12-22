@@ -104,3 +104,16 @@ export function deploymentRollout(db: Kysely<unknown>, scope: ProjectPrincipal, 
     return result;
   });
 }
+
+export function manageMcpSecret(db: Kysely<unknown>, scope: ProjectPrincipal, installation: string,
+  change?: { key:string; revision:string }) {
+  return inScope(db, scope, async tx => {
+    const {rows}=await sql<{result:{error:RunStoreError['code']} | {secret_ref:string;secret_version:number;
+      revoked:boolean;revision:string;installations:number;grants:number;deployments:number;templates:number;options:number}}>`
+      SELECT harniqo.manage_mcp_secret(${scope.projectId}::uuid,${installation}::uuid,
+        ${change?.key ?? null},${change?.revision ?? null}) AS result`.execute(tx);
+    const result=rows[0]!.result;
+    if ('error' in result) throw new RunStoreError(result.error);
+    return result;
+  });
+}

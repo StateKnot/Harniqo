@@ -517,9 +517,18 @@ test('MCP installation rechecks scoped credentials, paged descriptors and server
   const binding={organization_id:org, project_id:project, endpoint_ref:randomUUID(), secret_ref:randomUUID(),
     secret_version:1, url:'https://localhost:'+port+'/mcp', ca:ca.toString(), private_addresses:['127.0.0.1','::1'], token:'test-only'};
   const spec={name:'reports',version:'1.0.0',credential_file:'private',skills:[]};
+  let valid=true;
   const inspect=(specification:object, credential=binding, preview=false) =>
-    verifyInstallation(org,project,'spec',async (file:string) => JSON.stringify(file==='spec' ? specification : credential),preview);
+    verifyInstallation(org,project,'spec',async (file:string) => JSON.stringify(file==='spec' ? specification : credential),preview,
+      async (...scope:unknown[])=>{
+        assert.deepEqual(scope,[org,project,binding.secret_ref,credential.secret_version]);
+        return valid;
+      });
   const start=seen.length;
+  valid=false;
+  await assert.rejects(inspect(spec,binding,true));
+  assert.equal(seen.length,start);
+  valid=true;
   const preview=await inspect(spec,binding,true);
   assert.deepEqual(preview.tools.map((t:{name:string})=>t.name),['export','lookup']);
   const pin=preview.tools[1];

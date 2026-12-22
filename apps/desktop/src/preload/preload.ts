@@ -10,6 +10,7 @@ const loginChangedChannel: typeof import('../shared/interface').LOGIN_CHANGED_CH
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 const createProjectDeploymentChannel: typeof import('../shared/interface').CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
+const mcpSecretChannel: typeof import('../shared/interface').MCP_SECRET_CHANNEL = 'harniqo:mcp-secret';
 const mcpInstallationsChannel: typeof import('../shared/interface').LIST_MCP_INSTALLATIONS_CHANNEL = 'harniqo:list-mcp-installations';
 const projectDeploymentsChannel: typeof import('../shared/interface').LIST_PROJECT_DEPLOYMENTS_CHANNEL = 'harniqo:list-project-deployments';
 const readDeploymentConfigurationChannel: typeof import('../shared/interface').READ_DEPLOYMENT_CONFIGURATION_CHANNEL = 'harniqo:read-deployment-configuration';
@@ -99,6 +100,10 @@ const desktop: DesktopInterface = Object.freeze({
   createProjectDeployment: async (projectId: string, name: string, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(createProjectDeploymentChannel, projectId, name, key);
+  },
+  mcpSecret: async (projectId:string,target:import('../shared/interface').McpSecretTarget,change?:{key:string;revision:string}) => {
+    if (change!==undefined && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(mcpSecretChannel,projectId,target,change);
   },
   listMcpInstallations: (projectId: string, cursor?: string) => ipcRenderer.invoke(mcpInstallationsChannel, projectId, cursor),
   listProjectDeployments: (projectId: string, cursor?: string) => ipcRenderer.invoke(projectDeploymentsChannel, projectId, cursor),

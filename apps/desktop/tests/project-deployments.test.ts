@@ -540,3 +540,36 @@ test('model reference only sends revision, rejects returned keys, stale edits an
   const done=await change();
   assert.ok(done.ok && done.secret.revoked);
 });
+
+test('MCP withdrawal binds installation, project and version and exposes no grant details',async()=>{
+  const target={installation_id:randomUUID(),secret_ref:randomUUID(),secret_version:4};
+  const change={key:randomUUID(),revision:'f'.repeat(64)};
+  const info={secret_ref:target.secret_ref,secret_version:4,revoked:false,installations:2,grants:3,
+    templates:0,deployments:2,options:3,revision:change.revision};
+  let calls=0;
+  const client=fixture((url,init)=>{
+    if (url.pathname===projectsPath) return catalog([projectRow(first)]);
+    assert.equal(url.pathname,`/v1/organizations/${org}/projects/${first}/mcp-installations/${target.installation_id}/credential`);
+    calls++;
+    if (calls===1) return Response.json({...info,token:'invalid'});
+    if (calls===2) return Response.json({...info,secret_version:5});
+    if (calls===3) return Response.json(info);
+    assert.equal(init.method,'POST');
+    assert.equal(new Headers(init.headers).get('idempotency-key'),change.key);
+    assert.deepEqual(JSON.parse(String(init.body)),{expected_revision:change.revision});
+    if (calls===4) return Response.json({code:'REVISION_CONFLICT'},{status:409});
+    return Response.json({...info,revoked:true,installations:0,grants:0,deployments:0,options:0});
+  });
+  const denied={ok:false,error:'access_denied'};
+  assert.deepEqual(await client.mcpSecret(first,target),denied);
+  assert.ok((await client.managementProjects(undefined)).ok);
+  assert.deepEqual(await client.mcpSecret(second,target),denied);
+  assert.equal((await client.mcpSecret(first,{...target,secret_version:0})).ok,false);
+  assert.equal((await client.mcpSecret(first,target,{...change,token:'invalid'})).ok,false);
+  assert.equal(calls,0);
+  for(let i=0;i<2;i++) assert.deepEqual(await client.mcpSecret(first,target),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await client.mcpSecret(first,target),{ok:true,secret:info});
+  assert.deepEqual(await client.mcpSecret(first,target,change),{ok:false,error:'configuration_revision_changed'});
+  const result=await client.mcpSecret(first,target,change);
+  assert.ok(result.ok && result.secret.revoked);
+});

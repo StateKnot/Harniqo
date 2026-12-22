@@ -356,10 +356,24 @@ async function emptyProject() {
   let createKey='',firstGrants=0;
   const externalId=crypto.randomUUID(),releaseId=crypto.randomUUID(),pin=crypto.randomUUID();
   let external=true,unreleased=1;
+  const installation=crypto.randomUUID();
+  let versionRevoked=false,revokeKey='';
   const extra:Partial<DesktopInterface>={
     listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
+    mcpSecret:async (project,target,change)=>{
+      if (project!==projectId || target.installation_id!==installation || target.secret_ref!==option.secret_ref ||
+        target.secret_version!==7) throw Error('MCP target');
+      if (change) {
+        if (change.revision!=='f'.repeat(64) || !change.key) throw Error('MCP review');
+        if (!revokeKey) { revokeKey=change.key; return {ok:false,error:'business_unavailable'}; }
+        if (revokeKey!==change.key) throw Error('replaced uncertain key');
+        versionRevoked=true;
+      }
+      return {ok:true,secret:{secret_ref:option.secret_ref,secret_version:7,revoked:versionRevoked,
+        installations:versionRevoked?0:2,grants:versionRevoked?0:3,options:0,templates:0,deployments:0,revision:'f'.repeat(64)}};
+    },
     listMcpInstallations:async()=>({ok:true,nextCursor:null,installations:[{
-      installation_id:crypto.randomUUID(),name:'fixture-mcp',oauth_scopes:['reports.read'],version:'1.0.0',protocol:'2025-11-25',
+      installation_id:installation,name:'fixture-mcp',oauth_scopes:['reports.read'],version:'1.0.0',protocol:'2025-11-25',
       endpoint_ref:option.endpoint_ref,secret_ref:option.secret_ref,secret_version:7,route_sha256:'b'.repeat(64),
       manifest_sha256:'a'.repeat(64),tools:[{name:'lookup',sha256:'a'.repeat(64)}],skills:option.skills!,
       verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
@@ -422,8 +436,21 @@ async function emptyProject() {
   const directory = [...root.querySelectorAll('summary')].find(s=>s.textContent==='MCP 服务与工具')!;
   directory.click();
   await until('revoked MCP',()=>textIncludes('已撤销') && textIncludes('lookup') && textIncludes('单独授权 OAuth · reports.read'));
-  directory.parentElement!.querySelector<HTMLElement>('details summary')!.click();
-  await until('MCP dependencies',()=>textIncludes('outline@1.2.0') && textIncludes('版本 7'));
+  const details=directory.parentElement!.querySelector<HTMLDetailsElement>('article details')!;
+  details.querySelector('summary')!.click();
+  await until('MCP dependencies',()=>details.open && details.innerText.includes('outline@1.2.0') && details.innerText.includes('版本 7'));
+  click('查看凭据版本 7 的影响范围');
+  await until('shared credential preview',()=>directory.parentElement!.innerText.includes('涉及 2 个安装和 3 项成员授权'));
+  click('关闭影响范围');
+  await until('no MCP side effect',()=>!revokeKey && !textIncludes('确认永久撤销 MCP'));
+  click('查看凭据版本 7 的影响范围');
+  await until('review MCP version',()=>textIncludes('确认永久撤销 MCP 凭据版本 7'));
+  click('确认永久撤销 MCP 凭据版本 7');
+  await until('uncertain MCP write',()=>textIncludes('重试撤销版本 7'));
+  click('重试撤销版本 7 · '+option.secret_ref);
+  await until('retry without replacing key',()=>versionRevoked && textIncludes('已撤销 MCP 凭据') && textIncludes('查看凭据版本 7 的影响范围'));
+  click('查看凭据版本 7 的影响范围');
+  await until('withdrawn MCP version',()=>textIncludes('此凭据版本已永久撤销') && !textIncludes('确认永久撤销 MCP'));
   directory.click();
   await until('create form',()=>!!root.querySelector('.create-deployment input'));
   const input=root.querySelector<HTMLInputElement>('.create-deployment input')!;

@@ -11,7 +11,14 @@ function matches(value, pattern) {
   return typeof value === 'string' && pattern.test(value);
 }
 
-export async function verifyInstallation(org, project, source, privateText, preview) {
+export async function mcpSecretCurrent(client, org, project, ref, version) {
+  const {rows}=await client.query(`SELECT NOT EXISTS (SELECT FROM harniqo.mcp_secret_versions
+    WHERE (organization_id,project_id,secret_ref,secret_version)=($1,$2,$3,$4) AND revoked_at IS NOT NULL) AS allowed`,
+    [org,project,ref,version]);
+  return rows[0].allowed;
+}
+
+export async function verifyInstallation(org, project, source, privateText, preview, current) {
   const spec = JSON.parse(await privateText(source));
   if (!exact(spec, ['name','version','credential_file','skills', ...(preview ? [] : ['tools','route_sha256'])])
     || !matches(spec.name, /^[a-zA-Z0-9_@][a-zA-Z0-9_@./-]{0,95}$/u)
@@ -43,7 +50,7 @@ export async function verifyInstallation(org, project, source, privateText, prev
   const { endpoint_ref, secret_ref, secret_version } = file;
   const observed = await inspectMcp({ id:endpoint_ref, secretRef:secret_ref, origin:url.origin, path:url.pathname,
     privateAddressExceptions:file.private_addresses, ...(file.ca ? {ca:file.ca} : {}),
-    current:async () => true, token:async () => token }, { name, version });
+    current:() => current(org,project,secret_ref,secret_version), token:async () => token }, { name, version });
   if (!preview && spec.tools.some(t => !observed.tools.some(o => t.name === o.name && t.sha256 === o.sha256))) {
     throw Error('MCP_TOOL_CHANGED');
   }
@@ -64,7 +71,7 @@ export async function registerInstallation(client,org,project,manifest) {
   return {...rows[0],...manifest};
 }
 
-export async function manageMcp(args, privateText, transaction) {
+export async function manageMcp(args, privateText, transaction, read) {
   const [action,org,project,source] = args;
   if (args.length !== 4 || !matches(org,uuid) || !matches(project,uuid)) throw Error('INVALID_MCP_SCOPE');
   if (action === 'revoke' && matches(source,uuid)) {
@@ -78,7 +85,8 @@ export async function manageMcp(args, privateText, transaction) {
   }
   if (action !== 'inspect' && action !== 'install') throw Error('INVALID_MCP_ACTION');
   // Keep all external IO outside the database transaction. Preview never writes.
-  const manifest = await verifyInstallation(org,project,source,privateText,action === 'inspect');
+  const manifest = await verifyInstallation(org,project,source,privateText,action === 'inspect',
+    (...scope)=>read(client=>mcpSecretCurrent(client,...scope)));
   if (action === 'inspect') return console.log(JSON.stringify({ok:true,preview:manifest}));
   return transaction(client => registerInstallation(client,org,project,manifest));
 }

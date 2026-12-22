@@ -1,7 +1,7 @@
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState } from 'react';
 import type { DeploymentLifecycle } from '@harniqo/client/runtime';
-import type { ManagedDeployment, WorkspaceResult } from '../shared/interface';
+import type { ManagedDeployment, McpSecretTarget, McpSecretInfo, WorkspaceResult } from '../shared/interface';
 import { PageButtons, usePages, type Pages } from './directory-pages';
 import { DeploymentConfigurationPanel } from './deployment-configuration';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
@@ -162,7 +162,48 @@ function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { 
   </>;
 }
 
-function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => void }) {
+type McpReview = {target:McpSecretTarget;info:McpSecretInfo;key:string};
+
+function McpDirectory({ projectId, onLost, onRevoked }: { projectId:string; onLost:()=>void; onRevoked:()=>void }) {
+  const [review,setReview]=useState<McpReview>();
+  const [pending,setPending]=useState<McpReview>();
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const working=useRef(false);
+  const activeProject=useRef(true);
+  useEffect(()=>{
+    activeProject.current=true;
+    return ()=>{activeProject.current=false;};
+  },[]);
+
+  async function inspect(target:McpSecretTarget,confirmed?:McpReview) {
+    if (working.current) return;
+    working.current=true;
+    setBusy(true);
+    setNotice('');
+    setReview(undefined);
+    const change=confirmed ? {key:confirmed.key,revision:confirmed.info.revision} : undefined;
+    const result=await window.harniqo.mcpSecret(projectId,target,change).catch(unavailable);
+    if (!activeProject.current) return;
+    working.current=false;
+    setBusy(false);
+    setPending(undefined);
+    if (!result.ok) {
+      if (result.error==='access_denied') { onLost(); return; }
+      if (confirmed && (result.error==='business_unavailable' || result.error==='invalid_workbench_response')) {
+        setPending(confirmed);
+        setNotice('撤销结果未确认。请使用原操作编号重试，或刷新目录核对凭据状态。');
+      } else if (result.error==='configuration_revision_changed') {
+        setNotice('安装、配置或成员授权发生变化。请重新查看影响范围后确认。');
+        pages.reload();
+      } else setNotice('无法核对 MCP 凭据，请刷新目录后重试。');
+    } else if (confirmed) {
+      setNotice('已撤销 MCP 凭据 '+target.secret_ref+' 的版本 '+target.secret_version+'。');
+      pages.reload();
+      onRevoked();
+    } else setReview({target,info:result.secret,key:crypto.randomUUID()});
+  }
+
   const pages = usePages();
   const [page, setPage] = useState<Awaited<ReturnType<typeof window.harniqo.listMcpInstallations>>>();
   const [open, setOpen] = useState(false);
@@ -172,6 +213,7 @@ function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => 
     setPage(undefined);
     if (!open) return;
     let active = true;
+    setReview(undefined);
     void window.harniqo.listMcpInstallations(projectId, pages.cursor ?? undefined).catch(unavailable).then(result => {
       if (!active) return;
       if (!result.ok && result.error === 'access_denied') lost.current();
@@ -182,8 +224,13 @@ function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => 
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>MCP 服务与工具</summary>
     {open && <>
-      <p>此处显示项目安装记录。安装不会自动向会话授予工具权限。</p>
-      <button type="button" onClick={pages.reload}>刷新 MCP 目录</button>
+      <p>轮换时先安装新凭据版本，在部署运行配置中核对新安装 ID 并切换版本。确认成员重新授权后，再撤销旧版本。</p>
+      <button type="button" disabled={busy} onClick={()=>{setPending(undefined);setNotice('');pages.reload();}}>刷新 MCP 目录</button>
+      {busy && <p role="status">正在核对 MCP 凭据…</p>}
+      {notice && <p role="status">{notice}</p>}
+      {pending && <button type="button" disabled={busy} onClick={()=>void inspect(pending.target,pending)}>
+        重试撤销版本 {pending.target.secret_version} · {pending.target.secret_ref}
+      </button>}
       {!page && <p role="status">正在读取安装记录…</p>}
       {page && !page.ok && <p role="alert">无法读取安装记录，请检查平台版本和项目权限后刷新。</p>}
       {page?.ok && <>
@@ -208,8 +255,21 @@ function McpDirectory({ projectId, onLost }: { projectId: string; onLost: () => 
               <dt>清单 SHA-256</dt><dd><code>{row.manifest_sha256}</code></dd>
             </dl>
           </details>
+          <button type="button" disabled={busy || !!pending} onClick={()=>void inspect({
+            installation_id:row.installation_id,secret_ref:row.secret_ref,secret_version:row.secret_version
+          })}>查看凭据版本 {row.secret_version} 的影响范围</button>
+          {review?.target.installation_id===row.installation_id && <section aria-label="MCP 凭据影响范围">
+            <p>凭据 <code>{row.secret_ref}</code> · 版本 {row.secret_version}</p>
+            {review.info.revoked ? <p role="status">此凭据版本已永久撤销。</p> : <>
+              <p>涉及 {review.info.installations} 个安装和 {review.info.grants} 项成员授权，关联 {review.info.deployments} 个部署、
+                {review.info.options} 个可用组合和 {review.info.templates} 个模板。</p>
+              <p role="alert">撤销将永久停用本项目使用该版本的安装和配置，可能中断运行中的任务。其他凭据版本保留。已发往服务的操作无法撤回。</p>
+              <button type="button" disabled={busy} onClick={()=>void inspect(review.target,review)}>确认永久撤销 MCP 凭据版本 {row.secret_version}</button>
+            </>}
+            <button type="button" disabled={busy} onClick={()=>setReview(undefined)}>关闭影响范围</button>
+          </section>}
         </article>)}
-        <PageButtons pages={pages} next={page.nextCursor} />
+        {!busy && !pending && <PageButtons pages={pages} next={page.nextCursor} />}
       </>}
     </>}
   </details>;
@@ -220,7 +280,7 @@ function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string;
   return <section aria-label="项目部署">
     <div className="workbench-heading"><h4>项目部署</h4><button type="button" onClick={pages.reload}>刷新项目部署</button></div>
     <RetentionPanel key={id} projectId={id} />
-    <McpDirectory projectId={id} onLost={onLost} />
+    <McpDirectory projectId={id} onLost={onLost} onRevoked={()=>{pages.reload();onPublished();}} />
     <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} onPublished={onPublished} />
   </section>;
 }

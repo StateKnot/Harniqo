@@ -444,7 +444,8 @@ async function main() {
   if (seedPath === 'mcp') {
     stage = seedPath;
     const { manageMcp } = await import('./mcp.mjs');
-    return manageMcp(args, privateText, operation => withMigrator(directory, operation));
+    return manageMcp(args, privateText, operation => withMigrator(directory, operation),
+      operation => migratorTransaction(directory, operation));
   }
   if (seedPath === 'install-skill') {
     stage = seedPath;

@@ -183,6 +183,27 @@ function skillPins(values: unknown[]) {
   return skills;
 }
 
+function secretRequest(change:unknown) {
+  if (change===undefined) return;
+  const command=object(change);
+  if (Object.keys(command).length!==2 || typeof command.key!=='string' || !uuid.test(command.key)
+    || typeof command.revision!=='string' || !/^[a-f0-9]{64}$/u.test(command.revision))
+    throw new WorkbenchError('invalid_workbench_input');
+  return {method:'POST',headers:{'idempotency-key':command.key,'content-type':'application/json'},
+    body:JSON.stringify({expected_revision:command.revision})};
+}
+
+function secretInfo(row:Record<string,unknown>,ref:string,write:boolean,fields:6|9) {
+  if (Object.keys(row).length!==fields || row.secret_ref!==ref || typeof row.revoked!=='boolean' || (write && !row.revoked))
+    throw new WorkbenchError('invalid_workbench_response');
+  const options=configurationNumber(row.options,0),templates=configurationNumber(row.templates,0);
+  const deployments=configurationNumber(row.deployments,0,options);
+  if ((row.revoked && (options || templates)) || !!deployments!==!!options)
+    throw new WorkbenchError('invalid_workbench_response');
+  return {secret_ref:ref,revoked:row.revoked,deployments,options,templates,
+    revision:configurationText(row.revision,/^[a-f0-9]{64}$/u)};
+}
+
 function mcpInstallation(value: unknown): McpInstallation {
   const row = object(value);
   const verified_at = usageTime(row.verified_at);
@@ -1031,7 +1052,7 @@ export class DesktopWorkbench {
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('preparation_conflict');
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
-      if (problem.code==='REVISION_CONFLICT' && path.includes('/model-secrets/')) throw new WorkbenchError('configuration_revision_changed');
+      if (problem.code==='REVISION_CONFLICT' && (path.includes('/model-secrets/') || path.endsWith('/credential'))) throw new WorkbenchError('configuration_revision_changed');
       if (response.status === 409 && /\/configuration\//u.test(path)) {
         if (problem.code === 'MODEL_CHECK_REQUIRED') throw new WorkbenchError('model_check_required');
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('configuration_revision_changed');
@@ -1169,6 +1190,28 @@ export class DesktopWorkbench {
       this.signal.signal.throwIfAborted();
       this.projectScopes = scopes;
       return { projects, nextCursor };
+    });
+  }
+
+  mcpSecret(projectId:unknown,target:unknown,change?:unknown) {
+    return this.result(async ()=>{
+      const binding=object(target);
+      const {installation_id,secret_ref,secret_version}=binding;
+      if (typeof projectId!=='string' || !uuid.test(projectId) || Object.keys(binding).length!==3 ||
+        typeof installation_id!=='string' || !uuid.test(installation_id) || typeof secret_ref!=='string' || !uuid.test(secret_ref) ||
+        typeof secret_version!=='number' || !Number.isSafeInteger(secret_version) || secret_version<1)
+        throw new WorkbenchError('invalid_workbench_input');
+      const scope=this.projectScopes.get(projectId);
+      if (!scope) throw new WorkbenchError('access_denied');
+      const ticket=this.projectRead;
+      const row=object(await this.request(scope+'/mcp-installations/'+installation_id+'/credential',200,secretRequest(change)));
+      if (ticket!==this.projectRead || this.projectScopes.get(projectId)!==scope) throw new WorkbenchError('deployment_changed');
+      this.signal.signal.throwIfAborted();
+      const info=secretInfo(row,secret_ref,change!==undefined,9);
+      const installations=configurationNumber(row.installations,0),grants=configurationNumber(row.grants,0);
+      if (row.secret_version!==secret_version || (info.revoked && (installations || grants)))
+        throw new WorkbenchError('invalid_workbench_response');
+      return {secret:{...info,secret_version,installations,grants}};
     });
   }
 
@@ -1359,24 +1402,8 @@ export class DesktopWorkbench {
   modelSecret(projectId:unknown,deploymentId:unknown,ref:unknown,change?:unknown) {
     return this.withManagedDeployment(projectId,deploymentId,async (_path,_id,scope)=>{
       if (typeof ref!=='string' || !uuid.test(ref)) throw new WorkbenchError('invalid_workbench_input');
-      let init;
-      if (change!==undefined) {
-        const command=object(change);
-        if (Object.keys(command).length!==2 || typeof command.key!=='string' || !uuid.test(command.key)
-          || typeof command.revision!=='string' || !/^[a-f0-9]{64}$/u.test(command.revision))
-          throw new WorkbenchError('invalid_workbench_input');
-        init={method:'POST',headers:{'idempotency-key':command.key,'content-type':'application/json'},
-          body:JSON.stringify({expected_revision:command.revision})};
-      }
-      const row=object(await this.request(scope+'/model-secrets/'+ref,200,init));
-      if (Object.keys(row).length!==6 || row.secret_ref!==ref || typeof row.revoked!=='boolean' || (init && !row.revoked))
-        throw new WorkbenchError('invalid_workbench_response');
-      const options=configurationNumber(row.options,0),templates=configurationNumber(row.templates,0);
-      const deployments=configurationNumber(row.deployments,0,options);
-      if ((row.revoked && (options || templates)) || !!deployments!==!!options)
-        throw new WorkbenchError('invalid_workbench_response');
-      return {secret:{secret_ref:ref,revoked:row.revoked,deployments,options,templates,
-        revision:configurationText(row.revision,/^[a-f0-9]{64}$/u)}};
+      const row=object(await this.request(scope+'/model-secrets/'+ref,200,secretRequest(change)));
+      return {secret:secretInfo(row,ref,change!==undefined,6)};
     });
   }
 

@@ -34,7 +34,7 @@ import {
 } from './workbench-store/index.ts';
 import type { Principal, ProjectPrincipal, ReserveAndEnqueue, SubmitRun, StopRequest } from './workbench-store/index.ts';
 import { branchInputs, createBranch, listBranches, readBranch, type BranchRequest } from './workbench-store/session-branches.ts';
-import { deploymentRollout, readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
+import { deploymentRollout, readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations, manageMcpSecret } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
   manageModelSecret, requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
@@ -75,6 +75,7 @@ const validatePreset=contractValidator<PublishComparisonPreset>('PublishComparis
 const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string;origin?:ComparisonOrigin}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
+const validateRevokeMcpSecret = contractValidator<{expected_revision:string}>('RevokeMcpSecret');
 const validateRevokeModelSecret = contractValidator<{expected_revision:string}>('RevokeModelSecret');
 const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
@@ -115,6 +116,7 @@ const responseValidators = {
   ConfigurationHistoryPage: contractValidator('ConfigurationHistoryPage'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
   DeploymentProjectPage: contractValidator('DeploymentProjectPage'),
+  McpSecretInfo: contractValidator('McpSecretInfo'),
   McpInstallationPage: contractValidator('McpInstallationPage'),
   ProjectDeploymentPage: contractValidator('ProjectDeploymentPage'),
   ExperimentManifest:contractValidator('ExperimentManifest'),
@@ -697,6 +699,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
       const change=request.method==='POST'?{key:idempotencyKey(request),body:request.body}:undefined;
       return sendContract(reply,'UsageLimits',await usageLimits(db,scope,change));
+    }
+  });
+  server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({
+    method:['GET','POST'],url:projectRoute+'/mcp-installations/:installationId/credential',bodyLimit:4096,
+    async handler(request,reply) {
+      const scope=scopeFor(principal(request),request.params);
+      if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+      let change;
+      if (request.method==='POST') {
+        if (!validateRevokeMcpSecret(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+        change={key:idempotencyKey(request),revision:request.body.expected_revision};
+      }
+      return sendContract(reply,'McpSecretInfo',await manageMcpSecret(db,scope,identifier(request.params.installationId),change));
     }
   });
   server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({

@@ -472,6 +472,15 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp install "$ORG_ID" "$PROJECT_I
 node deploy/workbench/bootstrap.mjs "$PRIVATE" mcp revoke "$ORG_ID" "$PROJECT_ID" "$INSTALLATION_ID"
 ```
 
+### Rotate one project MCP credential version
+
+Apply the release schema through migration 123. Discovery and installation now check the project version before dispatching each protocol message. Even the preview command needs access to the site's migrator database.
+
+1. Provision a new version of the credential and preserve the previous version during migration. Inspect, approve and install the replacement tool set. Keep the original route projection available for pending OAuth cleanup.
+2. In **项目部署管理 → MCP 服务与工具**, match the version, installation ID, tool descriptors and required scopes with the new deployment option. Publish the replacement and confirm the new workspace is bound. Members using OAuth must consent to the new installation.
+3. On the old installation choose **查看凭据版本 … 的影响范围**. Review the counts across the entire project. A single installation may already be retired while another installation still uses its credential. Confirming withdrawal permanently disables all installations, combinations and templates linked to that credential version. This may interrupt active tasks. If the bindings have changed, inspect them again. A lost receipt can be retried with the original operation ID.
+4. Withdrawal invalidates member grants locally and queues their cleanup. Leave the old projection available until cleanup completes. Retire the service credential with its provider separately. Previously dispatched calls may still complete. A replacement version and credentials in other projects retain their own authorization.
+
 ### Bind MCP tools to a managed Hermes VM
 
 Apply migrations 068 and 069. Upgrade the control plane, model gateway, preparer, connector, guest and desktop together. Rebuild the Hermes image and VM base with the MCP launcher. Only register `mcp_tools` as supported on the verified Hermes `workspace_vm` release with passing evidence. Dedicated connectors have no broker for this operation.

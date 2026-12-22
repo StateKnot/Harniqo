@@ -15868,6 +15868,75 @@
         "key": "not-allowed"
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-McpSecretInfo",
+      "schema": "McpSecretInfo",
+      "valid": true,
+      "instance": {
+        "secret_ref": "00000000-0000-4000-8000-000000000001",
+        "secret_version": 7,
+        "revoked": false,
+        "deployments": 1,
+        "options": 2,
+        "templates": 2,
+        "installations": 3,
+        "grants": 2,
+        "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "id": "invalid-McpSecretInfo-token",
+      "schema": "McpSecretInfo",
+      "valid": false,
+      "instance": {
+        "secret_ref": "00000000-0000-4000-8000-000000000001",
+        "secret_version": 7,
+        "revoked": false,
+        "deployments": 1,
+        "options": 2,
+        "templates": 2,
+        "installations": 3,
+        "grants": 2,
+        "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "token": "forbidden"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RevokeMcpSecret",
+      "schema": "RevokeMcpSecret",
+      "valid": true,
+      "instance": {
+        "expected_revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "id": "invalid-RevokeMcpSecret-token",
+      "schema": "RevokeMcpSecret",
+      "valid": false,
+      "instance": {
+        "expected_revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "token": "forbidden"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "invalid-McpSecretInfo-zero",
+      "schema": "McpSecretInfo",
+      "valid": false,
+      "instance": {
+        "secret_ref": "00000000-0000-4000-8000-000000000001",
+        "secret_version": 0,
+        "revoked": false,
+        "deployments": 1,
+        "options": 2,
+        "templates": 2,
+        "installations": 3,
+        "grants": 2,
+        "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected_keyword": "minimum"
     }
   ]
 }
