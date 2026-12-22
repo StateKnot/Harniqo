@@ -1,6 +1,6 @@
 # Harniqo 开发任务清单
 
-进度更新：2026-12-22。原 67 项中，4 项已验收，53 项已实现待集中验收，5 项进行中，5 项待执行或待开发。仅 ACCEPTED 计入已验收。
+进度更新：2026-12-22。原 67 项中，4 项已验收，53 项已实现待集中验收，6 项进行中，4 项待执行或待开发。仅 ACCEPTED 计入已验收。
 
 计划基线见 [ROADMAP](ROADMAP.md)，实现设计见 [ARCHITECTURE](../architecture/ARCHITECTURE.md)，详细验收方法见 [ACCEPTANCE](ACCEPTANCE.md)，本轮脱敏结果见 [M0 执行证据索引](M0-RESULTS.md)。每行是后续开发与验收单元，可按实现需要继续拆成子任务；拆分不能删除原验收条件。交付物是否已存在及通过验收，以状态和对应证据为准。
 
@@ -12,7 +12,7 @@
 
 | 阶段 | 任务数 | 任务状态分布 | 正式验收前置门槛 |
 | --- | ---: | --- | --- |
-| M0 | 8 | 4 ACCEPTED，1 IMPLEMENTED，2 IN_PROGRESS，1 TODO | M0-01/03/04/06 完成；契约待冻结，生产执行准入与资源落实继续 |
+| M0 | 8 | 4 ACCEPTED，1 IMPLEMENTED，3 IN_PROGRESS | M0-01/03/04/06 完成；契约待冻结，生产执行准入与资源落实继续 |
 | M1 | 8 | 8 IMPLEMENTED | M1-01 工程、M1-06 身份发现和 M1-07 HTTP/HTTPS 环境探测已按[主线排程](MAINLINE.md)取得子项证据。M1 整体验收需通过 M0 基线 |
 | M2 | 8 | 8 IMPLEMENTED | M1 身份、存储、契约与 CI 通过 |
 | M3 | 7 | 7 IMPLEMENTED | M2 真实闭环通过 |
@@ -35,7 +35,7 @@
 | M0-05 | 执行隔离 | 验证 KVM/libvirt 权限、实际 VM 启停、网络、文件、镜像、资源限制和回收；确定控制面与执行面的实际部署位置 | 一种真实可用的隔离后端、验证报告、执行拓扑 | VM 内 Agent 无法访问宿主控制身份、Docker socket、管理网和其他组织数据；VM 故障可确认并回收；不能只检查设备存在 | IN_PROGRESS（封闭基线通过，前两轮 NIC 失败保留，第三轮 82 检查通过且精确临时策略已恢复。固定实例组期限/进程恢复、v2 实际 CPU/内存/swap 与 CPU 压力、有界 console、本地 SQLite 事件 spool 恢复/容量停止、显式 Host QEMU OOM 恢复、四操作本地 IPC 身份/ACL、专用稳定账号、跨 UID 服务上下文和 bootstrap API ACL 有子项证据。[Supervisor 满盘处理](../../deploy/runner/supervisor.md#full-state-volume)与[工作区挂载核对](../../deploy/runner/workspace-vm.md#check-workspace-isolation-before-admission)已接入，完整生产执行边界未验收） |
 | M0-06 | 开源与供应链 | 按已确定的 MIT 保留/补齐正式 LICENSE 与作者声明，清点拟复用代码、依赖、任务数据、图标、字体和二进制；形成版本策略 | MIT LICENSE、第三方来源清单、依赖基线与关键 ADR | 许可证覆盖拟分发范围；非商业/附加授权项目没有进入默认商用发行；无未经确认来源的拷贝 | ✅ 已开发完成（ACCEPTED，当前来源与依赖基线） |
 | M0-07 | 验收与资源 | 锁定正式支持 OS/架构/版本、原生 CI 与签名资源、目标并发、事件延迟、RPO/RTO、保留期、预算渠道和备份位置 | 验收基线、容量/SLO 表、外部资源阻塞表 | 所有阈值有数字、负载条件和验证方法；缺少签名、模型、存储或隔离资源时有明确解除条件；不假定 Ubuntu 可替代三端 | IN_PROGRESS（E79 已核主机和原生构建资源；仍需登记目标桌面、签名和独立备份资源） |
-| M0-08 | 排期与准入 | 汇总验证结果，锁定具体技术版本、首批模型与 Harness、主评测执行器试选方法；估算 67 项任务并识别关键路径 | 决策记录、更新后的本清单、投入与排期 | M0-01～07 有验收证据；关键可行性问题已解决；后续任务的负责人/工作面、前置条件和估时可执行 | TODO |
+| M0-08 | 排期与准入 | 汇总验证结果，锁定具体技术版本、首批模型与 Harness、主评测执行器试选方法；估算 67 项任务并识别关键路径 | 决策记录、更新后的本清单、投入与排期 | M0-01～07 有验收证据；关键可行性问题已解决；后续任务的负责人/工作面、前置条件和估时可执行 | IN_PROGRESS。已形成[67 项交付入口和投入估算](DELIVERY.md)。正式冻结依赖 M0-01～07 证据、资源和实际人员安排。 |
 
 ## M1：安全工程底座（8 项）
 
@@ -593,3 +593,5 @@
 | 2026-12-22 | M0-05 / Runner 状态库满时停止调度并保留未确认记录 | [状态库](../../apps/runner/supervisor/state.mjs)识别 SQLite 自动回滚和存储不足，[Supervisor](../../apps/runner/supervisor/service.mjs)停止调度和新续租，报告退出码 73。服务模板与[同目录恢复步骤](../../deploy/runner/supervisor.md#full-state-volume)已更新。 | **IN_PROGRESS。** macOS arm64、Node 24.22.1，Supervisor 和工作区 VM 10 项、评分 15 项通过。Python 3.12.13 两项单元模板检查通过。[开发记录](../operations/m005-supervisor-storage-2026-12-22.json) | M0-05 对照 AC-12 核对工作区 VM 模型出网与授权撤销、文件挂载和限额的实际调用路径，只修复原要求内的实现缺口。 |
 
 | 2026-12-22 | M0-05 / 工作区记忆和本地令牌挂载归属 | [Hermes 连接器](../../apps/runner/hermes-connector/configuration.ts)与[配置预检](../../deploy/workbench/managed-materialization.mjs)核对工作区、记忆目录和原生令牌的来源，拒绝重复挂载。[实机检查步骤](../../deploy/runner/workspace-vm.md#check-workspace-isolation-before-admission)串联网络、模型授权、文件、限额及回收。 | **IN_PROGRESS。** macOS arm64、Node 24.22.1 和 Python 3.12.13。控制面与连接器类型检查、5 项工作区回归、Guest 发行文件脱离源码树加载均通过。[开发记录](../operations/m005-workspace-bindings-2026-12-22.json) | M0-08 按原 67 项核对源码与开发依赖，准备逐项投入估算和关键路径。正式冻结仍以 M0-01～07 证据及资源齐备为前提。 |
+
+| 2026-12-22 | M0-08 / 逐项投入与交付入口草案 | [交付索引](DELIVERY.md)列出版本、模型、执行器试选、原 67 项的主责工作面、依赖、剩余人时估算及最长依赖链。 | **IN_PROGRESS。** macOS arm64 上按 Git 跟踪文件和原 BACKLOG 核对 67 个任务编号与名称、150 个链接、31 个 AC 编号。9 个阶段和逐项依赖无环。[开发记录](../operations/m008-delivery-index-2026-12-22.json) | M5-02 核对客户端选择不同 Harness 后，预检与实际独立工作区分配、单项取消和队列恢复是否一致。优先修复可阻断三候选并行比较的实现问题。 |

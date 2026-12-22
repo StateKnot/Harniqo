@@ -391,7 +391,9 @@
 
 **M0-05 工作区记忆和本地令牌挂载归属。父任务 IN_PROGRESS。** [Hermes 连接器](../../apps/runner/hermes-connector/configuration.ts)与[配置预检](../../deploy/workbench/managed-materialization.mjs)核对工作区、记忆目录和原生令牌的来源，拒绝重复挂载。[实机检查步骤](../../deploy/runner/workspace-vm.md#check-workspace-isolation-before-admission)串联网络、模型授权、文件、限额及回收。[开发记录](../operations/m005-workspace-bindings-2026-12-22.json)
 
-**当前开发为 M0-08 按原 67 项核对源码与开发依赖，准备逐项投入估算和关键路径。正式冻结仍以 M0-01～07 证据及资源齐备为前提。**
+**M0-08 逐项投入与交付入口草案。父任务 IN_PROGRESS。** [交付索引](DELIVERY.md)列出版本、模型、执行器试选、原 67 项的主责工作面、依赖、剩余人时估算及最长依赖链。[开发记录](../operations/m008-delivery-index-2026-12-22.json)
+
+**当前开发为 M5-02 核对客户端选择不同 Harness 后，预检与实际独立工作区分配、单项取消和队列恢复是否一致。优先修复可阻断三候选并行比较的实现问题。**
 
 生产 VM 文件交付须在集中验收验证。Hermes 写产物工具目前单文件限制 2 MiB，支持 UTF-8 和 Base64 二进制。连接器与专用资源授权日志已支持超过 128 条历史后持续接单，旧回执按 Attempt 可查。M2-04 的 Linux 托管工作区须在指定环境执行冷启动、连续对话、故障恢复与清理验收。M2-08 的金额控制作用于新任务准入，已执行任务保留预留至真实对账。受管 VM 步数、输入预留、输出额度与客户端反馈须在更新镜像后集中验收。Linux 实装、真实存储、安装版、模型、隔离、大文件、故障和长期容量集中验收。
 
