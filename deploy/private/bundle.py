@@ -96,7 +96,9 @@ def runtime(repo, revision, output, pnpm, offline):
     node_archive = repo / 'images/toolchains/node/v24.22.1' / (NODE + '.tar.xz')
     require(digest(node_archive) == NODE_SHA, 'unexpected Node archive')
     with tempfile.TemporaryDirectory(dir=output) as tmp:
-        root = Path(tmp)
+        # A detached builder can share images/private through a directory link.
+        # Compare resolved package links against the same physical staging root.
+        root = Path(tmp).resolve(strict=True)
         source = root / 'source.tar'
         run('git', 'archive', '--output', source, revision, '--', *SOURCES, cwd=repo)
         with tarfile.open(source) as archive:
