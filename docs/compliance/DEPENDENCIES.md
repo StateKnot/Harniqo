@@ -325,3 +325,15 @@ M4-06 的受管 VM 离线迁移使用 Linux 宿主的 [Ubuntu Noble python3-gues
 ## M7-01 私有安装包
 
 [离线构建器](../../deploy/private/bundle.py) 只打包固定 Git 提交的服务源码、Node 24.22.1 Linux x64 及其 LICENSE、pnpm 11.5.2 按完整性锁安装的生产依赖。控制包另含 [Harbor 0.30.0 的 CPython 3.12 wheel 锁](../../apps/runner/evaluation/requirements.lock)、PostgreSQL 17.11、[SeaweedFS 4.58](https://github.com/seaweedfs/seaweedfs/releases/tag/4.58)（Docker Hub chrislusf/seaweedfs）与 [OpenBao 2.7.4](https://github.com/openbao/openbao/releases/tag/v2.7.4)（Docker Hub openbao/openbao）。独立身份包另含 Keycloak 26.8.2 与 Nginx 1.30.4。其余三个镜像来自 Docker Hub 的官方 postgres、nginx 仓库与 quay.io/keycloak/keycloak。源 digest 和 linux/amd64 config 摘要均在构建器固定。每个归档的实际文件摘要随 release.json 私有交付。客户自用包不发布至公共 GitHub。公开分发前仍需核查操作系统层、Java、具体 wheel 与 npm 组件许可、NOTICE、SBOM 及签名。
+
+## M8-04 离线交付材料
+
+用[离线清单工具](../../deploy/private/README.md#离线交付材料)处理实际交付目录。2026-12-22 开发检查复用 `564d33e8` 已留存的两份 Linux 包及对应的独立清单摘要。两份报告均包含 99 个 npm 名称与版本组合和 Node。独立控制包另含 115 个 wheel 和 5 个容器归档。Runner 与控制包的共有组件不累加。清单按交付归档计数，容器层、原生扩展内部和外置虚机基础盘需另行清点。
+
+| 类别 | 既有输入的复核结果 |
+| --- | --- |
+| npm | pg-types 和 pgpass 从 README 提取许可段。缺正文的有 @aws-sdk/credential-provider-http 3.972.91、@aws-sdk/credential-provider-login 3.972.96、@aws-sdk/nested-clients 3.998.7、abstract-logging 2.0.1 |
+| wheel | fastmcp-slim 4.2.10 和 tokenizers 0.23.3 缺正文。exceptiongroup、fastuuid、harbor-framework-client、jinja2、markdown-it-py、mdurl、pathspec、tiktoken、tokenizers 的许可元数据须人工核实。两类问题有重叠 |
+| 容器 | PostgreSQL、SeaweedFS、OpenBao、Keycloak、Nginx 的来源、平台配置摘要和实际归档哈希已关联。每个镜像仍需按实际系统包、Java 或原生组件核实许可、NOTICE 及适用源码材料 |
+
+上述事实仅针对该历史版本。正式构建必须用对应提交、实际安装包、离线归档和经审批来源重新生成。仅有 SPDX 标识、复用另一发行版声明或 JSON 格式验证成功均不足以关闭未决项。

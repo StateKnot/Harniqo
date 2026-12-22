@@ -195,3 +195,18 @@ node/bin/node apps/runner/supervisor/service.mjs /etc/harniqo-grading/config.jso
 ## 停用和卸载
 
 先停止新任务，确认运行、评分、写入和用量完成核对。按注册说明撤销待退役 Runner，停止相应监督进程及其专属 socket，保留恢复所需的本地状态和资源台账。完成备份后在控制节点执行 `python3 -B /opt/harniqo/deploy/private/control.py down`。它停用本站点的 systemd 单元并执行 Compose down，不删除数据库卷、对象、镜像、站点凭据或客户依赖。恢复使用原包和原站点执行 `services`，完成所需解封后执行 `up`。彻底退役时独立完成密钥撤销、备份留存与数据销毁审批，核对无其他服务引用后再移走安装目录。
+
+## 离线交付材料
+
+在受控 Linux 构建机使用已核准源码中的脚本。对每个 standalone、external 或 runner 版本分别执行。用发布记录中独立留存的 release.json 摘要，报告写到发行目录之外的全新私有目录。
+
+```sh
+umask 077
+python3 -I -B deploy/private/materials.py "$BUNDLE_DIR" "$MANIFEST_SHA256" "$NEW_REPORT_DIR"
+```
+
+程序先按构建器的固定来源和文件清单验证整个离线包，随后只读归档，不导入包内程序。它核对 runtime.tar.gz 中的锁文件，提取生产 npm 包、Node 与 wheel 材料，按镜像归档列出注册表摘要、平台配置摘要和归档 SHA-256。对照 [M8-04 分发清点](../../docs/compliance/DEPENDENCIES.md#m8-04-离线交付材料)处理未决项。
+
+- `sbom.cdx.json` 使用 CycloneDX 1.6，记录发行清单摘要和构建提交。npm 关联锁中的上游归档完整性值，wheel 核对名称、版本和实际文件摘要。
+- `NOTICE.txt` 汇集实际找到的项目许可、第三方正文和声明。缺失材料需要从相同版本的上游来源独立补证。
+- `review.json` 记录未识别许可、缺正文和待检查的镜像。脚本成功只表示文件已生成。`approved_for_distribution` 固定为 false，发行审批独立核对镜像层、随附原生库、修改记录、源码与适用通知、实际归档和签名。未经复核的原始材料保留在私有目录。
