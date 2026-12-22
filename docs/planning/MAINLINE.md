@@ -375,7 +375,9 @@
 
 **M2-03 Hermes 原生操作错误与执行状态。父任务 IMPLEMENTED。** [Hermes Adapter](../../packages/adapters/hermes/README.md#不支持的原生操作)和连接器对不支持的原生方法返回专用错误。已授权启动的专用 Worker 在关键操作受阻时保留执行身份并记录原因。桌面跟随状态提示避免重复下发，状态变化后清除。结合前期原生会话、事件、停止、审批与文件能力完成开发。[开发记录](../operations/m203-unsupported-operation-2026-12-22.json)
 
-**当前开发为 M2-02 核对并补齐单任务比较和批量评测的独立工作区分配、执行隔离与回收，防止候选和 Trial 互相继承文件或记忆。**
+**M2-02 托管比较候选和 Trial 工作区分配与回收。父任务 IMPLEMENTED。** [迁移 127](../../apps/control-plane/workbench-store/127-managed-execution-workspace.sql) 修复托管候选、Trial 的配置摘要与启用标志错位。名额不足时在准备期限内排队。独立调度循环为取消和终态任务排入清理，宿主确认前保留名额。复用[工作区 VM](../../deploy/runner/workspace-vm.md#comparison-and-trial-workspaces)的独立盘、执行身份和停机核对。[开发记录](../operations/m202-isolated-workspaces-2026-12-22.json)
+
+**当前开发为 M1-02 核对发布迁移、对象授权、备份与恢复路径，补齐已有数据升级和对象一致性所需的开发交付物。**
 
 生产 VM 文件交付须在集中验收验证。Hermes 写产物工具目前单文件限制 2 MiB，支持 UTF-8 和 Base64 二进制。连接器与专用资源授权日志已支持超过 128 条历史后持续接单，旧回执按 Attempt 可查。M2-04 的 Linux 托管工作区须在指定环境执行冷启动、连续对话、故障恢复与清理验收。M2-08 的金额控制作用于新任务准入，已执行任务保留预留至真实对账。受管 VM 步数、输入预留、输出额度与客户端反馈须在更新镜像后集中验收。Linux 实装、真实存储、安装版、模型、隔离、大文件、故障和长期容量集中验收。
 
