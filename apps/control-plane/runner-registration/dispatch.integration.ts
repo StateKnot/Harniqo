@@ -51,6 +51,10 @@ async function checkRetryCosts(c:PoolClient,org:string,project:string,id:string,
   assert.equal(adjusted.items[0]?.previous_amount,'1.14');
   assert.equal(adjusted.items[0]?.attempts[0]?.environment,'0.02');
   assert.equal(adjusted.items[0]?.attempts[1]?.environment,'3.000000000001');
+  const {report}=await manageSpend(c,'reconcile',scope);
+  assert.equal(report.retry_included,'3.000000000001');
+  assert.equal(report.billed,'3.020000000001');
+  assert.equal(report.settled_delta,'0');
 }
 
 // The plan/dispatch integration uses independent workspaces. Here bind one

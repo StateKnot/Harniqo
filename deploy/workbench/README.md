@@ -225,6 +225,16 @@ node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget settle "$PRIVATE/sta
 node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget adjust "$PRIVATE/correction.json"
 ```
 
+Run a read-only reconciliation for a priced project with a private JSON file containing only `organization_id`, `project_id` and `currency`.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$PRIVATE" spend-budget reconcile "$PRIVATE/scope.json"
+```
+
+The report uses a single database snapshot. Money is decimal text with up to 12 fractional digits. Each reservation keeps its original policy. Compare `held` with `reserved + pending_hold` and `settled` with `billed`. The three deltas subtract ledger values from the account, including the pending bill count. A correction replaces its earlier statement. The execution model and environment amounts plus grading equal billed charges. `retry_included` is a subtotal already included in the execution charges. Keep different currencies separate.
+
+Investigate `account_mismatch` and `charge_mismatch` before changing any limit. Check the external statements for `pending_bills`, review negative availability for `over_limit`, and track historical activity without a hold under `unpriced_activity`. The report covers imported statements only. It never posts corrections, releases holds, estimates missing invoices or limits external BYOK charges.
+
 The publish input contains the following fields. Substitute actual UUIDs for the illustrative identifiers. Keep the returned revisionId. To change the policy use a fresh revision_id and supply the current revision as previous_revision_id. Currency is fixed for the project's ledger.
 
 ```json

@@ -382,7 +382,10 @@ async function main() {
     if (args.length !== 2) throw new Error('EXPECTED_ACTION_AND_SPEND_FILE');
     const { manageSpend } = await import('./spend.mjs');
     const spec = JSON.parse(await privateText(args[1]));
-    return withMigrator(directory, client => manageSpend(client, args[0], spec));
+    return withMigrator(directory, async client => {
+      if (args[0]==='reconcile') await client.query('SET TRANSACTION READ ONLY');
+      return manageSpend(client, args[0], spec);
+    });
   }
   if (seedPath === 'mcp') {
     stage = seedPath;

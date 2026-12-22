@@ -362,6 +362,11 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.equal(adjusted.grading.combined_amount,'0.310000000001');
     assert.equal(adjusted.billing.over_limit,true);
     assert.deepEqual(await account(),{held:'3.25',settled:'0.310000000001',awaiting_bills:1});
+    const {report:finance}=await manageSpend(tx,'reconcile',scope);
+    assert.equal(finance.grading,'0.310000000001');
+    assert.equal(finance.billed,finance.grading);
+    assert.equal(finance.held_delta,'0');
+    assert.equal(finance.settled_delta,'0');
     await tx.query('ROLLBACK TO judge_archive');
     await assert.rejects(recordJudge({...receipt,usage:{...usage,completion_tokens:3}}),{code:'HQ409'});
     await tx.query('ROLLBACK TO browser');

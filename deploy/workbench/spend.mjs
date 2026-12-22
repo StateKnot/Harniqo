@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 const id=value=>typeof value==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value);
@@ -11,6 +12,13 @@ const scope=['organization_id','project_id','currency'];
 export async function manageSpend(client,action,spec) {
   if (!id(spec?.organization_id) || !id(spec.project_id) || typeof spec.currency!=='string'
     || !/^[A-Z]{3}$/u.test(spec.currency)) throw Error('INVALID_SPEND_SCOPE');
+  if (action==='reconcile') {
+    if (!exact(spec,scope)) throw Error('INVALID_SPEND_SCOPE');
+    const query=await readFile(new URL('./reconcile.sql',import.meta.url),'utf8');
+    const {rows}=await client.query(query,[spec.organization_id,spec.project_id,spec.currency]);
+    if (!rows.length) throw Error('UNKNOWN_SPEND_POLICY');
+    return {report:{...spec,...rows[0],source:'current_statements',decimal_places:12}};
+  }
   if (action==='settle'||action==='adjust') return settle(client,spec,action==='adjust');
   if (action==='settle-verification'||action==='adjust-verification')
     return settleVerification(client,spec,action==='adjust-verification');
