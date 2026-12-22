@@ -157,7 +157,7 @@ export interface DesktopInterface {
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
-  readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: HarnessDeployment[] }>>;
+  readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: ListedDeployment[] }>>;
   readonly listRuntimeReleases:(cursor?:string)=>Promise<WorkspaceResult<{releases:RuntimeRelease[];schema:string;nextCursor:string|null}>>;
   readonly changeMcpAuthorization:(deploymentId:string,sessionId:string,installationId:string,grantId:string|null)=>
     Promise<WorkspaceResult<{status:'authorized'|'revoked'|'cleanup_pending'}>>;
@@ -186,7 +186,7 @@ export interface DesktopInterface {
     Promise<WorkspaceResult<import('@harniqo/client/runtime').DispositionImpact>>;
   readonly retentionSettings: (projectId:string,change?:{key:string;body:import('@harniqo/client/runtime').RetentionChange}) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').RetentionSettings>>;
-  readonly readTeam: (query:import('@harniqo/client/runtime').TeamQuery) =>
+  readonly readTeam: (query:import('@harniqo/client/runtime').TeamQuery | ProjectLabelQuery) =>
     Promise<WorkspaceResult<{page:import('@harniqo/client/runtime').TeamPage}>>;
   readonly changeTeam: (body:import('@harniqo/client/runtime').TeamChange) =>
     Promise<WorkspaceResult<{receipt:import('@harniqo/client/runtime').TeamReceipt}>>;
@@ -347,6 +347,9 @@ export interface SessionBranch extends BranchRef {
 }
 
 export type SubmissionRecovery = { item: HarnessRunHistoryItem } | { missing: true } | { dismissed: true };
+
+export type ListedDeployment = HarnessDeployment & { organizationId: string };
+export type ProjectLabelQuery = { section: 'navigation'; after?: string };
 
 export interface HarnessDeployment {
   pendingTicket?: string;

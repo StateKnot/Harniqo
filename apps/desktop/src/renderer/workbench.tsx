@@ -1,7 +1,9 @@
+import { projectDirectory, projectLabels } from '../shared/workbench-projects';
+import type { ListedDeployment } from '../shared/interface';
 import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
 import {TaskDisposition} from './task-disposition';
@@ -89,7 +91,7 @@ const statusLabels: Record<HarnessRun['state'], string> = {
   cancelled: '已取消',
 };
 
-type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
+type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: ListedDeployment[] }
   | { status: 'error'; error: string };
 
 type Command = { handoffSource?: string; requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
@@ -186,8 +188,13 @@ function UploadStatus({ command, files }: { command: Command; files: SelectedFil
     {file && <> <bdi>{file.name}</bdi></>}…</p>;
 }
 
-export function Workbench({subject}:{subject?:string} = {}) {
-  const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
+export function Workbench({subject, platform}:{subject?:string; platform?:string} = {}) {
+  const [directory, setDirectory] = useState<Catalog>({ status: 'loading' });
+  const [project, setProject] = useState('');
+  const [labels, setLabels] = useState<Awaited<ReturnType<typeof projectLabels>>>();
+  const projects = useMemo(() => projectDirectory(directory.status === 'loaded' ? directory.deployments : []), [directory]);
+  const catalog = useMemo<Catalog>(() => directory.status !== 'loaded' ? directory :
+    { status: 'loaded', deployments: projects.get(project) ?? [] }, [directory, project, projects]);
   const [archiveVersion,setArchiveVersion]=useState(0);
   const [historyNotice,setHistoryNotice]=useState<{id:string;notice:string}>();
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -213,7 +220,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   const admission = useDeploymentAdmission(deployment?.id, fresh => {
-    setCatalog(current => current.status === 'loaded'
+    setDirectory(current => current.status === 'loaded'
       ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? { ...item, ...fresh } : item) } : current);
   });
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
@@ -250,11 +257,16 @@ export function Workbench({subject}:{subject?:string} = {}) {
       const result = await window.harniqo.listHarnessDeployments().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
       if (!result.ok) {
-        setCatalog({ status: 'error', error: result.error });
+        setDirectory({ status: 'error', error: result.error });
         return;
       }
       const { deployments } = result;
-      setCatalog({ status: 'loaded', deployments });
+      const scopes = [...projectDirectory(deployments).keys()];
+      setProject(previous => previous || (scopes.length === 1 ? scopes[0]! : ''));
+      setLabels(undefined);
+      setDirectory({ status: 'loaded', deployments });
+      void projectLabels(deployments, () => current, window.harniqo.readTeam)
+        .then(next => { if (current) setLabels(next); }).catch(() => {});
     }, 0);
     return () => {
       current = false;
@@ -290,14 +302,23 @@ export function Workbench({subject}:{subject?:string} = {}) {
     };
   }, [deploymentId, deployment?.sessionId, historyAttempt]);
 
-  async function changeDeployment(id: string) {
-    if (id === deploymentId || fileBusy || submitting) return;
+  async function changeDeployment(id: string, nextProject = project) {
+    if ((id === deploymentId && nextProject === project) || fileBusy || switching || submitting) return;
+    if (nextProject !== project && (hasDraft || !projects.has(nextProject))) return;
+    if (id && !projects.get(nextProject)?.some(item => item.id === id)) return;
     setFileBusy(true);
     const cleared = await window.harniqo.clearHarnessFiles().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
     setFileBusy(false);
     if (!cleared.ok) { setFileError(cleared.error); return; }
     setFiles([]);
     setFileError(undefined);
+    if (nextProject !== project) {
+      setProject(nextProject);
+      setBaseline(undefined);
+      setHistoryNotice(undefined);
+      setRecovery(undefined);
+      setDraftSession(undefined);
+    }
     setDeploymentId(id);
     setBranch(undefined);
     setTransfer(false);
@@ -309,6 +330,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
   }
 
   async function selectSession(id: string, sessionId?: string, input?: BranchRequest, key?: string) {
+    if (!projects.get(project)?.some(target => target.id === id)) return 'deployment_changed';
     const refresh = sessionId !== undefined && branch?.sessionId === sessionId;
     if (switching || submitting || fileBusy || (!refresh && (draft || files.length))) return 'file_selection_busy';
     setSwitching(true);
@@ -331,7 +353,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
       setBranch(next);
       if (next?.reservedFresh) {
         const mode = next.hasRuns ? 'unavailable' as const : 'reserved' as const;
-        setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments:
+        setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments:
           current.deployments.map(item => item.sessionId === sessionId ? { ...item, handoffMode: mode } : item) });
       }
       if (refresh) {
@@ -390,12 +412,12 @@ export function Workbench({subject}:{subject?:string} = {}) {
   function refreshCatalog() {
     if (submitting || catalog.status === 'loading') return;
     if (execution.status === 'rejected') setExecution({ status: 'idle' });
-    setCatalog({ status: 'loading' });
+    setDirectory({ status: 'loading' });
     setCatalogAttempt(attempt => attempt + 1);
   }
 
   function clearTicket(ticket: string) {
-    setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item => {
+    setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item => {
       if (item.pendingTicket !== ticket) return item;
       const { pendingTicket, ...rest } = item;
       return rest;
@@ -445,7 +467,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
         setFiles([]);
         setFileError(undefined);
         setBranch(current => current?.sessionId === submitted.sessionId ? { ...current, hasRuns: true } : current);
-        setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
+        setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
           item.sessionId === submitted.sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
             ? { ...item, handoffMode: 'unavailable' as const } : item) });
         if (pending) clearTicket(pending);
@@ -519,7 +541,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
   }
 
   function stopControls(run:HarnessRun,inTask:boolean,task?:WorkTask) {
-    const target = inTask && catalog.status==='loaded' ? catalog.deployments.find(item=>item.id===run.deploymentId) : deployment;
+    const target = inTask && directory.status==='loaded' ? directory.deployments.find(item=>item.id===run.deploymentId) : deployment;
     const allowed = task?.sharedBy ? task.mayStop : task?.mayStop ?? (target?.canStop && target.id===run.deploymentId);
     if (!allowed || isTerminal(run.state)) return null;
     const stop = stops[run.id];
@@ -570,10 +592,36 @@ export function Workbench({subject}:{subject?:string} = {}) {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <nav className="workbench-context" aria-label="工作台环境与项目">
+        <div>
+          <strong><bdi>{platform}</bdi></strong>
+          <span role="status">{directory.status === 'loaded' ? '已连接' : directory.status === 'loading' ? '正在读取部署' : '部署读取失败'}</span>
+        </div>
+        {directory.status === 'loaded' && directory.deployments[0] && <>
+          <div>组织 <bdi>{labels?.organization ?? directory.deployments[0].organizationId}</bdi></div>
+          <label htmlFor="workbench-project">指令目标项目</label>
+          <select id="workbench-project" value={projects.has(project) ? project : ''}
+            disabled={switching || fileBusy || submitting || hasDraft}
+            onChange={event => {
+              const scope = event.currentTarget.value;
+              const options = projects.get(scope);
+              void changeDeployment(options?.length === 1 ? options[0]!.id : '', scope);
+            }}>
+            <option disabled value="">请选择项目</option>
+            {[...projects].map(([scope, targets]) => {
+              const id = targets[0]!.projectId;
+              return <option key={scope} value={scope}>{labels?.names.get(id) ?? '项目'} · {id} · {targets.length} 个部署{targets.some(t => t.pendingTicket) && ' · 待核对'}</option>;
+            })}
+          </select>
+          {project && !projects.has(project) && <span role="alert">原项目已无可见部署，请重新选择。</span>}
+          {hasDraft && projects.size > 1 && <small>切换项目前请先提交或清空草稿和附件。</small>}
+        </>}
+      </nav>
+      {fileError && !deployment && !hasDraft && <p role="alert">{errorMessage(fileError)}</p>}
       {subject && <TeamPanel subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
-      <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>
+      <Datasets targets={directory.status==='loaded'?directory.deployments:[]} errorMessage={errorMessage}/>
       <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
@@ -581,7 +629,8 @@ export function Workbench({subject}:{subject?:string} = {}) {
       <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
-      {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {directory.status === 'loaded' && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {directory.status === 'loaded' && projects.size > 1 && !project && <p role="status">请先选择指令目标项目，再选择 Harness 部署。</p>}
       {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
         <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
         <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
@@ -589,7 +638,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
         {fileError && <p role="alert">{errorMessage(fileError)}</p>}
         <button type="button" disabled={fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
       </div>}
-      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form">
+      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form" key={project}>
         <label htmlFor="harness-deployment">Harness 部署</label>
         <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>

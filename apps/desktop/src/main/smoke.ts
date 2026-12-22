@@ -232,6 +232,18 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       const workspace = document.querySelector('[data-catalog-state]');
       if (workspace?.dataset.catalogState === 'error') return { status: 'error' };
       if (workspace?.dataset.catalogState === 'loaded') {
+        const projects = document.querySelector('#workbench-project');
+        if (projects && !projects.value) {
+          if (${JSON.stringify(expectDenied)}) return {status:'loaded', deployments:[], formPresent:true};
+          const listing = await window.harniqo.listHarnessDeployments();
+          const target = listing.ok && listing.deployments.find(t => t.id === ${JSON.stringify(deploymentId ?? null)});
+          if (!target) return {status:'loaded', deployments:[], formPresent:false};
+          projects.value = target.organizationId + '/' + target.projectId;
+          if (!projects.value) return {status:'error'};
+          projects.dispatchEvent(new Event('change', {bubbles:true}));
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
         const select = document.querySelector('#harness-deployment');
         return {
           status: 'loaded',

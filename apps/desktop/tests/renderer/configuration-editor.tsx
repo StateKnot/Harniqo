@@ -16,6 +16,7 @@ import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
 
+const organizationId = crypto.randomUUID();
 const projectId = crypto.randomUUID();
 const sessionId = crypto.randomUUID();
 const priorSessionId = crypto.randomUUID();
@@ -344,7 +345,8 @@ async function run() {
   const tasks = await taskCenter();
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
-  return { team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  await projectSwitch();
+  return { projectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -576,7 +578,7 @@ async function interruptedUpload() {
         activeReservations:budgetReads===1?1:0,organizationRunExhausted:false,organizationConcurrencyExhausted:budgetReads===1};
     },
     listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
-    listHarnessDeployments:async()=>({ok:true,deployments:[{id:deploymentId,name:'Hermes',harness:'hermes',sessionId,projectId,canUpload:true}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:deploymentId,name:'Hermes',harness:'hermes',sessionId,projectId,canUpload:true}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     readDeploymentAdmission:async()=>denied,
     clearHarnessFiles:async()=>({ok:true,files:[]}),
@@ -839,7 +841,7 @@ async function replaceSession() {
   const next = crypto.randomUUID();
   const sent:string[] = [];
   const extra:Partial<DesktopInterface> = {
-    listHarnessDeployments:async()=>({ok:true,deployments:[{id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     startHarnessRun:async(_deployment,input,_key,_handles,expected)=>{
       sent.push(expected + '/' + input);
@@ -911,7 +913,7 @@ async function inspectTimeline() {
 async function branchSession(reserve = false) {
   const tree = createRoot(root);
   const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
-  const current = { id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
+  const current = { organizationId, id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
   const destination = { ...current, id:target, sessionId:reserve ? child : crypto.randomUUID(), name:reserve ? 'OpenCode' : 'Hermes B',
     harness:reserve ? 'opencode' as const : 'hermes' as const, handoffMode:reserve ? 'fresh' as const : 'managed' as const };
   const sent:string[] = [];
@@ -944,12 +946,16 @@ async function branchSession(reserve = false) {
   };
   Object.assign(api,extra);
   tree.render(<Workbench />);
-  await until('select source',()=>!!root.querySelector('#harness-deployment option[value="'+deploymentId+'"]'));
   const choose = (selector:string, id:string) => {
     const node=root.querySelector<HTMLSelectElement>(selector)!;
     node.value=id;
     node.dispatchEvent(new Event('change',{bubbles:true}));
   };
+  await until('select source project',()=>!!root.querySelector('#workbench-project'));
+  if (root.querySelector('#harness-deployment')) throw Error('project selection bypassed');
+  choose('#workbench-project',organizationId+'/'+projectId);
+  await until('select source',()=>!!root.querySelector('#harness-deployment option[value="'+deploymentId+'"]'));
+  if (textIncludes('Foreign')) throw Error('foreign project target visible');
   choose('#harness-deployment',deploymentId);
   await until('branch from terminal run',()=>textIncludes('创建分支或切换 Harness'));
   click('创建分支或切换 Harness');
@@ -2065,4 +2071,59 @@ async function teamPanel() {
   click('我的项目');
   await until('no admin controls for viewer',()=>textIncludes('客户端测试')&&!textIncludes('项目成员')&&!textIncludes('创建项目')&&!textIncludes('组织成员'));
   view.unmount();
+}
+
+async function projectSwitch() {
+  const tree = createRoot(root);
+  const pendingTicket = crypto.randomUUID(), runId = crypto.randomUUID();
+  const first = {organizationId,projectId,sessionId,id:deploymentId,name:'Hermes',harness:'hermes' as const,pendingTicket};
+  const second = {organizationId,projectId:crypto.randomUUID(),sessionId:crypto.randomUUID(),
+    id:crypto.randomUUID(),name:'Hermes',harness:'hermes' as const};
+  const sent: string[] = [];
+  let lookups = 0;
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[first,second]}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    readTeam:async()=>({ok:true,page:{section:'projects',organization_id:organizationId,principal_id:crypto.randomUUID(),
+      name:'设计团队',revision:1,authority:'member',project_id:null,next:null,items:[first,second].map((t,i)=>({
+        id:t.projectId,name:i?'乙项目':'甲项目',manage:false,roles:['operator']}))}}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    recoverHarnessSubmission:async(id,ticket,discard)=>{
+      if (id!==first.id || ticket!==pendingTicket || discard) throw Error('wrong recovery');
+      if (++lookups===1) return {ok:true,missing:true};
+      return {ok:true,item:{id:runId,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'恢复任务'}};
+    },
+    followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'恢复任务',reply:'甲项目的回复'}}),
+    unfollowHarnessRun:async()=>{},
+    startHarnessRun:async(id,text,_key,_files,expected)=>{
+      sent.push([id,text,expected].join('/'));
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench platform="http://workspace.invalid" />);
+  const selector=()=>root.querySelector<HTMLSelectElement>('#workbench-project')!;
+  const change=(id:string)=>{
+    selector().value=organizationId+'/'+id;
+    selector().dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('explicit project choice before sending',()=>textIncludes('甲项目') && textIncludes('乙项目')
+    && textIncludes('设计团队') && !root.querySelector('#harness-deployment'));
+  change(projectId);
+  await until('recover only within first project',()=>textIncludes('查询上次提交'));
+  click('查询上次提交');
+  await until('a temporary miss does not force dismissal',()=>textIncludes('再次查询') && textIncludes('移除本机记录'));
+  click('再次查询');
+  await until('recovered reply in first project',()=>textIncludes('甲项目的回复') && !selector().disabled);
+  if (sent.length || lookups!==2) throw Error('unexpected replay');
+  change(second.projectId);
+  await until('old run removed on project switch',()=>textIncludes(second.sessionId)
+    && !textIncludes('甲项目的回复') && !root.querySelector('.workbench-run') && !textIncludes('查询上次提交'));
+  const input=root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'仅发给乙');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft locks project',()=>selector().disabled && root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false);
+  click('下发指令');
+  await until('only second project receives command',()=>sent.join() === [second.id,'仅发给乙',second.sessionId].join('/'));
+  tree.unmount();
 }

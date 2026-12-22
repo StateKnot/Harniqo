@@ -255,7 +255,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
     }
   };
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, projectId:project }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project }] });
   assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), { ok: false, error: 'business_unavailable' });
   session = otherSession;
   assert.equal((await workspace.list()).ok, true);
@@ -324,7 +324,7 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   };
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'invalid_workbench_input' });
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, projectId:project, canSubmit: false }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project, canSubmit: false }] });
   assert.deepEqual(await workspace.history(deployment, undefined), { ok: true,
     runs: [{ id: run, sessionId:otherSession, state: 'succeeded', acceptedAt: '2026-11-25T08:39:33.643Z', promptPreview: 'Original instruction' }], nextCursor: null });
   assert.deepEqual(await workspace.start(deployment, 'unexpected', key), { ok: false, error: 'deployment_changed' });
@@ -1530,6 +1530,10 @@ test('team mutation requires a current directory, explicit confirmation and exac
       assert.equal(JSON.parse(String(init.body)).target_id,key);
       return Response.json({revision:4,project_id:project,invitation_id:run});
     }
+    if (u.searchParams.get('section')==='projects') return Response.json({
+      name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
+      section:'projects',project_id:null,next:null,items:[{id:project,name:'Design',manage:true,roles:['maintainer']}],
+    });
     assert.equal(u.searchParams.get('project_id'),project);
     return Response.json({name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
       section:'members',project_id:project,next:null,items:[{id:key,authority:'member',roles:[]}]});
@@ -1538,6 +1542,8 @@ test('team mutation requires a current directory, explicit confirmation and exac
     project_id:project,target_id:key,roles:['operator','approver']};
   assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
   assert.equal((await workspace.readTeam({section:'members',project_id:project})).ok,true);
+  assert.equal((await workspace.readTeam({section:'navigation'})).ok,true);
+  assert.equal((await workspace.readTeam({section:'navigation',project_id:project})).ok,false);
   for(const change of [{organization_id:run},{target_id:run},{roles:['owner']},{principal_id:run},{revision:2}])
     assert.equal((await workspace.changeTeam({...command,...change},async()=>true)).ok,false);
   assert.deepEqual(await workspace.changeTeam(command,async()=>false),{ok:false,error:'cancelled'});

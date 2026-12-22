@@ -11,6 +11,18 @@ send a prompt and continue in its Session. The workbench and task center use
 the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
 OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.
 
+## Select the command target
+
+The workbench shows the connected platform and its organization. With more
+than one visible project, select **指令目标项目** before choosing a deployment.
+Check the project ID if two names are identical. The directory uses IDs when
+names cannot be loaded. The selector limits chat, session handoffs and the
+single-task comparison to deployments in that project. Finish or clear any
+draft and attachments before switching. Switching leaves cloud runs running.
+
+Team administration, the task center and evaluation directories retain their
+own scopes. The active control plane binds the organization at sign-in.
+
 ## Recover a submission
 
 If the desktop closes before it can read the Run, sign back in to the same

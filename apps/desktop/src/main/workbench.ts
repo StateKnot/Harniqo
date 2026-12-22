@@ -1167,7 +1167,9 @@ export class DesktopWorkbench {
       this.signal.signal.throwIfAborted();
       const targets = body.deployments.map(parseTarget);
       const indexed = new Map(targets.map(target => [target.id, target]));
-      if (indexed.size !== targets.length) throw new WorkbenchError('invalid_workbench_response');
+      if (indexed.size !== targets.length || targets.some(target => target.organization_id !== targets[0]?.organization_id)) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
       this.targets = indexed;
       for (const [session, { target }] of this.branches) {
         const root = indexed.get(target.id);
@@ -1178,7 +1180,7 @@ export class DesktopWorkbench {
         if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
       }
       return { deployments: targets.map(({ id, name, harness, handoffMode, canSubmit, canStop, canUpload, session_id, project_id }) => ({
-        ...this.recoveryStatus(indexed.get(id)!),
+        ...this.recoveryStatus(indexed.get(id)!), organizationId: indexed.get(id)!.organization_id,
         id, name, harness, sessionId: session_id, projectId: project_id, ...(handoffMode ? { handoffMode } : {}), ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
@@ -2990,9 +2992,11 @@ export class DesktopWorkbench {
   readTeam(query:unknown):Promise<WorkspaceResult<{page:TeamPage}>> {
     return this.result(async()=>{
       if(!query || typeof query!=='object' || !('section' in query) || typeof query.section!=='string'
-        || !['members','projects','invitations'].includes(query.section)
+        || !['members','projects','invitations','navigation'].includes(query.section)
         || Object.keys(query).some(k=>!['section','project_id','after'].includes(k))) throw new WorkbenchError('invalid_workbench_input');
-      const params=new URLSearchParams({section:query.section});
+      const navigation = query.section === 'navigation';
+      const section = navigation ? 'projects' : query.section;
+      const params=new URLSearchParams({section});
       for(const [k,v] of Object.entries(query)) {
         if(k==='section') continue;
         if(typeof v!=='string'|| !uuid.test(v) || (k==='project_id' && query.section!=='members'))
@@ -3000,11 +3004,12 @@ export class DesktopWorkbench {
         params.set(k,v);
       }
       const page=await this.request('/v1/workbench/team?'+params.toString(),200);
-      if(!validTeamPage(page)||page.section!==query.section || page.project_id!==params.get('project_id')
+      if(!validTeamPage(page)||page.section!==section || page.project_id!==params.get('project_id')
         || (page.next!==null && page.next!==page.items.at(-1)?.id)
         || page.items.some((item,i)=>item.id<=(page.items[i-1]?.id??params.get('after')??'')))
         throw new WorkbenchError('invalid_workbench_response');
-      this.team=page;
+      // Label reads must not replace the reviewed directory used for membership changes.
+      if (!navigation) this.team=page;
       return {page};
     });
   }

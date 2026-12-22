@@ -234,7 +234,7 @@ const desktop: DesktopInterface = Object.freeze({
     if (change!==undefined && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(retentionChannel,projectId,change);
   },
-  readTeam: (query:import('@harniqo/client/runtime').TeamQuery) => ipcRenderer.invoke(readTeamChannel,query),
+  readTeam: (query:import('@harniqo/client/runtime').TeamQuery | import('../shared/interface').ProjectLabelQuery) => ipcRenderer.invoke(readTeamChannel,query),
   changeTeam: async (body:import('@harniqo/client/runtime').TeamChange) => {
     if (!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(changeTeamChannel,body);

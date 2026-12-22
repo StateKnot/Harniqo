@@ -221,7 +221,7 @@ function App() {
           </button>}
         </div>}
       </section>
-      {login?.status === 'signed_in' && <Workbench subject={login.account.subject} />}
+      {login?.status === 'signed_in' && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
       <section className="build" aria-labelledby="build-title">
         <div className="section-heading"><h2 id="build-title">关于此构建</h2><span>来自当前应用的真实信息</span></div>
         <div aria-live="polite">

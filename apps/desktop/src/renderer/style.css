@@ -305,3 +305,26 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .team-panel input[type=checkbox] { width: auto; min-height: auto; margin-inline-end: 6px; }
 .team-panel input[type=number] { width: 10em; }
 .team-panel code { user-select: all; }
+
+.workbench-context {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 0;
+  background: #fff;
+  border-bottom: 1px solid #dce1e6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.workbench-context span[role="status"] { margin-left: 10px; color: #246e62; }
+.workbench-context label { margin: 0; }
+.workbench-context select { width: 100%; }
+.workbench-context small, .workbench-context [role="alert"] { grid-column: 1 / -1; }
+.workbench :focus-visible { scroll-margin-top: 10rem; }
+@media (max-width: 760px), (max-height: 560px) {
+  .workbench-context { position: static; grid-template-columns: minmax(0, 1fr); }
+}
