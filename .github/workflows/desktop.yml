@@ -41,8 +41,8 @@ jobs:
         run: |
           df -h .
           npm install --prefix "$RUNNER_TEMP/harniqo-pnpm" --ignore-scripts --no-fund --no-audit --package-lock=false pnpm@11.5.2
-          export PATH="$RUNNER_TEMP/harniqo-pnpm/node_modules/.bin:$PATH"
-          pnpm --filter @harniqo/desktop... install --frozen-lockfile --store-dir "$RUNNER_TEMP/harniqo-pnpm-store"
+          # Git Bash treats the drive letter colon as a PATH separator.
+          node "$RUNNER_TEMP/harniqo-pnpm/node_modules/pnpm/bin/pnpm.mjs" --filter @harniqo/desktop... install --frozen-lockfile --store-dir "$RUNNER_TEMP/harniqo-pnpm-store"
       - name: Verify native package without installation or publication
         shell: bash
         run: |
