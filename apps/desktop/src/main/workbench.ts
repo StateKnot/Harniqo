@@ -799,6 +799,7 @@ function sessionPath(target: Target): string {
 }
 
 type TaskRecord = {item: WorkTask; target: Target};
+const unsupportedNativeMessage = '当前部署不支持本次请求的原生操作。平台正在核对执行状态，请勿重复下发。';
 const taskAlerts = {
   waiting_input: '等待回答', waiting_approval: '等待审批', failed: '执行失败',
   reconciling: '状态待确认', succeeded: '执行结束', cancelled: '已取消',
@@ -3889,7 +3890,12 @@ export class DesktopWorkbench {
       if (!['succeeded', 'failed', 'cancelled'].includes(state)) throw new WorkbenchError('invalid_workbench_response');
       if (revision >= run.revision!) run.activityState = activityState(payload.activity_state);
     }
+    if (revision >= run.revision! && state === 'reconciling' && payload.reason === 'native_operation_unsupported') {
+      run.message = unsupportedNativeMessage;
+      if (revision === run.revision) return true;
+    }
     if (revision > run.revision!) {
+      if (state !== 'reconciling' && run.message === unsupportedNativeMessage) delete run.message;
       Object.assign(run, { revision, state });
       // Only the previous Run link survives a state change. A diagnosis and
       // its permission to execute are valid only for the original revision.

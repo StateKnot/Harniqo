@@ -99,6 +99,17 @@ function harness(...responses: NativeResponse[]) {
   return { requests, streams, adapter: new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: 'synthetic-test-token', request }) };
 }
 
+test('separates unsupported operations from missing runs, denied access and upstream outages', async () => {
+  for (const [status, code] of [[405, 'unsupported_operation'], [501, 'unsupported_operation'],
+    [404, 'not_found'], [403, 'unauthorized'], [503, 'upstream_http_error']] as const) {
+    const reply = { status, raw: Buffer.from('private gateway detail') };
+    const { adapter, requests } = harness(reply, reply);
+    await assert.rejects(adapter.start(input), { code, status, message: code });
+    await assert.rejects(collect(adapter.followEvents(nativeRunId, null)), { code, status, message: code });
+    assert.equal(requests.length, 2);
+  }
+});
+
 test('creates or attaches the exact session and preserves native run and replay identity', async () => {
   const { requests, adapter } = harness(
     { status: 201, data: { object: 'hermes.session', session: { id: nativeSessionId } } },

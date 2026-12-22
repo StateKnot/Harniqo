@@ -266,6 +266,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       assert.equal(req.url, `/v1/runs/${nativeRunId}/events`);
       assert.equal(req.headers.authorization, 'Bearer synthetic-event-token');
       const cursor = req.headers['last-event-id'] as string | undefined;
+      if (cursor === '5') {
+        res.writeHead(501);
+        res.end('private gateway detail');
+        return;
+      }
       eventCursors.push(cursor);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': open\n\n');
@@ -284,6 +289,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await new Promise<void>((resolve, reject) => { source.once('error', reject); source.listen(10087, '127.0.0.1', resolve); });
     const nativeEvents = new HermesAdapter({ origin: 'http://127.0.0.1:10087', token: 'synthetic-event-token' });
     let nativeRunning = true;
+    let inspectUnsupported = false;
     let pending = false;
     const decisions: string[] = [];
     const details = [identity.attemptId, 'report.txt', 'text/plain', 1, 'f'.repeat(64)];
@@ -323,6 +329,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         followEvents: nativeEvents.followEvents.bind(nativeEvents),
         async start() { nativeStarts++; return { nativeRunId, replayed: false }; },
         async inspect(id, nativeSessionId, operationSignal) {
+          if (inspectUnsupported) throw new HermesAdapterError('unsupported_operation',405);
           if (!nativeRunning) throw new Error('native process is gone');
           if (nativeStalled) await new Promise<never>((_resolve, reject) => {
             operationSignal!.throwIfAborted();
@@ -403,8 +410,15 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
       { seq: 2, tool: { id: 'call-1', elapsedMs: 191, outcome: 'succeeded' },
         record:{run_id:nativeRunId,seq:2,event:'tool.completed',tool_call_id:'call-1',error:false,duration:0.191} }, { seq: 3 }, { seq: 4 }, { seq: 5 }] });
     assert.deepEqual(await stopping.readNativeEvents(nativeRunId, 2, signal), { state: 'closed', events: [{ seq: 3 }, { seq: 4 }, { seq: 5 }] });
+    await assert.rejects(stopping.readNativeEvents(nativeRunId, 5, signal),
+      {code: 'unsupported_operation', message: 'unsupported_operation'});
     assert.deepEqual(eventCursors, [undefined, '2']);
     assert.equal(authorizations, beforeReading, 'event reads never create an execution grant');
+    inspectUnsupported = true;
+    await assert.rejects(stopping.hermes.inspect(nativeRunId, identity.nativeSessionId, signal),
+      { code: 'unsupported_operation', message: 'unsupported_operation' });
+    inspectUnsupported = false;
+    assert.equal(nativeStarts, 1);
     pending = true;
     const respond = (changes = {}, expires = Date.now() + 10_000) => stopping.hermes.respondApproval!(
       nativeRunId, identity.nativeSessionId, { ...approval, ...changes }, 'deny', expires, signal);

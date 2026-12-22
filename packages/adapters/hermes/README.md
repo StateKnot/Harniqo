@@ -12,6 +12,17 @@ Runner 持久化事件时，应让源事件与已消费原生序号的推进保�
 
 以上行为对应固定 Hermes 提交 `a382af23f4c067d23463b5781958684c2cda82bc` 的 `gateway/platforms/api_server_runs.py`（`_RunStream`、`_handle_run_events`）和 `gateway/platforms/api_server.py`（`_sse_frame`）。仓库内的准入探针覆盖断开后携带原生游标再次订阅的路径。[Hermes 准入探针](../../../scripts/qualification/probe_hermes.py)
 
+## 不支持的原生操作
+
+原生 JSON 接口或事件订阅返回 HTTP 405 或 501 时，Adapter 抛出 `unsupported_operation`。
+连接器在已授权请求中用 HTTP 422 传回固定错误码，丢弃上游正文。404 仍表示资源不存在，
+403 表示权限不足。运行前的能力检查仍按部署版本、模式与证据决定是否可以提交。
+
+专用 Worker 在授权启动后收到关键操作不受支持的错误时，写入
+`native_operation_unsupported` 状态原因。工作台跟随该事件提示用户避免重复下发，
+后续状态变化时清除提示。此错误不证明进程已退出，原任务的执行身份与停止证明要求保持不变。
+可选事件订阅异常只影响进度采集，最终回复仍通过同一会话与运行记录独立核对。
+
 ## 发布文件的一次性审批
 
 `harniqo_write_output` 在创建文件前请求人工审批。对锁定的 Hermes 版本，`inspect` 只投影唯一的已知发布动作，核对原生执行代次、调用标识、Attempt、目标文件、类型、解码后字节数及内容 SHA-256。提示脱敏改变摘要、出现多个并发提示或未知动作时不提供批准入口，原生等待超时后拒绝。

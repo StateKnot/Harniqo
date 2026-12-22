@@ -4,21 +4,38 @@ import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { Pool } from 'pg';
 import { renewHermesBinding } from '../hermes-worker-runtime.ts';
-import { acceptRun, listRunTargets, readRunSnapshot } from '../workbench-store/index.ts';
+import { deploymentRollout } from '../workbench-store/deployment-directory.ts';
+import { acceptRun, listRunTargets, requestRunStop, readRunSnapshot } from '../workbench-store/index.ts';
 import type { ProjectPrincipal, ReserveAndEnqueue } from '../workbench-store/index.ts';
-import { publishDeploymentRevision, readDeploymentConfiguration, saveDeploymentDraft } from '../workbench-store/deployment-configuration.ts';
-import { assignHermesJob } from './index.ts';
+import { reconcileModelCheck } from '../workbench-worker/model-checks.ts';
+import { requestModelCheck, publishDeploymentRevision, readDeploymentConfiguration, saveDeploymentDraft } from '../workbench-store/deployment-configuration.ts';
+import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
+import { assignHermesJob, executeHermesAssignment } from './index.ts';
 import { parseMaterialization } from '../../runner/hermes-connector/configuration.ts';
 
-export async function verifyConfiguredExecution(ownerUrl: URL, owner: Kysely<unknown>, control: Kysely<unknown>,
+export async function verifyConfiguredExecution(ownerUrl: URL, provisionerUrl: URL, owner: Kysely<unknown>, control: Kysely<unknown>,
   worker: Kysely<unknown>, scope: ProjectPrincipal, deploymentId: string, legacySession: string, budget: string, reserve: ReserveAndEnqueue) {
   const pool = new Pool({ connectionString:ownerUrl.href, max:1 });
   const client = await pool.connect();
+  const provisioner = new Pool({connectionString:provisionerUrl.href,max:1});
   try {
     const option = { option_id:randomUUID(),execution_target_id:randomUUID(),harness_release_id:randomUUID(),
       adapter_release_id:randomUUID(),image_digest:'sha256:'+'2'.repeat(64),model:'test-only',endpoint_ref:randomUUID(),
       secret_ref:randomUUID(),budget_policy_id:budget,limits:{vcpus:1,memory_mib:256,disk_mib:1024,wall_time_seconds:60,max_output_bytes:2048} };
-    const manager = {...scope, principalId:randomUUID()};
+    await registerFixture(ownerUrl, option, 'dedicated');
+    const epoch = randomUUID();
+    const manager = {...scope, principalId:randomUUID(), platformEpoch:epoch};
+    await sql`INSERT INTO harniqo.deployment_preparation_hosts(login_role,organization_id,project_id,execution_target_id,platform_epoch)
+      VALUES ('harniqo_provisioner',${scope.organizationId},${scope.projectId},${option.execution_target_id},${epoch})`.execute(owner);
+    const verifyModel = async (draft:typeof option, revision:number) => {
+      await requestModelCheck(control,manager,deploymentId,randomUUID(),{option_id:draft.option_id,expected_revision:revision});
+      assert.equal(await reconcileModelCheck(provisioner, {...manager,executionTargetId:draft.execution_target_id},
+        async () => assert.fail('no real provider in this fixture'), AbortSignal.timeout(3000), async (claim, _resolve, confirm) => {
+          assert.equal(claim.model, draft.model);
+          assert.equal(await confirm(), true);
+          return 'passed';
+        }), true);
+    };
     await sql`INSERT INTO harniqo.project_memberships VALUES
       (${scope.organizationId},${scope.projectId},${manager.principalId},true,false,true)`.execute(owner);
     const op = await import(new URL('../../../deploy/workbench/configuration-option.mjs', import.meta.url).href);
@@ -26,8 +43,8 @@ export async function verifyConfiguredExecution(ownerUrl: URL, owner: Kysely<unk
     const target = [scope.organizationId,scope.projectId,deploymentId];
     await op.manageConfigurationOption(client, ['approve',...target,'private-fixture'], async () => JSON.stringify(option));
     await saveDeploymentDraft(control,manager,deploymentId,randomUUID(),{option_id:option.option_id,expected_revision:0});
+    await verifyModel(option,1);
     const first = (await publishDeploymentRevision(control,manager,deploymentId,randomUUID(),{expected_revision:1})).published!;
-    const epoch = randomUUID();
     const spec = { ...scope,deploymentId,platformEpoch:epoch,sessionId:randomUUID(),workspaceId:randomUUID(),
       runtimeInstanceId:randomUUID(),inputSnapshotId:randomUUID(),deploymentRevisionId:first.deployment_revision_id };
     const bind = async (input: typeof spec) => {
@@ -61,12 +78,26 @@ export async function verifyConfiguredExecution(ownerUrl: URL, owner: Kysely<unk
     const second = {...option,option_id:randomUUID(),model:'other-test-model'};
     await op.manageConfigurationOption(client, ['approve',...target,'private-fixture'],async () => JSON.stringify(second));
     await saveDeploymentDraft(control,manager,deploymentId,randomUUID(),{option_id:second.option_id,expected_revision:2});
-    const revision = (await publishDeploymentRevision(control,manager,deploymentId,randomUUID(),{expected_revision:3})).published!;
-    await assert.rejects(acceptRun(control,scope,spec.sessionId,randomUUID(),req,reserve), {code:'CONFIGURATION_UNAVAILABLE'});
+    await verifyModel(second,3);
+    // Replacing an active configuration now requires draining all outstanding writers.
+    await assert.rejects(publishDeploymentRevision(control,manager,deploymentId,randomUUID(),{expected_revision:3}),{code:'HQ062'});
+    const change = (body:object) => deploymentRollout(control,manager,deploymentId,epoch,{key:randomUUID(),body});
+    const started = await change({action:'start',expected_revision:3,option_id:second.option_id}) as {job:{id:string}};
+    const advance = () => change({action:'advance',job_id:started.job.id,expected_state:'draining'});
+    await assert.rejects(advance(),{code:'DEPLOYMENT_DRAINING'});
+    await assert.rejects(acceptRun(control,scope,spec.sessionId,randomUUID(),req,reserve),{code:'DEPLOYMENT_DRAINING'});
+    const accepted = {...scope,runId:receipt.run_id,commandId:receipt.command_id};
+    assert.equal(await assignHermesJob(worker,accepted),'assigned');
+    await requestRunStop(control,scope,receipt.run_id,randomUUID(),{reason:'user_requested',expected_run_revision:2});
+    assert.equal(await executeHermesAssignment(worker,accepted,async () => assert.fail('cancelled before start')),'terminal');
+    await advance();
+    const revision = (await readDeploymentConfiguration(control,manager,deploymentId)).published!;
+    assert.notEqual(revision.deployment_revision_id,first.deployment_revision_id);
+    assert.equal(revision.option.option_id,second.option_id);
     await bind({...spec,deploymentRevisionId:revision.deployment_revision_id,sessionId:randomUUID(),workspaceId:randomUUID(),
       inputSnapshotId:randomUUID(),runtimeInstanceId:randomUUID()});
     await op.manageConfigurationOption(client,['withdraw',...target,option.option_id],async () => '');
     assert.deepEqual(await acceptRun(control,scope,spec.sessionId,key,req,reserve),receipt);
-    assert.equal(await assignHermesJob(worker,{...scope,runId:receipt.run_id,commandId:receipt.command_id}),'assigned');
-  } finally { client.release(); await pool.end(); }
+    assert.equal(await assignHermesJob(worker,accepted),'terminal');
+  } finally { client.release(); await Promise.all([pool.end(),provisioner.end()]); }
 }

@@ -6,7 +6,7 @@ import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import { NativeFault, type HermesAdapter, type HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
+import { HermesAdapterError, NativeFault, type HermesAdapter, type HermesRun } from '../../../packages/adapters/hermes/adapter.ts';
 import {
   HERMES_CONNECTOR_MAX_BYTES, connectorPaths, HermesConnectorError,
   parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
@@ -616,9 +616,10 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     });
     chain = operation.catch(() => {});
     void operation.catch(error => {
-      const code = error instanceof HermesConnectorError ? error.code : 'unavailable';
+      const code = error instanceof HermesConnectorError ? error.code
+        : error instanceof HermesAdapterError && error.code === 'unsupported_operation' ? error.code : 'unavailable';
       response(reply, code === 'access_denied' ? 403 : code === 'invalid_request' ? 400
-        : code === 'identity_mismatch' ? 409 : 503, { error: code });
+        : code === 'identity_mismatch' ? 409 : code === 'unsupported_operation' ? 422 : 503, { error: code });
     }).finally(() => { queued--; });
     void body.catch(() => {});
   });

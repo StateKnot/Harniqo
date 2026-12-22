@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
+import { applySchema } from '../release-schema.ts';
 import { test } from 'node:test';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
-import { PgBoss, getConstructionPlans } from 'pg-boss';
+import { PgBoss } from 'pg-boss';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
 import { acceptRun, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { assignHermesJob, executeHermesAssignment, listHermesAssignments } from './index.ts';
 import type { HermesJob, OpenAuthorizedExecution } from './index.ts';
+import { HermesConnectorError } from '../workbench-connector/protocol.ts';
 import { verifyConfiguredExecution } from './configured.integration.ts';
 import { pruneRunEvents } from '../workbench-retention.ts';
 
@@ -34,6 +36,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
   const ownerUrl = connection('harniqo_migrator');
   const controlUrl = connection('harniqo_control');
   const workerUrl = connection('harniqo_worker');
+  const provisionerUrl = connection('harniqo_provisioner');
   const admin = database(adminUrl);
   const owner = database(ownerUrl);
   const control = database(controlUrl);
@@ -47,6 +50,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
   const target = randomUUID();
   const deploymentId = randomUUID();
   const runtime = randomUUID();
+  const releaseId = randomUUID();
   const request = {
     deployment_revision_id: randomUUID(), configuration_revision_id: randomUUID(), input_snapshot_id: randomUUID(),
     budget_policy_id: randomUUID(), prompt: 'Hermes test', required_capabilities: [],
@@ -54,20 +58,22 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
   try {
     const version = await sql<{ number: number }>`SELECT current_setting('server_version_num')::int AS number`.execute(admin);
     assert.ok(version.rows[0]!.number >= 170000 && version.rows[0]!.number < 180000);
-    for (const url of [ownerUrl, controlUrl, workerUrl]) {
+    for (const url of [ownerUrl, controlUrl, workerUrl, provisionerUrl, ...['harniqo_runner_api',
+      'harniqo_runner_operator', 'harniqo_model_gateway'].map(connection)]) {
       await sql`CREATE ROLE ${sql.id(url.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(url.password)}`.execute(admin);
     }
     await sql`GRANT CREATE ON DATABASE harniqo_workbench_execution_test TO harniqo_migrator`.execute(admin);
-    await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
+    const migrationPool = new Pool({ connectionString: ownerUrl.href, max: 1 });
+    const migrator = await migrationPool.connect();
+    try {
+      await migrator.query('BEGIN');
+      await applySchema(migrator, () => {});
+      await migrator.query('COMMIT');
+    } finally {
+      migrator.release(true);
+      await migrationPool.end();
+    }
     await owner.transaction().execute(async tx => {
-      for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        './004-hermes-execution.sql', './005-runtime-readiness.sql', '../workbench-store/007-run-stop.sql', '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
-        '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql',
-        '../workbench-store/015-deployment-directory.sql','../workbench-store/016-deployment-configuration.sql',
-        '../workbench-store/017-configured-execution.sql',
-        '../workbench-store/032-run-activity.sql','../workbench-store/037-run-execution-reference.sql','../workbench-store/039-native-log.sql','../workbench-store/052-target-harness.sql','../workbench-store/054-openclaw-output.sql']) {
-        await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
-      }
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true)`.execute(tx);
       for (const id of [session, secondarySession]) {
@@ -81,8 +87,17 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
         (${scope.organizationId}, ${scope.projectId}, ${request.budget_policy_id}, 10, 3, 0)`.execute(tx);
       await sql`INSERT INTO harniqo.hermes_execution_bindings VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${target}, ${request.deployment_revision_id},
-          ${workspace}, ${runtime}, ${randomUUID()}, ${randomUUID()}, 1, true, statement_timestamp() + interval '3 minutes')`.execute(tx);
+          ${workspace}, ${runtime}, ${releaseId}, ${randomUUID()}, 1, true, statement_timestamp() + interval '3 minutes')`.execute(tx);
     });
+    const release = await registerFixture(ownerUrl, {
+      harness_release_id: releaseId, adapter_release_id: randomUUID(), image_digest: 'sha256:' + 'b'.repeat(64),
+    }, 'dedicated', [scope.organizationId, scope.projectId, session, request.deployment_revision_id]);
+    const { manageRuntime } = await import(new URL('../../../deploy/workbench/runtime-catalog.mjs', import.meta.url).href);
+    const catalog = new Pool({ connectionString: ownerUrl.href });
+    try {
+      await manageRuntime(catalog, ['link-legacy', scope.organizationId, scope.projectId, secondarySession,
+        request.deployment_revision_id, release.id]);
+    } finally { await catalog.end(); }
     producer = await startWorkbenchProducer(controlUrl.href);
     consumer = new PgBoss({ connectionString: workerUrl.href, schema: WORKBENCH_QUEUE_SCHEMA, migrate: false,
       createSchema: false, schedule: false, supervise: false, registerInstance: false });
@@ -289,6 +304,20 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await assignHermesJob(worker, stopping);
     nativeStatus = 'running';
     await executeHermesAssignment(worker, stopping, open);
+    const beforeUnsupported = startCalls;
+    assert.equal(await executeHermesAssignment(worker, stopping, async (...args) => {
+      const execution = await open(...args);
+      assert.ok(execution);
+      return { ...execution, hermes: { ...execution.hermes, async inspect() {
+        throw new HermesConnectorError('unsupported_operation');
+      } } };
+    }), 'reconciling');
+    const uncertain = await readRunEvents(control, scope, stopping.runId) as {
+      events: { platform?: { payload: { state: string; reason?: string } } }[];
+    };
+    assert.ok(contractValidator('EventPage')(uncertain));
+    assert.equal(uncertain.events.at(-1)?.platform?.payload.reason, 'native_operation_unsupported');
+    assert.equal(startCalls, beforeUnsupported);
     await stop(stopping);
     assert.equal(await executeHermesAssignment(worker, stopping, open), 'reconciling');
     await assert.rejects(acceptRun(control, scope, session, randomUUID(), request, reserve), { code: 'QUOTA_EXCEEDED' });
@@ -374,6 +403,17 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.deepEqual(beforePrune.output, { text: nativeOutput, through_seq: beforePrune.last_seq });
     await sql`UPDATE harniqo.runs SET ended_at = statement_timestamp() - interval '31 days'
       WHERE id = ${job.runId}`.execute(owner);
+    assert.equal((await pruneRunEvents(owner, scope, { maxEvents: 2 })).prunedEvents, 0,
+      'without an explicit project retention policy managed histories remain intact');
+    await sql`INSERT INTO harniqo.retention_history
+      (organization_id, project_id, actor_id, context_project, request_key, revision, command, impact)
+      VALUES (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${scope.projectId},
+        ${randomUUID()}, 1, '{"hold":false,"days":{"inputs":null,"history":null,"traces":30,"artifacts":null,"reports":null,"audit":null}}', '{}')`.execute(owner);
+    assert.equal((await pruneRunEvents(owner, scope, { maxEvents: 2 })).prunedEvents, 0,
+      'a queued command in the same workspace protects the trace');
+    assert.equal((await readRunSnapshot(control, scope, another.runId) as { run: { state: string } }).run.state, 'accepted');
+    assert.equal((await stop(another)).state, 'stopping');
+    assert.equal(await assignHermesJob(worker, another), 'terminal');
     const preview = await pruneRunEvents(owner, scope, { maxEvents: 2 });
     assert.equal(preview.prunedEvents, 2);
     assert.equal((await readRunEvents(control, scope, job.runId, 0, 1) as { next_after: number }).next_after, 1);
@@ -399,7 +439,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     assert.equal(legacy.skipped, 1);
     assert.equal((await readRunSnapshot(control, scope, finishes.runId, true, true) as { output: { text: string } }).output.text, nativeOutput);
     assert.equal(Object.hasOwn(await readRunSnapshot(control, scope, next.runId, true, true), 'output'), false);
-    assert.equal((await readRunSnapshot(control, scope, another.runId) as { run: { state: string } }).run.state, 'accepted');
+    assert.equal((await readRunSnapshot(control, scope, another.runId) as { run: { state: string } }).run.state, 'cancelled');
 
     // A skipped legacy row cannot permanently hide later eligible histories.
     await sql`UPDATE harniqo.runs SET ended_at = statement_timestamp() WHERE id = ${next.runId}`.execute(owner);
@@ -415,7 +455,7 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     const secondWindow = await pruneRunEvents(owner, scope, { apply: true, maxRuns: 1, after: firstWindow.nextAfter! });
     assert.equal(secondWindow.prunedRuns, 1);
     assert.equal(secondWindow.nextAfter, healthyId);
-    await verifyConfiguredExecution(ownerUrl,owner,control,worker,scope,deploymentId,session,request.budget_policy_id,reserve);
+    await verifyConfiguredExecution(ownerUrl,provisionerUrl,owner,control,worker,scope,deploymentId,session,request.budget_policy_id,reserve);
   } finally {
     await Promise.allSettled([
       producer?.stop({ graceful: false }), consumer?.stop({ graceful: false }),

@@ -152,6 +152,30 @@ test('the selected terminal Run stays addressable beyond the location cache unti
   client.close();
 });
 
+test('unsupported native operation explains an uncertain run only until the next revision', async () => {
+  const update = frame(3, {platform: {type: 'run.status_changed', payload: {
+    state: 'reconciling', run_revision: 3, reason: 'native_operation_unsupported', detail: 'private upstream detail',
+  }}});
+  const workbench = await fixture(url => url.pathname === path ? Response.json(snapshot('running', 2, 2))
+    : new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        controller.enqueue(new TextEncoder().encode(status(1, 'accepted', 1) + status(2, 'running', 2) + update));
+        controller.enqueue(new TextEncoder().encode(status(4, 'cancelled', 4)));
+        controller.close();
+      }}), {headers}));
+  try {
+    await workbench.follow(runId, reader);
+    const uncertain = await workbench.follow(runId, reader);
+    assert.ok(uncertain.ok);
+    assert.equal(uncertain.run.state, 'reconciling');
+    assert.match(uncertain.run.message ?? '', /不支持/);
+    assert.doesNotMatch(JSON.stringify(uncertain), /private/);
+    const done = await workbench.follow(runId, reader);
+    assert.ok(done.ok);
+    assert.equal(done.run.state, 'cancelled');
+    assert.equal(done.run.message, undefined);
+  } finally { workbench.close(); }
+});
+
 test('live run renders deltas, reconnects at the validated sequence, and deduplicates overlap', async () => {
   const first = delta(3, '开始');
   const cursors: string[] = [];

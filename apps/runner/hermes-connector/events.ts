@@ -60,7 +60,7 @@ export async function readNativeEventPage(hermes: Pick<HermesAdapter, 'followEve
     if (deadline.aborted) return { events, state: opened ? 'idle' : 'unavailable' };
     if (error instanceof HermesConnectorError) throw error;
     if (error instanceof HermesAdapterError) {
-      if (error.code === 'identity_mismatch') throw new HermesConnectorError('identity_mismatch');
+      if (error.code === 'identity_mismatch' || error.code === 'unsupported_operation') throw new HermesConnectorError(error.code);
       if (error.code === 'replay_truncated' || error.code === 'event_gap') return { events, state: 'truncated' };
     }
     return { events, state: 'unavailable' };

@@ -95,7 +95,7 @@ export type ConnectorResults = {
 
 export class HermesConnectorError extends Error {
   readonly code: 'invalid_configuration' | 'invalid_request' | 'invalid_response' | 'identity_mismatch'
-    | 'access_denied' | 'unavailable' | 'timeout' | 'aborted' | 'tls_rejected';
+    | 'access_denied' | 'unavailable' | 'timeout' | 'aborted' | 'tls_rejected' | 'unsupported_operation';
 
   constructor(code: HermesConnectorError['code']) {
     super(code);

@@ -15,7 +15,7 @@ const historyLimit = 32;
 export type HermesAdapterErrorCode = 'invalid_origin' | 'invalid_input' | 'invalid_response'
   | 'identity_mismatch' | 'redirect_rejected' | 'response_too_large' | 'unauthorized'
   | 'not_found' | 'conflict' | 'upstream_http_error' | 'network_error' | 'timeout' | 'aborted'
-  | 'event_gap' | 'replay_truncated';
+  | 'event_gap' | 'replay_truncated' | 'unsupported_operation';
 
 export class HermesAdapterError extends Error {
   readonly code: HermesAdapterErrorCode;
@@ -197,6 +197,7 @@ function httpFailure(status: number): HermesAdapterError {
   if (status === 401 || status === 403) return new HermesAdapterError('unauthorized', status);
   if (status === 404) return new HermesAdapterError('not_found', status);
   if (status === 409) return new HermesAdapterError('conflict', status);
+  if (status === 405 || status === 501) return new HermesAdapterError('unsupported_operation', status);
   return new HermesAdapterError('upstream_http_error', status);
 }
 

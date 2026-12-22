@@ -1,4 +1,4 @@
-import { RetiredRefusal, RejectedOutput } from '../workbench-connector/protocol.ts';
+import { HermesConnectorError, RetiredRefusal, RejectedOutput } from '../workbench-connector/protocol.ts';
 import { readableArtifacts } from './read-artifacts.ts';
 import { validNativeEventPage, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { prepareInputs } from './prepare-inputs.ts';
@@ -286,6 +286,10 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
   } catch (error) {
     if (error instanceof RetiredRefusal && !run.nativeRunId) return retire(error);
     if (error instanceof HermesExecutionError) throw error;
+    // An unsupported method cannot prove whether a writer already started.
+    if (startIssued && error instanceof HermesConnectorError && error.code === 'unsupported_operation') {
+      return reconcile('native_operation_unsupported');
+    }
     return startIssued ? await reconcile('native_result_unconfirmed') : 'pending';
   }
 }

@@ -10,7 +10,7 @@
     "test": "packages/adapters/hermes/adapter.test.ts",
     "guide": "docs/operations/m206-installed-hermes-2026-11-25.json",
     "limitations": "安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。",
-    "adapter_sha256": "6698aa9f74d190d53b97067b448a888a335a81528b1491fa5dab4d6e8879240d",
+    "adapter_sha256": "dbc281d78abb5e0fda723a3aff3ab7936f10c377f7995d6e3d314b2a38b54378",
     "adapter_version": "0.1.0"
   },
   {
@@ -24,7 +24,7 @@
     "test": "apps/runner/hermes-connector/opencode.test.ts",
     "guide": "deploy/workbench/opencode.md",
     "limitations": "专用服务。文件输出需另行审批，分支与强停止未开放。",
-    "adapter_sha256": "1547ba7f42e7abf3ba353fead16f9ec3fca105f76dee98abf8c1cce9e8452161",
+    "adapter_sha256": "cac07fa23bdba7f625f623776beefc64799cd1f2b509637e0f4fbc7abb2ed877",
     "adapter_version": "0.1.0"
   },
   {
@@ -38,7 +38,7 @@
     "test": "apps/runner/hermes-connector/openclaw.test.ts",
     "guide": "deploy/workbench/openclaw.md",
     "limitations": "固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。",
-    "adapter_sha256": "c0ad2c02cafc062a37f59a7e4abafae82694a245a3ac0fc32f70bb45dc4e4071",
+    "adapter_sha256": "893ecd66ad5fe6596db9b3420f66af7b4b42000a245244c0f18259dbba2ec22f",
     "adapter_version": "0.1.0"
   },
   {
@@ -51,7 +51,7 @@
     "test": "apps/runner/hermes-connector/octop.test.ts",
     "guide": "deploy/workbench/octop.md",
     "limitations": "完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。",
-    "adapter_sha256": "5b5ffedc39f5bf312a9704d7e788df50151729715cb6941ef9148244dcb77826",
+    "adapter_sha256": "9bde9ab7d8f51a3bb498211187d154b4477bcadcde9a6321fa3da6a4038539f8",
     "adapter_version": "0.1.0"
   },
   {

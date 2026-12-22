@@ -94,7 +94,7 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
       }, async response => {
         try {
           if (response.statusCode === 401 || response.statusCode === 403) throw new HermesConnectorError('access_denied');
-          if ((response.statusCode !== 200 && response.statusCode !== 409)
+          if ((response.statusCode !== 200 && response.statusCode !== 409 && response.statusCode !== 422)
             || !/^application\/json(?:\s*;|$)/iu.test(response.headers['content-type'] ?? '')) {
             throw new HermesConnectorError('invalid_response');
           }
@@ -111,10 +111,11 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
           let json: unknown;
           try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))); }
           catch { throw new HermesConnectorError('invalid_response'); }
-          if (response.statusCode === 409) {
+          if (response.statusCode === 409 || response.statusCode === 422) {
+            const expected = response.statusCode === 409 ? 'identity_mismatch' : 'unsupported_operation';
             const error = connectorObject(json);
             throw new HermesConnectorError(error && Object.keys(error).join(',') === 'error'
-              && error.error === 'identity_mismatch' ? 'identity_mismatch' : 'invalid_response');
+              && error.error === expected ? expected : 'invalid_response');
           }
           resolve(json);
         } catch (error) {
