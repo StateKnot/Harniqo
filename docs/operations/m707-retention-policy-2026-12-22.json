@@ -1,0 +1,28 @@
+{
+  "task": "M7-07",
+  "source": "01863a926ea68436ae8b8f20ad9754953cc913d8",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台与项目管理页可查看六类数据的组织最低期限、项目期限和实际生效规则。[单独授权](../../deploy/workbench/README.md#retention-administration)后可设置期限、暂停清理及预览范围、活动和状态待确认任务、未结算任务、受保护及预计到期数量。确认保存会复查权限、策略版本和预览统计，保留变更记录，回执丢失可重试同一请求。",
+  "checks": [
+    "契约、控制面和桌面类型检查、临时 PostgreSQL 17 与 Fastify、20 项桌面回归及隐藏 Electron 交互检查通过。",
+    "macOS arm64，Node 24.22.1。临时库迁移至 110，使用控制面角色与合成数据覆盖项目和组织两种范围、跨项目拒绝、最低期限、保留暂停、旧工作区到期、在途任务保护、预览失效、幂等与撤权。初次用例误用不存在的 can_execute 字段，按实际授权列修正后通过。",
+    "隐藏 Electron 窗口使用模拟接口验证预览、禁止未确认写入、回执丢失同键重试及撤权后只读。Vite 提示有分块超过 500 kB。桌面主进程回归使用模拟平台。未更新安装版或运行服务。"
+  ],
+  "private_report_sha256": {
+    "m707-retention-contract.log": "5936fbf0625bd1fc7fe0c365a3d3aa52701a75de6e5bdf00011ca74eefedc780",
+    "m707-retention-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-retention-db.log": "8ab5c4ec18d59422c423e6e7ce48bb82a81398fef8a27ac6a7361ce8c94df9cd",
+    "m707-retention-roles.log": "ea7cb76e50a548d2cb6c501dab6e3e6742f295ac4451d9da4f005b7ea5f30e76",
+    "m707-retention-forecast.log": "ea7cb76e50a548d2cb6c501dab6e3e6742f295ac4451d9da4f005b7ea5f30e76",
+    "m707-retention-desktop.log": "b41ec6ef5dd954bf6cee37fb4a669b1dbdda973d2e79b4ef4d8a8e11e1e92ed8",
+    "m707-retention-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-retention-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-retention-renderer.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "remaining": [
+    "目前只保存策略。统计以当前快照中的输入文件、运行历史、含事件的运行、产物、比较与实验报告、输入与输出审批审计为限。预览统计不能授权直接删除。",
+    "继续完成归档与删除逐对象预览、导出、保留作业与真实删除，衔接现有上传过期和事件维护，覆盖对象引用、撤权、备份和恢复后处理。",
+    "指定服务器与三端安装版实装、真实身份与权限变化、并发和故障恢复、存储回收以及发行检查留待集中验收。"
+  ]
+}
