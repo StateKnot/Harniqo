@@ -1,7 +1,7 @@
 // @ts-check
 // Shared by the release tools and Electron. No host or filename comes from a feed.
 const assert = require('node:assert/strict');
-const { createPublicKey } = require('node:crypto');
+const { createPublicKey, createHash, verify } = require('node:crypto');
 
 /** @typedef {{origin:string,channel:'stable'|'preview',publicKey:string}} UpdatePolicy */
 /** @param {UpdatePolicy} p */
@@ -39,5 +39,30 @@ function feed(policy, platform, arch) {
   installerName(platform, arch, '0.0.0');
   return policy.origin + '/harniqo/' + policy.channel + '/' + platform + '-' + arch;
 }
+
+const lifetime = 14 * 86400_000;
+const maxBytes = 1024 ** 3;
+const metadataLimit = 16384;
+
+// Cached, expired manifests still supply a sequence floor. Check freshness at the call site.
+/** @param {Buffer} data @param {import('node:crypto').KeyObject} key @param {string} base @param {string} appId */
+function authenticateManifest(data, key, base, appId) {
+  assert.ok(data.length <= metadataLimit);
+  const envelope = JSON.parse(data.toString('utf8'));
+  assert.ok(typeof envelope.payload === 'string' && typeof envelope.signature === 'string');
+  const bytes = Buffer.from(envelope.payload, 'base64');
+  assert.ok(verify(null, bytes, key, Buffer.from(envelope.signature, 'base64')));
+  const r = JSON.parse(bytes.toString('utf8'));
+  assert.ok(r.schema === 1 && r.feed === base && r.appId === appId);
+  assert.ok(Number.isSafeInteger(r.sequence) && r.sequence > 0);
+  assert.ok(Number.isSafeInteger(r.size) && r.size > 0 && r.size <= maxBytes);
+  assert.ok(Number.isSafeInteger(r.issued) && Number.isSafeInteger(r.expires));
+  assert.ok(r.expires > r.issued && r.expires - r.issued <= lifetime);
+  assert.match(r.sourceCommit, /^[a-f0-9]{40}$/);
+  assert.match(r.sha256, /^[a-f0-9]{64}$/);
+  versionNumber(r.version);
+  return {release:r, id:createHash('sha256').update(bytes).digest('hex')};
+}
+
 module.exports = { validatePolicy, versionNumber, installerName, feed,
-  lifetime: 14 * 86400_000, maxBytes: 1024 ** 3 };
+  lifetime, maxBytes, metadataLimit, authenticateManifest };

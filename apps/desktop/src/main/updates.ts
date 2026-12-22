@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { createHash, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { feed, installerName, lifetime, maxBytes, validatePolicy, versionNumber, type UpdatePolicy } from './update-format';
+import { feed, installerName, authenticateManifest, metadataLimit, validatePolicy, versionNumber, type UpdatePolicy } from './update-format';
 import type { MainRuntimeInfo, UpdateResult } from '../shared/interface';
 
 interface Release {
@@ -18,7 +18,6 @@ interface Host {
   progress: (fraction: number) => void;
   launch: (file: string) => Promise<string>;
 }
-const metadataLimit = 16384;
 const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 async function* chunks(request: typeof fetch, url: string, limit: number, timeout: number) {
@@ -92,22 +91,8 @@ export function desktopUpdater(host: Host, policy: UpdatePolicy) {
   const cache = path.join(dir, 'manifest.json');
   const filename = (r: Release) => path.join(dir, installerName(platform, arch, r.version));
 
-  function authenticate(data: Buffer) {
-    const envelope = JSON.parse(data.toString('utf8'));
-    assert.ok(typeof envelope.payload === 'string' && typeof envelope.signature === 'string');
-    const bytes = Buffer.from(envelope.payload, 'base64');
-    assert.ok(verify(null, bytes, key, Buffer.from(envelope.signature, 'base64')));
-    const r: Release = JSON.parse(bytes.toString('utf8'));
-    assert.ok(r.schema === 1 && r.feed === base && r.appId === runtime.appId);
-    assert.ok(Number.isSafeInteger(r.sequence) && r.sequence > 0);
-    assert.ok(Number.isSafeInteger(r.size) && r.size > 0 && r.size <= maxBytes);
-    assert.ok(Number.isSafeInteger(r.issued) && Number.isSafeInteger(r.expires));
-    assert.ok(r.expires > r.issued && r.expires - r.issued <= lifetime);
-    assert.match(r.sourceCommit, /^[a-f0-9]{40}$/);
-    assert.match(r.sha256, /^[a-f0-9]{64}$/);
-    versionNumber(r.version);
-    return {release:r, id:digest(bytes)};
-  }
+  const authenticate = (data: Buffer): {release: Release; id: string} =>
+    authenticateManifest(data, key, base, runtime.appId);
 
   async function latest() {
     const parts = [];

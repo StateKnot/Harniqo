@@ -1,5 +1,7 @@
 # 从单一提交生成源码包
 
+[发布演练与最终验收](../../docs/operations/RELEASE-DRILL.md)涵盖原生渠道回读、灰度撤回、服务回退与交接。
+
 在 Linux 或 macOS 使用 Git、Python 3.12、tar 和 shasum。在可信、干净的仓库根目录执行。输出目录必须尚不存在，父目录仅构建者可写。保持 `source.json` 与归档在源码树之外。
 
 ~~~sh
