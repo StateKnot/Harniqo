@@ -7,6 +7,7 @@ import {TaskDisposition} from './task-disposition';
 import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
+import type { WorkTask } from '../shared/interface';
 import { TaskCenter } from './task-center';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
@@ -88,7 +89,7 @@ type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessD
   | { status: 'error'; error: string };
 
 type Command = { handoffSource?: string; requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
-type StopCommand = { key: string; runId: string; revision: number };
+type StopCommand = { administratorReason?: string; key: string; runId: string; revision: number };
 type StopOperation = { command: StopCommand } & (
   { status: 'sending' }
   | { status: 'unconfirmed' | 'rejected'; error: string }
@@ -474,16 +475,32 @@ export function Workbench({subject}:{subject?:string} = {}) {
     setFileBusy(false);
   }
 
-  function stopControls(run:HarnessRun,inTask:boolean) {
+  function stopControls(run:HarnessRun,inTask:boolean,task?:WorkTask) {
     const target = inTask && catalog.status==='loaded' ? catalog.deployments.find(item=>item.id===run.deploymentId) : deployment;
-    if (!target?.canStop || target.id!==run.deploymentId || isTerminal(run.state)) return null;
+    const allowed = task?.sharedBy ? task.mayStop : task?.mayStop ?? (target?.canStop && target.id===run.deploymentId);
+    if (!allowed || isTerminal(run.state)) return null;
     const stop = stops[run.id];
     const canStop = !!run.revision
       && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
       && stop?.status !== 'accepted'
       && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
     return <div className="workbench-notice">
-      {canStop && <button id={inTask ? 'task-stop' : 'harness-stop'} type="button" onClick={() => void requestStop({
+      {canStop && task?.sharedBy && <form key={run.id} onSubmit={event=>{
+        event.preventDefault();
+        const field=event.currentTarget.elements.namedItem('reason') as HTMLInputElement;
+        const reason=field.value.trim();
+        if (!reason || /[\p{Cc}\p{Cf}]/u.test(reason)) {
+          field.setCustomValidity('请输入有效的代停原因。');
+          field.reportValidity();
+          return;
+        }
+        void requestStop({key:window.crypto.randomUUID(),runId:run.id,revision:run.revision!,administratorReason:reason});
+      }}>
+        <label>代停原因（将记录你的身份和原因）<input name="reason" required maxLength={240}
+          onInput={event=>event.currentTarget.setCustomValidity('')}/></label>
+        <button type="submit">代停运行</button>
+      </form>}
+      {canStop && !task?.sharedBy && <button id={inTask ? 'task-stop' : 'harness-stop'} type="button" onClick={() => void requestStop({
         key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
       })}>取消运行</button>}
       {stop?.status === 'sending' && <p role="status">正在请求取消…</p>}
@@ -502,7 +519,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
     stopping.current.add(command.runId);
     setStops(previous => ({ ...previous, [command.runId]: { command, status: 'sending' } }));
     try {
-      const result = await window.harniqo.stopHarnessRun(command.runId, command.revision, command.key)
+      const result = await window.harniqo.stopHarnessRun(command.runId, command.revision, command.key, command.administratorReason)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       const operation: StopOperation = result.ok ? { command, status: 'accepted', receipt: result.receipt }
         : { command, status: ['business_unavailable', 'invalid_workbench_response', 'sign_in_required'].includes(result.error)
@@ -527,7 +544,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
       <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>
-      <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+      <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       </TaskCenter>
@@ -555,7 +572,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
         {deployment && <RetentionPanel key={deployment.projectId} projectId={deployment.projectId} />}
         {deployment && <div className="workbench-notice">
           <p>当前会话 <bdi>{deployment.sessionId}</bdi></p>
-          <p>项目 <bdi>{deployment.projectId}</bdi> · 请按项目共享范围选择附件和指令内容。</p>
+          <p>项目 <bdi>{deployment.projectId}</bdi> · 项目内有读取权限的成员可以查看指令、附件和执行结果。发送前请确认项目。</p>
           {reviewing ? <>
             <p role="status">历史会话只读。返回当前会话后才能下发指令。</p>
             <button type="button" disabled={submitting || fileBusy} onClick={() => setSelection(

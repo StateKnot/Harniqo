@@ -65,7 +65,7 @@ type RunLocation = {
 type Upload = { file: FrozenFile; key: string; prepared?: { id: string; path: string }; transferred?: boolean; fileId?: string };
 type Submission = { target: Target; requirements: RequiredCapability[]; input: string; sending: boolean; handles: string[]; uploads: Upload[];
   snapshotKey: string; snapshotId?: string; handoffSource?: string; transfer: boolean; attempted?: boolean };
-type StopCommand = { runId: string; revision: number; target: Target; sending: boolean };
+type StopCommand = { administratorReason: string | undefined; runId: string; revision: number; target: Target; sending: boolean };
 
 type Follow = {
   runId: string;
@@ -792,7 +792,9 @@ function parseTask(value: unknown): TaskRecord {
   const item: WorkTask = { id: identifier(raw.id), sessionId: target.session_id, projectId: target.project_id,
     deploymentId: target.id, deploymentName: target.name, harness:target.harness, revision: configurationNumber(raw.revision,1),
     state, acceptedAt, promptPreview, unread };
-  if (raw.preparation_id !== undefined) item.preparationId = identifier(raw.preparation_id);
+  if (raw.shared_by !== undefined) item.sharedBy = identifier(raw.shared_by);
+  if (target.canStop !== undefined) item.mayStop = target.canStop;
+  if (raw.preparation_id !== undefined && !item.sharedBy) item.preparationId = identifier(raw.preparation_id);
   return { item, target };
 }
 
@@ -1014,6 +1016,7 @@ export class DesktopWorkbench {
         throw new WorkbenchError('disposition_changed');
       if (path==='/v1/workbench/team' && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
         throw new WorkbenchError('team_changed');
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/stop')) throw new WorkbenchError('stop_revision_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/retention')) throw new WorkbenchError('retention_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
@@ -3716,14 +3719,18 @@ export class DesktopWorkbench {
     });
   }
 
-  stop(runId: unknown, revision: unknown, key: unknown): Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>> {
+  stop(runId: unknown, revision: unknown, key: unknown, administratorReason?: unknown): Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>> {
     return this.result(async () => {
       if (typeof runId !== 'string' || !uuid.test(runId) || typeof revision !== 'number'
         || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !idempotencyKey.test(key)) {
         throw new WorkbenchError('invalid_workbench_input');
       }
+      if (administratorReason !== undefined && (typeof administratorReason !== 'string' || !administratorReason.trim()
+        || [...administratorReason].length>240 || /[\p{Cc}\p{Cf}]/u.test(administratorReason))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
       const previous = this.stops.get(key);
-      if (previous && (previous.runId !== runId || previous.revision !== revision)) {
+      if (previous && (previous.runId !== runId || previous.revision !== revision || previous.administratorReason !== administratorReason)) {
         throw new WorkbenchError('idempotency_conflict');
       }
       if (previous?.sending) throw new WorkbenchError('business_unavailable');
@@ -3731,7 +3738,9 @@ export class DesktopWorkbench {
       const target = previous?.target ?? location?.target;
       if (!target) throw new WorkbenchError('invalid_workbench_input');
       const authorized = this.targets.get(target.id);
-      if (!authorized?.canStop || projectPath(authorized) !== projectPath(target)) {
+      const task = this.taskRecords.find(record => record.item.id === runId && projectPath(record.target) === projectPath(target));
+      const mayStop = task?.item.mayStop ?? (authorized?.canStop && projectPath(authorized) === projectPath(target));
+      if (!mayStop || !!task?.item.sharedBy !== (administratorReason !== undefined) || (task?.item.sharedBy && !task.item.mayStop)) {
         throw new WorkbenchError('access_denied');
       }
       if (!previous && (!location?.snapshot || location.snapshot.revision !== revision)) {
@@ -3741,13 +3750,14 @@ export class DesktopWorkbench {
         throw new WorkbenchError('run_already_terminal');
       }
       if (!previous && this.stops.size >= maxRuns) throw new WorkbenchError('business_unavailable');
-      const command = previous ?? { runId, revision, target, sending: false };
+      const command = previous ?? { runId, revision, target, administratorReason, sending: false };
       this.stops.set(key, command);
       command.sending = true;
       try {
         const response = await this.request(`${projectPath(target)}/runs/${runId}/stop`, 202, {
           method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key },
-          body: JSON.stringify({ reason: 'user_requested', expected_run_revision: revision }),
+          body: JSON.stringify(administratorReason === undefined ? { reason: 'user_requested', expected_run_revision: revision }
+            : { reason: 'administrator_requested', administrator_reason: administratorReason, expected_run_revision: revision }),
         });
         const state = (['stopping', 'reconciling', 'succeeded', 'failed', 'cancelled'] as const)
           .find(value => value === response.state);
@@ -3762,7 +3772,7 @@ export class DesktopWorkbench {
         return { receipt };
       } catch (error) {
         if (error instanceof WorkbenchError && ['invalid_workbench_input', 'access_denied',
-          'idempotency_conflict', 'deployment_changed'].includes(error.message)) {
+          'idempotency_conflict', 'deployment_changed', 'stop_revision_changed'].includes(error.message)) {
           this.stops.delete(key);
           if (error.message === 'invalid_workbench_input') throw new WorkbenchError('stop_revision_changed');
         }

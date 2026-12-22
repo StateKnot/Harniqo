@@ -76,7 +76,7 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
   </div>;
 }
 
-type Actions = {stopControls:(run:HarnessRun)=>ReactNode; refreshHistory:()=>void};
+type Actions = {stopControls:(run:HarnessRun,task:WorkTask)=>ReactNode; refreshHistory:()=>void};
 function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged}: Actions & {
   archiveChanged:(notice:string,action:string)=>void;
   task:WorkTask; labels:Labels; message:Message; changed:()=>void; offline:boolean;
@@ -100,6 +100,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
     <div className="workbench-heading"><h4>{HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi> · {task.id}</h4>
       <button type="button" onClick={()=>setAttempt(n=>n+1)}>刷新详情</button></div>
     <p>项目 {task.projectId} · 会话 {task.sessionId}</p>
+    {task.sharedBy && <p>项目共享 · 提交人 {task.sharedBy}</p>}
     {issue && <p role="alert">{message(issue)}</p>}
     {!issue && !run && <p>正在读取任务…</p>}
     {run && <>
@@ -107,10 +108,10 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
       <div className="workbench-turn"><h4>下发指令</h4><p>{run.prompt ?? task.promptPreview}</p></div>
       {run.message && <p>{run.message}</p>}
       <RunActivity run={run} />
-      {stopControls(run)}
-      <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>
-      {!offline && !issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={archiveChanged}/>}
-      {!offline && !issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={message}/>}
+      {!issue && !offline && stopControls(run,task)}
+      {!task.sharedBy && <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>}
+      {!task.sharedBy && !offline && !issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={archiveChanged}/>}
+      {!task.sharedBy && !offline && !issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={message}/>}
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />
       <RunUsage runId={run.id} terminal={!!terminal} failed={run.state==='failed'} />
@@ -214,10 +215,17 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
       {page && <><ul aria-label="跨会话任务">
         {page.items.map(task=><li key={task.id}>
           <button type="button" aria-pressed={task.id===selected} onClick={()=>setSelected(task.id===selected?'':task.id)}>
-            <strong>{task.unread && '未读 · '}{labels[task.state]} · {HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi></strong>
+            <strong>{task.sharedBy && '项目共享 · '}{task.unread && '未读 · '}{labels[task.state]} · {HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi></strong>
             <span><bdi>{task.promptPreview}</bdi></span>
             <small>{runDate.format(new Date(task.acceptedAt))} · 项目 {task.projectId.slice(0,8)} · 任务 {task.id.slice(0,8)}</small>
           </button>
+          {current?.id===task.id && text!=='session:'+task.sessionId && <button type="button" disabled={offline} onClick={()=>{
+            const query='session:'+task.sessionId;
+            pages.first();
+            setFilter('all');
+            setDraft(query);
+            setText(query);
+          }}>查看同一会话</button>}
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
           {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}

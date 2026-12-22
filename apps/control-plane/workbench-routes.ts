@@ -230,6 +230,7 @@ function problemCode(error: unknown): ProblemCode {
     if (error.code==='HQ108') return 'QUOTA_EXCEEDED';
     if (error.code==='HQ109') return 'IDEMPOTENCY_CONFLICT';
     if (error.code==='HQ400') return 'VALIDATION_FAILED';
+    if (error.code==='HQ404') return 'NOT_FOUND';
     if (error.code==='HQ403') return 'FORBIDDEN';
   }
   if (error instanceof Error && 'code' in error && error.code==='HQ106') return 'PLATFORM_DRAINING';

@@ -198,12 +198,13 @@ export interface DesktopInterface {
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly rerunHarnessRun: (runId:string,revision:number,key:string) => Promise<WorkspaceResult<{runId:string;acceptedAt:string}>>;
-  readonly stopHarnessRun: (runId: string, revision: number, key: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
+  readonly stopHarnessRun: (runId: string, revision: number, key: string, administratorReason?: string) => Promise<WorkspaceResult<{ receipt: HarnessStopReceipt }>>;
 }
 
 export const TASK_FILTERS = ['all','active','waiting','attention','completed','unread','archived'] as const;
 export type TaskFilter = typeof TASK_FILTERS[number];
 export type WorkTask = HarnessRunHistoryItem & {
+  sharedBy?: string; mayStop?: boolean;
   projectId: string; deploymentId: string; deploymentName: string; harness:HarnessDeployment['harness']; revision: number; unread: boolean;
   preparationId?: string;
 };

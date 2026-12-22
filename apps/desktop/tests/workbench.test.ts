@@ -1527,3 +1527,45 @@ test('team mutation requires a current directory, explicit confirmation and exac
   assert.equal(writes,1);
   workspace.close();
 });
+
+test('delegated stop requires a current shared task grant and preserves the same reason on retry', async () => {
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run;
+  let allowed=false;
+  const bodies:unknown[]=[];
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') return Response.json({items:[{
+      id:run,shared_by:otherSession,revision:3,state:'running',accepted_at:'2026-12-19T22:11:11.100100Z',
+      prompt_preview:'shared',unread:true,target:{id:deployment,name:'Hermes',harness:'hermes',can_submit:false,can_stop:allowed,
+        organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+        deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}}],unread_count:1,alerts:[]});
+    if (url.pathname===path) return Response.json({run:{id:run,state:'running',revision:3,session_id:firstSession,
+      scope:{organization_id:org,project_id:project},deployment_revision_id:revision}});
+    assert.equal(url.pathname,path+'/stop');
+    assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+    bodies.push(JSON.parse(String(init?.body)));
+    if (bodies.length===1) throw Error('lost receipt');
+    return Response.json({run_id:run,command_id:revision,state:'stopping',stop_confirmed:false},{status:202});
+  },build);
+  const reason='工作区需要维护';
+  const tasks=await client.listTasks('all','');
+  assert.ok(tasks.ok && tasks.items[0]?.sharedBy===otherSession && tasks.items[0].mayStop===false);
+  assert.ok((await client.read(run)).ok);
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'access_denied'});
+  allowed=true;
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.deepEqual(await client.stop(run,3,key),{ok:false,error:'access_denied'});
+  assert.deepEqual(await client.stop(run,3,key,' '),{ok:false,error:'invalid_workbench_input'});
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'business_unavailable'});
+  assert.deepEqual(await client.stop(run,3,key,'修改理由'),{ok:false,error:'idempotency_conflict'});
+  allowed=false;
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'access_denied'});
+  allowed=true;
+  assert.ok((await client.listTasks('all','')).ok);
+  const retry=await client.stop(run,3,key,reason);
+  assert.ok(retry.ok && !retry.receipt.stopConfirmed);
+  assert.deepEqual(bodies,Array(2).fill({reason:'administrator_requested',administrator_reason:reason,expected_run_revision:3}));
+});

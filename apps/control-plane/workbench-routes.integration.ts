@@ -1190,7 +1190,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal((await http(stopPath, bearer, stop)).status, 400);
       assert.equal((await http(stopPath, bearer, { ...stop, expected_run_revision: 0 }, stopKey)).status, 400);
       assert.equal((await http(stopPath, bearer, { ...stop, expected_run_revision: 2 }, stopKey)).status, 400);
-      assert.equal((await http(stopPath, bearer, { ...stop, reason: 'administrator_requested' }, stopKey)).status, 403);
+      assert.equal((await http(stopPath, bearer, { ...stop, reason: 'administrator_requested' }, stopKey)).status, 400);
+      assert.equal((await http(stopPath, bearer, { ...stop, reason: 'administrator_requested',
+        administrator_reason:'Not a team maintainer' }, stopKey)).status, 403);
       assert.equal((await http(stopPath, bearer, { ...stop, reason: 'budget_limit' }, stopKey)).status, 403);
       assert.equal((await http(runPath(randomUUID()) + '/stop', bearer, stop, stopKey)).status, 404);
       await sql`CREATE FUNCTION harniqo.reject_stop_event() RETURNS trigger LANGUAGE plpgsql AS $body$

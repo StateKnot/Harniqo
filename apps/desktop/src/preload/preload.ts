@@ -243,9 +243,9 @@ const desktop: DesktopInterface = Object.freeze({
     if (!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(rerunHarnessRunChannel,runId,revision,key);
   },
-  stopHarnessRun: async (runId: string, revision: number, key: string) => {
+  stopHarnessRun: async (runId: string, revision: number, key: string, administratorReason?: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(stopHarnessRunChannel, runId, revision, key);
+    return ipcRenderer.invoke(stopHarnessRunChannel, runId, revision, key, administratorReason);
   },
 });
 contextBridge.exposeInMainWorld('harniqo', desktop);

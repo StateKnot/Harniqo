@@ -1093,6 +1093,9 @@ async function taskCenter() {
     state:'failed' as const,promptPreview:'报表任务',acceptedAt:new Date().toISOString(),unread:true,preparationId};
   const second = {...first,id:crypto.randomUUID(),sessionId:priorSessionId,promptPreview:'旧会话任务',state:'succeeded' as const};
   const waiting = {...first,id:crypto.randomUUID(),state:'waiting_input' as const,unread:false,promptPreview:'等待补充'};
+  const shared={...first,id:crypto.randomUUID(),state:'running' as const,sharedBy:member,mayStop:true,unread:false,promptPreview:'协作指令'};
+  const viewer={...shared,id:crypto.randomUUID(),mayStop:false,promptPreview:'只读指令'};
+  const delegated:string[]=[];
   let offline = false, revoked = false;
   const markers: string[] = [];
   const cleaning: string[] = [];
@@ -1165,7 +1168,7 @@ async function taskCenter() {
     listTasks:async(filter,text)=>{
       if (revoked) return {ok:false,error:'access_denied'};
       if (offline) return {ok:false,error:'business_unavailable'};
-      const items = [first,second,waiting].filter(t=>((t.id===second.id&&archived)===(filter==='archived'))&&t.promptPreview.includes(text) && (filter!=='attention'||t.state==='failed'));
+      const items = [first,second,waiting,shared,viewer].filter(t=>((t.id===second.id&&archived)===(filter==='archived'))&&(text.startsWith('session:') ? text==='session:'+t.sessionId : t.promptPreview.includes(text)) && (filter!=='attention'||t.state==='failed'));
       return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
     },
     markTaskRead:async(id,revision)=>{
@@ -1174,7 +1177,13 @@ async function taskCenter() {
       markers.push(id);
       return {ok:true,revision};
     },
-    readHarnessRun:async id=>id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
+    stopHarnessRun:async(id,revision,key,reason)=>{
+      if(id!==shared.id || revision!==3 || !key || !reason) throw Error('invalid delegated stop');
+      delegated.push(reason);
+      return {ok:true,receipt:{runId:id,commandId:key,state:'stopping',stopConfirmed:false}};
+    },
+    readHarnessRun:async id=>id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
+      : id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
       : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
         recovery:{canRerun:true,category:'model_rate_limit'}}},
     rerunHarnessRun:async (id,revision,key)=>{
@@ -1198,6 +1207,23 @@ async function taskCenter() {
   click('查看全部会话任务');
   await until('system notifications denied',()=>textIncludes('系统通知不可用') && textIncludes('旧会话任务'));
   const choose = (name:string) => Array.from(root.querySelectorAll('button')).find(node=>node.textContent?.includes(name))!.click();
+  choose('只读指令');
+  await until('shared task',()=>textIncludes('项目共享 · 提交人') && textIncludes('下发指令'));
+  if(textIncludes('代停运行') || textIncludes('取消运行') || textIncludes('会话数据 · 导出、归档与清理')) throw Error('unexpected shared action');
+  choose('协作指令');
+  await until('maintainer stop',()=>textIncludes('代停运行'));
+  const reason=root.querySelector<HTMLInputElement>('input[name=reason]')!;
+  reason.value='  ';
+  click('代停运行');
+  if (reason.validity.valid || delegated.length) throw Error('empty reason');
+  reason.value='维护窗口';
+  reason.dispatchEvent(new Event('input',{bubbles:true}));
+  click('代停运行');
+  await until('delegated receipt',()=>delegated.join()==='维护窗口' && textIncludes('执行端确认前'));
+  click('查看同一会话');
+  await until('same session only',()=>textIncludes('协作指令') && !textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('all sessions visible again',()=>textIncludes('旧会话任务'));
   click('查看待办');
   await until('unavailable request points to run',()=>textIncludes(waiting.id) && textIncludes('仅显示当前账号有权处理的请求'));
   choose('旧会话任务');

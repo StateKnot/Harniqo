@@ -462,11 +462,12 @@ export function createArtifactPublisher(db:Db,store:ObjectStore):ArtifactPublish
 export async function listArtifacts(db:Db,scope:ProjectPrincipal,runId:string) {
   return scoped(db,scope,async tx=>{
     await member(tx,scope,false);
+    await sql`SELECT set_config('app.read_run_id',${runId},true)`.execute(tx);
     const run=await sql`SELECT 1 FROM harniqo.runs WHERE id=${runId} AND organization_id=${scope.organizationId}
-      AND project_id=${scope.projectId} AND principal_id=${scope.principalId}`.execute(tx);
+      AND project_id=${scope.projectId}`.execute(tx);
     if(!run.rows.length) throw new RunStoreError('NOT_FOUND');
     const rows=await sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts WHERE run_id=${runId}
-      AND organization_id=${scope.organizationId} AND project_id=${scope.projectId} AND principal_id=${scope.principalId}
+      AND organization_id=${scope.organizationId} AND project_id=${scope.projectId}
       ORDER BY published_at,id LIMIT 16`.execute(tx);
     return {artifacts:rows.rows.map(row=>({id:row.id,scope:{organization_id:scope.organizationId,project_id:scope.projectId},
       owner:{kind:'agent_attempt',run_id:row.run_id,attempt_id:row.attempt_id},state:'ready',file:descriptor(row),display_name:row.filename,
@@ -476,8 +477,9 @@ export async function listArtifacts(db:Db,scope:ProjectPrincipal,runId:string) {
 export function readArtifact(db:Db,scope:ProjectPrincipal,id:string) {
   return scoped(db,scope,async tx=>{
     await member(tx,scope,false);
+    await sql`SELECT set_config('app.read_artifact_id',${id},true)`.execute(tx);
     const rows=await sql<ArtifactRow>`SELECT ${artifactFields} FROM harniqo.workbench_artifacts WHERE id=${id}
-      AND organization_id=${scope.organizationId} AND project_id=${scope.projectId} AND principal_id=${scope.principalId}`.execute(tx);
+      AND organization_id=${scope.organizationId} AND project_id=${scope.projectId}`.execute(tx);
     if(!rows.rows[0]) throw new RunStoreError('NOT_FOUND');
     return rows.rows[0];
   });

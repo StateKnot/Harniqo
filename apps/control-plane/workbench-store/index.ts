@@ -283,6 +283,7 @@ export function acceptRun(
 }
 
 export type StopRequest = {
+  administrator_reason?: string;
   reason: 'user_requested' | 'administrator_requested' | 'budget_limit' | 'policy_violation';
   expected_run_revision: number;
 };
@@ -304,7 +305,15 @@ export function requestRunStop(
   ])).digest('hex');
   return inScope(db, scope, async tx => {
     await checkMembership(tx, scope, true);
-    // Administrative and policy stops require a separate authorized service flow.
+    // A delegated stop has its own actor-scoped ledger. The personal path stays submitter-only.
+    if (request.reason === 'administrator_requested') {
+      const reason=request.administrator_reason;
+      if (!reason?.trim() || /[\p{Cc}\p{Cf}]/u.test(reason) || [...reason].length>240) throw new RunStoreError('VALIDATION_FAILED');
+      const digest=createHash('sha256').update(JSON.stringify([sha256,reason])).digest('hex');
+      const {rows}=await sql<{receipt:StopReceipt}>`SELECT harniqo.stop_project_run(
+        ${scope.projectId},${runId},${key},${request.expected_run_revision},${reason},${digest}) AS receipt`.execute(tx);
+      return rows[0]!.receipt;
+    }
     if (request.reason !== 'user_requested') throw new RunStoreError('FORBIDDEN');
     const lockKey = JSON.stringify([
       scope.organizationId.toLowerCase(), scope.projectId.toLowerCase(),
@@ -432,6 +441,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
   includePrompt = false, includeOutput = false): Promise<object> {
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
+    await sql`SELECT set_config('app.read_run_id', ${runId}, true)`.execute(tx);
     const { rows } = await sql<{ snapshot: object }>`
       SELECT jsonb_build_object(
         'run', jsonb_strip_nulls(jsonb_build_object(
@@ -456,7 +466,7 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
           'continuation_refusal',r.continuation_refusal,'recovery',harniqo.run_recovery(r.id)))` : sql``} AS snapshot
       FROM harniqo.runs r
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
-        AND principal_id = ${scope.principalId} AND id = ${runId}`.execute(tx);
+        AND id = ${runId}`.execute(tx);
     const row = rows[0];
     if (!row) throw new RunStoreError('NOT_FOUND');
     return row.snapshot;
@@ -471,6 +481,7 @@ export async function readRunEvents(
   }
   return inScope(db, scope, async (tx) => {
     await checkMembership(tx, scope, false);
+    await sql`SELECT set_config('app.read_run_id', ${runId}, true)`.execute(tx);
     const { rows } = await sql<{ events: (object & { seq: number })[]; events_pruned_through: number }>`
       SELECT r.events_pruned_through::float8 AS events_pruned_through, COALESCE((
         SELECT jsonb_agg(to_jsonb(e) ORDER BY e.seq) FROM (
@@ -489,7 +500,7 @@ export async function readRunEvents(
       ), '[]'::jsonb) AS events
       FROM harniqo.runs r
       WHERE r.organization_id = ${scope.organizationId} AND r.project_id = ${scope.projectId}
-        AND r.principal_id = ${scope.principalId} AND r.id = ${runId}`.execute(tx);
+        AND r.id = ${runId}`.execute(tx);
     const row = rows[0];
     if (!row) throw new RunStoreError('NOT_FOUND');
     if (after < row.events_pruned_through) throw new RunStoreError('CURSOR_EXPIRED');
@@ -514,6 +525,7 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
   return inScope(db, scope, async tx => {
     await checkMembership(tx, scope, false);
+    await sql`SELECT set_config('app.read_run_id', ${runId}, true)`.execute(tx);
     // Every Attempt has one allocation, including those with no native model
     // receipt. Page claims first so later token reports never split an Attempt.
     type Usage = { attempt_id: string };
@@ -567,8 +579,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
               (e.organization_id, e.project_id, e.principal_id, e.run_id, e.attempt_id)
         ORDER BY (a.precision = 'actual') DESC LIMIT 1
       ) u ON true
-      WHERE (r.organization_id, r.project_id, r.principal_id, r.id) =
-        (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${runId})
+      WHERE (r.organization_id, r.project_id, r.id) =
+        (${scope.organizationId}, ${scope.projectId}, ${runId})
       ORDER BY e.attempt_id LIMIT ${limit + 1}`.execute(tx);
     if (!result.rows.length) throw new RunStoreError('NOT_FOUND');
     const page = result.rows.slice(0, limit);

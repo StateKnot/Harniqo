@@ -8453,13 +8453,38 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "administrator_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
           }
         },
         "required": [
           "reason",
           "expected_run_revision"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "reason": {
+              "const": "administrator_requested"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "administrator_reason"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "administrator_reason"
+            ]
+          }
+        }
       },
       "StopReceipt": {
         "type": "object",
@@ -14539,6 +14564,9 @@
                   "type": "boolean"
                 },
                 "preparation_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "shared_by": {
                   "$ref": "#/components/schemas/Identifier"
                 }
               },
