@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 
 // Reads the real wire bytes, including comment frames, across arbitrary TLS chunks.
-export async function openEventProbe(url: string, bearer: string, lastId?: string) {
-  const deadline = AbortSignal.timeout(12_000);
+export async function openEventProbe(url: string, bearer: string, lastId?: string, deadline = AbortSignal.timeout(12_000), onFrame?: () => void) {
   const response = await fetch(url, {
     headers: {
       accept: 'text/event-stream', authorization: 'Bearer ' + bearer,
       ...(lastId !== undefined && { 'last-event-id': lastId }),
     },
-    signal: deadline,
+    signal: deadline, redirect: 'error', cache: 'no-store',
   });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream\b/u);
@@ -25,6 +24,7 @@ export async function openEventProbe(url: string, bearer: string, lastId?: strin
     }
     const result = buffer.slice(0, boundary);
     buffer = buffer.slice(boundary + 2);
+    onFrame?.();
     return result;
   }
   assert.equal(await frame(), ': connected');

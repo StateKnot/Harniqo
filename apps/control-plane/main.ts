@@ -24,7 +24,8 @@ async function main() {
     ? await (await import('./workbench-runtime.ts')).loadWorkbench(config, HARNIQO_WORKBENCH_FILE, HARNIQO_WORKBENCH_DATABASE_URL_FILE, HARNIQO_ASSETS_FILE, process.env.HARNIQO_MCP_CONSENT_DIRECTORY)
     : undefined;
   try {
-    const server = createControlPlane(config, tls, workbench);
+    const server = createControlPlane(config, tls, workbench,
+      process.env.HARNIQO_CAPACITY_TIMING === '1' ? line => console.log(line) : undefined);
     await server.listen({ host: HARNIQO_CONTROL_HOST, port: Number(HARNIQO_CONTROL_PORT) });
     try { await workbench?.activateReplica?.(); }
     catch (error) { await server.close(); throw error; }
