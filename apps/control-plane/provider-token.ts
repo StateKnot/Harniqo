@@ -101,7 +101,8 @@ export async function mcpServiceToken(file:string,grant:unknown,route:McpRoute,
 
 // Only a trusted host reads the grant. Never interpret a missing or rejected
 // grant as a raw provider token, or forward a KV bearer to the model API.
-export async function providerToken(provider:Provider, ref:Reference, signal?:AbortSignal):Promise<string> {
+export async function providerToken(provider:Provider, ref:Reference, signal?:AbortSignal,
+  current?:()=>Promise<boolean>):Promise<string> {
   const {providerTokenFile,providerGrantFile,providerBase}=provider;
   if (providerGrantFile===undefined) {
     valid(typeof providerTokenFile==='string');
@@ -121,7 +122,7 @@ export async function providerToken(provider:Provider, ref:Reference, signal?:Ab
     const automatic=grant.kind==='harniqo.openbao.gateway.v1';
     valid(automatic ? grant.token===undefined : grant.kind==='harniqo.openbao.model.v1');
     const token=automatic ? await login(providerGrantFile,path,origin,ca,grant.fingerprint,grant.binding,signal) : grant.token;
-    const data=await readImmutableKey(origin,ca,secretRef,path,token,signal);
+    const data=await readImmutableKey(origin,ca,secretRef,path,token,signal,current);
     valid(data.providerBase===providerBase && typeof data.key==='string' &&
       /^[!-~]{1,8192}$/u.test(data.key));
     return data.key;

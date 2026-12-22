@@ -38,7 +38,10 @@ export async function checkModel(claim:Claim, resolve:Resolve, confirm:()=>Promi
     if (base.protocol!=='https:' || base.username || base.password || base.search || base.hash ||
       !/^\/(?:[a-zA-Z0-9._-]+\/)*v1\/?$/u.test(base.pathname)) return 'route_unavailable';
     path=base.pathname.replace(/\/$/u,'')+'/chat/completions';
-    const token=await providerToken(provider,claim,signal);
+    // Route resolution can outlive a draft or its lease. Also confirm again
+    // inside the transport before dispatching the request to the provider.
+    if (signal.aborted || !await confirm() || signal.aborted) return 'route_unavailable';
+    const token=await providerToken(provider,claim,signal,confirm);
     transport=new UpstreamTransport({
       routes:[{ id:claim.endpointRef,origin:base.origin,operations:[{method:'POST',path}],secretRef:claim.secretRef,
         ...(local?.ca ? {ca:local.ca} : {}), ...(local?.privateAddressExceptions ? {privateAddressExceptions:local.privateAddressExceptions} : {}) }],
