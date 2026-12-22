@@ -8,6 +8,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
+import {reconcileLedger,reconcileTrial} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2258,16 +2259,15 @@ export class DesktopWorkbench {
                 if(!isDeepStrictEqual(totals(page),totals(snapshot.usage))||
                   (!after&&(!isDeepStrictEqual(page.items,snapshot.usage.items)||
                     !isDeepStrictEqual(page.grading.items,snapshot.usage.grading.items)))) throw invalid();
-                for(const entry of page.items) {
-                  const status=snapshot.progress.items[entry.ordinal-1]!;
-                  const expected=[snapshot.items[entry.ordinal-1]!.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
-                  if(entry.run_id!==status.run_id||!isDeepStrictEqual(entry.attempts.map(a=>a.attempt_id),expected)) throw invalid();
-                }
                 ledger.push(page);
               }
             }
             const file=ordinal?await this.trialTrace(plan.manifest,snapshot,ordinal):exchangeDocument(plan.manifest,snapshot,audit?ledger:undefined);
             if(!(ordinal?validTrialTrace(file):validExperimentExchange(file))) throw bad();
+            if(audit) {
+              try {reconcileLedger(file);}
+              catch {throw invalid();}
+            }
             // Reauthorize *after* the dialog and trace pagination. Use the owner-only
             // bill for the same row, never mix newer billing data into the visible snapshot.
             const after=ordinal?ordinal-1:0;
@@ -2448,7 +2448,24 @@ export class DesktopWorkbench {
             grades.add(key);
             if(charge.verification_id) ids.add(charge.verification_id);
           }
-          if(!report) return {usage:page};
+          if(!report) {
+            // The usage panel can read newer bills independently. A report
+            // drill-down must still describe the selected execution and grades.
+            if(request.reportAsOf!==undefined) {
+              const snapshot=this.exportableReports.get(request.id);
+              if(page.report_removed) {
+                this.exportableReports.delete(request.id);
+                throw new WorkbenchError('history_not_found');
+              }
+              if(!snapshot || snapshot.usage.as_of!==request.reportAsOf || snapshot.progress.sha256!==plan.sha256 ||
+                this.reviewedExperiments.get(request.id)!==plan) throw new WorkbenchError('cursor_expired');
+              try {
+                reconcileTrial(plan.manifest,snapshot.items[after]!,snapshot.progress.items[after]!,page.items[0]!,
+                  page.grading.items.filter(f=>f.ordinal===after+1));
+              } catch {throw new WorkbenchError('cursor_expired');}
+            }
+            return {usage:page};
+          }
         }
         const url=path+'/'+request.id+'/execution';
         // Up to 4096 Trials with retry identities and per-check evidence.
@@ -2483,8 +2500,13 @@ export class DesktopWorkbench {
         if(report) {
           const {items,summary,usage}=report;
           if(items.length!==progress.items.length||new Set(items.map(r=>r.trial_id)).size!==items.length||
-            usage.admitted!==progress.items.filter(x=>x.run_id).length || summary.retries!==usage.usage.retries ||
-            usage.items.some((u,i)=>progress.items[i]!.run_id!==u.run_id)) throw bad();
+            usage.admitted!==progress.items.filter(x=>x.run_id).length || summary.retries!==usage.usage.retries) throw bad();
+          for(const [index,bill] of usage.items.entries()) {
+            try {
+              reconcileTrial(plan.manifest,items[index]!,progress.items[index]!,bill,
+                usage.grading.items.filter(f=>f.ordinal===bill.ordinal));
+            } catch {throw bad();}
+          }
           for(const [i,r] of items.entries()) {
             const status=progress.items[i]!,task=plan.tasks[Math.floor(i/plan.width)]!;
             const needsFile=['artifact_sha256','file','code'].includes(task.verifier);

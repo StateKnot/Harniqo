@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": "24.22.1" },
-  "exports": { ".": "./discovery.ts", "./runtime": "./runtime.ts" },
+  "exports": { ".": "./discovery.ts", "./runtime": "./runtime.ts", "./experiment-ledger": "./experiment-ledger.mjs" },
   "scripts": { "typecheck": "tsc --noEmit" },
   "dependencies": { "@harniqo/contracts": "workspace:*" },
   "devDependencies": { "@types/node": "24.19.2", "typescript": "6.0.3" }

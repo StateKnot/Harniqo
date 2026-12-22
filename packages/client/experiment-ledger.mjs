@@ -22,9 +22,6 @@ function charges(summary,rows,parts) {
   for(const t of rows) {
     check((t.billing==='settled')===(t.amount!==null)&&(t.amount!==null)===(t.settlement_id!==null)&&
       (t.previous_amount===null||t.amount!==null)&&(['reserved','awaiting_bill'].includes(t.billing)===(t.held!==null)));
-    const components=t.attempts??[t];
-    total(t.amount,components.flatMap(a=>[a.model,a.environment]));
-    check(components.every(a=>t.amount===null?a.model===null&&a.environment===null:!a.estimate));
   }
   for(const key of ['amount','held']) total(summary[key],rows.map(t=>t[key]));
   for(const key of ['model','environment']) total(summary[key],parts.map(t=>t[key]));
@@ -34,39 +31,49 @@ function unique(values) {
   check(ids.length===new Set(ids).size);
 }
 
+// The report embeds only the first page. Use the same row-level rules for
+// a live drill-down and for every page of the final exported ledger.
+export function reconcileTrial(manifest,row,status,bill,fees) {
+  const ids=[row.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
+  check(bill.ordinal===row.ordinal&&status.ordinal===row.ordinal&&bill.run_id===status.run_id&&
+    (bill.billing==='no_run')===(status.run_id===null)&&(status.run_id||!ids.length)&&
+    (!status.attempt_id||ids.at(-1)===status.attempt_id)&&
+    isDeepStrictEqual(ids,bill.attempts.map(a=>a.attempt_id))&&bill.attempts.every((a,j)=>a.retry===(j>0)));
+  const task=manifest.tasks[row.task-1];
+  const seen=new Set();
+  for(const fee of fees) {
+    check(fee.ordinal===row.ordinal&&status.run_id&&!seen.has(fee.judge));
+    const grade=fee.judge&&task.verifier!=='judge'?status.judge:status.verification;
+    check((!fee.judge||task.judge||task.verifier==='judge')&&(fee.judge||task.verifier!=='judge')&&
+      (grade?.id??null)===fee.verification_id&&(fee.verification_id||fee.billing!=='settled'));
+    seen.add(fee.judge);
+  }
+  const priced=status.run_id&&manifest.budget.spend?.per_verification_hold!=null;
+  if(status.verification||priced) check(seen.has(task.verifier==='judge'));
+  if(status.judge||(priced&&task.judge)) check(seen.has(true));
+  for(const t of [bill,...fees]) {
+    const components=t.attempts??[t];
+    total(t.amount,components.flatMap(a=>[a.model,a.environment]));
+    check(components.every(a=>t.amount===null?a.model===null&&a.environment===null:!a.estimate));
+  }
+}
+
 export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
   const n=r.items.length,pages=r.ledger;
   check(['finished','cancelled'].includes(r.state)&&pages?.length===Math.ceil(n/30));
   const {billing:b,usage:u,grading:g,estimates,currency}=r.totals;
-  const runs=[],grades=[],seen=new Set();
+  const runs=[],grades=[];
   for(const [i,page] of pages.entries()) {
     const {experiment_id,sha256,as_of,planned,items,grading:{items:fees,...grading},...rest}=page;
     check(experiment_id===m.draft.experiment_id&&sha256===manifest_sha256&&planned===n&&
       items.length===Math.min(30,n-i*30)&&isDeepStrictEqual({...rest,grading},r.totals));
+    check(fees.every(f=>f.ordinal>i*30&&f.ordinal<=i*30+items.length));
     for(const t of items) {
-      const row=r.items[runs.length],v=r.execution[runs.length];
-      const ids=[row.first_attempt_id,v.retry?.attempt_id].filter(Boolean);
-      check(t.ordinal===row.ordinal&&t.run_id===v.run_id&&(t.billing==='no_run')===(v.run_id===null)&&
-        (v.run_id||!ids.length)&&(!v.attempt_id||ids.at(-1)===v.attempt_id)&&
-        isDeepStrictEqual(ids,t.attempts.map(a=>a.attempt_id))&&t.attempts.every((a,j)=>a.retry===(j>0)));
+      const index=runs.length;
+      reconcileTrial(m,r.items[index],r.execution[index],t,fees.filter(f=>f.ordinal===t.ordinal));
       runs.push(t);
     }
-    for(const fee of fees) {
-      const v=r.execution[fee.ordinal-1],key=fee.ordinal+'-'+fee.judge;
-      check(fee.ordinal>i*30&&fee.ordinal<=runs.length&&v?.run_id&&!seen.has(key));
-      const task=m.tasks[r.items[fee.ordinal-1].task-1];
-      const verification=fee.judge&&task.verifier!=='judge'?v.judge:v.verification;
-      check((!fee.judge||task.judge||task.verifier==='judge')&&(fee.judge||task.verifier!=='judge')&&
-        (verification?.id??null)===fee.verification_id&&(fee.verification_id||fee.billing!=='settled'));
-      seen.add(key);
-      grades.push(fee);
-    }
-  }
-  for(const v of r.execution) {
-    const task=m.tasks[r.items[v.ordinal-1].task-1];
-    const priced=v.run_id&&m.budget.spend?.per_verification_hold!=null;
-    if(v.verification||priced) check(seen.has(v.ordinal+'-'+(task.verifier==='judge')));
-    if(v.judge||(priced&&task.judge)) check(seen.has(v.ordinal+'-true'));
+    grades.push(...fees);
   }
   const attempts=runs.flatMap(t=>t.attempts);
   unique(runs.map(t=>t.run_id));

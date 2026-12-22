@@ -40,7 +40,7 @@ export type ExperimentAction =
   | {action:'exportEvidence';projectId:string;id:string;ordinal:number;verificationId:string;sha256:string}
   | {action:'reviews';projectId:string;id:string;ordinal:number;before:number|null}
   | {action:'review';projectId:string;id:string;key:string;body:import('@harniqo/client/runtime').TrialReviewDraft}
-  | {action:'usage';projectId:string;id:string;after:number}
+  | {action:'usage';projectId:string;id:string;after:number;reportAsOf?:string}
   | {action:'progress';projectId:string;id:string}
   | {action:'control';projectId:string;id:string;command:import('@harniqo/client/runtime').ExperimentCommand}
   | {action:'list';projectId:string;cursor:string|null}

@@ -373,7 +373,7 @@ node scripts/contracts/read-exchange.mjs report.json trace.json
 
 `report.reliability` 按序号给出观察结果。启动后失联样本的 `reconciliation_seq` 对应保留的运行状态事件。待观察、未观察到、证据不足均不能计作命中。位置、判据与验收方法见[规模验收](../../scripts/qualification/evaluation/README.md)。
 
-终态对账文件在 `report.ledger` 按每页 30 个计划试验保存完整 ExperimentUsage，含未执行项、各次 Attempt、评分、价目版本和结算编号。分页面独立记录采集时间。主进程逐页核对归属和汇总，在保存前重新检查读取权限。各页重复的汇总只计算一次。离线读取器逐笔复算用量与费用，保留未知值和估算币种，原始账务凭证仍须在平台侧复核。
+终态对账文件在 `report.ledger` 按每页 30 个计划试验保存完整 ExperimentUsage，含未执行项、各次 Attempt、评分、价目版本和结算编号。分页面独立记录采集时间。报告首页及试验详情按运行、首次与重试 Attempt、主评分及附加评审编号核对费用。详情可显示同一执行的最新结算，身份变化时隐藏费用并提示刷新。主进程与离线读取器[共用对账规则](../client/experiment-ledger.mjs)，逐笔复算全部分页的用量与费用，保留未知值和估算币种。各页重复的汇总只计算一次。主进程保存前重新检查读取权限，原始账务凭证仍须在平台侧复核。
 
 ## Project retention
 

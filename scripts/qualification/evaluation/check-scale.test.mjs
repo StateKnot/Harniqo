@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
+import {reconcileTrial} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
 import {checkScale} from './check-scale.mjs';
 
@@ -26,6 +27,25 @@ test('cost correction, charge identity, unknown coverage and decimal sum cannot 
     change(altered.report.ledger[0]);
     assert.throws(()=>inspect(altered));
   }
+});
+
+test('a supplemental Judge bill cannot replace the primary grade, even at the same price',()=>{
+  const {manifest,report}=example('redacted-experiment-audit');
+  const status=report.execution[0],page=report.ledger[0];
+  const primary=page.grading.items[0];
+  const judge={...primary,judge:true,verification_id:uuid(),settlement_id:uuid()};
+  const verify=fees=>reconcileTrial(manifest,report.items[0],status,page.items[0],fees);
+  manifest.tasks[0].judge={profile_id:uuid()};
+  status.judge={id:judge.verification_id,state:'failed'};
+  verify([primary,judge]);
+  assert.throws(()=>verify([primary]));
+  assert.throws(()=>verify([{...primary,verification_id:judge.verification_id},
+    {...judge,verification_id:primary.verification_id}]));
+  manifest.tasks[0].verifier='judge';
+  status.verification=status.judge;
+  status.judge=null;
+  verify([judge]);
+  assert.throws(()=>verify([primary,judge]));
 });
 
 function matrix(kind) {

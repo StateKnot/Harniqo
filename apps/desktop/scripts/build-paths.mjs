@@ -20,6 +20,7 @@ export async function buildPaths(stage = process.env.HARNIQO_RELEASE_STAGE) {
 // baseline. Keep the workflow path filters in sync when adding a dependency.
 export const workspaceBuildInputs = [
   'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'LICENSE',
+  'packages/client/experiment-ledger.mjs', 'packages/client/experiment-ledger.d.mts',
   'packages/client/package.json', 'packages/client/discovery.ts', 'packages/client/runtime.ts',
   'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/validation.ts',
   'packages/contracts/compatibility.ts', 'packages/contracts/schemas/contract.schema.json',

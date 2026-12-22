@@ -1918,6 +1918,7 @@ async function configureDatasets() {
   let confirmed=false;
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
+  let staleBill=false;
   let execution=executionFixture(experiment.manifest,'planned',0);
   let stopReason='';
   const replay=structuredClone(experiment.manifest);
@@ -1971,7 +1972,10 @@ async function configureDatasets() {
       }
       if(action.action==='report') return {ok:true,report:reportFixture(experiment.manifest)};
       if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
-      if(action.action==='usage') return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
+      if(action.action==='usage') {
+        if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
+        return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
+      }
       if(action.action==='progress') return {ok:true,progress:{...execution}};
       if(action.action==='evidence'||action.action==='exportEvidence') {
         const item=execution.items[action.ordinal-1]!;
@@ -2230,6 +2234,13 @@ async function configureDatasets() {
     && textIncludes('首次已确认未下发') && textIncludes('当前费用'));
   click('导出脱敏轨迹');
   await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
+  click('收起试验 1');
+  await until('close first trial',()=>!textIncludes('报告样本回复'));
+  staleBill=true;
+  click('查看试验 1');
+  await until('drift hides the bill without hiding the original run',()=>textIncludes('已隐藏费用明细')
+    && textIncludes('报告样本回复') && !root.querySelector('.report-detail table'));
+  staleBill=false;
   const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   resultFilter.value='incompatible';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));

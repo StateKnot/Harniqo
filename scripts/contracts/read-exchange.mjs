@@ -1,7 +1,7 @@
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
-import {reconcileLedger} from './experiment-ledger.mjs';
+import {reconcileLedger} from '../../packages/client/experiment-ledger.mjs';
 import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or

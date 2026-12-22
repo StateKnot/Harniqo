@@ -81,19 +81,19 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
     async function read(){
       const [detail,bill]=await Promise.all([
         window.harniqo.experiment({action:'trialRun',projectId,id,ordinal:row.ordinal,runId}),
-        window.harniqo.experiment({action:'usage',projectId,id,after:row.ordinal-1}),
+        window.harniqo.experiment({action:'usage',projectId,id,after:row.ordinal-1,reportAsOf:report.usage.as_of}),
       ]);
       if(!active) return;
       for(const result of [detail,bill]) if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(errorMessage(result.error));
+        setError(result.error==='cursor_expired'?'执行或评分记录与当前报告不一致，已隐藏费用明细。请刷新实验报告。':errorMessage(result.error));
       }
       if(detail.ok && 'run' in detail) setRun(detail.run);
       if(bill.ok && 'usage' in bill && bill.usage.items[0]?.run_id===runId) setUsage(bill.usage);
     }
     void read().catch(()=>{if(active) setError('读取执行记录失败，请重新展开。');});
     return ()=>{active=false;};
-  },[id,projectId,row.ordinal,runId]);
+  },[id,projectId,row.ordinal,runId,report.usage.as_of]);
   return <>
     {error && <p role="alert">{error}</p>}
     {!error&&!run&&<p role="status">正在读取运行记录…</p>}

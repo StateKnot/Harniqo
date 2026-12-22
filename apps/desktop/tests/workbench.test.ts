@@ -1189,6 +1189,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='order') data.items[0]!.repetition=3;
       if(wrongGrade==='first') data.items[0]!.first='passed';
       if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
+      if(wrongGrade==='billAttempt') data.usage.items[0]!.attempts[1]!.attempt_id=org;
+      if(wrongGrade==='billGrade') data.usage.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='billMissing') data.usage.grading.items=[];
+      if(wrongGrade==='billAmounts') data.usage.items[0]!.attempts[1]!.environment='0.13';
+      if(wrongGrade==='ledgerTotal') data.usage.usage.environment_ms='902';
       return Response.json(data);
     }
     if(p===resultPath) return Response.json({prompt:'original request',last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
@@ -1234,6 +1239,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
       if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
+      if(wrongGrade==='ledgerTotal') report.usage.environment_ms='902';
+      if(wrongGrade==='liveAttempt') report.items[0]!.attempts[1]!.attempt_id=org;
+      if(wrongGrade==='liveGrade') report.grading.items[0]!.verification_id=org;
       if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
@@ -1357,6 +1365,13 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   retryProgress=undefined;
   const reportAction={...read,action:'report'};
   assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
+  const cost={...read,action:'usage',after:0,reportAsOf:reportFixture(manifest).usage.as_of};
+  assert.deepEqual(await client.experiment(cost),{ok:true,usage:usageFixture(manifest,0)});
+  for(wrongGrade of ['liveAttempt','liveGrade']) {
+    assert.equal((await client.experiment(cost)).ok,false,wrongGrade);
+  }
+  wrongGrade='';
+  assert.equal((await client.experiment({...cost,reportAsOf:'2026-12-20T00:00:00.000Z'})).ok,false);
   const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id};
   const opened=await client.experiment(drill);
   assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
@@ -1402,6 +1417,13 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(exported.report.summary.final.passed,1);
     assert.equal(exported.report.ledger,undefined);
     const audit=resolve(files,'audit.json');
+    // All six pages agree with the report, but their attempts add up to 901 ms.
+    wrongGrade='ledgerTotal';
+    assert.ok((await client.experiment(reportAction)).ok);
+    assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
+    assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
+    wrongGrade='';
+    assert.ok((await client.experiment(reportAction)).ok);
     wrongGrade='pageDrift';
     assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
     assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
@@ -1444,7 +1466,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
   wrongGrade='pin';
   assert.equal((await client.experiment(drill)).ok,false);
-  for(wrongGrade of ['denominator','order','first','attempt']) assert.equal((await client.experiment(reportAction)).ok,false);
+  for(wrongGrade of ['denominator','order','first','attempt','billAttempt','billGrade','billMissing','billAmounts']) {
+    assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
+  }
   wrongGrade='';
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
