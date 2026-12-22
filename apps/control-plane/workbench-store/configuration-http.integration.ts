@@ -625,17 +625,27 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
       try { const result=await fn(admin); await admin.query('COMMIT'); return result; }
       catch (error) {await admin.query('ROLLBACK'); throw error;}
     }
-    const evidence=(subject:typeof plan.subject)=>({subject,backup_sha256:hash(backup),result:'passed',tested_at:new Date().toISOString(),
+    // The test database may run in a VM whose wall clock is slightly ahead.
+    // Observe the real transition before issuing evidence, never postdate it.
+    async function evidence(subject:typeof plan.subject) {
+      const {rows}=await admin.query('SELECT changed_at FROM harniqo.deployment_rollouts WHERE id=$1',[subject.job_id]);
+      const changed=rows[0].changed_at.getTime();
+      const ahead=changed-Date.now();
+      assert.ok(ahead<2000,'rollout database clock ahead by two seconds or more');
+      if (ahead>0) await new Promise(resolve=>setTimeout(resolve,ahead+1));
+      assert.ok(Date.now()>=changed);
+      return {subject,backup_sha256:hash(backup),result:'passed',tested_at:new Date().toISOString(),
       suite:'harniqo.hermes-layout.v1',procedure:subject.rollback_id?'restore':'migration',
       moves:subject.rollback_id?[]:[{from:'state.db',to:'sessions.db'}],
       source_format_sha256:nativeFormat(subject.releases.source),target_format_sha256:nativeFormat(subject.releases.target),
-      passed:['backup_restore','native_open','workspace_ownership','session_history','artifact_read']});
-    async function qualify(report:ReturnType<typeof evidence>) {
+      passed:['backup_restore','native_open','workspace_ownership','session_history','artifact_read']};
+    }
+    async function qualify(report:Awaited<ReturnType<typeof evidence>>) {
       const raw=JSON.stringify(report);
       return qualifyTransfer([org,project,created.deployment_id,report.subject.job_id,store,'report',hash(raw)],
         async (file:string)=>file==='report'?raw:readFile(file,'utf8'),transaction);
     }
-    const report=evidence(plan.subject);
+    const report=await evidence(plan.subject);
     await assert.rejects(qualify({...report,backup_sha256:'0'.repeat(64)}),/BACKUP_DIGEST_MISMATCH/);
     await assert.rejects(qualify({...report,moves:[{from:'state.db',to:'../escape'}]}),/INVALID_LAYOUT/);
     await assert.rejects(qualify({...report,procedure:'restore'}),/EVIDENCE_MISMATCH/);
@@ -663,7 +673,8 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     assert.equal(undo.rollback_revision_id,plan.subject.source_id);
     await advanceJob(undo.id,'draining');
     const undoPlan=(await manageRuntime(admin,['plan-backup',org,project,created.deployment_id,undo.id])).plan;
-    const reverse=evidence(undoPlan.subject);
+    const reverse=await evidence(undoPlan.subject);
+    await assert.rejects(qualify({...reverse,tested_at:new Date(0).toISOString()}),/ROLLOUT_CHECK_CONFLICT/);
     await assert.rejects(qualify({...reverse,moves:report.moves}),/INVALID_LAYOUT/);
     assert.equal((await qualify(reverse)).procedure,'restore');
     await verifyDraft(base,project,template.option_id,rollbackDraft.revision);
