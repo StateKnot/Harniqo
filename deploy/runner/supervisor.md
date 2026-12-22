@@ -45,3 +45,9 @@ Use a stable source checkout and install the unit as `harniqo-runner.service`. A
 On a connector advertising the native event protocol, the Supervisor follows the acknowledged native Run. Only preview text and tool completion metadata are sent. The application keeps one outstanding page per assignment in its private, synchronous SQLite transaction. Retain the original state directory on restart. A lost response causes the exact same page to be resent before another native read. The VM follows the same path while authorized. A revoked assignment stops execution and does not replay unacknowledged data under another lease.
 
 The native cursor counts private frames too. The source sequence counts only delivered events. The preview stops at 32,768 native frames, 4,096 projected events or the smaller of 256 KiB and one quarter of the configured output limit. The terminal record distinguishes a closed stream, a gap, an unavailable stream and a limit. The final reply is always obtained independently.
+
+## Full state volume
+
+When SQLite cannot grow the ledger, the Supervisor reports `supervisor_storage_full`, cancels local scheduling and exits with status 73. The supplied units exclude this status from automatic restarts. A storage failure cannot confirm a writer exit. Keep the independent Broker running and reconcile its signed stop evidence for outstanding VM leases. Pending claims or committed batches may already be known to the platform.
+
+Pause dispatch to the affected host. Stop any socket activation for a grading slot while recovering. Restore free space or quota on the same volume without deleting the database, WAL or shared memory files. Check the original directory ownership and deployment identity, then restart the original service with its configured sockets. Confirm the heartbeat, original claim IDs, event acknowledgements and VM status before resuming dispatch. A missing stop receipt remains pending reconciliation.

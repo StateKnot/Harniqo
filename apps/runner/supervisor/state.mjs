@@ -14,6 +14,12 @@ export async function privateFile(path, maximum, secret=true) {
   } finally { await file.close(); }
 }
 
+// SQLite primary error 13 is SQLITE_FULL. Keep unrelated I/O failures distinct.
+export function storageFull(error) {
+  return error?.message==='supervisor_storage_full' || ['ENOSPC','EDQUOT'].includes(error?.code)
+    || (error?.code==='ERR_SQLITE_ERROR' && (error.errcode & 255)===13);
+}
+
 export async function openState(directory, deploymentIdentity, existingOnly=false) {
   if (!isAbsolute(directory) || await realpath(directory) !== directory) throw Error('invalid_state_directory');
   const st = await lstat(directory);
@@ -39,16 +45,31 @@ export async function openState(directory, deploymentIdentity, existingOnly=fals
       const row = get.get(key);
       return row ? JSON.parse(row.value) : null;
     };
-    const save = (key, item) => set.run(key, JSON.stringify(item));
+    const failure = new AbortController();
+    const write = operation => {
+      failure.signal.throwIfAborted();
+      try { return operation(); }
+      catch (error) {
+        if (!storageFull(error)) throw error;
+        failure.abort(Error('supervisor_storage_full'));
+        throw failure.signal.reason;
+      }
+    };
+    const save = (key, item) => write(()=>set.run(key, JSON.stringify(item)));
     const existing = value('deployment');
     if ((existingOnly || existing !== null) && existing !== deploymentIdentity) throw Error('supervisor_scope_changed');
     if (existing === null) save('deployment', deploymentIdentity);
-    const tx = callback => {
+    const tx = callback => write(()=>{
       db.exec('BEGIN IMMEDIATE');
-      try { callback(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-    };
+      try { callback(); db.exec('COMMIT'); }
+      catch (error) {
+        // SQLITE_FULL can roll back the transaction before returning the error.
+        if (db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
+    });
     return {
-      directory, value, save, tx, close: () => db.close(),
+      directory, value, save, tx, storageFailure:failure.signal, close: () => db.close(),
       assignments: () => db.prepare('SELECT assignment,local FROM assigned ORDER BY id').all()
         .map(row => ({ assignment: JSON.parse(row.assignment), local: JSON.parse(row.local) })),
       accept(assignment, local={}) {
@@ -61,11 +82,11 @@ export async function openState(directory, deploymentIdentity, existingOnly=fals
         });
       },
       update(assignment, local) {
-        const {changes} = db.prepare('UPDATE assigned SET assignment=?,local=? WHERE id=?')
-          .run(JSON.stringify(assignment),JSON.stringify(local),assignment.id);
+        const {changes} = write(()=>db.prepare('UPDATE assigned SET assignment=?,local=? WHERE id=?')
+          .run(JSON.stringify(assignment),JSON.stringify(local),assignment.id));
         if (changes !== 1) throw Error('missing_durable_assignment');
       },
-      release(id) { db.prepare('DELETE FROM assigned WHERE id=?').run(id); },
+      release(id) { write(()=>db.prepare('DELETE FROM assigned WHERE id=?').run(id)); },
     };
   } catch (error) { db.close(); throw error; }
 }

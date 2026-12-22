@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 from execution import service_units, render, validate, write, tls_pair, ROOT, ROLES
 from gateway import identity
-from runner_cutover import match, unit_file, RUNNER
+from runner_cutover import match, unit_choices, unit_file, RUNNER
 
 
 def load(file):
@@ -39,6 +39,19 @@ class Execution(unittest.TestCase):
 
     def render(self):
         render(self.source,self.stage,self.stage,self.plan,self.users,'a'*40)
+
+    def test_storage_failure_requires_recovery_before_automatic_restart(self):
+        old=service_units(self.plan,self.users,self.stage)
+        prior=service_units(self.plan,self.users,self.stage,installed=True)
+        new=service_units(self.plan,self.users,self.stage,root=Path('/opt/candidate'),installed=True)
+        rule=b'RestartPreventExitStatus=73\n'
+        for name in new:
+            self.assertEqual(rule in new[name],name==RUNNER)
+            choices=unit_choices(name,old,prior,new)
+            self.assertEqual(choices[-1],new[name])
+            for version in (old,prior):
+                self.assertIn(version[name].replace(rule,b''),choices)
+            self.assertNotIn(new[name].replace(b'RestartSec=5',b'RestartSec=1'),choices)
 
     def test_invalid_plan(self):
         for field in self.plan['slots'][0]:

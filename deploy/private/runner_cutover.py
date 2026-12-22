@@ -37,6 +37,14 @@ def service(*args, user=None):
                                    timeout=120, stdin=subprocess.DEVNULL, text=True, **opts).strip()
 
 
+def unit_choices(name,old,prior,new):
+    choices = [old[name],prior[name]]
+    if name==RUNNER:
+        # Accept only the exact old templates when upgrading pre-storage-fence sites.
+        choices.extend([unit.replace(b'RestartPreventExitStatus=73\n',b'') for unit in choices])
+    return [*choices,new[name]]
+
+
 def unit_file(path, choices, *, publish=False, mode=0o644):
     require(path.resolve(strict=True)==path and path.is_file() and path.stat().st_uid==os.getuid()
             and not path.stat().st_mode & 0o022 and path.read_bytes() in choices,
@@ -132,7 +140,7 @@ def switch(ticket, folder):
 
     def definitions(publish):
         for name in new:
-            choices = [old[name],prior[name],new[name]]
+            choices = unit_choices(name,old,prior,new)
             unit_file(operator/name,choices,publish=publish,mode=0o600)
             if name!=PREP:
                 unit_file(control.UNITS/name,choices,publish=publish)

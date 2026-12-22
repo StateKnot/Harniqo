@@ -110,7 +110,7 @@ def units(config):
         '[Unit]\nDescription=Harniqo dedicated grading supervisor\nRequires=' + names + '\nAfter=' + names +
         ' network-online.target\n[Service]\nUser=' + str(peer.uid) + '\nGroup=' + str(peer.gid) +
         '\nSockets=' + names + '\nExecStart=/opt/harniqo/node/bin/node /opt/harniqo/apps/runner/supervisor/service.mjs'
-        ' /etc/harniqo-grading/config.json\nRestart=on-failure\nRestartSec=5\nUMask=0077\n'
+        ' /etc/harniqo-grading/config.json\nRestart=on-failure\nRestartSec=5\nRestartPreventExitStatus=73\nUMask=0077\n'
         'StateDirectory=harniqo-grading\nStateDirectoryMode=0700\nNoNewPrivileges=yes\nPrivateTmp=yes\n'
         'ProtectSystem=strict\nProtectHome=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\n'
         'ProtectControlGroups=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nCapabilityBoundingSet=\n'

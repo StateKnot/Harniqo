@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { contractValidator } from '../../../packages/contracts/validation.ts';
 import { ensureIdentity, transport, uuid } from './identity.mjs';
-import { openState, privateFile } from './state.mjs';
+import { openState, privateFile, storageFull } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
 import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
@@ -76,11 +76,13 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
   if (!signal) throw Error('shutdown_signal_required');
   const {pin,post,fixedBroker,managed,connectors,verification}=await configuration(config);
   const state = await openState(config.stateDirectory,verification ? JSON.stringify(['grading',pin,verification.runnerId]) : pin,existingOnly);
+  signal=AbortSignal.any([signal,state.storageFailure]);
   let grading;
   const jobs = new Map();
   let identity, handshaken=false, authFailure=false, claiming;
   let rotation;
   async function call(path,body,options={}) {
+    state.storageFailure.throwIfAborted();
     const previous=identity;
     try { return await post(path,body,{identity:previous,signal,...options}); }
     catch (error) {
@@ -292,7 +294,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
     }
   } finally {
     await Promise.allSettled([refreshing,claiming,grading?.close(),...jobs.values()]);
-    state.close();
+    try { state.close(); } finally { state.storageFailure.throwIfAborted(); }
   }
 }
 
@@ -313,5 +315,13 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     } else if(process.argv.length===3) await startSupervisor(config,{signal:shutdown.signal});
     else throw Error('invalid_arguments');
   }
-  catch { console.error('Harniqo Runner could not start with this configuration and state directory.'); process.exitCode=1; }
+  catch (error) {
+    if (storageFull(error)) {
+      console.error('Harniqo Runner: supervisor_storage_full. Restore free space and restart with the same state directory.');
+      process.exitCode=73;
+    } else {
+      console.error('Harniqo Runner could not start with this configuration and state directory.');
+      process.exitCode=1;
+    }
+  }
 }

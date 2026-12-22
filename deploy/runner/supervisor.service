@@ -10,6 +10,7 @@ Group=harniqo-runner
 ExecStart=/opt/harniqo/node/bin/node /opt/harniqo/apps/runner/supervisor/service.mjs /etc/harniqo-runner/config.json
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=73
 StateDirectory=harniqo-runner
 StateDirectoryMode=0700
 UMask=0077

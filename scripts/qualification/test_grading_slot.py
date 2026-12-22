@@ -78,6 +78,7 @@ class GradingSlotTests(unittest.TestCase):
 
     def test_units_match_template_and_reject_workspace_or_unsafe_paths(self):
         files=self.units()
+        self.assertIn('RestartPreventExitStatus=73\n',files[grading.UNIT])
         self.assertEqual(len(files),3)
         for name in ('grade','console'):
             unit='harniqo-'+name+'-'+self.rid+'.socket'

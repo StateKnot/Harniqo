@@ -116,6 +116,8 @@ def unit(name, account, program, env, writable=None, *, root=ROOT):
     if account:
         lines.extend(['User='+account,'ProtectSystem=strict','ProtectHome=read-only','PrivateTmp=yes',
                       'CapabilityBoundingSet=', 'ReadWritePaths='+str(writable)])
+    if name=='runner':
+        lines.append('RestartPreventExitStatus=73')
     lines.extend('Environment='+k+'='+str(v) for k,v in env.items())
     lines.extend(['[Install]', 'WantedBy='+('multi-user.target' if account else 'default.target')])
     return ('\n'.join(lines)+'\n').encode()

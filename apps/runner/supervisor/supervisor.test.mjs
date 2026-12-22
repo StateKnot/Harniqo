@@ -176,3 +176,39 @@ test('one outstanding page survives restart, a foreign or overreaching ACK canno
     assert.deepEqual(followSummary(local),{event_follow:{cursor:1,source_seq:1,state:'limited'}});
   } finally {db.close();}
 });
+
+for (const write of ['claim','progress']) test('SQLite full during '+write+' fences work and preserves durable state',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const dir=await directory(t);
+  const claim={request_id:randomUUID()};
+  const a={id:randomUUID()};
+  const pending={pendingEvents:{batch:{batch_id:randomUUID()}}};
+  let state=await openState(dir,'full');
+  try {
+    state.accept(a,pending);
+    state.save('claim',claim);
+  } finally {state.close();}
+  // Limit only this connection. Exhaust real SQLite pages without filling the host volume.
+  const exec=DatabaseSync.prototype.exec;
+  const hook=t.mock.method(DatabaseSync.prototype,'exec',function(sql) {
+    exec.call(this,sql);
+    if(sql==='COMMIT') exec.call(this,'PRAGMA max_page_count=1');
+  });
+  try {state=await openState(dir,'full');} finally {hook.mock.restore();}
+  try {
+    const data='x'.repeat(65536);
+    const persist=write==='claim' ? ()=>state.accept({id:randomUUID(),data})
+      : ()=>state.update(a,{pendingEvents:{batch:{data}}});
+    assert.throws(persist,/supervisor_storage_full/);
+    assert.ok(state.storageFailure.aborted);
+    assert.throws(()=>state.update(a,{}),/supervisor_storage_full/);
+    assert.throws(()=>state.release(a.id),/supervisor_storage_full/);
+    assert.throws(()=>state.save('claim',null),/supervisor_storage_full/);
+  } finally {state.close();}
+  state=await openState(dir,'full',true);
+  try {
+    assert.deepEqual(state.value('claim'),claim);
+    assert.deepEqual(state.assignments(),[{assignment:a,local:pending}]);
+    state.update(a,{done:true});
+  } finally {state.close();}
+});
