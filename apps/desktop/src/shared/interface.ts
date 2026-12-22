@@ -181,6 +181,10 @@ export interface DesktopInterface {
     Promise<WorkspaceResult<import('@harniqo/client/runtime').DispositionImpact>>;
   readonly retentionSettings: (projectId:string,change?:{key:string;body:import('@harniqo/client/runtime').RetentionChange}) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').RetentionSettings>>;
+  readonly readTeam: (query:import('@harniqo/client/runtime').TeamQuery) =>
+    Promise<WorkspaceResult<{page:import('@harniqo/client/runtime').TeamPage}>>;
+  readonly changeTeam: (body:import('@harniqo/client/runtime').TeamChange) =>
+    Promise<WorkspaceResult<{receipt:import('@harniqo/client/runtime').TeamReceipt}>>;
   readonly usageLimits: (deploymentId:string,change?:{key:string;body:import('@harniqo/client/runtime').UsageLimitsChange}) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').UsageLimits>>;
   readonly readProjectRunBudget: (deploymentId: string) => Promise<WorkspaceResult<ProjectRunBudget>>;
@@ -596,6 +600,8 @@ export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
 export const EXPORT_TASK_CHANNEL = 'harniqo:export-task';
 export const DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 export const RETENTION_CHANNEL = 'harniqo:retention';
+export const READ_TEAM_CHANNEL = 'harniqo:read-team';
+export const CHANGE_TEAM_CHANNEL = 'harniqo:change-team';
 export const USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
 export const READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
 export const READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';

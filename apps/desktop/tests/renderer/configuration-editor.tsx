@@ -11,6 +11,7 @@ import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
+import {TeamPanel} from '../../src/renderer/team';
 import { Workbench } from '../../src/renderer/workbench';
 import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
 import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
@@ -306,6 +307,7 @@ async function run() {
   await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
   const previousWrites=[...writes];
   const firstGrant=await emptyProject();
+  await teamPanel();
   await limitsPanel();
   await retentionPanel();
   const uploadRecovery=await interruptedUpload();
@@ -322,7 +324,7 @@ async function run() {
   const tasks = await taskCenter();
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
-  return { retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -1908,4 +1910,41 @@ async function configureDatasets() {
   if(retries!==2) throw Error('unexpected write');
   tree.unmount();
   return true;
+}
+
+async function teamPanel() {
+  const principal_id=crypto.randomUUID(), organization_id=crypto.randomUUID(), target=crypto.randomUUID();
+  let changed=0, accepted=false, member=false;
+  const readTeam:DesktopInterface['readTeam']=async query=>{
+    const base={name:'测试组织',organization_id,principal_id,authority:member?'member' as const:'owner' as const,
+      revision:accepted?2:1,next:null};
+    if(query.section==='members') return {ok:true,page:{...base,section:'members',project_id:query.project_id??null,
+      items:[{id:target,authority:'member',roles:[]}]}};
+    if(query.section==='projects') return {ok:true,page:{...base,section:'projects',project_id:null,
+      items:[{id:projectId,name:'客户端测试',manage:!member,roles:member?['viewer']:['maintainer']}]}};
+    return {ok:true,page:{...base,section:'invitations',project_id:null,items:[]}};
+  };
+  const changeTeam:DesktopInterface['changeTeam']=async body=>{
+    if(body.action!=='invite_project'||body.principal_id!==principal_id||body.organization_id!==organization_id||
+      body.revision!==1||body.project_id!==projectId||body.target_id!==target||
+      body.roles.join(',')!=='operator,approver'||accepted) throw Error('wrong project grant');
+    accepted=true;
+    return {ok:true,receipt:{revision:2,project_id:projectId,invitation_id:crypto.randomUUID()}};
+  };
+  Object.assign(api,{readTeam,changeTeam});
+  const view=createRoot(root);
+  view.render(<TeamPanel subject="oidc-account" changed={()=>changed++}/>);
+  await until('team directory',()=>!!root.querySelector('.team-panel summary'));
+  root.querySelector<HTMLElement>('.team-panel summary')!.click();
+  await until('project membership enabled',()=>textIncludes('项目成员')&&textIncludes('oidc-account'));
+  click('项目成员');
+  await until('project invite',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
+  if(textIncludes('设为管理员')) throw Error('organization controls in project roster');
+  for(const item of ['operator','approver']) root.querySelector<HTMLInputElement>('input[name="'+item+'"]')!.click();
+  click('邀请加入项目');
+  await until('committed invite refreshes lists',()=>changed===1&&accepted&&textIncludes('暂无待处理邀请'));
+  member=true;
+  click('我的项目');
+  await until('no admin controls for viewer',()=>textIncludes('客户端测试')&&!textIncludes('项目成员')&&!textIncludes('创建项目')&&!textIncludes('组织成员'));
+  view.unmount();
 }

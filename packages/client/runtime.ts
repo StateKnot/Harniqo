@@ -529,3 +529,26 @@ export function taskTarHeader(name:string,size:number) {
   put(148,header.reduce((a,b)=>a+b,0).toString(8).padStart(6,'0')+'\0 ');
   return header;
 }
+
+export type OrganizationRole='owner'|'admin'|'member';
+export type ProjectRole='maintainer'|'operator'|'approver'|'viewer';
+export type TeamQuery={section:'projects'|'members'|'invitations';project_id?:string;after?:string};
+type TeamContext={organization_id:string;principal_id:string;revision:number};
+export type TeamAction=
+  | {action:'create_project';name:string;run_limit:number;concurrent_limit:number}
+  | {action:'invite_org';subject:string;roles:['member'|'admin']}
+  | {action:'set_org';target_id:string;roles:['member'|'admin'|'removed']}
+  | {action:'transfer';target_id:string}
+  | {action:'invite_project'|'set_project';target_id:string;project_id:string;roles:ProjectRole[]}
+  | {action:'accept'|'revoke';invitation_id:string};
+export type TeamChange=TeamContext & TeamAction;
+export type TeamReceipt={revision:number;project_id:string|null;invitation_id:string|null};
+export type TeamMember={id:string;authority:OrganizationRole;roles:(ProjectRole|'deployment_manager')[]};
+export type TeamPage=TeamContext & {name:string;authority:OrganizationRole|'guest';next:string|null} & (
+  | {section:'projects';project_id:null;items:{id:string;name:string;manage:boolean;roles:TeamMember['roles']}[]}
+  | {section:'members';project_id:string|null;items:TeamMember[]}
+  | {section:'invitations';project_id:null;items:{id:string;name:string;sender:string;recipient:string;project_id:string|null;
+      roles:('member'|'admin'|ProjectRole)[];expires_at:number}[]});
+export const validTeamPage=contractValidator<TeamPage>('TeamPage');
+export const validTeamChange=contractValidator<TeamChange>('TeamChange');
+export const validTeamReceipt=contractValidator<TeamReceipt>('TeamReceipt');

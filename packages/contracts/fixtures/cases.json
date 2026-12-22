@@ -15459,6 +15459,119 @@
         ]
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-TeamChange",
+      "schema": "TeamChange",
+      "valid": true,
+      "instance": {
+        "revision": 1,
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "action": "invite_org",
+        "subject": "new",
+        "roles": [
+          "member"
+        ]
+      }
+    },
+    {
+      "id": "invalid-TeamChange",
+      "schema": "TeamChange",
+      "valid": false,
+      "instance": {
+        "revision": 1,
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "action": "invite_org",
+        "subject": "new",
+        "roles": [
+          "owner"
+        ]
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "invalid-TeamChange-self-grant",
+      "schema": "TeamChange",
+      "valid": false,
+      "instance": {
+        "revision": 1,
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "action": "accept",
+        "invitation_id": "00000000-0000-4000-8000-000000000002",
+        "roles": [
+          "admin"
+        ]
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "valid-TeamReceipt",
+      "schema": "TeamReceipt",
+      "valid": true,
+      "instance": {
+        "revision": 2,
+        "project_id": null,
+        "invitation_id": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "invalid-TeamReceipt",
+      "schema": "TeamReceipt",
+      "valid": false,
+      "instance": {
+        "revision": 0,
+        "project_id": null,
+        "invitation_id": null
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "valid-TeamPage",
+      "schema": "TeamPage",
+      "valid": true,
+      "instance": {
+        "revision": 1,
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "section": "members",
+        "project_id": null,
+        "next": null,
+        "name": "Acme",
+        "authority": "owner",
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "authority": "admin",
+            "roles": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-TeamPage",
+      "schema": "TeamPage",
+      "valid": false,
+      "instance": {
+        "revision": 1,
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "principal_id": "00000000-0000-4000-8000-000000000002",
+        "section": "projects",
+        "project_id": null,
+        "next": null,
+        "name": "Acme",
+        "authority": "owner",
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "authority": "admin",
+            "roles": []
+          }
+        ]
+      },
+      "expected_keyword": "oneOf"
     }
   ]
 }

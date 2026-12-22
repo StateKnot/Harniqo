@@ -53,6 +53,8 @@ const comparisonChannel:typeof import('../shared/interface').COMPARISON_CHANNEL=
 const exportTaskChannel: typeof import('../shared/interface').EXPORT_TASK_CHANNEL = 'harniqo:export-task';
 const dispositionChannel: typeof import('../shared/interface').DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 const retentionChannel: typeof import('../shared/interface').RETENTION_CHANNEL = 'harniqo:retention';
+const readTeamChannel: typeof import('../shared/interface').READ_TEAM_CHANNEL = 'harniqo:read-team';
+const changeTeamChannel: typeof import('../shared/interface').CHANGE_TEAM_CHANNEL = 'harniqo:change-team';
 const usageLimitsChannel: typeof import('../shared/interface').USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
 const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
 const readRunEventsChannel: typeof import('../shared/interface').READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
@@ -215,6 +217,11 @@ const desktop: DesktopInterface = Object.freeze({
   retentionSettings: async (projectId:string,change?:Parameters<DesktopInterface['retentionSettings']>[1]) => {
     if (change!==undefined && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(retentionChannel,projectId,change);
+  },
+  readTeam: (query:import('@harniqo/client/runtime').TeamQuery) => ipcRenderer.invoke(readTeamChannel,query),
+  changeTeam: async (body:import('@harniqo/client/runtime').TeamChange) => {
+    if (!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(changeTeamChannel,body);
   },
   usageLimits: (deploymentId: string, change?:Parameters<import('../shared/interface').DesktopInterface['usageLimits']>[1]) => ipcRenderer.invoke(usageLimitsChannel,deploymentId,change),
   readProjectRunBudget: (deploymentId: string) => ipcRenderer.invoke(readProjectBudgetChannel, deploymentId),

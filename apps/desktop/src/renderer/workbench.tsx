@@ -1,3 +1,4 @@
+import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
@@ -180,7 +181,7 @@ function UploadStatus({ command, files }: { command: Command; files: SelectedFil
     {file && <> <bdi>{file.name}</bdi></>}…</p>;
 }
 
-export function Workbench() {
+export function Workbench({subject}:{subject?:string} = {}) {
   const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
   const [archiveVersion,setArchiveVersion]=useState(0);
   const [historyNotice,setHistoryNotice]=useState<{id:string;notice:string}>();
@@ -522,6 +523,7 @@ export function Workbench() {
         <h2 id="workbench-title">Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      {subject && <TeamPanel subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
       <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>

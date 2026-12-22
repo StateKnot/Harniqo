@@ -1,4 +1,5 @@
 import { retentionSettings,taskDisposition } from './workbench-store/retention.ts';
+import { changeTeam, readTeam } from './workbench-access/team.ts';
 import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
@@ -152,6 +153,8 @@ const responseValidators = {
   EventPage: contractValidator<EventPage>('EventPage'),
   DispositionImpact: contractValidator('DispositionImpact'),
   RetentionSettings: contractValidator('RetentionSettings'),
+  TeamPage: contractValidator('TeamPage'),
+  TeamReceipt: contractValidator('TeamReceipt'),
   UsageLimits: contractValidator('UsageLimits'),
   ProjectRunBudget: contractValidator('ProjectRunBudget'),
   RunUsagePage: contractValidator('RunUsagePage'),
@@ -389,6 +392,13 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     for (const stream of streams.keys()) stream.abort();
   });
 
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/team',async(request,reply)=>{
+    return sendContract(reply,'TeamPage',await readTeam(db,principal(request),request.query));
+  });
+  server.post<{Querystring:Record<string,unknown>}>('/v1/workbench/team',{bodyLimit:4096},async(request,reply)=>{
+    if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'TeamReceipt',await changeTeam(db,principal(request),idempotencyKey(request),request.body));
+  });
   server.get('/v1/meta', async () => platform);
   server.post('/v1/handshakes', { bodyLimit: 8192 }, async (request) => {
     const handshake = request.body;

@@ -177,7 +177,20 @@ async function insertExact(client, table, row, keys) {
 
 export async function seedDatabase(client, seed) {
   const p = seed.profile;
+  const initialized = (await client.query('SELECT 1 FROM harniqo.teams WHERE organization_id=$1 FOR SHARE',
+    [p.organizationId])).rowCount > 0;
   for (const identity of seed.identities) {
+    // A repeated bootstrap may verify its original seed. Only team commands
+    // can modify membership after the operator has established ownership.
+    if (initialized) {
+      const original = await client.query(`SELECT 1 FROM harniqo.team_initial_access a
+        JOIN harniqo.external_identities e USING(organization_id,principal_id)
+        WHERE a.organization_id=$1 AND a.project_id=$2 AND a.principal_id=$3 AND a.can_read=$4 AND a.can_submit=$5
+          AND e.issuer=$6 AND e.subject=$7`, [p.organizationId,p.projectId,identity.principalId,
+        identity.canRead,identity.canSubmit,identity.issuer,identity.subject]);
+      if (!original.rowCount) throw Error('EXISTING_SEED_DIFFERS');
+      continue;
+    }
     await insertExact(client, 'external_identities', {
       issuer: identity.issuer, subject: identity.subject, organization_id: p.organizationId,
       principal_id: identity.principalId, enabled: true,
@@ -307,6 +320,16 @@ async function runnerCutover(directory, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'initialize-team') {
+    stage = 'initialize-team';
+    const [org, owner, name] = args;
+    if (args.length !== 3 || !uuid.test(org) || !uuid.test(owner) || !name.trim() || name.length>128
+      || /[\p{Cc}\p{Cf}]/u.test(name)) throw Error('EXPECTED_ORGANIZATION_OWNER_AND_NAME');
+    return withMigrator(directory, async client => {
+      await client.query('SELECT harniqo.initialize_team($1,$2,$3)', [org,owner,name]);
+      return { organizationId:org, owner, revision:1 };
+    });
+  }
   if (seedPath === 'saas-rollout') {
     stage='saas-rollout';
     if(args.length!==3) throw Error('EXPECTED_SAAS_ROLLOUT');

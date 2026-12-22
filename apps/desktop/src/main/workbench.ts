@@ -23,6 +23,7 @@ import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
 import {validDispositionCommand,validDispositionImpact,type DispositionImpact} from '@harniqo/client/runtime';
 import {validRetentionChange,validRetentionSettings,type RetentionChange,type RetentionSettings} from '@harniqo/client/runtime';
+import {validTeamChange,validTeamPage,validTeamReceipt,type TeamPage,type TeamReceipt} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
@@ -1011,6 +1012,8 @@ export class DesktopWorkbench {
       const problem = await jsonResponse(response);
       if ((path.endsWith('/disposition')||path.endsWith('/export')) && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
         throw new WorkbenchError('disposition_changed');
+      if (path==='/v1/workbench/team' && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
+        throw new WorkbenchError('team_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/retention')) throw new WorkbenchError('retention_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
@@ -2902,6 +2905,69 @@ export class DesktopWorkbench {
           this.retentionPreviews.delete(scope);
         throw error;
       }
+    });
+  }
+
+  private team:TeamPage|undefined;
+
+  readTeam(query:unknown):Promise<WorkspaceResult<{page:TeamPage}>> {
+    return this.result(async()=>{
+      if(!query || typeof query!=='object' || !('section' in query) || typeof query.section!=='string'
+        || !['members','projects','invitations'].includes(query.section)
+        || Object.keys(query).some(k=>!['section','project_id','after'].includes(k))) throw new WorkbenchError('invalid_workbench_input');
+      const params=new URLSearchParams({section:query.section});
+      for(const [k,v] of Object.entries(query)) {
+        if(k==='section') continue;
+        if(typeof v!=='string'|| !uuid.test(v) || (k==='project_id' && query.section!=='members'))
+          throw new WorkbenchError('invalid_workbench_input');
+        params.set(k,v);
+      }
+      const page=await this.request('/v1/workbench/team?'+params.toString(),200);
+      if(!validTeamPage(page)||page.section!==query.section || page.project_id!==params.get('project_id')
+        || (page.next!==null && page.next!==page.items.at(-1)?.id)
+        || page.items.some((item,i)=>item.id<=(page.items[i-1]?.id??params.get('after')??'')))
+        throw new WorkbenchError('invalid_workbench_response');
+      this.team=page;
+      return {page};
+    });
+  }
+
+  changeTeam(body:unknown,confirm:(detail:string)=>Promise<boolean>):Promise<WorkspaceResult<{receipt:TeamReceipt}>> {
+    return this.result(async()=>{
+      if(!validTeamChange(body)) throw new WorkbenchError('invalid_workbench_input');
+      const page=this.team;
+      if(!page || page.organization_id!==body.organization_id || page.principal_id!==body.principal_id
+        ||page.revision!==body.revision) throw new WorkbenchError('team_changed');
+      const titles={create_project:'创建项目',invite_org:'邀请组织成员',set_org:'变更组织成员',
+        transfer:'转让组织所有权，当前账号转为管理员',invite_project:'邀请项目成员',set_project:'变更项目成员',
+        accept:'接受邀请',revoke:'撤销邀请'};
+      const lines=[titles[body.action],page.name+' · '+page.organization_id];
+      if('target_id' in body) {
+        if(page.section!=='members'||page.project_id!==('project_id' in body?body.project_id:null)
+          ||!page.items.some(m=>m.id===body.target_id)) throw new WorkbenchError('team_changed');
+        if(page.project_id) lines.push('项目 '+page.project_id);
+        lines.push('成员 '+body.target_id);
+      }
+      if('invitation_id' in body) {
+        const item=page.section==='invitations' && page.items.find(i=>i.id===body.invitation_id);
+        if(!item) throw new WorkbenchError('team_changed');
+        lines.push(item.name,'接收人 '+item.recipient,'权限 '+item.roles.join(' + '));
+      }
+      if('subject' in body) lines.push('身份标识 '+body.subject);
+      if('roles' in body) lines.push('权限 '+(body.roles.join(' + ')||'移除项目访问权'));
+      if(body.action==='create_project') lines.push(body.name,'运行上限 '+body.run_limit+'，并发上限 '+body.concurrent_limit);
+      if(!await confirm(lines.join('\n'))) throw new WorkbenchError('cancelled');
+      if(page!==this.team) throw new WorkbenchError('team_changed');
+      this.team=undefined;
+      const receipt=await this.request('/v1/workbench/team',200,{method:'POST',body:JSON.stringify(body),
+        headers:{'content-type':'application/json','idempotency-key':randomUUID()}});
+      if(!validTeamReceipt(receipt)||receipt.revision!==body.revision+1
+        || ('project_id' in body && receipt.project_id!==body.project_id)
+        || ('invitation_id' in body && receipt.invitation_id!==body.invitation_id)
+        || (body.action==='create_project' && !receipt.project_id)
+        || ((body.action==='invite_org'||body.action==='invite_project')&&!receipt.invitation_id))
+        throw new WorkbenchError('invalid_workbench_response');
+      return {receipt};
     });
   }
 

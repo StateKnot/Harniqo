@@ -294,3 +294,14 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .retention-table th, .retention-table td { text-align: left; padding: .4rem .55rem; white-space: nowrap; border-bottom: 1px solid #dfe3e8; }
 .retention-table thead { background: #f3f7f6; }
 .retention button + button { margin-left: .5rem; }
+
+.team-panel { border-block: 1px solid #dce1e6; padding: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+.team-panel summary { font-weight: 600; color: #1c423d; }
+.team-panel fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.team-panel form, .team-panel nav, .team-panel article > div { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.team-panel article { padding: 14px 0; border-top: 1px solid #e3e8eb; }
+.team-panel article > button { margin-inline-start: 12px; }
+.team-panel form input:not([type=checkbox]), .team-panel select { display: block; max-width: 100%; margin-top: 5px; }
+.team-panel input[type=checkbox] { width: auto; min-height: auto; margin-inline-end: 6px; }
+.team-panel input[type=number] { width: 10em; }
+.team-panel code { user-select: all; }

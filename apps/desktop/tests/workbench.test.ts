@@ -1496,3 +1496,34 @@ test('personal task archive requires the reviewed session and key, retries uncer
   assert.deepEqual(await client.taskDisposition(run,key,archive),{ok:false,error:'disposition_changed'});
   client.close();
 });
+
+test('team mutation requires a current directory, explicit confirmation and exact subject binding', async () => {
+  let writes=0;
+  const workspace=new DesktopWorkbench(origin,'test-token',Date.now()+60000,async(url,init)=>{
+    const u=new URL(String(url));
+    if(u.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    assert.equal(u.pathname,'/v1/workbench/team');
+    if(init?.method==='POST') {
+      writes++;
+      assert(new Headers(init.headers).has('idempotency-key'));
+      assert.equal(JSON.parse(String(init.body)).target_id,key);
+      return Response.json({revision:4,project_id:project,invitation_id:run});
+    }
+    assert.equal(u.searchParams.get('project_id'),project);
+    return Response.json({name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
+      section:'members',project_id:project,next:null,items:[{id:key,authority:'member',roles:[]}]});
+  },build);
+  const command={action:'invite_project',revision:3,organization_id:org,principal_id:firstSession,
+    project_id:project,target_id:key,roles:['operator','approver']};
+  assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
+  assert.equal((await workspace.readTeam({section:'members',project_id:project})).ok,true);
+  for(const change of [{organization_id:run},{target_id:run},{roles:['owner']},{principal_id:run},{revision:2}])
+    assert.equal((await workspace.changeTeam({...command,...change},async()=>true)).ok,false);
+  assert.deepEqual(await workspace.changeTeam(command,async()=>false),{ok:false,error:'cancelled'});
+  assert.equal(writes,0);
+  assert.equal((await workspace.changeTeam(command,async detail=>detail.includes(key)&&detail.includes(project))).ok,true);
+  assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
+  assert.equal(writes,1);
+  workspace.close();
+});

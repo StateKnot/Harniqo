@@ -14,3 +14,11 @@ node --test apps/control-plane/workbench-access/index.test.ts
 ```
 
 Set `HARNIQO_ACCESS_POSTGRES_URL` to the private administrative connection URL of a disposable PostgreSQL 17 instance on loopback with database `harniqo_access_test` to include the migration, role isolation and revocation test. The test creates the migration owner and runtime roles in that database cluster.
+
+## Team authorization
+
+Migration 117 adds explicit ownership and invitation management to an existing organization. Follow the [operator setup](../../../docs/operations/IDENTITY.md) after applying the schema. The control role has no direct write grant on these tables. Team mutations serialize on the organization revision, check the sender and recipient, and project role assignments onto the existing membership flags checked by the workbench. A demoted administrator regains the direct project roles held before promotion. Removing a member clears their direct grants. Records in `team_history` bind the action to its actor and revision without storing a plaintext invitation subject.
+
+GET `/v1/workbench/team` accepts a section of `projects`, `members` or `invitations`, an optional project ID for member queries, and the last ID as `after`. Pages contain up to 40 entries. POST uses the reviewed organization, actor and revision plus an idempotency key. Acceptance takes only an invitation ID in addition to the common fields. The database obtains its recipient and role from the pending invitation. Expired or revoked invitations confer no membership. An invitation is visible in the app. The server does not send email.
+
+The SQL regression in `team.integration.sql` expects all migrations applied to an empty disposable database by role `migrator` and a psql session able to switch to that role and `harniqo_control`. Use `psql -X -v ON_ERROR_STOP=1`. The separate `team-http.test.mjs` requires a fresh PostgreSQL 17 database named `harniqo_team_test` owned by `harniqo_migrator` and the normal workbench runtime roles. Set `HARNIQO_TEAM_TEST_SOCKET` to its private Unix socket directory on port 10087, then run `node --test apps/control-plane/workbench-access/team-http.test.mjs`. The test installs the full schema, injects requests with synthetic browser identities, and checks the runtime identity lookup, concurrent writes, grant removal and seed replay.
