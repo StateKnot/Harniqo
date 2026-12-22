@@ -656,6 +656,22 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const tasks = await taskPage.json() as {items:{id:string;revision:number;unread:boolean}[]; unread_count:number; next_cursor?:string};
     assert.equal(tasks.unread_count,1);
     assert.equal(tasks.items[0]?.id,receipt.run_id);
+    const selectedProject='?project_id='+projectId;
+    const excludedProject='?project_id='+randomUUID();
+    const filtered=await http(taskUrl+selectedProject,bearer);
+    assert.equal(filtered.status,200);
+    assert.notEqual(filtered.headers.get('etag'),tag);
+    assert.deepEqual(await filtered.json(),tasks);
+    const emptyTasks={items:[],unread_count:0,alerts:[]};
+    assert.deepEqual(await (await http(taskUrl+excludedProject,bearer)).json(),emptyTasks);
+    assert.deepEqual(await (await http(taskUrl+'/search'+excludedProject,bearer,{text:receipt.run_id})).json(),emptyTasks);
+    assert.equal((await http(taskUrl+'?project_id=all',bearer)).status,400);
+    for(const [name,key] of [['deployments','deployments'],['deployment-projects','projects'],
+      ['evaluation-projects','items'],['comparisons','items']] as const) {
+      const response=await http('/v1/workbench/'+name+excludedProject,bearer);
+      assert.equal(response.status,200);
+      assert.deepEqual((await response.json() as Record<string,unknown>)[key],[]);
+    }
     const conditional = (token:string)=>fetch(origin+taskUrl,{headers:{authorization:'Bearer '+token,'if-none-match':tag}});
     assert.equal((await conditional(bearer)).status,304);
     assert.equal((await conditional(otherPrincipal)).status,200);
@@ -738,6 +754,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       for(let i=0;i<90 && !(await getQuestions(bearer)).length;i++) await new Promise(resolve=>setTimeout(resolve,100));
       const current=(await getQuestions(bearer))[0]!;
       assert.ok(current,'question missing');
+      assert.deepEqual(await (await http(inputInbox+excludedProject,bearer)).json(),{items:[]});
+      assert.deepEqual(await (await http(inputInbox+selectedProject,bearer)).json(),{items:await getQuestions(bearer)});
+      assert.deepEqual(await (await http(taskUrl+excludedProject,bearer)).json(),emptyTasks);
       await stopWorkerProcess('SIGKILL');
       const q=current.request;
       assert.equal(current.takeover,false);
@@ -800,6 +819,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal((await getQuestions(bearer))[0]!.delivery,'accepted');
       startWorkerProcess();
       const firstApproval = await pollApproval();
+      assert.deepEqual(await (await http(inbox+excludedProject,otherPrincipal)).json(),{items:[]});
+      const activeInbox=await (await http(inbox+selectedProject,otherPrincipal)).json() as {items:{request:Pending}[]};
+      assert.ok(activeInbox.items.some(row=>row.request.id===firstApproval.id));
+      assert.deepEqual(await (await http(taskUrl+excludedProject,otherPrincipal)).json(),emptyTasks);
       assert.equal((await getQuestions(bearer))[0]!.delivery,'received');
       await stopWorkerProcess('SIGKILL');
       assert.deepEqual(await pollApproval(), firstApproval);
@@ -1066,6 +1089,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const lastTasks=await (await http(taskUrl+'?limit=2&cursor='+firstTasks.next_cursor,bearer)).json() as typeof tasks;
     assert.deepEqual(lastTasks.items.map(t=>t.id),[sameTimeLowId,olderHighId]);
     assert.equal((await http(taskUrl+'?filter=unread&cursor='+firstTasks.next_cursor,bearer)).status,400);
+    assert.equal((await http(taskUrl+selectedProject+'&cursor='+firstTasks.next_cursor,bearer)).status,400);
     const matchTasks=await (await http(taskUrl+'/search',bearer,{text:'🧪'})).json() as typeof tasks;
     assert.ok(matchTasks.items.some(t=>t.id===sameTimeHighId));
     const historyResponse = await http(history + '?limit=2', bearer);

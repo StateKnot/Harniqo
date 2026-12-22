@@ -10,11 +10,12 @@ type Tx=Transaction<unknown>;
 export const datasetFields=sql`id,organization_id,project_id,author_id,name,license,confidential,version,previous_id,task_count,sha256,
   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at`;
 
-export function evaluationProjects(db:Db,actor:Principal,after:string|null,limit:number) {
+export function evaluationProjects(db:Db,actor:Principal,after:string|null,limit:number,projectId:string|null=null) {
   return inScope(db,actor,async tx=>{
     const {rows}=await sql<EvaluationProject>`SELECT organization_id,project_id,can_manage_deployments AS can_publish,can_submit
       FROM harniqo.project_memberships WHERE organization_id=${actor.organizationId} AND principal_id=${actor.principalId}
-        AND can_read AND (${after}::uuid IS NULL OR project_id>${after}) ORDER BY project_id LIMIT ${limit+1}`.execute(tx);
+        AND can_read AND (${projectId}::uuid IS NULL OR project_id=${projectId}::uuid)
+        AND (${after}::uuid IS NULL OR project_id>${after}) ORDER BY project_id LIMIT ${limit+1}`.execute(tx);
     return {items:rows.slice(0,limit),next_cursor:rows.length>limit?rows[limit-1]!.project_id:null};
   });
 }

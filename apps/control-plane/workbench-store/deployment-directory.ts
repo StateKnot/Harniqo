@@ -11,13 +11,14 @@ function checkLimit(limit: number) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
 }
 
-export function listDeploymentProjects(db: Kysely<unknown>, principal: Principal, after: string | null, limit: number) {
+export function listDeploymentProjects(db: Kysely<unknown>, principal: Principal, after: string | null, limit: number, projectId: string | null = null) {
   checkLimit(limit);
   return inScope(db, principal, async tx => {
     const { rows } = await sql<Project>`
       SELECT organization_id, project_id, can_manage_deployments AS can_manage
       FROM harniqo.project_memberships
       WHERE organization_id=${principal.organizationId} AND principal_id=${principal.principalId}
+        AND (${projectId}::uuid IS NULL OR project_id=${projectId}::uuid)
         AND can_read AND can_manage_deployments ${after ? sql`AND project_id>${after}::uuid` : sql``}
       ORDER BY project_id LIMIT ${limit + 1}`.execute(tx);
     const projects = rows.slice(0, limit);

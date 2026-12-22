@@ -294,6 +294,11 @@ function queryInteger(value: unknown, fallback: number, min: number, max: number
   return number;
 }
 
+function directoryFilter(query: Record<string,unknown>) {
+  const {project_id,...rest} = query;
+  return {project: project_id === undefined ? null : identifier(project_id), rest};
+}
+
 function idPage(query: Record<string, unknown>) {
   if (Object.keys(query).some(key => key !== 'cursor' && key !== 'limit')) throw new WorkbenchProblem('VALIDATION_FAILED');
   return {
@@ -449,11 +454,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'SessionCapabilities',await sessionCapabilities(db,scope,identifier(request.params.sessionId)));
   });
 
-  async function tasks(request: FastifyRequest, reply: FastifyReply, query: TaskQuery) {
+  async function tasks(request: FastifyRequest, reply: FastifyReply, query: TaskQuery, project: string | null) {
     const auth = principal(request);
     const {filter='all', text, limit=20} = query;
-    const scope = createHash('sha256').update(JSON.stringify([auth.organizationId,auth.principalId,filter,text])).digest('base64url');
-    const page = await taskPage(db,auth,filter,text,limit,readHistoryCursor(query.cursor,scope));
+    const scope = createHash('sha256').update(JSON.stringify([auth.organizationId,auth.principalId,filter,text,...(project ? [project] : [])])).digest('base64url');
+    const page = await taskPage(db,auth,filter,text,limit,readHistoryCursor(query.cursor,scope),project);
     const last = page.items[limit-1];
     const result = page.items.length>limit && last ? {...page,items:page.items.slice(0,limit),
       next_cursor:Buffer.from([scope,last.accepted_at,last.id].join('|')).toString('base64url')} : page;
@@ -466,16 +471,18 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'TaskPage',result);
   }
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/tasks',async (request,reply) => {
-    const {filter='all',cursor,limit}=request.query;
-    if (Object.keys(request.query).some(k=>!['filter','limit','cursor'].includes(k))
+    const {project,rest}=directoryFilter(request.query);
+    const {filter='all',cursor,limit}=rest;
+    if (Object.keys(rest).some(k=>!['filter','limit','cursor'].includes(k))
       || typeof filter!=='string' || !['all','active','waiting','attention','completed','unread','archived'].includes(filter)
       || (cursor!==undefined && typeof cursor!=='string')) throw new WorkbenchProblem('VALIDATION_FAILED');
-    return tasks(request,reply,{filter,text:'',limit:queryInteger(limit,20,1,50),...(cursor===undefined?{}:{cursor})});
+    return tasks(request,reply,{filter,text:'',limit:queryInteger(limit,20,1,50),...(cursor===undefined?{}:{cursor})},project);
   });
   server.post<{Querystring:Record<string,unknown>}>('/v1/workbench/tasks/search',{bodyLimit:4096},async (request,reply) => {
-    if (Object.keys(request.query).length || !validateTaskSearch(request.body)
+    const {project,rest}=directoryFilter(request.query);
+    if (Object.keys(rest).length || !validateTaskSearch(request.body)
       || !request.body.text.trim() || /[\p{Cc}\p{Cs}]/u.test(request.body.text)) throw new WorkbenchProblem('VALIDATION_FAILED');
-    return tasks(request,reply,request.body);
+    return tasks(request,reply,request.body,project);
   });
   server.post<ConfigurationRequest>(runRoute+'/disposition',{bodyLimit:1024},async (request,reply)=>{
     if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
@@ -489,8 +496,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/input-requests', async (request, reply) => {
-    const { cursor, limit } = idPage(request.query);
-    return sendContract(reply, 'InputInbox', await interactionInbox(db, principal(request), cursor, limit, 'question'));
+    const {project,rest}=directoryFilter(request.query);
+    const { cursor, limit } = idPage(rest);
+    return sendContract(reply, 'InputInbox', await interactionInbox(db, principal(request), cursor, limit, 'question', project));
   });
   server.post<{ Params: RouteParams }>(projectRoute + '/input-requests/:inputId/responses', { bodyLimit: 65536 }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
@@ -505,8 +513,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/approvals', async (request, reply) => {
-    const { cursor, limit } = idPage(request.query);
-    return sendContract(reply, 'ApprovalInbox', await interactionInbox(db, principal(request), cursor, limit, 'approval'));
+    const {project,rest}=directoryFilter(request.query);
+    const { cursor, limit } = idPage(rest);
+    return sendContract(reply, 'ApprovalInbox', await interactionInbox(db, principal(request), cursor, limit, 'approval', project));
   });
   server.post<{ Params: RouteParams }>(projectRoute + '/approvals/:approvalId/responses', { bodyLimit: 4096 }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
@@ -516,19 +525,22 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   });
 
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployments', async (request, reply) => {
-    const includeHistory = queryOptIn(request.query, 'include_history');
-    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory, includeHistory);
+    const {project,rest}=directoryFilter(request.query);
+    const includeHistory = queryOptIn(rest, 'include_history');
+    const deployments = await listRunTargets(db, principal(request), platform.platform_epoch, includeHistory, includeHistory, project);
     return sendContract(reply, 'WorkbenchDeploymentList', { deployments: deployments.map(({ has_previous_sessions, ...target }) => ({ ...target,
       ...(has_previous_sessions ? { has_previous_sessions: true } : {}),
       can_upload: Boolean(options.assets && target.can_upload) })) });
   });
   server.get<{ Querystring: Record<string, unknown> }>('/v1/workbench/deployment-projects', async (request, reply) => {
-    const { cursor, limit } = idPage(request.query);
-    return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit));
+    const {project,rest}=directoryFilter(request.query);
+    const { cursor, limit } = idPage(rest);
+    return sendContract(reply, 'DeploymentProjectPage', await listDeploymentProjects(db, principal(request), cursor, limit, project));
   });
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/evaluation-projects',async(request,reply)=>{
-    const {cursor,limit}=idPage(request.query);
-    return sendContract(reply,'EvaluationProjects',await evaluationProjects(db,principal(request),cursor,limit));
+    const {project,rest}=directoryFilter(request.query);
+    const {cursor,limit}=idPage(rest);
+    return sendContract(reply,'EvaluationProjects',await evaluationProjects(db,principal(request),cursor,limit, project));
   });
   const experiments=projectRoute+'/experiments';
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(experiments,async(request,reply)=>{
@@ -627,8 +639,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'ComparisonPage',await listComparisons(db,scopeFor(principal(request),request.params),cursor,limit));
   });
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/comparisons',async(request,reply)=>{
-    const {cursor,limit}=idPage(request.query);
-    return sendContract(reply,'ComparisonDirectory',await comparisonDirectory(db,principal(request),cursor,limit));
+    const {project,rest}=directoryFilter(request.query);
+    const {cursor,limit}=idPage(rest);
+    return sendContract(reply,'ComparisonDirectory',await comparisonDirectory(db,principal(request),cursor,limit, project));
   });
   server.get<{Params:RouteParams;Querystring:Record<string,unknown>}>(
     projectRoute+'/comparisons/:comparisonId/runs/:runId',async(request,reply)=>{

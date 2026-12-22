@@ -18,6 +18,10 @@ M0-02 的机器可读契约初稿，版本 `0.1.0`。它定义接口形状和确
 
 工作台以 `harness=octop` 标记完整服务，`native_session.native_id` 使用 `octop:` 加绑定的线程标识。纯文本预览配置接受有对应发布证据的 `new_session` 和 `native_resume`。显式启用文件审批的专用目标还需同时具备 `files` 和 `tool_approval`，沿用原有输入快照、审批和产物契约。原生完整服务已核对的计数使用 `source=octop_service_usage` 和 `precision=actual`，必须同时包含实际模型、输入、输出和与两者之和相符的总数。平台只在模型匹配且有该 Run 的单价快照时显示估算。未取得单轮计数时，用量记录为 `source=unavailable` 和 `precision=unknown`。底层 Harness SDK 和外部 ACP 委派不使用这一部署标识。
 
+## 工作台项目范围
+
+工作台的 deployments、deployment-projects、evaluation-projects、comparisons、tasks、tasks/search、approvals 和 input-requests 列表支持可选的查询参数 `project_id`，取值为项目 UUID。任务搜索仍用 POST 请求正文传递搜索词。指定项目后，控制面先在当前身份可见范围内筛选项目，再计算分页、未读数及通知。任务游标和 ETag 包含项目范围。省略参数保留原有的授权目录行为。项目选择不会授予任何权限。
+
 ## 工具审批
 
 项目审批员或维护者使用 `GET /v1/workbench/approvals` 获取待处理请求和近期处理结果。提交者在自己的 Run 快照中读取 `pending_approvals`，提交权限本身不授予审批权。响应时沿用请求的 Attempt、租约、版本及参数摘要，向项目下的 `POST .../approvals/{approval_id}/responses` 提交一次性决定和幂等键。202 仅确认平台接收。执行端接收后状态为 `received`，回执不确定时为 `unconfirmed`。发生失效或冲突后重新读取请求。

@@ -84,11 +84,11 @@ export function inScope<T>(db: Db, principal: Principal, work: (tx: Tx) => Promi
   });
 }
 
-export function interactionInbox(db: Db, principal: Principal, cursor: string | null, limit: number, type: 'approval' | 'question') {
+export function interactionInbox(db: Db, principal: Principal, cursor: string | null, limit: number, type: 'approval' | 'question', projectId: string | null = null) {
   const query = type === 'question' ? sql`harniqo.input_inbox` : sql`harniqo.output_inbox`;
   return inScope(db, principal, async tx => {
     const { rows } = await sql<{ item: { request: { id: string } } }>`SELECT item FROM
-      ${query}(${cursor},${limit + 1}) AS page(item)`.execute(tx);
+      ${query}(${cursor},${limit + 1},${projectId}::uuid) AS page(item)`.execute(tx);
     return { items: rows.slice(0, limit).map(row => row.item),
       ...(rows.length > limit ? { next_cursor: rows[limit - 1]!.item.request.id } : {}) };
   });
@@ -108,7 +108,7 @@ const targetFields = sql`t.organization_id, t.project_id, t.session_id, t.worksp
   t.deployment_id, t.deployment_name, t.deployment_revision_id, t.configuration_revision_id,
   t.input_snapshot_id, t.budget_policy_id, t.execution_target_id, t.accepts_files`;
 
-export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string, includeHistory = false, includeHandoff = false): Promise<readonly WorkbenchDeploymentTarget[]> {
+export function listRunTargets(db: Db, principal: Principal, currentEpoch?: string, includeHistory = false, includeHandoff = false, projectId: string | null = null): Promise<readonly WorkbenchDeploymentTarget[]> {
   return inScope(db, principal, async (tx) => {
     const ready = currentEpoch ? sql`harniqo.hermes_execution_ready(t.organization_id, t.project_id, t.principal_id,
       t.execution_target_id, t.deployment_revision_id, t.workspace_id, ${currentEpoch}::uuid)` : sql`true`;
@@ -128,6 +128,7 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
       WHERE t.organization_id = ${principal.organizationId}
         AND t.principal_id = ${principal.principalId}
+        AND (${projectId}::uuid IS NULL OR t.project_id=${projectId}::uuid)
         AND t.enabled AND NOT t.is_branch AND ${includeHistory ? sql`m.can_read` : sql`m.can_submit AND a.mode='accepting' AND ${ready}`}
       ORDER BY t.deployment_name, t.deployment_id LIMIT 100`.execute(tx);
     return rows;

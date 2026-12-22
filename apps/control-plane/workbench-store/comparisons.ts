@@ -126,13 +126,15 @@ export function listComparisons(db:Kysely<unknown>,scope:ProjectPrincipal,after:
     return {items:rows.slice(0,limit),next_cursor:rows.length>limit?rows[limit-1]!.id:null};
   });
 }
-export function comparisonDirectory(db:Kysely<unknown>,scope:Principal,after:string|null,limit:number) {
+export function comparisonDirectory(db:Kysely<unknown>,scope:Principal,after:string|null,limit:number,projectId:string|null=null) {
   return inScope(db,scope,async tx=>{
     // comparisons.project_read restricts both cursor and page to readable projects.
     const {rows}=await sql<{id:string}>`SELECT ${projection},organization_id,project_id,
       left(plan#>>'{draft,prompt}',160) AS prompt_preview,jsonb_array_length(plan->'candidates') AS candidates
       FROM harniqo.comparisons WHERE organization_id=${scope.organizationId}
-      AND (${after}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM harniqo.comparisons WHERE id=${after}))
+      AND (${projectId}::uuid IS NULL OR project_id=${projectId}::uuid)
+      AND (${after}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM harniqo.comparisons WHERE id=${after}
+        AND organization_id=${scope.organizationId} AND (${projectId}::uuid IS NULL OR project_id=${projectId}::uuid)))
       ORDER BY created_at DESC,id DESC LIMIT ${limit+1}`.execute(tx);
     return {items:rows.slice(0,limit),next_cursor:rows.length>limit?rows[limit-1]!.id:null};
   });

@@ -4,10 +4,10 @@ import { inScope, RunStoreError, type Principal, type ProjectPrincipal } from '.
 type Page = { items: {id:string;accepted_at:string}[]; unread_count:number; alerts:unknown[] };
 
 export function taskPage(db: Kysely<unknown>, auth: Principal, filter: string, text: string, limit: number,
-  position?: {acceptedAt:string;id:string}) {
+  position?: {acceptedAt:string;id:string}, projectId: string | null = null) {
   return inScope(db,auth,async tx => {
     const {rows} = await sql<{page:Page}>`SELECT harniqo.task_page(${filter},${text},${position?.acceptedAt ?? null},
-      ${position?.id ?? null},${limit+1}) AS page`.execute(tx);
+      ${position?.id ?? null},${limit+1},${projectId}::uuid) AS page`.execute(tx);
     return rows[0]!.page;
   });
 }

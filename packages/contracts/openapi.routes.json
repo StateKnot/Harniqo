@@ -1461,6 +1461,14 @@
             "schema": {
               "const": "true"
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
           }
         ]
       }
@@ -1847,6 +1855,14 @@
               "minimum": 1,
               "maximum": 50,
               "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
             }
           }
         ]
@@ -3950,6 +3966,14 @@
               "maximum": 50,
               "default": 20
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
           }
         ]
       }
@@ -4108,6 +4132,14 @@
               "maximum": 50,
               "default": 20
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
           }
         ]
       }
@@ -4191,6 +4223,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
           }
         ]
       }
@@ -4234,7 +4274,17 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
+          }
+        ]
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/read": {
@@ -5397,6 +5447,14 @@
               "maximum": 50,
               "default": 20
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
+            }
           }
         ]
       }
@@ -5851,6 +5909,14 @@
               "minimum": 1,
               "maximum": 50,
               "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "description": "Limit results, counts and notifications to this project within the authenticated organization. Existing permissions still apply.",
+            "schema": {
+              "$ref": "#/components/schemas/Identifier"
             }
           }
         ],
