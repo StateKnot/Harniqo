@@ -1,0 +1,34 @@
+{
+  "task": "M2-06",
+  "related": [
+    "M2-05"
+  ],
+  "source": "522477c5e74f90c2d7f2df0ac22fc22c275ebd65",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "AC-29 / AC-08 派发前停止",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 Debian linux/amd64, disposable tmpfs",
+  "test": "node --test apps/control-plane/workbench-execution/index.test.ts",
+  "failure": "控制面占用任务行锁，pg_blocking_pids 确认 Worker 等锁后才提交停止。旧实现拿到更新后的运行状态和等待前的命令快照，派发返回 assignment_unavailable。初次新增的测试还缺少游标返回值类型，已修正。",
+  "fix": "先按组织、项目、提交人和任务 ID 加行锁，再用独立语句读取命令、目标、成员权限和预算。保留原提交命令 ID 和归属校验。",
+  "checks": [
+    "等待中的派发在停止提交后直接确认取消，停止事务提交前无未提交事件泄漏，按游标 1、2 依次取到 stopping、cancelled。无需重试派发。",
+    "另一条任务先分配停止事务 ID，后启动的派发先提交 queued。核对两条记录的 xmin 顺序与 seq 相反。独立连接先读到 seq 2，再从该游标读到 seq 3 的 stopping。",
+    "历史裁剪后旧游标返回 CURSOR_EXPIRED，从保留边界继续读取，裁剪全部事件后终态输出快照仍一致。控制面类型检查及完整执行存储集成通过。",
+    "在运行矩阵中增加独立的 PostgreSQL 服务执行该套件，避免两个测试库的同名集群角色冲突。"
+  ],
+  "logs_sha256": {
+    "first": "fa699736f61d8c7d39df364194fd31caf7174e4ef3e856ff5714712cfc237f33",
+    "type": "9a7ef116e1173857d9d74a739a4f62daa16f29522f17e8bc3d517336c8e069e8",
+    "fix": "db9a37ab8c3bdbf723870c3a75eb69ff95d2a93b19d3ae46945a99361f4dd22b",
+    "type-fix": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "ordering": "b9bd4da2492055eb3401f984018861b42299ed3f9650ea90d8b14564bf636a24",
+    "type-ordering": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+  },
+  "limits": [
+    "本机数据库与实际控制面、Worker 存储代码，Harness 连接器为受控夹具。未调用外部模型。",
+    "仍需指定环境实装断线恢复、真实执行中停止与丢失原生连接、VM 故障及并发容量验收。行锁路径增加一次数据库往返，尚无生产性能结论。"
+  ]
+}
