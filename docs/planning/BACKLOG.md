@@ -29,7 +29,7 @@
 | ID | 工作面 | 要完成的开发准备或验证 | 交付物 | 验收条件 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | M0-01 | 产品 | 固定私有部署/SaaS 的操作者、资源权限与关键用户流程；明确首版边界和导航 | PRD、用户流程、权限矩阵 | 部署、持续对话、审批、文件交付、单任务对比、批量评测均有完整输入/结果/失败流程；没有“默认支持所有 Harness” | ✅ 已开发完成（ACCEPTED，产品规格） |
-| M0-02 | 契约 | 定义资源归属、Deployment/RuntimeInstance、Trial→Run→Attempt、状态、命令、事件、能力、文件授权及组件握手；审阅深模块 Interface | 技术架构、Schema/OpenAPI 初稿、状态与时序图、契约测试清单 | 重复命令、断线、取消竞态、未知执行、过期审批和不兼容组件均有确定行为；客户端与 Runner 无需了解内部表结构；文档不替代 Schema 与真实准入 | IMPLEMENTED（契约测试通过，准入冻结待完成） |
+| M0-02 | 契约 | 定义资源归属、Deployment/RuntimeInstance、Trial→Run→Attempt、状态、命令、事件、能力、文件授权及组件握手；审阅深模块 Interface | 技术架构、Schema/OpenAPI 初稿、状态与时序图、契约测试清单 | 重复命令、断线、取消竞态、未知执行、过期审批和不兼容组件均有确定行为；客户端与 Runner 无需了解内部表结构；文档不替代 Schema 与真实准入 | IMPLEMENTED（[代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)已通过，真实隔离准入和冻结待完成） |
 | M0-03 | 首个 Harness | 在真实环境固定 Hermes 候选版本，使用两个获准的可替换模型端点，验证工具闭环、拒绝、取消和原生续聊；不满足则记录替代决定 | 可重复验证脚本/测试、原始日志、版本及模型证据 | 实际模型 ID/endpoint 与配置一致；任务真调用工具并产生文件；停止得到执行端确认；缺失能力没有被模拟成成功 | ✅ ACCEPTED · 已开发完成（固定受控组合；能力限制见证据索引） |
 | M0-04 | 多 Harness | 对 OpenClaw、OpenCode、Octop 服务、Octop Harness 和 DSH 做最小能力验证；比较 HarnessRouter 复用成本；锁定 3 个正式目标和 Octop 交付边界 | 能力矩阵、接入顺序、复用/自建决策及各候选证据 | 完整服务、底层 Harness、外部 ACP 委派分别记身份；每个正式目标有运行证据；淘汰或预览有具体原因 | ✅ 已开发完成（ACCEPTED；三个正式开发目标及Octop/DSH具体范围已锁定，非正式Adapter交付） |
 | M0-05 | 执行隔离 | 验证 KVM/libvirt 权限、实际 VM 启停、网络、文件、镜像、资源限制和回收；确定控制面与执行面的实际部署位置 | 一种真实可用的隔离后端、验证报告、执行拓扑 | VM 内 Agent 无法访问宿主控制身份、Docker socket、管理网和其他组织数据；VM 故障可确认并回收；不能只检查设备存在 | IN_PROGRESS（封闭基线通过，前两轮 NIC 失败保留，第三轮 82 检查通过且精确临时策略已恢复。固定实例组期限/进程恢复、v2 实际 CPU/内存/swap 与 CPU 压力、有界 console、本地 SQLite 事件 spool 恢复/容量停止、显式 Host QEMU OOM 恢复、四操作本地 IPC 身份/ACL、专用稳定账号、跨 UID 服务上下文和 bootstrap API ACL 有子项证据。[Supervisor 满盘处理](../../deploy/runner/supervisor.md#full-state-volume)与[工作区挂载核对](../../deploy/runner/workspace-vm.md#check-workspace-isolation-before-admission)已接入，完整生产执行边界未验收） |
@@ -41,7 +41,7 @@
 
 | ID | 工作面 | 要开发什么 | 交付物 | 验收条件 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| M1-01 | 工程/CI | 在服务器安装并锁定 Node LTS/pnpm；建立 monorepo、依赖锁、类型检查与三端原生构建 CI；实现版本产物标识 | 工程骨架、CI、三端内部验收包 | 干净 checkout 按文档可构建；macOS/Windows/Linux 均由原生环境构建并安装冒烟；包可追溯源码提交 | 已实现，待集中验收（IMPLEMENTED）。工具链、依赖锁、三端构建和来源回读、安装版检查已接入。当前版四组合已有[桌面资源核验](../operations/m007-native-resources-2026-12-22.json)，目标系统安装仍待验。 |
+| M1-01 | 工程/CI | 在服务器安装并锁定 Node LTS/pnpm；建立 monorepo、依赖锁、类型检查与三端原生构建 CI；实现版本产物标识 | 工程骨架、CI、三端内部验收包 | 干净 checkout 按文档可构建；macOS/Windows/Linux 均由原生环境构建并安装冒烟；包可追溯源码提交 | 已实现，待集中验收（IMPLEMENTED）。工具链、依赖锁、三端构建和来源回读、安装版检查已接入。当前版四组合已有[同源原生构建](../operations/m007-component-builds-2026-12-22.json)，目标系统安装仍待验。 |
 | M1-02 | 数据/存储 | PostgreSQL Schema、事务/迁移、对象存储授权接口、数据归属和基础恢复流程 | migrations、存储模块、备份恢复脚本 | 空库初始化与已有数据升级均通过；恢复后的业务记录和对象一致；数据路径不由客户端直接决定 | 已实现，待集中验收（IMPLEMENTED）。发布迁移、授权、文件回收、备份和恢复核对已接入。真实备份介质、原生对象服务和完整站点恢复待验。 |
 | M1-03 | 身份/桌面 | OIDC 授权码+PKCE、系统浏览器登录、回调、防伪 state、刷新/撤销、OS 凭据存储；私有部署身份配置 | 身份服务与三端登录流程 | 过期、重放、错误回调、退出和撤权被正确处理；生产不启用测试身份；Token 不进入 renderer 存储或日志 | 已实现，待集中验收（IMPLEMENTED）。浏览器 PKCE、系统凭据存储、续期、过期与退出撤销、私有身份和外部 OIDC 配置已实现。三端安装版与真实撤权待验。 |
 | M1-04 | 授权/协作 | 组织、项目、邀请、成员、角色与资源授权；建立跨组织资源的负向测试 | 管理 API/UI、角色矩阵、授权中间件 | 两组织互猜资源 ID、下载、订阅、列表、修改均被拒绝；撤权对现有连接与后续命令生效 | 已实现，待集中验收（IMPLEMENTED）。组织、邀请、成员角色、项目授权、共享任务及输入与产物、审批和代停路径已实现。AC-02/03 真实双组织、三端、撤权和跨资源验收待集中执行。 |
@@ -611,3 +611,6 @@
 | 2026-12-22 | M0-02 | `d5bd744f` 本机 macOS 26 arm64、Ubuntu 24.04 和 Windows Server 2025 的 Python 3.12 契约结果一致。242 个定义、105 条路径、125 个操作、620 个样例、15 个生命周期用例。Node 24.22.1 检查全部样例无差异。[契约矩阵](../operations/m002-contract-matrix-2026-12-22.json) | IMPLEMENTED | 待同源执行机与真实隔离准入。 |
 | 2026-12-22 | M0-05 | `d5bd744f` Ubuntu 24.04 上 38 套 Python 组件测试通过 744 项，无跳过。[Linux 组件回归](../operations/m005-linux-components-2026-12-22.json) | IN_PROGRESS | 指定执行机连接超时，真实 VM 及故障回收待验。 |
 | 2026-12-22 | M0-07 | `d5bd744f` Windows Server 2025、Ubuntu 24.04、macOS 15 Intel 的 CI 和本机 macOS 26 arm64 均通过内部包启动及渲染隔离，构建输入摘要一致。[桌面资源核验](../operations/m007-native-resources-2026-12-22.json) | IN_PROGRESS | 托管 macOS 15 契约与 macOS 26 arm64 构建仍排队。安装、签名与独立备份待验。 |
+| 2026-12-22 | M0-02 / M1-06 | `3debaaf1` [代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)。Runner、直连 Worker 及输入 API 检查执行代理和 Adapter。三平台契约与本机 624 个样例一致。HTTPS + PostgreSQL 覆盖握手、授权输入、文件、审批、回执恢复与停止。 | IMPLEMENTED | 需[协调升级](../../deploy/workbench/runner-api.md#execution-component-upgrade)并复验真实 Guest、Harness 与模型。 |
+| 2026-12-22 | M4-06 | `815b022b` 回退演练因变更时间门槛发生冲突。按数据库实际变更时间出具测试回执，加入过期拒绝用例后完整联测通过，见[代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)。 | IMPLEMENTED | 实际切换、恢复与回退未验。 |
+| 2026-12-22 | M0-07 | `3debaaf1` [同源原生构建](../operations/m007-component-builds-2026-12-22.json)。四组合均确认未签名包启动与隔离。前一批两个托管 macOS 作业最终取消。 | IN_PROGRESS | 指定服务器连接、真实桌面、签名和独立备份资源未齐。 |

@@ -46,12 +46,12 @@ M0-07 → M0-05 → M0-02 → M0-08 → M1-01 → M1-02 → M1-04 → M1-06 → 
 | 原任务 | 主责 | 额外前置 | 人时 | AC | 交付入口 | 实现检查与已有证据 |
 | --- | --- | --- | ---: | --- | --- | --- |
 | M0-01 产品 | 产品 | — | 0 | 03 | [PRD.md](../../docs/product/PRD.md) | [既有验收](M0-RESULTS.md#任务状态) |
-| M0-02 契约 | 架构 | 05 | 4 | 04、06、29 | [openapi.json](../../packages/contracts/openapi.json) · [run-lifecycle.json](../../packages/contracts/run-lifecycle.json) | [契约核对](../operations/m002-contract-interface-2026-11-06.json) |
+| M0-02 契约 | 架构 | 05 | 4 | 04、06、29 | [openapi.json](../../packages/contracts/openapi.json) · [run-lifecycle.json](../../packages/contracts/run-lifecycle.json) | [首次契约核对](../operations/m002-contract-interface-2026-11-06.json) · [握手复验](../operations/m002-agent-compatibility-2026-12-22.json) |
 | M0-03 首个 Harness | 集成 | — | 0 | 05、09 | [run_hermes_qualification.py](../../scripts/qualification/run_hermes_qualification.py) | [既有验收](M0-RESULTS.md#任务状态) |
 | M0-04 多 Harness | 集成 | — | 0 | 15、16 | [m0-runtime-evidence-matrix.md](../../research/m0-runtime-evidence-matrix.md) | [既有验收](M0-RESULTS.md#任务状态) |
 | M0-05 执行隔离 | 执行 | 07 | 12 | 12、13、30 | [workspace-vm.md](../../deploy/runner/workspace-vm.md) · [workspace_network.py](../../apps/runner/resource_broker/workspace_network.py) · [workspace-model.ts](../../apps/control-plane/workspace-model.ts) | [开发记录](../operations/m005-workspace-bindings-2026-12-22.json) |
 | M0-06 开源与供应链 | 发行 | — | 0 | 26 | [LICENSE](../../LICENSE) · [DEPENDENCIES.md](../../docs/compliance/DEPENDENCIES.md) | [既有验收](M0-RESULTS.md#任务状态) |
-| M0-07 验收与资源 | 运维 | — | 4 | 23、24、25 | [ACCEPTANCE-BASELINE.md](../../docs/operations/ACCEPTANCE-BASELINE.md) | [资源快照](../operations/m007-resource-readiness-2026-11-06.json) |
+| M0-07 验收与资源 | 运维 | — | 4 | 23、24、25 | [ACCEPTANCE-BASELINE.md](../../docs/operations/ACCEPTANCE-BASELINE.md) | [资源快照](../operations/m007-resource-readiness-2026-11-06.json) · [四组合构建](../operations/m007-component-builds-2026-12-22.json) |
 | M0-08 排期与准入 | 架构 | 01、02、03、04、05、06、07 | 3 | 15、18 | 本表 · [executor_comparison.py](../../scripts/qualification/executor_comparison.py) | [开发记录](../operations/m008-delivery-index-2026-12-22.json) |
 | M1-01 工程/CI | 发行 | — | 5 | 01、25 | [desktop.yml](../../.github/workflows/desktop.yml) · [build.mjs](../../apps/desktop/scripts/build.mjs) | [开发记录](../operations/m101-native-inputs-2026-12-22.json) |
 | M1-02 数据/存储 | 平台 | 01 | 6 | 01、27、31 | [release-schema.ts](../../apps/control-plane/release-schema.ts) · [recovery.ts](../../apps/control-plane/workbench-assets/recovery.ts) | [开发记录](../operations/m102-restored-files-2026-12-22.json) |

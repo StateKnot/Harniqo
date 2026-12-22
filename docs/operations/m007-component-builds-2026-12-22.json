@@ -1,0 +1,60 @@
+{
+  "task": "M0-07",
+  "source": "3debaaf105e029b030ba3509b5cbff286789a8da",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "checks": [
+    "针对执行代理协商修复后的源码回读原生构建。所列组合均通过干净构建、类型与测试、内部打包、启动渲染、隔离和归档步骤，构建输入摘要一致。摘要来自原生任务日志和制品服务元数据，未重下二进制。",
+    "上一版 d5bd744f 的 macOS 15 契约及 macOS 26 arm64 桌面任务最终均为 cancelled。旧版其他结果只适用于当时源码。"
+  ],
+  "remaining": [
+    "仍需真实目标桌面安装、签名、公证和升级。Windows Server 仅用于构建。",
+    "指定执行机本轮局域网 SSH 超时，转发入口连接关闭。服务器版本和独立备份资源未确认。"
+  ],
+  "private_report_sha256": {},
+  "ci_completed": [
+    {
+      "job_id": 157747227145,
+      "runner": "ubuntu-24.04",
+      "platform": "linux-x64",
+      "archive_sha256": "639039c53eebefedc618f782dd2dd8f666584bd3ccb577d0b52c5f95fbe567af",
+      "source_input_hash": "e6229a153aeff3c4f8d17a0ea7877fc7b29a81ede866e3b79009ecc11eb317fb",
+      "artifact_id": 17557564479,
+      "service_digest": "sha256:634e3be44178b055d85beb83e7eaad00733f9a42e21f295448d8eae0cb82f6aa",
+      "expires_at": "2027-01-05T14:50:43Z"
+    },
+    {
+      "job_id": 157747227437,
+      "runner": "macos-15-intel",
+      "platform": "darwin-x64",
+      "archive_sha256": "0f24684af3644f2f7a58bcf1b02a0acd172bce44a6d291c690d346e70e320014",
+      "source_input_hash": "e6229a153aeff3c4f8d17a0ea7877fc7b29a81ede866e3b79009ecc11eb317fb",
+      "artifact_id": 17557304746,
+      "service_digest": "sha256:f92ff27b4a60c55f716b1f86bccee3fee01e8a65dbd8138e17569b9ebf8e8ad9",
+      "expires_at": "2027-01-05T14:53:45Z"
+    },
+    {
+      "job_id": 157747227560,
+      "runner": "windows-2025",
+      "platform": "win32-x64",
+      "archive_sha256": "97edef0c86bfcabc85a840cf5e95a947684c71c1f199d8b0c775efb35177af0b",
+      "source_input_hash": "e6229a153aeff3c4f8d17a0ea7877fc7b29a81ede866e3b79009ecc11eb317fb",
+      "artifact_id": 17557968594,
+      "service_digest": "sha256:d5fa05b3a5dd76598da34355334415b514494bb5fd166d86825e50139f0cf264",
+      "expires_at": "2027-01-05T14:51:18Z"
+    },
+    {
+      "job_id": 157747227815,
+      "runner": "macos-26",
+      "platform": "darwin-arm64",
+      "archive_sha256": "4d0f5c5b9e237c8e10743e27fe7d54ec8352dc1060b168ce7adf184e46a8f7f6",
+      "source_input_hash": "e6229a153aeff3c4f8d17a0ea7877fc7b29a81ede866e3b79009ecc11eb317fb",
+      "artifact_id": 17559366302,
+      "service_digest": "sha256:fdcf9d50e9d97939fe118f52ff6b38695764b1e8f13f612c086cba564ad9510c",
+      "expires_at": "2027-01-05T14:50:53Z"
+    }
+  ],
+  "desktop_ci": "https://github.com/StateKnot/Harniqo/actions/runs/51087136183",
+  "installation_verified": false,
+  "release_accepted": false
+}
