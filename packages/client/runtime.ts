@@ -466,3 +466,22 @@ export type UsageLimitsChange=LimitValues & {reason:string} & (
 );
 export const validUsageLimits=contractValidator<UsageLimits>('UsageLimits');
 export const validUsageLimitsChange=contractValidator<UsageLimitsChange>('UsageLimitsChange');
+
+export type RetentionCategory='inputs'|'history'|'traces'|'artifacts'|'reports'|'audit';
+export type RetentionPolicy={hold:boolean;days:Record<RetentionCategory,number|null>};
+export type RetentionChange=RetentionPolicy & {
+  scope:'project'|'organization'; project_revision:number; organization_revision:number;
+  reason:string; confirmation:string|null;
+};
+export type RetentionSettings={
+  organization_id:string; project_id:string; can_manage_organization:boolean; can_manage_project:boolean;
+  organization:RetentionPolicy & {revision:number}; project:RetentionPolicy & {revision:number};
+  effective:RetentionPolicy; committed_revision:number|null;
+  preview:null|{
+    scope:RetentionChange['scope']; confirmation:string; effective:RetentionPolicy;
+    impact:{projects:number; active_runs:number; uncertain_runs:number; unsettled_runs:number;
+      categories:Record<RetentionCategory,{total:number; protected:number; due:number}>};
+  };
+};
+export const validRetentionSettings=contractValidator<RetentionSettings>('RetentionSettings');
+export const validRetentionChange=contractValidator<RetentionChange>('RetentionChange');

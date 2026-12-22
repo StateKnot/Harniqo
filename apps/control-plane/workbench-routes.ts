@@ -1,3 +1,4 @@
+import { retentionSettings } from './workbench-store/retention.ts';
 import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
@@ -149,6 +150,7 @@ const responseValidators = {
   TaskReadReceipt: contractValidator('TaskReadReceipt'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
+  RetentionSettings: contractValidator('RetentionSettings'),
   UsageLimits: contractValidator('UsageLimits'),
   ProjectRunBudget: contractValidator('ProjectRunBudget'),
   RunUsagePage: contractValidator('RunUsagePage'),
@@ -660,6 +662,15 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'Comparison',await readComparison(db,scopeFor(principal(request),request.params),identifier(request.params.comparisonId)));
   });
 
+  server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({
+    method:['GET','POST'],url:projectRoute+'/retention',
+    async handler(request,reply) {
+      const scope=scopeFor(principal(request),request.params);
+      if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+      const change=request.method==='POST'?{key:idempotencyKey(request),body:request.body}:undefined;
+      return sendContract(reply,'RetentionSettings',await retentionSettings(db,scope,change));
+    }
+  });
   server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({
     method:['GET','POST'],url:projectRoute+'/usage-limits',
     async handler(request,reply) {

@@ -368,3 +368,11 @@ node scripts/contracts/read-exchange.mjs report.json trace.json
 `report.reliability` 按序号给出观察结果。启动后失联样本的 `reconciliation_seq` 对应保留的运行状态事件。待观察、未观察到、证据不足均不能计作命中。位置、判据与验收方法见[规模验收](../../scripts/qualification/evaluation/README.md)。
 
 终态对账文件在 `report.ledger` 按每页 30 个计划试验保存完整 ExperimentUsage，含未执行项、各次 Attempt、评分、价目版本和结算编号。分页面独立记录采集时间。主进程逐页核对归属和汇总，在保存前重新检查读取权限。各页重复的汇总只计算一次。离线读取器逐笔复算用量与费用，保留未知值和估算币种，原始账务凭证仍须在平台侧复核。
+
+## Project retention
+
+GET /v1/organizations/{organization_id}/projects/{project_id}/retention reads both policies and the effective project rule. A null project value keeps that class indefinitely. A null organization value sets no minimum. With a finite project value the longer period wins. Either hold suspends cleanup. Days are 24-hour periods.
+
+POST a RetentionChange with both revisions, a fresh Idempotency-Key and null confirmation to preview. The response shows the saved rules and a separate proposed effective rule for the current project. Project previews count one project. Organization previews aggregate all its projects. The inventory counts ready snapshot files once per file, runs, runs with retained events, published artifacts, comparisons and experiments, and input and output approval audit entries. Active, uncertain and unsettled counts may overlap. A protected record cannot be due. The forecast does not authorize individual deletions.
+
+Confirm with the same key and body, replacing only confirmation with the returned digest. Changes to the selected revisions or aggregate forecast require another preview. Replaying a committed request returns its committed_revision alongside current rules, subject to current authorization. A changed request under a committed key conflicts. Use a new key for the next edit. Keep credentials and business samples out of the recorded reason.

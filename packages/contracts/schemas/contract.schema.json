@@ -16612,6 +16612,363 @@
           }
         }
       ]
+    },
+    "RetentionDays": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputs",
+        "history",
+        "traces",
+        "artifacts",
+        "reports",
+        "audit"
+      ],
+      "properties": {
+        "inputs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "history": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "traces": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "artifacts": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reports": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RetentionRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "days",
+        "hold"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "days": {
+          "$ref": "#/$defs/RetentionDays"
+        },
+        "hold": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RetentionEffective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days",
+        "hold"
+      ],
+      "properties": {
+        "days": {
+          "$ref": "#/$defs/RetentionDays"
+        },
+        "hold": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RetentionCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "protected",
+        "due"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "protected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "due": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "RetentionChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "organization_revision",
+        "project_revision",
+        "days",
+        "hold",
+        "reason",
+        "confirmation"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "organization",
+            "project"
+          ]
+        },
+        "organization_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "project_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "days": {
+          "$ref": "#/$defs/RetentionDays"
+        },
+        "hold": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "confirmation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "minLength": 64,
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RetentionSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization_id",
+        "project_id",
+        "organization",
+        "project",
+        "effective",
+        "can_manage_project",
+        "can_manage_organization",
+        "preview",
+        "committed_revision"
+      ],
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "organization": {
+          "$ref": "#/$defs/RetentionRule"
+        },
+        "project": {
+          "$ref": "#/$defs/RetentionRule"
+        },
+        "effective": {
+          "$ref": "#/$defs/RetentionEffective"
+        },
+        "can_manage_project": {
+          "type": "boolean"
+        },
+        "can_manage_organization": {
+          "type": "boolean"
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "scope",
+                "confirmation",
+                "effective",
+                "impact"
+              ],
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "organization",
+                    "project"
+                  ]
+                },
+                "confirmation": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "effective": {
+                  "$ref": "#/$defs/RetentionEffective"
+                },
+                "impact": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "projects",
+                    "active_runs",
+                    "uncertain_runs",
+                    "unsettled_runs",
+                    "categories"
+                  ],
+                  "properties": {
+                    "projects": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "active_runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "uncertain_runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unsettled_runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "categories": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "inputs",
+                        "history",
+                        "traces",
+                        "artifacts",
+                        "reports",
+                        "audit"
+                      ],
+                      "properties": {
+                        "inputs": {
+                          "$ref": "#/$defs/RetentionCount"
+                        },
+                        "history": {
+                          "$ref": "#/$defs/RetentionCount"
+                        },
+                        "traces": {
+                          "$ref": "#/$defs/RetentionCount"
+                        },
+                        "artifacts": {
+                          "$ref": "#/$defs/RetentionCount"
+                        },
+                        "reports": {
+                          "$ref": "#/$defs/RetentionCount"
+                        },
+                        "audit": {
+                          "$ref": "#/$defs/RetentionCount"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "committed_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
     }
   }
 }

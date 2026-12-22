@@ -387,6 +387,17 @@ async function main() {
       return result.rows[0].receipt;
     });
   }
+  if (seedPath === 'retention-admin') {
+    stage=seedPath;
+    const [action,org,actor,change,scope]=args;
+    if(args.length!==5 || !['grant','revoke'].includes(action) || ![org,actor,change].every(v=>uuid.test(v))
+      || !(scope==='organization' || uuid.test(scope))) throw Error('EXPECTED_RETENTION_GRANT');
+    return withMigrator(directory,async client=>{
+      await client.query('SELECT harniqo.change_retention_grant($1,$2,$3,$4,$5)',
+        [org,scope==='organization'?null:scope,actor,action==='grant',change]);
+      return {change};
+    });
+  }
   if (seedPath === 'budget-admin') {
     stage=seedPath;
     const [action,org,actor,change]=args;

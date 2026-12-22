@@ -14261,6 +14261,294 @@
         "history": []
       },
       "expected_keyword": "type"
+    },
+    {
+      "id": "retention-preview",
+      "schema": "RetentionChange",
+      "valid": true,
+      "instance": {
+        "scope": "project",
+        "organization_revision": 0,
+        "project_revision": 0,
+        "days": {
+          "inputs": null,
+          "history": 90,
+          "traces": null,
+          "artifacts": null,
+          "reports": null,
+          "audit": null
+        },
+        "hold": false,
+        "reason": "policy",
+        "confirmation": null
+      }
+    },
+    {
+      "id": "retention-confirm",
+      "schema": "RetentionChange",
+      "valid": true,
+      "instance": {
+        "scope": "project",
+        "organization_revision": 0,
+        "project_revision": 0,
+        "days": {
+          "inputs": null,
+          "history": 90,
+          "traces": null,
+          "artifacts": null,
+          "reports": null,
+          "audit": null
+        },
+        "hold": false,
+        "reason": "policy",
+        "confirmation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "retention-zero",
+      "schema": "RetentionChange",
+      "valid": false,
+      "instance": {
+        "scope": "project",
+        "organization_revision": 0,
+        "project_revision": 0,
+        "days": {
+          "inputs": null,
+          "history": 0,
+          "traces": null,
+          "artifacts": null,
+          "reports": null,
+          "audit": null
+        },
+        "hold": false,
+        "reason": "policy",
+        "confirmation": null
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "retention-extra",
+      "schema": "RetentionChange",
+      "valid": false,
+      "instance": {
+        "scope": "project",
+        "organization_revision": 0,
+        "project_revision": 0,
+        "days": {
+          "inputs": null,
+          "history": 90,
+          "traces": null,
+          "artifacts": null,
+          "reports": null,
+          "audit": null
+        },
+        "hold": false,
+        "reason": "policy",
+        "confirmation": null,
+        "actor_id": "test"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "retention-impact",
+      "schema": "RetentionSettings",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "organization": {
+          "revision": 0,
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "project": {
+          "revision": 0,
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "effective": {
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "can_manage_project": true,
+        "can_manage_organization": false,
+        "committed_revision": null,
+        "preview": {
+          "scope": "project",
+          "confirmation": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "effective": {
+            "days": {
+              "inputs": null,
+              "history": 90,
+              "traces": null,
+              "artifacts": null,
+              "reports": null,
+              "audit": null
+            },
+            "hold": false
+          },
+          "impact": {
+            "projects": 1,
+            "active_runs": 1,
+            "uncertain_runs": 0,
+            "unsettled_runs": 0,
+            "categories": {
+              "inputs": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "history": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "traces": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "artifacts": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "reports": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "audit": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "retention-invalid",
+      "schema": "RetentionSettings",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "organization": {
+          "revision": 0,
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "project": {
+          "revision": 0,
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "effective": {
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "can_manage_project": true,
+        "can_manage_organization": false,
+        "committed_revision": null,
+        "preview": {
+          "scope": "project",
+          "confirmation": "missing",
+          "effective": {
+            "days": {
+              "inputs": null,
+              "history": 90,
+              "traces": null,
+              "artifacts": null,
+              "reports": null,
+              "audit": null
+            },
+            "hold": false
+          },
+          "impact": {
+            "projects": 1,
+            "active_runs": 1,
+            "uncertain_runs": 0,
+            "unsettled_runs": 0,
+            "categories": {
+              "inputs": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "history": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "traces": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "artifacts": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "reports": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              },
+              "audit": {
+                "total": 1,
+                "protected": 1,
+                "due": 0
+              }
+            }
+          }
+        }
+      },
+      "expected_keyword": "pattern"
     }
   ]
 }

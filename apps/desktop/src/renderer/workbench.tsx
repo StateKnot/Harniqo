@@ -1,3 +1,4 @@
+import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
@@ -526,6 +527,7 @@ export function Workbench() {
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
         {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
           rejected={execution.status === 'rejected'} />}
+        {deployment && <RetentionPanel key={deployment.projectId} projectId={deployment.projectId} />}
         {deployment && <div className="workbench-notice">
           <p>当前会话 <bdi>{deployment.sessionId}</bdi></p>
           <p>项目 <bdi>{deployment.projectId}</bdi> · 请按项目共享范围选择附件和指令内容。</p>

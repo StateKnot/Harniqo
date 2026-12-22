@@ -19,6 +19,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
+import {validRetentionChange,validRetentionSettings,type RetentionChange,type RetentionSettings} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
@@ -860,6 +861,7 @@ export class DesktopWorkbench {
   private negotiating: Promise<void> | undefined;
   private projectRead = 0;
   private deploymentRead = 0;
+  private readonly retentionPreviews=new Map<string,{key:string;body:RetentionChange}>();
   private projectScopes = new Map<string, string>();
   private managementPage: { projectId: string; scope: string; ids: Set<string>; grants: Map<string, string> } | undefined;
   private readonly files = new FrozenFileStore();
@@ -880,6 +882,7 @@ export class DesktopWorkbench {
   }
 
   close(): void {
+    this.retentionPreviews.clear();
     this.signal.abort();
     for (const key of this.follows.keys()) this.unfollow(key);
     this.files.close();
@@ -989,6 +992,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/retention')) throw new WorkbenchError('retention_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
@@ -2713,6 +2717,54 @@ export class DesktopWorkbench {
         snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
       this.comparisonPreview=plan;
       return {plan};
+    });
+  }
+
+  private retentionScope(projectId:string) {
+    const target=Array.from(this.targets.values()).find(t=>t.project_id===projectId);
+    return this.projectScopes.get(projectId)??(target && projectPath(target));
+  }
+
+  retentionSettings(projectId:unknown,change?:unknown):Promise<WorkspaceResult<RetentionSettings>> {
+    return this.result(async()=>{
+      if(typeof projectId!=='string'||!uuid.test(projectId)) throw new WorkbenchError('invalid_workbench_input');
+      const scope=this.retentionScope(projectId);
+      if(!scope) throw new WorkbenchError('deployment_changed');
+      let command:{key:string;body:RetentionChange}|undefined;
+      if(change!==undefined) {
+        if(!change||typeof change!=='object'||Object.keys(change).length!==2||!('key' in change)
+          ||typeof change.key!=='string'||!uuid.test(change.key)||!('body' in change)||!validRetentionChange(change.body))
+          throw new WorkbenchError('invalid_workbench_input');
+        command={key:change.key,body:change.body};
+        if(command.body.confirmation!==null&&!isDeepStrictEqual(this.retentionPreviews.get(scope),command))
+          throw new WorkbenchError('retention_changed');
+      }
+      if(!command?.body.confirmation) this.retentionPreviews.delete(scope);
+      try {
+        const raw=await this.request(scope+'/retention',200,command?{method:'POST',headers:{
+          'idempotency-key':command.key,'content-type':'application/json'},body:JSON.stringify(command.body)}:undefined);
+        if(this.retentionScope(projectId)!==scope) throw new WorkbenchError('deployment_changed');
+        if(!validRetentionSettings(raw)||projectPath(raw)!==scope||raw.project_id!==projectId
+          ||(command?.body.confirmation===null)!==(raw.preview!==null)
+          ||Boolean(command?.body.confirmation)!==(raw.committed_revision!==null))
+          throw new WorkbenchError('invalid_workbench_response');
+        if(command) {
+          const b=command.body;
+          if(!(b.scope==='project'?raw.can_manage_project:raw.can_manage_organization)
+            ||(raw.preview && (raw.preview.scope!==b.scope||raw.project.revision!==b.project_revision
+              ||raw.organization.revision!==b.organization_revision))
+            ||(raw.committed_revision!==null && (raw.committed_revision!==
+              (b.scope==='project'?b.project_revision:b.organization_revision)+1||raw[b.scope].revision<raw.committed_revision)))
+            throw new WorkbenchError('invalid_workbench_response');
+          if(raw.preview) this.retentionPreviews.set(scope,{key:command.key,body:{...b,confirmation:raw.preview.confirmation}});
+          else this.retentionPreviews.delete(scope);
+        }
+        return raw;
+      } catch(error) {
+        if(error instanceof WorkbenchError && ['access_denied','retention_changed','deployment_changed'].includes(error.message))
+          this.retentionPreviews.delete(scope);
+        throw error;
+      }
     });
   }
 

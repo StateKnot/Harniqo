@@ -465,3 +465,49 @@ test('MCP directory only opens under a discovered project and rejects unknown se
     assert.deepEqual(await read(), { ok: false, error: 'invalid_workbench_response' });
   }
 });
+
+test('retention changes bind preview, scope, key and body, retain uncertain writes and invalidate revoked previews',async()=>{
+  const key=randomUUID(),confirmation='a'.repeat(64);
+  const days={inputs:null,history:7,traces:1,reports:null,artifacts:null,audit:null};
+  const body={scope:'project',project_revision:0,organization_revision:0,hold:false,days,reason:'test',confirmation:null};
+  const submit={key,body:{...body,confirmation}};
+  const policy={hold:false,days,revision:0};
+  const settings={organization_id:org,project_id:first,organization:policy,project:policy,effective:{hold:false,days},
+    can_manage_project:true,can_manage_organization:false,committed_revision:null,preview:null};
+  const impact={projects:1,active_runs:1,uncertain_runs:0,unsettled_runs:1,categories:
+    Object.fromEntries(Object.keys(days).map(k=>[k,{total:1,protected:1,due:0}]))};
+  let calls=0,attempt=0,denied=false,wrong=false;
+  const client=fixture((url,init)=>{
+    if(url.pathname===projectsPath) return catalog([projectRow(first)]);
+    calls++;
+    assert.equal(url.pathname,projectPath(first).replace('/deployments','/retention'));
+    if(denied) return new Response(null,{status:403});
+    if(!init.body) return Response.json(wrong?{...settings,project_id:second}:settings);
+    assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+    const value=JSON.parse(String(init.body));
+    if(!value.confirmation) return Response.json({...settings,preview:{scope:'project',confirmation,impact,effective:settings.effective}});
+    assert.deepEqual(value,submit.body);
+    if(++attempt===1) throw new Error('lost response');
+    return Response.json({...settings,committed_revision:1,project:{...policy,revision:1}});
+  });
+  assert.ok((await client.managementProjects(undefined)).ok);
+  assert.deepEqual(await client.retentionSettings(second),{ok:false,error:'deployment_changed'});
+  assert.deepEqual(await client.retentionSettings(first,submit),{ok:false,error:'retention_changed'});
+  assert.equal(calls,0);
+  assert.ok((await client.retentionSettings(first,{key,body})).ok);
+  assert.equal((await client.retentionSettings(first,{key,body:{...submit.body,hold:true}})).ok,false);
+  assert.equal((await client.retentionSettings(first,{...submit,key:randomUUID()})).ok,false);
+  assert.equal(calls,1);
+  assert.equal((await client.retentionSettings(first,submit)).ok,false);
+  assert.ok((await client.retentionSettings(first,submit)).ok);
+  assert.equal(attempt,2);
+  assert.equal((await client.retentionSettings(first,submit)).ok,false);
+  assert.ok((await client.retentionSettings(first,{key,body})).ok);
+  denied=true;
+  assert.deepEqual(await client.retentionSettings(first,submit),{ok:false,error:'access_denied'});
+  denied=false;
+  assert.deepEqual(await client.retentionSettings(first,submit),{ok:false,error:'retention_changed'});
+  wrong=true;
+  assert.deepEqual(await client.retentionSettings(first),{ok:false,error:'invalid_workbench_response'});
+  client.close();
+});

@@ -167,6 +167,8 @@ export interface DesktopInterface {
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly removeHarnessFile: (handle: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
+  readonly retentionSettings: (projectId:string,change?:{key:string;body:import('@harniqo/client/runtime').RetentionChange}) =>
+    Promise<WorkspaceResult<import('@harniqo/client/runtime').RetentionSettings>>;
   readonly usageLimits: (deploymentId:string,change?:{key:string;body:import('@harniqo/client/runtime').UsageLimitsChange}) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').UsageLimits>>;
   readonly readProjectRunBudget: (deploymentId: string) => Promise<WorkspaceResult<ProjectRunBudget>>;
@@ -577,6 +579,7 @@ export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
 export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
+export const RETENTION_CHANNEL = 'harniqo:retention';
 export const USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
 export const READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
 export const READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';

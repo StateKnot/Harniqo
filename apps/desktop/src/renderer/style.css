@@ -288,3 +288,9 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .run-diagnostic pre { white-space: pre-wrap; max-height: 22rem; overflow: auto; padding: 1rem; background: #f4f7f7; border: 1px solid #d4e2dc; border-radius: 6px; }
 .run-diagnostic button + button { margin-left: .6rem; }
 .run-diagnostic [role="alert"] { color: #a02a18; }
+
+.retention-table { overflow-x: auto; }
+.retention-table table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.retention-table th, .retention-table td { text-align: left; padding: .4rem .55rem; white-space: nowrap; border-bottom: 1px solid #dfe3e8; }
+.retention-table thead { background: #f3f7f6; }
+.retention button + button { margin-left: .5rem; }

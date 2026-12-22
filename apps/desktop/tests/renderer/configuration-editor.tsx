@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
+import {RetentionPanel} from '../../src/renderer/retention-settings';
 import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
@@ -305,6 +306,7 @@ async function run() {
   const previousWrites=[...writes];
   const firstGrant=await emptyProject();
   await limitsPanel();
+  await retentionPanel();
   const uploadRecovery=await interruptedUpload();
   const allocation=await environmentUsage();
   const activity = await retainedActivity();
@@ -421,6 +423,52 @@ async function emptyProject() {
   if (firstGrants!==1) throw Error('expected exactly one grant');
   tree.unmount();
   return true;
+}
+
+async function retentionPanel() {
+  const org=crypto.randomUUID();
+  const days={inputs:null,history:90,traces:null,artifacts:null,reports:null,audit:null};
+  const policy={hold:false,days,revision:1};
+  const count={total:3,protected:2,due:1};
+  let pendingKey='',attempts=0,admin=true;
+  const retentionSettings:DesktopInterface['retentionSettings']=async(id,command)=>{
+    if(id!==projectId) throw Error('wrong project');
+    const data={ok:true as const,organization_id:org,project_id:id,organization:policy,project:policy,
+      effective:{hold:false,days},can_manage_project:admin,can_manage_organization:false,committed_revision:null,preview:null};
+    if(!command) return data;
+    const {key,body}=command;
+    if(body.days.history!==7||body.reason!=='减少重复数据'||body.scope!=='project') throw Error('wrong proposal');
+    if(!body.confirmation) {
+      pendingKey=key;
+      return {...data,preview:{scope:body.scope,effective:data.effective,confirmation:'b'.repeat(64),impact:{
+        projects:1,active_runs:1,uncertain_runs:1,unsettled_runs:2,
+        categories:{inputs:count,history:count,traces:count,artifacts:count,reports:count,audit:count}}}};
+    }
+    if(key!==pendingKey||body.confirmation!=='b'.repeat(64)) throw Error('unmatched preview');
+    if(++attempts===1) throw Error('lost response');
+    return {...data,project:{...policy,days:body.days,revision:2},committed_revision:2};
+  };
+  Object.assign(api,{retentionSettings});
+  const view=createRoot(root);
+  view.render(<RetentionPanel projectId={projectId}/>);
+  await until('retention entry',()=>textIncludes('数据保留设置'));
+  click('数据保留设置');
+  await until('project retention editor',()=>textIncludes('调整项目策略')&&!textIncludes('调整组织策略'));
+  click('调整项目策略');
+  await until('retention fields',()=>textIncludes('预览影响'));
+  root.querySelector<HTMLInputElement>('[name=history]')!.value='7';
+  root.querySelector<HTMLInputElement>('[name=reason]')!.value='减少重复数据';
+  click('预览影响');
+  await until('protected counts',()=>textIncludes('状态待确认 1')&&textIncludes('预计到期')&&textIncludes('90 天'));
+  if(attempts||!root.querySelector('fieldset:disabled')) throw Error('unconfirmed retention edit');
+  click('确认保存项目策略');
+  await until('ambiguous write',()=>textIncludes('重试同一次保存'));
+  click('重试同一次保存');
+  await until('committed',()=>textIncludes('已保存项目策略')&&textIncludes('7 天')&&textIncludes('90 天')&&!textIncludes('预计到期'));
+  admin=false;
+  click('刷新保留策略');
+  await until('viewer cannot edit',()=>textIncludes('运行历史')&&!textIncludes('调整项目策略'));
+  view.unmount();
 }
 
 async function limitsPanel() {
