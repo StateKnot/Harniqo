@@ -1,6 +1,6 @@
 # Harniqo 开发方案与里程碑
 
-版本：1.6 · 日期：2026-12-10 · 状态：全量开发阶段，完成开发后集中验收；M0 为 4/8 已验收，M1/M2 有已验证子项，逐项进度见 BACKLOG。正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)，MIT 许可证。
+版本：1.7 · 日期：2026-12-22 · 状态：已进入[集中验收](DELIVERY.md#集中验收入口)；M0 为 4/8 已验收，M1/M2 有已验证子项，逐项进度见 BACKLOG。正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)，MIT 许可证。
 
 本文与 [BACKLOG](BACKLOG.md)、[ACCEPTANCE](ACCEPTANCE.md)、[GLOSSARY](../../GLOSSARY.md) 共同构成后续开发基线，当前结果与证据边界见 [M0 执行证据索引](M0-RESULTS.md)。正式开发与服务端验收使用指定的服务器工作区；确切目录、机器连接、资源和端口实测记录保存在不进入开源仓库的 `.private/development-environment.md`。本地副本便于阅读，开发开始后以服务器工作区和对应 Git 提交中的计划为准。
 
