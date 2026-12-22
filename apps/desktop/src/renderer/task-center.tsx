@@ -5,6 +5,7 @@ import { PageButtons, usePages } from './directory-pages';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 import { RunUsage } from './run-usage';
 import { ArtifactList, type Baseline } from './artifact-list';
+import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
 import { runDate } from './run-history';
 
@@ -106,6 +107,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
       <RunActivity run={run} />
       {stopControls(run)}
       <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>
+      {!offline && !issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={message}/>}
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />
       <RunUsage runId={run.id} terminal={!!terminal} failed={run.state==='failed'} />

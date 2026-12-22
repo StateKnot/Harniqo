@@ -105,7 +105,18 @@ export type ComparisonResult =
   | {page:import('@harniqo/client/runtime').ComparisonPage};
 export const COMPARISON_CHANNEL='harniqo:comparison';
 
+export const RUN_DIAGNOSTIC_CHANNEL='harniqo:run-diagnostic';
+export const DESKTOP_TELEMETRY=Object.freeze({
+  automaticUsageReports:false, automaticCrashUploads:false, diagnosticsDelivery:'local_file_only',
+} as const);
+export type DiagnosticAction =
+  | {action:'preview';runId:string}
+  | {action:'save'|'discard';runId:string;ticket:string};
+export type DiagnosticPreview = {ticket:string;json:string;sha256:string};
+export type DiagnosticResult = {preview:DiagnosticPreview}|{saved:boolean};
+
 export interface DesktopInterface {
+  readonly runDiagnostic:(request:DiagnosticAction)=>Promise<WorkspaceResult<DiagnosticResult>>;
   readonly experiment:(action:ExperimentAction)=>Promise<WorkspaceResult<ExperimentResult>>;
   readonly dataset:(action:DatasetAction)=>Promise<WorkspaceResult<DatasetResult>>;
   readonly comparison:(deploymentId:string,action:ComparisonAction)=>Promise<WorkspaceResult<ComparisonResult>>;

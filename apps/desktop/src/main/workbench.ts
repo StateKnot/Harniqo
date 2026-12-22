@@ -3,6 +3,8 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
+import { diagnosticPreview } from './diagnostic';
+import type { DiagnosticPreview, DiagnosticResult } from '../shared/interface';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -864,6 +866,7 @@ export class DesktopWorkbench {
   private picking = false;
   private selectionScope: string | undefined;
   private downloading = false;
+  private readonly diagnostics=new Map<string,{preview:DiagnosticPreview;binding:string;revision:number;expires:number}>();
 
   constructor(
     origin: string | undefined,
@@ -904,6 +907,7 @@ export class DesktopWorkbench {
     this.managedTargets.clear();
     this.projectScopes.clear();
     this.managementPage = undefined;
+    this.diagnostics.clear();
     this.runs.clear();
     this.terminalReaders.clear();
     this.submissions.clear();
@@ -3073,6 +3077,69 @@ export class DesktopWorkbench {
       run.prompt = snapshot.prompt;
     }
     return run;
+  }
+
+  runDiagnostic(input:unknown,picker:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<DiagnosticResult>> {
+    return this.result<DiagnosticResult>(async()=>{
+      const request=object(input);
+      const {action,runId,ticket}=request;
+      if (typeof runId!=='string'||!uuid.test(runId)||
+        !(action==='preview' ? Object.keys(request).length===2 :
+          (action==='save'||action==='discard')&&Object.keys(request).length===3&&typeof ticket==='string'&&uuid.test(ticket)))
+        throw new WorkbenchError('invalid_workbench_input');
+      const stale=()=>new WorkbenchError('diagnostic_expired');
+      const entry=this.diagnostics.get(runId);
+      if (action==='discard') {
+        if (entry?.preview.ticket===ticket) this.diagnostics.delete(runId);
+        return {saved:false};
+      }
+      if (this.downloading) throw new WorkbenchError('file_selection_busy');
+      const location=this.runs.get(runId);
+      if (!location) throw stale();
+      const bind=(item:RunLocation)=>JSON.stringify([projectPath(item.target),item.target.id,item.target.session_id,
+        item.deploymentRevisionId,item.target.harness]);
+      const binding=bind(location);
+      const path=projectPath(location.target)+'/runs/'+runId;
+      const load=async(detail:boolean)=>{
+        // The normal detail projection also includes recovery and tool outcomes.
+        // Authorization checks need only the smaller base snapshot.
+        const snapshot=await this.request(path+(detail?'?include_prompt=true':''),200);
+        const current=this.runs.get(runId);
+        if (!current || bind(current)!==binding) throw stale();
+        const run=this.snapshotRun(runId,{...current},snapshot);
+        if (current.snapshot && current.snapshot.revision>run.revision!) throw stale();
+        return {run,hasActivity:snapshot.activity!==undefined};
+      };
+      this.downloading=true;
+      try {
+        if (action==='preview') {
+          this.diagnostics.delete(runId);
+          const {run,hasActivity}=await load(true);
+          const preview=diagnosticPreview(run,location.target.harness,this.build,hasActivity);
+          if (this.diagnostics.size>=2) this.diagnostics.delete(this.diagnostics.keys().next().value!);
+          this.diagnostics.set(runId,{preview,binding,revision:run.revision!,expires:Date.now()+300_000});
+          return {preview};
+        }
+        if (!entry||entry.preview.ticket!==ticket||entry.binding!==binding) throw stale();
+        const authorize=async()=>{
+          const {run}=await load(false);
+          if (this.diagnostics.get(runId)!==entry || Date.now()>=entry.expires || run.revision!==entry.revision) throw stale();
+        };
+        await authorize();
+        const destination=await picker('harniqo-diagnostic-'+entry.preview.sha256.slice(0,12)+'.json');
+        if (!destination) return {saved:false};
+        if (!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+        await authorize();
+        this.diagnostics.delete(runId);
+        const bytes=Buffer.from(entry.preview.json,'utf8');
+        await saveVerifiedDownload(destination,{sha256:entry.preview.sha256,sizeBytes:bytes.length},
+          async()=>new Response(bytes),this.signal.signal);
+        return {saved:true};
+      } catch (error) {
+        if (entry && entry.preview.ticket===ticket && this.diagnostics.get(runId)===entry) this.diagnostics.delete(runId);
+        throw error;
+      } finally {this.downloading=false;}
+    });
   }
 
   read(runId: unknown, projection?: unknown) {

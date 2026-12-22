@@ -284,3 +284,7 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .limits-form label { display: block; font-size: .9rem; }
 .limits-form input:not([type=checkbox]) { display: block; box-sizing: border-box; width: 100%; margin-top: .3rem; }
 .limits-form .limits-actions { grid-column: 1/-1; }
+.run-diagnostic { margin: 1rem 0; overflow-wrap: anywhere; }
+.run-diagnostic pre { white-space: pre-wrap; max-height: 22rem; overflow: auto; padding: 1rem; background: #f4f7f7; border: 1px solid #d4e2dc; border-radius: 6px; }
+.run-diagnostic button + button { margin-left: .6rem; }
+.run-diagnostic [role="alert"] { color: #a02a18; }

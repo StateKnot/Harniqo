@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
+import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
 import { TaskCenter } from './task-center';
@@ -39,6 +40,7 @@ const errors: Record<string, string> = {
   upload_expired: '上传已过期，请移除并重新选择文件。',
   upload_integrity_failed: '上传内容校验失败，请重新选择文件。',
   preview_unsupported: '该文件无法安全预览，可能是格式不符、内容损坏、加密或超过限制。可保存原文件。打开前请确认来源。',
+  diagnostic_expired: '运行记录已更新或预览已失效，请重新预览诊断包。',
   download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
@@ -643,6 +645,7 @@ export function Workbench() {
               setTrackedRun(next);
               refreshHistory();
             }}/>}
+          {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
           {run && <RunTimeline key={'timeline-' + run.id} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
           {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state} runId={run.id} projectId={deployment.projectId}

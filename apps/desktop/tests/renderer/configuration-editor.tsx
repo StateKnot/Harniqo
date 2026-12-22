@@ -1046,6 +1046,8 @@ async function taskCenter() {
   const markers: string[] = [];
   const cleaning: string[] = [];
   const attempts:string[]=[];
+  const diagnosticCalls:string[]=[];
+  const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
@@ -1053,6 +1055,12 @@ async function taskCenter() {
     listHarnessDeployments:async()=>({ok:true,deployments:[]}),
     listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
     listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    runDiagnostic:async request=>{
+      if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
+      diagnosticCalls.push(request.action);
+      if(request.action==='preview') return {ok:true,preview};
+      return {ok:true,saved:request.action==='save'&&diagnosticCalls.filter(x=>x==='save').length===2};
+    },
     listTasks:async(filter,text)=>{
       if (revoked) return {ok:false,error:'access_denied'};
       if (offline) return {ok:false,error:'business_unavailable'};
@@ -1107,6 +1115,8 @@ async function taskCenter() {
   await until('task filter',()=>textIncludes('报表任务') && !textIncludes('旧会话任务'));
   click('标为已读');
   await until('mark revision read',()=>textIncludes('1 条未读') && markers.length===1);
+  click('重置筛选');
+  await until('both tasks available for diagnostic scope check',()=>textIncludes('旧会话任务')&&textIncludes('报表任务'));
   choose('报表任务');
   await until('inspect failed task',()=>textIncludes('任务失败原因') && textIncludes('清理实例'));
   click('清理实例');
@@ -1115,6 +1125,24 @@ async function taskCenter() {
   click('确认清理实例');
   await until('cleanup acknowledged',()=>textIncludes('清理完成') && cleaning.length===1);
   await until('typed failure',()=>textIncludes('模型请求受到限流'));
+  if(diagnosticCalls.length) throw Error('diagnostic generated automatically');
+  click('预览脱敏诊断包');
+  await until('diagnostic preview',()=>textIncludes(preview.sha256)&&root.querySelector('.run-diagnostic pre')?.textContent===preview.json);
+  if(diagnosticCalls.join()!=='preview') throw Error('unexpected diagnostic save');
+  click('保存诊断包到本机');
+  await until('cancel save retains preview',()=>textIncludes('已取消保存')&&textIncludes(preview.sha256));
+  click('保存诊断包到本机');
+  await until('save clears preview',()=>textIncludes('诊断包已保存到本机')&&!textIncludes(preview.sha256));
+  click('预览脱敏诊断包');
+  await until('review again',()=>textIncludes(preview.sha256));
+  click('关闭预览');
+  await until('discard local diagnostic',()=>!textIncludes(preview.sha256)&&diagnosticCalls.at(-1)==='discard');
+  click('预览脱敏诊断包');
+  await until('preview before changing task',()=>textIncludes(preview.sha256));
+  choose('旧会话任务');
+  await until('switch clears diagnostic',()=>!textIncludes(preview.sha256)&&diagnosticCalls.join()==='preview,save,save,preview,discard,preview,discard');
+  choose('报表任务');
+  await until('task restored',()=>textIncludes('模型请求受到限流'));
   click('再次执行');
   await until('warn about external effects',()=>textIncludes('可能重复写入'));
   if (attempts.length) throw Error('unconfirmed rerun');

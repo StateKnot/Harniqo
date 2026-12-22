@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PlatformProbe, RuntimeInfo, SignedInAccount, SignInResult } from '../shared/interface';
+import { DESKTOP_TELEMETRY } from '../shared/interface';
 import { Workbench } from './workbench';
 import './style.css';
 
@@ -204,6 +205,8 @@ function App() {
               <div><dt>当前系统</dt><dd>{runtime.platform} / {runtime.arch}</dd></div>
               <div><dt>构建形式</dt><dd>{runtime.isPackaged ? '内部验收包' : '源码运行'}</dd></div>
             </dl>
+            {!DESKTOP_TELEMETRY.automaticUsageReports && !DESKTOP_TELEMETRY.automaticCrashUploads &&
+              <p>客户端默认关闭使用统计和崩溃报告上传。可在运行详情中预览诊断包，再自行保存到本机。</p>}
             <details>
               <summary>查看源码与运行时标识</summary>
               <dl className="technical">
