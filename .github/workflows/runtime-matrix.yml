@@ -37,7 +37,7 @@ jobs:
           POSTGRES_DB: harniqo_workbench_execution_test
           POSTGRES_PASSWORD: fixture
         ports:
-          - '127.0.0.1:10087:5432'
+          - '127.0.0.1:10083:5432'
         options: >-
           --health-cmd "pg_isready -U postgres -d harniqo_workbench_execution_test"
           --health-interval 3s --health-timeout 3s --health-retries 15
@@ -62,7 +62,7 @@ jobs:
         run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/runtime-matrix.test.mjs
       - name: PostgreSQL dispatch, stop and event replay races
         env:
-          HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10087/harniqo_workbench_execution_test
+          HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10083/harniqo_workbench_execution_test
         run: node --test apps/control-plane/workbench-execution/index.test.ts
       - name: Install pinned Harbor executor
         run: |
