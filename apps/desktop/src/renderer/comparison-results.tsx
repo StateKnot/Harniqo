@@ -121,7 +121,7 @@ export function CandidateResult({saved,item,deploymentId,expanded,toggle,message
         <p>输入快照 {detail.input_snapshot_id} · 摘要 {detail.input_sha256}</p>
         <p>部署版本 {detail.deployment_revision_id} · 配置版本 {detail.configuration_revision_id}</p>
         <p>执行尝试 {detail.attempt_id??'尚未分配'} · 受理于 {new Date(detail.accepted_at).toLocaleString()}</p>
-        {detail.is_owner && !!detail.artifacts.length && <ArtifactList runId={runId} projectId={plan.project_id}
+        {!!detail.artifacts.length && <ArtifactList runId={runId} projectId={plan.project_id}
           baseline={baseline} pin={pin} message={message}/>}
         <h4>运行事件 · 从新到旧</h4>
         {journal.events.length ? <Journal events={journal.events} names={names}/> : <p>暂无可查事件。</p>}

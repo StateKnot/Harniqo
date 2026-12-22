@@ -38,6 +38,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
   };
   const posted:unknown[]=[];
   let delegated=false;
+  let canReadFiles=true;
   let reports=0;
   let corrupt=false;
   const transport:typeof fetch=async(url,init)=>{
@@ -64,6 +65,12 @@ test('comparison saves only a matching same-project preview and verifies the ret
           review:corrupt?{...review,reason:'different'}:review});
       }
       return Response.json(comparisonAnalysis(plan,run,corrupt?revision:key,null));
+    }
+    if(p===path.replace('/comparisons','/runs/'+key+'/artifacts')) {
+      if(!canReadFiles) return new Response(null,{status:403});
+      return Response.json({artifacts:[{id:key,scope:{organization_id:org,project_id:project},state:'ready',
+        owner:{kind:'agent_attempt',run_id:key,attempt_id:revision},display_name:'report.txt',published_at:saved.created_at,
+        file:{file_object_id:revision,sha256:plan.input_sha256,size_bytes:12,media_type:'text/plain'}}]});
     }
     if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
     if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
@@ -117,7 +124,12 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,true);
   assert.equal((await viewer.comparison('',detail)).ok,false);
   assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
+  assert.equal((await viewer.artifacts(key)).ok,false);
   assert.equal((await viewer.comparison('',detail)).ok,true);
+  const files=await viewer.artifacts(key);
+  assert.ok(files.ok && files.artifacts[0]?.name==='report.txt' && files.artifacts[0].runId===key);
+  canReadFiles=false;
+  assert.deepEqual(await viewer.artifacts(key),{ok:false,error:'access_denied'});
   delegated=true;
   const shared=await viewer.comparison('',{action:'progress',id:run});
   assert.ok(shared.ok && 'progress' in shared && shared.progress.can_delegate_stop && !shared.progress.can_control);

@@ -1506,6 +1506,11 @@ async function configureComparison() {
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
   let pinned=false;
   const extra:Partial<DesktopInterface>={
+    listHarnessArtifacts:async runId=>({ok:true,artifacts:[{
+      id:runId,runId,name:'report.txt',attemptId:runtimeId,mediaType:'text/plain',
+      sha256:plan.input_sha256,sizeBytes:12,publishedAt:new Date().toISOString(),
+    }]}),
+    saveHarnessArtifact:async(runId,fileId)=>({ok:true,saved:runId===run && fileId===run}),
     comparison:async(context,action)=>{
       if(action.action==='presets') return {ok:true,presets:{items:[comparisonPreset(plan,id,runtimeId)],
         can_publish:!!context,can_submit:!!context,next_cursor:null}};
@@ -1658,6 +1663,12 @@ async function configureComparison() {
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
+  click('查看原始运行');
+  await until('reader artifact controls',()=>!!button('预览') && !!button('保存文件'));
+  click('保存文件');
+  await until('reader saves correct candidate',()=>textIncludes('文件已通过校验并保存'));
+  click('返回并排对比');
+  await until('reader back to results',()=>!button('保存文件'));
   showReuse();
   await until('reader export',()=>button('导出结果摘要')?.disabled===false);
   click('导出结果摘要');

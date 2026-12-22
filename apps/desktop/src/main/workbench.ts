@@ -2797,7 +2797,8 @@ export class DesktopWorkbench {
           || (detail.input_matches && plan.draft.input_snapshot_id && detail.input_snapshot_id!==plan.draft.input_snapshot_id)
           || detail.events.some((e,i,a)=>e.seq>=(i?a[i-1]!.seq:(before??Infinity)) || e.seq<=detail.pruned_through)
           || (detail.next_before!==null && detail.next_before!==detail.events.at(-1)?.seq)) throw bad();
-        if(detail.is_owner && isHarness(candidate.harness)) {
+        // Remember only the verified Run location. Each file read rechecks project access.
+        if(isHarness(candidate.harness)) {
           this.rememberRun(item.run_id,{organization_id:plan.organization_id,project_id:plan.project_id,
             session_id:detail.session_id,id:candidate.deployment_id,name:candidate.name,harness:candidate.harness,
             configuration_revision_id:detail.configuration_revision_id,deployment_revision_id:detail.deployment_revision_id,

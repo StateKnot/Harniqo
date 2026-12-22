@@ -318,6 +318,10 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 
 点击候选卡片内的「取消此候选」只针对这一项。尚未入队的任务可直接取消。已经入队的任务需要等运行端确认，显示「正在停止」时仍可能产生费用。关闭客户端后调度继续。重新打开「查看项目对比」并选择原记录，可以查看进度和运行 ID。
 
+### 从对比记录读取候选产物（M5-03）
+
+在「对比记录」打开一项对比，选择候选的「查看原始运行」。在「运行产物」中可预览、比较或保存文件。已启用团队共享的项目允许有读取权限的成员使用此入口。每次读取由服务端重新核对权限。仅能看到对比摘要时，文件仍可能因共享未启用、权限撤销或过期而无法下载。
+
 ## Distribution materials
 
 The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.

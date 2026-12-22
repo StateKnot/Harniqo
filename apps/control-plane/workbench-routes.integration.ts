@@ -1079,6 +1079,28 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const path=projectPath+'/artifacts/'+artifacts[0]!.id+'/content';
       assert.equal((await http(path,otherPrincipal)).status,404);
       await checkIsolation([[runPath(receipt.run_id) + '/artifacts'], [path]]);
+      // Comparison viewers use these same endpoints. A project grant alone is
+      // insufficient before team sharing starts or after membership is lost.
+      const filesPath=runPath(receipt.run_id)+'/artifacts';
+      assert.equal((await http(filesPath,otherPrincipal)).status,404);
+      await sql`INSERT INTO harniqo.teams(organization_id,name,issuer) VALUES(${organizationId},'shared files',${issuer})`.execute(owner);
+      await sql`INSERT INTO harniqo.team_projects VALUES(${organizationId},${projectId},'shared project')`.execute(owner);
+      await sql`INSERT INTO harniqo.team_members VALUES(${organizationId},${otherPrincipalId},'member')`.execute(owner);
+      try {
+        const listed=await http(filesPath,otherPrincipal);
+        assert.equal(listed.status,200);
+        assert.deepEqual(await listed.json(),{artifacts});
+        const shared=await http(path,otherPrincipal);
+        assert.equal(shared.status,200);
+        assert.deepEqual(Buffer.from(await shared.arrayBuffer()),outputBytes);
+        await checkIsolation([[filesPath],[path]]);
+      } finally {
+        await sql`DELETE FROM harniqo.team_members WHERE organization_id=${organizationId} AND principal_id=${otherPrincipalId}`.execute(owner);
+        await sql`DELETE FROM harniqo.team_projects WHERE organization_id=${organizationId} AND project_id=${projectId}`.execute(owner);
+        await sql`DELETE FROM harniqo.teams WHERE organization_id=${organizationId}`.execute(owner);
+      }
+      assert.equal((await http(filesPath,otherPrincipal)).status,404);
+      assert.equal((await http(path,otherPrincipal)).status,404);
       const download=await http(path,bearer);assert.equal(download.status,200);
       assert.deepEqual(Buffer.from(await download.arrayBuffer()),outputBytes);
       const range=await fetch(origin+path,{headers:{authorization:'Bearer '+bearer,range:'bytes=2-7'}});
