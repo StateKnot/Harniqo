@@ -136,7 +136,7 @@ function App() {
     <main data-react-mounted={mounted ? 'true' : 'false'}>
       <header>
         <div className="brand"><span className="brand-mark" aria-hidden="true">H</span><span>Harniqo</span></div>
-        <span className="edition">工程版本</span>
+        <span className="edition">{runtime?.packageFormat === 'deb' ? 'Ubuntu · deb' : '工程版本'}</span>
       </header>
       <section className="connection" aria-labelledby="connection-title"
         data-platform-state={checking ? 'checking' : probe ? ('issuer' in probe ? 'discovered'
@@ -203,7 +203,7 @@ function App() {
             <dl className="summary">
               <div><dt>客户端版本</dt><dd>{runtime.appVersion}</dd></div>
               <div><dt>当前系统</dt><dd>{runtime.platform} / {runtime.arch}</dd></div>
-              <div><dt>构建形式</dt><dd>{runtime.isPackaged ? '内部验收包' : '源码运行'}</dd></div>
+              <div><dt>构建形式</dt><dd>{runtime.packageFormat === 'deb' ? 'deb 安装包 · 使用 APT 更新' : runtime.isPackaged ? '内部验收包' : '源码运行'}</dd></div>
             </dl>
             {!DESKTOP_TELEMETRY.automaticUsageReports && !DESKTOP_TELEMETRY.automaticCrashUploads &&
               <p>客户端默认关闭使用统计和崩溃报告上传。可在运行详情中预览诊断包，再自行保存到本机。</p>}

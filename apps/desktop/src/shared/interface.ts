@@ -15,6 +15,7 @@ export interface BuildInfo {
 export interface RuntimeInfo extends BuildInfo {
   readonly appVersion: string;
   readonly isPackaged: boolean;
+  readonly packageFormat?: 'deb';
   readonly platform: string;
   readonly arch: string;
   readonly electron: string;

@@ -65,7 +65,8 @@ async function configureAssets(): Promise<void> {
   const root = path.join(app.getAppPath(), 'dist');
   const build = JSON.parse(await readFile(path.join(root, 'build-info.json'), 'utf8')) as BuildInfo;
   if (build.appId !== 'org.harniqo.desktop' || build.appName !== 'Harniqo' || build.version !== app.getVersion() || !/^[a-f0-9]{40}$/.test(build.sourceCommit) || typeof build.sourceDirty !== 'boolean' || !/^[a-f0-9]{64}$/.test(build.sourceInputHash)) throw new Error('INVALID_BUILD_IDENTITY');
-  runtime = Object.freeze({ ...build, appVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node });
+  const deb = app.isPackaged && process.platform === 'linux' && process.execPath === '/opt/harniqo-desktop/Harniqo';
+  runtime = Object.freeze({ ...build, ...(deb && { packageFormat: 'deb' as const }), appVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node });
   const manifest = JSON.parse(await readFile(path.join(root, 'renderer-manifest.json'), 'utf8')) as Record<string, { sha256: string; size: number; contentType: string }>;
   // The decoder is served only in its own session, never in the logged-in window.
   const assets = new Set(Object.keys(manifest).filter(key => key !== '/preview.js'));
