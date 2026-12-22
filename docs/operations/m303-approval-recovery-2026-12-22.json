@@ -1,0 +1,57 @@
+{
+  "task": "M3-03",
+  "related_tasks": [
+    "M2-05",
+    "M2-06",
+    "M3-04",
+    "M3-06"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "cases": [
+    "AC-06",
+    "AC-07",
+    "AC-10"
+  ],
+  "source": "8cbb417ba8709d326867136d87a1c6d1ae64d3e5",
+  "desktop_source": "8b313c3187f8a4f5e3b563dfb3c7aa234143632f",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, TypeScript 6.0.3. PostgreSQL 17.11 in disposable Linux container. HTTPS and mTLS on loopback. Fixture JWT issuer, object store and controlled Hermes execution.",
+  "observed": {
+    "scope": "approval process recovery",
+    "apiKills": 2,
+    "pendingRestored": true,
+    "cursorResumed": true,
+    "decisionReplayed": true,
+    "desktopApprover": true,
+    "starts": 1,
+    "deliveries": [
+      "deny",
+      "allow"
+    ]
+  },
+  "checks": [
+    "API 和 Worker 使用各自的启动入口及独立数据库角色。等待审批时强制结束 Worker 与 API。重新启动 API 后，事件流以原游标取得下一条已持久事件，待审批记录、Run 和 Attempt 与中断前一致。",
+    "两个不同键的拒绝请求竞争，只有一个返回 202。Worker 仍离线时强制结束已确认决定的 API。新建 API 实例后同键读回相同回执，修改内容返回 409。跨项目、撤权、旧版本和参数变化均被拒绝。",
+    "三个独立审批人桌面业务进程分别按项目读取原待办、确认已拒绝且不能再批准、仅允许新请求一次。Worker 重新启动后受控执行端只接收一次拒绝和一次允许，执行只启动一次，最终回复与产物读回成功。原提交人的两个进程另行验证回执恢复。",
+    "Electron 隔离窗口使用受控接口。原界面查看待办时无法聚焦当前审批。修复后同一任务已有回答及旧拒绝时仍聚焦当前审批，提问能定位；仅剩已处理或过期记录时显示未找到提示。",
+    "控制面、桌面测试及渲染器类型检查均通过。最初跨项目断言在切换子进程后仍读父进程日志，接入子进程标准输出后按原请求标识和精确字段检查通过。"
+  ],
+  "entrypoints": [
+    "apps/control-plane/workbench-routes.integration.ts (HARNIQO_TEST_DESKTOP_RECOVERY=1)",
+    "apps/desktop/tests/receipt-process.ts",
+    "apps/desktop/scripts/test-configuration-editor.mjs"
+  ],
+  "private_log_sha256": {
+    "m205-api-process-first": "4f9f05d2efe53efeb74da91697ac40d182875977e999525fbf72f9afa0051b2d",
+    "m205-api-process-recheck": "f7d17c2d3b7f28cf1ee13685e718c22a92e93a07f3e34b4915093cee0460d43d",
+    "m303-approval-types": "188d3ea3d4e64e9d80fc54500fcdd4e07dcc6343f8cd2d839538f5396d9ab0ad",
+    "m303-desktop-approval": "f90bd2d6f5ff948f84a720de9e2455b87c2228aeb1e83102bd511be938e12717",
+    "m306-approval-focus-red": "98559c16bfafaf58a1b027a4472d89bfd4c69a761dc7824f32ce3960a95946e4",
+    "m306-both-focus": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m306-both-focus-type": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+  },
+  "remaining": [
+    "桌面业务进程和 Electron 窗口分别验收，尚需同一安装版与指定服务器联调，覆盖真实登录、原生工具副作用和审批人重开。",
+    "事件游标重连仅核对本次中断位置。真实 VM、旧写者存活、租约隔离、跨端通知及完整故障矩阵待验。"
+  ]
+}
