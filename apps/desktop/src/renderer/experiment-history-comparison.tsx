@@ -1,3 +1,4 @@
+import {useReportRemoved} from './report-removal';
 import {sampleIndex} from './reliability';
 import {useState} from 'react';
 import type {ExperimentManifest,ExperimentPage,ExperimentReport} from '@harniqo/client/runtime';
@@ -86,7 +87,9 @@ function Comparison({current,reference}:{current:Sample;reference:Sample}) {
 export function HistoricalComparison(current:Props) {
   const {manifest:m,projectId,denied,errorMessage}=current;
   const [page,setPage]=useState<ExperimentPage>();
-  const [reference,setReference]=useState<Sample>();
+  const [loaded,setReference]=useState<Sample>();
+  const removed=useReportRemoved('experiment',loaded?.manifest.draft.experiment_id);
+  const reference=removed?undefined:loaded;
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState('');
   const options=page?.items.filter(i=>i.id!==m.draft.experiment_id&&
@@ -99,7 +102,7 @@ export function HistoricalComparison(current:Props) {
         :{action:'list',projectId,cursor:choice});
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        fail(result.error==='history_not_found'?'历史报告仅限仍有项目读取权限的实验作者查看。':errorMessage(result.error));
+        fail(result.error==='history_not_found'?'历史报告已清理或当前账号无权查看。':errorMessage(result.error));
       } else if('page' in result) setPage(result.page);
       else if('reference' in result) setReference(result.reference);
       else throw Error();
@@ -107,6 +110,7 @@ export function HistoricalComparison(current:Props) {
     finally {setBusy(false);}
   }
   return <section>
+    {removed&&<p role="status">已清理历史对比中的实验报告。</p>}
     <button type="button" disabled={busy} onClick={()=>{if(page){setPage(undefined);setReference(undefined);fail('');}else void read(null);}}>
       {page?'收起历史对比':'对比历史实验'}</button>
     {page&&<>

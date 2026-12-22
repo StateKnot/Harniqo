@@ -1,3 +1,4 @@
+import {useReportRemoved} from './report-removal';
 import {Fragment,useEffect,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
@@ -212,13 +213,15 @@ export function ReportPanel(opts:Props) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const {plan,projectId,errorMessage,denied}=opts;
+  const removed=useReportRemoved('experiment',plan.draft.experiment_id);
+  if(removed) return <p role="status">实验报告已清理。执行记录与费用仍可查看。</p>;
   async function load() {
     setBusy(true);setError('');setReport(undefined);
     try {
       const result=await window.harniqo.experiment({action:'report',id:plan.draft.experiment_id,projectId});
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(result.error==='history_not_found'?'仅仍有项目读取权限的实验作者可以查看含费用的报告。':errorMessage(result.error));
+        setError(result.error==='history_not_found'?'报告已清理或当前账号无权查看。含费用的报告仅限有项目读取权限的实验作者查看。':errorMessage(result.error));
       } else if('report' in result) setReport(result.report);
       else throw Error();
     } catch {setError('报告读取失败，请重试。');}

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
+import {forgetReports} from '../../src/renderer/report-removal';
 import {RetentionPanel} from '../../src/renderer/retention-settings';
 import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
@@ -1098,7 +1099,8 @@ async function taskCenter() {
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
-  let purged=false,removedInput=false,removedArtifact=false,historyCleared=false,auditCleared=false;
+  const reportId=crypto.randomUUID();
+  let reportCleared=false,purged=false,removedInput=false,removedArtifact=false,historyCleared=false,auditCleared=false;
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
@@ -1120,13 +1122,14 @@ async function taskCenter() {
       if(body.action==='preview') archiveKey=key;
       else {
         const token=body.action==='delete_inputs'?'d'.repeat(64):body.action==='delete_artifacts'?'e'.repeat(64):
-          body.action==='delete_history'?'a'.repeat(64):body.action==='delete_audit'?'f'.repeat(64):
+          body.action==='delete_reports'?'0'.repeat(64):body.action==='delete_history'?'a'.repeat(64):body.action==='delete_audit'?'f'.repeat(64):
           body.action==='delete_traces'?'b'.repeat(64):confirmation;
         if(key!==archiveKey||body.confirmation!==token||blocked)
           throw Error('wrong disposition confirmation');
         if(body.action==='delete_inputs') removedInput=true;
         else if(body.action==='delete_artifacts') removedArtifact=true;
         else if(body.action==='delete_traces') purged=true;
+        else if(body.action==='delete_reports') reportCleared=true;
         else if(body.action==='delete_history') historyCleared=true;
         else if(body.action==='delete_audit') auditCleared=true;
         else {
@@ -1136,6 +1139,8 @@ async function taskCenter() {
       }
       const empty={total:0,linked:0,within_retention:0,retain_until:null};
       return {ok:true,organization_id:archiveOrg,project_id:projectId,run_id:id,session_id:second.sessionId,
+        ...(!blocked&&!reportCleared?{reports_confirmation:'0'.repeat(64),
+          report_selection:[{kind:'experiment' as const,id:reportId,runs:180,reviews:9}]}:{}),
         ...(!removedInput&&!blocked?{inputs_confirmation:'d'.repeat(64)}:{}),
         ...(!removedArtifact&&!blocked?{artifacts_confirmation:'e'.repeat(64)}:{}),
         ...(removedInput?{file_removals:{pending:1,deleted:removedArtifact?1:0}}:{}),
@@ -1145,9 +1150,9 @@ async function taskCenter() {
         scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
         runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
         unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
-          days:{inputs:7,history:90,traces:1,artifacts:8,reports:null,audit:30}},
+          days:{inputs:7,history:90,traces:1,artifacts:8,reports:7,audit:30}},
         categories:{inputs:{...empty,total:removedInput?0:1},history:purged&&!blocked?{...empty,total:historyCleared?0:1}:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
-          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:empty,audit:{...empty,total:auditCleared?0:1}}};
+          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:{...empty,total:reportCleared?0:1},audit:{...empty,total:auditCleared?0:1}}};
     },
     runDiagnostic:async request=>{
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
@@ -1205,6 +1210,19 @@ async function taskCenter() {
   await until('archive integrity feedback',()=>textIncludes('早期轨迹已裁剪')&&textIncludes('f'.repeat(64)));
   click('导出会话数据包');
   await until('revoked preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
+  click('任务数据 · 导出、归档与清理');
+  await until('report action',()=>textIncludes('清理到期报告…'));
+  click('清理到期报告…');
+  await until('report scope',()=>textIncludes(reportId)&&textIncludes('180 条任务，9 条标注')&&textIncludes('所有成员'));
+  click('取消删除');
+  await until('cancel report removal',()=>!textIncludes('确认清理 1 份报告'));
+  if(reportCleared) throw Error('unconfirmed report deletion');
+  click('清理到期报告…');
+  await until('confirm report count',()=>textIncludes('确认清理 1 份报告'));
+  click('确认清理 1 份报告');
+  await until('report receipt',()=>reportCleared&&textIncludes('已清理 1 份报告及其人工标注'));
+  choose('旧会话任务');
+  await until('reopen after report',()=>textIncludes('任务数据 · 导出、归档与清理'));
   click('任务数据 · 导出、归档与清理');
   await until('file consent available',()=>textIncludes('清理到期输入文件…'));
   click('清理到期输入文件…');
@@ -1837,6 +1855,9 @@ async function configureDatasets() {
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
   await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
     &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
+  forgetReports([{kind:'experiment',id:earlier.draft.experiment_id,runs:120,reviews:3}]);
+  await until('only historical report retired',()=>textIncludes('已清理历史对比中的实验报告')&&
+    !textIncludes('earlier-model')&&textIncludes('导出对账报告'));
   click('收起历史对比');
   click('导出对账报告');
   await until('audit exported',()=>textIncludes('对账报告已保存。'));

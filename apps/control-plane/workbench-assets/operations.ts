@@ -95,7 +95,7 @@ async function snapshot(db: DB) {
 
 // One physical connection for the entire cycle, no transaction across S3.
 export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false, expireFiles=false,
-  content:{history:boolean;audit:boolean}={history:false,audit:false}) {
+  content:{history:boolean;audit:boolean;reports?:boolean}={history:false,audit:false}) {
   return db.connection().execute(async conn=>{
     await conn.transaction().execute(requireAssetOwner);
     const lock=sql`hashtextextended('harniqo-site-maintenance',0)`;
@@ -103,6 +103,8 @@ export async function operate(db: DB, store: ObjectStore, apply: boolean, expire
     if (!acquired.rows[0]?.ok) throw Error('maintenance_busy');
     try {
       const checked=await inspect(conn,store);
+      const reportsEnabled=apply&&content.reports===true;
+      const reports=(await sql<{n:number}>`SELECT harniqo.expire_reports(${reportsEnabled}) AS n`.execute(conn)).rows[0]!.n;
       const filesEnabled=apply&&expireFiles;
       const files=await sql<{n:number}>`SELECT harniqo.expire_files(${filesEnabled}) AS n`.execute(conn);
       const gc=await sweepSite(conn,store,apply);
@@ -115,6 +117,7 @@ export async function operate(db: DB, store: ObjectStore, apply: boolean, expire
         harniqo.expire_content('audit',${auditEnabled}) AS audit`.execute(conn);
       const {history,audit}=totals.rows[0]!;
       return {...await snapshot(conn), checked, trace_enabled:Number(clear),
+        reports_enabled:Number(reportsEnabled),reports_candidates:reports,reports_deleted:reportsEnabled?reports:0,
         history_enabled:Number(historyEnabled),history_candidates:history,history_deleted:historyEnabled?history:0,
         audit_enabled:Number(auditEnabled),audit_candidates:audit,audit_deleted:auditEnabled?audit:0,
         file_retention_enabled:Number(filesEnabled),file_candidates:files.rows[0]!.n,file_detached:filesEnabled?files.rows[0]!.n:0,

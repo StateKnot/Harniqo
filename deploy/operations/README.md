@@ -55,6 +55,14 @@ Environment=HARNIQO_FILE_RETENTION=apply
 
 分别改为 inspect 可停止对应类别的自动清理。每类每轮最多选择 25 条终态任务作为起点，预览不推进游标。history_enabled 和 audit_enabled 显示启用状态，history_candidates 和 audit_candidates 为本轮候选数量，history_deleted 和 audit_deleted 为本轮已处理数量。清理不会回收原生会话和独立备份。
 
+## 到期报告清理
+
+迁移 116 后，比较与实验报告默认仅预览。在已授权回收的站点，复核项目报告期限、组织约束、暂停和备份要求后，在 harniqo-operations.service 的 [Service] 段同时设置 `Environment=HARNIQO_GC_MODE=apply` 与 `Environment=HARNIQO_REPORT_RETENTION=apply` 并重载。将后者改为 inspect 可单独关闭自动报告清理。reports_enabled 表示开关状态，reports_candidates 和 reports_deleted 分别表示本轮符合条件和已清理的报告数。
+
+每轮最多各检查 12 份比较和实验。按整个执行矩阵最近的任务结束、准入关闭、回执、评分和人工标注时间计算期限。无执行资格的试验保留在原清单中。尚未启动、缺少关闭证据或仍有待确认执行、评分和账单时跳过。所有准入失败且有明确关闭时间的报告也可以到期。预览不推进游标。
+
+报告作业先于文件、轨迹、历史和审计作业执行。已移除的报告不再保护关联任务，各类数据仍需各自的作业开关和有效期限。同一轮内可能继续清理其他已到期数据。报告不可恢复生成，保留清单、自动评分依据、结算和导出登记。独立备份和用户保存的副本不受影响。
+
 ## 告警与处置
 
 将 harniqo.prom 交给本地 textfile collector，监控抓取 job 命名为 harniqo-operations。用 `promtool check rules deploy/operations/alerts.yml` 检查并加载[规则](alerts.yml)，由运营方配置告警路由和独立的采集目标缺失监控。报告以临时文件逐个原子替换。作业错误时检查 systemd 状态及最后成功时间，超过五分钟的旧页面不能代表当前状态。

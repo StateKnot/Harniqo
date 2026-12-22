@@ -12559,6 +12559,9 @@
             "items"
           ],
           "additionalProperties": false
+        },
+        "report_removed": {
+          "const": true
         }
       },
       "required": [
@@ -17030,7 +17033,8 @@
                 "delete_inputs",
                 "delete_artifacts",
                 "delete_history",
-                "delete_audit"
+                "delete_audit",
+                "delete_reports"
               ]
             },
             "confirmation": {
@@ -17147,7 +17151,8 @@
                     "delete_inputs",
                     "delete_artifacts",
                     "delete_history",
-                    "delete_audit"
+                    "delete_audit",
+                    "delete_reports"
                   ]
                 },
                 "changed": {
@@ -17286,6 +17291,48 @@
           "pattern": "^[a-f0-9]{64}$",
           "minLength": 64,
           "maxLength": 64
+        },
+        "reports_confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "report_selection": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "runs",
+              "reviews"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "comparison",
+                  "experiment"
+                ]
+              },
+              "id": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "reviews": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
         }
       }
     },

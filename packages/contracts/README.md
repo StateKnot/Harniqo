@@ -391,6 +391,10 @@ For delete_history or delete_audit use the distinct history_confirmation or audi
 
 A RunSnapshot with history_removed true has a marker in place of any requested prompt and empty output text if requested. Discard cached replies and disable retry and branching from the removed content. The Run ID, execution state, billing data and cursor floor remain valid. A new event reader may need to recover from CURSOR_EXPIRED through the snapshot.
 
+For delete_reports the task owner must also be the report author with retention administration rights. Review report_selection and confirm with reports_confirmation, the original scope and key. Each item identifies a whole comparison or experiment and counts the admitted runs and human reviews for all candidates. Report IDs are scoped by kind. Do not submit if the selection is missing, contains duplicates or differs in size from categories.reports.total. A new annotation changes eligibility and invalidates the confirmation. committed.changed counts reports.
+
+Retired reports disappear from task exports. Report generation, metrics and review evidence are no longer available. ExperimentUsage may include report_removed set to true. Invalidate any matching cached report before exporting, including when this marker first appears during final authorization after the save dialog. Usage, frozen manifests and execution state remain readable under their original rules.
+
 Both task listing and search accept filter archived. Other filters, the unread total and ordinary outcome notifications exclude archived tasks. Outstanding approval and clarification alerts retain their independent access checks. A restored task keeps its previous read state.
 
 ## Task data export

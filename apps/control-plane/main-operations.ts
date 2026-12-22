@@ -18,6 +18,7 @@ const gauges = {
   checked:'本轮检查文件',missing:'文件缺失',corrupt:'文件内容不符',unavailable:'读取未确认',overdue:'文件巡检逾期',
   candidates:'本轮回收候选',expired:'本轮过期上传',deleted:'本轮删除确认',failed_deletes:'本轮删除失败',
   history_enabled:'启用历史自动清理',history_candidates:'本轮可清理的历史',history_deleted:'本轮已清理的历史',
+  reports_enabled:'启用报告自动清理',reports_candidates:'本轮可清理的报告',reports_deleted:'本轮已清理的报告',
   audit_enabled:'启用审计自动清理',audit_candidates:'本轮可清理的审计记录',audit_deleted:'本轮已清理的审计记录',
   file_retention_enabled:'启用到期文件清理',file_candidates:'本轮可清理的文件',file_detached:'本轮已提交回收的文件',
   trace_enabled:'启用轨迹自动清理',trace_candidates:'本轮可清理轨迹的任务',trace_deleted:'本轮已清理轨迹的任务',
@@ -81,6 +82,7 @@ if (import.meta.main) {
     store=await loadS3ObjectStore(assets);
     const alerts=await publish(output,await operate(db,store,mode==='apply',process.env.HARNIQO_TRACE_RETENTION==='apply',
       process.env.HARNIQO_FILE_RETENTION==='apply',{
+        reports:process.env.HARNIQO_REPORT_RETENTION==='apply',
         history:process.env.HARNIQO_HISTORY_RETENTION==='apply',audit:process.env.HARNIQO_AUDIT_RETENTION==='apply',
       }));
     if (alerts.length) console.warn('Harniqo operations alerts',alerts.join(','));

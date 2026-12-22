@@ -1,3 +1,4 @@
+import {forgetReports} from './report-removal';
 import {reviewedConfirmation,removalCategory} from '../shared/disposition';
 import {useRef,useState} from 'react';
 import type {DispositionCommand,DispositionImpact} from '@harniqo/client/runtime';
@@ -71,8 +72,10 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     if(result.committed) {
       setPreview(undefined);
       const category=removalCategory(result.committed.action);
+      if(category==='reports'&&data?.report_selection) forgetReports(data.report_selection);
       const message=category==='history'
         ?'已清理 '+result.committed.changed+' 条任务的指令与回复，执行状态和用量记录保留。'
+        :category==='reports'?'已清理 '+result.committed.changed+' 份报告及其人工标注，执行记录和账单保留。'
         :category==='audit'?'已清理 '+result.committed.changed+' 条审批与澄清审计记录。'
         :category==='inputs'||category==='artifacts'
         ?'已移除 '+result.committed.changed+' 个'+labels[category]+'的访问入口。当前范围待回收 '+result.file_removals!.pending+
@@ -135,13 +138,24 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
           确认归档 {data.runs-data.archived} 条任务</button>}
         {!!data.archived&&<button type="button" disabled={busy} onClick={()=>confirm('restore')}>恢复 {data.archived} 条任务</button>}
       </>}
+      {!retry&&data.categories.reports.total>0&&(
+        !reviewedConfirmation(data,'delete_reports')
+          ?<p>关联报告暂不能清理。请核对报告所有权、保留权限和期限，以及全部候选和试验的执行、评分和结算状态。</p>
+          :deleting==='delete_reports'?<div role="group" aria-label="确认清理关联报告">
+            <p>将清理整份报告，包括其他候选和试验的人工标注。所有成员都将无法再读取或导出该报告。此操作不可撤销。</p>
+            <ul>{data.report_selection!.map(r=><li key={r.kind+r.id}>{r.kind==='comparison'?'比较':'实验'}报告 {r.id}
+              {' · '}{r.runs} 条任务，{r.reviews} 条标注</li>)}</ul>
+            <p>保留执行计划、运行记录、自动评分依据、账单和导出登记。已下载副本和独立备份不受影响。</p>
+            <button type="button" disabled={busy} onClick={()=>setDeleting(undefined)}>取消删除</button>
+            <button type="button" disabled={busy} onClick={()=>confirm('delete_reports')}>确认清理 {data.categories.reports.total} 份报告</button>
+          </div>:<button type="button" disabled={busy} onClick={()=>setDeleting('delete_reports')}>清理到期报告…</button>)}
       {!retry&&(['history','audit'] as const).map(kind=>{
         const count=data.categories[kind].total;
         if(!count) return null;
         const action=kind==='history'?'delete_history':'delete_audit';
         const name=kind==='history'?'运行历史':'审批与澄清审计';
         if(!reviewedConfirmation(data,action)) return <p key={kind}>{name}暂不能清理。请核对权限、保留期限和工作区状态。
-          {kind==='history'?'关联分支、重跑、报告或未到期的轨迹会阻止清理。':'尚未处理的请求会阻止清理。'}</p>;
+          {kind==='history'?'关联分支、重跑、报告或未到期的轨迹会阻止清理。':'尚未处理的请求和保留中的报告会阻止清理。'}</p>;
         return <div key={kind}>
           {deleting===action?<div role="group" aria-label={'确认清理'+name}>
             <p>{data.scope==='session'?'整个会话':'当前任务'}将清理 {count} 条{name}。此操作不可撤销。

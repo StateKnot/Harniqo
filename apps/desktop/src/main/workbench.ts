@@ -2117,6 +2117,10 @@ export class DesktopWorkbench {
             // bill for the same row, never mix newer billing data into the visible snapshot.
             const after=ordinal?ordinal-1:0;
             const auth=await this.request(path+'/'+id+'/usage?after='+after,200);
+            if(validExperimentUsage(auth)&&auth.report_removed) {
+              this.exportableReports.delete(id);
+              throw new WorkbenchError('history_not_found');
+            }
             if(!current()||!validExperimentUsage(auth)||auth.experiment_id!==id||auth.sha256!==plan.sha256||
               auth.planned!==snapshot.items.length||auth.items[0]?.ordinal!==after+1||
               (audit&&!isDeepStrictEqual(totals(auth),totals(snapshot.usage)))||
@@ -2807,6 +2811,13 @@ export class DesktopWorkbench {
         } else {
           this.dispositionPreviews.delete(runId);
           this.taskCache=undefined;
+          if(category==='reports') {
+            for(const report of preview!.impact.report_selection!) {
+              if(report.kind==='experiment') this.exportableReports.delete(report.id);
+              else for(const opened of this.openedComparisons.values())
+                if(opened.saved.id===report.id) delete opened.canReview;
+            }
+          }
           if(category==='history') {
             for(const [id,location] of this.runs) {
               if(id!==runId&&(body.scope!=='session'||location.target.session_id!==target.session_id

@@ -362,6 +362,7 @@ export type VerificationCharge=ExperimentCosts & {
   input_tokens:number|null;output_tokens:number|null;
 };
 export type ExperimentUsage={
+  report_removed?:true;
   grading:ExperimentCosts & {reserved:number;awaiting_bill:number;released:number;settled:number;corrected:number;unpriced:number;
     held:string|null;amount:string|null;combined_amount:string|null;combined_held:string|null;items:VerificationCharge[]};
   experiment_id:string;sha256:string;as_of:string;planned:number;admitted:number;currency:string|null;
@@ -487,14 +488,15 @@ export const validRetentionSettings=contractValidator<RetentionSettings>('Retent
 export const validRetentionChange=contractValidator<RetentionChange>('RetentionChange');
 
 export type DispositionCommand={scope:'run'|'session'} & (
-  {action:'preview';confirmation:null}|{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit';confirmation:string}
+  {action:'preview';confirmation:null}|{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit'|'delete_reports';confirmation:string}
 );
 export type DispositionImpact={
   organization_id:string;project_id:string;run_id:string;session_id:string;
   scope:DispositionCommand['scope'];confirmation:string;trace_confirmation?:string;
   inputs_confirmation?:string;artifacts_confirmation?:string;history_confirmation?:string;audit_confirmation?:string;
+  reports_confirmation?:string;report_selection?:{kind:'comparison'|'experiment';id:string;runs:number;reviews:number}[];
   file_removals?:{pending:number;deleted:number};
-  committed:{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit';changed:number}|null;
+  committed:{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit'|'delete_reports';changed:number}|null;
   runs:number;archived:number;active_runs:number;uncertain_runs:number;pending_writers:number;
   unsettled_runs:number;managed_instances:number;branches:number;effective:RetentionPolicy;
   categories:Record<RetentionCategory,{total:number;linked:number;within_retention:number;retain_until:string|null}>;

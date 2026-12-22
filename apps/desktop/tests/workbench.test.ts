@@ -1152,6 +1152,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
       if(wrongGrade==='trial') report.grading.items[0]!.ordinal=2;
+      if(wrongGrade==='removed') Object.assign(report,{report_removed:true});
       if(wrongGrade==='judge') report.grading.items[0]!.judge=true;
       return Response.json(report);
     }
@@ -1286,6 +1287,12 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal((await client.experiment(exchange,async()=>{refuse=true;return file;})).ok,false);
     refuse=false;
     assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    wrongGrade='removed';
+    assert.deepEqual(await client.experiment(exchange,save),{ok:false,error:'history_not_found'});
+    wrongGrade='';
+    assert.equal((await client.experiment(exchange,save)).ok,false);
+    assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    assert.ok((await client.experiment(reportAction)).ok);
     assert.deepEqual(await client.experiment(exchange,save),{ok:true,exported:true});
     const bytes=readFileSync(file,'utf8');
     assert.doesNotMatch(bytes,/private-|Service A|model-a|endpoint_ref|price_version|settlement_id|author_id|task-1|fixture-token/);
@@ -1409,7 +1416,7 @@ test('personal task archive requires the reviewed session and key, retries uncer
     if(revoked) return new Response(null,{status:403});
     if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
     const {action}=JSON.parse(String(init?.body));
-    if(action==='delete_history'||action==='delete_audit')
+    if(action==='delete_history'||action==='delete_audit'||action==='delete_reports')
       return Response.json({...data,categories:{...data.categories,[action.slice(7)]:empty,traces:empty},
         committed:{action,changed:action==='delete_history'?2:1}});
     if(JSON.parse(String(init?.body)).action==='delete_inputs')
@@ -1454,6 +1461,16 @@ test('personal task archive requires the reviewed session and key, retries uncer
   assert.equal((await client.taskDisposition(run,key,{...trace,confirmation})).ok,false);
   assert.ok((await client.taskDisposition(run,key,trace)).ok);
   assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
+  const reports={scope:'session',action:'delete_reports',confirmation:'0'.repeat(64)};
+  Object.assign(data,{reports_confirmation:reports.confirmation});
+  Object.assign(data.effective.days,{reports:7});
+  data.categories.reports={...empty,total:1};
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,reports)).ok,false);
+  Object.assign(data,{report_selection:[{kind:'comparison',id:revision,runs:2,reviews:4}]});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.ok((await client.taskDisposition(run,key,reports)).ok);
+  data.categories.reports=empty;
   const history={scope:'session',action:'delete_history',confirmation:'e'.repeat(64)};
   const audit={scope:'session',action:'delete_audit',confirmation:'c'.repeat(64)};
   Object.assign(data,{history_confirmation:history.confirmation,audit_confirmation:audit.confirmation});

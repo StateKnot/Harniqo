@@ -1,3 +1,4 @@
+import {useReportRemoved} from './report-removal';
 import { useEffect, useRef, useState } from 'react';
 import type { Comparison,ComparisonAnalysis,ComparisonCost,ComparisonMeasurement,ComparisonProgress,
   ComparisonReviewDraft } from '@harniqo/client/runtime';
@@ -35,7 +36,9 @@ export function Measurements({metric:m}:{metric:ComparisonMeasurement}) {
 }
 
 export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:Context,progress?:ComparisonProgress) {
-  const [analysis,setAnalysis]=useState<ComparisonAnalysis>();
+  const [loaded,setAnalysis]=useState<ComparisonAnalysis>();
+  const removed=useReportRemoved('comparison',saved.id);
+  const analysis=removed?undefined:loaded;
   const [issue,setIssue]=useState('');
   const [cursor,setCursor]=useState<string|null>(null);
   const [version,refresh]=useState(0);
@@ -44,7 +47,7 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
   const active=progress?.items.some(item=>!terminal(item));
   const reload=(next:string|null)=>{setCursor(next);refresh(v=>v+1);};
   useEffect(()=>{
-    if(!signature) return;
+    if(!signature||removed) return;
     let live=true,timer:number|undefined,loading=false;
     async function read(){
       if(loading||!live) return;
@@ -55,7 +58,13 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
         const res=await window.harniqo.comparison(deploymentId,{action:'analysis',id,cursor});
         if(!live) return;
         if(!res.ok) {
-          if(['access_denied','sign_in_required','history_not_found'].includes(res.error)) {
+          if(res.error==='history_not_found') {
+            setAnalysis(undefined);
+            setIssue('比较报告已清理或不可读取。');
+            live=false;
+            return;
+          }
+          if(['access_denied','sign_in_required'].includes(res.error)) {
             live=false;
             denied();
             return;
@@ -75,11 +84,12 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
     void read();
     window.addEventListener('online',read);
     return ()=>{live=false;window.clearTimeout(timer);window.removeEventListener('online',read);};
-  },[id,deploymentId,signature,version,cursor,active]);
+  },[id,deploymentId,signature,version,cursor,active,removed]);
 
   const history=signature && <section className="comparison-reviews" aria-label="标注与选择记录">
     <h4>标注与选择记录</h4>
-    {issue && <p role="alert">{issue} 已显示的指标和记录可能过期。</p>}
+    {removed&&<p role="status">比较报告和人工标注已清理。</p>}
+    {!removed&&issue&&<p role="alert">{issue}{analysis&&' 已显示的指标和记录可能过期。'}</p>}
     {analysis && <>
       <small>指标更新于 {new Date(analysis.measured_at).toLocaleString()} · 仅适用于本次任务与配置</small>
       <details><summary>如何计算指标</summary>

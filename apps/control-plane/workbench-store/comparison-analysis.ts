@@ -17,7 +17,7 @@ export function comparisonAnalysis(db:Kysely<unknown>,scope:ProjectPrincipal,id:
       FROM harniqo.comparisons c JOIN harniqo.project_memberships m USING(organization_id,project_id)
       WHERE (c.organization_id,c.project_id,c.id,m.principal_id)=(${org},${pid},${id},${actor}) AND m.can_read`.execute(tx);
     const info=result.rows[0];
-    if(!info) throw new RunStoreError('NOT_FOUND');
+    if(!info?.metrics) throw new RunStoreError('NOT_FOUND');
     const {rows}=await sql<ComparisonReview>`SELECT ${fields} FROM harniqo.comparison_reviews
       WHERE (organization_id,project_id,comparison_id)=(${org},${pid},${id})
         AND (${cursor}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM harniqo.comparison_reviews
