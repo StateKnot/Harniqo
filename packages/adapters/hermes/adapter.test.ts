@@ -191,7 +191,7 @@ test('rejects deleted IDs, conflicting run identities, plaintext remote origins 
     { status: 200, data: { run_id: nativeRunId, session_id: 'unrelated', status: 'running' } },
     { status: 307, data: { message: 'private diagnostics' } },
   );
-  assert.throws(() => new HermesAdapter({ origin: 'http://192.168.2.11:10010', token: 'synthetic' }), { code: 'invalid_origin' });
+  assert.throws(() => new HermesAdapter({ origin: 'http://192.0.2.42:10010', token: 'synthetic' }), { code: 'invalid_origin' });
   assert.throws(() => new HermesAdapter({ origin: 'https://example.test/../', token: 'synthetic' }), { code: 'invalid_origin' });
   await assert.rejects(adapter.attach(nativeSessionId), { code: 'conflict', status: 409, message: 'conflict' });
   await assert.rejects(adapter.inspect(nativeRunId, nativeSessionId), { code: 'identity_mismatch', status: 200 });

@@ -8,7 +8,7 @@ Use the pinned Linux Node executable, repository, installed workspace dependenci
 
 1. Load the pinned Hermes image from its archive under the deployment's `images/` directory. Use its immutable Docker image ID for the configuration option. The materializer invokes `docker container create --pull never`. Provide the full ID of a provisioned Docker network with the approved model egress policy.
 2. Reserve two independent loopback TCP ports per slot in 10000–10100, excluding SSH port 10023 and all other service listeners. Docker publishes the native API to the first port. The connector listens with mTLS on the second port. Keep assignments exclusive across profiles on this host.
-3. Mount one empty, dedicated block-backed filesystem for each slot. The block device's byte size must equal the option's `disk_mib × 1048576`. For example, an 8192 MiB slot can use a private 8 GiB loop image under `/home/ubuntu/design/images/managed/`, formatted as ext4, mounted persistently at the slot's `storageRoot`. Choose filesystem ownership and mount options for the deployment host. The mounted root must be owned by the service account with mode 0700. Mount it before the daemon starts at boot. A slot contains a single instance's HOME and Workspace. The driver checks the exact mountpoint, block size, filesystem UUID, identity and usable capacity on prepare and cleanup. Missing storage must be remounted with the same filesystem before recovery.
+3. Mount one empty, dedicated block-backed filesystem for each slot. The block device's byte size must equal the option's `disk_mib × 1048576`. For example, an 8192 MiB slot can use a private 8 GiB loop image under `/srv/harniqo/images/managed/`, formatted as ext4, mounted persistently at the slot's `storageRoot`. Choose filesystem ownership and mount options for the deployment host. The mounted root must be owned by the service account with mode 0700. Mount it before the daemon starts at boot. A slot contains a single instance's HOME and Workspace. The driver checks the exact mountpoint, block size, filesystem UUID, identity and usable capacity on prepare and cleanup. Missing storage must be remounted with the same filesystem before recovery.
 4. Prepare an owner-only durable `stateRoot` (0700), outside the slot mounts. Use one shared state root per host pool. Keep this state with its corresponding slot volumes and database during backups and restoration. It contains the host lock, per-preparation identity records, ledgers, config, native tokens, unit files and cleanup tombstones. Do not reuse a slot name for another mount or change its ports while its preparation exists.
 5. Provision the current control worker's client certificate/key, a connector server certificate/key for each slot, and their CA trust bundle. The server certificate must verify for `127.0.0.1`. The connector pins the controller certificate fingerprint and the worker validates the server with the configured CA. Keep private keys 0600, owned by the service account. Follow the [connector TLS and state requirements](../../apps/runner/hermes-connector/README.md).
 6. Prepare the private reference directory from the [workbench configuration binding guide](README.md#bind-a-published-hermes-configuration-to-a-private-session). The model endpoint lives in `endpoints/<endpoint_ref>/base-url`, the key in `secrets/<secret_ref>`, and the approved adapter SHA-256 in `adapters/<adapter_release_id>`. The endpoint directory is 0700; reference files are 0600. The driver materializes the matching option model file beside `base-url` and validates the frozen configuration digest. The server receives only UUID references.
@@ -20,24 +20,24 @@ An example target profile follows. Replace the IDs, network ID and filesystem pa
   "organizationId": "00000000-0000-4000-8000-000000000001",
   "projectId": "00000000-0000-4000-8000-000000000002",
   "executionTargetId": "00000000-0000-4000-8000-000000000003",
-  "stateRoot": "/home/ubuntu/design/.private/managed-host",
-  "referenceDirectory": "/home/ubuntu/design/.private/runtime-references",
+  "stateRoot": "/srv/harniqo/.private/managed-host",
+  "referenceDirectory": "/srv/harniqo/.private/runtime-references",
   "networkId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "caFile": "/home/ubuntu/design/.private/workbench/tls/ca.pem",
-  "controllerCertFile": "/home/ubuntu/design/.private/workbench/tls/worker.pem",
-  "controllerKeyFile": "/home/ubuntu/design/.private/workbench/tls/worker.key",
+  "caFile": "/srv/harniqo/.private/workbench/tls/ca.pem",
+  "controllerCertFile": "/srv/harniqo/.private/workbench/tls/worker.pem",
+  "controllerKeyFile": "/srv/harniqo/.private/workbench/tls/worker.key",
   "slots": [{
     "name": "hermes-a",
-    "storageRoot": "/home/ubuntu/design/.state/managed-slots/a",
+    "storageRoot": "/srv/harniqo/.state/managed-slots/a",
     "nativePort": 10060,
     "connectorPort": 10061,
-    "serverCertFile": "/home/ubuntu/design/.private/workbench/tls/connector-a.pem",
-    "serverKeyFile": "/home/ubuntu/design/.private/workbench/tls/connector-a.key"
+    "serverCertFile": "/srv/harniqo/.private/workbench/tls/connector-a.pem",
+    "serverKeyFile": "/srv/harniqo/.private/workbench/tls/connector-a.key"
   }]
 }
 ```
 
-Verify capacity with `findmnt -M /home/ubuntu/design/.state/managed-slots/a -o TARGET,UUID,MAJ:MIN`. The mount must have a filesystem UUID and a block device visible in `/sys/dev/block`. Preserve the service account's regular `XDG_RUNTIME_DIR` and user D-Bus environment when supervising the daemon.
+Verify capacity with `findmnt -M /srv/harniqo/.state/managed-slots/a -o TARGET,UUID,MAJ:MIN`. The mount must have a filesystem UUID and a block device visible in `/sys/dev/block`. Preserve the service account's regular `XDG_RUNTIME_DIR` and user D-Bus environment when supervising the daemon.
 
 ## Prepare and recover
 
