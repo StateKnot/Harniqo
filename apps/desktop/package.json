@@ -18,6 +18,8 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/*.test.js",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
+    "release:macos": "node scripts/macos-release.mjs",
+    "test:macos-release": "node --test scripts/test-macos-release.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

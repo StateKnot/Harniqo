@@ -45,6 +45,7 @@ def sha(path):
 
 
 def build():
+    check(not os.environ.get('HARNIQO_RELEASE_STAGE'), 'unexpected release stage')
     os_info = platform.freedesktop_os_release()
     check(os_info['ID']=='ubuntu' and os_info['VERSION_ID']=='24.04' and
           platform.machine()=='x86_64' and command('dpkg','--print-architecture')=='amd64',

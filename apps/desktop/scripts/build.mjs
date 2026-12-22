@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { buildPreview } from './build-preview.mjs';
+import { buildPaths } from './build-paths.mjs';
 
 const require = createRequire(import.meta.url);
 const appDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,10 +42,17 @@ for (const filename of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
 const sourceFiles = {};
 for (const input of inputs.sort()) sourceFiles[path.relative(repository, input).split(path.sep).join('/')] = createHash('sha256').update(await readFile(input)).digest('hex');
 const sourceInputHash = createHash('sha256').update(JSON.stringify(sourceFiles)).digest('hex');
-const info = { appId: 'org.harniqo.desktop', appName: 'Harniqo', version: pkg.version, sourceCommit, sourceDirty, sourceInputHash };
-const output = path.join(appDirectory, 'dist');
-await rm(output, { recursive: true, force: true });
-execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', 'tsconfig.main.json'], { cwd: appDirectory, stdio: 'inherit' });
+const info = {
+  ...(process.env.HARNIQO_RELEASE_STAGE && process.platform === 'darwin' && { packageFormat: 'pkg' }),
+  appId: 'org.harniqo.desktop', appName: 'Harniqo', version: pkg.version, sourceCommit, sourceDirty, sourceInputHash,
+};
+const { dist: output } = await buildPaths();
+if (process.env.HARNIQO_RELEASE_STAGE) {
+  await mkdir(output);
+} else {
+  await rm(output, { recursive: true, force: true });
+}
+execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', 'tsconfig.main.json', '--outDir', output], { cwd: appDirectory, stdio: 'inherit' });
 await build({
   configFile: false,
   root: appDirectory,

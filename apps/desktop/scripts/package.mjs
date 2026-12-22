@@ -4,24 +4,25 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
+import { buildPaths } from './build-paths.mjs';
 
 const require = createRequire(import.meta.url);
 const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (process.version !== 'v24.22.1') throw new Error('Packaging requires pinned Node.js 24.22.1');
-const build = JSON.parse(await readFile(path.join(directory, 'dist/build-info.json'), 'utf8'));
+const { dist, artifacts } = await buildPaths();
+const build = JSON.parse(await readFile(path.join(dist, 'build-info.json'), 'utf8'));
 const pkg = JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8'));
 if (pkg.version !== build.version) throw new Error('Build version is stale; rebuild before packaging');
-const sources = JSON.parse(await readFile(path.join(directory, 'dist/source-inputs.json'), 'utf8'));
+const sources = JSON.parse(await readFile(path.join(dist, 'source-inputs.json'), 'utf8'));
 for (const [relative, expected] of Object.entries(sources.files)) {
   const actual = createHash('sha256').update(await readFile(path.resolve(directory, '../..', relative))).digest('hex');
   if (actual !== expected) throw new Error(`Build input changed; rebuild before packaging: ${relative}`);
 }
-const artifacts = path.join(directory, 'artifacts');
 const stage = path.join(artifacts, 'stage');
 await rm(path.join(artifacts, 'package.json'), { force: true });
 await rm(stage, { recursive: true, force: true });
 await mkdir(stage, { recursive: true });
-await cp(path.join(directory, 'dist'), path.join(stage, 'dist'), { recursive: true });
+await cp(dist, path.join(stage, 'dist'), { recursive: true });
 await cp(path.resolve(directory, '../../LICENSE'), path.join(stage, 'LICENSE'));
 await writeFile(path.join(stage, 'package.json'), JSON.stringify({ name: pkg.name, productName: build.appName, version: pkg.version, description: pkg.description, author: pkg.author, license: pkg.license, type: 'commonjs', main: pkg.main }, null, 2) + '\n');
 let licenses = 'Bundled JavaScript dependencies. Electron and Chromium notices are also included by Electron in the application bundle.\n';
