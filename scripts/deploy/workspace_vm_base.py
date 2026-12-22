@@ -44,7 +44,7 @@ RUNTIME = (
       ('event-protocol','file-protocol','index','protocol')),
     *(f'apps/runner/hermes-connector/{name}.ts' for name in
       ('configuration','deadline','deadline-main','docker-authority','events','files','index','journal',
-       'main','persistent','workspace-credential')),
+       'main','output-credentials','persistent','workspace-credential')),
 )
 
 

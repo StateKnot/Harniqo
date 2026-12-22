@@ -8,7 +8,7 @@ import { OutputApprovals } from './approvals.ts';
 import type { HermesApproval, HermesCompletedRun, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
 import { hash, list, object, OpenCodeServer, sessionId, uuid, workspace, type Json, type ServerOptions } from './server.ts';
 
-type Options=ServerOptions & {stateDirectory:string;nativeSessionId:string;workspaceDirectory?:string};
+type Options=ServerOptions & {sensitive?:(text:string)=>boolean;stateDirectory:string;nativeSessionId:string;workspaceDirectory?:string};
 type Turn={id:string;message:string;prompt:string;accepted:number;outcome:string|null};
 const attemptId=(key:string)=>{
   if (!uuid.test(key)) throw Error('opencode_invalid_attempt');
@@ -71,6 +71,7 @@ function metering(assistants:Json[]) {
 
 export class OpenCodeAdapter {
   readonly #server:OpenCodeServer;
+  readonly #sensitive:Options['sensitive'];
   readonly #session:string;
   readonly #events:MessageEvents;
   readonly #approvals?:OutputApprovals;
@@ -81,8 +82,9 @@ export class OpenCodeAdapter {
     this.#server=new OpenCodeServer(options);
     this.#session=options.nativeSessionId;
     this.#db=ledger(options.stateDirectory,hash(this.#server.owner+this.#session));
-    this.#events=new MessageEvents(this.#db);
-    if (options.outputApproval) this.#approvals=new OutputApprovals(this.#db,this.#server,options.workspaceDirectory!);
+    this.#sensitive=options.sensitive;
+    this.#events=new MessageEvents(this.#db,options.sensitive);
+    if (options.outputApproval) this.#approvals=new OutputApprovals(this.#db,this.#server,options.workspaceDirectory!,options.sensitive);
   }
   get model() {return this.#server.model;}
   #check(id:string) {
@@ -263,6 +265,7 @@ export class OpenCodeAdapter {
     if (!output.trim() || !output.isWellFormed() || output.includes('\0') || Buffer.byteLength(output)>262144) {
       return this.#save({...identity,status:'failed'});
     }
+    if (this.#sensitive?.(output)) return this.#save({...identity,status:'failed',model:this.model,...metering(assistants)});
     return this.#save({...identity,status:'completed',output,model:this.model,...metering(assistants)});
   }
   followEvents(id:string,after:number|null,signal=AbortSignal.timeout(8000),onOpen?:()=>void) {

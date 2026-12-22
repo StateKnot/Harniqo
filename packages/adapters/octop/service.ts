@@ -77,11 +77,12 @@ function cursor(lines:Line[]) {
 }
 export const emptyThread=cursor([]);
 export const promptDigest=(input:string)=>createHash('sha256').update(input.trim()).digest('hex');
-function answerFor(after:Line[],expected:string,prompt:string,model:string) {
+function answerFor(after:Line[],expected:string,prompt:string,model:string,token:string) {
   const answer=after.at(-1);
   matchRequest(after.slice(0,-1),expected,prompt);
   if (answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
       || answer.text.includes('\0') || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
+  if (answer.text.includes(token)) denied();
   const index=after.findLastIndex(l=>l.role==='user');
   const prior=new Set(after.slice(0,index).map(l=>l.call));
   const turn=after.slice(index);
@@ -233,8 +234,9 @@ export class OctopService {
   // Called only with a durable model-checked completion receipt. History alone
   // has no trustworthy model identity and must not establish success.
   async recoverReply(thread:string,expected:string,prompt:string,signal:AbortSignal) {
-    const lines=await this.#history(thread,await this.#authorize(signal),signal);
-    return answerFor(lines,expected,prompt,this.#expert.model);
+    const token=await this.#authorize(signal);
+    const lines=await this.#history(thread,token,signal);
+    return answerFor(lines,expected,prompt,this.#expert.model,token);
   }
   async command(thread:string,expected:string,input:string,signal:AbortSignal,observer?:TurnObserver) {
     if (!input.trim() || !input.isWellFormed() || input.includes('\0') || Buffer.byteLength(input)>65536) throw invalid();
@@ -247,7 +249,7 @@ export class OctopService {
       ...(this.#expert.outputApproval?{conversation_mode:'craft',hitl_policy:{mode:'ask',tools:[]}}:{conversation_mode:'ask'}),
       reasoning_mode:'disabled'},signal,observer);
     const after=await this.#history(thread,token,AbortSignal.any([signal,AbortSignal.timeout(8000)]),before.length);
-    return answerFor(after,expected,promptDigest(input),model);
+    return answerFor(after,expected,promptDigest(input),model,token);
   }
   async pending(thread:string,expected:string,prompt:string,signal:AbortSignal) {
     if (!this.#expert.outputApproval) throw invalid();

@@ -9,7 +9,7 @@ import { OctopApprovals } from './approvals.ts';
 import { emptyThread, OctopService, Pause, promptDigest } from './service.ts';
 import type { Scope } from '../opencode/server.ts';
 
-type Options={service:OctopService;thread:string;binding:Scope;stateDirectory:string;timeoutMs:number;workspaceDirectory?:string};
+type Options={sensitive?:(text:string)=>boolean;service:OctopService;thread:string;binding:Scope;stateDirectory:string;timeoutMs:number;workspaceDirectory?:string};
 type Turn={
   id:string; input:string; prompt:string; previous:string; next:string|null;
   meter:string|null; sent:number; confirmed:number; stopping:number; exited:number; outcome:string|null;
@@ -56,6 +56,7 @@ function openState(directory:string,owner:string) {
 export class OctopAdapter {
   readonly #db:DatabaseSync;
   readonly #service:OctopService;
+  readonly #sensitive:Options['sensitive'];
   readonly #thread:string;
   readonly #approvals?:OctopApprovals;
   get outputApproval() {return !!this.#approvals;}
@@ -74,9 +75,10 @@ export class OctopAdapter {
     this.#thread=thread;
     this.#timeout=timeoutMs;
     this.#service=service;
+    this.#sensitive=options.sensitive;
     this.nativeSessionId='octop:'+thread;
     this.#db=openState(options.stateDirectory,digest(JSON.stringify([...scope,b.instanceGeneration,service.identity,thread])));
-    if (options.workspaceDirectory) this.#approvals=new OctopApprovals(this.#db,options.workspaceDirectory);
+    if (options.workspaceDirectory) this.#approvals=new OctopApprovals(this.#db,options.workspaceDirectory,options.sensitive);
   }
   get identity() {return this.#service.identity;}
   #check(session:string) {
@@ -112,6 +114,10 @@ export class OctopAdapter {
     return {nativeSessionId};
   }
   #save(result:HermesRun,next?:string) {
+    if (result.status==='completed' && this.#sensitive?.(result.output)) {
+      const {output:_blocked,...rest}=result;
+      result={...rest,status:'failed'};
+    }
     this.#db.prepare('UPDATE turns SET outcome=?, next=? WHERE id=? AND stopping=0 AND outcome IS NULL')
       .run(JSON.stringify(result),next??null,result.nativeRunId);
   }

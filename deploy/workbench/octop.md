@@ -14,7 +14,7 @@
 | --- | --- |
 | `seed-input.json` | 完整的个人部署 seed，使用全新的部署、版本、运行实例、工作区和平台会话标识。设置 `profile.harness` 为 `octop`。线程由服务分配，不填 `octopThreadId`。如需文件，创建前设置 `profile.outputApproval` 为 `true`，纯文本部署省略该字段 |
 | `model.json` | `base_url` 为已批准的 HTTPS OpenAI 兼容前缀，`model` 为裸模型标识 |
-| `model-api-key` | 提供方密钥，仅用于初始化服务 |
+| `model-api-key` | 提供方密钥，用于初始化服务及连接器启动时的[输出检查](../../apps/runner/hermes-connector/README.md#credential-handling)。在专用目录保留 0600 文件，勿挂入容器 |
 | `deployment.json` | 仅含 `imageId`、`networkId`、`nativePort`、`connectorPort`。使用 [E36 完整服务镜像](../../research/octop-native-qualification.md) 和独立网桥的完整 ID。两个端口取 10000–10100 范围内的不同空闲端口，排除 10023 |
 | `ca.pem`、`connector.pem`、`connector.key`、`worker.pem`、`worker.key` | 同一 CA 签发的不同证书与对应私钥，连接器证书包含回环 IP SAN。CA 私钥不放在这里 |
 

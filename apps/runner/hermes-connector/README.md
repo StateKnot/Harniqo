@@ -47,6 +47,34 @@ Initialize the new empty state directory by calling `initializeConnectorState(di
 
 The real Linux no-model regression uses `HARNIQO_PERSISTENT_TEST_IMAGE` with the pinned Hermes image ID and runs `node --test apps/runner/hermes-connector/persistent.integration.ts`. It verifies two sequential container starts, original deadline preservation across supervisor restart, and rejection of another active or previous lease.
 
+## Credential handling
+
+The packaged connector loads the native token and the model credential used by
+the assigned runtime. A managed VM derives its own Attempt credential from the
+slot key and assignment. Direct Hermes uses the configured Secret reference or,
+for a standalone container, its exact read-only `/run/secrets/model-api-key`
+bind. Dedicated OpenClaw, OpenCode and Octop use the owner-only `model-api-key`
+next to the workspace. Keep these direct credentials available to the connector
+for the deployment lifetime. Rotate via a new deployment or reference after
+draining active writers. Replacing an active bind in place can leave a runtime
+using its previous key.
+
+The [output guard](output-credentials.ts) checks decoded native text and
+metadata before delivery, including split preview pages, approval filenames and
+verified replies. A blocked terminal output fails the task. A blocked preview
+stops that page, and a withheld partial row can be replayed from the same cursor.
+Artifact collection checks every chunk with overlap and rejects a contaminated
+manifest. Resumed reads also check surrounding bytes from frozen files.
+An approval cannot waive this check. Upgrade the controller, connector and VM
+runtime together so a stopped writer's file rejection reaches the controller.
+
+This protects against literal echoes of configured values, including the
+OpenCode Basic value. It cannot detect arbitrary transformations, encrypted
+archives, or secrets unrelated to this deployment. The native service retains
+its own history. Historic exports and previously published assets are unchanged.
+A task archive intentionally contains authorized business input and output.
+Use the redacted diagnostic preview when sharing a fault report.
+
 ## Verification
 
 The standalone entry point reads `HARNIQO_CONNECTOR_FILE` as an absolute path to an administrator-provisioned `0600` JSON file. Its exact fields are `assignment`, `expiresAt`, `containerId`, `imageId`, `nativeOrigin`, `nativeTokenFile`, `tls`, `controllerFingerprint256`, `stateDirectory`, `host` and `port`. `assignment` contains the full persisted assignment, `expiresAt` is the finite grant deadline in Unix milliseconds, and `tls` contains `keyFile`, `certFile` and `caFile` absolute paths. The native token and TLS private key must be caller-owned `0600` files. The listener uses the explicit IP address and an approved port in `10000–10100`, excluding SSH port `10023`.

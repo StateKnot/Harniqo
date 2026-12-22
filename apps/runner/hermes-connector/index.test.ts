@@ -16,7 +16,25 @@ import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts'
 import { Transcript, token, model, session as gatewaySession } from './openclaw.fixture.ts';
 import { ConnectorJournal } from './journal.ts';
 import { HermesAdapter, HermesAdapterError } from '../../../packages/adapters/hermes/adapter.ts';
+import { outputGuard, protectPage } from './output-credentials.ts';
 import { readNativeEventPage } from './events.ts';
+
+test('native events withhold split credential rows across replay cursors',()=>{
+  const secrets=['secret-value'];
+  const safe={seq:0,text:'ordinary text'};
+  const part={seq:1,text:'echo: secr'};
+  const tool={seq:2,start:{name:'lookup',id:'call'}};
+  for (const state of ['more','idle','unavailable','truncated'] as const) {
+    assert.deepEqual(protectPage({events:[safe,part,tool],state},secrets),{state,events:[safe]});
+  }
+  assert.deepEqual(protectPage({events:[part,tool,{seq:3,text:'et-value'}],state:'closed'},secrets),
+    {state:'unavailable',events:[]});
+  assert.deepEqual(protectPage({events:[{seq:0,start:{name:'lookup',id:secrets[0]!}}],state:'closed'},secrets),
+    {state:'unavailable',events:[]});
+  const clean={events:[part,tool,{seq:3,text:'et ingredient'}],state:'closed' as const};
+  assert.deepEqual(protectPage(clean,secrets),clean);
+  assert.deepEqual(protectPage({events:[part],state:'more'},secrets),{state:'unavailable',events:[]});
+});
 
 test('native page reading bounds rows, escaped bytes and observation time, and preserves gaps after a prefix', async () => {
   const id = 'run_' + 'a'.repeat(32);
@@ -73,6 +91,12 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     harnessReleaseId: randomUUID(), platformEpoch: randomUUID(), instanceGeneration: 1,
     leaseGeneration: 1, nativeSessionId: 'harniqo_' + randomUUID(),
   };
+  const guarded=outputGuard('native-marker',Buffer.alloc(32,42),false);
+  const scoped={...identity,configurationSha256:'1'.repeat(64)};
+  const permit=guarded.secrets(scoped).at(-1)!;
+  assert.notEqual(permit,guarded.secrets({...scoped,leaseGeneration:2}).at(-1));
+  assert.equal(protectPage({events:[{seq:0,text:permit}],state:'closed'},guarded.secrets(scoped)).state,'unavailable');
+  assert.ok(outputGuard('native-marker','provider-marker',true).sensitive(Buffer.from('opencode:native-marker').toString('base64')));
   const { runId: _run, commandId: _command, attemptId: _attempt, leaseGeneration: _lease,
     nativeSessionId: _session, ...binding } = identity;
   let available = true;
@@ -280,7 +304,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     let nativeCancelled = false;
     const metering = { input: 17, output: 3, total: 20 };
     const stopProfile: HermesConnectorOptions = {
-      ...profile, stateDirectory: stopState,
+      ...profile, stateDirectory: stopState, outputSecrets:outputGuard('native-marker','provider-marker',false).secrets,
       authority: {
         async authorize() { authorizations++; return executionAllowed && nativeRunning ? { expiresAt: executionExpiresAt } : null; },
         async authorizeInteraction() { return executionAllowed ? { expiresAt: executionExpiresAt } : null; },
@@ -475,9 +499,30 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     if (observed.status !== 'completed') assert.fail('missing reply is not cancellation');
     assert.equal(await missingReply.hermes.readReply(observed, signal), undefined);
     assert.ok(await missingReply.confirmTerminal(thirdNativeId, signal));
+    // The connector must never persist or replay a credential-bearing native output.
+    const blockedIdentity={...missingReplyIdentity,runId:randomUUID(),commandId:randomUUID(),
+      attemptId:randomUUID(),leaseGeneration:4};
+    const blockedId='run_'+'e'.repeat(32);
+    nativeRunning=true;
+    executionAllowed=true;
+    stopProfile.hermes.start=async()=>({nativeRunId:blockedId,replayed:false});
+    stopProfile.hermes.inspect=async(nativeRunId,nativeSessionId)=>({nativeRunId,nativeSessionId,
+      status:'completed',output:'result: provider-marker',tokens:metering});
+    const blocked=await open(blockedIdentity,signal);
+    assert.ok(blocked);
+    await blocked.hermes.attach(blockedIdentity.nativeSessionId,undefined,signal);
+    await blocked.hermes.start({...payload,idempotencyKey:blockedIdentity.attemptId},signal);
+    const refused=await blocked.hermes.inspect(blockedId,blockedIdentity.nativeSessionId,signal);
+    assert.deepEqual(refused,{nativeRunId:blockedId,nativeSessionId:blockedIdentity.nativeSessionId,
+      status:'failed',tokens:metering});
+    assert.ok(await blocked.confirmTerminal(blockedId,signal));
+    await running!.close();
+    const checkedJournal=new ConnectorJournal(stopState);
+    try { assert.ok(!JSON.stringify(checkedJournal.read(blockedIdentity)).includes('provider-marker')); }
+    finally { checkedJournal.close(); }
+
     // Actual mTLS file operations bind a dynamic frozen snapshot to this same
     // assignment and native start; artifacts remain readable after host stop.
-    await running!.close();
     const fileState = material('file-state'); const fileWorkspace = material('file-workspace');
     await mkdir(fileState, { mode: 0o700 }); await mkdir(fileWorkspace, { mode: 0o700 });
     initializeConnectorState(fileState);
@@ -486,7 +531,8 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const inputFile = { uploadId: randomUUID(), filename: 'input.txt', mediaType: 'text/plain', byteSize: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
     let sentText = ''; let fileStarts = 0; let dropFileAck = false;
-    const fileProfile: HermesConnectorOptions = { ...profile, stateDirectory: fileState, workspaceDirectory: fileWorkspace,
+    const fileProfile: HermesConnectorOptions = { ...profile, outputSecrets:outputGuard('native-marker','provider-marker',false).secrets,
+      stateDirectory: fileState, workspaceDirectory: fileWorkspace,
       authority: { async ready() { return true; }, async authorize() { return { expiresAt: Date.now() + 30_000 }; },
         async authorizeStop() { return { expiresAt: Date.now() + 30_000 }; },
         async requestStop() { return { nativeRunId, writerExited: true }; },
@@ -551,6 +597,25 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.deepEqual(await open.lookupStart(fileIdentity, requestSha256, signal), { nativeRunId });
     assert.equal(fileStarts, 1);
 
+    const exposed={...fileIdentity,runId:randomUUID(),commandId:randomUUID(),attemptId:randomUUID(),leaseGeneration:2};
+    const exposedId='run_'+'f'.repeat(32);
+    fileProfile.hermes.start=async()=>({nativeRunId:exposedId,replayed:false});
+    fileProfile.authority.requestStop=async()=>({nativeRunId:exposedId,writerExited:true,servedModel:'native-marker'});
+    const publishing=await open(exposed,signal);
+    assert.ok(publishing?.files);
+    await publishing.files.prepare({...manifest,files:[]},signal);
+    await publishing.files.seal(signal);
+    await publishing.hermes.attach(exposed.nativeSessionId,undefined,signal);
+    await publishing.hermes.start({...payload,idempotencyKey:exposed.attemptId},signal);
+    const observedOutput=await publishing.hermes.inspect(exposedId,exposed.nativeSessionId,signal);
+    if (observedOutput.status!=='completed') assert.fail();
+    await publishing.hermes.readReply(observedOutput,signal);
+    const leakedPath=join(fileWorkspace,'harniqo-run-'+exposed.attemptId,'outputs',output.uploadId);
+    await writeFile(leakedPath+'.data',bytes);
+    await writeFile(leakedPath+'.json',JSON.stringify({...output,filename:'provider-marker.txt'}));
+    assert.deepEqual(await publishing.confirmTerminal(exposedId,signal),{nativeRunId:exposedId,writerExited:true});
+    await assert.rejects(publishing.files.listArtifacts(signal),{message:'file_boundary'});
+    await assert.rejects(publishing.files.readArtifact(output.uploadId,0,signal));
   } finally {
     await running?.close();
     await rm(directory, { force: true, recursive: true });

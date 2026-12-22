@@ -18,7 +18,7 @@ function fixture(t:TestContext,approval=false) {
     runtimeInstanceId:randomUUID(),harnessReleaseId:randomUUID(),platformEpoch:randomUUID(),instanceGeneration:1};
   const gateway=new Transcript();
   if (approval) { gateway.approveOutputs=true; gateway.scopes.push('operator.approvals'); }
-  const options={stateDirectory,binding,model,...(approval?{outputApproval:true as const}:{}),origin:'http://127.0.0.1:10016',token,timeoutMs:90000,socket:gateway.create};
+  const options={sensitive:(text:string)=>text.includes('provider-marker'),stateDirectory,binding,model,...(approval?{outputApproval:true as const}:{}),origin:'http://127.0.0.1:10016',token,timeoutMs:90000,socket:gateway.create};
   const instances:OpenClawAdapter[]=[];
   const open=()=>{
     const adapter=new OpenClawAdapter(options);
@@ -164,6 +164,7 @@ test('approval is bound to exact attempt, content, one-shot decision and origina
   const client=open(), request=input();
   await client.attach(session);
   await client.start(request);
+  g.requireOutput('provider-marker.txt');
   const item=g.requireOutput();
   const foreign=g.requireOutput('other.txt');
   foreign.request.sessionKey='agent:main:harniqo-'+randomUUID();
@@ -325,4 +326,23 @@ test('only a linked terminal error can recover failure and a late result cannot 
   g.finish('late');
   client.writerExited(g.runId,session);
   assert.equal((await client.inspect(g.runId,session)).status,'cancelled');
+});
+
+test('OpenClaw drops a split echo before saving its full preview or terminal reply',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.chat('delta',1,{deltaText:'provider-'});
+  g.chat('delta',2,{deltaText:'marker'});
+  g.chat('final',3);
+  g.messages.push({role:'assistant',provider:'harniqo',model,content:[{type:'text',text:'provider-marker'}]});
+  g.active=false;
+  const result=await client.inspect(g.runId,session);
+  assert.equal(result.status,'failed');
+  client.close();
+  const restarted=open();
+  assert.deepEqual(await restarted.inspect(g.runId,session),result);
+  const page=await readNativeEventPage(restarted,g.runId,null,AbortSignal.timeout(1000));
+  assert.ok(!page.events.map(e=>e.text).join('').includes('provider-marker'));
 });

@@ -250,7 +250,8 @@ export function parseConnectorResponse<O extends ConnectorOperation>(request: {
   if (!sameAssignment(request.assignment, returned)) throw new HermesConnectorError('identity_mismatch');
   const result = connectorObject(response.result);
   if (!result) throw new HermesConnectorError('invalid_response');
-  if (request.operation==='list_artifacts' && ((harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))
+  if (request.operation==='list_artifacts' && ((!harness || harness==='hermes' || harness==='openclaw')
+    || (harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))
     || (harness==='octop' && octopSession.test(returned.nativeSessionId)))
     && exactKeys(result,['rejected']) && result.rejected==='file_boundary') throw new RejectedOutput('file_boundary');
   if (((harness==='opencode' && /^ses_[A-Za-z0-9]{26}$/u.test(returned.nativeSessionId))

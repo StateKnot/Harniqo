@@ -53,7 +53,9 @@ type Pending=ReturnType<typeof decode>;
 export class OctopApprovals {
   readonly #db:DatabaseSync;
   readonly #directory:string;
-  constructor(db:DatabaseSync,directory:string) {
+  readonly #sensitive:((text:string)=>boolean)|undefined;
+  constructor(db:DatabaseSync,directory:string,sensitive?:(text:string)=>boolean) {
+    this.#sensitive=sensitive;
     this.#db=db;
     this.#directory=directory;
     db.exec(`CREATE TABLE IF NOT EXISTS output_requests(
@@ -63,6 +65,7 @@ export class OctopApprovals {
   }
   pause(turn:string,value:unknown) {
     const {id,prompt}=decode(turn,value);
+    if (this.#sensitive?.(id) || this.#sensitive?.(prompt.filename)) refuse();
     if (this.#db.prepare('SELECT 1 FROM output_requests WHERE turn=? AND id=?').get(turn,id)) refuse();
     this.#db.prepare('INSERT INTO output_requests(turn,id,parameters) VALUES(?,?,?)').run(turn,id,prompt.parametersSha256);
   }

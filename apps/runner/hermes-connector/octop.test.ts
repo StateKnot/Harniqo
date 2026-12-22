@@ -79,7 +79,7 @@ for (const field of ['err','unbound','omit','broken','changed','served'] as cons
   });
 }
 
-async function runtime(t:TestContext,files=false) {
+async function runtime(t:TestContext,files=false,marker='fixture-credential') {
   const stateDirectory=realpathSync(mkdtempSync(join(tmpdir(),'octop-')));
   const server=await openOctopFixture(files?stateDirectory:undefined);
   t.after(server.close);
@@ -96,7 +96,7 @@ async function runtime(t:TestContext,files=false) {
   let client:OctopAdapter|undefined;
   function open(generation=1) {
     client?.close();
-    return client=new OctopAdapter({service:connect(),binding:{...binding,instanceGeneration:generation},
+    return client=new OctopAdapter({sensitive:text=>text.includes(marker),service:connect(),binding:{...binding,instanceGeneration:generation},
       thread,stateDirectory,timeoutMs:4000,...(files?{workspaceDirectory:stateDirectory}:{})});
   }
   async function observe(id:string) {
@@ -276,4 +276,16 @@ for (const mode of ['missing','conflict','unmatched']) test('Octop keeps usage u
   const result=await observe(nativeRunId);
   assert.equal(result.status,'completed');
   assert.equal(result.tokens,undefined);
+});
+
+test('Octop does not cache a reflected model key as a completed reply',async t=>{
+  const {open,input,observe}=await runtime(t,false,'reply-1');
+  const client=open();
+  await client.attach(input.nativeSessionId);
+  const {nativeRunId:id}=await client.start(input);
+  const result=await observe(id);
+  assert.equal(result.status,'failed');
+  assert.ok(!JSON.stringify(result).includes('reply-1'));
+  open();
+  assert.deepEqual(await observe(id),result);
 });

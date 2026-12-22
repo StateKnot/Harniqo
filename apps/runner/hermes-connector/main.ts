@@ -1,7 +1,10 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { outputGuard } from './output-credentials.ts';
 import { HermesAdapter } from '../../../packages/adapters/hermes/adapter.ts';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
 import { createDockerHermesAuthority, openHermesConnector } from './index.ts';
@@ -30,6 +33,17 @@ function record(value: unknown, keys: readonly string[]): Record<string, unknown
     throw new Error('invalid_connector_configuration');
   }
   return value as Record<string, unknown>;
+}
+
+// Standalone Hermes predates configuration profiles. Use the exact read-only
+// model bind of its pinned container, never a filename supplied by the guest.
+async function standaloneModelFile(containerId:string):Promise<string> {
+  if (!/^[0-9a-f]{64}$/u.test(containerId)) throw Error('invalid_container');
+  const {stdout}=await promisify(execFile)('/usr/bin/docker',['--host','unix:///var/run/docker.sock',
+    'container','inspect','--format','{{json .Mounts}}',containerId],{timeout:3000,maxBuffer:32768});
+  const mounts=JSON.parse(stdout).filter((m:{Destination:string})=>m.Destination==='/run/secrets/model-api-key');
+  if (mounts.length!==1 || mounts[0].Type!=='bind' || mounts[0].RW!==false) throw Error('missing_model_bind');
+  return mounts[0].Source;
 }
 
 async function start(): Promise<HermesConnector> {
@@ -74,17 +88,26 @@ async function start(): Promise<HermesConnector> {
     || !files.workspaceDirectory)) throw Error('invalid_opencode_profile');
   if (config.octop!==undefined && (configurationProfile || config.workspaceModelKeyFile!==undefined || config.openclawModel!==undefined
     || config.opencodeModel!==undefined || !files.workspaceDirectory)) throw Error('invalid_octop_profile');
+  const workspaceModelKey = config.workspaceModelKeyFile === undefined ? undefined
+    : await configFile(config.workspaceModelKeyFile, true, 32);
+  const modelFile=workspaceModelKey ? undefined : configurationProfile ?
+    join(configurationProfile.referenceDirectory,'secrets',configurationProfile.secretRef) :
+    (config.openclawModel || config.opencodeModel || config.octop) ? join(dirname(files.workspaceDirectory!),'model-api-key') :
+    await standaloneModelFile(config.containerId);
+  const modelCredential=workspaceModelKey ??
+    new TextDecoder('utf-8',{fatal:true}).decode(await configFile(modelFile,true,8192)).trim();
+  const {secrets,sensitive}=outputGuard(nativeToken,modelCredential,!!config.opencodeModel);
   const octop=config.octop===undefined?undefined:(await import('./octop-runtime.ts')).openOctopRuntime(config.octop,{
-    binding:config.binding as ConnectorBinding,stateDirectory:config.stateDirectory,origin:config.nativeOrigin,
+    sensitive,binding:config.binding as ConnectorBinding,stateDirectory:config.stateDirectory,origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true,...files}:{}),token:nativeToken,timeoutMs:config.runDeadlineMs as number,
   });
   const opencode = typeof config.opencodeModel === 'string' ? new (await import('../../../packages/adapters/opencode/adapter.ts')).OpenCodeAdapter({
-    binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    sensitive,binding:config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true,...files}:{}),
     password:nativeToken, model:config.opencodeModel, nativeSessionId:config.opencodeSessionId as string,
   }) : undefined;
   const openclaw = typeof config.openclawModel === 'string' ? new (await import('../../../packages/adapters/openclaw/adapter.ts')).OpenClawAdapter({
-    binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    sensitive,binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;
   const common = {
@@ -95,8 +118,6 @@ async function start(): Promise<HermesConnector> {
     containerId: config.containerId, imageId: config.imageId,
     nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
   };
-  const workspaceModelKey = config.workspaceModelKeyFile === undefined ? undefined
-    : await configFile(config.workspaceModelKeyFile, true, 32);
   const authority = persistent ? createPersistentDockerAuthority({
     ...common, ...(workspaceModelKey ? {workspaceModelKey} : {}), ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
     stateDirectory: config.stateDirectory,
@@ -112,7 +133,7 @@ async function start(): Promise<HermesConnector> {
   }
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
-    stateDirectory: config.stateDirectory, binding, authority, ...((octop || opencode) && !config.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    stateDirectory: config.stateDirectory, binding, authority, outputSecrets:secrets, ...((octop || opencode) && !config.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
     ...(octop ? {harness:'octop' as const} : {}),

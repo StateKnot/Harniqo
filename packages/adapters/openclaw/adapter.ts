@@ -13,7 +13,7 @@ type Binding = {
   deploymentRevisionId:string; configurationRevisionId:string; executionTargetId:string;
   runtimeInstanceId:string; harnessReleaseId:string; platformEpoch:string; instanceGeneration:number;
 };
-type Options = { binding:Binding; stateDirectory:string; origin:string; token:string; model:string;
+type Options = { sensitive?:(text:string)=>boolean; binding:Binding; stateDirectory:string; origin:string; token:string; model:string;
   timeoutMs:number; outputApproval?:true; socket?:SocketFactory };
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 
@@ -306,7 +306,7 @@ export class OpenClawAdapter {
     const chunk=payload.deltaText;
     const delta=payload.replace===true ? chunk.slice(prior.length) : chunk;
     if ((payload.replace===true && !chunk.startsWith(prior)) || !delta.isWellFormed() || delta.includes('\0')
-      || Buffer.byteLength(prior+delta)>256*1024 || Buffer.byteLength(delta)>65536) {
+      || this.#options.sensitive?.(prior+delta) || Buffer.byteLength(prior+delta)>256*1024 || Buffer.byteLength(delta)>65536) {
       this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(id);
       return;
     }
@@ -322,6 +322,7 @@ export class OpenClawAdapter {
     const {phase,toolCallId:call,name,isError,durationMs}=data as Json;
     if ((phase!=='start' && phase!=='result') || typeof call!=='string' || !/^[A-Za-z0-9_.:|-]{1,256}$/u.test(call)
       || typeof name!=='string' || !['read','write','harniqo_write_output'].includes(name)) return;
+    if (this.#options.sensitive?.(call)) return;
     const prior=this.#db.prepare('SELECT name,ts,upstream FROM tool_events WHERE turn=? AND call=? AND phase=?').get(id,call,'start');
     let elapsed:number|null=null;
     let error:number|null=null;
@@ -368,7 +369,7 @@ export class OpenClawAdapter {
       this.#db.prepare('UPDATE turns SET truncated=1 WHERE id=?').run(nativeRunId);
     }
     if (!row.terminal && this.#options.outputApproval) {
-      const request=await pendingOutput(this.#db,await this.#connect(signal),nativeRunId,nativeSessionId,signal);
+      const request=await pendingOutput(this.#db,await this.#connect(signal),nativeRunId,nativeSessionId,signal,this.#options.sensitive);
       const latest=this.#turn(nativeRunId,nativeSessionId);
       if (request && !latest.terminal && !latest.outcome) return {...identity,status:'waiting_for_approval',approval:request.prompt};
     }
@@ -388,9 +389,13 @@ export class OpenClawAdapter {
     }
     const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,String(current.prompt_sha));
     if (!terminal) return {...identity,status:'unknown'};
-    const result:HermesRun=terminal==='final'
+    let result:HermesRun=terminal==='final'
       ? {...identity,status:'completed',...completed(history.messages,this.model,String(current.prompt_sha),nativeRunId)}
       : {...identity,status:terminal==='aborted'?'cancelled':'failed'};
+    if (result.status==='completed' && this.#options.sensitive?.(result.output)) {
+      const {output:_blocked,...rest}=result;
+      result={...rest,status:'failed'};
+    }
     this.#db.prepare(`UPDATE turns SET outcome=?,terminal=?,truncated=CASE WHEN terminal IS NULL THEN 1 ELSE truncated END
       WHERE id=? AND outcome IS NULL`).run(JSON.stringify(result),terminal,nativeRunId);
     return JSON.parse(String(this.#turn(nativeRunId,nativeSessionId).outcome)) as HermesRun;
@@ -408,7 +413,7 @@ export class OpenClawAdapter {
     const turn=this.#turn(id,session);
     if (!this.outputApproval || turn.terminal || turn.outcome || !Number.isSafeInteger(deadline)
       || deadline<=Date.now() || deadline>Date.now()+45000) throw Error('gateway_approval_unavailable');
-    return decideOutput(this.#db,await this.#connect(signal),id,session,prompt,decision,deadline,signal);
+    return decideOutput(this.#db,await this.#connect(signal),id,session,prompt,decision,deadline,signal,this.#options.sensitive);
   }
 
   approvedFile(attempt:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {

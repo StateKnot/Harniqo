@@ -25,7 +25,7 @@ async function fixture(t:TestContext,approval=false) {
   const workspaceDirectory=join(stateDirectory,'workspace');
   const profile=approval?{outputApproval:true as const,workspaceDirectory}:{};
   if (approval) mkdirSync(join(workspaceDirectory,relative),{recursive:true});
-  const adapterOptions={...await server.listen(binding),nativeSessionId:server.id,stateDirectory,...profile};
+  const adapterOptions={sensitive:(text:string)=>text.includes('provider-marker'),...await server.listen(binding),nativeSessionId:server.id,stateDirectory,...profile};
   const signal=AbortSignal.timeout(10000);
   let client:OpenCodeAdapter|undefined;
   t.after(()=>{client?.close();server.close();rmSync(stateDirectory,{recursive:true,force:true});});
@@ -214,4 +214,18 @@ test('definitive HTTP refusal fences the old attempt but permits an explicit new
   await assert.rejects(next.start(input),/unconfirmed/u);
   await next.start({...input,idempotencyKey:randomUUID()});
   assert.equal(server.prompts.length,1);
+});
+
+test('OpenCode blocks reflected credentials before saving events and terminal output',async t=>{
+  const {api,server,signal,input,open}=await fixture(t);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  server.finish('response: provider-marker',5);
+  const result=await client.inspect(id,server.id);
+  assert.equal(result.status,'failed');
+  assert.ok(!JSON.stringify(result).includes('provider-marker'));
+  const restarted=open();
+  assert.deepEqual(await restarted.inspect(id,server.id),result);
+  const stream=restarted.followEvents(id,null,signal);
+  await assert.rejects(stream.next(),{code:'event_gap'});
 });

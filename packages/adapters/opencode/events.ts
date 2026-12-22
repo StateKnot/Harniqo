@@ -7,7 +7,9 @@ import { hash, object, type Json } from './server.ts';
 // remains readable after reconnect; the global SSE channel mixes Sessions.
 export class MessageEvents {
   readonly #db:DatabaseSync;
-  constructor(db:DatabaseSync) {
+  readonly #sensitive:((text:string)=>boolean)|undefined;
+  constructor(db:DatabaseSync,sensitive?:(text:string)=>boolean) {
+    this.#sensitive=sensitive;
     this.#db=db;
     db.exec(`CREATE TABLE IF NOT EXISTS observations(
       turn TEXT NOT NULL REFERENCES turns(id), part TEXT NOT NULL, length INTEGER NOT NULL, digest TEXT NOT NULL,
@@ -30,11 +32,17 @@ export class MessageEvents {
     db.exec('BEGIN IMMEDIATE');
     try {
       const seen=new Set<string>();
+      if (this.#sensitive) {
+        const text=replies.flatMap(({parts})=>parts.filter(p=>p.type==='text' && !p.synthetic && !p.ignored &&
+          typeof p.text==='string').map(p=>p.text)).join('');
+        if (this.#sensitive(text)) return gap();
+      }
       for (const {info,parts} of replies) for (const p of parts) {
         if (p.type!=='tool' && (p.type!=='text' || p.synthetic || p.ignored)) continue;
         if (typeof p.id!=='string' || !p.id || seen.has(p.id)) return gap();
         seen.add(p.id);
         const key=JSON.stringify([info.id,p.id,p.type]);
+        if (this.#sensitive?.(key)) return gap();
         const prior=lookup.get(turn,key),length=Number(prior?.length??0);
         if (p.type==='text') {
           const text=p.text;
@@ -49,7 +57,7 @@ export class MessageEvents {
         if (!p.state || typeof p.state!=='object' || Array.isArray(p.state)) return gap();
         const state=object(p.state);
         if (state.status==='pending') continue;
-        if (typeof p.callID!=='string' || !/^[a-zA-Z0-9_.:-]{1,256}$/u.test(p.callID)
+        if (typeof p.callID!=='string' || this.#sensitive?.(p.callID) || !/^[a-zA-Z0-9_.:-]{1,256}$/u.test(p.callID)
           || typeof p.tool!=='string' || !/^[a-zA-Z0-9_.:-]{1,128}$/u.test(p.tool)) return gap();
         const tool={tool_call_id:p.callID,tool:p.tool};
         const fingerprint=hash(JSON.stringify(tool));

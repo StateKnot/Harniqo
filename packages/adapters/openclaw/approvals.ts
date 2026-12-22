@@ -32,11 +32,11 @@ function decode(row:unknown,turn:string,session:string) {
   return {id,prompt,expiresAtMs,fingerprint:digest(JSON.stringify([createdAtMs,expiresAtMs,session,r.toolCallId,raw]))};
 }
 
-export async function pendingOutput(db:DatabaseSync,rpc:Gateway,turn:string,session:string,signal:AbortSignal) {
+export async function pendingOutput(db:DatabaseSync,rpc:Gateway,turn:string,session:string,signal:AbortSignal,sensitive?:(text:string)=>boolean) {
   const {pending}=await rpc.request('plugin.approval.list',{},signal);
   for (const row of pending as unknown[]) {
     const item=decode(row,turn,session);
-    if (!item) continue;
+    if (!item || sensitive?.(item.prompt.filename) || sensitive?.(item.id)) continue;
     const {id,prompt,fingerprint}=item;
     db.prepare('INSERT OR IGNORE INTO output_requests(id,turn,fingerprint,filename,parameters) VALUES(?,?,?,?,?)')
       .run(id,turn,fingerprint,prompt.filename,prompt.parametersSha256);
@@ -47,8 +47,8 @@ export async function pendingOutput(db:DatabaseSync,rpc:Gateway,turn:string,sess
 }
 
 export async function decideOutput(db:DatabaseSync,rpc:Gateway,turn:string,session:string,expected:HermesApproval,
-  decision:'allow'|'deny',deadline:number,signal:AbortSignal) {
-  const current=await pendingOutput(db,rpc,turn,session,signal);
+  decision:'allow'|'deny',deadline:number,signal:AbortSignal,sensitive?:(text:string)=>boolean) {
+  const current=await pendingOutput(db,rpc,turn,session,signal,sensitive);
   if (!current || !isDeepStrictEqual(current.prompt,expected) || !['allow','deny'].includes(decision)) {
     throw Error('gateway_approval_mismatch');
   }

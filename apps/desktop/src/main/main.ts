@@ -23,7 +23,7 @@ import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '..
 import { CredentialStore, DesktopLogin } from './login-session';
 import { signIn } from './oidc';
 import type { LoginMetadata } from './oidc';
-import { APP_URL, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
+import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
 import { suggestedDownload } from './files';
 import { createPreviewer } from './preview';
 import { inspectNativeWindow } from './smoke';
@@ -56,13 +56,13 @@ let signingOut = false;
 let smokeFinished = false;
 const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 250_000
   : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
-const smokeTimer = smoke ? setTimeout(() => finishSmoke(new Error('NATIVE_SMOKE_TIMEOUT')), smokeTimeout) : undefined;
+const smokeTimer = smoke ? setTimeout(() => finishSmoke(new SmokeFailure('NATIVE_SMOKE_TIMEOUT')), smokeTimeout) : undefined;
 
 function finishSmoke(error?: Error, receipt?: object): void {
   if (smokeFinished) return;
   smokeFinished = true;
   if (smokeTimer) clearTimeout(smokeTimer);
-  process.stdout.write(`HARNIQO_SMOKE_RESULT=${JSON.stringify(error ? { schemaVersion: 1, status: 'failed', error: error.message } : receipt)}\n`, () => app.exit(error ? 1 : 0));
+  process.stdout.write(`HARNIQO_SMOKE_RESULT=${JSON.stringify(error ? { schemaVersion: 1, status: 'failed', error: smokeErrorCode(error) } : receipt)}\n`, () => app.exit(error ? 1 : 0));
 }
 
 async function configureAssets(): Promise<void> {
@@ -679,9 +679,9 @@ function createWindow(): void {
   current.webContents.on('will-frame-navigate', (event) => event.preventDefault());
   current.webContents.on('will-redirect', (event) => event.preventDefault());
   current.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  current.webContents.on('preload-error', (_event, _preload, error) => smoke ? finishSmoke(new Error(`PRELOAD_FAILED: ${error.message}`)) : console.error('Harniqo preload failed', error.message));
-  current.webContents.on('render-process-gone', (_event, details) => smoke ? finishSmoke(new Error(`RENDERER_GONE: ${details.reason}`)) : (closeWorkbench(), app.exit(1)));
-  current.webContents.on('did-fail-load', (_event, code) => { if (smoke) finishSmoke(new Error(`RENDERER_LOAD_FAILED: ${code}`)); });
+  current.webContents.on('preload-error', () => smoke ? finishSmoke(new SmokeFailure('PRELOAD_FAILED')) : console.error('Harniqo preload failed'));
+  current.webContents.on('render-process-gone', () => smoke ? finishSmoke(new SmokeFailure('RENDERER_GONE')) : (closeWorkbench(), app.exit(1)));
+  current.webContents.on('did-fail-load', (_event, code) => { if (smoke) finishSmoke(new SmokeFailure(`RENDERER_LOAD_FAILED: ${code}`)); });
   if (!smoke) current.once('ready-to-show', () => current.show());
   current.on('closed', () => {
     if (window !== current) return;
@@ -694,8 +694,8 @@ function createWindow(): void {
   if (smoke) current.webContents.once('did-finish-load', () => {
     void inspectNativeWindow(current, runtime, process.env['HARNIQO_SMOKE_EXPECT_PACKAGED'] === '1').then((receipt) => finishSmoke(undefined, receipt), (error: unknown) => finishSmoke(error instanceof Error ? error : new Error('NATIVE_SMOKE_FAILED')));
   });
-  void current.loadURL(APP_URL).catch((error: unknown) => {
-    if (smoke) finishSmoke(error instanceof Error ? error : new Error('RENDERER_LOAD_FAILED'));
+  void current.loadURL(APP_URL).catch(() => {
+    if (smoke) finishSmoke(new SmokeFailure('RENDERER_LOAD_FAILED'));
     else { console.error('Harniqo could not load its local assets'); app.exit(1); }
   });
 }
@@ -703,11 +703,11 @@ function createWindow(): void {
 if (!smoke && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
-  void app.whenReady().then(async () => { await configureAssets(); createWindow(); }).catch((error: unknown) => {
-    if (smoke) finishSmoke(error instanceof Error ? error : new Error('STARTUP_FAILED'));
-    else { console.error('Harniqo startup failed', error instanceof Error ? error.message : 'unknown'); app.exit(1); }
+  void app.whenReady().then(async () => { await configureAssets(); createWindow(); }).catch(() => {
+    if (smoke) finishSmoke(new SmokeFailure('STARTUP_FAILED'));
+    else { console.error('Harniqo startup failed'); app.exit(1); }
   });
   app.on('before-quit', () => closeWorkbench());
   app.on('activate', () => { if (runtime && !window) createWindow(); });
-  app.on('window-all-closed', () => { if (smoke) finishSmoke(new Error('WINDOW_CLOSED')); else if (process.platform !== 'darwin') app.quit(); });
+  app.on('window-all-closed', () => { if (smoke) finishSmoke(new SmokeFailure('WINDOW_CLOSED')); else if (process.platform !== 'darwin') app.quit(); });
 }

@@ -13,7 +13,9 @@ export class OutputApprovals {
   readonly #db:DatabaseSync;
   readonly #server:OpenCodeServer;
   readonly #directory:string;
-  constructor(db:DatabaseSync,server:OpenCodeServer,directory:string) {
+  readonly #sensitive:((text:string)=>boolean)|undefined;
+  constructor(db:DatabaseSync,server:OpenCodeServer,directory:string,sensitive?:(text:string)=>boolean) {
+    this.#sensitive=sensitive;
     this.#db=db;
     this.#server=server;
     this.#directory=directory;
@@ -63,7 +65,7 @@ export class OutputApprovals {
       const tool=object(request.tool??{});
       if (typeof tool.callID==='string' && !replies.some(r=>r.parts.some(p=>p.type==='tool' && p.callID===tool.callID))) continue;
       const item=await this.#decode(id,request,turn,replies,project.worktree);
-      if (!item) {
+      if (!item || this.#sensitive?.(id) || this.#sensitive?.(item.prompt.filename)) {
         // Reject unsupported edits. No approval for a different tool, path or Attempt.
         if (await this.#server.call('/permission/'+id+'/reply',signal,{reply:'reject'})!==true) throw Error('opencode_reject_unconfirmed');
         throw new NativeFault('file_boundary','opencode_write_refused');

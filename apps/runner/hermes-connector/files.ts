@@ -8,6 +8,8 @@ import { artifactManifest, FILE_CHUNK_BYTES, FILE_TOTAL_BYTES, validArtifacts, v
 import type { ExecutionFile, InputManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
 import type { ConnectorTerminalProof } from '../../control-plane/workbench-connector/protocol.ts';
 
+import { containsSecret, CredentialOutput, overlap, type OutputSecrets } from './output-credentials.ts';
+
 type Receipt = { assignment: AssignmentIdentity; manifest: InputManifest; sealed: boolean; artifacts?: ExecutionFile[];
   acknowledgedArtifactsSha256?: string; reclamation?: 'pending' | 'complete' };
 const denied = () => new HermesConnectorError('access_denied');
@@ -65,12 +67,14 @@ async function workspaceFile(attempt:string,dir:string,filename:string):Promise<
 export class ConnectorFiles {
   readonly workspaceDirectory: string;
   readonly #state: string;
+  readonly #secrets: OutputSecrets;
   readonly #workspaceTools:boolean;
   readonly #opencode:boolean;
   readonly #octop:boolean;
   readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
   constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',
-    approved?:(attempt:string,file:ExecutionFile)=>boolean) {
+    approved?:(attempt:string,file:ExecutionFile)=>boolean, secrets:OutputSecrets=()=>[]) {
+    this.#secrets=secrets;
     this.#approved=approved;
     this.#opencode=harness==='opencode';
     this.#octop=harness==='octop';
@@ -185,6 +189,7 @@ export class ConnectorFiles {
   }
   async cachedArtifacts(a: AssignmentIdentity): Promise<{ files: ExecutionFile[] } | undefined> {
     const receipt = await this.#receipt(a);
+    if (containsSecret(receipt.artifacts,this.#secrets(a))) throw new CredentialOutput();
     return receipt.artifacts ? { files: receipt.artifacts } : undefined;
   }
 
@@ -210,6 +215,8 @@ export class ConnectorFiles {
 
   async collect(a: AssignmentIdentity, signal: AbortSignal, maxBytes = FILE_TOTAL_BYTES): Promise<{ files: ExecutionFile[] }> {
     const receipt = await this.#receipt(a);
+    const secrets=this.#secrets(a);
+    if (containsSecret(receipt.artifacts,secrets)) throw new CredentialOutput();
     if (receipt.artifacts) return { files: receipt.artifacts };
     if (maxBytes < FILE_TOTAL_BYTES && await this.outputSize(a) > maxBytes) {
       await atomicJson(this.#receiptPath(a), { ...receipt, artifacts: [] });
@@ -224,6 +231,7 @@ export class ConnectorFiles {
     for (const name of candidates.sort()) {
       const metadata = this.#workspaceTools ? await workspaceFile(a.attemptId,outputs,name) : await jsonFile(join(outputs, name));
       if (!validFile(metadata) || (!this.#workspaceTools && name !== metadata.uploadId + '.json')) throw denied();
+      if (containsSecret(metadata,secrets)) throw new CredentialOutput();
       total += metadata.byteSize; if (total > Math.min(maxBytes, FILE_TOTAL_BYTES) || artifacts.length >= 16) throw denied();
       const source = await regular(join(outputs, this.#workspaceTools ? name : metadata.uploadId + '.data'));
       const temp = join(spool, metadata.uploadId + '.' + randomUUID());
@@ -231,18 +239,23 @@ export class ConnectorFiles {
       const hash = createHash('sha256'); let size = 0;
       try {
         if ((await source.stat()).size !== metadata.byteSize) throw denied();
+        const keep=overlap(secrets);
+        let tail:Buffer=Buffer.alloc(0);
         for await (const chunk of source.createReadStream({ autoClose: false, highWaterMark: FILE_CHUNK_BYTES })) {
           signal.throwIfAborted(); size += chunk.length; if (size > metadata.byteSize) throw denied();
+          const window=tail.length ? Buffer.concat([tail,chunk]) : chunk;
+          if (containsSecret(window,secrets)) throw new CredentialOutput();
+          if (keep) tail=window.subarray(-keep);
           hash.update(chunk); await target.writeFile(chunk);
         }
         const digest=hash.digest('hex');
         if (size !== metadata.byteSize || (!this.#workspaceTools && digest !== metadata.sha256)) throw denied();
         if (this.#workspaceTools) metadata.sha256=digest;
-        if (this.#approved && !this.#approved(a.attemptId,metadata)) {
-          await unlink(temp);
-          throw denied();
-        }
+        if (this.#approved && !this.#approved(a.attemptId,metadata)) throw denied();
         await target.sync();
+      } catch (error) {
+        await unlink(temp);
+        throw error;
       } finally { await source.close(); await target.close(); }
       await rename(temp, join(spool, metadata.uploadId)); artifacts.push(metadata);
     }
@@ -253,7 +266,21 @@ export class ConnectorFiles {
     if (!metadata || receipt.reclamation || offset > metadata.byteSize) throw denied();
     const root = await directory(join(this.#state, 'artifacts-' + a.attemptId));
     const file = await regular(join(root, id));
-    try { const bytes = Buffer.alloc(Math.min(FILE_CHUNK_BYTES, metadata.byteSize - offset)); const { bytesRead } = await file.read(bytes, 0, bytes.length, offset); return { data: bytes.subarray(0, bytesRead).toString('base64') }; }
+    try {
+      // Old spools can predate the guard. Include both sides of any resumed range.
+      const secrets=this.#secrets(a);
+      const keep=overlap(secrets);
+      const start=Math.max(0,offset-keep);
+      const end=Math.min(offset+FILE_CHUNK_BYTES+keep,metadata.byteSize);
+      const bytes=Buffer.alloc(end-start);
+      for (let cursor=0;cursor<bytes.length;) {
+        const {bytesRead}=await file.read(bytes,cursor,bytes.length-cursor,start+cursor);
+        if (!bytesRead) throw denied();
+        cursor+=bytesRead;
+      }
+      if (containsSecret(metadata,secrets) || containsSecret(bytes,secrets)) throw new CredentialOutput();
+      return {data:bytes.subarray(offset-start,offset-start+FILE_CHUNK_BYTES).toString('base64')};
+    }
     finally { await file.close(); }
   }
 

@@ -3,7 +3,7 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import validLog from '../../../packages/contracts/native-log.generated.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, X509Certificate } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -175,7 +175,9 @@ test('TLS identity, client authentication and secret files are enforced before a
   await assert.rejects(anonymous);
   assert.equal(applicationCalls, 0);
   const unsafeKeyPath = join(directory, 'unsafe.key');
-  await writeFile(unsafeKeyPath, clientKey, { mode: 0o644 });
+  await writeFile(unsafeKeyPath, clientKey, { mode: 0o600 });
+  await chmod(unsafeKeyPath,0o644); // Exercise the unsafe mode even with umask 077.
+  assert.equal((await stat(unsafeKeyPath)).mode & 0o777,0o644);
   await assert.rejects(loadHermesConnector({ origin, caFile: join(directory, 'ca.pem'), certFile: join(directory, 'client.pem'), keyFile: unsafeKeyPath }),
     { code: 'invalid_configuration' });
 });

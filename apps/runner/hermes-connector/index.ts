@@ -1,3 +1,4 @@
+import { containsSecret, CredentialOutput, protectPage, type OutputSecrets } from './output-credentials.ts';
 import { ConnectorFiles } from './files.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -50,6 +51,7 @@ export type HermesConnectorOptions = {
   stateDirectory: string;
   workspaceDirectory?: string;
   maxOutputBytes?: number;
+  outputSecrets?: OutputSecrets;
   hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
     recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
     approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
@@ -136,18 +138,32 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode' && options.harness!=='octop') || !options.hermes.approvedFile || !options.hermes.respondApproval
     || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
   if ((options.harness==='opencode' || options.harness==='octop') && outputApproval!==!!options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
+  const secrets:OutputSecrets = options.outputSecrets ?? (()=>[]);
   const journal = new ConnectorJournal(options.stateDirectory);
   const files = options.workspaceDirectory ? new ConnectorFiles(options.workspaceDirectory, options.stateDirectory,options.harness,
-    outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined) : undefined;
+    outputApproval?options.hermes.approvedFile!.bind(options.hermes):undefined,secrets) : undefined;
   const outputLimit = options.maxOutputBytes === undefined ? undefined :
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
   const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
     outputLimit - (run.status === 'completed' ? Buffer.byteLength(run.output) : 0);
   async function inspectOutput(assignment: AssignmentIdentity, run: HermesRun): Promise<HermesRun> {
+    if (containsSecret(run,secrets(assignment))) {
+      if (run.status!=='completed' && run.status!=='failed') throw new CredentialOutput();
+      const {nativeRunId,nativeSessionId,tokens}=run;
+      return {nativeRunId,nativeSessionId,status:'failed',...(tokens && {tokens})};
+    }
     if (outputLimit === undefined || run.status !== 'completed') return run;
     if (Buffer.byteLength(run.output) + (files ? await files.outputSize(assignment) : 0) <= outputLimit) return run;
     const { output: _overLimit, ...identity } = run;
     return { ...identity, status: 'failed' };
+  }
+  async function stopWriter(assignment:AssignmentIdentity,id:string,signal:AbortSignal) {
+    const proof=await options.authority.requestStop(assignment,id,signal);
+    if (proof && containsSecret(proof.servedModel,secrets(assignment))) {
+      const {servedModel:_private,...safe}=proof;
+      return safe;
+    }
+    return proof;
   }
   const shutdown = new AbortController();
   let queued = 0;
@@ -224,7 +240,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       const page = await readNativeEventPage({ followEvents: options.hermes.followEvents.bind(options.hermes) },
         nativeRunId, after, authorized);
       authorized.throwIfAborted();
-      return { nativeRunId, page };
+      return { nativeRunId, page:protectPage(page,secrets(assignment)) };
     }
     if (message.operation === 'ack_artifacts') {
       if (!files || !completed?.nativeRunId) throw new HermesConnectorError('access_denied');
@@ -440,6 +456,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         }
         if (stored.reply !== undefined) return { reply: stored.reply };
         const verified = await options.hermes.readReply(run, signal);
+        if (containsSecret(verified,secrets(assignment))) throw new CredentialOutput();
         const reply = verified && outputLimit !== undefined ? run.output : verified;
         if (reply !== undefined) {
           parseConnectorResponse(message, { version: 1, assignment, result: { reply } });
@@ -460,7 +477,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           } catch (error) {
             // A missing native API is not evidence of completion. The independent
             // host authority may still prove this exact writer stopped.
-            if (error instanceof HermesConnectorError) throw error;
+            if (error instanceof HermesConnectorError && !(error instanceof CredentialOutput)) throw error;
             observed = stored.observedRun;
           }
         }
@@ -473,6 +490,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           try {
             const verified = await options.hermes.readReply(observed,
               AbortSignal.any([signal, AbortSignal.timeout(1000)]));
+            if (containsSecret(verified,secrets(assignment))) throw new CredentialOutput();
             const reply = verified && outputLimit !== undefined ? observed.output : verified;
             parseConnectorResponse({ ...message, operation: 'read_reply' },
               { version: 1, assignment, result: { reply: reply ?? null } });
@@ -482,7 +500,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
             }
           } catch { /* Preserve the actual outcome and stop the writer even if its reply is unavailable. */ }
         }
-        const proof = await options.authority.requestStop(assignment, message.payload.nativeRunId, signal);
+        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
@@ -500,7 +518,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           || (stored.observedRun.status === 'completed' && !stored.reply)) return { proof: null };
         const stopping = { ...stored, stopRequested: true };
         journal.update(stopping);
-        const proof = await options.authority.requestStop(assignment, message.payload.nativeRunId, signal);
+        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stopping, phase: 'terminal', terminalProof: proof });
@@ -559,7 +577,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         // A definitive refusal differs from losing the POST acknowledgement.
         // Preserve the fence before requesting stop, including on process death.
         const {assignment,operation}=message;
-        if ((options.harness==='opencode' || options.harness==='octop') && operation==='list_artifacts' && bound(assignment)
+        if ((error instanceof CredentialOutput || options.harness==='opencode' || options.harness==='octop') && operation==='list_artifacts' && bound(assignment)
           && ((error instanceof HermesConnectorError && error.code==='access_denied')
             || ['ELOOP','ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code??''))) {
           const stopped=journal.read(assignment);
@@ -584,6 +602,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         response(reply,200,{version:1,assignment,result:{refused:fenced.refusal,retired:true}});
         return;
       }
+      // Replayed terminal records may predate credential filtering.
+      if (['inspect','read_reply','list_artifacts','request_stop','confirm_terminal'].includes(message.operation) &&
+          containsSecret(payload,secrets(message.assignment))) throw new CredentialOutput();
       const envelope = { version: 1, assignment: message.assignment, result: payload };
       const result = parseConnectorResponse(message, envelope);
       if (message.operation === 'inspect' && 'tokens' in result && request.headers['x-harniqo-run-tokens'] !== '1') {
