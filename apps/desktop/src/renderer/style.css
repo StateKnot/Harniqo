@@ -350,3 +350,13 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .environment-confirm { margin: 16px 0 0; padding: 14px; border: 1px solid #87969f; border-radius: 8px; }
 .environment-confirm button, .platform-login > button { margin-right: 10px; }
 @media (max-width: 520px) { .environment-picker { grid-template-columns: minmax(0, 1fr); } }
+
+.audit-trail { margin: 12px 0; overflow-wrap: anywhere; }
+.audit-trail summary { cursor: pointer; font-weight: 600; }
+.audit-trail article { border-top: 1px solid #dce1e6; padding: 14px 0; }
+.audit-trail article p { margin: 6px 0; }
+.audit-trail time { display: inline-block; margin-inline-start: 12px; color: #526371; }
+.audit-trail dl { margin: 10px 0; }
+.audit-trail dl > div { display: grid; grid-template-columns: minmax(6em, 20%) 1fr; gap: 8px; padding: 4px 0; }
+.audit-trail dd { margin: 0; }
+.audit-trail code { user-select: all; }

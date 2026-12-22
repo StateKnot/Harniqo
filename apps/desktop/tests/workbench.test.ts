@@ -1658,3 +1658,45 @@ test('delegated stop requires a current shared task grant and preserves the same
   assert.ok(retry.ok && !retry.receipt.stopConfirmed);
   assert.deepEqual(bodies,Array(2).fill({reason:'administrator_requested',administrator_reason:reason,expected_run_revision:3}));
 });
+
+test('audit is read only, binds the authenticated scope and rejects extra data', async () => {
+  const requests:string[]=[];
+  const log={id:run,actor_id:key,source:'member',kind:'project_access',target_id:key,
+    recorded_at:'2026-12-22T10:00:00.000Z',before:{can_submit:false},after:{can_submit:true}};
+  let content:object={};
+  const transport:typeof fetch=async input=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/team') return Response.json({
+      name:'Test',authority:'admin',organization_id:org,principal_id:key,revision:1,
+      section:'projects',project_id:null,next:null,items:[],
+    });
+    if (url.pathname==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:true,can_publish:true}],next_cursor:null});
+    if (url.pathname==='/v1/workbench/deployment-projects') return Response.json({
+      projects:[{organization_id:org,project_id:project,can_manage:true}],next_cursor:null});
+    assert.equal(url.pathname,'/v1/workbench/audit');
+    requests.push(url.search);
+    return Response.json({organization_id:org,principal_id:key,project_id:url.searchParams.get('project_id'),
+      next:null,items:[],...content});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.readAudit({project_id:null})).ok,false);
+  assert.ok((await client.readTeam({section:'projects'})).ok);
+  assert.ok((await client.readAudit({project_id:null})).ok);
+  assert.ok((await client.listWorkbenchProjects(undefined)).ok);
+  const selected=client.switchProject(org+'/'+project)!;
+  assert.equal((await selected.readAudit({project_id:project})).ok,false);
+  assert.ok((await selected.managementProjects(undefined)).ok);
+  for (const query of [{project_id:key},{project_id:project,after:'wrong'},{project_id:project,organization_id:org}])
+    assert.equal((await selected.readAudit(query)).ok,false);
+  content={items:[log]};
+  assert.ok((await selected.readAudit({project_id:project,after:deployment})).ok);
+  assert.deepEqual(requests,['','?project_id='+project+'&after='+deployment]);
+  for (content of [{organization_id:key},{project_id:key},{next:run},{items:[log,log]},
+    {items:[{...log,after:{subject:'must never leave server'}}]},{items:[{...log,actor_id:null}]}]) {
+    assert.deepEqual(await selected.readAudit({project_id:project}),{ok:false,error:'invalid_workbench_response'});
+  }
+  selected.close();
+});

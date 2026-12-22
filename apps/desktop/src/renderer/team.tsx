@@ -1,3 +1,4 @@
+import { AuditTrail } from './audit';
 import {useState,type FormEvent} from 'react';
 import type {TeamAction, TeamMember, TeamPage, TeamQuery, ProjectRole} from '@harniqo/client/runtime';
 
@@ -112,6 +113,7 @@ export function TeamPanel({subject,changed}:{subject:string;changed:()=>void}) {
       {page&&<>
         <h3>{page.name} · {roles[page.authority]}</h3>
         <p>我的成员编号　<code>{page.principal_id}</code></p>
+        {manager && <AuditTrail projectId={null}/>}
         {page.section==='projects' && <>
           {manager&&<form key={page.revision} onSubmit={event=>{
             event.preventDefault(); const data=new FormData(event.currentTarget);

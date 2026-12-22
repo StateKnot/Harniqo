@@ -1,3 +1,4 @@
+import { AuditTrail } from './audit';
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState } from 'react';
 import type { DeploymentLifecycle } from '@harniqo/client/runtime';
@@ -279,6 +280,7 @@ function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string;
   const pages = usePages();
   return <section aria-label="项目部署">
     <div className="workbench-heading"><h4>项目部署</h4><button type="button" onClick={pages.reload}>刷新项目部署</button></div>
+    <AuditTrail projectId={id}/>
     <RetentionPanel key={id} projectId={id} />
     <McpDirectory projectId={id} onLost={onLost} onRevoked={()=>{pages.reload();onPublished();}} />
     <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} onPublished={onPublished} />

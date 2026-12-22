@@ -189,6 +189,8 @@ export interface DesktopInterface {
     Promise<WorkspaceResult<import('@harniqo/client/runtime').DispositionImpact>>;
   readonly retentionSettings: (projectId:string,change?:{key:string;body:import('@harniqo/client/runtime').RetentionChange}) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').RetentionSettings>>;
+  readonly readAudit: (query:import('@harniqo/client/runtime').AuditQuery) =>
+    Promise<WorkspaceResult<{page:import('@harniqo/client/runtime').AuditPage}>>;
   readonly readTeam: (query:import('@harniqo/client/runtime').TeamQuery | ProjectLabelQuery) =>
     Promise<WorkspaceResult<{page:import('@harniqo/client/runtime').TeamPage}>>;
   readonly changeTeam: (body:import('@harniqo/client/runtime').TeamChange) =>
@@ -638,6 +640,7 @@ export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
 export const EXPORT_TASK_CHANNEL = 'harniqo:export-task';
 export const DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 export const RETENTION_CHANNEL = 'harniqo:retention';
+export const READ_AUDIT_CHANNEL = 'harniqo:read-audit';
 export const READ_TEAM_CHANNEL = 'harniqo:read-team';
 export const CHANGE_TEAM_CHANNEL = 'harniqo:change-team';
 export const USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';

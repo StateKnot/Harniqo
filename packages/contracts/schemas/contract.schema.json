@@ -18337,6 +18337,239 @@
           "$ref": "#/$defs/Sha256"
         }
       }
+    },
+    "AuditValues": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "can_read": {
+          "type": "boolean"
+        },
+        "can_submit": {
+          "type": "boolean"
+        },
+        "can_manage_deployments": {
+          "type": "boolean"
+        },
+        "can_approve": {
+          "type": "boolean"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "draft_option_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "published_deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "option_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "installation_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "recipient": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "deployment_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "secret_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "authority": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "accepting",
+            "draining"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted",
+            "revoked",
+            "draining",
+            "awaiting_data",
+            "preparing",
+            "completed",
+            "cancelled"
+          ]
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "maintainer",
+              "operator",
+              "approver",
+              "viewer"
+            ]
+          },
+          "maxItems": 4
+        }
+      }
+    },
+    "AuditEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "recorded_at",
+        "actor_id",
+        "source",
+        "kind",
+        "target_id",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "actor_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "member",
+            "operator",
+            "service"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "identity",
+            "organization_role",
+            "project_access",
+            "invitation",
+            "deployment",
+            "admission",
+            "option",
+            "template",
+            "rollout",
+            "mcp_installation",
+            "mcp_grant",
+            "model_credential",
+            "mcp_credential",
+            "budget_access",
+            "retention_access",
+            "quota",
+            "retention"
+          ]
+        },
+        "target_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuditValues"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuditValues"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "AuditPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization_id",
+        "principal_id",
+        "project_id",
+        "items",
+        "next"
+      ],
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "#/$defs/AuditEvent"
+          }
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
     }
   }
 }

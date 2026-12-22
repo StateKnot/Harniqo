@@ -147,11 +147,57 @@ test('team API binds authority to the verified identity and a committed project 
   assert.deepEqual((await call(member,'projects')).items,[]);
   assert.deepEqual((await resource(member,tasks)).items,[]);
   await resource(member,path,403);
+  const orgAudit='/v1/workbench/audit', projectAudit=orgAudit+'?project_id='+project;
+  await resource(member,orgAudit,403);
+  await resource(owner,orgAudit+'?organization_id='+org,400);
+  const orgChanges=await resource(owner,orgAudit);
+  assert.equal(orgChanges.project_id,null);
+  assert.equal(orgChanges.principal_id,owner);
+  assert.equal(orgChanges.organization_id,org);
+  assert.ok(!JSON.stringify(orgChanges).includes('second'));
+  const invitations=orgChanges.items.filter(row=>row.kind==='invitation'&&row.target_id===invite.id);
+  assert.equal(invitations.length,2);
+  assert.equal(invitations[0].actor_id,member);
+  assert.equal(invitations[0].before.state,'pending');
+  assert.equal(invitations[0].after.state,'accepted');
+  assert.equal(invitations[1].actor_id,owner);
+  assert.equal(invitations[1].source,'member');
+  assert.equal(invitations[1].after.recipient,member);
+  assert.ok(orgChanges.items.some(row=>row.kind==='identity' && row.target_id===member && row.after.enabled));
+  await resource(owner,projectAudit+'&after='+invitations[0].id,400);
+  await assert.rejects(sql.raw('SELECT * FROM harniqo.access_changes').execute(db),{code:'42501'});
   const grant={action:'invite_project',target_id:member,project_id:project,roles:['operator','approver'],revision:3};
   await call(member,grant,403);
   const invitation=await call(owner,grant);
   await call(member,{action:'accept',invitation_id:invitation.invitation_id,revision:4});
   assert.deepEqual((await call(member,'projects')).items[0].roles,['operator','approver']);
+  await resource(member,projectAudit,403);
+  const foreignOrg=randomUUID(), foreignUser=randomUUID();
+  await admin.query(`INSERT INTO harniqo.project_memberships
+    (organization_id,project_id,principal_id,can_read,can_submit)
+    VALUES($1,$2,$3,true,false)`,[foreignOrg,project,foreignUser]);
+  const foreignChange=(await admin.query('SELECT id FROM harniqo.access_changes WHERE organization_id=$1',[foreignOrg])).rows[0].id;
+  await resource(owner,projectAudit+'&after='+foreignChange,400);
+  const beforeRollback=await resource(owner,projectAudit);
+  assert.ok(!JSON.stringify(beforeRollback).includes(foreignUser));
+  const stored=await admin.query(`SELECT id FROM harniqo.access_changes WHERE organization_id=$1 AND
+    (previous::text LIKE '%second%' OR current_value::text LIKE '%second%' OR
+      previous::text LIKE '%identity.invalid%' OR current_value::text LIKE '%identity.invalid%')`,[org]);
+  assert.equal(stored.rowCount,0);
+  await assert.rejects(admin.query('DELETE FROM harniqo.access_changes WHERE id=$1',[foreignChange]));
+  await assert.rejects(admin.query('UPDATE harniqo.access_changes SET actor_id=$1 WHERE id=$2',[owner,foreignChange]));
+  await admin.query('UPDATE harniqo.project_memberships SET can_read=can_read WHERE organization_id=$1',[org]);
+  const grantEvent=beforeRollback.items.find(item=>item.kind==='project_access' && item.target_id===member);
+  assert.equal(grantEvent.actor_id,member);
+  assert.equal(grantEvent.after.can_approve,true);
+  assert.equal(grantEvent.after.can_manage_deployments,false);
+  const rollback=await admin.connect();
+  try {
+    await rollback.query('BEGIN');
+    await rollback.query('UPDATE harniqo.project_memberships SET can_approve=false WHERE principal_id=$1',[member]);
+    await rollback.query('ROLLBACK');
+  } finally {rollback.release();}
+  assert.deepEqual(await resource(owner,projectAudit),beforeRollback);
   await t.test('managers revoke all bindings of one project reference, never the replacement',async()=>{
     const ref=randomUUID(),replacement=randomUUID(),dep=seed.profile.deploymentId,dep2=randomUUID();
     const projectUrl='/v1/organizations/'+org+'/projects/'+project;
@@ -204,6 +250,15 @@ test('team API binds authority to the verified identity and a committed project 
     await resource(member,url,403,body);
     await resource(owner,url,400,{...body,key:'forbidden'});
     const gone=await resource(owner,url,200,body,key);
+    const changes=await resource(owner,projectAudit);
+    const withdrawal=changes.items.find(row=>row.kind==='model_credential' && row.target_id===ref);
+    assert.equal(withdrawal.actor_id,owner);
+    assert.deepEqual(withdrawal.before,{revoked:false});
+    assert.deepEqual(withdrawal.after,{revoked:true});
+    assert.ok(changes.items.some(row=>row.kind==='deployment' && row.after.draft_option_id===first));
+    assert.equal(JSON.stringify(changes).includes(key),false);
+    assert.equal((await admin.query(`SELECT count(*)::int AS n FROM harniqo.access_changes
+      WHERE target_id=$1 AND kind='model_credential' AND current_value->>'revoked'='true'`,[ref])).rows[0].n,1);
     assert.deepEqual(gone,{secret_ref:ref,deployments:0,templates:0,options:0,revoked:true,revision:gone.revision});
     assert.deepEqual(await resource(owner,url,200,body,key),gone);
     assert.deepEqual(await resource(owner,url),gone);
@@ -373,6 +428,18 @@ test('team API binds authority to the verified identity and a committed project 
     await resource(owner,url,403,body);
   }
   await call(owner,{...grant,action:'set_project',roles:['maintainer'],revision:5});
+  await resource(member,orgAudit,403);
+  await resource(member,orgAudit+'?project_id='+randomUUID(),403);
+  const firstPage=await resource(member,projectAudit);
+  assert.equal(firstPage.project_id,project);
+  assert.equal(firstPage.items.length,25);
+  assert.equal(firstPage.next,firstPage.items.at(-1).id);
+  const secondPage=await resource(member,projectAudit+'&after='+firstPage.next);
+  assert.ok(secondPage.items.length>0);
+  const all=[...firstPage.items,...secondPage.items];
+  assert.equal(new Set(all.map(row=>row.id)).size,all.length);
+  assert.ok(!all.some(row=>['identity','organization_role'].includes(row.kind)));
+  assert.ok(all.some(row=>row.kind==='mcp_grant' && row.after.revoked));
   const groupKey=randomUUID();
   await resource(member,batch,400,{...cancelAll,action:'resume'});
   await resource(member,batch,403,{...cancelAll,administrator_reason:undefined});
@@ -424,6 +491,8 @@ test('team API binds authority to the verified identity and a committed project 
   const audit=await admin.query('SELECT actor,submitter,reason,command_id FROM harniqo.project_stop_audit WHERE run_id=$1',[run]);
   assert.deepEqual(audit.rows,[{actor:member,submitter:owner,reason:stop.administrator_reason,command_id:receipts[0].command_id}]);
   await call(owner,{...grant,action:'set_project',roles:[],revision:6});
+  await resource(member,projectAudit,403);
+  await resource(member,projectAudit+'&after='+firstPage.next,403);
   await resource(member,compare,403,cancelOne,groupKey);
   await resource(member,batch,403,cancelAll,groupKey);
   await resource(member,path+'/stop',403,stop,retry);

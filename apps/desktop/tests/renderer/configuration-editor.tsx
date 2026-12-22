@@ -361,7 +361,7 @@ async function run() {
   await projectSwitch();
   await pagedProjectSwitch();
   await switchEnvironment();
-  return { switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -377,6 +377,12 @@ async function emptyProject() {
   let versionRevoked=false,revokeKey='';
   const extra:Partial<DesktopInterface>={
     listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
+    readAudit:async query=>{
+      if (query.project_id!==projectId) throw Error('audit project mismatch');
+      return {ok:true,page:{project_id:projectId,organization_id:organizationId,principal_id:member,next:null,
+        items:[{id:installation,source:'member',actor_id:member,kind:'admission',target_id:externalId,
+          recorded_at:'2026-12-19T11:00:00Z',before:{mode:'accepting'},after:{mode:'draining'}}]}};
+    },
     mcpSecret:async (project,target,change)=>{
       if (project!==projectId || target.installation_id!==installation || target.secret_ref!==option.secret_ref ||
         target.secret_version!==7) throw Error('MCP target');
@@ -438,6 +444,9 @@ async function emptyProject() {
   }
   await choose(projectId);
   await until('external deployment',()=>textIncludes('外部 OpenCode'));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
+  await until('project deployment changes',()=>textIncludes('接单 → 排空中')&&textIncludes(installation)&&textIncludes(member));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
   root.querySelector<HTMLButtonElement>('.project-deployment-list button')!.click();
   await until('external draining',()=>textIncludes('排空中') && textIncludes(releaseId) && textIncludes('恢复接单'));
   if (textIncludes('部署运行配置') || textIncludes('已排空')) throw Error('external deployment offered managed controls or premature drain');
@@ -2070,12 +2079,23 @@ async function teamPanel() {
     accepted=true;
     return {ok:true,receipt:{revision:2,project_id:projectId,invitation_id:crypto.randomUUID()}};
   };
-  Object.assign(api,{readTeam,changeTeam});
+  const readAudit:DesktopInterface['readAudit']=async query=>{
+    if (query.project_id!==null || member) throw Error('audit scope mismatch');
+    if (query.after) return {ok:false,error:'access_denied'};
+    return {ok:true,page:{organization_id,principal_id,project_id:null,next:target,
+      items:[{actor_id:principal_id,id:target,recorded_at:'2026-12-22T10:21:13Z',source:'member',
+        target_id:target,kind:'organization_role',before:{authority:'member'},after:{authority:'admin'}}]}};
+  };
+  Object.assign(api,{readTeam,changeTeam,readAudit});
   const view=createRoot(root);
   view.render(<TeamPanel subject="oidc-account" changed={()=>changed++}/>);
   await until('team directory',()=>!!root.querySelector('.team-panel summary'));
   root.querySelector<HTMLElement>('.team-panel summary')!.click();
   await until('project membership enabled',()=>textIncludes('项目成员')&&textIncludes('oidc-account'));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
+  await until('administrator change visible',()=>textIncludes('成员 → 管理员')&&textIncludes(target));
+  click('查看更早的记录');
+  await until('permission loss clears audit rows',()=>textIncludes('没有查看此范围')&&!textIncludes(target));
   click('项目成员');
   await until('project invite',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
   if(textIncludes('设为管理员')) throw Error('organization controls in project roster');
@@ -2084,7 +2104,7 @@ async function teamPanel() {
   await until('committed invite refreshes lists',()=>changed===1&&accepted&&textIncludes('暂无待处理邀请'));
   member=true;
   click('我的项目');
-  await until('no admin controls for viewer',()=>textIncludes('客户端测试')&&!textIncludes('项目成员')&&!textIncludes('创建项目')&&!textIncludes('组织成员'));
+  await until('no admin controls for viewer',()=>textIncludes('客户端测试')&&!textIncludes('项目成员')&&!textIncludes('创建项目')&&!textIncludes('组织成员')&&!textIncludes('组织变更审计'));
   view.unmount();
 }
 

@@ -532,6 +532,22 @@ export function taskTarHeader(name:string,size:number) {
 
 export type OrganizationRole='owner'|'admin'|'member';
 export type ProjectRole='maintainer'|'operator'|'approver'|'viewer';
+export type AuditValues = Partial<{
+  enabled:boolean; can_read:boolean; can_submit:boolean; can_manage_deployments:boolean; can_approve:boolean; revoked:boolean;
+  draft_option_id:string; published_deployment_revision_id:string; deployment_id:string; option_id:string; installation_id:string; principal_id:string; recipient:string; deployment_revision_id:string;
+  revision:number; secret_version:number; authority:OrganizationRole; mode:'accepting'|'draining';
+  state:'pending'|'accepted'|'revoked'|'draining'|'awaiting_data'|'preparing'|'completed'|'cancelled';
+  roles:('member'|'admin'|ProjectRole)[];
+}>;
+export type AuditEvent = {
+  id:string; recorded_at:string; actor_id:string|null; source:'member'|'operator'|'service';
+  kind:'identity'|'organization_role'|'project_access'|'invitation'|'deployment'|'admission'|'option'|'template'|'rollout'|'mcp_installation'|'mcp_grant'|'model_credential'|'mcp_credential'|'budget_access'|'retention_access'|'quota'|'retention';
+  target_id:string; before:AuditValues|null; after:AuditValues|null;
+};
+export type AuditQuery = {project_id:string|null; after?:string};
+export type AuditPage = {organization_id:string;principal_id:string;project_id:string|null;items:AuditEvent[];next:string|null};
+export const validAuditPage = contractValidator<AuditPage>('AuditPage');
+
 export type TeamQuery={section:'projects'|'members'|'invitations';project_id?:string;after?:string};
 type TeamContext={organization_id:string;principal_id:string;revision:number};
 export type TeamAction=

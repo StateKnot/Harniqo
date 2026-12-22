@@ -58,6 +58,7 @@ const comparisonChannel:typeof import('../shared/interface').COMPARISON_CHANNEL=
 const exportTaskChannel: typeof import('../shared/interface').EXPORT_TASK_CHANNEL = 'harniqo:export-task';
 const dispositionChannel: typeof import('../shared/interface').DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 const retentionChannel: typeof import('../shared/interface').RETENTION_CHANNEL = 'harniqo:retention';
+const readAuditChannel: typeof import('../shared/interface').READ_AUDIT_CHANNEL = 'harniqo:read-audit';
 const readTeamChannel: typeof import('../shared/interface').READ_TEAM_CHANNEL = 'harniqo:read-team';
 const changeTeamChannel: typeof import('../shared/interface').CHANGE_TEAM_CHANNEL = 'harniqo:change-team';
 const usageLimitsChannel: typeof import('../shared/interface').USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
@@ -243,6 +244,7 @@ const desktop: DesktopInterface = Object.freeze({
     if (change!==undefined && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(retentionChannel,projectId,change);
   },
+  readAudit: (query:import('@harniqo/client/runtime').AuditQuery) => ipcRenderer.invoke(readAuditChannel,query),
   readTeam: (query:import('@harniqo/client/runtime').TeamQuery | import('../shared/interface').ProjectLabelQuery) => ipcRenderer.invoke(readTeamChannel,query),
   changeTeam: async (body:import('@harniqo/client/runtime').TeamChange) => {
     if (!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;

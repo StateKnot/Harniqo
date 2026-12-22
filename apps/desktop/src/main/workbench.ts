@@ -24,7 +24,7 @@ import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
 import {validRunInputs,validDispositionCommand,validDispositionImpact,type DispositionImpact} from '@harniqo/client/runtime';
 import {validRetentionChange,validRetentionSettings,type RetentionChange,type RetentionSettings} from '@harniqo/client/runtime';
-import {validTeamChange,validTeamPage,validTeamReceipt,type TeamPage,type TeamReceipt} from '@harniqo/client/runtime';
+import {validAuditPage,type AuditPage,validTeamChange,validTeamPage,validTeamReceipt,type TeamPage,type TeamReceipt} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
@@ -3044,6 +3044,42 @@ export class DesktopWorkbench {
   }
 
   private team:TeamPage|undefined;
+
+  readAudit(query:unknown):Promise<WorkspaceResult<{page:AuditPage}>> {
+    return this.result(async()=>{
+      const input=object(query);
+      const project=input.project_id;
+      const after=input.after;
+      if (Object.keys(input).some(key=>key!=='project_id' && key!=='after') ||
+        (project!==null && (typeof project!=='string' || !uuid.test(project))) ||
+        (after!==undefined && (typeof after!=='string' || !uuid.test(after)))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
+      const team=this.team;
+      const context=this.project?.split('/');
+      const params=new URLSearchParams();
+      if (project===null) {
+        if (!team || (team.authority!=='owner' && team.authority!=='admin')) throw new WorkbenchError('access_denied');
+      } else {
+        if (!context || context[1]!==project || !this.projectScopes.has(project)) throw new WorkbenchError('access_denied');
+        params.set('project_id',project);
+      }
+      if (after) params.set('after',after);
+      await this.negotiate();
+      const page=await this.request('/v1/workbench/audit'+(params.size?'?'+params:''),200);
+      this.signal.signal.throwIfAborted();
+      if (project===null ? this.team!==team : !this.projectScopes.has(project)) throw new WorkbenchError('access_denied');
+      if (!validAuditPage(page) || page.project_id!==project ||
+        page.organization_id!==(project===null ? team?.organization_id : context?.[0]) ||
+        (team && page.principal_id!==team.principal_id) ||
+        (page.next!==null && (page.items.length!==25 || page.next!==page.items.at(-1)?.id)) ||
+        new Set(page.items.map(item=>item.id)).size!==page.items.length ||
+        page.items.some(item=>item.id===after || (!item.before && !item.after) || (item.source==='member')!==!!item.actor_id)) {
+        throw new WorkbenchError('invalid_workbench_response');
+      }
+      return {page};
+    });
+  }
 
   readTeam(query:unknown):Promise<WorkspaceResult<{page:TeamPage}>> {
     return this.result(async()=>{

@@ -6,6 +6,18 @@ const validChange = contractValidator<{organization_id:string;principal_id:strin
 const validId = contractValidator<string>('Identifier');
 const validReceipt = contractValidator('TeamReceipt');
 
+export function readAudit(db:Kysely<unknown>, actor:Principal, query:Record<string,unknown>) {
+  const {project_id:project, after} = query;
+  if (Object.keys(query).some(k=>k!=='project_id' && k!=='after')
+    || (project !== undefined && !validId(project)) || (after !== undefined && !validId(after))) {
+    throw new RunStoreError('VALIDATION_FAILED');
+  }
+  return inScope(db,actor,async tx=>{
+    const {rows} = await sql<{page:unknown}>`SELECT harniqo.read_changes(${project??null},${after??null}) AS page`.execute(tx);
+    return rows[0]?.page;
+  });
+}
+
 export function readTeam(db:Kysely<unknown>, actor:Principal, query:Record<string,unknown>) {
   const { section, project_id:project, after } = query;
   if (Object.keys(query).some(key=>!['section','project_id','after'].includes(key))

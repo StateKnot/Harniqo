@@ -301,3 +301,17 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.
 
 For each released architecture, collect both files from the installed application. Compare their SHA-256 values against `sbomSha256` and `noticeSha256` in the trusted release receipt using the [installed checks](../../docs/operations/DESKTOP-E2E.md). Review the native notices and the actual installer contents before approving distribution.
+
+## Review access and configuration changes
+
+Organization owners and administrators open **组织、项目与邀请 → 组织变更审计**.
+For a project, select **工作台项目 → 项目部署管理 → 项目变更审计**.
+Project history requires Maintainer access. Operators and approvers can
+continue their regular work without gaining access to this history.
+
+Each record shows the time in the local time zone, actor, affected object,
+and recorded changes. Use **查看更早的记录** to page back and **查看最新记录**
+to start again. If a refresh is denied the previous page disappears.
+Use the record ID to investigate a service or deployment operator change.
+The desktop does not expose database login names, identity provider subjects
+or credential values in this view. The directory starts at migration 126.

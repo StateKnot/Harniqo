@@ -7957,6 +7957,56 @@
         },
         "description": "Review the project-wide impact of withdrawing the credential version pinned to this MCP installation."
       }
+    },
+    "/v1/workbench/audit": {
+      "parameters": [
+        {
+          "name": "project_id",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "after",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readAudit",
+        "responses": {
+          "200": {
+            "description": "Authorized organization or project changes, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ]
+      }
     }
   },
   "components": {

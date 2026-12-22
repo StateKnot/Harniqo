@@ -1,5 +1,5 @@
 import { retentionSettings,taskDisposition } from './workbench-store/retention.ts';
-import { changeTeam, readTeam } from './workbench-access/team.ts';
+import { changeTeam, readTeam, readAudit } from './workbench-access/team.ts';
 import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
@@ -158,6 +158,7 @@ const responseValidators = {
   EventPage: contractValidator<EventPage>('EventPage'),
   DispositionImpact: contractValidator('DispositionImpact'),
   RetentionSettings: contractValidator('RetentionSettings'),
+  AuditPage: contractValidator('AuditPage'),
   TeamPage: contractValidator('TeamPage'),
   TeamReceipt: contractValidator('TeamReceipt'),
   UsageLimits: contractValidator('UsageLimits'),
@@ -411,6 +412,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     for (const stream of streams.keys()) stream.abort();
   });
 
+  server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/audit',async(request,reply)=>{
+    return sendContract(reply,'AuditPage',await readAudit(db,principal(request),request.query));
+  });
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/team',async(request,reply)=>{
     return sendContract(reply,'TeamPage',await readTeam(db,principal(request),request.query));
   });

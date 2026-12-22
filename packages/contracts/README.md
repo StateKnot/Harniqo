@@ -416,3 +416,9 @@ The last file is receipt.json, one TaskExportReceipt followed by a newline. Its 
 ## 项目 MCP 凭据版本
 
 `GET /v1/organizations/{organization_id}/projects/{project_id}/mcp-installations/{installation_id}/credential` 从已登记安装推导项目内的凭据引用和版本，返回 `McpSecretInfo`。安装撤销与凭据版本撤销分别记录。项目部署管理员确认影响范围后，向同一路径 POST `RevokeMcpSecret`，提交 `expected_revision` 和 `Idempotency-Key` 请求头。摘要绑定安装、有效授权、组合及模板，变化后需重新读取。同一操作编号仅能重放相同安装和确认摘要。响应只含引用、版本、撤销状态、绑定计数及摘要，不包含成员标识、授权值或服务地址。
+
+### 管理变更审计
+
+`GET /v1/workbench/audit` 返回 `AuditPage`。省略 `project_id` 时仅返回当前组织的组织级记录，要求 Owner 或 Admin。指定 `project_id` 时只读对应项目，要求 Maintainer 或组织管理继承。未启用团队的独立站点按已有项目读取、操作、部署管理和审批四项权限共同判定项目维护者。
+
+每页最多 25 条，按记录写入序号倒序。将 `next` 原样用作同一范围内下一次请求的 `after`，空值表示结束。每次查询重新检查身份和权限。其他范围的游标不能复用。记录时间使用 UTC。角色、开关、修订和对象 ID 分别在 `before` 和 `after` 中展示。新增和移除记录相应一侧为 null。数据库运维操作和服务动作只显示来源类别，成员操作显示当前组织的成员编号。审批内容、OIDC 主体、原始配置和凭据值不进入此目录。
