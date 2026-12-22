@@ -157,6 +157,25 @@ test('same-process retry queries the original key and refuses changed input with
   assert.equal(f.state.lookups,1);
 });
 
+test('denied reconfirmation keeps the same ticket and prevents a second command until recovery',async t=>{
+  const f=fixture(t),client=f.open();
+  await f.ticket(client);
+  assert.deepEqual(await client.start(f.id,f.prompt,f.key),{ok:false,error:'business_unavailable'});
+  const ticket=await f.ticket(client);
+  assert.ok(ticket);
+  f.state.lookup=403;
+  assert.deepEqual(await client.start(f.id,f.prompt,f.key),{ok:false,error:'access_denied'});
+  assert.equal(await f.ticket(client),ticket);
+  assert.deepEqual(await client.start(f.id,'next',randomUUID()),{ok:false,error:'submission_pending'});
+  f.state.lookup=200;
+  const recovered=await client.recoverSubmission(f.id,ticket,false,async()=>false);
+  assert.ok(recovered.ok && 'item' in recovered && recovered.item.id===f.run);
+  assert.ok((await client.follow(f.run,randomUUID())).ok);
+  assert.equal(await f.ticket(client),undefined);
+  assert.equal(f.state.posts,1);
+  assert.equal(f.state.lookups,2);
+});
+
 test('failed local reservation stops submission before POST',async t=>{
   const f=fixture(t),client=f.open();
   await f.ticket(client);

@@ -862,14 +862,18 @@ async function replaceSession() {
   const tree = createRoot(root);
   let available = deploymentId;
   let current = sessionId;
+  const pendingTicket = crypto.randomUUID();
+  const keys: string[] = [];
   const next = crypto.randomUUID();
   const sent:string[] = [];
   const extra:Partial<DesktopInterface> = {
-    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId}]}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId,
+      ...(keys.length ? {pendingTicket} : {})}]}),
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
-    startHarnessRun:async(_deployment,input,_key,_handles,expected)=>{
+    startHarnessRun:async(_deployment,input,key,_handles,expected)=>{
       sent.push(expected + '/' + input);
-      return denied;
+      keys.push(key);
+      return keys.length===1 ? {ok:false,error:'business_unavailable'} : denied;
     },
   };
   Object.assign(api,extra);
@@ -892,7 +896,12 @@ async function replaceSession() {
   click('将草稿和附件用于当前会话');
   await until('draft explicitly transferred',enabled);
   click('下发指令');
-  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿');
+  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿' && textIncludes('重新确认提交'));
+  click('重新确认提交');
+  await until('denied lookup restores pending ticket without another send',()=>textIncludes('查询上次提交') && !enabled());
+  if (keys.length!==2 || keys[0]!==keys[1] || root.querySelector<HTMLTextAreaElement>('#harness-input')?.value!=='保留草稿') {
+    throw Error('changed command identity or draft during confirmation');
+  }
   tree.unmount();
   return true;
 }
@@ -1004,6 +1013,68 @@ async function branchSession(reserve = false) {
   click('下发指令');
   await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
   tree.unmount();
+  if (!reserve) {
+    // Reopen the workbench with only the deployment ticket after loss of a branch receipt.
+    const pendingTicket = crypto.randomUUID();
+    const item = { id:crypto.randomUUID(), sessionId:child, state:'succeeded' as const,
+      acceptedAt:new Date().toISOString(), promptPreview:'分支首轮' };
+    for (const mode of ['draft','denied','resume','readOnly']) {
+      const reopened = createRoot(root);
+      const history: (string | undefined)[] = [];
+      const followups: string[] = [];
+      const restored: Partial<DesktopInterface> = {
+        listHarnessDeployments:async()=>({ok:true,deployments:[{...destination,pendingTicket}]}),
+        listHarnessRuns:async(_id,_cursor,sid)=>{
+          history.push(sid);
+          return {ok:true,nextCursor:null,runs:sid===child?[item]:[]};
+        },
+        recoverHarnessSubmission:async(id,ticket,discard)=>
+          id===target && ticket===pendingTicket && !discard ? {ok:true,item} : denied,
+        readSessionBranch:async(id,sid)=>{
+          if (mode==='denied') return denied;
+          const result = await extra.readSessionBranch!(id,sid);
+          if (!result.ok) return result;
+          const branch = result.branch;
+          return {ok:true,branch:{...branch,hasRuns:true,target:{...branch.target,canSubmit:mode!=='readOnly'}}};
+        },
+        followHarnessRun:async id=>id===item.id ? {ok:true,run:{...item,deploymentId:target,reply:'分支首轮回复'}} : denied,
+        startHarnessRun:async(id,input,_key,handles,sid,transfer,_requirements,handoff)=>{
+          followups.push([id,sid,input,handles.length,transfer,handoff].join('/'));
+          return denied;
+        },
+      };
+      Object.assign(api,restored);
+      reopened.render(<Workbench />);
+      const input = () => root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+      const edit = (value:string) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input(),value);
+        input().dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      await until('pending receipt on default session',()=>history[0]===destination.sessionId && textIncludes('查询上次提交'));
+      if (mode==='draft') {
+        edit('主会话草稿');
+        await until('pending draft retained',()=>textIncludes('切换部署前请先提交') && !enabled());
+      }
+      click('查询上次提交');
+      await until('recovered reply',()=>textIncludes('分支首轮回复') && !textIncludes('查询上次提交'));
+      if (mode==='draft' || mode==='denied') {
+        if (!textIncludes('历史会话只读') || history.includes(child) || enabled()) throw Error('unexpected session switch');
+        click('返回当前会话');
+        await until('original target preserved',()=>!input().disabled && input().value===(mode==='draft'?'主会话草稿':''));
+      } else {
+        if (textIncludes('历史会话只读')) throw Error('confirmed branch receipt still points at default session');
+        await until('restored branch history',()=>history.at(-1)===child && textIncludes('目标会话 '+child));
+        if (input().value || enabled() || followups.length) throw Error('replayed first-turn content');
+        if (mode==='resume') {
+          edit('下一条指令');
+          await until('resumed composer ready',enabled);
+          click('下发指令');
+          await until('same branch without previous attachments',()=>followups.join()===[target,child,'下一条指令',0,false,''].join('/'));
+        } else if (!input().disabled || enabled() || !textIncludes('当前会话暂不可下发指令')) throw Error('read-only branch accepts input');
+      }
+      reopened.unmount();
+    }
+  }
   if (reserve) {
     const stale = createRoot(root);
     let pending = false;

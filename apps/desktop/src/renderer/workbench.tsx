@@ -502,6 +502,15 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       } else if ('missing' in result) {
         setRecovery({ ticket: pending, missing: true });
       } else {
+        // A receipt proves a run exists, not that its session can still be opened.
+        // Preserve an explicit branch choice or draft. Never replay handoff inputs.
+        if ('item' in result && !branch && !hasDraft && root && result.item.sessionId !== root.sessionId) {
+          const original = await window.harniqo.readSessionBranch(deploymentId, result.item.sessionId).catch(unavailable);
+          if (original.ok && original.branch.hasRuns) {
+            setBranch(original.branch);
+            setTransfer(false);
+          }
+        }
         clearTicket(pending);
         setRecovery(undefined);
         setExecution({ status: 'idle' });
@@ -551,7 +560,12 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         }
       } else {
         setExecution({ status: 'rejected', error: result.error });
-        if (result.error === 'submission_pending' || result.error === 'submission_changed') setCatalogAttempt(n => n + 1);
+        // A rejected lookup can leave the first submission unresolved. Reload its
+        // ticket before allowing another command, keeping the original draft intact.
+        if (confirming || result.error === 'submission_pending' || result.error === 'submission_changed') {
+          setDirectory({ status: 'loading' });
+          setCatalogAttempt(n => n + 1);
+        }
         if (result.error === 'deployment_draining') admission.refresh();
         if (result.error === 'capability_unsupported') checks.refresh();
       }
@@ -743,7 +757,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <button type="button" disabled={submitting || fileBusy} onClick={() => setDraftSession(deployment.sessionId)}>
               将草稿和附件用于当前会话
             </button>
-          </> : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
+          </> : deployment.canSubmit === false
+            ? <p role="status">当前会话暂不可下发指令，仍可查看已获授权的历史记录。</p>
+            : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
         </div>}
         {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
           {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
@@ -751,7 +767,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         {deployment && <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>}
         <form onSubmit={submit}>
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!draft && !branch && (pendingHandoff || deployment.canSubmit === false))}
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!draft && (pendingHandoff || deployment.canSubmit === false))}
           onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
         {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
         {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}
@@ -788,7 +804,6 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
         <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>
       </div>}
-      {deployment?.canSubmit === false && <p role="status">当前账号暂时无法向此部署下发新指令。</p>}
       {activeRun && !selectedIsTracked && <div className="workbench-notice">
         <p>此会话有未结束的运行。</p>
         <button type="button" onClick={() => setSelection(trackedRun)}>查看当前运行</button>
