@@ -174,6 +174,18 @@ const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 
 let retired=false;
 let revoked=false;
 const oldRef=crypto.randomUUID(), oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
+Object.assign(api, {
+  listWorkbenchProjects:async()=>{
+    const result = await window.harniqo.listHarnessDeployments();
+    if (!result.ok) return result;
+    const projects = [...new Set(result.deployments.map(item => item.organizationId+'/'+item.projectId))];
+    return {ok:true, projects:projects.length ? projects : [organizationId+'/'+projectId], nextCursor:null};
+  },
+  selectWorkbenchProject:async(scope:string)=>{
+    const result = await window.harniqo.listHarnessDeployments();
+    return result.ok ? {ok:true, deployments:result.deployments.filter(item=>item.organizationId+'/'+item.projectId===scope)} : result;
+  },
+} satisfies Pick<DesktopInterface,'listWorkbenchProjects'|'selectWorkbenchProject'>);
 Object.defineProperty(window, 'harniqo', { value: api });
 const tree=createRoot(root);
 tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
@@ -347,8 +359,9 @@ async function run() {
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
   await projectSwitch();
+  await pagedProjectSwitch();
   await switchEnvironment();
-  return { switchEnvironment:true, projectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -2128,6 +2141,47 @@ async function projectSwitch() {
   click('下发指令');
   await until('only second project receives command',()=>sent.join() === [second.id,'仅发给乙',second.sessionId].join('/'));
   tree.unmount();
+}
+
+async function pagedProjectSwitch() {
+  const tree = createRoot(root);
+  const original = {...api};
+  const next = crypto.randomUUID();
+  const first = organizationId+'/'+projectId, second = organizationId+'/'+next;
+  let active = '';
+  const extra:Partial<DesktopInterface> = {
+    listWorkbenchProjects:async after=>after===undefined
+      ? {ok:true,projects:[first],nextCursor:projectId}
+      : {ok:true,projects:[second],nextCursor:null},
+    selectWorkbenchProject:async scope=>{
+      active=scope;
+      return {ok:true,deployments:[]};
+    },
+    listTasks:async()=>({ok:true,items:[],nextCursor:null,unreadCount:active===first?42:0,notificationsAvailable:true}),
+    listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  const select = () => root.querySelector<HTMLSelectElement>('#workbench-project')!;
+  const change = (scope:string) => {
+    select().focus();
+    select().value=scope;
+    select().dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('one row with another page is not auto-selected',()=>!!select() && textIncludes('加载更多项目'));
+  if (active || textIncludes('任务中心 42 条未读') || root.querySelector('.task-center')) throw Error('unscoped tasks');
+  change(first);
+  await until('first project unread',()=>textIncludes('42 条未读') && document.activeElement===select());
+  click('加载更多项目');
+  await until('second page is appended',()=>select()?.options.length===3 && !select().disabled);
+  change(second);
+  await until('switch removes stale task count',()=>active===second && textIncludes('0 条未读')
+    && !textIncludes('42 条未读') && !root.querySelector('#harness-input') && document.activeElement===select());
+  root.querySelector<HTMLElement>('.project-deployments summary')!.click();
+  await until('no management of another project',()=>textIncludes('当前项目没有部署管理权限。'));
+  tree.unmount();
+  Object.assign(api,original);
 }
 
 async function switchEnvironment() {

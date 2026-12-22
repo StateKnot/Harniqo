@@ -32,15 +32,21 @@ login record. This does not revoke the remote session or delete cloud data.
 
 ## Select the command target
 
-The workbench shows the connected platform and its organization. With more
-than one visible project, select **指令目标项目** before choosing a deployment.
-Check the project ID if two names are identical. The directory uses IDs when
-names cannot be loaded. The selector limits chat, session handoffs and the
-single-task comparison to deployments in that project. Finish or clear any
-draft and attachments before switching. Switching leaves cloud runs running.
+Each [organization has its own platform address](../../deploy/saas/README.md#多组织入口).
+Use **切换环境** to change organizations. Team administration stays at the
+organization level.
 
-Team administration, the task center and evaluation directories retain their
-own scopes. The active control plane binds the organization at sign-in.
+Choose **工作台项目** before selecting a deployment. The workbench selects
+a single available project automatically. Use **加载更多项目** to extend the
+list and check the project ID when names are missing or identical. A project
+with no deployments still appears. Managers can open **项目部署管理** there.
+
+The selected project determines chat targets, handoffs, task search, unread
+counts and alerts, approvals, clarification requests, comparisons, evaluations
+and deployment management. Finish or clear the command draft and attachments
+before switching. Switching closes the old local subscriptions and leaves
+accepted cloud runs running. To check a pending receipt, return to its project
+and choose the deployment marked **待核对**.
 
 ## Recover a submission
 

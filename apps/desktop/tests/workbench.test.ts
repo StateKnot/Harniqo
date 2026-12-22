@@ -730,6 +730,69 @@ test('question answers stay bound to the selected prompt and reuse the receipt k
   client.close();
 });
 
+test('project selection scopes every workbench directory and fences late task notifications', async () => {
+  const ids = [project, revision].sort();
+  const notices: string[] = [];
+  const requests: string[] = [];
+  let signalStart!: () => void, signalFinish!: () => void;
+  const started = new Promise<void>(resolve => { signalStart = resolve; });
+  const finish = new Promise<void>(resolve => { signalFinish = resolve; });
+  let foreign = false;
+  const transport: typeof fetch = async input => {
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({platform_id:org, platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0', supported_contract_versions:['0.1.0']});
+    const scope = searchParams.get('project_id');
+    const query = pathname.slice('/v1/workbench/'.length);
+    const row = (id:string) => ({organization_id:org, project_id:id, can_publish:false, can_submit:false});
+    if (query === 'evaluation-projects' && !scope) return Response.json({items:ids.map(row), next_cursor:null});
+    requests.push(query + '/' + scope);
+    if (query === 'evaluation-projects') return Response.json({items:[row(foreign ? revision : project)], next_cursor:null});
+    if (query === 'deployments') return Response.json({deployments:[]});
+    if (query === 'deployment-projects') return Response.json({projects:[], next_cursor:null});
+    if (query.startsWith('tasks')) {
+      if (searchParams.get('filter') === 'active') {
+        signalStart();
+        await finish;
+      }
+      return Response.json({items:[], unread_count:0, alerts:foreign || searchParams.get('filter') === 'active'
+        ? [{project_id:foreign ? revision : project, event_id:key, run_id:run, state:'failed', revision:1}] : []});
+    }
+    return Response.json({items:[], next_cursor:null});
+  };
+  const first = new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build,
+    {available:()=>true, show:text=>notices.push(text), close:()=>{}});
+  const selected = org+'/'+project;
+  assert.equal(first.switchProject(selected), undefined);
+  assert.deepEqual(await first.listWorkbenchProjects(undefined),
+    {ok:true,projects:ids.map(id=>org+'/'+id),nextCursor:null});
+  assert.equal(first.switchProject(key+'/'+project), undefined);
+  const current = first.switchProject(selected)!;
+  assert.equal(current.switchProject(selected),current);
+  assert.equal(first.switchProject(selected),undefined);
+  for (const response of [
+    await current.list(), await current.managementProjects(undefined),
+    await current.listTasks('all',''), await current.listTasks('attention','query'),
+    await current.listQuestions(undefined), await current.listApprovals(undefined),
+    await current.dataset({action:'projects',cursor:null}), await current.comparison('',{action:'directory',cursor:null}),
+  ]) assert.deepEqual(response.ok,true,JSON.stringify(response));
+  assert.deepEqual(requests,['deployments','deployment-projects','tasks','tasks/search','input-requests',
+    'approvals','evaluation-projects','comparisons'].map(path=>path+'/'+project));
+  foreign = true;
+  assert.equal((await current.listTasks('all','')).ok,false);
+  assert.equal((await current.dataset({action:'projects',cursor:null})).ok,false);
+  foreign = false;
+  const pending = current.listTasks('active','');
+  await started;
+  const next = current.switchProject(org+'/'+revision)!;
+  signalFinish();
+  assert.equal((await pending).ok,false);
+  assert.deepEqual(notices,[]);
+  assert.ok((await next.list()).ok);
+  assert.equal(requests.at(-1),'deployments/'+revision);
+  next.close();
+});
+
 test('task page revalidates the authorized snapshot, scopes cleanup and emits only one metadata notification', async () => {
   const path = '/v1/organizations/'+org+'/projects/'+project;
   const tag = '"'+ 'b'.repeat(64) + '"';

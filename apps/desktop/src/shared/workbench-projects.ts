@@ -13,7 +13,7 @@ export function projectDirectory(targets: ListedDeployment[]) {
 }
 
 // Names are optional display metadata. Only the live deployment directory supplies targets.
-export async function projectLabels(targets: ListedDeployment[], current: () => boolean,
+export async function projectLabels(targets: Pick<ListedDeployment, "organizationId" | "projectId">[], current: () => boolean,
   read: (query: ProjectLabelQuery) => Promise<WorkspaceResult<{page: TeamPage}>>) {
   const organization = targets[0]?.organizationId;
   const pending = new Set(targets.map(target => target.projectId));

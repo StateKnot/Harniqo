@@ -312,7 +312,8 @@ export function App() {
               disabled={editing || signingOut || !!confirm} autoComplete="off" placeholder="例如 研发团队"/>
             <button type="submit" disabled={editing || signingOut || !!confirm}>保存环境</button>
           </form>}
-          {account && <button ref={switchButton} type="button" disabled={signingOut || editing || !!confirm} onClick={() => setConfirm('leave')}>切换环境</button>}
+          {account && <p id="organization-help">每个环境连接一个组织。切换组织时，请选择对应的环境或输入该组织的平台地址。</p>}
+          {account && <button aria-describedby="organization-help" ref={switchButton} type="button" disabled={signingOut || editing || !!confirm} onClick={() => setConfirm('leave')}>切换环境</button>}
           {account && <button id="platform-sign-out" type="button" disabled={signingOut || editing || !!confirm} onClick={() => void signOut()}>
             {signingOut ? '正在退出…' : '退出此客户端'}
           </button>}

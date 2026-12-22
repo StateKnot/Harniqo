@@ -31,6 +31,8 @@ const rolloutChannel: typeof import('../shared/interface').DEPLOYMENT_ROLLOUT_CH
 const lifecycleChannel: typeof import('../shared/interface').READ_DEPLOYMENT_LIFECYCLE_CHANNEL = 'harniqo:read-deployment-lifecycle';
 const readAdmissionChannel: typeof import('../shared/interface').READ_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:read-deployment-admission';
 const setAdmissionChannel: typeof import('../shared/interface').SET_DEPLOYMENT_ADMISSION_CHANNEL = 'harniqo:set-deployment-admission';
+const listWorkbenchProjectsChannel: typeof import('../shared/interface').LIST_WORKBENCH_PROJECTS_CHANNEL = 'harniqo:list-workbench-projects';
+const selectWorkbenchProjectChannel: typeof import('../shared/interface').SELECT_WORKBENCH_PROJECT_CHANNEL = 'harniqo:select-workbench-project';
 const listHarnessDeploymentsChannel: typeof import('../shared/interface').LIST_HARNESS_DEPLOYMENTS_CHANNEL = 'harniqo:list-harness-deployments';
 const runtimeChannel:typeof import('../shared/interface').LIST_RUNTIME_RELEASES_CHANNEL='harniqo:list-runtime-releases';
 const consentChannel:typeof import('../shared/interface').CHANGE_MCP_AUTHORIZATION_CHANNEL='harniqo:change-mcp-authorization';
@@ -157,6 +159,8 @@ const desktop: DesktopInterface = Object.freeze({
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
   },
+  listWorkbenchProjects: (cursor?: string) => ipcRenderer.invoke(listWorkbenchProjectsChannel, cursor),
+  selectWorkbenchProject: (scope: string) => ipcRenderer.invoke(selectWorkbenchProjectChannel, scope),
   listHarnessDeployments: () => ipcRenderer.invoke(listHarnessDeploymentsChannel),
   listRuntimeReleases:(cursor?:string)=>ipcRenderer.invoke(runtimeChannel,cursor),
   changeMcpAuthorization:(deploymentId:string,sessionId:string,installationId:string,grantId:string|null)=>

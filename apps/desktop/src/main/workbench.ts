@@ -754,7 +754,7 @@ function parseQuestion(raw: unknown) {
     item.respondedAt = when;
   } else if (delivery !== 'waiting' && delivery !== 'invalidated') throw new WorkbenchError('invalid_workbench_response');
   const path = '/v1/organizations/' + identifier(scope.organization_id) + '/projects/' + item.projectId + '/input-requests/' + item.id + '/responses';
-  return { item, path, revision: configurationNumber(request.revision, 1),
+  return { item, path, organizationId:identifier(scope.organization_id), revision: configurationNumber(request.revision, 1),
     binding: { platform_epoch: identifier(lease.platform_epoch), lease_generation: configurationNumber(lease.lease_generation, 1) } };
 }
 
@@ -786,7 +786,7 @@ function parseApproval(raw: unknown) {
     item.decidedAt = when;
   } else if (delivery !== 'waiting' && delivery !== 'invalidated') throw new WorkbenchError('invalid_workbench_response');
   const path = '/v1/organizations/' + identifier(scope.organization_id) + '/projects/' + item.projectId + '/approvals/' + item.id + '/responses';
-  return { item, path, revision: configurationNumber(request.revision, 1),
+  return { item, path, organizationId:identifier(scope.organization_id), revision: configurationNumber(request.revision, 1),
     binding: { platform_epoch: identifier(lease.platform_epoch), lease_generation: configurationNumber(lease.lease_generation, 1) } };
 }
 
@@ -828,7 +828,7 @@ function parseAlert(value: unknown) {
   const run = identifier(row.run_id);
   const project = identifier(row.project_id);
   return {
-    key: identifier(row.event_id)+'/'+configurationNumber(row.revision,1),
+    project, key: identifier(row.event_id)+'/'+configurationNumber(row.revision,1),
     waiting: state === 'waiting_input' || state === 'waiting_approval',
     body: '项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · '+taskAlerts[state as keyof typeof taskAlerts],
   };
@@ -865,6 +865,52 @@ export class DesktopWorkbench {
   private presetPage=new Map<string,ComparisonPreset[]>();
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
+  private selectable = new Set<string>();
+  private project: string | undefined;
+
+  // This directory includes read-only members and projects without a deployment.
+  // It never replaces the reviewed permissions held by the experiment editor.
+  listWorkbenchProjects(cursor: unknown) {
+    return this.result(async () => {
+      const query = directoryQuery(cursor);
+      await this.negotiate();
+      const data = await this.request('/v1/workbench/evaluation-projects?' + query, 200);
+      this.signal.signal.throwIfAborted();
+      if (!validEvaluationProjects(data) || data.items.length > directoryLimit ||
+        new Set(data.items.map(item => item.organization_id)).size > 1) throw new WorkbenchError('invalid_workbench_response');
+      const nextCursor = directoryCursor(cursor, data.items.map(item => item.project_id), data.next_cursor);
+      const projects = data.items.map(item => item.organization_id + '/' + item.project_id);
+      if (!cursor) this.selectable.clear();
+      else if (projects.length && !this.selectable.has(data.items[0]!.organization_id + '/' + cursor))
+        throw new WorkbenchError('invalid_workbench_response');
+      for (const project of projects) this.selectable.add(project);
+      return { projects, nextCursor };
+    });
+  }
+
+  switchProject(scope: unknown): DesktopWorkbench | undefined {
+    if (this.signal.signal.aborted || typeof scope !== 'string' || !this.selectable.has(scope)) return;
+    if (this.project === scope) return this;
+    // A fresh context fences late HTTP responses, notifications, files and command receipts.
+    const next = new DesktopWorkbench(this.origin, this.accessToken, this.expiry, this.transport,
+      this.build, this.notifications, this.login, this.cursorOwner);
+    next.site = this.site;
+    next.negotiatedUntil = this.negotiatedUntil;
+    next.project = scope;
+    next.selectable = new Set(this.selectable);
+    this.close();
+    return next;
+  }
+
+  private directoryPath(path: string) {
+    if (!this.project) return path;
+    return path + (path.includes('?') ? '&' : '?') + 'project_id=' + this.project.split('/')[1];
+  }
+
+  private checkProject(row: {organization_id:string; project_id:string}) {
+    if (this.project && this.project !== row.organization_id + '/' + row.project_id)
+      throw new WorkbenchError('invalid_workbench_response');
+  }
   private readonly branches = new Map<string, { target: Target; transferId?: string; handoffSource?: string }>();
   private readonly follows = new Map<string, Follow>();
   // A terminal reader no longer needs a stream, but its detail, files and
@@ -932,6 +978,7 @@ export class DesktopWorkbench {
     this.comparisonPin=undefined;
     this.comparisonPreview=undefined;
     this.comparisonInputs=undefined;
+    this.selectable.clear();
     this.targets.clear();
     this.branches.clear();
     this.taskRead++;
@@ -1160,12 +1207,13 @@ export class DesktopWorkbench {
   list() {
     return this.result(async () => {
       await this.negotiate();
-      const body = await this.request('/v1/workbench/deployments?include_history=true', 200);
+      const body = await this.request(this.directoryPath('/v1/workbench/deployments?include_history=true'), 200);
       if (!Array.isArray(body.deployments) || body.deployments.length > maxDeployments) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       this.signal.signal.throwIfAborted();
       const targets = body.deployments.map(parseTarget);
+      for (const target of targets) this.checkProject(target);
       const indexed = new Map(targets.map(target => [target.id, target]));
       if (indexed.size !== targets.length || targets.some(target => target.organization_id !== targets[0]?.organization_id)) {
         throw new WorkbenchError('invalid_workbench_response');
@@ -1195,7 +1243,7 @@ export class DesktopWorkbench {
       this.projectScopes.clear();
       this.managementPage = undefined;
       await this.negotiate();
-      const raw = await this.request(`/v1/workbench/deployment-projects?${query}`, 200);
+      const raw = await this.request(this.directoryPath(`/v1/workbench/deployment-projects?${query}`), 200);
       if (!Array.isArray(raw.projects) || raw.projects.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const scopes = new Map<string, string>();
       let organization: string | undefined;
@@ -1204,6 +1252,7 @@ export class DesktopWorkbench {
         const project = identifier(row.project_id);
         const org = identifier(row.organization_id);
         if (row.can_manage !== true || (organization !== undefined && organization !== org)) throw new WorkbenchError('invalid_workbench_response');
+        this.checkProject({organization_id:org,project_id:project});
         organization = org;
         scopes.set(project, `/v1/organizations/${org}/projects/${project}`);
         return project;
@@ -1712,7 +1761,7 @@ export class DesktopWorkbench {
       await this.negotiate();
       const query = new URLSearchParams({filter,limit:String(directoryLimit)});
       if (cursor) query.set('cursor',cursor);
-      const path = text.trim() ? '/v1/workbench/tasks/search' : '/v1/workbench/tasks?'+query;
+      const path = this.directoryPath(text.trim() ? '/v1/workbench/tasks/search' : '/v1/workbench/tasks?'+query);
       const cached = !text.trim() && this.taskCache?.path === path ? this.taskCache : undefined;
       const response = await this.response(path,200,text.trim() ? {
         method:'POST',headers:{'content-type':'application/json'},
@@ -1723,12 +1772,15 @@ export class DesktopWorkbench {
         || data.alerts.length > 20) throw new WorkbenchError('invalid_workbench_response');
       const nextCursor = data.next_cursor ?? null;
       const records = data.items.map(parseTask);
+      for (const record of records) this.checkProject(record.target);
       const unreadCount = configurationNumber(data.unread_count,0);
       if ((nextCursor !== null && (typeof nextCursor !== 'string' || !historyCursor.test(nextCursor)
         || nextCursor === cursor || records.length !== directoryLimit))
         || new Set(records.map(r=>r.item.id)).size !== records.length
         || new Set(records.map(r=>r.target.organization_id)).size > 1) throw new WorkbenchError('invalid_workbench_response');
       const alerts = data.alerts.map(parseAlert);
+      if (this.project && alerts.some(alert => alert.project !== this.project!.split('/')[1]))
+        throw new WorkbenchError('invalid_workbench_response');
       if (ticket !== this.taskRead || this.signal.signal.aborted) throw new WorkbenchError('task_changed');
       const tag = response.headers.get('etag');
       this.taskCache = !text.trim() && tag && /^"[a-f0-9]{64}"$/u.test(tag) ? {path,tag,data} : undefined;
@@ -1769,11 +1821,12 @@ export class DesktopWorkbench {
     return this.result(async () => {
       const read = ++this.questionRead;
       await this.negotiate();
-      const data = await this.request('/v1/workbench/input-requests?' + directoryQuery(cursor), 200);
+      const data = await this.request(this.directoryPath('/v1/workbench/input-requests?' + directoryQuery(cursor)), 200);
       if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const page = new Map<string, ReturnType<typeof parseQuestion>>();
       const items = data.items.map(raw => {
         const entry = parseQuestion(raw);
+        this.checkProject({organization_id:entry.organizationId,project_id:entry.item.projectId});
         page.set(entry.item.id, entry);
         return entry.item;
       });
@@ -1813,11 +1866,12 @@ export class DesktopWorkbench {
     return this.result(async () => {
       const read = ++this.approvalRead;
       await this.negotiate();
-      const data = await this.request('/v1/workbench/approvals?' + directoryQuery(cursor), 200);
+      const data = await this.request(this.directoryPath('/v1/workbench/approvals?' + directoryQuery(cursor)), 200);
       if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const page = new Map<string, ReturnType<typeof parseApproval>>();
       const items = data.items.map(raw => {
         const entry = parseApproval(raw);
+        this.checkProject({organization_id:entry.organizationId,project_id:entry.item.projectId});
         page.set(entry.item.id, entry);
         return entry.item;
       });
@@ -2523,9 +2577,10 @@ export class DesktopWorkbench {
         this.evaluationScopes.clear();
         const query=directoryQuery(request.cursor??undefined);
         await this.negotiate();
-        const directory=await this.request('/v1/workbench/evaluation-projects?'+query,200);
+        const directory=await this.request(this.directoryPath('/v1/workbench/evaluation-projects?'+query),200);
         if(!validEvaluationProjects(directory)) throw bad();
         directoryCursor(request.cursor,directory.items.map(p=>p.project_id),directory.next_cursor);
+        for (const item of directory.items) this.checkProject(item);
         this.evaluationScopes=new Map(directory.items.map(p=>[p.project_id,p]));
         return {directory};
       }
@@ -2591,8 +2646,9 @@ export class DesktopWorkbench {
       if(request.action==='directory') {
         if(deploymentId || (request.cursor!==null && (typeof request.cursor!=='string'||!uuid.test(request.cursor)))) throw invalid();
         await this.negotiate();
-        const directory=await this.request('/v1/workbench/comparisons'+(request.cursor?'?cursor='+request.cursor:''),200);
+        const directory=await this.request(this.directoryPath('/v1/workbench/comparisons'+(request.cursor?'?cursor='+request.cursor:'')),200);
         if(!validComparisonDirectory(directory)) throw bad();
+        for (const item of directory.items) this.checkProject(item);
         this.comparisonScopes=new Map(directory.items.map(item=>[item.id,item]));
         return {directory};
       }

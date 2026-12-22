@@ -285,7 +285,7 @@ function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string;
   </section>;
 }
 
-function ProjectsPage({ pages, onLost, onChange, onPublished }: { pages: Pages; onLost: () => void } & ChangeListener) {
+function ProjectsPage({ pages, onLost, onChange, onPublished, activeProjectId }: { activeProjectId?:string; pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -295,6 +295,9 @@ function ProjectsPage({ pages, onLost, onChange, onPublished }: { pages: Pages; 
   }, [pages.cursor]);
   if (!page) return <p role="status">正在读取可管理项目…</p>;
   if (!page.ok) return <DirectoryError error={page.error} />;
+  if (activeProjectId) return page.projects.includes(activeProjectId)
+    ? <ProjectDeployments key={activeProjectId} id={activeProjectId} onLost={onLost} onChange={onChange} onPublished={onPublished} />
+    : <p>当前项目没有部署管理权限。</p>;
   return <>
     {page.projects.length ? <>
       <label htmlFor="managed-project">可管理的项目</label>
@@ -308,7 +311,7 @@ function ProjectsPage({ pages, onLost, onChange, onPublished }: { pages: Pages; 
   </>;
 }
 
-export function ProjectDeploymentManagement({ onChange, onPublished }: ChangeListener) {
+export function ProjectDeploymentManagement({ onChange, onPublished, activeProjectId }: ChangeListener & {activeProjectId?:string}) {
   const [open, setOpen] = useState(false);
   const [lost, setLost] = useState(false);
   const pages = usePages();
@@ -317,7 +320,7 @@ export function ProjectDeploymentManagement({ onChange, onPublished }: ChangeLis
     {open && <>
       <button type="button" onClick={() => { setLost(false); pages.reload(); }}>刷新项目目录</button>
       {lost && <p role="status">部署或访问权限已变更，已重新读取项目目录。</p>}
-      <ProjectsPage key={pages.key} pages={pages} onChange={onChange} onPublished={onPublished} onLost={() => { setLost(true); pages.reload(); }} />
+      <ProjectsPage {...(activeProjectId && {activeProjectId})} key={pages.key} pages={pages} onChange={onChange} onPublished={onPublished} onLost={() => { setLost(true); pages.reload(); }} />
     </>}
   </details>;
 }

@@ -3,7 +3,7 @@ import type { ListedDeployment } from '../shared/interface';
 import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
 import {TaskDisposition} from './task-disposition';
@@ -188,11 +188,23 @@ function UploadStatus({ command, files }: { command: Command; files: SelectedFil
     {file && <> <bdi>{file.name}</bdi></>}…</p>;
 }
 
+const unavailable = () => ({ ok:false, error:'business_unavailable' }) as const;
+
 export function Workbench({subject, platform}:{subject?:string; platform?:string} = {}) {
   const [directory, setDirectory] = useState<Catalog>({ status: 'loading' });
   const [project, setProject] = useState('');
   const [labels, setLabels] = useState<Awaited<ReturnType<typeof projectLabels>>>();
-  const projects = useMemo(() => projectDirectory(directory.status === 'loaded' ? directory.deployments : []), [directory]);
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [more, setMore] = useState<string | null>(null);
+  const [paging, setPaging] = useState(false);
+  const selectionRequest = useRef('');
+  const projectSelect = useRef<HTMLSelectElement>(null);
+  const restoreFocus = useRef(false);
+  const [pageError, setPageError] = useState<string>();
+  const projects = useMemo(() => {
+    const groups = projectDirectory(directory.status === 'loaded' ? directory.deployments : []);
+    return new Map(scopes.map(scope => [scope, groups.get(scope) ?? []]));
+  }, [directory, scopes]);
   const catalog = useMemo<Catalog>(() => directory.status !== 'loaded' ? directory :
     { status: 'loaded', deployments: projects.get(project) ?? [] }, [directory, project, projects]);
   const [archiveVersion,setArchiveVersion]=useState(0);
@@ -254,25 +266,75 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   useEffect(() => {
     let current = true;
     const timer = window.setTimeout(async () => {
-      const result = await window.harniqo.listHarnessDeployments().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-      if (!current) return;
-      if (!result.ok) {
-        setDirectory({ status: 'error', error: result.error });
+      const requested = selectionRequest.current;
+      selectionRequest.current = '';
+      if (requested) {
+        const result = await window.harniqo.selectWorkbenchProject(requested).catch(unavailable);
+        if (current) setDirectory(result.ok ? {status:'loaded',deployments:result.deployments} : {status:'error',error:result.error});
         return;
       }
-      const { deployments } = result;
-      const scopes = [...projectDirectory(deployments).keys()];
-      setProject(previous => previous || (scopes.length === 1 ? scopes[0]! : ''));
-      setLabels(undefined);
-      setDirectory({ status: 'loaded', deployments });
-      void projectLabels(deployments, () => current, window.harniqo.readTeam)
-        .then(next => { if (current) setLabels(next); }).catch(() => {});
+      const available: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await window.harniqo.listWorkbenchProjects(cursor).catch(unavailable);
+        if (!current) return;
+        if (!page.ok) {
+          setDirectory({status:'error', error:page.error});
+          return;
+        }
+        available.push(...page.projects);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && project && !available.includes(project));
+      setScopes(available);
+      setMore(cursor ?? null);
+      setPageError(undefined);
+      const chosen = project || (!cursor && available.length === 1 ? available[0]! : '');
+      setProject(chosen);
+      if (!available.includes(chosen)) {
+        setDirectory({ status: 'loaded', deployments: [] });
+        setSelection(undefined);
+        setTrackedRun(undefined);
+        setBranch(undefined);
+        return;
+      }
+      const result = await window.harniqo.selectWorkbenchProject(chosen).catch(unavailable);
+      if (current) setDirectory(result.ok ? { status:'loaded', deployments:result.deployments } : {status:'error',error:result.error});
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
   }, [catalogAttempt]);
+
+  useEffect(() => {
+    let current = true;
+    setLabels(undefined);
+    const targets = scopes.map(scope => {
+      const [organizationId, projectId] = scope.split('/');
+      return { organizationId:organizationId!, projectId:projectId! };
+    });
+    void projectLabels(targets, () => current, window.harniqo.readTeam)
+      .then(next => { if (current) setLabels(next); }).catch(() => {});
+    return () => { current = false; };
+  }, [scopes]);
+
+  useEffect(() => {
+    if (!restoreFocus.current || directory.status === 'loading' || paging || fileBusy) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body) projectSelect.current?.focus();
+  }, [directory.status, paging, fileBusy]);
+
+  async function moreProjects() {
+    if (!more || paging) return;
+    restoreFocus.current = true;
+    setPaging(true);
+    const page = await window.harniqo.listWorkbenchProjects(more).catch(unavailable);
+    setPaging(false);
+    if (!page.ok) { setPageError(page.error); return; }
+    setPageError(undefined);
+    setScopes(current => current === scopes ? [...current, ...page.projects] : current);
+    setMore(page.nextCursor);
+  }
 
   useEffect(() => {
     if (catalog.status !== 'loaded' || hasDraft || submitting || root || switching || fileBusy) return;
@@ -313,7 +375,11 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     setFiles([]);
     setFileError(undefined);
     if (nextProject !== project) {
+      setDirectory({status:'loading'});
+      restoreFocus.current = true;
+      selectionRequest.current = nextProject;
       setProject(nextProject);
+      setCatalogAttempt(n => n + 1);
       setBaseline(undefined);
       setHistoryNotice(undefined);
       setRecovery(undefined);
@@ -590,18 +656,18 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
         <h2 id="workbench-title" tabIndex={-1}>Harness 工作台</h2>
-        <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <button type="button" disabled={paging || switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       <nav className="workbench-context" aria-label="工作台环境与项目">
         <div>
           <strong><bdi>{platform}</bdi></strong>
           <span role="status">{directory.status === 'loaded' ? '已连接' : directory.status === 'loading' ? '正在读取部署' : '部署读取失败'}</span>
         </div>
-        {directory.status === 'loaded' && directory.deployments[0] && <>
-          <div>组织 <bdi>{labels?.organization ?? directory.deployments[0].organizationId}</bdi></div>
-          <label htmlFor="workbench-project">指令目标项目</label>
-          <select id="workbench-project" value={projects.has(project) ? project : ''}
-            disabled={switching || fileBusy || submitting || hasDraft}
+        {directory.status === 'loaded' && scopes[0] && <>
+          <div>组织 <bdi>{labels?.organization ?? scopes[0].split('/')[0]}</bdi></div>
+          <label htmlFor="workbench-project">工作台项目</label>
+          <select ref={projectSelect} id="workbench-project" value={projects.has(project) ? project : ''}
+            disabled={paging || switching || fileBusy || submitting || hasDraft}
             onChange={event => {
               const scope = event.currentTarget.value;
               const options = projects.get(scope);
@@ -609,28 +675,32 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             }}>
             <option disabled value="">请选择项目</option>
             {[...projects].map(([scope, targets]) => {
-              const id = targets[0]!.projectId;
-              return <option key={scope} value={scope}>{labels?.names.get(id) ?? '项目'} · {id} · {targets.length} 个部署{targets.some(t => t.pendingTicket) && ' · 待核对'}</option>;
+              const id = scope.split('/')[1]!;
+              return <option key={scope} value={scope}>{labels?.names.get(id) ?? '项目'} · {id}{scope === project && ' · '+targets.length+' 个部署'}{targets.some(t => t.pendingTicket) && ' · 待核对'}</option>;
             })}
           </select>
-          {project && !projects.has(project) && <span role="alert">原项目已无可见部署，请重新选择。</span>}
+          {more && <button type="button" disabled={paging} onClick={() => void moreProjects()}>加载更多项目</button>}
+          {pageError && <span role="alert">{errorMessage(pageError)}</span>}
+          {project && !projects.has(project) && <span role="alert">原项目已不可见，请重新选择。</span>}
           {hasDraft && projects.size > 1 && <small>切换项目前请先提交或清空草稿和附件。</small>}
         </>}
       </nav>
       {fileError && !deployment && !hasDraft && <p role="alert">{errorMessage(fileError)}</p>}
-      {subject && <TeamPanel subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
+      {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
+      {directory.status === 'loaded' && projects.has(project) && <Fragment key={project}>
       <ComparisonHistory errorMessage={errorMessage}/>
-      <Datasets targets={directory.status==='loaded'?directory.deployments:[]} errorMessage={errorMessage}/>
+      <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
       <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       </TaskCenter>
-      <ProjectDeploymentManagement onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
+      <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!} onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
+      </Fragment>}
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
-      {directory.status === 'loaded' && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
-      {directory.status === 'loaded' && projects.size > 1 && !project && <p role="status">请先选择指令目标项目，再选择 Harness 部署。</p>}
+      {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {directory.status === 'loaded' && projects.size > 0 && !project && <p role="status">选择工作台项目后可查看任务、审批、比较、评测和部署。</p>}
       {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
         <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
         <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
