@@ -17,7 +17,7 @@ import {
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_MCP_INSTALLATIONS_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, DEPLOYMENT_ROLLOUT_CHANNEL, READ_DEPLOYMENT_LIFECYCLE_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_RUNTIME_RELEASES_CHANNEL, READ_SESSION_CAPABILITIES_CHANNEL, CHANGE_MCP_AUTHORIZATION_CHANNEL, LIST_TASKS_CHANNEL, MARK_TASK_READ_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
-  LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
+  LIST_HARNESS_INPUTS_CHANNEL, LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
 import { CredentialStore, DesktopLogin } from './login-session';
@@ -593,6 +593,11 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
     return workbench?.usage(args[0], args[1]) ?? { ok: false, error: 'sign_in_required' };
   });
+  ipcMain.handle(LIST_HARNESS_INPUTS_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    return workbench?.inputs(args[0]) ?? { ok: false, error: 'sign_in_required' };
+  });
   ipcMain.handle(LIST_HARNESS_ARTIFACTS_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
@@ -601,17 +606,17 @@ async function configureAssets(): Promise<void> {
   const renderPreview = createPreviewer(root, manifest['/preview.js']);
   ipcMain.handle(PREVIEW_HARNESS_ARTIFACT_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 4);
-    return workbench?.previewArtifact(args[0], args[1], args[2], args[3], renderPreview) ?? { ok: false, error: 'sign_in_required' };
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 5);
+    return workbench?.previewArtifact(args[0], args[1], args[2], args[3], renderPreview, args[4]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(SAVE_HARNESS_ARTIFACT_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
-    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
     const owner = window;
     return workbench?.saveArtifact(args[0], args[1], async name => {
-      const result = await dialog.showSaveDialog(owner, { title: '保存运行产物', defaultPath: suggestedDownload(name), buttonLabel: '保存' });
+      const result = await dialog.showSaveDialog(owner, { title: args[2]===undefined ? '保存运行产物' : '保存输入附件', defaultPath: suggestedDownload(name), buttonLabel: '保存' });
       return result.canceled || owner.isDestroyed() ? undefined : result.filePath;
-    }) ?? { ok: false, error: 'sign_in_required' };
+    }, args[2]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(FOLLOW_HARNESS_RUN_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

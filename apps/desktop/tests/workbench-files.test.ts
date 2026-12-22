@@ -302,3 +302,62 @@ test('returning to an interrupted draft preserves frozen bytes and is blocked wh
     assert.deepEqual(await workspace.clearFiles(), {ok:true,files:[]});
   } finally { release(); workspace.close(); await rm(directory,{recursive:true,force:true}); }
 });
+
+test('submitted inputs stay bound to the listed run and snapshot and must verify before preview or save',async()=>{
+  const directory=await mkdtemp(path.join(tmpdir(),'harniqo-workbench-test-'));
+  const destination=path.join(directory,'brief.txt');
+  const route=`${base}/runs/${runId}/inputs`;
+  const scope={organization_id:org,project_id:project};
+  const file={...metadata,filename:'brief.txt'};
+  const bound={snapshotId,sha256:digest};
+  let snapshot={id:snapshotId,files:[file]};
+  let current=runId,corrupt=false,downloads=0;
+  const workspace=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async(input,init)=>{
+    const url=new URL(String(input));
+    assert.equal(url.origin,origin);
+    assert.equal(init?.redirect,'error');
+    if(url.pathname==='/v1/handshakes') return Response.json(handshake);
+    if(url.pathname==='/v1/workbench/deployments') return Response.json({deployments:[target]});
+    if(url.pathname.endsWith(`/sessions/${session}/runs`)) return Response.json({run_id:runId,initial_state:'accepted'},{status:202});
+    if(url.pathname===route) return Response.json({run_id:current,scope,snapshot});
+    assert.equal(url.pathname,route+'/'+fileId+'/content');
+    downloads++;
+    return new Response(corrupt?'damaged':bytes);
+  },build);
+  try {
+    assert.equal((await workspace.inputs(runId)).ok,false);
+    await workspace.list();
+    await workspace.start(deployment,'read attachment',key);
+    assert.deepEqual(await workspace.inputs(runId),{ok:true,files:[{...bound,runId,id:fileId,name:file.filename,
+      sizeBytes:metadata.size_bytes,mediaType:metadata.media_type}]});
+    current=revision;
+    assert.equal((await workspace.inputs(runId)).ok,false);
+    current=runId;
+    scope.project_id=revision;
+    assert.equal((await workspace.inputs(runId)).ok,false);
+    scope.project_id=project;
+    snapshot.files=[file,file];
+    assert.equal((await workspace.inputs(runId)).ok,false);
+    snapshot={id:revision,files:[file]};
+    const deny=async()=>assert.fail('stale file cannot open save dialog');
+    assert.deepEqual(await workspace.saveArtifact(runId,fileId,deny,bound),{ok:false,error:'history_not_found'});
+    snapshot.id=snapshotId;
+    assert.deepEqual(await workspace.saveArtifact(runId,fileId,deny,{...bound,sha256:'0'.repeat(64)}),
+      {ok:false,error:'history_not_found'});
+    assert.equal(downloads,0);
+    let rendered=0;
+    const preview=()=>workspace.previewArtifact(runId,fileId,digest,1,async(content,format)=>{
+      assert.equal(format,'text');rendered++;
+      return {kind:'text',text:new TextDecoder().decode(content),label:'UTF-8',pages:1};
+    },bound);
+    assert.deepEqual(await preview(),{ok:true,preview:{kind:'text',text:bytes,label:'UTF-8',pages:1}});
+    corrupt=true;
+    assert.deepEqual(await preview(),{ok:false,error:'download_integrity_failed'});
+    assert.equal(rendered,1);
+    assert.deepEqual(await workspace.saveArtifact(runId,fileId,async()=>destination,bound),{ok:false,error:'download_integrity_failed'});
+    await assert.rejects(readFile(destination),{code:'ENOENT'});
+    corrupt=false;
+    assert.deepEqual(await workspace.saveArtifact(runId,fileId,async()=>destination,bound),{ok:true,saved:true});
+    assert.equal(await readFile(destination,'utf8'),bytes);
+  } finally { workspace.close();await rm(directory,{recursive:true,force:true}); }
+});

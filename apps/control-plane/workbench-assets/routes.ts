@@ -9,7 +9,7 @@ import { WorkbenchProblem } from '../workbench-routes.ts';
 import type { Principal, ProjectPrincipal } from '../workbench-store/index.ts';
 import type { ObjectStore } from './object-store.ts';
 import { MAX_FILE_BYTES, checkedBytes, completeUpload, createInputSnapshot, listArtifacts, prepareUpload,
-  readArtifact, transferUpload, validIdentifier } from './store.ts';
+  listRunInputs, readRunInput, readArtifact, transferUpload, validIdentifier } from './store.ts';
 import type { FileMetadata } from './store.ts';
 
 type Params = Record<string, unknown>;
@@ -22,6 +22,7 @@ const responses = {
   UploadCompleteResponse: contractValidator('UploadCompleteResponse'),
   InputSnapshotResponse: contractValidator('InputSnapshotResponse'),
   ArtifactList: contractValidator('ArtifactList'),
+  RunInputs: contractValidator('RunInputs'),
 };
 function id(value: unknown): string {
   if (!validIdentifier(value)) throw new WorkbenchProblem('VALIDATION_FAILED');
@@ -184,30 +185,47 @@ export async function registerAssets(server: FastifyInstance, db: Kysely<unknown
   server.get<{ Params: Params }>(projectRoute + '/artifacts/:artifactId/content', async (request, reply) => {
     const who = scope(await principal(request), request.params);
     const artifactId = id(request.params.artifactId);
-    const artifact = await readArtifact(db, who, artifactId);
-    const etag = `"${artifact.sha256}"`;
+    return download(request,reply,who,()=>readArtifact(db,who,artifactId));
+  });
+  const inputs=projectRoute+'/runs/:runId/inputs';
+  server.get<{ Params:Params }>(inputs,async(request,reply)=>{
+    const who=scope(await principal(request),request.params);
+    return send(reply,'RunInputs',await listRunInputs(db,who,id(request.params.runId)));
+  });
+  server.get<{ Params:Params }>(inputs+'/:fileId/content',async(request,reply)=>{
+    const who=scope(await principal(request),request.params);
+    const runId=id(request.params.runId),fileId=id(request.params.fileId);
+    return download(request,reply,who,()=>readRunInput(db,who,runId,fileId),'input.bin');
+  });
+
+  async function download(request:FastifyRequest,reply:FastifyReply,who:ProjectPrincipal,
+    read:()=>Promise<FileMetadata & {object_key:string}>,fallback='artifact.bin') {
+    const file=await read();
+    const etag = `"${file.sha256}"`;
     const rangeHeader = request.headers['if-range'] !== undefined && request.headers['if-range'] !== etag
       ? undefined : request.headers.range;
-    const range = parseByteRange(rangeHeader, artifact.size_bytes);
+    const range = parseByteRange(rangeHeader, file.size_bytes);
     reply.header('accept-ranges', 'bytes').header('etag', etag);
-    if (!range) return reply.header('content-range', `bytes */${artifact.size_bytes}`).code(416).send();
+    if (!range) return reply.header('content-range', `bytes */${file.size_bytes}`).code(416).send();
     const authorize = async () => {
       const current = await principal(request);
       if (current.organizationId !== who.organizationId || current.principalId !== who.principalId) throw new WorkbenchProblem('FORBIDDEN');
-      await readArtifact(db, who, artifactId);
+      const latest=await read();
+      if(latest.object_key!==file.object_key || latest.sha256!==file.sha256 || latest.size_bytes!==file.size_bytes)
+        throw new WorkbenchProblem('FORBIDDEN');
     };
     const active = transfer(request, reply, authorize);
     try {
-      const body = await store.get(artifact.object_key, active.signal);
-      const stream = Readable.from(sliceVerified(checkedBytes(body, artifact, active.signal, authorize), range),
+      const body = await store.get(file.object_key, active.signal);
+      const stream = Readable.from(sliceVerified(checkedBytes(body, file, active.signal, authorize), range),
         { objectMode: false, highWaterMark: 64 * 1024, signal: active.signal });
       stream.once('close', () => active.close());
       reply.raw.once('finish', () => active.close());
-      const filename = encodeURIComponent(artifact.filename).replace(/['()*]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-      reply.type('application/octet-stream').header('content-disposition', `attachment; filename="artifact.bin"; filename*=UTF-8''${filename}`)
+      const filename = encodeURIComponent(file.filename).replace(/['()*]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+      reply.type('application/octet-stream').header('content-disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${filename}`)
         .header('x-content-type-options', 'nosniff').header('content-length', range.end - range.start + 1);
-      if (rangeHeader !== undefined) reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${artifact.size_bytes}`);
+      if (rangeHeader !== undefined) reply.code(206).header('content-range', `bytes ${range.start}-${range.end}/${file.size_bytes}`);
       return reply.send(stream);
     } catch (error) { active.close(); throw error; }
-  });
+  }
 }

@@ -15772,6 +15772,56 @@
         "can_delegate_stop": true
       },
       "expected_keyword": "const"
+    },
+    {
+      "id": "run-inputs",
+      "schema": "RunInputs",
+      "valid": true,
+      "instance": {
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000077",
+        "snapshot": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "files": [
+            {
+              "file_object_id": "00000000-0000-4000-8000-000000000001",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size_bytes": 5,
+              "media_type": "text/plain",
+              "filename": "input.txt"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "invalid-run-inputs-object-key",
+      "schema": "RunInputs",
+      "valid": false,
+      "expected_keyword": "additionalProperties",
+      "instance": {
+        "scope": {
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "project_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "run_id": "00000000-0000-4000-8000-000000000077",
+        "snapshot": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "files": [
+            {
+              "file_object_id": "00000000-0000-4000-8000-000000000001",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size_bytes": 5,
+              "media_type": "text/plain",
+              "filename": "input.txt"
+            }
+          ]
+        },
+        "object_key": "private"
+      }
     }
   ]
 }

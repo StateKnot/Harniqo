@@ -21,13 +21,13 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
-import {validDispositionCommand,validDispositionImpact,type DispositionImpact} from '@harniqo/client/runtime';
+import {validRunInputs,validDispositionCommand,validDispositionImpact,type DispositionImpact} from '@harniqo/client/runtime';
 import {validRetentionChange,validRetentionSettings,type RetentionChange,type RetentionSettings} from '@harniqo/client/runtime';
 import {validTeamChange,validTeamPage,validTeamReceipt,type TeamPage,type TeamReceipt} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessInput, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -3107,6 +3107,39 @@ export class DesktopWorkbench {
     });
   }
 
+  inputs(runId: unknown) {
+    return this.result(async()=>({files:await this.loadInputs(runId)}));
+  }
+
+  private async loadInputs(runId:unknown):Promise<HarnessInput[]> {
+    const location=typeof runId==='string' && uuid.test(runId) ? this.runs.get(runId) : undefined;
+    if(!location) throw new WorkbenchError('invalid_workbench_input');
+    const path=projectPath(location.target);
+    const data=await this.request(`${path}/runs/${runId}/inputs`,200);
+    if(!validRunInputs(data) || data.run_id!==runId || projectPath(data.scope)!==path)
+      throw new WorkbenchError('invalid_workbench_response');
+    const snapshot=data.snapshot;
+    return branchFiles(snapshot).map((file,i)=>({
+      ...file,runId:data.run_id,snapshotId:snapshot.id,sha256:snapshot.files[i]!.sha256,mediaType:snapshot.files[i]!.media_type,
+    }));
+  }
+
+  // Resolve again at the user gesture. The renderer can select a known file,
+  // never a download URL, storage key or another Run's snapshot.
+  private async resolveFile(runId:unknown,id:string,input:unknown) {
+    const files=input===undefined ? await this.loadArtifacts(runId) : await this.loadInputs(runId);
+    const file=files.find(item=>item.id===id);
+    if(!file) throw new WorkbenchError('history_not_found');
+    const location=this.runs.get(file.runId);
+    if(!location) throw new WorkbenchError('history_not_found');
+    const path=projectPath(location.target);
+    if('snapshotId' in file) {
+      if(!isDeepStrictEqual(input,{snapshotId:file.snapshotId,sha256:file.sha256})) throw new WorkbenchError('history_not_found');
+      return {file,url:`${path}/runs/${file.runId}/inputs/${file.id}/content`};
+    }
+    return {file,url:`${path}/artifacts/${file.id}/content`};
+  }
+
   artifacts(runId: unknown) {
     return this.result(async () => ({ artifacts: await this.loadArtifacts(runId) }));
   }
@@ -3134,24 +3167,22 @@ export class DesktopWorkbench {
   }
 
   previewArtifact(runId: unknown, artifactId: unknown, sha256: unknown, page: unknown,
-    render: (bytes: Uint8Array<ArrayBuffer>, format: Format, page: number, signal: AbortSignal) => Promise<Preview>) {
+    render: (bytes: Uint8Array<ArrayBuffer>, format: Format, page: number, signal: AbortSignal) => Promise<Preview>, input?:unknown) {
     return this.result(async () => {
       if (typeof artifactId !== 'string' || !uuid.test(artifactId) || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)
         || typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 10000) throw new WorkbenchError('invalid_workbench_input');
       if (this.downloading) throw new WorkbenchError('file_selection_busy');
       this.downloading = true;
       try {
-        const file = (await this.loadArtifacts(runId)).find(item => item.id === artifactId);
-        if (!file || file.sha256 !== sha256) throw new WorkbenchError('history_not_found');
+        const {file,url}=await this.resolveFile(runId,artifactId,input);
+        if (file.sha256 !== sha256) throw new WorkbenchError('history_not_found');
         const format = previewFormat(file.name);
         if (!format || file.sizeBytes > previewLimit(format)) throw new WorkbenchError('preview_unsupported');
-        const location = this.runs.get(file.runId);
-        if (!location) throw new WorkbenchError('history_not_found');
         const bytes = new Uint8Array(file.sizeBytes);
         let offset = 0;
         const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(45_000)]);
         await verifiedContent(file, () => this.response(
-          `${projectPath(location.target)}/artifacts/${file.id}/content`, 200, undefined, signal, 45_000), signal, async part => {
+          url, 200, undefined, signal, 45_000), signal, async part => {
           bytes.set(part, offset);
           offset += part.length;
         });
@@ -3161,20 +3192,18 @@ export class DesktopWorkbench {
     });
   }
 
-  saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string) => Promise<string | undefined>) {
+  saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string) => Promise<string | undefined>, input?:unknown) {
     return this.result(async () => {
       if (typeof artifactId !== 'string' || !uuid.test(artifactId)) throw new WorkbenchError('invalid_workbench_input');
       if (this.downloading) throw new WorkbenchError('file_selection_busy');
       this.downloading = true;
       try {
-        const artifact = (await this.loadArtifacts(runId)).find(item => item.id === artifactId);
-        if (!artifact) throw new WorkbenchError('history_not_found');
-        const location = this.runs.get(artifact.runId)!;
+        const {file:artifact,url}=await this.resolveFile(runId,artifactId,input);
         const destination = await picker(artifact.name);
         if (!destination) return { saved: false };
         const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(120_000)]);
         await saveVerifiedDownload(destination, artifact, () => this.response(
-          `${projectPath(location.target)}/artifacts/${artifact.id}/content`, 200, undefined, signal, 120_000), signal);
+          url, 200, undefined, signal, 120_000), signal);
         return { saved: true };
       } finally { this.downloading = false; }
     });

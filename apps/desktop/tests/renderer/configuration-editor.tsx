@@ -1096,6 +1096,9 @@ async function taskCenter() {
   const shared={...first,id:crypto.randomUUID(),state:'running' as const,sharedBy:member,mayStop:true,unread:false,promptPreview:'协作指令'};
   const viewer={...shared,id:crypto.randomUUID(),mayStop:false,promptPreview:'只读指令'};
   const delegated:string[]=[];
+  const submitted={id:crypto.randomUUID(),runId:viewer.id,name:'项目说明.txt',sizeBytes:12,mediaType:'text/plain',
+    snapshotId:crypto.randomUUID(),sha256:'f'.repeat(64)};
+  let canReadInputs=true;
   let offline = false, revoked = false;
   const markers: string[] = [];
   const cleaning: string[] = [];
@@ -1192,6 +1195,13 @@ async function taskCenter() {
       if (attempts.length===1) return {ok:false,error:'business_unavailable'};
       return {ok:true,runId:successor,acceptedAt:new Date().toISOString()};
     },
+    listHarnessInputs:async id=>canReadInputs?{ok:true,files:id===viewer.id?[submitted]:[]}:{ok:false,error:'access_denied'},
+    previewHarnessArtifact:async(id,file,sha,page,ref)=>{
+      if(id!==viewer.id || file!==submitted.id || sha!==submitted.sha256 || page!==1 ||
+        ref?.snapshotId!==submitted.snapshotId || ref.sha256!==sha) throw Error('input mismatch');
+      return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:'附件只读内容'}};
+    },
+    saveHarnessArtifact:async(id,file,ref)=>({ok:true,saved:id===viewer.id&&file===submitted.id&&ref?.snapshotId===submitted.snapshotId}),
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
     readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),
@@ -1210,6 +1220,16 @@ async function taskCenter() {
   choose('只读指令');
   await until('shared task',()=>textIncludes('项目共享 · 提交人') && textIncludes('下发指令'));
   if(textIncludes('代停运行') || textIncludes('取消运行') || textIncludes('会话数据 · 导出、归档与清理')) throw Error('unexpected shared action');
+  Array.from(root.querySelectorAll('summary')).find(node=>node.textContent==='查看输入附件')!.click();
+  await until('bound input visible',()=>textIncludes(submitted.name) && textIncludes(submitted.snapshotId));
+  if(textIncludes('设为基准')) throw Error('input treated as output');
+  click('预览');
+  await until('read-only input preview',()=>textIncludes('附件只读内容'));
+  click('保存文件');
+  await until('input saved',()=>textIncludes('文件已通过校验并保存'));
+  canReadInputs=false;
+  click('刷新附件');
+  await until('revoked input cleared',()=>!textIncludes('附件只读内容')&&!textIncludes(submitted.name));
   choose('协作指令');
   await until('maintainer stop',()=>textIncludes('代停运行'));
   const reason=root.querySelector<HTMLInputElement>('input[name=reason]')!;

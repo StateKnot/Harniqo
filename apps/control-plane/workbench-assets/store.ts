@@ -484,3 +484,30 @@ export function readArtifact(db:Db,scope:ProjectPrincipal,id:string) {
     return rows.rows[0];
   });
 }
+
+// A left join distinguishes a valid empty snapshot from an absent Run.
+// Never return a partial list when any referenced object isn't published.
+async function runInputs(db:Db,scope:ProjectPrincipal,runId:string) {
+  return scoped(db,scope,async tx=>{
+    await member(tx,scope,false);
+    type Input=FileMetadata & {snapshot_id:string;id:string;object_key:string};
+    const {rows}=await sql<Input|{snapshot_id:string;id:null}>`SELECT * FROM
+      harniqo.run_inputs(${scope.projectId},${runId}) ORDER BY ordinal`.execute(tx);
+    if(!rows[0]) throw new RunStoreError('NOT_FOUND');
+    const files=rows.filter((row):row is Input=>row.id!==null);
+    if(files.some(row=>!row.object_key)) throw new RunStoreError('ARTIFACT_NOT_READY');
+    return {id:rows[0].snapshot_id,files};
+  });
+}
+
+export async function listRunInputs(db:Db,scope:ProjectPrincipal,runId:string) {
+  const {id,files}=await runInputs(db,scope,runId);
+  return {scope:{organization_id:scope.organizationId,project_id:scope.projectId},run_id:runId,
+    snapshot:{id,files:files.map(file=>({...descriptor(file),filename:file.filename}))}};
+}
+
+export async function readRunInput(db:Db,scope:ProjectPrincipal,runId:string,fileId:string) {
+  const file=(await runInputs(db,scope,runId)).files.find(row=>row.id===fileId);
+  if(!file) throw new RunStoreError('NOT_FOUND');
+  return file;
+}

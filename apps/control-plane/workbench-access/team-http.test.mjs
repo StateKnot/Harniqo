@@ -39,12 +39,29 @@ test('team API binds authority to the verified identity and a committed project 
   const run=randomUUID(),attempt=randomUUID(),artifact=randomUUID();
   const objectKey=['harniqo',org,project,owner,randomUUID()].join('/');
   const bytes=Buffer.from('report'),digest=createHash('sha256').update(bytes).digest('hex');
+  const input=randomUUID(),unused=randomUUID(),inputKey=['harniqo',org,project,owner,randomUUID()].join('/');
+  const source=Buffer.from('shared input'),checksum=createHash('sha256').update(source).digest('hex');
   const writer=await admin.connect();
   try {
     await writer.query('BEGIN');
     await writer.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true),set_config('app.platform_epoch',$3,true)",[org,owner,seed.profile.platformEpoch]);
     await writer.query('INSERT INTO harniqo.input_snapshots(organization_id,project_id,principal_id,id) VALUES($1,$2,$3,$4)',
       [org,project,owner,seed.profile.inputSnapshotId]);
+    await writer.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[seed.profile.sessionId]);
+    // Both uploads are ready. Only one was committed to the submitted snapshot.
+    for(const file of [input,unused]) {
+      const storage=file===input?inputKey:['harniqo',org,project,owner,randomUUID()].join('/');
+      await writer.query(`INSERT INTO harniqo.workbench_uploads(organization_id,project_id,principal_id,id,request_key,
+        request_hash,filename,media_type,size_bytes,sha256,state,expires_at)
+        VALUES($1,$2,$3,$4,$5,$6,'brief.txt','text/plain',$7,$6,'prepared',now()+interval '1 hour')`,
+        [org,project,owner,file,randomUUID(),checksum,source.length]);
+      await writer.query(`INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,
+        purpose,upload_id,filename,size_bytes,sha256,published_at)
+        VALUES($1,$2,$3,$4,'input',$5,'brief.txt',$6,$7,now())`,[org,project,owner,storage,file,source.length,checksum]);
+      await writer.query("UPDATE harniqo.workbench_uploads SET state='ready',object_key=$2,verified_at=now() WHERE id=$1",[file,storage]);
+    }
+    await writer.query(`INSERT INTO harniqo.input_snapshot_files(organization_id,project_id,principal_id,snapshot_id,file_id,ordinal)
+      VALUES($1,$2,$3,$4,$5,0)`,[org,project,owner,seed.profile.inputSnapshotId,input]);
     await writer.query(`INSERT INTO harniqo.runs(organization_id,project_id,principal_id,id,session_id,workspace_id,
         deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,
         required_capabilities,prompt,state,revision,last_seq,accepted_at)
@@ -69,7 +86,10 @@ test('team API binds authority to the verified identity and a committed project 
   // Replace only the browser/token provider. The real runtime database role
   // must still resolve this subject before a team operation can execute.
   const subjects=new Map([[owner,'first']]);
-  await registerWorkbench(server,{db,assets:{async *get(key){assert.equal(key,objectKey);yield bytes;}},authenticate:async principalId=>{
+  await registerWorkbench(server,{db,assets:{async *get(key){
+    if(key===inputKey) yield source;
+    else {assert.equal(key,objectKey);yield bytes;}
+  }},authenticate:async principalId=>{
     const subject=subjects.get(principalId);
     const result=await db.transaction().execute(async tx=>{
       await sql`SELECT set_config('app.organization_id',${org},true),
@@ -156,6 +176,21 @@ test('team API binds authority to the verified identity and a committed project 
   assert.equal(download.body,'epo');
   await resource(member,content.replace(project,randomUUID()),403);
   await resource(member,content.replace(org,randomUUID()),403);
+  const inputs=path+'/inputs',inputContent=inputs+'/'+input+'/content';
+  const list=await resource(member,inputs);
+  assert.deepEqual(list,{scope:{organization_id:org,project_id:project},run_id:run,
+    snapshot:{id:seed.profile.inputSnapshotId,files:[{file_object_id:input,filename:'brief.txt',media_type:'text/plain',
+      size_bytes:source.length,sha256:checksum}]}});
+  assert.deepEqual(await resource(owner,inputs),list);
+  const range=await server.inject({url:inputContent,headers:{'x-forwarded-proto':'https',authorization:member,range:'bytes=7-'}});
+  assert.equal(range.statusCode,206,range.body.slice(0,120));
+  assert.equal(range.body,'input');
+  assert.equal(range.headers.etag,'"'+checksum+'"');
+  await resource(member,inputs+'/'+unused+'/content',404);
+  await resource(member,inputContent.replace(run,randomUUID()),404);
+  await resource(member,inputContent.replace(project,randomUUID()),403);
+  await resource(member,inputs.replace(org,randomUUID()),403);
+  await resource(member,path+'/branch-inputs',404);
   const comparison=randomUUID(),experiment=randomUUID(),dataset=randomUUID(),root=seed.profile.sessionId;
   const snapshot='c'.repeat(64),reason='Scheduled maintenance';
   const base=path.slice(0,path.indexOf('/runs/'));
@@ -240,6 +275,8 @@ test('team API binds authority to the verified identity and a committed project 
   await resource(member,path+'/stop',403,stop,retry);
   await resource(member,path+'/events',403);
   await resource(member,content,403);
+  await resource(member,inputs,403);
+  await resource(member,inputContent,403);
   assert.deepEqual((await bySession(seed.profile.sessionId)).items,[]);
   assert.deepEqual((await resource(member,tasks)).items,[]);
   assert.deepEqual((await call(member,'projects')).items,[]);
@@ -247,6 +284,7 @@ test('team API binds authority to the verified identity and a committed project 
   await call(member,{action:'set_org',target_id:owner,roles:['removed'],revision:8});
   assert.equal((await resource(member,tasks)).items[0].shared_by,owner);
   await resource(member,path+'/read',200,{revision:2});
+  assert.deepEqual(await resource(member,inputs),list);
   const replay=await admin.connect();
   try {
     await replay.query('BEGIN');

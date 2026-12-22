@@ -552,3 +552,10 @@ export type TeamPage=TeamContext & {name:string;authority:OrganizationRole|'gues
 export const validTeamPage=contractValidator<TeamPage>('TeamPage');
 export const validTeamChange=contractValidator<TeamChange>('TeamChange');
 export const validTeamReceipt=contractValidator<TeamReceipt>('TeamReceipt');
+
+export type RunInputs = {
+  scope:{organization_id:string;project_id:string};
+  run_id:string;
+  snapshot:{id:string;files:{file_object_id:string;filename:string;size_bytes:number;media_type:string;sha256:string}[]};
+};
+export const validRunInputs=contractValidator<RunInputs>('RunInputs');

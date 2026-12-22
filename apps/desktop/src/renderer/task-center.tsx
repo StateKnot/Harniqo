@@ -4,7 +4,7 @@ import { diagnostics, labels as instanceLabels } from './deployment-preparations
 import { PageButtons, usePages } from './directory-pages';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 import { RunUsage } from './run-usage';
-import { ArtifactList, type Baseline } from './artifact-list';
+import { ArtifactList, RunInputs, type Baseline } from './artifact-list';
 import {TaskDisposition} from './task-disposition';
 import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
@@ -106,6 +106,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
     {run && <>
       <RunProgress run={run} label={labels[run.state]} disconnected={offline || !!issue}/>
       <div className="workbench-turn"><h4>下发指令</h4><p>{run.prompt ?? task.promptPreview}</p></div>
+      {!run.historyRemoved && !offline && !issue && <RunInputs key={run.id} runId={run.id} projectId={task.projectId} message={message}/>}
       {run.message && <p>{run.message}</p>}
       <RunActivity run={run} />
       {!issue && !offline && stopControls(run,task)}

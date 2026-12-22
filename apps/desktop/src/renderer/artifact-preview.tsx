@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { HarnessArtifact } from '../shared/interface';
+import type { RunFile } from '../shared/interface';
 import type { Preview } from '../shared/preview';
 
-export type Inspected = { file: HarnessArtifact; page: number; result: Preview };
+export type Inspected = { file: RunFile; page: number; result: Preview };
 
 // Limit the LCS table and rendered change log. Large files still get an exact digest and side-by-side views.
 function changes(before: string, after: string) {
@@ -66,7 +66,7 @@ function Page({ item, busy, load }: { item: Inspected; busy: boolean; load: (pag
 
 export function ArtifactPreview({ current, previous, load, busy }: {
   current: Inspected; previous?: Inspected | undefined; busy: boolean;
-  load: (file: HarnessArtifact, page: number, previous: boolean) => void;
+  load: (file: RunFile, page: number, previous: boolean) => void;
 }) {
   const diff = useMemo(() => previous && compare(previous.result,current.result),[previous,current]);
   return <section aria-label="文件内容">

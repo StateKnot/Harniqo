@@ -190,10 +190,11 @@ export interface DesktopInterface {
   readonly readProjectRunBudget: (deploymentId: string) => Promise<WorkspaceResult<ProjectRunBudget>>;
   readonly readHarnessRunEvents: (runId: string, after?: number) => Promise<WorkspaceResult<RunEventsPage>>;
   readonly readHarnessRunUsage: (runId: string, cursor?: string) => Promise<WorkspaceResult<HarnessUsagePage>>;
+  readonly listHarnessInputs: (runId:string) => Promise<WorkspaceResult<{files:HarnessInput[]}>>;
   readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
-  readonly previewHarnessArtifact: (runId: string, artifactId: string, sha256: string, page: number) =>
+  readonly previewHarnessArtifact: (runId: string, artifactId: string, sha256: string, page: number, input?: InputReference) =>
     Promise<WorkspaceResult<{ preview: import('./preview').Preview }>>;
-  readonly saveHarnessArtifact: (runId: string, artifactId: string) => Promise<WorkspaceResult<{ saved: boolean }>>;
+  readonly saveHarnessArtifact: (runId: string, artifactId: string, input?: InputReference) => Promise<WorkspaceResult<{ saved: boolean }>>;
   readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
@@ -628,6 +629,10 @@ export interface HarnessArtifact {
 export const SELECT_HARNESS_FILES_CHANNEL = 'harniqo:select-harness-files';
 export const REMOVE_HARNESS_FILE_CHANNEL = 'harniqo:remove-harness-file';
 export const CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
+export type InputReference = {snapshotId:string;sha256:string};
+export type HarnessInput = Omit<HarnessArtifact,'attemptId'|'publishedAt'> & InputReference;
+export type RunFile = HarnessArtifact | HarnessInput;
+export const LIST_HARNESS_INPUTS_CHANNEL = 'harniqo:list-harness-inputs';
 export const LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
 export const PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';
 export const SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';

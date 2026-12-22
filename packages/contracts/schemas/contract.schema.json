@@ -18199,6 +18199,26 @@
           }
         }
       ]
+    },
+    "RunInputs": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/ProjectScope"
+        },
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/InputSnapshotResponse"
+        }
+      },
+      "required": [
+        "scope",
+        "run_id",
+        "snapshot"
+      ],
+      "additionalProperties": false
     }
   }
 }
