@@ -127,6 +127,16 @@ python3 -EsB deploy/private/cutover.py verify "$SPEC" "$RECORDS" --plan-sha256 "
 - `stage` 重查迁移、封存修订、恢复点与发行包。在独立目录安装候选控制包，保留原平台 ID、恢复代次和兼容下限。配置限于指定组织和成员，只启动工作台及已启用的 HTTP 发现服务。工作台仅允许元数据、版本握手、部署列表，其他操作返回 503，其他已认证成员返回 403。Runner API 保持停止。
 - `preview` 表示候选服务启动并通过发现与依赖检查。仅在 `verify` 通过最低受支持桌面版本握手、精确平台信息、灰度标识及部署列表契约检查后进入 `verified`。该探测不会执行 Harness 任务。过期令牌需要换发后重做检查。
 
+### 切换托管工作区执行机
+
+控制机在 `verified` 阶段执行下列命令。此时数据库仍处于封存状态，普通工作台访问仍受限。命令重查恢复点、登记集合和工作区绑定，在候选版本上启动 Runner API。即使站点暂时没有托管工作区执行节点也应执行此步。
+
+```sh
+python3 -EsB deploy/private/cutover.py runners "$SPEC" "$RECORDS" --plan-sha256 "$PLAN_SHA256"
+```
+
+每个执行节点对应 `$RECORDS/runner-<Runner UUID>.json`，`tickets` 列出对应摘要。将各节点自己的文件按 0600 安全投放，另经受信渠道提供摘要和已批准的 Runner 离线包。文件包含项目、成员与工作区标识，须按受限运维记录保管。按[执行机原位升级](../private/execution.md#执行机原位升级)逐台切换。`runner-roster.json` 留在控制机。单独部署的评分 Runner 和其他专用连接器按其部署手册管理，本步骤只编排登记在 `vm_preparation_hosts` 的执行节点。
+
 ### 晋级和异常处理
 
 ```sh
@@ -134,7 +144,7 @@ python3 -EsB deploy/private/cutover.py promote "$SPEC" "$RECORDS" --plan-sha256 
 python3 -EsB deploy/private/cutover.py status "$SPEC" "$RECORDS" --plan-sha256 "$PLAN_SHA256"
 ```
 
-晋级前会重做成员探测及回退材料核对。随后停止灰度进程，切换正式配置，启动控制节点各服务。检查正式握手、部署列表、Runner TLS 对未带客户端证书的请求返回 401，以及数据库仍处于原封存修订。只有检查通过才启用自动启动并按原修订恢复接单。成功返回 `promoted`、新修订和新安装目录。后续控制面管理、定时任务和备份均按新目录与配套镜像清单执行。执行机的安装和 Runner 握手需另外核对。业务恢复后再开放外部入口。
+晋级前会重做成员探测及回退材料核对，确认恢复点工作区绑定仍匹配。候选 Runner API 保持运行，工作台与发现服务切回正式配置。检查正式握手、部署列表、Runner TLS 对未带客户端证书的请求返回 401，以及数据库仍处于原封存修订。检查通过后启用自动启动。恢复接单事务锁定登记及托管节点，复核同一批节点的身份、作用域、凭据有效期、版本、平台策略、有效心跳与已就绪工作区所需容量，再按原修订开放接单。若晋级预检报 `RUNNER_UPGRADE_PENDING` 且阶段仍为 `runners`，先排查对应节点及网关，等有效心跳后再晋级。若为 `RUNNER_INVENTORY_CHANGED`，核对登记变动，禁止直接编辑名单。成功返回 `promoted`、新修订和新安装目录。后续控制面管理、定时任务和备份均按新目录与配套镜像清单执行。业务恢复后再开放外部入口。
 
 `status` 同时读取操作阶段和数据库当前接单状态。若停在 `opening`，先对照 `intake_history` 的前后修订。已进入 `accepting` 或修订已改变时禁止重试晋级、停机回退或覆盖数据。保留现场，核对新写入、费用与运行状态。状态不明时保持隔离。
 
@@ -144,4 +154,4 @@ python3 -EsB deploy/private/cutover.py status "$SPEC" "$RECORDS" --plan-sha256 "
 python3 -EsB deploy/private/cutover.py abort "$SPEC" "$RECORDS" --plan-sha256 "$PLAN_SHA256"
 ```
 
-中止先停用候选服务，再校验独立回执及恢复材料。材料损坏时保持 `stopped`，取得匹配材料后可重做中止检查。`restore_required` 返回批准的恢复点及快照 ID。按[离线恢复](../private/recovery.md#离线恢复)和执行卷绑定流程在隔离环境恢复整套状态。不得直接启动原二进制，或用旧备份覆盖已接单的站点。保留原计划、`cutover.json` 以及两份发行包，直到恢复和业务复核完成。
+中止先停用控制机候选服务，再校验独立回执及恢复材料。此命令不会远程停用其他机器。若执行机已切换，保持入口与执行网络隔离，逐台停用候选单元并确认旧资源已停止，再转入隔离恢复。材料损坏时保持 `stopped`，取得匹配材料后可重做中止检查。`restore_required` 返回批准的恢复点及快照 ID。按[离线恢复](../private/recovery.md#离线恢复)和执行卷绑定流程在隔离环境恢复整套状态。不得直接启动原二进制，或用旧备份覆盖已接单的站点。保留原计划、`cutover.json` 以及两份发行包，直到恢复和业务复核完成。

@@ -1,13 +1,13 @@
 // First-install preflight, running as the owner of this profile. No network or ticket consumption.
 import { createHash, createPrivateKey, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { checkInstallation } from '../../apps/runner/supervisor/service.mjs';
+import { checkInstallation, checkUpgrade } from '../../apps/runner/supervisor/service.mjs';
 import { dirname, join } from 'node:path';
 import { loadProfile } from '../workbench/managed-host.mjs';
 import { readServiceFile } from '../../apps/control-plane/runner-registration/authority.ts';
 import { databaseConnectionString } from '../../apps/control-plane/workbench-runtime.ts';
 
-const [role,root,count,org,project,runner]=process.argv.slice(2);
+const [role,root,count,org,project,runner,mode]=process.argv.slice(2);
 const read=file=>readServiceFile(file,true);
 const json=async file=>JSON.parse((await read(file)).toString('utf8'));
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -44,7 +44,8 @@ async function check() {
   if (role==='runner') {
     const config=await json(join(root,'config.json'));
     requireValid(config.managedWorkspaces.runnerId===runner && config.organizationId===org && config.projectId===project);
-    await checkInstallation(config,'execution');
+    if (mode==='upgrade') await checkUpgrade(config);
+    else await checkInstallation(config,'execution');
     return;
   }
   const url=new URL(await databaseConnectionString(join(root,'database-url')));

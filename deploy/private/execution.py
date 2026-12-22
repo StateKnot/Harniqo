@@ -109,16 +109,33 @@ def tls_pair(tmp, name, ip=None):
     return tuple((tmp/n).read_bytes() for n in ('leaf.key','leaf.pem','ca.pem'))
 
 
-def unit(name, account, program, env, writable=None):
+def unit(name, account, program, env, writable=None, *, root=ROOT):
     lines = ['[Unit]', 'Description=Harniqo private '+name,'After=network-online.target harniqo-private-link.service',
              '[Service]','Type=exec','UMask=0077','NoNewPrivileges=yes','Restart=on-failure','RestartSec=5',
-             'TimeoutStopSec=60','WorkingDirectory='+str(ROOT), 'ExecStart='+str(ROOT/'node/bin/node')+' '+program]
+             'TimeoutStopSec=60','WorkingDirectory='+str(root), 'ExecStart='+str(root/'node/bin/node')+' '+program]
     if account:
         lines.extend(['User='+account,'ProtectSystem=strict','ProtectHome=read-only','PrivateTmp=yes',
                       'CapabilityBoundingSet=', 'ReadWritePaths='+str(writable)])
     lines.extend('Environment='+k+'='+str(v) for k,v in env.items())
     lines.extend(['[Install]', 'WantedBy='+('multi-user.target' if account else 'default.target')])
     return ('\n'.join(lines)+'\n').encode()
+
+
+def service_units(plan, users, dest, *, root=ROOT, installed=False):
+    prep, runner, gateway = (dest/name for name in ROLES)
+    units = {}
+    for i in range(1,len(plan['slots'])+1):
+        stem = 'slot-'+str(i)
+        units['harniqo-model-'+str(i)+'.service'] = unit(stem,users['gateway'].pw_name,
+            'apps/control-plane/main-workspace-model.ts',dict(HARNIQO_WORKSPACE_MODEL_FILE=gateway/(stem+'.json')),
+            dest/('status-'+str(i)),root=root)
+    units['harniqo-private-preparer.service'] = unit('preparer',None,'apps/control-plane/main-preparer.ts',dict(
+        HARNIQO_PREPARATION_HOST_FILE=prep/'config.json',HARNIQO_PREPARATION_DATABASE_URL_FILE=prep/'database-url',
+        HARNIQO_PLATFORM_EPOCH=plan['platformEpoch']),root=root)
+    units['harniqo-private-runner.service'] = unit('runner',users['runner'].pw_name,
+        'apps/runner/supervisor/service.mjs '+str(runner/'config.json')+(' --installed' if installed else ''),
+        {},runner/'state',root=root)
+    return units
 
 
 def render(source, stage, dest, plan, users, build):
@@ -189,18 +206,12 @@ def render(source, stage, dest, plan, users, build):
             if 'mcpDirectory' in plan:
                 model['mcpDirectory']=plan['mcpDirectory']
             write(gateway/(stem+'.json'),model)
-            write(operator/('harniqo-model-'+str(i)+'.service'), unit(stem,users['gateway'].pw_name,
-                  'apps/control-plane/main-workspace-model.ts',dict(HARNIQO_WORKSPACE_MODEL_FILE=final_g/(stem+'.json')),
-                  dest/status))
             for name, method in [('network',net.network),('nwfilter',net.filter)]:
                 write(operator/(stem+'.'+name+'.xml'),ET.tostring(method(net.network_id)))
     write(runner/'config.json',supervisor)
     write(prep/'config.json',host)
-    write(operator/'harniqo-private-preparer.service',unit('preparer',None,'apps/control-plane/main-preparer.ts',dict(
-        HARNIQO_PREPARATION_HOST_FILE=final_p/'config.json',HARNIQO_PREPARATION_DATABASE_URL_FILE=final_p/'database-url',
-        HARNIQO_PLATFORM_EPOCH=plan['platformEpoch'])))
-    write(operator/'harniqo-private-runner.service',unit('runner',users['runner'].pw_name,
-        'apps/runner/supervisor/service.mjs '+str(final_r/'config.json'),{},final_r/'state'))
+    for name,content in service_units(plan,users,dest).items():
+        write(operator/name,content)
     write(operator/'plan.json',plan)
     # Retain the first-install file set outside the writable service directories.
     fingerprints={}
@@ -255,7 +266,7 @@ def prepare(source, build):
         stage.rename(HOST)
 
 
-def check():
+def check(*, upgrade=False):
     protected(HOST/'operator')
     plan=json.loads(secure(HOST/'operator/plan.json'))
     networks=validate(plan)
@@ -269,6 +280,11 @@ def check():
 
     fingerprints=json.loads(secure(HOST/'operator/fingerprints.json'))
 
+    if upgrade:
+        # A consumed enrollment ticket may have been removed. Never require it
+        # or rewrite the fingerprint ledger for an already registered host.
+        fingerprints['runner'].pop('enrollment.token',None)
+
     def run(role,*args,expected=None):
         u=users[role]
         print('Checking',role,Path(args[1]).name,flush=True)
@@ -279,7 +295,7 @@ def check():
     node=ROOT/'node/bin/node'
     for role in ROLES:
         run(role,node,'deploy/private/check-execution.mjs',role,HOST/role,str(len(networks)),
-            plan['organizationId'],plan['projectId'],plan['runnerId'],expected=fingerprints[role])
+            plan['organizationId'],plan['projectId'],plan['runnerId'],'upgrade' if upgrade else 'install',expected=fingerprints[role])
     pins=plan['base']
     run('preparer','/usr/bin/python3','-I','-B','scripts/deploy/workspace_vm_base.py','verify',
         '--images-root',plan['imagesRoot'],'--image-id',pins['image_digest'],'--base-sha256',pins['base_sha256'],

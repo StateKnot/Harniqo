@@ -11,8 +11,9 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from execution import render, validate, write, tls_pair, ROOT, ROLES
+from execution import service_units, render, validate, write, tls_pair, ROOT, ROLES
 from gateway import identity
+from runner_cutover import match, unit_file, RUNNER
 
 
 def load(file):
@@ -96,6 +97,30 @@ class Execution(unittest.TestCase):
             for kind in ['network','nwfilter']:
                 xml=ET.parse(operator/(name+'.'+kind+'.xml'))
                 self.assertEqual(xml.findtext('uuid'),slot['networkId'])
+        host={k:self.plan[k] for k in ('runnerId','organizationId','projectId','executionTargetId','platformEpoch')}
+        ticket=dict(format='harniqo.runner.cutover.v1',plan='b'*64,platform=self.plan['platformId'],
+                    host=dict(host,pins=dict(reg,model_limits={})),bindings={})
+        match(ticket,self.plan,reg)
+        with self.assertRaises(ValueError):
+            match(ticket,dict(self.plan,executionTargetId=project),reg)
+        with self.assertRaises(ValueError):
+            match(ticket,self.plan,dict(reg,recovery_generation=2))
+        with self.assertRaises(ValueError):
+            match(dict(ticket,bindings={'x':dict(workspace_id='x',runner_id=project)}),self.plan,reg)
+        original=service_units(self.plan,self.users,self.stage)
+        updated=service_units(self.plan,self.users,self.stage,root=Path('/opt/candidate'),installed=True)
+        self.assertIn(b' --installed',updated[RUNNER])
+        for name,content in original.items():
+            self.assertEqual((operator/name).read_bytes(),content)
+            self.assertIn(b'WorkingDirectory=/opt/candidate',updated[name])
+            self.assertIn(b'ExecStart=/opt/candidate/node/bin/node',updated[name])
+            target=self.source/name
+            target.write_bytes(content)
+            unit_file(target,[content,updated[name]],publish=True)
+            self.assertEqual(target.read_bytes(),updated[name])
+            target.write_bytes(b'drift')
+            with self.assertRaises(ValueError):
+                unit_file(target,[content,updated[name]],publish=True)
         units=list(operator.glob('*.service'))
         self.assertEqual(len(units),4)
         if sys.platform=='linux' and shutil.which('systemd-analyze') and (ROOT/'node/bin/node').is_file():
@@ -111,6 +136,37 @@ class Execution(unittest.TestCase):
                                   cwd=ROOT,capture_output=True,input=json.dumps(fingerprints[role]).encode())
             self.assertEqual(result.returncode==0,ok,result.stderr)
         check('runner')
+        # After initial registration the one-use token is unnecessary. The
+        # candidate must open the original database, with its exclusive lock.
+        (supervisor/'enrollment.token').unlink()
+        subprocess.run(['node','--input-type=module','-e',r"""
+          import assert from 'node:assert/strict';
+          import {readFileSync,existsSync} from 'node:fs';
+          import {checkUpgrade} from './apps/runner/supervisor/service.mjs';
+          import {openState} from './apps/runner/supervisor/state.mjs';
+          const c=JSON.parse(readFileSync(process.argv[1]));
+          const folder=c.stateDirectory;
+          const scope=JSON.stringify([c.platformOrigin,c.platformId,c.platformEpoch,c.organizationId,c.projectId,c.executionTargetId]);
+          await assert.rejects(checkUpgrade(c));
+          assert(!existsSync(folder+'/supervisor.sqlite'));
+          let db=await openState(folder,scope);
+          db.save('identity',{runner_id:c.managedWorkspaces.runnerId});
+          await assert.rejects(checkUpgrade(c));
+          db.accept({id:'unfinished'});
+          db.close();
+          await assert.rejects(checkUpgrade(c),/runner_not_drained/);
+          db=await openState(folder,scope,true);
+          db.release('unfinished');
+          db.save('claim',{request_id:'preserve'});
+          db.close();
+          await checkUpgrade(c);
+          await assert.rejects(checkUpgrade({...c,platformEpoch:c.platformId}),/supervisor_scope_changed/);
+          db=await openState(folder,scope,true);
+          assert.equal(db.value('claim').request_id,'preserve');
+          db.save('identity',{runner_id:c.platformId});
+          db.close();
+          await assert.rejects(checkUpgrade(c),/unexpected_runner_identity/);
+        """,supervisor/'config.json'],cwd=ROOT,check=True)
         check('preparer')
         check('gateway')
         ref.write_text(json.dumps(dict(binding,projectId=org)))

@@ -256,9 +256,51 @@ export async function changeDeploymentPermission(client, args, approval = false)
   return { changed, organizationId, projectId, principalId, [approval ? 'canApprove' : 'canManageDeployments']: granted };
 }
 
+// Lock the registrations in the same transaction that reopens admission.
+// A stale heartbeat, a new host or a concurrent revocation invalidates the cohort.
+async function runnerCutover(directory, args) {
+  const [action,revision,path]=args;
+  if(!['inventory','ready','resume'].includes(action) || args.length!==(action==='inventory'?2:3))
+    throw Error('EXPECTED_RUNNER_CUTOVER');
+  const {platform}=JSON.parse(await privateText(join(directory,'workbench.json'),65536));
+  const expected=path && JSON.parse(await privateText(path,4*1024*1024));
+  const {isDeepStrictEqual}=await import('node:util');
+  const {runnerPolicyId}=await import('../../apps/control-plane/runner-registration/api.ts');
+  return withMigrator(directory,async client=>{
+    await client.query("SET LOCAL lock_timeout='5s'");
+    await client.query('SELECT revision FROM harniqo_deploy.intake WHERE singleton FOR UPDATE');
+    const gate=await platformIntake(client,'status');
+    if(gate.mode!=='sealed'||!gate.idle||gate.revision!==revision) throw Error('UPGRADE_SEAL_CHANGED');
+    await client.query('LOCK TABLE harniqo.vm_preparation_hosts, harniqo.runner_registrations IN SHARE MODE');
+    const result=await client.query(`SELECT h.runner_id AS "runnerId",h.organization_id AS "organizationId",
+      h.project_id AS "projectId",h.execution_target_id AS "executionTargetId",h.platform_epoch AS "platformEpoch",
+      r.pool_id AS "poolId",h.pins,r.max_capacity AS "maxCapacity",
+      (h.organization_id,h.project_id,h.execution_target_id,h.platform_epoch)=
+        (r.organization_id,r.project_id,r.execution_target_id,r.platform_epoch)
+        AND r.platform_epoch=$1 AND r.fingerprint IS NOT NULL AND r.certificate_expires_at>clock_timestamp() AS valid,
+      r.build_id=$2 AND r.policy_hash=$3 AND r.heartbeat_until>clock_timestamp()
+        AND r.capacity>=(SELECT count(*) FROM harniqo.deployment_preparations p
+          WHERE p.vm_runner_id=h.runner_id AND p.platform_epoch=h.platform_epoch AND p.state='ready') AS ready
+      FROM harniqo.vm_preparation_hosts h JOIN harniqo.runner_registrations r USING(runner_id)
+      WHERE r.revoked_at IS NULL ORDER BY h.runner_id`,
+      [platform.platform_epoch,platform.build_id,runnerPolicyId(platform)]);
+    if(result.rows.some(r=>!r.valid)) throw Error('INVALID_RUNNER_REGISTRATION');
+    const hosts=result.rows.map(({valid,ready,...host})=>host);
+    const roster={revision,build:platform.build_id,hosts};
+    if(action==='inventory') return {roster};
+    if(!isDeepStrictEqual(expected,roster)) throw Error('RUNNER_INVENTORY_CHANGED');
+    if(result.rows.some(r=>!r.ready)) throw Error('RUNNER_UPGRADE_PENDING');
+    return action==='resume'?platformIntake(client,'resume',revision):{ready:hosts.length};
+  });
+}
+
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'runner-cutover') {
+    stage = 'runner-cutover';
+    return runnerCutover(directory,args);
+  }
   if (seedPath === 'intake') {
     stage = 'intake';
     const [action, revision] = args;

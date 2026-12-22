@@ -17,6 +17,7 @@ from bundle import require
 import control
 import coordinate
 import database_backup as pg
+import recovery_plan
 import upgrade
 import vault
 
@@ -96,6 +97,35 @@ def private_json(name):
     return json.loads(control.secure(control.ADMIN/name))
 
 
+def host_tickets(spec, records, expected, plan, root):
+    prior, target = plan['rollback'], plan['candidate']
+    revision = prior['seal']['revision']
+    restored = Path(spec['restoredPoint'])/'config'
+    nodes = vault.read(restored/'recovery-nodes.json')
+    bindings = vault.read(restored/'workspace-bindings.json')
+    database = pg.sources(prior['identity'])['database']
+    require(recovery_plan.catalog(database,control.ADMIN) == bindings, 'workspace scope changed')
+    roster = upgrade.invoke(root,'runner-cutover','inventory',revision)['roster']
+    hosts = roster['hosts']
+    ids = [h['runnerId'] for h in hosts]
+    require(roster['build']==target['revision'] and roster['revision']==revision
+            and nodes==dict(point=prior['point'],runners=ids)
+            and {b['runner_id'] for b in bindings.values()} <= set(ids), 'wrong runner cohort')
+    backup_job.save(records/'runner-roster.json',roster)
+    hashes = {}
+    for host in hosts:
+        runner = str(UUID(host['runnerId']))
+        require(host['platformEpoch']==prior['epoch'] and runner==host['runnerId'], 'wrong runner epoch')
+        ticket = dict(format='harniqo.runner.cutover.v1', plan=expected, platform=prior['platform'],
+                      seal=revision, source=prior['revision'], current=prior['runner'], host=host,
+                      revision=target['revision'], runner=target['runner'],
+                      bindings={k:v for k,v in bindings.items() if v['runner_id']==runner})
+        path = records/('runner-'+runner+'.json')
+        backup_job.save(path,ticket)
+        hashes[runner] = bundle.digest(path)
+    return hashes
+
+
 def operate(action, spec, records, expected, *, principal=None, token=None):
     pg.private(records)
     pg.private(control.ADMIN)
@@ -158,7 +188,7 @@ def operate(action, spec, records, expected, *, principal=None, token=None):
     if action == 'status':
         gate = upgrade.invoke(root,'intake','status')
         return dict(phase=phase, mode=gate['mode'], revision=gate['revision'], originalSeal=revision)
-    require(phase in ('staging','preview','verified','switching','opening','stopped'), 'cutover already ended')
+    require(phase in ('staging','preview','verified','runners','switching','opening','stopped'), 'cutover already ended')
     sealed(plan)
     if action == 'abort':
         # A broken archive must not prevent stopping the candidate. A lost
@@ -169,8 +199,8 @@ def operate(action, spec, records, expected, *, principal=None, token=None):
         upgrade.operate('rollback-check', spec, records, expected)
         return record('restore_required', point=prior['point'], snapshot=prior['snapshot'])
 
-    require(phase in ('preview','verified') and (phase == 'verified' or action == 'verify'),
-            'verify the preview before promotion')
+    allowed = {'verify':('preview','verified'), 'runners':('verified',), 'promote':('runners',)}
+    require(phase in allowed.get(action,()), 'verify the preview and stage runners before promotion')
     require(bundle.digest(root/'release.json') == target['control'] and
             all(bundle.digest(control.ADMIN/name) == sha for name,sha in state['config'].items()),
             'candidate or configuration changed')
@@ -185,12 +215,25 @@ def operate(action, spec, records, expected, *, principal=None, token=None):
     if action == 'verify':
         return record('verified')
 
-    require(action == 'promote', 'unknown action')
     upgrade.operate('rollback-check', spec, records, expected)
+    roster = records/'runner-roster.json'
+    if action == 'runners':
+        tickets = host_tickets(spec, records, expected, plan, root)
+        sealed(plan)
+        system('start', control.RUNNER)
+        system('is-active', control.RUNNER)
+        return record('runners', tickets=tickets, roster=bundle.digest(roster))
+
+    require(bundle.digest(roster)==state['roster'], 'runner roster changed')
+    database = pg.sources(prior['identity'])['database']
+    require(recovery_plan.catalog(database,control.ADMIN) ==
+            vault.read(Path(spec['restoredPoint'])/'config/workspace-bindings.json'), 'workspace scope changed')
+    upgrade.invoke(root,'runner-cutover','ready',revision,roster)
     sealed(plan)
     record('switching')
     system('stop', *preview)
-    coordinate.maintenance()
+    require(bundle.run('systemctl','show','--value','--property=ActiveState',control.API)=='inactive',
+            'preview still running')
     units_match(candidate_units)
     backup_job.save(control.ADMIN/'workbench.json', workbench, replace=True)
     try:
@@ -206,7 +249,7 @@ def operate(action, spec, records, expected, *, principal=None, token=None):
         record('stopped')
         raise
     record('opening')
-    gate = upgrade.invoke(root, 'intake','resume',revision)
+    gate = upgrade.invoke(root,'runner-cutover','resume',revision,roster)
     require(gate['mode'] == 'accepting' and gate['revision'] != revision, 'inspect admission before any retry')
     return record('promoted', revision=gate['revision'])
 
@@ -214,7 +257,7 @@ def operate(action, spec, records, expected, *, principal=None, token=None):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['stage','verify','promote','abort','status'])
+    parser.add_argument('action',choices=['stage','verify','runners','promote','abort','status'])
     parser.add_argument('spec',type=Path)
     parser.add_argument('records',type=Path)
     parser.add_argument('--plan-sha256',required=True)

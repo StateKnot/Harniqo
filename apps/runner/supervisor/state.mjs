@@ -14,12 +14,12 @@ export async function privateFile(path, maximum, secret=true) {
   } finally { await file.close(); }
 }
 
-export async function openState(directory, deploymentIdentity) {
+export async function openState(directory, deploymentIdentity, existingOnly=false) {
   if (!isAbsolute(directory) || await realpath(directory) !== directory) throw Error('invalid_state_directory');
   const st = await lstat(directory);
   if (!st.isDirectory() || st.uid !== process.getuid() || st.mode & 0o077) throw Error('invalid_state_directory');
   const path = join(directory, 'supervisor.sqlite');
-  const fd = await open(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  const fd = await open(path, constants.O_RDWR | (existingOnly ? 0 : constants.O_CREAT) | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   try {
     const stat = await fd.stat();
     if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid() || stat.mode & 0o077) throw Error('invalid_state_file');
@@ -29,10 +29,10 @@ export async function openState(directory, deploymentIdentity) {
   try {
     db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       PRAGMA secure_delete=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=0;
-      BEGIN EXCLUSIVE;
-      CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-      CREATE TABLE IF NOT EXISTS assigned (id TEXT PRIMARY KEY, assignment TEXT NOT NULL, local TEXT NOT NULL) STRICT;
-      COMMIT`);
+      BEGIN EXCLUSIVE;`);
+    if (!existingOnly) db.exec(`CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS assigned (id TEXT PRIMARY KEY, assignment TEXT NOT NULL, local TEXT NOT NULL) STRICT;`);
+    db.exec('COMMIT');
     const get = db.prepare('SELECT value FROM state WHERE k=?');
     const set = db.prepare('INSERT INTO state VALUES(?,?) ON CONFLICT(k) DO UPDATE SET value=excluded.value');
     const value = key => {
@@ -41,8 +41,8 @@ export async function openState(directory, deploymentIdentity) {
     };
     const save = (key, item) => set.run(key, JSON.stringify(item));
     const existing = value('deployment');
-    if (existing !== null && existing !== deploymentIdentity) throw Error('supervisor_scope_changed');
-    save('deployment', deploymentIdentity);
+    if ((existingOnly || existing !== null) && existing !== deploymentIdentity) throw Error('supervisor_scope_changed');
+    if (existing === null) save('deployment', deploymentIdentity);
     const tx = callback => {
       db.exec('BEGIN IMMEDIATE');
       try { callback(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }

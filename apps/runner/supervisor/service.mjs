@@ -1,4 +1,5 @@
 import { randomUUID, X509Certificate } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -61,10 +62,20 @@ export async function checkInstallation(config, role) {
   if(!/^[A-Za-z0-9_-]{43}$/u.test((await privateFile(config.tokenFile,256)).trim())) throw Error('invalid_enrollment_token');
 }
 
-export async function startSupervisor(config,{signal,onIssue=code=>console.error('Harniqo Runner: '+code)}={}) {
+export async function checkUpgrade(config) {
+  const {managed,pin}=await configuration(config);
+  if(!managed || config.verification) throw Error('not_managed_runner');
+  const state=await openState(config.stateDirectory,pin,true);
+  try {
+    if(state.value('identity')?.runner_id!==config.managedWorkspaces.runnerId) throw Error('unexpected_runner_identity');
+    if(state.assignments().length) throw Error('runner_not_drained');
+  } finally { state.close(); }
+}
+
+export async function startSupervisor(config,{signal,existingOnly=false,onIssue=code=>console.error('Harniqo Runner: '+code)}={}) {
   if (!signal) throw Error('shutdown_signal_required');
   const {pin,post,fixedBroker,managed,connectors,verification}=await configuration(config);
-  const state = await openState(config.stateDirectory,verification ? JSON.stringify(['grading',pin,verification.runnerId]) : pin);
+  const state = await openState(config.stateDirectory,verification ? JSON.stringify(['grading',pin,verification.runnerId]) : pin,existingOnly);
   let grading;
   const jobs = new Map();
   let identity, handshaken=false, authFailure=false, claiming;
@@ -215,7 +226,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
       state.save('claim',pending);
     }
     let a;
-    try { a=await call('/runner/v1/assignments:claim',replay ? {...pending,runtime_proofs:[]} : pending,{timeout:35000}); }
+    try { a=await call('/runner/v1/assignments:claim',replay ? {...pending,build_id:config.buildId,runtime_proofs:[]} : pending,{timeout:35000}); }
     catch (error) {
       if (error.status===410) { state.save('claim',null); return; }
       throw error;
@@ -257,6 +268,8 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
   }
   let refreshAfter=0, refreshing;
   try {
+    if (existingOnly && (!managed || verification || state.value('identity')?.runner_id!==config.managedWorkspaces.runnerId))
+      throw Error('unexpected_runner_identity');
     if (verification) grading=await gradingPool(config,state);
     if (managed && state.value('identity')) await managed(state.value('identity').runner_id,connectors,state,scheduled);
     while (!signal.aborted) {
@@ -293,6 +306,10 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     if(process.argv.length===5&&process.argv[3]==='--check-install') {
       await checkInstallation(config,process.argv[4]);
       console.log('Runner installation configuration checked. No enrollment attempted.');
+    } else if(process.argv.length===4 && process.argv[3]==='--installed') {
+      const installed=JSON.parse(await readFile(new URL('../../../release.json',import.meta.url),'utf8'));
+      if(installed.identity!=='runner'||!/^[a-f0-9]{40}$/u.test(installed.revision)) throw Error('invalid_runner_release');
+      await startSupervisor({...config,buildId:installed.revision},{signal:shutdown.signal,existingOnly:true});
     } else if(process.argv.length===3) await startSupervisor(config,{signal:shutdown.signal});
     else throw Error('invalid_arguments');
   }

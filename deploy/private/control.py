@@ -63,10 +63,10 @@ def validate(site, identity):
             and budget['concurrentLimit'] <= min(budget.values()), 'invalid project limits')
 
 
-def secure(path):
+def secure(path, *, maximum=65536):
     info = path.lstat()
     require(path.resolve() == path and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
-            and not info.st_mode & 0o077 and info.st_nlink == 1 and 0 < info.st_size <= 65536,
+            and not info.st_mode & 0o077 and info.st_nlink == 1 and 0 < info.st_size <= maximum,
             'expected private owner-only regular file: ' + path.name)
     return path.read_bytes()
 
