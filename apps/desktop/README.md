@@ -1,5 +1,7 @@
 # Desktop engineering entry — M1-01
 
+[Ubuntu deb packaging and signed APT updates](../../docs/operations/DESKTOP-UBUNTU.md) are under development for M8-01.
+
 The Electron/React desktop displays its build identity and lets the user test a
 platform HTTP or HTTPS origin. A configured platform lets the user sign in in
 the system browser and view the verified account in the current desktop session.
