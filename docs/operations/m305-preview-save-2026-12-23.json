@@ -1,0 +1,40 @@
+{
+  "task": "M3-05",
+  "criteria": [
+    "AC-11",
+    "AC-31"
+  ],
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "source": "5ba77f436bda3286a55b78beeb4e433a3f468c0f",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1. 源码构建的隔离窗口，受控任务和下载响应。",
+  "result": "PASS",
+  "scope": "桌面文件预览、比较及另存的本机子项",
+  "parent_status": "IMPLEMENTED",
+  "reproduced": [
+    "图片封面的多页幻灯片在首页报 preview_unsupported。",
+    "没有选中版本信息的请求可进入保存框。",
+    "其他卡片清除比较基准后旧请求重新显示预览。"
+  ],
+  "checks": [
+    "主进程、preload、renderer、解码器和测试类型通过。21 项文件测试和 5 项桌面权限测试通过。",
+    "node scripts/test-preview.mjs 在沙箱内处理文本、PNG、JPEG、PDF、Office。外部工作表引用、DTD、超大 XML、错误页码及无用户手势的预览和另存请求被拒。保存 IPC 使用受控接收端。",
+    "另用 python-docx 1.2.0 生成有制表符和换行的段落，openpyxl 3.1.5 生成空白首表、隐藏表和含布尔及无缓存公式的数据表，python-pptx 1.0.2 生成图片封面及文字次页。在同一隔离预览器核对可见页数及文字。未执行公式或宏。",
+    "node scripts/test-configuration-editor.mjs 验证空页提示、继续翻页、撤权、下载中断、基准切换和迟到预览。Vite 仍报告大于 500 kB 的分块。",
+    "业务进程拒绝执行尝试、名称或 SHA-256 不匹配的产物，未调用路径选择器或请求正文。输入附件仍核对原始快照。实际写入临时文件并核对内容，损坏下载未覆盖原文件。"
+  ],
+  "limitations": [
+    "未安装或替换客户端。指定环境真实 Harness 产物、三端安装版、原生保存框和现场撤权仍需联验。前次存储撤权记录见 m207-download-revocation-2026-12-23.json。",
+    "未同步指定服务器，待恢复站点连接后核对代码和恢复点。"
+  ],
+  "private_logs_sha256": {
+    "preview-red": "30f9dd27a8f89f9cf7ef0444da0472960e4ca3a5b381916b1d3f5bd00c5cb1f1",
+    "files-red": "c8796770f31696075d91c9ec39d0c1062a9d3480e9a58aa4862b2d74f66b606f",
+    "renderer-red": "55d7e6c7f01daf563bd8c31c2117a98d0323ca3f3c24a9bf203a288b3e5c529e",
+    "generated": "88628e5c77964e9b677bee3d6b5bfa185e4491d988506bdb64f6e708cf7b0258",
+    "renderer-fix": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "files-fix": "2e91fbf0001a964b2519d28b2d5201c326ac0494f722d2588f4187b68f70c1c5",
+    "types-fix": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "security-fix": "1e5f205977f127295f639f5e24ba5c860400303cad50e274225f4babce65a85a"
+  }
+}
