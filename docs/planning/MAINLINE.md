@@ -385,7 +385,9 @@
 
 **M8-04 公开源码检查和离线原生文件归属。父任务 IN_PROGRESS。** [源码检查](../../scripts/release/README.md)按精确提交检查 Windows 用户目录、签名令牌与 PostgreSQL 地址，可不生成归档。[离线清单](../../deploy/private/README.md#离线交付材料)为 Node、npm 和 wheel 组件登记原生文件的路径及摘要，列出需要人工复核的依赖。[开发记录](../operations/m804-public-native-2026-12-22.json)
 
-**当前开发为 M7-08 核对私有部署与 SaaS 两种模式的安装、核心任务、断线恢复、升级与故障对账验收入口，补齐原里程碑要求的开发缺口。**
+**M7-08 双部署恢复前按站点核对文件。父任务 TODO。** [双部署演练](../../deploy/operations/dual-site-drill.md#切换前核对文件)补齐 [SaaS 管理命令](../../deploy/workbench/bootstrap.mjs)和[站点校验](../../apps/control-plane/workbench-assets/recovery.ts)。用清单中的组织、平台、代次绑定同一只读快照，逐文件核对内容和摘要。[开发记录](../operations/m708-restored-site-2026-12-22.json)
+
+**当前开发为 M0-05 对照 AC-12、AC-30 核对当前执行路径的网络、文件、限额和故障回收，补齐原任务内尚未实现的能力。真实 VM 验收保留在集中阶段。**
 
 生产 VM 文件交付须在集中验收验证。Hermes 写产物工具目前单文件限制 2 MiB，支持 UTF-8 和 Base64 二进制。连接器与专用资源授权日志已支持超过 128 条历史后持续接单，旧回执按 Attempt 可查。M2-04 的 Linux 托管工作区须在指定环境执行冷启动、连续对话、故障恢复与清理验收。M2-08 的金额控制作用于新任务准入，已执行任务保留预留至真实对账。受管 VM 步数、输入预留、输出额度与客户端反馈须在更新镜像后集中验收。Linux 实装、真实存储、安装版、模型、隔离、大文件、故障和长期容量集中验收。
 
