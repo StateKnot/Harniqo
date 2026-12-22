@@ -1,0 +1,24 @@
+{
+  "task": "M8-04",
+  "source": "f787ef24466943fbfb7617c1b70283c8f4294e5f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[离线清单](../compliance/DEPENDENCIES.md#同版材料补录与镜像分层)按固定版本与摘要补录 14 个依赖，支持按镜像和分层定位组件。[工作台隔离回归及分站步骤](../../deploy/operations/isolation-drill.md)覆盖会话、Run、事件、审批与产物等 12 类请求。",
+  "checks": [
+    "Linux amd64 上使用独立临时 PostgreSQL 17 和测试身份运行完整工作台 HTTPS 集成回归通过，含 12 类请求各 4 种越权组合、拒绝响应和后续合法操作。控制面类型检查通过。",
+    "Python 3.12 清单回归 7 项通过。对 564d33e8 历史离线包核对锁定摘要，补充 6 个正文、9 个元数据缺项，共 14 个不同依赖。",
+    "Syft 1.58.0 识别 5 个镜像 45 层共 1399 条包记录。控制包 1619 项，Runner 100 项。两份 CycloneDX 1.6 文件均通过离线 schema 校验。"
+  ],
+  "private_report_sha256": {
+    "m804-runtime-licenses.log": "b82bc421055e12523f6e374e9a24183855eaa08a2f4717c04a6d301fcd9d1bcd",
+    "m804-runtime-fixed-standalone.log": "7e6d9b58d7b9e696fc06c884157e0b1ea45609a4f37a10e85b4d6b221c4c55d4",
+    "m804-runtime-fixed-runner.log": "3fe56801845f0db2a16082dc0389865d0e1ffe300335b909b280b2fbcf7ca027",
+    "m804-runtime-fixed-schema.log": "8e61a70f4e89b5551ee14e959d04f1f6e698e81c21971300ce6f5ee3b881afab",
+    "m804-runtime-acl-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m804-runtime-acl.log": "c79c466f04e7c76d933a6f987b6135f11c1f416550e3087634c573ddd5071004"
+  },
+  "remaining": [
+    "镜像中 792 条记录缺少可收录的许可名，须复核各镜像来源、声明、源码提供及原生依赖。分发批准仍为 false。",
+    "开发回归使用合成身份、测试连接器与本地对象服务。实际双部署、原生节点和 VM、用户撤权、产物、跨租户和正式发行包仍待集中验收。"
+  ]
+}
