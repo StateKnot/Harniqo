@@ -25,7 +25,7 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
   const approval=options.approval===true;
-  const turns=harness==='openclaw'?2:4;
+  const turns=harness==='openclaw'?2:harness==='opencode' && !approval?5:4;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
     const shared='sharedProject' in options && options.sharedProject;

@@ -100,6 +100,48 @@ test('a previous turn cannot abort a new command, and model substitution cannot 
   assert.deepEqual(await client.inspect(next.nativeRunId,server.id),{nativeRunId:next.nativeRunId,nativeSessionId:server.id,status:'failed',diagnostic:'model_mismatch'});
 });
 
+for (const change of ['model','permission','directory','external-read','unapproved-write','unapproved-edit'] as const) {
+  test('OpenCode withholds live text and terminal output after '+change,async t=>{
+    const {server,api,open,signal,input}=await fixture(t);
+    await api.createSession(signal);
+    const client=open(),{nativeRunId:id}=await client.start(input);
+    server.finish('unverified reply',9);
+    const row=server.messages.at(-1)!;
+    if (change==='model') server.session!.model={providerID:'harniqo',id:'changed'};
+    if (change==='permission') server.session!.permission=[];
+    if (change==='directory') server.session!.directory='/data/other';
+    if (change==='external-read' || change==='unapproved-write' || change==='unapproved-edit') {
+      const read=change==='external-read';
+      row.parts.push({id:'prt_file',type:'tool',tool:read?'read':change==='unapproved-edit'?'edit':'write',callID:'call_file',
+        sessionID:server.id,messageID:row.info.id,state:{status:'completed',time:{start:1,end:2},
+          input:{filePath:read?'../workspace-other/data.txt':'outside-output.txt',content:'unverified'}}});
+    }
+    const failure={nativeRunId:id,nativeSessionId:server.id,status:'failed',
+      diagnostic:change==='model'?'model_mismatch':'file_boundary'};
+    assert.deepEqual(await client.inspect(id,server.id),failure);
+    const restarted=open();
+    assert.deepEqual(await restarted.inspect(id,server.id),failure);
+    assert.deepEqual(await collect(restarted.followEvents(id,null,signal)),[]);
+  });
+}
+
+test('OpenCode checks the actual completed write against the one-time grant',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  const state=server.requestWrite(relative+'result.txt','approved');
+  const pending=await client.inspect(id,server.id);
+  assert.ok(pending.status==='waiting_for_approval' && pending.approval);
+  await client.respondApproval(id,server.id,pending.approval,'allow',Date.now()+5000,signal);
+  state.input.content='changed';
+  server.finish('unverified reply',11);
+  const restarted=open();
+  assert.deepEqual(await restarted.inspect(id,server.id),{nativeRunId:id,nativeSessionId:server.id,status:'failed',diagnostic:'file_boundary'});
+  assert.deepEqual(server.decisions,['once']);
+  assert.ok(!(await collect(restarted.followEvents(id,null,signal))).some(e=>e.event==='message.delta'));
+  assert.equal(restarted.approvedFile(input.idempotencyKey,{...pending.approval,sha256:pending.approval.contentSha256}),false);
+});
+
 test('approval binds the exact Attempt, path, tool, bytes and decision across restarts',async t=>{
   const {api,server,signal,input,open,relative}=await fixture(t,true);
   await api.createSession(signal);
@@ -116,6 +158,11 @@ test('approval binds the exact Attempt, path, tool, bytes and decision across re
   state.input.content='different';
   await assert.rejects(approve(),/approval_changed/u);
   state.input.content='输出';
+  const message=server.messages.at(-1)!;
+  message.parts.push({type:'tool',tool:'read',sessionID:server.id,messageID:message.info.id,
+    state:{status:'completed',input:{filePath:'../outside.txt'}}});
+  await assert.rejects(approve(),{diagnostic:'file_boundary'});
+  message.parts.pop();
   assert.deepEqual(server.decisions,[]);
   await approve();
   await assert.rejects(approve());

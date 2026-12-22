@@ -249,8 +249,10 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(server.creates,1);
     assert.equal(server.prompts.length,2);
     assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
-    const failures=approval?['model_authorization','file_boundary']:['native_authorization','model_mismatch'];
-    for (const reason of failures) {
+    const failures=approval?['model_authorization','file_boundary']
+      :['native_authorization','model_mismatch',external?'external_read':'session_model'];
+    for (const fault of failures) {
+      const reason=fault==='external_read'?'file_boundary':fault==='session_model'?'model_mismatch':fault;
       rejectNext=reason==='native_authorization';
       const previous:number=server.prompts.length;
       const sent=await send('核对错误提示',['native_resume']);
@@ -261,9 +263,15 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       if (reason!=='native_authorization') {
         while (!server.active && Date.now()<deadline) await delay(40);
         assert.ok(server.active,'no prompt for '+reason);
-        if (reason==='file_boundary') server.requestWrite('../private.txt','private-bytes');
+        if (fault==='file_boundary') server.requestWrite('../private.txt','private-bytes');
         else {
-          server.finish('private-bytes',12,reason==='model_mismatch'?'other-model':model);
+          server.finish('private-bytes',12,fault==='model_mismatch'?'other-model':model);
+          if (fault==='session_model') server.session!.model={providerID:'harniqo',id:'changed'};
+          if (fault==='external_read') {
+            const message=server.messages.at(-1)!;
+            message.parts.push({type:'tool',id:'prt_read',tool:'read',callID:'call_read',sessionID:session,
+              messageID:message.info.id,state:{status:'completed',time:{start:1,end:2},input:{filePath:'../private.txt'}}});
+          }
           if (reason==='model_authorization') server.messages.at(-1)!.info.error={
             name:'APIError',data:{statusCode:403,message:'private-key-error'}};
         }
@@ -286,8 +294,9 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       assert.doesNotMatch(JSON.stringify(history),/private-bytes|private-key-error|private\.txt/u);
       assert.equal(server.prompts.length,previous+(reason==='native_authorization'?0:1));
       if (reason==='native_authorization') assert.equal(retirements,1);
-      if (reason==='file_boundary') assert.equal(server.decisions.at(-1),'reject');
+      if (fault==='file_boundary') assert.equal(server.decisions.at(-1),'reject');
       assert.deepEqual(await (await http(run+'/artifacts',bearer)).json(),{artifacts:[]});
+      console.info(JSON.stringify({scope:'M4-03 failure',external,approval,fault,reason,artifacts:0}));
     }
   } finally {
     await worker?.stop();

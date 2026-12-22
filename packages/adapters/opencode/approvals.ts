@@ -106,6 +106,10 @@ export class OutputApprovals {
     const tools=last.parts.filter(p=>p.type==='tool');
     const call=tools[0];
     if (tools.length!==1 || !call || call.tool!=='write' || object(call.state).status!=='error') return false;
+    return this.confirmedWrite(turn,call,'deny');
+  }
+
+  confirmedWrite(turn:string,call:Json,decision:'allow'|'deny') {
     const {filePath,content}=object(object(call.state).input??{});
     if (typeof filePath!=='string' || typeof content!=='string' || !content.isWellFormed()) return false;
     const filename=filePath.slice(filePath.lastIndexOf('/')+1);
@@ -113,8 +117,8 @@ export class OutputApprovals {
     if (![relative,'./'+relative,workspace+'/'+relative].includes(filePath)) return false;
     const digest=parameters(attempt(turn),filename,'application/octet-stream',Buffer.byteLength(content),hash(content));
     return !!this.#db.prepare(`SELECT 1 FROM output_requests WHERE turn=? AND fingerprint IN (?,?)
-      AND decision='deny' AND received=1`).get(turn,fingerprint(turn,call,relative,digest),
-        fingerprint(turn,call,workspace.slice(1)+'/'+relative,digest));
+      AND decision=? AND received=1`).get(turn,fingerprint(turn,call,relative,digest),
+        fingerprint(turn,call,workspace.slice(1)+'/'+relative,digest),decision);
   }
 
   approvedFile(attemptId:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {

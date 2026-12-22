@@ -204,6 +204,7 @@ async function until(description: string, check: () => boolean) {
   }
 }
 const textIncludes = (text: string) => root.textContent.includes(text);
+const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
 function click(label: string) {
   const button = Array.from(root.querySelectorAll('button')).find(node => node.textContent === label);
   if (!button || button.disabled) throw new Error('Missing enabled button: ' + label);
@@ -630,7 +631,6 @@ async function interruptedUpload() {
   Object.assign(api,extra);
   const workbench = createRoot(root);
   workbench.render(<Workbench />);
-  const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
   await until('target supports attachments',()=>enabled('添加文件'));
   await until('project budget before submission',()=>textIncludes('项目剩余次数8 / 10') && textIncludes('组织并发已满')
     && textIncludes('项目并发已满') && textIncludes('可用金额3 CNY') && textIncludes('待结算 1 次') && enabled('刷新额度'));
@@ -1208,7 +1208,6 @@ async function answerInputs() {
   };
   Object.assign(api, extra);
   tree.render(<Workbench />);
-  const enabled = (label: string) => Array.from(root.querySelectorAll('button')).some(b => b.textContent === label && !b.disabled);
   const fill = (label: string, value: string) => {
     const input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="'+label+'"]')!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,value);
@@ -1391,6 +1390,7 @@ async function taskCenter() {
   const markers: string[] = [];
   const cleaning: string[] = [];
   const attempts:string[]=[];
+  let category:'native_authorization'|'model_authorization'|'file_boundary'|'model_mismatch'|'model_rate_limit'='model_rate_limit';
   const diagnosticCalls:string[]=[];
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
@@ -1478,7 +1478,7 @@ async function taskCenter() {
       id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
       : id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
       : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
-        recovery:{canRerun:true,category:'model_rate_limit',...(attempts.length===1 && {rerunUnconfirmed:true})}}},
+        recovery:{canRerun:true,category,...(attempts.length===1 && {rerunUnconfirmed:true})}}},
     rerunHarnessRun:async (id,revision,key)=>{
       if (id!==first.id || revision!==3 || key!=='rerun:'+first.id+':3') throw Error('wrong retry');
       attempts.push(key);
@@ -1673,7 +1673,18 @@ async function taskCenter() {
   click('确认清理实例');
   await until('cleanup acknowledged',()=>textIncludes('清理完成') && cleaning.length===1);
   await until('typed failure',()=>textIncludes('模型请求受到限流'));
-  if(diagnosticCalls.length) throw Error('diagnostic generated automatically');
+  for (const [reason,notice] of [
+    ['native_authorization','原生服务拒绝了连接器的身份凭据'],
+    ['model_authorization','模型请求未获授权'],
+    ['model_mismatch','原生会话或回复中的模型'],
+    ['file_boundary','文件权限或工作目录与部署配置不符'],
+    ['model_rate_limit','模型请求受到限流'],
+  ] as const) {
+    category=reason;
+    click('刷新诊断');
+    await until(reason,()=>textIncludes(notice) && enabled('刷新诊断'));
+  }
+  if(attempts.length || diagnosticCalls.length) throw Error('diagnostic refresh caused a write');
   click('预览脱敏诊断包');
   await until('diagnostic preview',()=>textIncludes(preview.sha256)&&root.querySelector('.run-diagnostic pre')?.textContent===preview.json);
   if(diagnosticCalls.join()!=='preview') throw Error('unexpected diagnostic save');

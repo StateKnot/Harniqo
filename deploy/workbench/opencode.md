@@ -13,7 +13,7 @@ Keep `profile.outputApproval` absent for text-only operation. To use files, add 
 
 ## Prepare a single target
 
-Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply [bootstrap migrations](README.md) through 058 to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
+Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply all [bootstrap migrations](README.md) supplied with the selected release to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
 
 Set `private` to a fresh physical directory with mode 0700 outside the checkout. Place these single-link 0600 files there, owned by the service account.
 
@@ -58,4 +58,5 @@ For consolidated acceptance use the [native qualification commands](../qualifica
 1. Send two distinct prompts, check the second uses the same native Session and verify actual model and response against the native transcript. Cancel a running command and check writer exit before reuse.
 2. Attach a test file, approve a new output once and verify its bytes from the desktop. Deny a separate write and verify it publishes nothing.
 3. On separate disposable targets exercise Server rejection, provider rejection, an actual model change and a path outside the workspace. Compare each final status event to the reopened task using the [contract categories](../../packages/contracts/README.md). Check rejected content is absent from downloads and replies.
-4. Drop a prompt acknowledgement. Confirm the original message is recovered at most once and an unverifiable outcome stays under reconciliation. A confirmed HTTP refusal can only release the target after the host retires the assignment. Repair the credential and submit a fresh command.
+4. Change the Session model, permissions or directory after submission while leaving the assistant metadata unchanged. Confirm the task shows a model or file policy failure. Check that an out-of-workspace read reported as successful and a completed write with changed tool input cannot supply a reply or a downloadable file. Verify the same result after reopening the task. These transcript checks supplement the native permission rules and host isolation. They cannot undo a tool operation already executed by Server.
+5. Drop a prompt acknowledgement. Confirm the original message is recovered at most once and an unverifiable outcome stays under reconciliation. A confirmed HTTP refusal can only release the target after the host retires the assignment. Repair the credential and submit a fresh command.

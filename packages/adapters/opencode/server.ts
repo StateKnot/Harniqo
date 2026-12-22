@@ -111,7 +111,7 @@ export class OpenCodeServer {
     if (typeof s.id!=='string' || !sessionId.test(s.id) || (expected && s.id!==expected) || s.projectID!==projectId
       || s.parentID || s.revert || s.share || object(s.metadata).harniqo!==this.owner
       || object(s.time).archived) throw Error('opencode_session_mismatch');
-    if (!isDeepStrictEqual(s.permission,this.#permission)) throw Error('opencode_permission_mismatch');
+    if (!isDeepStrictEqual(s.permission,this.#permission)) throw new NativeFault('file_boundary','opencode_permission_mismatch');
     if (!s.model || object(s.model).id!==this.model || object(s.model).providerID!=='harniqo') {
       throw new NativeFault('model_mismatch','opencode_model_mismatch');
     }

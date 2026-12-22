@@ -41,14 +41,23 @@ function ledger(dir:string,owner:string) {
   } catch (error) {db.close();throw error;}
 }
 
-// The native permission policy can reject an external path before it
-// creates an approval. Use structured tool input, never raw error text.
-function deniedExternalFile(part:Json) {
-  if (part.type!=='tool' || (part.tool!=='read' && part.tool!=='write')) return false;
+// Check structured input before projecting any text or tool events. A native
+// success alone is not proof that this Attempt was allowed to write.
+function fileViolation(id:string,part:Json,approvals:OutputApprovals|undefined) {
+  if (part.type!=='tool') return false;
+  if (part.tool==='edit' || part.tool==='multiedit' || part.tool==='apply_patch') {
+    return object(part.state).status==='completed';
+  }
+  if (part.tool!=='read' && part.tool!=='write') return false;
   const state=object(part.state);
-  if (state.status!=='error') return false;
+  if (state.status==='pending') return false;
+  if (part.tool==='write') {
+    if (state.status==='completed') return !approvals?.confirmedWrite(id,part,'allow');
+    // Pending writes go through the permission endpoint for explicit rejection.
+    if (state.status==='running') return !approvals;
+  }
   const path=object(state.input??{}).filePath;
-  if (typeof path!=='string') return false;
+  if (typeof path!=='string') return state.status==='completed';
   const resolved=posix.resolve(workspace,path);
   return resolved!==workspace && !resolved.startsWith(workspace+'/');
 }
@@ -196,6 +205,12 @@ export class OpenCodeAdapter {
     }
     return replies;
   }
+  #checkFiles(id:string,replies:{info:Json;parts:Json[]}[]) {
+    if (replies.some(({info,parts})=>object(info.path).cwd!==workspace
+      || parts.some(part=>fileViolation(id,part,this.#approvals)))) {
+      throw new NativeFault('file_boundary','opencode_workspace_mismatch');
+    }
+  }
   async recoverStart(session:string,key:string,signal:AbortSignal) {
     this.#check(session);
     const id=attemptId(key),turn=this.#turn(id);
@@ -234,13 +249,14 @@ export class OpenCodeAdapter {
     if (replies?.some(({info:m})=>m.providerID!=='harniqo' || m.modelID!==this.model)) {
       throw new NativeFault('model_mismatch','opencode_model_mismatch');
     }
-    if (replies?.some(({info:m,parts})=>object(m.path).cwd!==workspace || parts.some(deniedExternalFile))) {
-      throw new NativeFault('file_boundary','opencode_workspace_mismatch');
+    if (replies?.length) {
+      await this.ready(signal);
+      this.#checkFiles(id,replies);
     }
     if (replies?.some(({info:m})=>m.agent!=='build')) return this.#save({...identity,status:'failed'});
+    const pending=busy && replies && await this.#approvals?.pending(id,session,replies,signal);
     if (replies) this.#events.observe(id,replies.filter(m=>!m.info.error));
     if (busy) {
-      const pending=replies && await this.#approvals?.pending(id,session,replies,signal);
       return pending?{...identity,status:'waiting_for_approval',approval:pending.prompt}:{...identity,status:'running'};
     }
     signal.throwIfAborted();
@@ -286,11 +302,14 @@ export class OpenCodeAdapter {
     await this.ready(signal);
     const replies=await this.#history(turn,signal);
     if (!replies || !await this.#busy(signal) || replies.some(({info:m})=>m.providerID!=='harniqo'
-      || m.modelID!==this.model || m.agent!=='build' || object(m.path).cwd!==workspace)) throw Error('opencode_approval_stale');
+      || m.modelID!==this.model || m.agent!=='build')) throw Error('opencode_approval_stale');
+    this.#checkFiles(id,replies);
     const pending=await this.#approvals.pending(id,session,replies,signal);
     return this.#approvals.decide(id,pending,expected,decision,deadline,signal);
   }
   approvedFile(attempt:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
+    const outcome=this.#turn(attemptId(attempt))?.outcome;
+    if (outcome && JSON.parse(outcome).diagnostic) return false;
     return this.#approvals?.approvedFile(attempt,file)??false;
   }
   async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
