@@ -141,14 +141,30 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.deepEqual(await claim(saved.id,second.sid),{error:'NOT_FOUND'});
     await db.query("SELECT set_config('app.principal_id',$1,false)",[env.principalId]);
     assert.deepEqual(await claim(saved.id,second.sid),{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
-    const another=await (await create(combination)).json() as Comparison;
+    const textPlan=await send({...combination.draft,input_snapshot_id:null},200);
+    const another=await (await create(textPlan)).json() as Comparison;
     for(const [root,worker] of workers) {
       await db.query("UPDATE harniqo.hermes_execution_bindings b SET ready_until=now()+interval '1 minute' FROM harniqo.run_targets t WHERE t.session_id=$1 AND b.workspace_id=t.workspace_id",[worker]);
+      await db.query('BEGIN');
+      try {
+        // A healthy text-only slot must not capture a comparison with attachments.
+        const spare=await provision.get(root)!();
+        const [textOnly,withFiles]=[worker,spare].sort();
+        await db.query('UPDATE harniqo.run_targets SET accepts_files=false WHERE session_id=ANY($1::uuid[])',[[worker,spare]]);
+        assert.deepEqual(await claim(saved.id,root),{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
+        await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[withFiles]);
+        assert.deepEqual(await claim(saved.id,root),{session_id:withFiles});
+        // Octop output approval requires files even without input attachments.
+        const requiresFiles=root===source.target.sid;
+        assert.equal(textPlan.candidates.find(c=>c.session_id===root)!.required_capabilities.includes('files'),requiresFiles);
+        assert.deepEqual(await claim(another.id,root),requiresFiles
+          ? {error:'ISOLATED_WORKSPACE_UNAVAILABLE'} : {session_id:textOnly});
+      } finally { await db.query('ROLLBACK'); }
+      await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[worker]);
       assert.deepEqual(await claim(saved.id,root),{session_id:worker});
       assert.deepEqual(await claim(saved.id,root),{session_id:worker});
       assert.deepEqual(await claim(another.id,root),{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
       const t=root===second.sid?second:source.target;
-      await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[worker]);
       const direct=await http(path.replace('/comparisons','/sessions/'+worker+'/runs'),bearer,{
         deployment_revision_id:t.b.deploymentRevisionId,configuration_revision_id:t.b.configurationRevisionId,
         input_snapshot_id:source.snapshotId,budget_policy_id:t.b.budgetPolicyId,prompt:'bypass',required_capabilities:['new_session']},randomUUID());

@@ -82,7 +82,7 @@ M0-07 → M0-05 → M0-02 → M0-08 → M1-01 → M1-02 → M1-04 → M1-06 → 
 | M4-06 生命周期 | 运维 | 05 | 8 | 09、14 | [deployment-admission.ts](../../apps/control-plane/workbench-store/deployment-admission.ts) · [rollout-export.mjs](../../deploy/workbench/rollout-export.mjs) · [workspace_vm_transfer.py](../../scripts/deploy/workspace_vm_transfer.py) |
 | M4-07 多集成准入 | 集成 | 02、03、04、06、M3 | 8 | 15、16 | [runtime-matrix.mjs](../../deploy/workbench/runtime-matrix.mjs) · [runtime-matrix.yml](../../.github/workflows/runtime-matrix.yml) |
 | M5-01 对比配置 | 桌面 | — | 3 | 17、19 | [comparisons.tsx](../../apps/desktop/src/renderer/comparisons.tsx) · [execution-manifest.ts](../../apps/control-plane/workbench-store/execution-manifest.ts) |
-| M5-02 执行隔离 | 平台 | 01 | 6 | 12、17、22 | [comparison-dispatch.ts](../../apps/control-plane/workbench-store/comparison-dispatch.ts) · [127-managed-execution-workspace.sql](../../apps/control-plane/workbench-store/127-managed-execution-workspace.sql) |
+| M5-02 执行隔离 | 平台 | 01 | 6 | 12、17、22 | [comparison-dispatch.ts](../../apps/control-plane/workbench-store/comparison-dispatch.ts) · [128-workspace-file-requirements.sql](../../apps/control-plane/workbench-store/128-workspace-file-requirements.sql) |
 | M5-03 对比工作台 | 桌面 | 02 | 3 | 17 | [comparison-results.tsx](../../apps/desktop/src/renderer/comparison-results.tsx) |
 | M5-04 指标/选择 | 桌面 | 03 | 4 | 17、21 | [comparison-analysis.tsx](../../apps/desktop/src/renderer/comparison-analysis.tsx) · [comparison-analysis.ts](../../apps/control-plane/workbench-store/comparison-analysis.ts) |
 | M5-05 复用/重跑 | 平台 | 04 | 3 | 17、19 | [comparison-reuse.tsx](../../apps/desktop/src/renderer/comparison-reuse.tsx) · [comparison-reuse.ts](../../apps/control-plane/workbench-store/comparison-reuse.ts) |

@@ -104,8 +104,11 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal(unknown.eligible,0);
     assert.ok(unknown.trials.every(t=>t.issues.includes('verifier')));
     assert.deepEqual(m.trials.map(t=>t.ordinal),Array.from({length:180},(_,i)=>i+1));
-    const noFiles=planTrials(draft,m.tasks,[{...m.candidates[0]!,accepts_files:false}]);
-    assert.equal(noFiles.trials.filter(t=>t.issues.includes('files')).length,15);
+    // Octop output approval always needs files. OpenCode needs them for the five file tasks.
+    const noFiles=planTrials(draft,m.tasks,m.candidates.slice(0,2).map(c=>({...c,accepts_files:false})));
+    const blockedByFiles=(candidate:number)=>noFiles.trials.filter(t=>t.candidate===candidate && t.issues.includes('files'));
+    assert.equal(blockedByFiles(1).length,60);
+    assert.equal(blockedByFiles(2).length,15);
     assert.equal((await preview({purpose:'reliability'})).status,400);
     assert.equal((await preview({purpose:'baseline',injections:{run_cancel:[1]}})).status,400);
     for(const injections of [{agent_execution:[4096]},{run_cancel:[7]},{runner_pre_dispatch:[1]},
@@ -214,7 +217,8 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(execution.replace(project,randomUUID()),bearer)).status,403);
     assert.equal((await command('resume',0)).status,409);
     const pool=await checkPool(db,m);
-    const isolated=await provision();
+    const [textOnly,isolated]=[await provision(),await provision()].sort();
+    await db.query('UPDATE harniqo.run_targets SET accepts_files=false WHERE session_id=$1',[textOnly]);
     const startKey=randomUUID();
     const start=()=>read<ExperimentProgress>(command('start',0,startKey));
     const replies=await Promise.all([start(),start()]);
@@ -230,6 +234,8 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     const first=live.items[0]!;
     assert.ok(first.run_id,JSON.stringify(first));
     assert.equal(first.session_id,isolated);
+    await db.query(`UPDATE harniqo.hermes_execution_bindings b SET ready_until=NULL
+      FROM harniqo.run_targets t WHERE t.session_id=$1 AND b.workspace_id=t.workspace_id`,[textOnly]);
     assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
     assert.equal((await start()).state,'paused');
     assert.equal((await command('resume',1)).status,409);
