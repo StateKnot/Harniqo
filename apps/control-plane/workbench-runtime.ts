@@ -11,7 +11,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { createWorkbenchAccess } from './workbench-access/index.ts';
 import type { WorkbenchAccessConfig } from './workbench-access/index.ts';
-import { createWorkbenchQueue, startWorkbenchProducer } from './workbench-queue/index.ts';
+import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_RUN_QUEUE } from './workbench-queue/index.ts';
 import { WorkbenchProblem } from './workbench-routes.ts';
 import type { PlatformMetadata, WorkbenchOptions } from './workbench-routes.ts';
 import type { ReserveAndEnqueue } from './workbench-store/index.ts';
@@ -199,7 +199,15 @@ export async function loadWorkbench(
     const activateReplica=async(instance?:string)=>{
       stopReplica=await startReplica(pool,role==='worker'?'dispatch':'api',site?.organizationId,config.platform,process.env,instance);
     };
-    return { activateReplica, ...(config.canaryMember !== undefined ? {canaryMember:config.canaryMember} : {}),
+    const ready = async () => {
+      if (closing || config.canaryMember !== undefined) return false;
+      const result = await pool.query<{ writable: boolean }>(
+        "SELECT current_setting('transaction_read_only') = 'off' AND NOT pg_is_in_recovery() AND harniqo.intake_ready() AS writable");
+      if (!result.rows[0]?.writable) return false;
+      const queue = await started.getQueue(WORKBENCH_RUN_QUEUE);
+      return !!queue?.partition && queue.policy === 'standard' && !closing;
+    };
+    return { ready, activateReplica, ...(config.canaryMember !== undefined ? {canaryMember:config.canaryMember} : {}),
       ...(site?{site}:{}), ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
       ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {

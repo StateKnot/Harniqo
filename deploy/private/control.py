@@ -129,7 +129,9 @@ def unit_files(site, *, root=None):
                  'ProtectSystem=strict', 'ProtectHome=yes', 'Restart=on-failure', 'RestartSec=5',
                  'WorkingDirectory=' + str(root), f'ExecStart={node} {root}/apps/control-plane/{program}.ts']
         if name == API:
-            lines.append('StateDirectory=harniqo-private-api')
+            lines.extend(['StateDirectory=harniqo-private-api', 'RuntimeDirectory=harniqo-private-api',
+                          'RuntimeDirectoryMode=0700'])
+            env['HARNIQO_MONITOR_DIRECTORY'] = '/run/harniqo-private-api'
             if 'openbao' in site:
                 lines.append(f'LoadCredential=openbao.json:{ADMIN}/openbao.json')
                 env['HARNIQO_MCP_CONSENT_DIRECTORY'] = '%d'

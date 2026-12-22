@@ -84,6 +84,11 @@ class Installation(unittest.TestCase):
                 self.assertNotIn(b'control.database-url', units[control.RUNNER])
                 self.assertNotIn(b'assets.json', units[control.HTTP])
                 self.assertIn(b'HARNIQO_HARBOR_PYTHON', units[control.API])
+                self.assertIn(b'RuntimeDirectoryMode=0700', units[control.API])
+                self.assertIn(b'HARNIQO_MONITOR_DIRECTORY=/run/harniqo-private-api', units[control.API])
+                for name, unit in units.items():
+                    if name != control.API:
+                        self.assertNotIn(b'HARNIQO_MONITOR_DIRECTORY', unit)
                 cfg['httpPort'] = None
                 self.assertNotIn(control.HTTP, control.unit_files(cfg))
 

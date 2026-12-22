@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { apiMonitor } from './workbench-monitor.ts';
 import { createControlPlane } from './discovery.ts';
 
 async function main() {
@@ -26,8 +27,15 @@ async function main() {
   try {
     const server = createControlPlane(config, tls, workbench,
       process.env.HARNIQO_CAPACITY_TIMING === '1' ? line => console.log(line) : undefined);
+    const monitorDir = process.env.HARNIQO_MONITOR_DIRECTORY;
+    if (monitorDir !== undefined && !workbench?.ready) throw new Error('monitor_requires_workbench');
+    const startMonitor = monitorDir !== undefined && workbench?.ready
+      ? apiMonitor(server, monitorDir, workbench.ready) : undefined;
     await server.listen({ host: HARNIQO_CONTROL_HOST, port: Number(HARNIQO_CONTROL_PORT) });
-    try { await workbench?.activateReplica?.(); }
+    try {
+      await workbench?.activateReplica?.();
+      await startMonitor?.();
+    }
     catch (error) { await server.close(); throw error; }
     const shutdown = () => { void server.close().catch(() => { process.exitCode = 1; }); };
     process.once('SIGTERM', shutdown);

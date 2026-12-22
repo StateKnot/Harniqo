@@ -286,6 +286,20 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile,temp);
     assert.throws(() => createControlPlane(discovery, null, workbench), /workbench_tls_required/u);
+    if (!liveCredentials) {
+      assert.equal(await workbench.ready?.(),true);
+      for (const mode of ['draining','sealed','accepting']) {
+        await sql`UPDATE harniqo_deploy.intake SET mode=${mode} WHERE singleton`.execute(owner);
+        assert.equal(await workbench.ready?.(),mode==='accepting');
+      }
+      const previewPath = join(temp,'preview-workbench.json');
+      await writeFile(previewPath,JSON.stringify({...JSON.parse(await readFile(configPath,'utf8')),
+        canaryMember:organizationId+'/'+principalId}),{mode:0o600});
+      const preview = await loadWorkbench(discovery,previewPath,urlPath,assetsFile,temp);
+      try { assert.equal(await preview.ready?.(),false); }
+      finally { await preview.close?.(); }
+      console.log(JSON.stringify({scope:'API readiness',queue:true,drain:true,sealed:true,reopen:true,preview:true}));
+    }
     const diagnostics: Record<string,unknown>[] = [];
     const injectedId = randomUUID();
     workbench.writeDiagnostic = line => diagnostics.push(JSON.parse(line));

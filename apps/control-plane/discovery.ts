@@ -1,6 +1,5 @@
 import { registerCapacityTiming } from './capacity-timing.ts';
 import Fastify from 'fastify';
-import { randomUUID } from 'node:crypto';
 import { authenticationDiscoveryNotConfigured, authenticationDiscoveryPath, parseAuthenticationDiscovery } from '@harniqo/contracts';
 import type { WorkbenchOptions } from './workbench-routes.ts';
 
@@ -14,7 +13,7 @@ export function createControlPlane(
   const metadata = discovery === undefined && tls === null ? undefined : parseAuthenticationDiscovery(discovery);
   const server = Fastify({
     ...(tls ? { https: { ...tls, minVersion: 'TLSv1.2' } } : {}),
-    genReqId: () => randomUUID(), requestIdHeader: false,
+    requestIdHeader: false,
     logger: false, trustProxy: false, exposeHeadRoutes: false,
     requestTimeout: 120_000, connectionTimeout: 10_000, keepAliveTimeout: 5000,
   });

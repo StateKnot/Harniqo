@@ -20,7 +20,7 @@ import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,Com
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { commandReceipt, requestFailure } from './workbench-diagnostics.ts';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -185,6 +185,7 @@ type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
   writeDiagnostic?: (line: string) => void;
+  ready?: () => Promise<boolean>;
   canaryMember?: string;
   activateReplica?: (instance?:string) => Promise<void>;
   harbor?:HarborConfig;
@@ -375,6 +376,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (!auth) throw new WorkbenchProblem('UNAUTHENTICATED');
     return auth;
   };
+  server.setGenReqId(() => randomUUID());
   const write = options.writeDiagnostic ?? console.log;
   server.setErrorHandler((error, request, reply) => {
     if (reply.raw.headersSent) { reply.raw.destroy(); return reply; }
