@@ -49,6 +49,18 @@ const dispatchId=randomUUID();
 const report=(db,kind,name,id,site=org)=>startReplica(db,kind,site,platform,
   {HARNIQO_FLEET_NODE:name,HARNIQO_FLEET_RELEASE_FILE:release},id);
 try {
+  const assets=join(dir,'offline-assets.json');
+  const site=[org,platform.platform_id,platform.platform_epoch];
+  const check=(scope=site)=>bootstrap('saas-restored-data',...scope,assets);
+  const configFor=endpoint=>writeFileSync(assets,JSON.stringify({endpoint,region:'test',bucket:'offline-files',
+    accessKeyId:'offline',secretAccessKey:randomUUID()}),{mode:0o600});
+  configFor('http://objects.invalid');
+  await fail(()=>check(),'INVALID_RESTORE_STORAGE');
+  configFor('https://objects.invalid');
+  for(const field of [0,1,2]) {
+    await fail(()=>check(site.with(field,randomUUID())),'RESTORED_SITE_MISMATCH');
+  }
+  assert.deepEqual(await check(),{ok:true,verifiedFiles:{inputs:0,artifacts:0,bytes:'0'}});
   await fail(()=>step('drain',{...expected,organization:randomUUID()}),'FLEET_SITE_MISMATCH');
   await fail(()=>step('drain'),'FLEET_REPLICAS_PENDING');
   const prior=[await report(ctrl,'api','a'),await report(runner,'runner','a'),await report(ctrl,'dispatch','b',dispatchId)];

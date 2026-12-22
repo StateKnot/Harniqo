@@ -66,7 +66,7 @@ function parseConfiguration(value: unknown): S3Configuration {
 }
 
 /** Credentials are explicit, private deployment configuration; no AWS environment/profile fallback. */
-export async function loadS3ObjectStore(privateConfigAbsolutePath: string): Promise<ObjectStore> {
+export async function loadS3ObjectStore(privateConfigAbsolutePath: string, options?: { requireHttps: boolean }): Promise<ObjectStore> {
   try {
     if (!isAbsolute(privateConfigAbsolutePath)) throw new ObjectStoreError('invalid_configuration');
     const file = await open(privateConfigAbsolutePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -81,6 +81,7 @@ export async function loadS3ObjectStore(privateConfigAbsolutePath: string): Prom
       const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
       if (bytesRead > 64 * 1024) throw new ObjectStoreError('invalid_configuration');
       config = parseConfiguration(JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')));
+      if (options?.requireHttps && !config.endpoint.startsWith('https:')) throw new ObjectStoreError('invalid_configuration');
     } finally {
       await file.close();
     }

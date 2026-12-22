@@ -231,10 +231,15 @@ async function withMigrator(directory, operation) {
   console.log(JSON.stringify({ ok:true, ...receipt }));
 }
 
-async function migratorTransaction(directory, operation, mode='runtime') {
+async function migratorUrl(directory) {
   const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
   if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
     || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
+  return url;
+}
+
+async function migratorTransaction(directory, operation, mode='runtime') {
+  const url = await migratorUrl(directory);
   const pool = new Pool({ connectionString: url.href, max: 1, connectionTimeoutMillis: 5000, statement_timeout: 10000 });
   const client = await pool.connect();
   try {
@@ -329,6 +334,24 @@ async function main() {
       await client.query('SELECT harniqo.initialize_team($1,$2,$3)', [org,owner,name]);
       return { organizationId:org, owner, revision:1 };
     });
+  }
+  if (seedPath === 'saas-restored-data') {
+    stage=seedPath;
+    const [organizationId,platformId,platformEpoch,assets]=args;
+    if(args.length!==4 || !args.slice(0,3).every(id=>uuid.test(id))) throw Error('EXPECTED_RESTORED_SITE');
+    const url=await migratorUrl(directory);
+    const {checkRestoredFiles}=await import('../../apps/control-plane/workbench-assets/recovery.ts');
+    const {loadS3ObjectStore}=await import('../../apps/control-plane/workbench-assets/object-store.ts');
+    const store=await loadS3ObjectStore(assets,{requireHttps:true}).catch(()=>{throw Error('INVALID_RESTORE_STORAGE');});
+    try {
+      const verifiedFiles=await checkRestoredFiles(url.href,store,{organizationId,platformId,platformEpoch});
+      console.log(JSON.stringify({ok:true,verifiedFiles}));
+    } catch(error) {
+      if(['restored_reference_mismatch','restored_object_unavailable','restored_object_missing',
+          'restored_object_corrupt'].includes(error.message)) throw Error(error.message.toUpperCase());
+      throw error;
+    } finally {store.close();}
+    return;
   }
   if (seedPath === 'saas-rollout') {
     stage='saas-rollout';
