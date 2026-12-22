@@ -1126,9 +1126,12 @@ test('personal MCP consent binds the loopback state, S256 challenge, installatio
   const {createHash}=await import('node:crypto');
   const cases=JSON.parse(readFileSync(resolve(__dirname,'../../../../packages/contracts/fixtures/cases.json'),'utf8')).cases;
   const release:RuntimeRelease=cases.find((c:{id:string})=>c.id==='valid-RuntimeRelease').instance;
+  release.profile='workspace_vm';
+  release.features.mcp_tools=release.features.new_session;
+  release.evidence[0]!.passed.push('mcp_tools');
   const pin={name:'reports',version:'1.0',installation_id:key,tools:['lookup'],manifest_sha256:'b'.repeat(64)};
   const scopes=['reports.read'];
-  let grant:string|null=null, challenge='', badScope=false, completes=0;
+  let grant:string|null=null, challenge='', badScope=false, completes=0, blocked=false, prepares=0;
   const transport:typeof fetch=async(input,init)=>{
     const url=new URL(String(input));
     assert.equal(url.origin,origin);
@@ -1141,13 +1144,15 @@ test('personal MCP consent binds the loopback state, S256 challenge, installatio
     const session='/v1/organizations/'+org+'/projects/'+project+'/sessions/'+firstSession;
     if(path===session+'/capabilities') return Response.json({release,deployment_revision_id:revision,mcp:[pin],
       mcp_authorizations:[{installation_id:key,scopes,grant_id:grant}],
-      required_capabilities:['new_session','mcp_tools'],missing:grant?[]:['mcp_tools']});
+      required_capabilities:['new_session','mcp_tools'],missing:grant && !blocked?[]:['mcp_tools'],
+      ...(blocked?{disabled_by_policy:['mcp_tools']}:{})});
     assert.equal(path,session+'/mcp-authorizations');
     const cmd=JSON.parse(String(init?.body));
     assert.equal(cmd.installation_id,key);
     assert.equal(cmd.manifest_sha256,pin.manifest_sha256);
     assert.equal(cmd.deployment_revision_id,revision);
     if(cmd.action==='prepare') {
+      prepares++;
       challenge=cmd.challenge;
       return Response.json({ticket:run,status:'prepared',client_id:'client',scopes:badScope?['admin']:scopes,
         authorization_endpoint:'https://auth.invalid/auth',resource:'https://resource.invalid/mcp'});
@@ -1195,7 +1200,15 @@ test('personal MCP consent binds the loopback state, S256 challenge, installatio
     {ok:false,error:'mcp_consent_cancelled'});
   assert.deepEqual(await change(null),{ok:true,status:'authorized'});
   assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  blocked=true;
   assert.deepEqual(await change(run),{ok:true,status:'cleanup_pending'});
+  const before=prepares;
+  assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  blocked=false;
+  delete release.features.mcp_tools;
+  release.evidence[0]!.passed.pop();
+  assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  assert.equal(prepares,before);
   assert.equal(opened,1);
   assert.equal(completes,1);
   client.close();

@@ -28,7 +28,7 @@ import {validRetentionChange,validRetentionSettings,type RetentionChange,type Re
 import {validAuditPage,type AuditPage,validTeamChange,validTeamPage,validTeamReceipt,type TeamPage,type TeamReceipt} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
-import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
+import { MODEL_CHECK_STATES, type ModelCheck, canAuthorizeMcp, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessInput, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -1710,7 +1710,9 @@ export class DesktopWorkbench {
         if(!state.ok) throw new WorkbenchError(state.error);
         const pin=state.capabilities.mcp?.find(p=>p.installation_id===installation);
         const auth=state.capabilities.mcp_authorizations?.find(a=>a.installation_id===installation);
-        if(!pin || !auth || auth.grant_id!==grant) throw new WorkbenchError('deployment_changed');
+        if(!pin || !auth || auth.grant_id!==grant ||
+          (grant===null && !canAuthorizeMcp(state.capabilities)))
+          throw new WorkbenchError('deployment_changed');
         const command=async(fields:object)=>{
           const current=this.resolveSession(deployment,session);
           if(current.deployment_revision_id!==target.deployment_revision_id || sessionPath(current)!==sessionPath(target))

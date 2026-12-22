@@ -13,12 +13,12 @@ import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
   onReady():Promise<void>;
-  installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
+  previousModel:string; installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
   deniedSubmission(session:string,snapshot:string):Promise<{code:string}>;
   consent(id:string,body:object,status:number):Promise<{status:string;ticket:string;grant_id:string}>;
-  capabilities(id:string):Promise<{mcp_authorizations:object[];missing:string[]}>;
+  capabilities(id:string):Promise<{mcp_authorizations?:object[];disabled_by_policy?:string[];missing:string[]}>;
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
   stop(run:string,revision:number):Promise<{stop_confirmed:boolean}>;
   usage(run:string):Promise<{gateway:object;environments:{attempt_id:string}[];records:{precision:string;source_id:string}[]}>;
@@ -27,7 +27,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,previousModel,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -203,7 +203,7 @@ export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabil
     assert.equal(await authorize({...request,peerAddress:'10.11.12.6'},controller.signal),null);
     assert.equal(await authorize({...request,credential:'0'.repeat(64)},controller.signal),null);
     const invoke=(options:object)=>authorize({...request,body:Buffer.from(JSON.stringify({model:published.option.model,...options}))},controller.signal);
-    for (const invalid of [{n:2},{best_of:2},{max_completion_tokens:1,max_tokens:2},{max_tokens:0}]) {
+    for (const invalid of [{model:previousModel},{n:2},{best_of:2},{max_completion_tokens:1,max_tokens:2},{max_tokens:0}]) {
       assert.equal(await invoke(invalid),null);
     }
     const permit=await invoke(abandon ? {} : {max_tokens:1});
@@ -364,17 +364,28 @@ export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabil
       const next=await consent(session,prepare,200);
       assert.equal((await consent(session,finish(next.ticket),200)).status,'authorized');
       const membership=[organizationId,projectId,principalId];
-      for(const enabled of [false,true]) await owner.query(
+      const submitRight=(enabled:boolean)=>owner.query(
         'UPDATE harniqo.project_memberships SET can_submit=$4 WHERE (organization_id,project_id,principal_id)=($1,$2,$3)',[...membership,enabled]);
+      await submitRight(false);
+      const readOnly=await capabilities(session);
+      assert.equal(readOnly.mcp_authorizations,undefined);
+      assert.ok(readOnly.missing.includes('mcp_tools'));
+      await consent(session,prepare,409);
+      await submitRight(true);
       const queued=async(id:string)=>(await owner.query('SELECT FROM harniqo.mcp_consent_tickets WHERE ticket=$1 AND cleanup_after IS NOT NULL',[id])).rowCount;
       assert.equal(await queued(next.ticket),1);
-      assert.ok((await capabilities(session)).missing.includes('mcp_tools'));
+      assert.deepEqual((await capabilities(session)).mcp_authorizations,pending.mcp_authorizations);
       const again=await consent(session,prepare,200);
       assert.equal((await consent(session,finish(again.ticket),200)).status,'authorized');
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
       await owner.query('UPDATE harniqo.mcp_installations SET revoked_at=now(),revoked_by=current_user WHERE installation_id=$1',[installation]);
       assert.equal(await lookup(assignment.attemptId,installation,'lookup'),null);
       assert.equal(await queued(again.ticket),1);
+      const disabled=await capabilities(session);
+      assert.ok(disabled.missing.includes('mcp_tools'));
+      assert.ok(disabled.disabled_by_policy?.includes('mcp_tools'));
+      assert.equal(disabled.mcp_authorizations,undefined);
+      await consent(session,prepare,409);
       assert.equal(await reserve(assignment.attemptId,randomUUID(),installation,'lookup','call'),false);
     }
     const dispatch=modelDispatch(gateway,slot.resource_id);
@@ -443,4 +454,9 @@ export async function verifyVmDispatch({onReady,consent,deniedSubmission,capabil
     }
     assert.equal(await offer(),null);
   }
+  const countRuns=async()=>(await owner.query('SELECT id FROM harniqo.runs WHERE session_id=$1',[session])).rowCount;
+  const previous=await countRuns();
+  assert.equal((await deniedSubmission(session,snapshot)).code,'CAPABILITY_UNSUPPORTED');
+  assert.equal(await countRuns(),previous);
+  console.log(JSON.stringify({scope:'M4-05 MCP withdrawal',newRuns:0,readOnlyConsent:409,consent:409,submission:422,oldGrantRestored:false}));
 }

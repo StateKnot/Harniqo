@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { REQUIREMENTS, type HarnessDeployment, type RequiredCapability, type RuntimeRelease,
+import { canAuthorizeMcp, REQUIREMENTS, type HarnessDeployment, type RequiredCapability, type RuntimeRelease,
   type SessionCapabilities, type WorkspaceResult } from '../shared/interface';
 import { PageButtons, usePages } from './directory-pages';
 
@@ -118,7 +118,7 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   });
   return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,
     consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
-    refresh:()=>setRefresh(n=>n+1)};
+    refresh:()=>{setConsent(undefined);setRefresh(n=>n+1);}};
 }
 
 export function CapabilityChecks({checks,disabled,message}:{
@@ -126,8 +126,10 @@ export function CapabilityChecks({checks,disabled,message}:{
 }) {
   const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
   const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
-  const needsConsent=grants?.some(a=>!a.grant_id);
+  const canAuthorize=data?.ok && canAuthorizeMcp(data.capabilities);
+  const needsConsent=canAuthorize && grants?.some(a=>!a.grant_id);
   const guidance=needsConsent ? '请先完成上方工具授权。'
+    : missing.includes('mcp_tools') ? '请切换到已启用这些能力的部署，或联系管理员核对 MCP 安装和提交权限。'
     : missing.some(key=>blocked.has(key)) ? '请切换到已启用这些能力的部署，或联系管理员核对部署配置。'
     : '请选择其他部署，或联系管理员核对版本和测试证据。';
   return <fieldset className="runtime-checks" disabled={disabled||checks.busy}>
@@ -139,11 +141,11 @@ export function CapabilityChecks({checks,disabled,message}:{
         const grant=grants?.find(a=>a.installation_id===pin.installation_id);
         return <p key={pin.installation_id}>
           MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
-          {grant ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}{' '}
+          {grant && (grant.grant_id || canAuthorize) ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}{' '}
             <button type="button" className="secondary" onClick={()=>void checks.changeConsent(pin.installation_id,grant.grant_id)}>
               {grant.grant_id ? '撤销个人授权' : '授权此工具'}
             </button></>
-            : data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
+            : !canAuthorize || data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
         </p>;
       })}
       {data.capabilities.memory_policy==='workspace' && <p>当前工作区保留笔记，可要求助手读取、更新或清空。请勿保存密钥。</p>}

@@ -69,6 +69,8 @@ const fixtureRelease:RuntimeRelease={
 };
 let approvalDisabled=false;
 let pendingConsent=false;
+let mcpDisabled=false;
+let canRequestConsent=true;
 let personalGrant:string|null=null;
 const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'modelSecret' | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
@@ -82,8 +84,8 @@ const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 
   },
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
     mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],
-    ...(pendingConsent || personalGrant ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:personalGrant}]} : {}),
-    missing:pendingConsent ? ['mcp_tools'] : [],disabled_by_policy:approvalDisabled?['clarification','tool_approval']:['clarification']}}),
+    ...(pendingConsent && canRequestConsent || personalGrant ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:personalGrant}]} : {}),
+    missing:pendingConsent || mcpDisabled ? ['mcp_tools'] : [],disabled_by_policy:mcpDisabled?['clarification','mcp_tools']:approvalDisabled?['clarification','tool_approval']:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -655,8 +657,22 @@ async function interruptedUpload() {
   click('授权此工具');
   await until('personal grant',()=>enabled('下发指令') && textIncludes('已个人授权') && input.value==='分析附件' && textIncludes('sample.txt'));
   if(keys.length) throw Error('grant sent a command');
+  mcpDisabled=true;
+  click('刷新能力');
+  await until('disabled tools still allow withdrawal',()=>textIncludes('MCP 工具（部署已禁用）') && enabled('撤销个人授权') && !enabled('下发指令'));
+  if (textIncludes('授权已保存，请核对指令后下发')) throw Error('obsolete consent confirmation');
   click('撤销个人授权');
-  await until('personal grant revoked',()=>!enabled('下发指令') && textIncludes('个人授权已撤销') && enabled('授权此工具'));
+  await until('withdrawn installation',()=>textIncludes('个人授权已撤销') && textIncludes('MCP 工具（部署已禁用）'));
+  if (enabled('授权此工具') || textIncludes('请先完成上方工具授权') || textIncludes('需个人授权') ||
+    !textIncludes('请切换到已启用这些能力的部署') || enabled('下发指令') || keys.length) throw Error('disabled MCP solicits consent');
+  mcpDisabled=false;
+  canRequestConsent=false;
+  click('刷新能力');
+  await until('read only MCP',()=>!textIncludes('MCP 工具（部署已禁用）') && textIncludes('核对 MCP 安装和提交权限')
+    && textIncludes('（当前不可用）') && !enabled('授权此工具') && !enabled('下发指令'));
+  canRequestConsent=true;
+  click('刷新能力');
+  await until('personal grant revoked',()=>!enabled('下发指令') && enabled('授权此工具'));
   click('授权此工具');
   await until('MCP refreshed',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   const note=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='工作区记忆')?.querySelector('input');

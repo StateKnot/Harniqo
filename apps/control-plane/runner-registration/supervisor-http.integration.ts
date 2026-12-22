@@ -428,6 +428,18 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const control = new Pool({connectionString:env.runtimeUrl.href,max:1});
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
+      // Capture the actual Run binding before publishing a different tool set.
+      const original=async()=>{
+        const {run,output}=await client(runUrl);
+        const {rows}=await owner.query(`SELECT v.snapshot FROM harniqo.runs r
+          JOIN harniqo.deployment_configuration_revisions v USING
+            (organization_id,project_id,deployment_revision_id,configuration_revision_id,configuration_sha256)
+          WHERE r.id=$1`,[run_id]);
+        assert.equal(rows.length,1);
+        return {id:run.configuration_revision_id,digest:run.configuration_sha256,option:rows[0].snapshot,text:output.text};
+      };
+      const prior=await original();
+      assert.deepEqual(prior,{id:published.configuration_revision_id,digest:published.configuration_sha256,option:published.option,text:answer});
       // Publish a VM-only tool set after the dedicated Runs. Keep both revisions readable.
       const {registerInstallation}=await import(new URL('../../../deploy/workbench/mcp.mjs',import.meta.url).href);
       const {manageConfigurationOption}=await import(new URL('../../../deploy/workbench/configuration-option.mjs',import.meta.url).href);
@@ -447,8 +459,10 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const {installation_id}=await registerInstallation(owner,org,proj,{...spec,manifest_sha256});
       const pin={installation_id,manifest_sha256,name:spec.name,version:spec.version,tools:['lookup']};
       const option_id=randomUUID();
+      const nextModel='controlled-vm-model';
+      assert.notEqual(nextModel,published.option.model);
       const configure=(ref:object)=>manageConfigurationOption(owner,['approve',org,proj,dep,'option'],
-        async()=>JSON.stringify({...published.option,option_id,mcp:[ref]}));
+        async()=>JSON.stringify({...published.option,option_id,model:nextModel,mcp:[ref]}));
       for (const invalid of [{tools:['admin']},{installation_id:randomUUID()},{manifest_sha256:'1'.repeat(64)}])
         await assert.rejects(configure({...pin,...invalid}),/MCP_BINDING_UNAVAILABLE/);
       await configure(pin);
@@ -479,8 +493,9 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const vm=(await client(endpoint)).published;
       assert.equal(vm.deployment_revision_id,staged.job.target_revision_id);
       assert.deepEqual(vm.option.mcp,[pin]);
+      assert.equal(vm.option.model,nextModel);
       assert.notEqual(vm.configuration_sha256,published.configuration_sha256);
-      assert.equal((await client(runUrl)).run.configuration_revision_id,published.configuration_revision_id);
+      assert.deepEqual(await original(),prior);
       const submitVm=(session:string,snapshot:string,expected:number)=>client(env.projectUrl+'/sessions/'+session+'/runs',
         {...submit,input_snapshot_id:snapshot,deployment_revision_id:vm.deployment_revision_id,
           configuration_revision_id:vm.configuration_revision_id},expected);
@@ -493,7 +508,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         const resumed=await fetch(admission,{method:'PUT',headers:{authorization:'Bearer '+env.token,
           'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({mode:'accepting',expected_revision:current.revision})});
         assert.equal(resumed.status,200);
-      },control,owner,runner,gateway,assets,scope,published:vm,installation:pin.installation_id,
+      },control,owner,runner,gateway,assets,scope,published:vm,previousModel:published.option.model,installation:pin.installation_id,
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
         consent:(id,body,status)=>client(env.projectUrl+'/sessions/'+id+'/mcp-authorizations',body,status),
@@ -501,6 +516,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         deniedSubmission:(session,snapshot)=>submitVm(session,snapshot,422),
         submit:(session,snapshot)=>submitVm(session,snapshot,202),
         history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+      assert.deepEqual(await original(),prior);
+      console.log(JSON.stringify({scope:'M4-05 prior configuration',snapshotUnchanged:true,replyUnchanged:true,changedMcp:true,previousModelDenied:true}));
     } finally { await Promise.all([gateway.end(),control.end()]); }
   } finally {
     shutdown.abort(); await running;

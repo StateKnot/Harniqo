@@ -1,5 +1,11 @@
 import type { RolloutCommand, RolloutStatus, DeploymentLifecycle, RuntimeRelease, SessionCapabilities, RequiredCapability } from '@harniqo/client/runtime';
 export type { RuntimeRelease, SessionCapabilities, RequiredCapability };
+// A personal grant can satisfy missing consent, never a disabled installation
+// or a release without MCP support. Existing grants stay revocable.
+export function canAuthorizeMcp(info:SessionCapabilities) {
+  return !!info.mcp?.length && !info.disabled_by_policy?.includes('mcp_tools')
+    && info.release?.stage!=='incompatible' && info.release?.features.mcp_tools?.status==='supported';
+}
 export const REQUIREMENTS = ['new_session','tool_approval','files','strong_stop','clarification','native_resume','usage','workspace_memory','mcp_tools'] as const;
 
 /** Read-only desktop metadata. */
