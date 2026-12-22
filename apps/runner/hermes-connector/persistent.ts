@@ -30,6 +30,7 @@ export type PersistentDockerOptions = {
   imageId: string;
   nativeOrigin: string;
   nativeToken: string;
+  nativeTokenFile?: string;
   stateDirectory: string;
   workspaceDirectory?: string;
   workspaceModelKey?: Buffer;

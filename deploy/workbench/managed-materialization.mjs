@@ -355,14 +355,16 @@ export async function reconcileManagedHost(action,p,c,{docker,systemctl,mountpoi
   try {
     await privateDirectory(p.referenceDirectory);
     const model=await modelFile(p,c);
-    const mounts=[{Type:'bind',RW:false,Destination:'/run/config/model.json',Source:model},
+    const paths={nativeTokenFile:join(folder,'native.token'),workspaceDirectory:join(root,'workspace')};
+    const mounts=[{Type:'bind',RW:false,Destination:'/run/secrets/api-token',Source:paths.nativeTokenFile},
+      {Type:'bind',RW:false,Destination:'/run/config/model.json',Source:model},
       {Type:'bind',RW:false,Destination:'/run/secrets/model-api-key',Source:join(p.referenceDirectory,'secrets',opt.secret_ref)},
       {Type:'bind',RW:true,Destination:'/data/workspace',Source:join(root,'workspace')},
       {Type:'bind',RW:true,Destination:'/data/hermes',Source:join(root,'home')}];
     // Preflight operator references, capacity and immutable digest before allocating.
     // Readiness itself is reported only by the authenticated worker inspecting Docker.
     await verifyMaterialization(prepared.configurationProfile,b,{mounts,image:opt.image_digest,nanoCpus:limits.vcpus*1e9,
-      memory:limits.memory_mib*1048576,swap:limits.memory_mib*1048576,running:false},limits.wall_time_seconds*1000);
+      memory:limits.memory_mib*1048576,swap:limits.memory_mib*1048576,running:false},limits.wall_time_seconds*1000,paths);
   } catch { throw hostError('configuration_unavailable'); }
   if (!found) {
     await docker(...dockerCreateArgs({claim:c,p,slot,root,folder,nonce:r.nonce}));

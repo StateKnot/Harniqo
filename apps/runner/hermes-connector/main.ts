@@ -116,7 +116,7 @@ async function start(): Promise<HermesConnector> {
     ...(openclaw ? {openclaw} : {}),
     ...files,
     containerId: config.containerId, imageId: config.imageId,
-    nativeOrigin: config.nativeOrigin, nativeToken, deadlineDirectory: config.stateDirectory,
+    nativeOrigin: config.nativeOrigin, nativeToken, nativeTokenFile:config.nativeTokenFile as string, deadlineDirectory: config.stateDirectory,
   };
   const authority = persistent ? createPersistentDockerAuthority({
     ...common, ...(workspaceModelKey ? {workspaceModelKey} : {}), ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,

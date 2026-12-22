@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, realpath, stat, statfs } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { ConnectorBinding } from './index.ts';
 import { HermesConnectorError } from '../../control-plane/workbench-connector/protocol.ts';
 
@@ -119,13 +119,19 @@ async function privateFile(path: string, read: boolean, maximum = 8192) {
 export const gatewayEnvironment = ['SSL_CERT_FILE=/run/config/gateway-ca.pem','REQUESTS_CA_BUNDLE=/run/config/gateway-ca.pem'] as const;
 
 export async function verifyMaterialization(p: MaterializedConfiguration, b: ConnectorBinding,
-  facts: Record<string, unknown>, runDeadlineMs: number, workspaceGateway = false): Promise<string> {
+  facts: Record<string, unknown>, runDeadlineMs: number,
+  paths: {workspaceDirectory:string;nativeTokenFile:string}, workspaceGateway = false): Promise<string> {
   const mounts = facts.mounts as { Source?: string; Destination?: string; Type?: string; RW?: boolean }[];
   const cpu = Number(facts.nanoCpus) / 1e9;
   const memory = Number(facts.memory) / MiB;
   if (!Array.isArray(mounts) || !Number.isInteger(cpu) || cpu < 1 || cpu > 128
       || !Number.isInteger(memory) || memory < 256 || memory > 1048576 || facts.swap !== facts.memory
       || runDeadlineMs % 1000 || runDeadlineMs < 1000 || runDeadlineMs > 120000) throw denied();
+  const {workspaceDirectory,nativeTokenFile}=paths;
+  if (!isAbsolute(workspaceDirectory) || basename(workspaceDirectory)!=='workspace'
+      || !isAbsolute(nativeTokenFile) || new Set(mounts.map(m=>m.Destination)).size!==mounts.length) throw denied();
+  const home=join(dirname(workspaceDirectory),'home');
+  await privateFile(nativeTokenFile,false,1024);
   const reference = p.referenceDirectory;
   const root = await lstat(reference);
   if (await realpath(reference) !== reference || !root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077)) throw denied();
@@ -133,7 +139,8 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
   const modelFile = join(endpoint, modelFileName(p.optionId,p.memoryPolicy,b.workspaceId));
   const keyFile = join(reference, 'secrets', p.secretRef);
   const sealed = (dst: string, src: string) => mounts.some(m => m.Type === 'bind' && m.RW === false && m.Destination === dst && m.Source === src);
-  const files = new Map([['/run/config/model.json',modelFile],['/run/secrets/model-api-key',keyFile]]);
+  const files = new Map([['/run/config/model.json',modelFile],['/run/secrets/model-api-key',keyFile],
+    ['/run/secrets/api-token',nativeTokenFile]]);
   if (workspaceGateway) {
     const ca = join(reference,'gateway-ca.pem');
     await privateFile(ca,false);
@@ -143,7 +150,7 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
   if (facts.running === true) {
     // A running native process may retain an older inode or have loaded config
     // before an in-place edit. Verify the mounts inside its namespace and require
-    // both private input files to predate this start. No key bytes are read.
+    // the private input files to predate this start. No key bytes are read.
     if (!Number.isSafeInteger(facts.pid) || Number(facts.pid) <= 0 || typeof facts.startedAt !== 'string') throw denied();
     const startMs = Date.parse(facts.startedAt);
     if (!Number.isFinite(startMs)) throw denied();
@@ -179,10 +186,11 @@ export async function verifyMaterialization(p: MaterializedConfiguration, b: Con
     if (mount.Type === 'tmpfs' && mount.Destination === '/tmp') continue;
     if (mount.Type !== 'bind' || typeof mount.RW !== 'boolean' || !mount.Source) throw denied();
     if (!mount.RW) {
-      if (mount.Destination !== '/run/secrets/api-token' && files.get(mount.Destination ?? '') !== mount.Source) throw denied();
+      if (files.get(mount.Destination ?? '') !== mount.Source) throw denied();
       continue;
     }
-    if (mount.Destination !== '/data/workspace' && mount.Destination !== '/data/hermes') throw denied();
+    const expected = mount.Destination==='/data/workspace' ? workspaceDirectory : mount.Destination==='/data/hermes' ? home : null;
+    if (mount.Source!==expected || await realpath(mount.Source)!==expected) throw denied();
     const [stat, fs] = await Promise.all([lstat(mount.Source, { bigint: true }), statfs(mount.Source, { bigint: true })]);
     if (submounts.some(path => path.startsWith(mount.Source + '/'))) throw denied();
     if (facts.running === true) {

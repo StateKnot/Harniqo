@@ -42,6 +42,7 @@ export type DockerHermesAuthorityOptions = {
   imageId: string;
   nativeOrigin: string;
   nativeToken: string;
+  nativeTokenFile?: string;
   deadlineDirectory: string;
   workspaceDirectory?: string;
   awaitStart?: boolean;
@@ -188,8 +189,13 @@ export function createDockerHermesAuthority(options: DockerHermesAuthorityOption
         throw new HermesConnectorError('access_denied');
       }
     }
-    const digest = options.configurationProfile && !options.stopOnly
-      ? await verifyMaterialization(options.configurationProfile, assignment, value, options.runDeadlineMs ?? 0, options.workspaceGateway) : undefined;
+    let digest: string | undefined;
+    if (options.configurationProfile && !options.stopOnly) {
+      const {workspaceDirectory,nativeTokenFile}=options;
+      if (!workspaceDirectory || !nativeTokenFile) throw new HermesConnectorError('invalid_configuration');
+      digest=await verifyMaterialization(options.configurationProfile,assignment,value,options.runDeadlineMs ?? 0,
+        {workspaceDirectory,nativeTokenFile},options.workspaceGateway);
+    }
     return { id: containerId, image: expectedImage, running: value.running, pid: Number(value.pid), ...(digest ? { configurationSha256: digest } : {}) };
   }
 
