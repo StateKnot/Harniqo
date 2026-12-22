@@ -85,7 +85,19 @@ def check(parent):
         bootstrap(error='APPLIED_MIGRATION_CHANGED')
         sql(f"DELETE FROM {table} WHERE name='{last}'")
         require(bootstrap()['pending']==[last],'wrong planned migration')
-        if last=='107-saas-replicas.sql':
+        if last=='108-usage-limits.sql':
+            # Reverse the additive quota schema in this disposable empty cluster.
+            sql(f"""DELETE FROM {table} WHERE name='107-saas-replicas.sql';
+                DROP FUNCTION harniqo.account_object_storage(),harniqo.account_organization_spend(),
+                  harniqo.require_priced_reservation(),harniqo.change_budget_grant(uuid,uuid,boolean,uuid),
+                  harniqo.project_statement_summary(uuid,uuid,text),harniqo.change_usage_limits(uuid,text,jsonb),
+                  harniqo.read_usage_limits(uuid) CASCADE;
+                DROP TABLE harniqo.budget_grant_history,harniqo.budget_administrators,harniqo.quota_history,
+                  harniqo.organization_spend,harniqo.storage_statements;
+                ALTER TABLE harniqo.workbench_organization_budgets DROP COLUMN quota_revision,
+                  DROP COLUMN storage_limit,DROP COLUMN storage_used;
+                ALTER TABLE harniqo.workbench_project_budgets DROP COLUMN quota_revision,
+                  DROP COLUMN storage_limit,DROP COLUMN storage_used;""" )
             sql(f"DELETE FROM {table} WHERE name='106-platform-drain.sql';"
                 " DROP FUNCTION harniqo_deploy.report_replica(uuid,uuid,uuid,uuid,text,text,text,boolean);"
                 " DROP TABLE harniqo_deploy.saas_replicas;")
@@ -97,11 +109,11 @@ def check(parent):
                   INSERT INTO harniqo_queue.job(name,data) VALUES('harniqo-workbench-run','{}');""")
             bootstrap(config/'seed.json','PLATFORM_NOT_DRAINED')
             require(sql("SELECT to_regclass('harniqo_deploy.intake') IS NULL")=='t','partial migration escaped')
-            require(bootstrap()['pending']==['106-platform-drain.sql',last],'failed migration changed history')
+            require(bootstrap()['pending']==['106-platform-drain.sql','107-saas-replicas.sql',last],'failed migration changed history')
             sql("DELETE FROM harniqo_queue.job WHERE name='harniqo-workbench-run'")
             bootstrap(config/'seed.json')
             require(not bootstrap()['pending'],'clean legacy upgrade failed')
-            print('105 to 107 refused offline backlog, rolled back and retried successfully')
+            print('105 to 108 refused offline backlog, rolled back and retried successfully')
         sql(f"DELETE FROM {table} WHERE name='001-first-run.sql'")
         bootstrap(error='UNKNOWN_OR_MISSING_MIGRATION')
         print('future database refused on preflight/bootstrap/runtime/queue, digest drift and gaps rejected, missing tail reported')

@@ -33,6 +33,7 @@ async function fixture(usage: (url: URL, init: RequestInit) => Response | Promis
       }] });
       if (url.pathname === `${path}/sessions/${session}/runs`) return Response.json({ next_cursor: null,
         runs: [run, anotherRun].map(id => ({ id, state: 'succeeded', accepted_at: at, deployment_revision_id: revision, prompt_preview: '任务' })) });
+      if (url.pathname===path+'/usage-limits') return usage(url,init);
       assert.equal(init.method, undefined, 'reading usage never submits a command');
       if (url.pathname !== path + '/budget') assert.equal(url.searchParams.get('limit'), '20');
       return usage(url, init);
@@ -305,5 +306,32 @@ test('a final bill requires a matching category total, source and timestamp, an 
     {...bill,source:'estimate'},{...bill,model_amount:3},{...bill,state:'released'}]) {
     assert.deepEqual(await read(),{ok:false,error:'invalid_workbench_response'});
   }
+  workspace.close();
+});
+
+test('quota IPC keeps the deployment scope, checks responses and forwards only validated changes',async()=>{
+  let requests=0;
+  const values={revision:0,concurrent_limit:1,run_limit:12,storage_limit:'9007199254740993'};
+  const snapshot={organization_id:org,project_id:project,observed_at:at,organization_storage_exhausted:false,
+    organization_funds_exhausted:false,project:{...values,storage_used:'0',money:null,active_reservations:0,admitted_runs:0},
+    organization:null,history:[]};
+  const key=randomUUID();
+  const body={...values,scope:'project',money:null,reason:'Storage allocation'};
+  const workspace=await fixture((url,init)=>{
+    requests++;
+    assert.equal(url.pathname,path+'/usage-limits');
+    if(init.method==='POST'){
+      assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+      assert.deepEqual(JSON.parse(String(init.body)),body);
+    }
+    return Response.json(requests===3?{...snapshot,project_id:randomUUID()}:snapshot);
+  });
+  assert.equal((await workspace.usageLimits(randomUUID())).ok,false);
+  assert.equal((await workspace.usageLimits(deployment,{key,body:{...body,principal_id:org}})).ok,false);
+  assert.equal((await workspace.usageLimits(deployment,{key,body:{...body,storage_limit:1}})).ok,false);
+  assert.equal(requests,0);
+  assert.deepEqual(await workspace.usageLimits(deployment),{ok:true,...snapshot});
+  assert.equal((await workspace.usageLimits(deployment,{key,body})).ok,true);
+  assert.deepEqual(await workspace.usageLimits(deployment),{ok:false,error:'invalid_workbench_response'});
   workspace.close();
 });

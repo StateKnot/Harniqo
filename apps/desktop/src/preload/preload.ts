@@ -47,6 +47,7 @@ const unfollowChannel: typeof import('../shared/interface').UNFOLLOW_HARNESS_RUN
 const experimentChannel:typeof import('../shared/interface').EXPERIMENT_CHANNEL='harniqo:experiment';
 const datasetChannel:typeof import('../shared/interface').DATASET_CHANNEL='harniqo:dataset';
 const comparisonChannel:typeof import('../shared/interface').COMPARISON_CHANNEL='harniqo:comparison';
+const usageLimitsChannel: typeof import('../shared/interface').USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
 const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
 const readRunEventsChannel: typeof import('../shared/interface').READ_HARNESS_RUN_EVENTS_CHANNEL = 'harniqo:read-harness-run-events';
 const readRunUsageChannel: typeof import('../shared/interface').READ_HARNESS_RUN_USAGE_CHANNEL = 'harniqo:read-harness-run-usage';
@@ -185,6 +186,7 @@ const desktop: DesktopInterface = Object.freeze({
       return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(comparisonChannel,deploymentId,request);
   },
+  usageLimits: (deploymentId: string, change?:Parameters<import('../shared/interface').DesktopInterface['usageLimits']>[1]) => ipcRenderer.invoke(usageLimitsChannel,deploymentId,change),
   readProjectRunBudget: (deploymentId: string) => ipcRenderer.invoke(readProjectBudgetChannel, deploymentId),
   readHarnessRunEvents: (runId: string, after?: number) => ipcRenderer.invoke(readRunEventsChannel, runId, after),
   readHarnessRunUsage: (runId: string, cursor?: string) => ipcRenderer.invoke(readRunUsageChannel, runId, cursor),

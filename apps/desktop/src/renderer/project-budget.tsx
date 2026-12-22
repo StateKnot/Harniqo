@@ -1,3 +1,4 @@
+import {UsagePanel} from './usage-limits';
 import { useEffect, useState } from 'react';
 import type { ProjectRunBudget, WorkspaceResult } from '../shared/interface';
 
@@ -41,6 +42,7 @@ function BudgetSummary({ budget }: { budget: ProjectRunBudget }) {
 export function ProjectBudget({ deploymentId, activeRun, rejected }: {
   deploymentId: string; activeRun: boolean; rejected: boolean;
 }) {
+  const [expanded,setExpanded]=useState(false);
   const [value, setValue] = useState<WorkspaceResult<ProjectRunBudget>>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -54,10 +56,14 @@ export function ProjectBudget({ deploymentId, activeRun, rejected }: {
   return <section className="project-budget" aria-label="项目运行额度">
     <div className="workbench-heading">
       <strong>项目运行额度</strong>
+      <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(x=>!x)}>
+        {expanded?'收起用量':'用量与配额'}
+      </button>
       <button type="button" disabled={!value} onClick={() => setRefresh(n => n + 1)}>刷新额度</button>
     </div>
     {!value ? <p role="status">正在获取额度…</p> : value.ok ? <BudgetSummary budget={value} />
       : <p role="status">{value.error === 'access_denied' ? '当前账号无权查看项目额度。'
         : value.error === 'sign_in_required' ? '请重新登录后查看额度。' : '暂时无法读取额度，下发时以平台检查结果为准。'}</p>}
+    {expanded&&(!value||value.ok)&&<UsagePanel deploymentId={deploymentId} onChange={()=>setRefresh(n=>n+1)}/>}
   </section>;
 }

@@ -444,3 +444,25 @@ export function experimentSummary(items:ReportTrial[],progress:ExperimentProgres
       return (r.final==='passed' && judge==='failed') || (r.final==='task_failed' && judge==='passed');
     }).length};
 }
+
+type Funds={currency:string;amount_limit:string;held:string;settled:string;available:string};
+type Statement=Funds & {
+  revision_id:string;per_run_hold:string;per_verification_hold:string|null;awaiting_bills:number;
+  unpriced_runs:string;unpriced_grades:string;reserved:string;pending_hold:string;billed:string;
+  settled_count:string;corrected_count:string;model:string;environment:string;storage:string|null;grading:string;retry_included:string;
+  held_delta:string;settled_delta:string;count_delta:string;alerts:string[];
+};
+type LimitValues={run_limit:number;concurrent_limit:number;storage_limit:string|null;revision:number};
+type CurrentLimits<T>=LimitValues & {storage_used:string;admitted_runs:number;active_reservations:number;money:T|null};
+export type UsageLimits={
+  organization_id:string;project_id:string;observed_at:string;organization_storage_exhausted:boolean;
+  organization_funds_exhausted:boolean;project:CurrentLimits<Statement>;organization:(CurrentLimits<Funds>&{currencies:{currency:string;held:string;settled:string;pending_hold:string;awaiting_bills:string}[]})|null;
+  history:{scope:'organization'|'project';actor_id:string;reason:string;revision:number;changed_at:string}[];
+};
+type Price={currency:string;amount_limit:string};
+export type UsageLimitsChange=LimitValues & {reason:string} & (
+  {scope:'organization';money:Price|null} |
+  {scope:'project';money:(Price & {previous_revision_id:string|null;per_run_hold:string;per_verification_hold:string})|null}
+);
+export const validUsageLimits=contractValidator<UsageLimits>('UsageLimits');
+export const validUsageLimitsChange=contractValidator<UsageLimitsChange>('UsageLimitsChange');

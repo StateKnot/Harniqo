@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
+import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
@@ -303,6 +304,7 @@ async function run() {
   await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
   const previousWrites=[...writes];
   const firstGrant=await emptyProject();
+  await limitsPanel();
   const uploadRecovery=await interruptedUpload();
   const allocation=await environmentUsage();
   const activity = await retainedActivity();
@@ -419,6 +421,46 @@ async function emptyProject() {
   if (firstGrants!==1) throw Error('expected exactly one grant');
   tree.unmount();
   return true;
+}
+
+async function limitsPanel() {
+  const actor=crypto.randomUUID(), org=crypto.randomUUID(), at='2026-12-22T00:00:00.000Z';
+  let admin=true, saved=false;
+  const usageLimits:DesktopInterface['usageLimits']=async(id,change)=>{
+    if(id!==deploymentId) throw Error('wrong deployment');
+    if(change) {
+      if(change.body.scope!=='project'||change.body.reason!=='测试调整'||change.body.storage_limit!=='2000'||
+         change.body.revision!==0||change.body.money!==null||saved) throw Error('wrong edit');
+      saved=true;
+    }
+    const row={run_limit:50,concurrent_limit:2,admitted_runs:5,active_reservations:1,storage_used:'1000',
+      storage_limit:saved?'2000':'1000',money:null,revision:saved?1:0};
+    const money={currency:'CNY',amount_limit:'20',held:'3',settled:'2.75',available:'14.25',revision_id:actor,
+      per_run_hold:'2',per_verification_hold:'1',awaiting_bills:1,unpriced_runs:'0',unpriced_grades:'0',
+      reserved:'2',pending_hold:'1',billed:'2.75',settled_count:'3',corrected_count:'1',model:'1',environment:'0.5',
+      storage:'0.25',grading:'1',retry_included:'0.05',held_delta:'0',settled_delta:'0',count_delta:'0',alerts:['pending_bills']};
+    return {ok:true,organization_id:org,project_id:projectId,observed_at:at,organization_funds_exhausted:false,
+      organization_storage_exhausted:false,project:{...row,money},organization:admin?{...row,storage_limit:null,currencies:[]}:null,
+      history:admin&&saved?[{scope:'project',revision:1,changed_at:at,reason:'测试调整',actor_id:actor}]:[]};
+  };
+  Object.assign(api,{usageLimits,readProjectRunBudget:async()=>({ok:true,observedAt:at,runLimit:50,admittedRuns:5,
+    concurrentLimit:2,activeReservations:1,organizationConcurrencyExhausted:false,organizationRunExhausted:false})});
+  const view=createRoot(root);
+  view.render(<ProjectBudget deploymentId={deploymentId} activeRun={false} rejected={false}/>);
+  await until('budget visible',()=>textIncludes('项目剩余次数'));
+  click('用量与配额');
+  await until('storage alert',()=>textIncludes('项目文件存储已满')&&textIncludes('调整项目配额'));
+  if(!textIncludes('其中重试 0.05')||!textIncludes('存储0.25')||!textIncludes('合计2.75')) throw Error('missing statement breakdown');
+  click('调整项目配额');
+  await until('quota editor',()=>textIncludes('保存项目配额'));
+  root.querySelector<HTMLInputElement>('.limits-form [name=storage]')!.value='2000';
+  root.querySelector<HTMLInputElement>('.limits-form [name=reason]')!.value='测试调整';
+  click('保存项目配额');
+  await until('saved and audited',()=>saved&&textIncludes(actor)&&textIncludes('已保存项目配额')&&!textIncludes('项目文件存储已满'));
+  admin=false;
+  click('刷新用量');
+  await until('admin history hidden',()=>textIncludes('文件存储')&&!textIncludes('调整项目配额')&&!textIncludes(actor));
+  view.unmount();
 }
 
 async function interruptedUpload() {

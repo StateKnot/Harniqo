@@ -17,6 +17,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
+import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
@@ -984,6 +985,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
       if (problem.code === 'REVISION_CONFLICT' && (path.endsWith('/read') || path.endsWith('/rerun'))) throw new WorkbenchError('task_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/deployments')) throw new WorkbenchError('deployment_name_taken');
@@ -1013,7 +1015,8 @@ export class DesktopWorkbench {
         this.negotiatedUntil = 0;
         throw new WorkbenchError('version_incompatible');
       }
-      if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError('quota_exceeded');
+      if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError(
+        path.includes('/uploads/') ? 'upload_quota_exceeded' : 'quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
       if (problem.code === 'INTEGRITY_MISMATCH') throw new WorkbenchError('upload_integrity_failed');
@@ -2706,6 +2709,27 @@ export class DesktopWorkbench {
         snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
       this.comparisonPreview=plan;
       return {plan};
+    });
+  }
+
+  usageLimits(deploymentId:unknown,change?:unknown):Promise<WorkspaceResult<UsageLimits>> {
+    return this.result(async()=>{
+      if(typeof deploymentId!=='string'||!uuid.test(deploymentId)) throw new WorkbenchError('invalid_workbench_input');
+      const target=this.targets.get(deploymentId);
+      if(!target) throw new WorkbenchError('deployment_changed');
+      let init:RequestInit|undefined;
+      if(change!==undefined) {
+        if(!change||typeof change!=='object'||Object.keys(change).length!==2||!('key' in change)
+          ||typeof change.key!=='string'||!uuid.test(change.key)||!('body' in change)||!validUsageLimitsChange(change.body))
+          throw new WorkbenchError('invalid_workbench_input');
+        init={method:'POST',headers:{'idempotency-key':change.key,'content-type':'application/json'},body:JSON.stringify(change.body)};
+      }
+      const raw=await this.request(projectPath(target)+'/usage-limits',200,init);
+      const current=this.targets.get(deploymentId);
+      if(!current||projectPath(current)!==projectPath(target)) throw new WorkbenchError('deployment_changed');
+      if(!validUsageLimits(raw)||raw.organization_id!==target.organization_id||raw.project_id!==target.project_id
+        ||(!raw.organization&&raw.history.length)) throw new WorkbenchError('invalid_workbench_response');
+      return raw;
     });
   }
 

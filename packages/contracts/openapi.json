@@ -7025,6 +7025,109 @@
         },
         "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/usage-limits": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readUsageLimits",
+        "responses": {
+          "200": {
+            "description": "Project usage and quota snapshot, including organization totals and changes only for budget administrators.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageLimits"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "changeUsageLimits",
+        "responses": {
+          "200": {
+            "description": "Project usage and quota snapshot, including organization totals and changes only for budget administrators.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageLimits"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageLimitsChange"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -23040,6 +23143,624 @@
           ],
           "additionalProperties": false
         }
+      },
+      "ProjectStatementSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currency",
+          "revision_id",
+          "per_run_hold",
+          "per_verification_hold",
+          "amount_limit",
+          "available",
+          "held",
+          "settled",
+          "awaiting_bills",
+          "unpriced_runs",
+          "unpriced_grades",
+          "reserved",
+          "pending_hold",
+          "billed",
+          "settled_count",
+          "corrected_count",
+          "model",
+          "environment",
+          "grading",
+          "storage",
+          "retry_included",
+          "held_delta",
+          "settled_delta",
+          "count_delta",
+          "alerts"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "revision_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "per_run_hold": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+          },
+          "per_verification_hold": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount_limit": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+          },
+          "available": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "held": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "settled": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "awaiting_bills": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "unpriced_runs": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "unpriced_grades": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "reserved": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "pending_hold": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "billed": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "settled_count": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "corrected_count": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "environment": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "grading": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_included": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "held_delta": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "settled_delta": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "count_delta": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9][0-9]{0,18})$"
+          },
+          "alerts": {
+            "type": "array",
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "account_mismatch",
+                "charge_mismatch",
+                "unpriced_activity",
+                "over_limit",
+                "pending_bills"
+              ]
+            }
+          }
+        }
+      },
+      "OrganizationFunds": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currency",
+          "amount_limit",
+          "held",
+          "settled",
+          "available"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "amount_limit": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+          },
+          "held": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "settled": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          },
+          "available": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+          }
+        }
+      },
+      "ProjectLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "run_limit",
+          "admitted_runs",
+          "concurrent_limit",
+          "active_reservations",
+          "storage_limit",
+          "storage_used",
+          "money"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "run_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "admitted_runs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "concurrent_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "active_reservations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "storage_limit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]{0,17})$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_used": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "money": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatementSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "OrganizationLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "run_limit",
+          "admitted_runs",
+          "concurrent_limit",
+          "active_reservations",
+          "storage_limit",
+          "storage_used",
+          "money",
+          "currencies"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "run_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "admitted_runs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "concurrent_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "active_reservations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "storage_limit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]{0,17})$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_used": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+          },
+          "money": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizationFunds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "currency",
+                "held",
+                "settled",
+                "pending_hold",
+                "awaiting_bills"
+              ],
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "held": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+                },
+                "settled": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+                },
+                "pending_hold": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9][0-9]{0,63})(?:\\.[0-9]{1,12})?$"
+                },
+                "awaiting_bills": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9][0-9]{0,18})$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "UsageLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organization_id",
+          "project_id",
+          "observed_at",
+          "organization_storage_exhausted",
+          "organization_funds_exhausted",
+          "project",
+          "organization",
+          "history"
+        ],
+        "properties": {
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "organization_storage_exhausted": {
+            "type": "boolean"
+          },
+          "organization_funds_exhausted": {
+            "type": "boolean"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectLimits"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizationLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "scope",
+                "revision",
+                "actor_id",
+                "reason",
+                "changed_at"
+              ],
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "organization",
+                    "project"
+                  ]
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "actor_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                },
+                "changed_at": {
+                  "$ref": "#/components/schemas/Timestamp"
+                }
+              }
+            }
+          }
+        }
+      },
+      "UsageLimitsChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "run_limit",
+              "concurrent_limit",
+              "storage_limit",
+              "reason",
+              "money"
+            ],
+            "properties": {
+              "scope": {
+                "const": "organization"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "run_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "concurrent_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "storage_limit": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9][0-9]{0,17})$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+              },
+              "money": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "currency",
+                      "amount_limit"
+                    ],
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "amount_limit": {
+                        "type": "string",
+                        "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "revision",
+              "run_limit",
+              "concurrent_limit",
+              "storage_limit",
+              "reason",
+              "money"
+            ],
+            "properties": {
+              "scope": {
+                "const": "project"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "run_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "concurrent_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "storage_limit": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9][0-9]{0,17})$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+              },
+              "money": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "currency",
+                      "amount_limit",
+                      "previous_revision_id",
+                      "per_run_hold",
+                      "per_verification_hold"
+                    ],
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "amount_limit": {
+                        "type": "string",
+                        "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+                      },
+                      "previous_revision_id": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/Identifier"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "per_run_hold": {
+                        "type": "string",
+                        "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+                      },
+                      "per_verification_hold": {
+                        "type": "string",
+                        "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     }
   },

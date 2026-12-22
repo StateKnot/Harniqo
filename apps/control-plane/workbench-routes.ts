@@ -1,3 +1,4 @@
+import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
 import type {HarborConfig} from './workbench-execution/trial-dispatch.ts';
@@ -148,6 +149,7 @@ const responseValidators = {
   TaskReadReceipt: contractValidator('TaskReadReceipt'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
+  UsageLimits: contractValidator('UsageLimits'),
   ProjectRunBudget: contractValidator('ProjectRunBudget'),
   RunUsagePage: contractValidator('RunUsagePage'),
 };
@@ -218,6 +220,12 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof Error && 'code' in error) {
+    if (error.code==='HQ108') return 'QUOTA_EXCEEDED';
+    if (error.code==='HQ109') return 'IDEMPOTENCY_CONFLICT';
+    if (error.code==='HQ400') return 'VALIDATION_FAILED';
+    if (error.code==='HQ403') return 'FORBIDDEN';
+  }
   if (error instanceof Error && 'code' in error && error.code==='HQ106') return 'PLATFORM_DRAINING';
   if (error instanceof Error && 'code' in error && error.code==='HQ064') return 'MODEL_CHECK_REQUIRED';
   if (error instanceof Error && 'code' in error && error.code==='HQ062') return 'REVISION_CONFLICT';
@@ -652,6 +660,15 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'Comparison',await readComparison(db,scopeFor(principal(request),request.params),identifier(request.params.comparisonId)));
   });
 
+  server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({
+    method:['GET','POST'],url:projectRoute+'/usage-limits',
+    async handler(request,reply) {
+      const scope=scopeFor(principal(request),request.params);
+      if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+      const change=request.method==='POST'?{key:idempotencyKey(request),body:request.body}:undefined;
+      return sendContract(reply,'UsageLimits',await usageLimits(db,scope,change));
+    }
+  });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/budget', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');

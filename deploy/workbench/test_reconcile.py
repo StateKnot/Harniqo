@@ -67,6 +67,22 @@ def check(config,server):
     require(current['model']=='0.123456789012' and current['environment']=='0.4'
             and current['settled']=='0.523456789012' and current['corrected_count']=='1'
             and current['retry_included']=='0' and current['grading']=='0' and not current['alerts'],'correction')
+    require(current['storage'] is None,'unpriced storage reported as free')
+    storage=dict(scope,month='2026-10',amount='0.7',settlement_id=str(uuid4()),evidence_sha256='b'*64)
+    spend('settle-storage',storage)
+    spend('settle-storage',storage)
+    spend('settle-storage',dict(storage,settlement_id=str(uuid4())),'SPEND_SETTLEMENT_CONFLICT')
+    spend('settle-storage',dict(storage,month='2026-13'),'INVALID_SPEND_SETTLEMENT')
+    revised=dict(storage,previous_settlement_id=storage['settlement_id'],settlement_id=str(uuid4()),amount='0.01')
+    spend('adjust-storage',revised)
+    spend('adjust-storage',revised)
+    spend('settle-storage',storage)
+    spend('adjust-storage',dict(revised,settlement_id=str(uuid4())),'SPEND_SETTLEMENT_CONFLICT')
+    spend('settle-storage',dict(storage,month='2026-11',settlement_id=str(uuid4()),amount='0.2'))
+    paid=report()
+    require(paid['storage']=='0.21' and paid['billed']=='0.733456789012'
+            and paid['corrected_count']=='2' and not paid['alerts'],'storage ledger')
+    print('Two monthly storage bills, missing price, duplicate and conflict, correction and previous receipt replay OK')
     execute(server,'UPDATE harniqo.project_spend_accounts SET held=held+1,settled=settled+2,awaiting_bills=1;')
     for _ in range(2):
         drift=report()

@@ -14171,6 +14171,96 @@
         }
       },
       "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-UsageLimitsChange",
+      "schema": "UsageLimitsChange",
+      "valid": true,
+      "instance": {
+        "scope": "project",
+        "revision": 0,
+        "run_limit": 40,
+        "concurrent_limit": 2,
+        "storage_limit": "100000000000000000",
+        "reason": "Quarterly allocation",
+        "money": {
+          "previous_revision_id": null,
+          "currency": "EUR",
+          "amount_limit": "10",
+          "per_run_hold": "1",
+          "per_verification_hold": "0.1"
+        }
+      }
+    },
+    {
+      "id": "invalid-UsageLimitsChange",
+      "schema": "UsageLimitsChange",
+      "valid": false,
+      "instance": {
+        "scope": "organization",
+        "revision": 0,
+        "run_limit": 40,
+        "concurrent_limit": 2,
+        "storage_limit": "100000000000000000",
+        "reason": "Quarterly allocation",
+        "money": {
+          "previous_revision_id": null,
+          "currency": "EUR",
+          "amount_limit": "10",
+          "per_run_hold": "1",
+          "per_verification_hold": "0.1"
+        }
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-UsageLimits",
+      "schema": "UsageLimits",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "observed_at": "2026-12-22T00:00:00.000Z",
+        "organization": null,
+        "organization_storage_exhausted": false,
+        "organization_funds_exhausted": false,
+        "project": {
+          "revision": 0,
+          "run_limit": 40,
+          "concurrent_limit": 2,
+          "storage_limit": null,
+          "storage_used": "0",
+          "admitted_runs": 1,
+          "active_reservations": 1,
+          "money": null
+        },
+        "history": []
+      }
+    },
+    {
+      "id": "invalid-UsageLimits",
+      "schema": "UsageLimits",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "observed_at": "2026-12-22T00:00:00.000Z",
+        "organization": null,
+        "organization_storage_exhausted": false,
+        "organization_funds_exhausted": false,
+        "project": {
+          "revision": 0,
+          "run_limit": 40,
+          "concurrent_limit": 2,
+          "storage_limit": null,
+          "storage_used": -1,
+          "admitted_runs": 1,
+          "active_reservations": 1,
+          "money": null
+        },
+        "history": []
+      },
+      "expected_keyword": "type"
     }
   ]
 }

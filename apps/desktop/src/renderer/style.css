@@ -272,3 +272,15 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .report-detail pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;}
 .report-detail {padding:10px;border-left:3px solid #276857;}
 .report-detail h5 {font-size:1rem;margin:0;}
+
+.usage-panel { border-top: 1px solid #dfe3e8; margin-top: .75rem; padding: .85rem 0 .25rem; overflow-wrap: anywhere; }
+.usage-panel section { padding: .75rem; margin: .6rem 0; border-radius: .5rem; background: #f3f7f6; }
+.usage-panel h4, .usage-panel h5 { margin: .4rem 0; font-size: .95rem; }
+.usage-panel .admission-facts div { min-width: 0; flex-wrap: wrap; }
+.usage-panel dd { font-variant-numeric: tabular-nums; }
+.usage-panel [role=alert] { color: #9c321c; }
+.limits-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.limits-form fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: .65rem; border: 1px solid #d4dfdc; border-radius: .5rem; min-width: 0; }
+.limits-form label { display: block; font-size: .9rem; }
+.limits-form input:not([type=checkbox]) { display: block; box-sizing: border-box; width: 100%; margin-top: .3rem; }
+.limits-form .limits-actions { grid-column: 1/-1; }

@@ -55,6 +55,7 @@ const errors: Record<string, string> = {
   platform_changed: '平台或恢复代次已变更。请重新登录，核对原任务状态后再操作。',
   cursor_expired: '此历史位置已失效。请回到最新记录。',
   history_not_found: '此记录已不可用。请刷新历史。',
+  upload_quota_exceeded: '文件上传受限。请在「用量与配额」核对项目和组织的剩余存储空间，稍后再试。',
   quota_exceeded: '当前会话已有任务，或项目、组织的并发额度已用完。指令已保留。',
   budget_exceeded: '项目或组织的运行预算不足。指令已保留。',
   stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(join(repository, 'apps/control-plane/package.json'));
 const { Pool } = require('pg');
@@ -104,7 +105,6 @@ export function validateSeed(seed,{beforeOpenCodeProvision=false,beforeOctopProv
     ...(needsThread?['octopThreadId']:[]),
     ...(['openclaw','hermes','opencode','octop'].includes(seed?.profile?.harness) ? ['harness'] : []),
   ];
-  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
   if (!fields(seed, ['profile', 'identities', 'budget']) || !fields(seed.profile, profileFields)
     || (needsSession && (typeof seed.profile.opencodeSessionId!=='string' || !/^ses_[a-zA-Z0-9]{26}$/u.test(seed.profile.opencodeSessionId)))
     || (needsThread && (typeof seed.profile.octopThreadId!=='string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,127}$/u.test(seed.profile.octopThreadId)))
@@ -145,6 +145,16 @@ async function insertExact(client, table, row, keys) {
     return (typeof row[key] === 'number' && typeof actual === 'string' ? Number(actual) : actual) !== row[key];
   });
   if (!differences.length) return;
+  // Reapplying the original seed must preserve audited changes, but a different
+  // initial policy or different budget identity is still rejected.
+  if (['workbench_organization_budgets','workbench_project_budgets'].includes(table)
+      && differences.every(k=>k==='run_limit'||k==='concurrent_limit')) {
+    const prior=await client.query(`SELECT 1 FROM harniqo.quota_history
+      WHERE organization_id=$1 AND project_id IS NOT DISTINCT FROM $2 AND revision=1
+        AND (previous->>'run_limit')::integer=$3 AND (previous->>'concurrent_limit')::integer=$4`,
+      [row.organization_id,row.project_id??null,row.run_limit,row.concurrent_limit]);
+    if(prior.rowCount) return;
+  }
   // Binding preserves the original private Session for accepted Runs and
   // leaves a distinct published revision attached to the successor Session.
   if (table === 'run_targets' && stored.superseded && stored.enabled === false && row.enabled === true
@@ -375,6 +385,16 @@ async function main() {
       const result=await client.query('SELECT harniqo.change_organization_admission($1,$2,$3,$4,$5,$6) AS receipt',
         [org,action,revision,reference,rpm??null,burst??null]);
       return result.rows[0].receipt;
+    });
+  }
+  if (seedPath === 'budget-admin') {
+    stage=seedPath;
+    const [action,org,actor,change]=args;
+    if(args.length!==4 || !['grant','revoke'].includes(action) || ![org,actor,change].every(v=>uuid.test(v)))
+      throw Error('EXPECTED_BUDGET_GRANT');
+    return withMigrator(directory,async client=>{
+      await client.query('SELECT harniqo.change_budget_grant($1,$2,$3,$4)',[org,actor,action==='grant',change]);
+      return {change};
     });
   }
   if (seedPath === 'spend-budget') {

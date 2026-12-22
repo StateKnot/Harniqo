@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 const id=value=>typeof value==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value);
@@ -14,11 +13,12 @@ export async function manageSpend(client,action,spec) {
     || !/^[A-Z]{3}$/u.test(spec.currency)) throw Error('INVALID_SPEND_SCOPE');
   if (action==='reconcile') {
     if (!exact(spec,scope)) throw Error('INVALID_SPEND_SCOPE');
-    const query=await readFile(new URL('./reconcile.sql',import.meta.url),'utf8');
+    const query='SELECT harniqo.project_statement_summary($1,$2,$3) AS summary';
     const {rows}=await client.query(query,[spec.organization_id,spec.project_id,spec.currency]);
-    if (!rows.length) throw Error('UNKNOWN_SPEND_POLICY');
-    return {report:{...spec,...rows[0],source:'current_statements',decimal_places:12}};
+    if (!rows[0].summary) throw Error('UNKNOWN_SPEND_POLICY');
+    return {report:{...spec,...rows[0].summary,source:'current_statements',decimal_places:12}};
   }
+  if(action==='settle-storage'||action==='adjust-storage') return settleStorage(client,spec,action==='adjust-storage');
   if (action==='settle'||action==='adjust') return settle(client,spec,action==='adjust');
   if (action==='settle-verification'||action==='adjust-verification')
     return settleVerification(client,spec,action==='adjust-verification');
@@ -139,5 +139,34 @@ async function settleVerification(client,spec,adjusting) {
     [spec.organization_id,spec.project_id,adjusting?'0':hold.per_verification_hold,
       inserted.rows[0].amount,previous,adjusting?0:1]);
   if (result.rowCount!==1) throw Error('SPEND_SETTLEMENT_CONFLICT');
+  return receipt;
+}
+
+async function settleStorage(client,spec,adjusting) {
+  const previous=adjusting?spec.previous_settlement_id:null;
+  if (!exact(spec,[...scope,'month','amount','evidence_sha256','settlement_id',...(adjusting?['previous_settlement_id']:[])])
+      || typeof spec.month!=='string'||!/^[1-9][0-9]{3}-(?:0[1-9]|1[012])$/u.test(spec.month)
+      || !money(spec.amount)||!id(spec.settlement_id)||typeof spec.evidence_sha256!=='string'
+      || !/^[a-f0-9]{64}$/u.test(spec.evidence_sha256)||(adjusting&&(!id(previous)||previous===spec.settlement_id)))
+    throw Error('INVALID_SPEND_SETTLEMENT');
+  const keys=[spec.organization_id,spec.project_id];
+  const account=await client.query('SELECT 1 FROM harniqo.project_spend_accounts WHERE organization_id=$1 AND project_id=$2 AND currency=$3 FOR UPDATE',
+    [...keys,spec.currency]);
+  if(!account.rowCount) throw Error('UNKNOWN_SPEND_POLICY');
+  const args=[...keys,spec.month+'-01',spec.settlement_id,previous,spec.amount,spec.evidence_sha256];
+  const saved=await client.query(`SELECT previous_settlement_id IS NOT DISTINCT FROM $5 AND amount=$6 AND evidence_sha256=$7 AS matches
+    FROM harniqo.storage_statements WHERE organization_id=$1 AND project_id=$2 AND period=$3 AND settlement_id=$4`,args);
+  const receipt={projectId:spec.project_id,month:spec.month,settlementId:spec.settlement_id};
+  if(saved.rows[0]?.matches) return receipt;
+  const current=await client.query(`SELECT settlement_id,amount FROM harniqo.storage_statements s
+    WHERE organization_id=$1 AND project_id=$2 AND period=$3
+    AND NOT EXISTS(SELECT FROM harniqo.storage_statements n WHERE n.previous_settlement_id=s.settlement_id)`,args.slice(0,3));
+  if(saved.rowCount||(current.rows[0]?.settlement_id??null)!==previous) throw Error('SPEND_SETTLEMENT_CONFLICT');
+  const inserted=await client.query(`INSERT INTO harniqo.storage_statements
+    (organization_id,project_id,period,settlement_id,previous_settlement_id,amount,evidence_sha256)
+    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,args);
+  if(!inserted.rowCount) throw Error('SPEND_SETTLEMENT_CONFLICT');
+  await client.query('UPDATE harniqo.project_spend_accounts SET settled=settled+$3-$4 WHERE organization_id=$1 AND project_id=$2',
+    [...keys,spec.amount,current.rows[0]?.amount??'0']);
   return receipt;
 }

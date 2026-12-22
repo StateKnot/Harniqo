@@ -80,6 +80,7 @@ function classify(error: unknown): Code {
   if (error instanceof ObjectStoreError) return error.code==='invalid_object' ? 'VALIDATION_FAILED' : 'UPSTREAM_UNAVAILABLE';
   if (error instanceof InvalidRunnerCsr) return 'VALIDATION_FAILED';
   const code = (error as { code?: string })?.code;
+  if (code === 'HQ108') return 'QUOTA_EXCEEDED';
   if (code === '42501' || code === '28000' || code === 'RUNNER_UNAUTHORIZED') return 'FORBIDDEN';
   if (code === '55000' || code === 'RUNNER_HANDSHAKE_REQUIRED') return 'VERSION_INCOMPATIBLE';
   if (code === 'HQ409' && error instanceof Error && error.message === 'request_id_conflict') return 'IDEMPOTENCY_CONFLICT';
