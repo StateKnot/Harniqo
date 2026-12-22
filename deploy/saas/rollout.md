@@ -52,6 +52,14 @@ rollout_site status
 5. 使用该组织有权列出部署的短期成员令牌文件。分别执行 `rollout_site verify --token-file "$TOKEN_FILE"`、`rollout_site promote --token-file "$TOKEN_FILE"`。探测 HTTP 和 HTTPS 发现，只通过 HTTPS 发送令牌完成桌面握手及读取部署。恢复接单事务再次检查版本、进程、调度租约、执行节点及评分资源。此前通过的组织也要通过在线检查。
 6. 观察真实指令、会话和任务恢复，确认本组织稳定后执行 `rollout_site finish --token-file "$TOKEN_FILE"`。保存 completed 回执。只有此时才允许设置下一组织并开始 drain。最后一个组织完成后 phase 为 complete。
 
+## 旧宿主升级
+
+跨越迁移 129 且首次设置预留时，在制定计划前核对每台目标宿主。须先按正常运维流程迁移或结束占用并确认已清理。仍有工作区时停止本次策略变更，保留原工作区及数据。不要直接清空槽位字段。
+
+1. 在候选站点的执行机输入中填写[预留数](fleet.md#3-执行边界)。保留原始 `plan.json`、`registration.json` 和已审批的备份。旧版排空和封存仍核对 Runner 身份、总容量和原有镜像等字段。
+2. 第 2 步迁移成功后、签发切换票据前，复制原 `operator/registration.json` 到受保护的新文件，仅增加与计划一致的 `interactive_reserve` 和 `trial_reserve` 数字。使用候选版及该组织管理目录执行[预备登记](../private/execution.md#首次登记)中的 `runner-vm-preparer`。确认成功后，在已停机的执行机上以同样的登记文件更新 `operator/registration.json`，保持属主和 0600 权限。已登记预留的主机不能用此流程改配。
+3. 源版切换工具仍使用旧格式 `operator/plan.json`。第 4 步切换完成后、验证和恢复接单前，在此文件补齐经审批的 `slotReservations`，其余字段和文件权限保持不变。后续升级将校验这两份文件与票据是否一致。若核对失败，保持封存并按原恢复点处置。
+
 ## 中断或失败
 
 先用 `rollout_site status` 对照本地进度和数据库。写入步骤中断并留下 intent 时执行 `rollout_site reconcile`。它只接受原修订或可追溯的相邻修订，迁移没有改变清单时须重新执行迁移前检。只读探测失败可以修复后重试。若出现无关的修订、无法确认数据库状态或版本异常，停止升级。

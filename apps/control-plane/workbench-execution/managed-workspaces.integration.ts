@@ -148,22 +148,61 @@ async function verifySlotHandoff(db:PoolClient,sessions:string[],epoch:string,
   const {organization_id,project_id} = (await db.query(`INSERT INTO harniqo.runner_registrations(runner_id,
       organization_id,project_id,execution_target_id,pool_id,platform_epoch,max_capacity,token_hash,fingerprint,
       certificate_pem,certificate_expires_at,last_request,last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
-    SELECT $2,organization_id,project_id,execution_target_id,gen_random_uuid(),platform_epoch,1,$3,$4,
-      'controlled',now()+interval '1 hour',gen_random_uuid(),$5,'fixture',$5,1,now()+interval '2 minutes'
+    SELECT $2,organization_id,project_id,execution_target_id,gen_random_uuid(),platform_epoch,3,$3,$4,
+      'controlled',now()+interval '1 hour',gen_random_uuid(),$5,'fixture',$5,3,now()+interval '2 minutes'
     FROM harniqo.deployment_preparations WHERE session_id=$1 RETURNING organization_id,project_id`,
     [sessions[1],rid,'7'.repeat(64),'8'.repeat(64),policy])).rows[0];
   const scope = [organization_id,project_id,pin.execution_target_id,epoch];
-  await db.query('SELECT harniqo.register_vm_preparer($1)',[{runner_id:rid,slots:1,
+  const spec={runner_id:rid,slots:1,
     model_limits:{max_requests:12,max_request_tokens:512,max_output_tokens:2048,max_input_tokens:8192,max_tool_steps:7},
     base_sha256:'a'.repeat(64),base_manifest_sha256:'b'.repeat(64),adapter_sha256:'c'.repeat(64),
-    image_digest:pin.image_digest,issuer_id:'4'.repeat(64),recovery_generation:1}]);
+    image_digest:pin.image_digest,issuer_id:'4'.repeat(64),recovery_generation:1};
   await db.query(`INSERT INTO harniqo.deployment_preparation_hosts(login_role,organization_id,project_id,execution_target_id,
     platform_epoch) VALUES(session_user,$1,$2,$3,$4)`,scope);
+  const register=async (profile:object)=>db.query('SELECT harniqo.register_vm_preparer($1)',[profile]);
+  const claim=async ()=>(await db.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS job',scope)).rows[0].job;
+  const reserved={...spec,slots:3,interactive_reserve:1,trial_reserve:1};
+  await db.query('SAVEPOINT reservations');
+  await register(reserved);
+  await register(reserved);
+  await db.query(`UPDATE harniqo.deployment_preparations SET vm_runner_id=$1,state='queued',
+    changed_at=now()-interval '1 second'*array_position($2::uuid[],session_id)
+    WHERE session_id=ANY($2::uuid[])`,[rid,sessions.slice(1)]);
+  // Two Trials use their own slot and then flexible capacity, preserving slot 1.
+  assert.equal((await claim()).vm.slot,2);
+  assert.equal((await claim()).vm.slot,3);
+  assert.equal((await claim()).vm.slot,1);
+  await db.query('ROLLBACK TO reservations');
+  for(const trial of [true,false]) {
+    await register(reserved);
+    const waiting=trial?sessions[2]:sessions[1];
+    await db.query(`UPDATE harniqo.deployment_preparations SET vm_runner_id=$1,
+      state=CASE WHEN session_id=$2 THEN 'queued' ELSE 'ready' END,
+      vm_slot=CASE WHEN session_id=$2 THEN NULL WHEN session_id=$3 THEN 3 ELSE $4::integer END
+      WHERE session_id=ANY($5::uuid[])`,[rid,waiting,sessions[3],trial?2:1,sessions.slice(1)]);
+    assert.equal(await claim(),null,'must not consume the other class reserve');
+    await db.query('ROLLBACK TO reservations');
+  }
+  for(const invalid of [{trial_reserve:3},{interactive_reserve:-1},{trial_reserve:'1'},{interactive_reserve:null}]) {
+    await assert.rejects(register({...reserved,...invalid}),/invalid_vm_host_profile/);
+    await db.query('ROLLBACK TO reservations');
+  }
+  // Existing installations can opt in without replacing the Runner, but a
+  // live writer prevents reclassifying its slot. A fixed policy cannot drift.
+  await register({...spec,slots:3});
+  await db.query('SAVEPOINT held');
+  await db.query(`UPDATE harniqo.deployment_preparations SET vm_runner_id=$1,vm_slot=1
+    WHERE session_id=$2`,[rid,sessions[0]]);
+  await assert.rejects(register(reserved),/vm_host_profile_conflict/);
+  await db.query('ROLLBACK TO held');
+  await register(reserved);
+  await assert.rejects(register({...reserved,trial_reserve:0}),/vm_host_profile_conflict/);
+  await db.query('ROLLBACK TO reservations');
+  await register(spec);
   await db.query(`UPDATE harniqo.deployment_preparations SET vm_runner_id=$1,vm_slot=1,state='ready'
     WHERE session_id=$2`,[rid,sessions[1]]);
   await db.query('UPDATE harniqo.deployment_preparations SET vm_runner_id=$1 WHERE session_id=$2',[rid,sessions[2]]);
   await db.query("UPDATE harniqo.deployment_preparations SET state='ready' WHERE session_id=$1",[sessions[3]]);
-  const claim = async () => (await db.query('SELECT harniqo.claim_preparation($1,$2,$3,$4) AS job',scope)).rows[0].job;
   assert.equal(await claim(),null);
   const state = async () => (await db.query('SELECT state FROM harniqo.deployment_preparations WHERE session_id=$1',
     [sessions[2]])).rows[0].state;

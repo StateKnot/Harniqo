@@ -86,6 +86,7 @@ def match(ticket, plan, registration):
             and all(host[k]==plan[k] for k in (*execution.SCOPE,'runnerId'))
             and registration=={k:v for k,v in host['pins'].items() if k!='model_limits'}
             and registration['runner_id']==plan['runnerId'] and registration['slots']==len(plan['slots'])
+            and {k:v for k,v in registration.items() if k.endswith('_reserve')}==execution.reservations(plan)
             and registration['recovery_generation']==plan['recoveryGeneration']
             and all(registration[k]==plan['base'][k] for k in execution.PINS),
             'runner identity, scope, slot count or base changed')

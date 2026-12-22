@@ -19,7 +19,15 @@ async function checkProcesses(client,spec) {
     isDeepStrictEqual(rows.map(r=>r.component+'/'+r.node_name).sort(),spec.replicas),'FLEET_REPLICAS_PENDING');
 }
 
-async function checkRunners(client,spec,live) {
+function matchingPins(actual,expected,legacy) {
+  const {interactive_reserve:i=0,trial_reserve:t=0,...pins}=expected;
+  // Only drain/seal can run before migration 129. Tickets and admission
+  // require the deployed reservations to match, including an all-flex plan.
+  return (legacy || (i===(actual.interactive_reserve??0) && t===(actual.trial_reserve??0))) &&
+    Object.entries(pins).every(([key,value])=>actual[key]===value);
+}
+
+async function checkRunners(client,spec,live,legacy=false) {
   await client.query(`LOCK TABLE harniqo.vm_preparation_hosts,harniqo.runner_registrations,
     harniqo.verification_slots IN SHARE MODE`);
   const {rows}=await client.query(`SELECT r.runner_id,r.execution_target_id,r.project_id,r.max_capacity,
@@ -44,7 +52,7 @@ async function checkRunners(client,spec,live) {
     requireCheck(host && host.slots<=r.max_capacity && (host.kind==='grading'
       ? r.slots===null && r.grader && (!live || r.grading>=host.slots)
       : r.valid && !r.grader && r.project_id===host.project && r.slots===host.slots && r.execution_target_id===host.target &&
-        Object.entries(host.pins).every(([key,value])=>r.pins[key]===value)), 'FLEET_RUNNERS_CHANGED');
+        matchingPins(r.pins,host.pins,legacy)), 'FLEET_RUNNERS_CHANGED');
     if(live) requireCheck(r.ready && r.capacity>=(host.kind==='grading'?host.slots:r.prepared),
       'FLEET_RUNNERS_PENDING');
   }
@@ -93,7 +101,7 @@ export async function rollout(client,spec,action,revision) {
     if(action==='drain'||action==='seal') {
       // A source with migration 106 predates the process registry.
       if(action==='drain' && schema.applied>=108) await checkProcesses(client,{...spec,control:spec.prior});
-      await checkRunners(client,spec,false);
+      await checkRunners(client,spec,false,schema.pending.includes('129-workspace-reservations.sql'));
       return platformIntake(client,action,revision);
     }
     requireCheck(gate.mode==='sealed'&&gate.idle,'PLATFORM_NOT_DRAINED');

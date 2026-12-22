@@ -30,10 +30,20 @@ SCOPE = ('organizationId','projectId','executionTargetId','platformEpoch')
 PINS = ('base_sha256','base_manifest_sha256','adapter_sha256','image_digest')
 
 
+def reservations(plan):
+    if 'slotReservations' not in plan:
+        return {}
+    limits=plan['slotReservations']
+    require(isinstance(limits,dict) and set(limits)=={'interactive','trial'}
+            and all(type(n) is int and n>=0 for n in limits.values())
+            and sum(limits.values())<=len(plan['slots']), 'invalid workspace reservations')
+    return {key+'_reserve':value for key,value in limits.items()}
+
+
 def validate(plan):
     fields = {'accounts','platformOrigin','platformId','runnerId','recoveryGeneration',
               'imagesRoot','base','slots','routes',*SCOPE}
-    require(set(plan) in (fields,fields|{'mcpDirectory'}) and set(plan['accounts'])=={*ROLES,'readGroup'},
+    require(set(plan)-{'mcpDirectory','slotReservations'}==fields and set(plan['accounts'])=={*ROLES,'readGroup'},
             'wrong execution plan fields')
     if 'mcpDirectory' in plan:
         folder=Path(plan['mcpDirectory'])
@@ -56,6 +66,7 @@ def validate(plan):
             for k,v in pins.items()),'invalid base pins')
     networks = [SlotNetwork(**item) for item in plan['slots']]
     require(1<=len(networks)<=50, 'expected 1 to 50 slots')
+    reservations(plan)
     used = set()
     for net in networks:
         for item in (net.network_id, *net.names(net.network_id), net.guest_ip, net.gateway_ip,
@@ -159,7 +170,7 @@ def render(source, stage, dest, plan, users, build):
     require(re.fullmatch(rb'[a-zA-Z0-9_-]{43}',ticket.strip()),'invalid enrollment ticket')
     write(runner/'enrollment.token',ticket)
     pins = plan['base']
-    write(operator/'registration.json',dict(**pins,runner_id=plan['runnerId'],slots=len(networks),
+    write(operator/'registration.json',dict(**pins,**reservations(plan),runner_id=plan['runnerId'],slots=len(networks),
           issuer_id=sha256(issuer).hexdigest(),recovery_generation=plan['recoveryGeneration']))
     common = {k:plan[k] for k in SCOPE}
     host = dict(**common,kind='workspace-vm',runnerId=plan['runnerId'],stateRoot=str(final_p/'state'),

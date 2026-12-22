@@ -44,6 +44,7 @@ def inputs(folder,site):
                     guest_ip='10.213.0.'+str(i*4+2),connector_port=10070+2*i,model_port=10071+2*i)
                for i in range(7)]
         save(folder/(node['name']+'.json'),dict(template,slots=slots,runnerId=str(uuid4()),
+             slotReservations={k:node['slots'][k] for k in ('interactive','trial')},
              executionTargetId=str(uuid4()),platformId=platform['platform_id'],
              platformOrigin='https://'+site['runnerName']+':10068'))
 
@@ -84,6 +85,9 @@ class Rollout(unittest.TestCase):
         spec=dict(inputs=str(root/'inputs'),admin=str(root/'admin'),inventory=str(root/'inventory.json'),
                   source=release(root/'old','a'),candidate=release(root/'new','b'),order=order)
         self.sha=rollout.prepare(self.records,spec)['sha256']
+        for r in load(self.records/self.first/'site-plan.json')['runners'].values():
+            if r['kind']=='workspace':
+                self.assertEqual((r['pins']['interactive_reserve'],r['pins']['trial_reserve']),(2,1))
 
     def invoke(self,root,admin,command,*args):
         if command=='schema-plan':

@@ -80,6 +80,9 @@ try {
   assert.deepEqual(bindings,{});
   assert.equal(hosts.length,1);
   assert.equal(hosts[0].organizationId,org);
+  const different=structuredClone(expected);
+  different.runners[hosts[0].runnerId].pins={interactive_reserve:1,trial_reserve:0};
+  await fail(()=>step('tickets',different),'FLEET_RUNNERS_CHANGED');
   const changed=structuredClone(expected);
   changed.runners[hosts[0].runnerId].project=randomUUID();
   await fail(()=>step('tickets',changed),'FLEET_RUNNERS_CHANGED');

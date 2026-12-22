@@ -96,7 +96,7 @@ M0-07 → M0-05 → M0-02 → M0-08 → M1-01 → M1-02 → M1-04 → M1-06 → 
 | M6-07 重跑/交换 | 桌面 | 06 | 4 | 19、21 | [experiment-exchange.ts](../../apps/desktop/src/main/experiment-exchange.ts) · [experiment-history-comparison.tsx](../../apps/desktop/src/renderer/experiment-history-comparison.tsx) |
 | M6-08 规模验收 | 评测 | 07 | 12 | 18、19、20、21、22 | [README.md](../../scripts/qualification/evaluation/README.md) · [check-scale.mjs](../../scripts/qualification/evaluation/check-scale.mjs) |
 | M7-01 私有安装 | 运维 | — | 8 | 01、23 | [control.py](../../deploy/private/control.py) · [execution.py](../../deploy/private/execution.py) · [README.md](../../deploy/private/README.md) |
-| M7-02 SaaS | 运维 | — | 10 | 03、12、23 | [fleet.py](../../deploy/saas/fleet.py) · [edge.py](../../deploy/saas/edge.py) |
+| M7-02 SaaS | 运维 | — | 10 | 03、12、23 | [fleet.py](../../deploy/saas/fleet.py) · [edge.py](../../deploy/saas/edge.py) · [工作区预留](../../apps/control-plane/workbench-store/129-workspace-reservations.sql) |
 | M7-03 备份/恢复 | 运维 | 01、02 | 10 | 01、24 | [backup_job.py](../../deploy/private/backup_job.py) · [data_recovery.py](../../deploy/private/data_recovery.py) · [recovery.md](../../deploy/private/recovery.md) |
 | M7-04 升级兼容 | 运维 | 03 | 8 | 14、24 | [runner_cutover.py](../../deploy/private/runner_cutover.py) · [rollout.py](../../deploy/saas/rollout.py) |
 | M7-05 运营配额 | 平台 | 01、02 | 6 | 13、22 | [spend.mjs](../../deploy/workbench/spend.mjs) · [project-budget.tsx](../../apps/desktop/src/renderer/project-budget.tsx) |

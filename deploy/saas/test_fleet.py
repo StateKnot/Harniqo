@@ -75,6 +75,7 @@ class Fleet(unittest.TestCase):
                             guest_ip='10.213.0.'+str(i*4+2),connector_port=10070+2*i,model_port=10071+2*i)
                        for i in range(7)]
                 data=dict(template,slots=slots,platformId=platform['platform_id'],runnerId=str(uuid4()),
+                          slotReservations={k:host['slots'][k] for k in ('interactive','trial')},
                           executionTargetId=str(uuid4()),platformOrigin='https://runner.internal.invalid:10068')
                 plan=files/(host['name']+'.json')
                 plan.write_text(json.dumps(data))
@@ -122,7 +123,8 @@ class Fleet(unittest.TestCase):
                                 *list((base/'dispatch-west').glob('*.service'))],check=True)
             with self.assertRaises(ValueError):
                 generate(self.plan,root,release)
-            for patch in [dict(platformId=str(uuid4())),dict(slots=data['slots'][:-1]),dict(organizationId=str(uuid4()))]:
+            for patch in [dict(platformId=str(uuid4())),dict(slots=data['slots'][:-1]),dict(organizationId=str(uuid4())),
+                          dict(slotReservations={'interactive':1,'trial':2})]:
                 plan.write_text(json.dumps({**data,**patch}))
                 with self.assertRaises(ValueError):
                     generate(self.plan,root,root/'invalid')

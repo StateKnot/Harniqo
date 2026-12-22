@@ -257,6 +257,8 @@ def execution_network(path,site,host,plan,platform,used,blocked):
     if not count:
         return
     slots=check_execution(plan)
+    need(plan.get('slotReservations',{'interactive':0,'trial':0})=={k:needs[k] for k in ('interactive','trial')},
+         'workspace reservations do not match the fleet')
     need(('mcpDirectory' in plan)==('mcp' in site),'MCP gateway and site settings disagree')
     # Install under the dedicated preparation user's manager. Its child
     # Broker services are launched through systemctl --user.

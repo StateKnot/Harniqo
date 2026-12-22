@@ -48,6 +48,8 @@ python3 -I -B deploy/saas/fleet.py "$INVENTORY" --inputs "$INPUTS" --output "$ST
 
 ## 3. 执行边界
 
+每台工作区宿主的输入文件 `<主机名>.json` 使用[执行机计划](../private/execution.md#工作区容量预留)。将 `slotReservations` 中的 `interactive` 和 `trial` 分别填为清单中该宿主的同名值。例如示例站点每台宿主应配置 `"slotReservations": {"interactive": 2, "trial": 1}` 和 7 个工作区网络，余下 4 个为弹性位置，另设 1 个独立评分位置。控制面按登记值执行分配。生成部署和升级计划时核对清单和执行机计划，签发切换票据及恢复接单前核对实际登记。实际压力下的延迟与公平性另见[容量验收](../../scripts/qualification/capacity/README.md)。
+
 按[执行节点说明](../private/execution.md)为每台宿主登记独立执行目标与 Runner，槽位数为 interactive、trial 和 flex 之和，证书入口为 `https://<runnerName>:<runnerPort>`。评分另按[独立评分说明](../runner/grading.md)登记，与执行身份和密钥分开。预备账号独占 user manager，须使用专门的非登录服务身份。将各非纯评分节点的非秘密 plan.json 存为 `$INPUTS/<组织 UUID>/<主机名>.json`。票据、模型密钥和数据库凭据不进入该目录。在启用新节点前生成完整配置。
 
 ```sh

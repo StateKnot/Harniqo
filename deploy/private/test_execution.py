@@ -64,6 +64,13 @@ class Execution(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate({**self.plan,**patch})
 
+    def test_reservations(self):
+        validate(self.plan)
+        for limits in [None,{},dict(interactive=True,trial=0),dict(interactive=1,trial=-1),
+                       dict(interactive=1,trial=2),dict(interactive=1,trial=0,extra=1)]:
+            with self.assertRaisesRegex(ValueError,'reservations'):
+                validate(dict(self.plan,slotReservations=limits))
+
     def test_swapped_role(self):
         (self.source/'model_gateway.database-url').write_bytes((self.source/'provisioner.database-url').read_bytes())
         with self.assertRaisesRegex(ValueError,'wrong database role'):
@@ -85,11 +92,13 @@ class Execution(unittest.TestCase):
                      binding=sha256(path.encode()).hexdigest())
         write(ref,binding)
         self.plan['mcpDirectory']=str(self.source/'mcp')
+        self.plan['slotReservations']=dict(interactive=1,trial=1)
         self.render()
         operator=self.stage/'operator'
         reg=load(operator/'registration.json')
         self.assertEqual(reg['issuer_id'],sha256((self.source/'broker.key').read_bytes()).hexdigest())
         self.assertEqual(reg['slots'],2)
+        self.assertEqual((reg['interactive_reserve'],reg['trial_reserve']),(1,1))
         self.assertEqual(reg['runner_id'],runner)
         prep,supervisor,gateway=[self.stage/role for role in ROLES]
         self.assertEqual({f.name for f in supervisor.iterdir()},
@@ -114,6 +123,8 @@ class Execution(unittest.TestCase):
         ticket=dict(format='harniqo.runner.cutover.v1',plan='b'*64,platform=self.plan['platformId'],
                     host=dict(host,pins=dict(reg,model_limits={})),bindings={})
         match(ticket,self.plan,reg)
+        with self.assertRaises(ValueError):
+            match(ticket,dict(self.plan,slotReservations=dict(interactive=0,trial=1)),reg)
         with self.assertRaises(ValueError):
             match(ticket,dict(self.plan,executionTargetId=project),reg)
         with self.assertRaises(ValueError):

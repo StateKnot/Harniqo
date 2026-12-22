@@ -77,7 +77,8 @@ def processes(site,inputs):
             runner=host['runnerId']
             require(runner not in runners,'repeated execution identity')
             runners[runner]=dict(kind='workspace',slots=count,project=host['projectId'],target=host['executionTargetId'],
-                                pins=dict(host['base'],recovery_generation=host['recoveryGeneration']))
+                                pins=dict(host['base'],recovery_generation=host['recoveryGeneration'],
+                                          interactive_reserve=slots['interactive'],trial_reserve=slots['trial']))
         if slots['grading']:
             runner=str(UUID(grading[h['name']]))
             require(runner not in runners,'repeated grading identity')
