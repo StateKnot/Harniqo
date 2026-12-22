@@ -1,4 +1,5 @@
 import '../../src/renderer/style.css';
+import { App } from '../../src/renderer/app';
 import { ArtifactList, type Baseline } from '../../src/renderer/artifact-list';
 import { createRoot } from 'react-dom/client';
 import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
@@ -346,7 +347,8 @@ async function run() {
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
   await projectSwitch();
-  return { projectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  await switchEnvironment();
+  return { switchEnvironment:true, projectSwitch:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -2125,5 +2127,107 @@ async function projectSwitch() {
   await until('draft locks project',()=>selector().disabled && root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false);
   click('下发指令');
   await until('only second project receives command',()=>sent.join() === [second.id,'仅发给乙',second.sessionId].join('/'));
+  tree.unmount();
+}
+
+async function switchEnvironment() {
+  const tree=createRoot(root);
+  const first={name:'本地研发',id:'1'.repeat(64),origin:'http://lab.invalid:10050',issuer:'https://id.invalid/lab',
+    clientId:'desktop',apiOrigin:'https://api.invalid'};
+  const second={name:'云端',id:'2'.repeat(64),origin:'https://cloud.invalid',issuer:'https://id.invalid/cloud',
+    clientId:'desktop',apiOrigin:'https://cloud.invalid'};
+  let saved=[second], drift=true, leaves=0, logins=0;
+  let release!:()=>void;
+  const leaving=new Promise<void>(resolve=>{release=resolve;});
+  const actions:Partial<DesktopInterface>={
+    onLoginChanged:()=>()=>{},
+    environments:async request=>{
+      if(request.action==='save') {
+        if(request.name!==first.name) throw Error('wrong name');
+        saved=[first,second];
+      }
+      if(request.action==='leave') {leaves++;await leaving;}
+      if(request.action==='forget') saved=saved.filter(item=>item.id!==request.id);
+      return {ok:true,environments:saved};
+    },
+    probePlatform:async origin=>{
+      const item=origin===first.origin?first:second;
+      return {issuer:item===second&&drift?'https://changed.invalid':item.issuer,
+        clientId:item.clientId,requiresIdentityConfirmation:item===first};
+    },
+    signIn:async (origin,confirmation)=>{
+      const item=origin===first.origin?first:second;
+      if(item.issuer!==confirmation?.issuer || confirmation.clientId!==item.clientId ||
+        (item===first&&confirmation.apiOrigin!==item.apiOrigin) || (item===second&&confirmation.savedId!==item.id))
+        throw Error('mixed identities');
+      logins++;
+      return {account:{issuer:item.issuer,subject:'same-subject',displayName:item.name+'用户',expiresAt:Date.now()+300000}};
+    },
+    signOut:async()=>'revoked',
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
+      name:logins===1?'甲环境部署':'乙环境部署',harness:'hermes'}]}),
+  };
+  Object.assign(api,actions);
+  tree.render(<App />);
+  const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)!;
+  const fill=(id:string,value:string)=>{
+    const node=input(id);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node),'value')!.set!.call(node,value);
+    node.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  const select=(id:string)=>{
+    const node=root.querySelector<HTMLSelectElement>('#saved-environment')!;
+    node.value=id;
+    node.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('load local environment choices',()=>!!input('saved-environment'));
+  fill('platform-address',first.origin);
+  await until('manual address',()=>input('platform-address').value===first.origin);
+  click('测试连接');
+  await until('HTTP identity fields',()=>!!input('identity-issuer'));
+  fill('identity-issuer',first.issuer);
+  fill('identity-client-id',first.clientId);
+  fill('identity-api-origin',first.apiOrigin);
+  click('在浏览器登录');
+  await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
+  root.querySelector<HTMLAnchorElement>('.workbench-link')!.click();
+  if (document.activeElement?.id!=='workbench-title') throw Error('workbench focus');
+  fill('environment-name',first.name);
+  click('保存环境');
+  await until('saved after authentication',()=>textIncludes('已保存连接信息'));
+  fill('harness-input','PRIVATE_DRAFT');
+  click('切换环境');
+  await until('cancel is the safe default',()=>!!root.querySelector('.environment-confirm'));
+  if (document.activeElement?.textContent!=='取消') throw Error('switch default action');
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  await until('cancel retains draft and restores focus',()=>!root.querySelector('.environment-confirm') &&
+    document.activeElement?.textContent==='切换环境' && input('harness-input').value==='PRIVATE_DRAFT');
+  click('切换环境');
+  await until('switch confirmation',()=>textIncludes('确认切换'));
+  click('确认切换');
+  await until('unmount old workbench while disconnecting',()=>leaves===1&&!root.querySelector('.workbench'));
+  release();
+  await until('choose after disconnect',()=>!!input('saved-environment')&&!input('platform-address').value&&!textIncludes('本地研发用户'));
+  select(second.id);
+  await until('select cloud',()=>input('platform-address').value===second.origin);
+  click('测试连接');
+  await until('issuer drift blocks sign in',()=>textIncludes('已停止登录')&&!input('platform-sign-in'));
+  drift=false;
+  click('测试连接');
+  await until('verified cloud',()=>!!input('platform-sign-in')&&!input('identity-issuer'));
+  click('在浏览器登录');
+  await until('new workspace without stale draft',()=>textIncludes('乙环境部署')&&!textIncludes('甲环境部署')
+    &&input('harness-input')?.value===''&&logins===2);
+  click('退出此客户端');
+  await until('cloud signed out',()=>!!input('saved-environment'));
+  select(first.id);
+  await until('select saved HTTP',()=>input('platform-address').value===first.origin);
+  click('测试连接');
+  await until('restore only confirmed public fields',()=>input('identity-issuer')?.value===first.issuer &&
+    input('identity-api-origin').value===first.apiOrigin && input('identity-client-id').readOnly);
+  click('移除环境');
+  await until('removal has confirmation',()=>textIncludes('确认移除'));
+  click('确认移除');
+  await until('only selected entry forgotten',()=>!textIncludes('本地研发') && textIncludes('云端') && !input('identity-issuer'));
   tree.unmount();
 }

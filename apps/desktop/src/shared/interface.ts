@@ -128,6 +128,7 @@ export interface DesktopInterface {
   readonly dataset:(action:DatasetAction)=>Promise<WorkspaceResult<DatasetResult>>;
   readonly comparison:(deploymentId:string,action:ComparisonAction)=>Promise<WorkspaceResult<ComparisonResult>>;
   readonly getRuntimeInfo: () => Promise<RuntimeInfo>;
+  readonly environments: (action: EnvironmentAction) => Promise<WorkspaceResult<{ environments: SavedEnvironment[] }>>;
   readonly probePlatform: (origin: string) => Promise<PlatformProbe>;
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;
   readonly signOut: () => Promise<'revoked' | 'local_only' | 'clear_failed'>;
@@ -553,7 +554,19 @@ export type PlatformProbe = { readonly issuer: string; readonly clientId: string
     | 'discovery_http_status' | 'invalid_discovery' | 'discovery_too_large' | 'identity_not_configured'
     | 'certificate_rejected' | 'probe_busy' | 'user_action_required' };
 
+export const ENVIRONMENTS_CHANNEL = 'harniqo:environments';
+export type EnvironmentAction = { action: 'list' | 'leave' } | { action: 'save'; name: string } | { action: 'forget'; id: string };
+export interface SavedEnvironment {
+  readonly id: string;
+  readonly name: string;
+  readonly origin: string;
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly apiOrigin?: string;
+}
+
 export interface IdentityConfirmation {
+  readonly savedId?: string;
   readonly issuer: string;
   readonly clientId: string;
   readonly apiOrigin?: string;

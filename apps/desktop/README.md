@@ -11,6 +11,25 @@ send a prompt and continue in its Session. The workbench and task center use
 the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
 OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.
 
+## Switch platform environments
+
+After signing in, enter a name in **本机环境名称** and choose **保存环境**.
+The desktop saves the confirmed public connection fields under the current
+OS user. Saving an environment does not enable remembered login. The optional
+remembered login uses a separate encrypted record bound to the control plane,
+business API, issuer, client ID and scopes.
+
+Choose **切换环境** to close the current workbench. Escape cancels the
+confirmation. Confirming discards unsent drafts and local file selections,
+stops local subscribers and leaves accepted cloud work running. A remembered
+login remains available after confirmation. **退出此客户端** clears that login.
+
+Choose a saved entry or **连接新环境**, test the connection and sign in.
+Saved HTTP environments reuse the previously confirmed HTTPS identity and API
+fields. A changed issuer, client ID or scope binding requires fresh setup.
+Use **移除环境** while disconnected to forget the selected entry and its local
+login record. This does not revoke the remote session or delete cloud data.
+
 ## Select the command target
 
 The workbench shows the connected platform and its organization. With more

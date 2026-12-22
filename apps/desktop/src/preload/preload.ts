@@ -5,6 +5,7 @@ import type { DesktopInterface, DeploymentAdmission, IdentityConfirmation, MainR
 const updateChannel: typeof import('../shared/interface').CHECK_UPDATES_CHANNEL = 'harniqo:check-updates';
 const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
+const environmentsChannel: typeof import('../shared/interface').ENVIRONMENTS_CHANNEL = 'harniqo:environments';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
 const loginChangedChannel: typeof import('../shared/interface').LOGIN_CHANGED_CHANNEL = 'harniqo:login-changed';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
@@ -79,6 +80,10 @@ const desktop: DesktopInterface = Object.freeze({
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
     const main: MainRuntimeInfo = await ipcRenderer.invoke(channel);
     return Object.freeze({ ...main, rendererSecurity: Object.freeze({ sandboxed: process.sandboxed, contextIsolated: process.contextIsolated }) });
+  },
+  environments: async (request: import('../shared/interface').EnvironmentAction) => {
+    if (request?.action !== 'list' && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(environmentsChannel,request);
   },
   probePlatform: async (origin: string) => {
     if (!navigator.userActivation.isActive) return { error: 'user_action_required' } as const;

@@ -7,12 +7,16 @@ import { httpsEndpoint, type LoginSession, type LoginMetadata } from './oidc';
 
 type Storage = Pick<SafeStorage, 'isAsyncEncryptionAvailable' | 'getSelectedStorageBackend' | 'encryptStringAsync' | 'decryptStringAsync'>;
 
+export function credentialBinding(origin: string, api: string | undefined, metadata: LoginMetadata) {
+  return createHash('sha256').update(JSON.stringify([origin,api,metadata.issuer,metadata.client_id,metadata.required_scopes])).digest('hex');
+}
+
 export class CredentialStore {
   private readonly binding: string;
   private readonly file: string;
 
   constructor(dir: string, private storage: Storage, origin: string, api: string | undefined, private metadata: LoginMetadata) {
-    this.binding = createHash('sha256').update(JSON.stringify([origin,api,metadata.issuer,metadata.client_id,metadata.required_scopes])).digest('hex');
+    this.binding = credentialBinding(origin,api,metadata);
     this.file = path.join(dir, 'login-' + this.binding + '.bin');
   }
 
@@ -61,6 +65,7 @@ export class CredentialStore {
 export class DesktopLogin {
   private renewing?: Promise<void>;
   private stopped = false;
+  private leaving = false;
   private renewAt: number;
   private timer: NodeJS.Timeout | undefined;
   private notify: ((account?: LoginSession['account']) => void) | undefined;
@@ -131,7 +136,7 @@ export class DesktopLogin {
   }
 
   async current(): Promise<LoginSession | undefined> {
-    if (this.stopped) return;
+    if (this.stopped || this.leaving) return;
     if (Date.now() >= this.renewAt || this.renewing) {
       this.renewing ??= this.renew().catch(async () => {
         this.stopped = true;
@@ -140,7 +145,7 @@ export class DesktopLogin {
       }).finally(() => { delete this.renewing; });
       await this.renewing;
     }
-    if (!this.stopped && Date.now() < this.value.expiresAt) return this.value;
+    if (!this.stopped && !this.leaving && Date.now() < this.value.expiresAt) return this.value;
     return;
   }
 
@@ -155,6 +160,17 @@ export class DesktopLogin {
     this.stopped = true;
     await this.renewing;
     return !this.store || await this.store.clear();
+  }
+
+  async leave() {
+    if (!this.store) return this.logout();
+    this.detach();
+    this.leaving = true;
+    // A rotation already in flight must finish saving the replacement token.
+    // No caller can acquire a new token for this workbench after leaving.
+    await this.renewing;
+    this.stopped = true;
+    return 'remembered' as const;
   }
 
   async logout() {

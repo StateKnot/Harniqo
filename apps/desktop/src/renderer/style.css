@@ -328,3 +328,25 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 @media (max-width: 760px), (max-height: 560px) {
   .workbench-context { position: static; grid-template-columns: minmax(0, 1fr); }
 }
+
+.workbench-link { display: inline-block; margin-top: 14px; color: #246e62; }
+.environment-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 16px 0;
+}
+.environment-picker label { grid-column: 1 / -1; color: #3c4c5c; font-size: 14px; }
+.environment-picker input, .environment-picker select {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #87969f;
+  border-radius: 6px;
+  font: inherit;
+  background: white;
+}
+.environment-picker :focus-visible, .connection button:focus-visible { outline: 2px solid #246e62; outline-offset: 2px; }
+.environment-confirm { margin: 16px 0 0; padding: 14px; border: 1px solid #87969f; border-radius: 8px; }
+.environment-confirm button, .platform-login > button { margin-right: 10px; }
+@media (max-width: 520px) { .environment-picker { grid-template-columns: minmax(0, 1fr); } }

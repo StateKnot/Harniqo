@@ -589,7 +589,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   return (
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
-        <h2 id="workbench-title">Harness 工作台</h2>
+        <h2 id="workbench-title" tabIndex={-1}>Harness 工作台</h2>
         <button type="button" disabled={switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
       <nav className="workbench-context" aria-label="工作台环境与项目">

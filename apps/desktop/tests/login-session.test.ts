@@ -149,3 +149,36 @@ test('idle workbench expiry reaches the UI even without another API request', { 
   assert.equal(notice,undefined);
   assert.equal(await login.current(),undefined);
 });
+
+test('leaving a remembered environment during rotation preserves only its rotated credential', async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'harniqo-switch-'));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const store = new CredentialStore(dir,facade,'http://lab','https://lab',metadata);
+  assert(await store.save(expired));
+  let release!: (response:Response) => void;
+  const wait = new Promise<Response>(resolve => { release = resolve; });
+  const login = new DesktopLogin(expired,metadata,async () => wait,store);
+  const events:unknown[]=[];
+  login.watch(account => events.push(account));
+  const pending=login.current();
+  const leaving=login.leave();
+  release(Response.json({access_token:'rotated',token_type:'Bearer',expires_in:300,refresh_token:'new'}));
+  await leaving;
+  assert.equal(await pending,undefined);
+  assert.equal(await login.current(),undefined);
+  assert.deepEqual(events,[]);
+  assert.equal((await store.load())?.refreshToken,'new');
+  assert.equal(await new CredentialStore(dir,facade,'http://other','https://lab',metadata).load(),undefined);
+});
+
+test('leaving an in-memory environment revokes tokens and stops further use', async () => {
+  const seen:string[]=[];
+  const login=new DesktopLogin({...expired,expiresAt:Date.now()+300_000},metadata,async (url,init)=>{
+    assert.equal(String(url),provider.revocation_endpoint);
+    seen.push(new URLSearchParams(String(init?.body)).get('token')!);
+    return new Response(null,{status:200});
+  });
+  await login.leave();
+  assert.deepEqual(seen.sort(),['first','old']);
+  assert.equal(await login.current(),undefined);
+});

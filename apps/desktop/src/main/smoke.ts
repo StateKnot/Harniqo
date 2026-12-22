@@ -1,6 +1,9 @@
-import { session, type BrowserWindow } from 'electron';
+import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
 import { APP_URL, SmokeFailure } from './policy';
+
+let smokeSession: Session | undefined;
+export function bindSmokeSession(active: Session) { smokeSession = active; }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
@@ -19,13 +22,14 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
       runtime: await window.harniqo.getRuntimeInfo(),
       apiKeys: Object.keys(window.harniqo),
       updateGate: await window.harniqo.checkForUpdates(),
+      environmentGate: await window.harniqo.environments({action:'leave'}),
       diagnosticGate: await window.harniqo.runDiagnostic({action:'preview',runId:'invalid'}),
       requireType: typeof window.require,
       processType: typeof window.process,
       connection: document.querySelector('[data-platform-state]').getAttribute('data-platform-state')
     };
   })()`) as {
-    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[]; updateGate:string; diagnosticGate:{ok:boolean;error?:string};
+    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[]; updateGate:string; environmentGate:{ok:boolean;error?:string}; diagnosticGate:{ok:boolean;error?:string};
     requireType: string; processType: string; connection: string;
   };
   const security = {
@@ -44,8 +48,9 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new SmokeFailure('RENDERER_IDENTITY_MISMATCH');
   if (renderer.updateGate !== 'user_action_required') throw new SmokeFailure('UPDATE_GESTURE_REQUIRED');
+  if (renderer.environmentGate.ok || renderer.environmentGate.error!=='user_action_required') throw new SmokeFailure('ENVIRONMENT_GESTURE_REQUIRED');
   if (renderer.diagnosticGate.ok || renderer.diagnosticGate.error!=='user_action_required') throw new SmokeFailure('DIAGNOSTIC_GESTURE_REQUIRED');
-  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,changeMcpAuthorization,changeTeam,checkForUpdates,clearHarnessFiles,comparison,createProjectDeployment,createSessionBranch,dataset,deploymentRollout,editHarnessUpload,experiment,exportTaskData,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessInputs,listHarnessRuns,listManagementProjects,listMcpInstallations,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,markTaskRead,mcpSecret,modelSecret,onLoginChanged,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentLifecycle,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,readTeam,recoverHarnessSubmission,removeHarnessFile,requestModelCheck,rerunHarnessRun,respondApproval,retentionSettings,retireConfigurationOption,runDiagnostic,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,taskDisposition,unfollowHarnessRun,usageLimits') {
+  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,changeMcpAuthorization,changeTeam,checkForUpdates,clearHarnessFiles,comparison,createProjectDeployment,createSessionBranch,dataset,deploymentRollout,editHarnessUpload,environments,experiment,exportTaskData,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessInputs,listHarnessRuns,listManagementProjects,listMcpInstallations,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,markTaskRead,mcpSecret,modelSecret,onLoginChanged,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentLifecycle,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,readTeam,recoverHarnessSubmission,removeHarnessFile,requestModelCheck,rerunHarnessRun,respondApproval,retentionSettings,retireConfigurationOption,runDiagnostic,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,taskDisposition,unfollowHarnessRun,usageLimits') {
     throw new SmokeFailure('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
@@ -103,6 +108,12 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   if (anonymousBudget.error !== 'sign_in_required') throw new SmokeFailure('BUDGET_SIGN_IN_REQUIRED');
   const anonymousHistory = await window.webContents.executeJavaScript("window.harniqo.listHarnessRuns('deployment')") as { error?: string };
   if (anonymousHistory.error !== 'sign_in_required') throw new SmokeFailure('WORKBENCH_HISTORY_SIGN_IN_REQUIRED');
+  const profiles = await window.webContents.executeJavaScript(
+    "window.harniqo.environments({action:'list'})") as {ok:boolean;environments?:unknown[]};
+  const anonymousSave = await window.webContents.executeJavaScript(
+    "window.harniqo.environments({action:'save',name:'smoke'})", true) as {ok:boolean;error?:string};
+  if (!profiles.ok || profiles.environments?.length !== 0 || anonymousSave.ok || anonymousSave.error !== 'invalid_environment')
+    throw new SmokeFailure('ENVIRONMENT_SIGN_IN_REQUIRED');
   if (Boolean(origin) !== Boolean(badCertificate)) throw new SmokeFailure('PROBE_SMOKE_ORIGINS_REQUIRED');
   if (httpOrigin && !httpOrigin.startsWith('http://')) throw new SmokeFailure('PROBE_SMOKE_HTTP_ORIGIN_REQUIRED');
 
@@ -376,7 +387,8 @@ async function openHistory(window: BrowserWindow, deploymentId: string): Promise
 }
 
 async function interruptHistoryRead(window: BrowserWindow, runId: string): Promise<void> {
-  const api = session.fromPartition('harniqo-workbench');
+  const api = smokeSession;
+  if (!api) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
   api.enableNetworkEmulation({ offline: true });
   try {
     // Keep the actual API partition offline until the detail UI reports a failed read.

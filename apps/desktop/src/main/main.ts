@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session, shell } from 'electron';
 import { desktopUpdater } from './updates';
 import type { UpdatePolicy } from './update-format';
-import { CHECK_UPDATES_CHANNEL } from '../shared/interface';
+import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -20,13 +20,14 @@ import {
   LIST_HARNESS_INPUTS_CHANNEL, LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
-import { CredentialStore, DesktopLogin } from './login-session';
+import { EnvironmentStore, type ActiveEnvironment } from './environments';
+import { credentialBinding, CredentialStore, DesktopLogin } from './login-session';
 import { signIn } from './oidc';
 import type { LoginMetadata } from './oidc';
 import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
 import { suggestedDownload } from './files';
 import { createPreviewer } from './preview';
-import { inspectNativeWindow } from './smoke';
+import { inspectNativeWindow, bindSmokeSession } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
@@ -52,6 +53,7 @@ let verifiedPlatform: { origin: string; metadata: LoginMetadata; requiresIdentit
 let login: AbortController | undefined;
 let workbench: DesktopWorkbench | undefined;
 let activeLogin: DesktopLogin | undefined;
+let activeEnvironment: ActiveEnvironment | undefined;
 let signingOut = false;
 let smokeFinished = false;
 const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 250_000
@@ -129,6 +131,51 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return runtime;
   });
+  const environments = new EnvironmentStore(app.getPath('userData'));
+  ipcMain.handle(ENVIRONMENTS_CHANNEL, async (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
+    const [request] = args;
+    const invalid = {ok:false, error:'invalid_environment'};
+    if (!request || typeof request !== 'object' || !('action' in request)) return invalid;
+    const size = Object.keys(request).length;
+    if (request.action !== 'list' && (platformProbe || login || signingOut)) return {ok:false,error:'environment_busy'};
+    try {
+      switch (request.action) {
+        case 'list':
+          if (size !== 1) return invalid;
+          break;
+        case 'save':
+          if (size !== 2 || !('name' in request) || typeof request.name !== 'string' || !activeEnvironment || !activeLogin) return invalid;
+          environments.save(request.name,activeEnvironment);
+          break;
+        case 'forget':
+          if (size !== 2 || !('id' in request) || typeof request.id !== 'string' || activeLogin) return invalid;
+          signingOut = true;
+          try {
+            await environments.forget(request.id, saved =>
+              new CredentialStore(app.getPath('userData'),safeStorage,saved.origin,saved.apiOrigin,saved.metadata).clear());
+            verifiedPlatform = undefined;
+          } finally { signingOut = false; }
+          break;
+        case 'leave': {
+          if (size !== 1) return invalid;
+          const current = activeLogin;
+          verifiedPlatform = undefined;
+          closeWorkbench();
+          signingOut = true;
+          try { await current?.leave(); } finally { signingOut = false; }
+          // A damaged preferences file must never prevent the user from leaving.
+          return {ok:true,environments:[]};
+        }
+        default: return invalid;
+      }
+      return {ok:true,environments:environments.list()};
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      return {ok:false,error:['invalid_environment','environment_name_taken','environment_limit'].includes(code) ? code : 'environment_storage'};
+    }
+  });
   ipcMain.handle(PLATFORM_PROBE_CHANNEL, async (event, ...args: unknown[]): Promise<PlatformProbe> => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
@@ -173,7 +220,7 @@ async function configureAssets(): Promise<void> {
     login = attempt;
     const smokeBrowser = smoke ? process.env['HARNIQO_SMOKE_BROWSER_EXECUTABLE'] : undefined;
     // A separate in-memory Chromium session uses the OS trust store without giving the renderer network access.
-    const identitySession = session.fromPartition('harniqo-oidc', { cache: false });
+    const identitySession = session.fromPartition('harniqo-oidc-' + createHash('sha256').update(verified.origin).digest('hex'), { cache: false });
     const fetchIdentity: typeof fetch = (url, init) =>
       identitySession.fetch(url instanceof URL ? url.href : url, { ...init, credentials: 'omit' });
     // The HTTP response cannot grant scopes beyond the desktop login defaults.
@@ -181,6 +228,9 @@ async function configureAssets(): Promise<void> {
       ? { ...verified.metadata, required_scopes: ['openid', 'profile'] }
       : verified.metadata;
     try {
+      const environment = { origin:verified.origin, apiOrigin, metadata };
+      if (confirmation && typeof confirmation === 'object' && 'savedId' in confirmation
+        && !environments.matches(confirmation.savedId,environment)) return {error:'identity_mismatch'};
       const transport = smoke && process.env['NODE_EXTRA_CA_CERTS'] ? fetch : fetchIdentity;
       const store = new CredentialStore(app.getPath('userData'), safeStorage, verified.origin, apiOrigin, metadata);
       const canRemember = !smoke && await store.available();
@@ -236,7 +286,8 @@ async function configureAssets(): Promise<void> {
         return { error: 'login_cancelled' };
       }
       if (!signedIn) return { error: 'login_failed' };
-      const apiSession = session.fromPartition('harniqo-workbench', { cache: false });
+      const apiSession = session.fromPartition('harniqo-workbench-' + credentialBinding(verified.origin,apiOrigin,metadata), { cache: false });
+      if (smoke) bindSmokeSession(apiSession);
       const fetchApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
       let available = Notification.isSupported();
       let notice: Notification | undefined;
@@ -261,6 +312,7 @@ async function configureAssets(): Promise<void> {
         dir: app.getPath('userData'), origin: verified.origin, issuer: metadata.issuer,
         clientId: metadata.client_id, subject: signedIn.account.subject,
       });
+      activeEnvironment = environment;
       activeLogin = current;
       current.watch(account => {
         if (activeLogin !== current) return;
@@ -671,6 +723,7 @@ async function configureAssets(): Promise<void> {
 
 function closeWorkbench(): void {
   activeLogin?.detach();
+  activeEnvironment = undefined;
   activeLogin = undefined;
   workbench?.close();
   workbench = undefined;
