@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, safeFilename, saveVerifiedDownload, verifiedContent } from './files';
+import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, validFileLabel, saveVerifiedDownload, verifiedContent } from './files';
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
@@ -356,7 +356,7 @@ function branchFiles(snapshot: Record<string, unknown>): BranchFile[] {
   if (!Array.isArray(snapshot.files) || snapshot.files.length > maxFiles) throw new WorkbenchError('invalid_workbench_response');
   const files = snapshot.files.map(value => {
     const file = object(value);
-    if (!safeFilename(file.filename)) throw new WorkbenchError('invalid_workbench_response');
+    if (!validFileLabel(file.filename)) throw new WorkbenchError('invalid_workbench_response');
     return { id: identifier(file.file_object_id), name: file.filename, sizeBytes: configurationNumber(file.size_bytes, 0, maxFileBytes) };
   });
   if (new Set(files.map(file => file.id)).size !== files.length) throw new WorkbenchError('invalid_workbench_response');
@@ -3325,7 +3325,7 @@ export class DesktopWorkbench {
     const artifacts = response.artifacts.map(value => {
       const raw = object(value), scope = object(raw.scope), owner = object(raw.owner), file = object(raw.file);
       if (scope.organization_id !== target.organization_id || scope.project_id !== target.project_id || owner.run_id !== runId
-        || owner.kind !== 'agent_attempt' || raw.state !== 'ready' || !safeFilename(raw.display_name) || typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256)
+        || owner.kind !== 'agent_attempt' || raw.state !== 'ready' || !validFileLabel(raw.display_name) || typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256)
         || typeof file.size_bytes !== 'number' || !Number.isSafeInteger(file.size_bytes) || file.size_bytes < 0 || file.size_bytes > maxFileBytes
         || typeof file.media_type !== 'string' || file.media_type.length > 255
         || typeof raw.published_at !== 'string' || !Number.isFinite(Date.parse(raw.published_at))) throw new WorkbenchError('invalid_workbench_response');

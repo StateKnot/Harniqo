@@ -5,6 +5,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { suggestedDownload } from '../src/main/files';
 import { DesktopWorkbench } from '../src/main/workbench';
 const org = '00000000-0000-4000-8000-000000000001';
 const project = '00000000-0000-4000-8000-000000000002';
@@ -146,7 +147,7 @@ test('server upload URLs cannot redirect the credential or chosen input off orig
 test('artifact identity is checked before save; download reauthorizes and stores only verified bytes', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
   const destination = path.join(directory, 'result.txt');
-  let wrongOwner = false, corrupt = false, downloads = 0;
+  let wrongOwner = false, corrupt = false, downloads = 0, displayName = 'result.txt';
   const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async (input, init) => {
     const url = new URL(String(input));
     assert.equal(url.origin, origin);
@@ -157,7 +158,7 @@ test('artifact identity is checked before save; download reauthorizes and stores
     if (url.pathname.endsWith(`/runs/${runId}/artifacts`)) return Response.json({ artifacts: [{ id: artifactId,
       scope: { organization_id: org, project_id: wrongOwner ? revision : project }, state: 'ready',
       owner: { kind: 'agent_attempt', run_id: runId, attempt_id: revision }, file: metadata,
-      display_name: 'result.txt', published_at: new Date().toISOString() }] });
+      display_name: displayName, published_at: new Date().toISOString() }] });
     assert.equal(url.pathname, `${base}/artifacts/${artifactId}/content`); downloads++;
     return new Response(corrupt ? 'invalid' : bytes);
   }, build);
@@ -175,6 +176,21 @@ test('artifact identity is checked before save; download reauthorizes and stores
     assert.deepEqual(await preview(),{ok:false,error:'invalid_workbench_response'});
     assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => assert.fail('foreign artifact must never open save')), { ok: false, error: 'invalid_workbench_response' });
     wrongOwner = false;
+    for (displayName of ['../outside', 'CON.txt', 'a\u202etxt', 'a\ud800', '文'.repeat(256)]) {
+      assert.deepEqual(await workspace.artifacts(runId), { ok: false, error: 'invalid_workbench_response' });
+    }
+    for (displayName of ['报告?.txt', '文'.repeat(100) + '.txt', '🚀'.repeat(251) + '.txt']) {
+      const list = await workspace.artifacts(runId);
+      assert.ok(list.ok);
+      assert.equal(list.artifacts[0]?.name, displayName);
+      assert.equal(list.artifacts[0]?.attemptId, revision);
+      assert.equal(list.artifacts[0]?.runId, runId);
+      assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async name => {
+        assert.equal(suggestedDownload(name), 'download.bin');
+        return undefined;
+      }), { ok: true, saved: false });
+    }
+    displayName = 'result.txt';
     assert.deepEqual(await preview('0'.repeat(64)),{ok:false,error:'history_not_found'});
     assert.equal(downloads,0);
     assert.deepEqual(await preview(),{ok:true,preview:{kind:'text',text:bytes,label:'UTF-8',pages:1}});

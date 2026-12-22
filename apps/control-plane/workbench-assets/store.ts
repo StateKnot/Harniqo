@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
+import { validFileLabel } from '../workbench-connector/file-protocol.ts';
 import { RunStoreError } from '../workbench-store/index.ts';
 import type { Principal, ProjectPrincipal } from '../workbench-store/index.ts';
 import { ObjectStoreError } from './object-store.ts';
@@ -19,9 +20,7 @@ export function validIdentifier(value: unknown): value is string {
   return typeof value === 'string' && value.length === 36 && idPattern.test(value);
 }
 export function checkFile(metadata: FileMetadata) {
-  if (!metadata.filename || metadata.filename.length > 255 || /[/\\:\p{Cc}\p{Cf}]/u.test(metadata.filename)
-    || /[. ]$/u.test(metadata.filename) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(metadata.filename)
-    || !metadata.filename.isWellFormed() || !/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u.test(metadata.media_type)
+  if (!validFileLabel(metadata.filename) || !/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u.test(metadata.media_type)
     || metadata.media_type.length > 128 || !Number.isSafeInteger(metadata.size_bytes)
     || metadata.size_bytes < 0 || metadata.size_bytes > MAX_FILE_BYTES
     || metadata.sha256.length !== 64 || !/^[a-f0-9]{64}$/u.test(metadata.sha256)) throw new RunStoreError('VALIDATION_FAILED');

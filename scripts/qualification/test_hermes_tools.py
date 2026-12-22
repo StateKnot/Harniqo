@@ -5,6 +5,7 @@ No model, HTTP listener, container, VM or native gateway is executed.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import io
@@ -291,13 +292,12 @@ class ProfileToolTests(unittest.TestCase):
         raw = (self.workspace / self.tools.RESULT).read_bytes()
         return written, read, raw
 
-    def test_uploaded_input_and_downloadable_output_are_scoped_to_active_attempt(self):
+    def stage_input(self, data):
         import uuid
         attempt, upload_id, snapshot = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
         root = self.workspace / ("harniqo-run-" + attempt)
         (root / "inputs").mkdir(parents=True)
         (root / "outputs").mkdir()
-        data = b"frozen uploaded input"
         metadata = {"uploadId": upload_id, "filename": "input.txt", "mediaType": "text/plain",
                     "byteSize": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         (root / "inputs" / upload_id).write_bytes(data)
@@ -308,6 +308,46 @@ class ProfileToolTests(unittest.TestCase):
         active = self.workspace / "harniqo-active-attempt.json"
         active.write_text(json.dumps({"attemptId": attempt}))
         active.chmod(0o444)
+        return attempt, upload_id, root, active, metadata
+
+    def test_native_text_pages_fit_tool_limit_and_reconstruct_original_bytes(self):
+        data = ("文" * 10922 + "🚀" + "界" * 10922 + "\x01" * 65536 + "尾").encode()
+        attempt, upload, *_ = self.stage_input(data)
+        tool = next(item for item in self.registrations if item["name"] == "harniqo_read_input")
+        args = {"attempt_id": attempt, "upload_id": upload}
+        with patch.object(self.tools, "_authorize_step", return_value=True):
+            offset = 0
+            while offset < len(data):
+                result = tool["handler"](args)
+                self.assertLessEqual(len(result), tool["max_result_size_chars"])
+                page = json.loads(result)
+                self.assertNotIn("error", page)
+                self.assertEqual(page["offset"], offset)
+                end = page["next_offset"]
+                self.assertGreater(end, offset)
+                self.assertLessEqual(end - offset, args.get("length", 32768))
+                self.assertEqual(page["content"].encode(), data[offset:end])
+                self.assertEqual(page["eof"], end == len(data))
+                offset = end
+                args.update(offset=offset, length=65536)
+            self.assertEqual(json.loads(tool["handler"](args))["content"], "")
+
+    def test_native_read_rejects_invalid_text_and_preserves_binary_ranges(self):
+        data = "字".encode() + b"\xff\xe2\x82"
+        attempt, upload, *_ = self.stage_input(data)
+        args = {"attempt_id": attempt, "upload_id": upload}
+        for offset, length in [(0, 1), (1, 2), (0, 6), (4, 2)]:
+            result = json.loads(self.tools.harniqo_read_input(dict(args, offset=offset, length=length)))
+            self.assertIn("error", result)
+            self.assertNotIn("content", result)
+        result = json.loads(self.tools.harniqo_read_input(dict(args, offset=1, encoding="base64")))
+        self.assertEqual(base64.b64decode(result["content"], validate=True), data[1:])
+        self.assertEqual(result["next_offset"], len(data))
+
+    def test_uploaded_input_and_downloadable_output_are_scoped_to_active_attempt(self):
+        import uuid
+        data = b"frozen uploaded input"
+        attempt, upload_id, root, active, metadata = self.stage_input(data)
         listing = json.loads(self.tools.harniqo_list_inputs({"attempt_id": attempt}))
         self.assertEqual(listing["files"], [metadata])
         read = json.loads(self.tools.harniqo_read_input({"attempt_id": attempt, "upload_id": upload_id}))

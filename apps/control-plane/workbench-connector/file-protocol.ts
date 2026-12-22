@@ -6,14 +6,17 @@ export type ExecutionFile = { uploadId: string; filename: string; mediaType: str
 export type InputManifest = { snapshotId: string; files: ExecutionFile[] };
 export type FileProgress = { uploadId: string; offset: number };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+export function validFileLabel(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= 510 && [...name].length <= 255
+    && name.isWellFormed() && !/[\p{Cc}\p{Cf}\/\\:]/u.test(name) && !/[. ]$/u.test(name)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name);
+}
 export function validFile(value: unknown): value is ExecutionFile {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const f = value as Record<string, unknown>;
   return Object.keys(f).sort().join(',') === 'byteSize,filename,mediaType,sha256,uploadId'
     && typeof f.uploadId === 'string' && uuid.test(f.uploadId)
-    && typeof f.filename === 'string' && f.filename.isWellFormed() && f.filename.length > 0 && f.filename.length <= 255
-    && !/[\p{Cc}\p{Cf}\/\\:]/u.test(f.filename) && !/[. ]$/u.test(f.filename)
-    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(f.filename)
+    && validFileLabel(f.filename)
     && typeof f.mediaType === 'string' && f.mediaType.length <= 128 && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu.test(f.mediaType)
     && typeof f.byteSize === 'number' && Number.isSafeInteger(f.byteSize) && f.byteSize >= 0 && f.byteSize <= FILE_MAX_BYTES
     && typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/u.test(f.sha256);

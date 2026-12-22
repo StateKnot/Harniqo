@@ -121,6 +121,9 @@ Worker 配置 `HARNIQO_ASSETS_FILE` 指向与 API 相同的私有 S3 配置格�
 宿主路径只来自管理员配置，文件路径由内部 UUID 生成。原生指令附加当前
 Attempt 和 Snapshot 身份；`harniqo_list_inputs`、`harniqo_read_input` 只接受
 当前 Attempt 与清单中 upload ID，使用 descriptor-relative/no-follow 访问。
+Hermes 读取长度以字节为上限。UTF-8 文本只返回完整字符，JSON 转义后超出工具
+容量时自动缩小本页。按返回的 `next_offset` 继续到 `eof`，不能用请求长度推算
+下一页。非法文本或过短范围会明确报错，二进制可用 `base64` 按字节读回。
 `harniqo_write_output` 只写当前 Attempt 的输出目录，支持 UTF-8/base64，
 当前工具限制单产物 2 MiB、16 个产物；重用文件名在执行期间替换该输出。
 所有文件元数据和内容按不可信输入检查，工具不接受任意路径。

@@ -8,11 +8,23 @@ import { getConstructionPlans } from 'pg-boss';
 import { WORKBENCH_QUEUE_SCHEMA } from '../workbench-queue/index.ts';
 import type { ProjectPrincipal } from '../workbench-store/index.ts';
 import { RunStoreError } from '../workbench-store/index.ts';
-import { prepareUpload, transferUpload, completeUpload, createInputSnapshot, createArtifactPublisher, createInputSnapshotLoader } from './store.ts';
+import { validFile } from '../workbench-connector/file-protocol.ts';
+import { checkFile, prepareUpload, transferUpload, completeUpload, createInputSnapshot, createArtifactPublisher, createInputSnapshotLoader } from './store.ts';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 import { ObjectStoreError } from './object-store.ts';
 import type { ObjectStore } from './object-store.ts';
 import { reconcileAssets } from './lifecycle.ts';
+
+test('asset and connector accept the same character count as Hermes output approval', () => {
+  for (const [filename, allowed] of [['🚀'.repeat(251) + '.txt', true], ['🚀'.repeat(252) + '.txt', false],
+    ['报告?.txt', true], ['\ud800', false], ['../report.txt', false]] as const) {
+    const sha256 = 'a'.repeat(64);
+    const check = () => checkFile({ filename, media_type: 'text/plain', size_bytes: 1, sha256 });
+    if (allowed) assert.doesNotThrow(check);
+    else assert.throws(check, RunStoreError);
+    assert.equal(validFile({ filename, mediaType: 'text/plain', byteSize: 1, sha256, uploadId: randomUUID() }), allowed);
+  }
+});
 
 function database(connectionString: string) {
   return new Kysely<unknown>({ dialect: new PostgresDialect({ pool: new Pool({

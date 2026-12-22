@@ -13,9 +13,12 @@ export class FileInputError extends Error {}
 export type FrozenFile = SelectedFile & { path: string; sha256: string; mediaType: 'application/octet-stream'; scope: string };
 const sameFile = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size
   && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
-export const safeFilename = (value: unknown): value is string => typeof value === 'string' && value.length > 0
-  && Buffer.byteLength(value, 'utf8') <= 255 && value !== '.' && value !== '..' && !/[\\/:*?"<>|\p{Cc}\p{Cf}]/u.test(value)
+// Remote names are labels. A native path component has stricter byte and character limits.
+export const validFileLabel = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+  && value.length <= 510 && [...value].length <= 255 && !/[\\/:\p{Cc}\p{Cf}\p{Cs}]/u.test(value)
   && !/[. ]$/.test(value) && !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(value);
+export const safeFilename = (value: unknown): value is string => validFileLabel(value)
+  && Buffer.byteLength(value, 'utf8') <= 255 && !/[*?"<>|]/u.test(value);
 
 /** Avoid suggesting launchers, shell profiles or other auto-interpreted names to the save dialog. */
 export function suggestedDownload(name: string) {

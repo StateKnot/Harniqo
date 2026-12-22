@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import codecs
 import contextlib
 import functools
 import hashlib
@@ -230,6 +231,26 @@ def harniqo_list_inputs(args, **_kwargs):
         return _tool_error()
 
 
+READ_RESULT_CHARS = 100000
+
+
+def _input_page(entry, offset, data, encoding):
+    if encoding == "utf8":
+        # Keep an incomplete trailing code point for the next range, never at EOF.
+        try:
+            content, consumed = codecs.utf_8_decode(data, "strict", offset + len(data) == entry["byteSize"])
+        except UnicodeDecodeError:
+            return json.dumps({"error": "invalid_utf8_range", "hint": "Use next_offset or request base64."})
+        if data and not consumed:
+            return json.dumps({"error": "utf8_range_too_short", "hint": "Request at least 4 bytes or use base64."})
+    else:
+        content, consumed = base64.b64encode(data).decode("ascii"), len(data)
+    end = offset + consumed
+    return json.dumps({"upload_id": entry["uploadId"], "sha256": entry["sha256"], "offset": offset,
+                       "next_offset": end, "eof": end == entry["byteSize"], "encoding": encoding,
+                       "content": content}, ensure_ascii=False)
+
+
 def harniqo_read_input(args, **_kwargs):
     try:
         if set(args) - {"attempt_id", "upload_id", "offset", "length", "encoding"}:
@@ -253,9 +274,11 @@ def harniqo_read_input(args, **_kwargs):
                     data = stream.read(length)
             finally:
                 os.close(inputs)
-            return json.dumps({"upload_id": entry["uploadId"], "sha256": entry["sha256"], "offset": offset,
-                               "next_offset": offset + len(data), "eof": offset + len(data) == entry["byteSize"],
-                               "encoding": encoding, "content": data.decode("utf-8") if encoding == "utf8" else base64.b64encode(data).decode("ascii")})
+            page = _input_page(entry, offset, data, encoding)
+            if len(page) > READ_RESULT_CHARS:
+                # Even six-character JSON escapes fit with room for the metadata.
+                page = _input_page(entry, offset, data[:16384], encoding)
+            return page
     except (OSError, ValueError, TypeError, KeyError, UnicodeError):
         return _tool_error()
 
@@ -656,13 +679,13 @@ registry.register(
     check_fn=lambda: _visible("harniqo_list_inputs"), max_result_size_chars=32768, execution_timeout=5)
 registry.register(
     name="harniqo_read_input", toolset=TOOLSET, handler=_metered(harniqo_read_input),
-    schema={"name": "harniqo_read_input", "description": "Read an uploaded file by its upload_id from the current immutable input snapshot. Read bounded byte ranges; use base64 for binary content or a split UTF-8 boundary.",
+    schema={"name": "harniqo_read_input", "description": "Read an uploaded file by its upload_id from the current immutable input snapshot. Length limits bytes. For UTF-8, pages may be shorter to keep characters intact. Continue at next_offset until eof. Use base64 for binary content.",
             "parameters": {"type": "object", "additionalProperties": False,
                            "properties": {"attempt_id": {"type": "string"}, "upload_id": {"type": "string"},
                                           "offset": {"type": "integer", "minimum": 0}, "length": {"type": "integer", "minimum": 1, "maximum": 65536},
                                           "encoding": {"type": "string", "enum": ["utf8", "base64"]}},
                            "required": ["attempt_id", "upload_id"]}},
-    check_fn=lambda: _visible("harniqo_read_input"), max_result_size_chars=100000, execution_timeout=5)
+    check_fn=lambda: _visible("harniqo_read_input"), max_result_size_chars=READ_RESULT_CHARS, execution_timeout=5)
 registry.register(
     name="harniqo_write_output", toolset=TOOLSET, handler=_metered(harniqo_write_output),
     schema={"name": "harniqo_write_output", "description": "Request one-time human approval to publish a downloadable output file for the current Harniqo attempt. Maximum 2 MiB per file, 16 files. Reusing a filename replaces that output before completion. Use base64 for binary files.",
