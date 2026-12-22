@@ -20,7 +20,7 @@ export function createBranch(db:Db, scope:Scope, root:string, key:string, reques
 export function branchInputs(db:Db, scope:Scope, runId:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
-    const {rows}=await sql<{input_snapshot_id:string}>`SELECT input_snapshot_id FROM harniqo.runs WHERE
+    const {rows}=await sql<{input_snapshot_id:string}>`SELECT input_snapshot_id FROM harniqo.runs r WHERE to_jsonb(r)->>'history_removed_at' IS NULL AND
       (organization_id,project_id,principal_id,id)=(${scope.organizationId},${scope.projectId},${scope.principalId},${runId})`.execute(tx);
     if (!rows[0]) throw new RunStoreError('NOT_FOUND');
     return describeInputSnapshot(tx,scope,rows[0].input_snapshot_id);

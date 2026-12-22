@@ -484,6 +484,7 @@ export interface HarnessRun {
   deploymentId: string;
   state: typeof HARNESS_RUN_STATES[number];
   revision?: number;
+  historyRemoved?: true;
   prompt?: string;
   reply?: string;
   preview?: string;

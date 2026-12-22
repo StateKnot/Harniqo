@@ -183,6 +183,7 @@ function UploadStatus({ command, files }: { command: Command; files: SelectedFil
 export function Workbench() {
   const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
   const [archiveVersion,setArchiveVersion]=useState(0);
+  const [historyNotice,setHistoryNotice]=useState<{id:string;notice:string}>();
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
@@ -356,6 +357,18 @@ export function Workbench() {
     setArchiveVersion(n=>n+1);
     if(action.startsWith('delete_')) {
       if(action==='delete_artifacts') setBaseline(undefined);
+      if(action==='delete_history') {
+        refreshHistory();
+        const reload=(prev:RunSelection|undefined)=>{
+          if(!prev) return prev;
+          const current=prev.id===run?.id?run:active.detail?.run;
+          if(!isTerminal(prev.state)&&!(current&&current.id===prev.id&&isTerminal(current.state))) return prev;
+          const {submitted:_,...item}=prev;
+          return {...item,promptPreview:'正在刷新历史…'};
+        };
+        setSelection(reload);
+        setTrackedRun(reload);
+      }
       if(run&&isTerminal(run.state)) retry();
     }
   }
@@ -555,7 +568,7 @@ export function Workbench() {
           </> : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
         </div>}
         {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
-          {...(branch ? { branch } : {})} {...(run && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
+          {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
           disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
         {deployment && <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>}
         <form onSubmit={submit}>
@@ -657,7 +670,11 @@ export function Workbench() {
               setTrackedRun(next);
               refreshHistory();
             }}/>}
-          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={(_,action)=>dispositionChanged(action)}/>}
+          {historyNotice?.id===selection.id&&<p role="status">{historyNotice.notice}</p>}
+          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={(notice,action)=>{
+            setHistoryNotice(action==='delete_history'?{id:run.id,notice}:undefined);
+            dispositionChanged(action);
+          }}/>}
           {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
           {run && <RunTimeline key={'timeline-' + run.id + archiveVersion} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}

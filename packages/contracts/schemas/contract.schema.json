@@ -3013,7 +3013,7 @@
           "maxItems": 32
         },
         "prompt": {
-          "description": "Original persisted instruction, present when include_prompt=true on the authorized snapshot request.",
+          "description": "Persisted instruction or a deletion marker when history_removed is true.",
           "type": "string",
           "minLength": 1,
           "maxLength": 65536
@@ -3127,6 +3127,11 @@
         },
         "recovery": {
           "$ref": "#/$defs/RunRecovery"
+        },
+        "history_removed": {
+          "type": "boolean",
+          "const": true,
+          "description": "The original instruction, output and replay have been removed. Only a tombstone is displayed."
         }
       },
       "required": [
@@ -17023,7 +17028,9 @@
                 "restore",
                 "delete_traces",
                 "delete_inputs",
-                "delete_artifacts"
+                "delete_artifacts",
+                "delete_history",
+                "delete_audit"
               ]
             },
             "confirmation": {
@@ -17138,7 +17145,9 @@
                     "restore",
                     "delete_traces",
                     "delete_inputs",
-                    "delete_artifacts"
+                    "delete_artifacts",
+                    "delete_history",
+                    "delete_audit"
                   ]
                 },
                 "changed": {
@@ -17265,6 +17274,18 @@
               "maximum": 9007199254740991
             }
           }
+        },
+        "history_confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "audit_confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
         }
       }
     },

@@ -72,6 +72,8 @@ try {
   files.set(keep.key,Buffer.from('same-size'));
   files.delete(writing.key);
   const preview=await operate(db,store,false,true,true);
+  assert.equal(preview.history_enabled,0);
+  assert.equal(preview.audit_enabled,0);
   assert.equal(preview.file_retention_enabled,0);
   assert.equal(preview.trace_enabled,0);
   assert.equal(preview.trace_deleted,0);
@@ -111,7 +113,11 @@ try {
   assert.equal(recovered.corrupt+recovered.missing+recovered.unavailable,0);
   assert.equal(recovered.deleted,1);
   assert.equal(recovered.deletion_pending,0);
-  const repeat=await operate(db,store,true,true,true);
+  const repeat=await operate(db,store,true,true,true,{history:true,audit:true});
+  assert.equal(repeat.history_enabled,1);
+  assert.equal(repeat.audit_enabled,1);
+  assert.equal(repeat.history_deleted,0);
+  assert.equal(repeat.audit_deleted,0);
   assert.equal(repeat.file_retention_enabled,1);
   assert.equal(repeat.file_detached,0);
   assert.equal(repeat.trace_enabled,1);

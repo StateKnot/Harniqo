@@ -46,6 +46,15 @@ Environment=HARNIQO_FILE_RETENTION=apply
 
 将第二行改为 Environment=HARNIQO_FILE_RETENTION=inspect 可停止自动发起新清理。已确认的任务仍会继续回收。每轮最多选取 25 条终态任务作为起点，若输入由同一会话共用，会再按整个会话复核期限及关联引用。预览不推进扫描游标。file_retention_enabled 表示自动清理是否启用，file_candidates 统计本轮可清理的文件，file_detached 统计已撤下访问入口的文件。deletion_pending、failed_deletes 和 deleted 涵盖全部对象回收来源。
 
+## 运行历史与审批审计清理
+
+迁移 115 后两类作业默认只预览。先核对组织和项目策略、暂停状态、候选数量以及独立备份要求。在 harniqo-operations.service 的 [Service] 段启用 HARNIQO_GC_MODE=apply 后，只为已获授权的类别设置对应环境变量并重载服务。
+
+- 设置 `Environment=HARNIQO_HISTORY_RETENTION=apply` 后，按终态任务清理指令和回复。重跑关联需要在同一会话一起核对。自动处理会等待已有回放事件清理完毕，轨迹作业仍需单独启用。
+- 设置 `Environment=HARNIQO_AUDIT_RETENTION=apply` 后，按记录数清理到期审批和澄清审计以及关联请求。只要有待处理请求或任一记录未到期就保留该任务的审计。
+
+分别改为 inspect 可停止对应类别的自动清理。每类每轮最多选择 25 条终态任务作为起点，预览不推进游标。history_enabled 和 audit_enabled 显示启用状态，history_candidates 和 audit_candidates 为本轮候选数量，history_deleted 和 audit_deleted 为本轮已处理数量。清理不会回收原生会话和独立备份。
+
 ## 告警与处置
 
 将 harniqo.prom 交给本地 textfile collector，监控抓取 job 命名为 harniqo-operations。用 `promtool check rules deploy/operations/alerts.yml` 检查并加载[规则](alerts.yml)，由运营方配置告警路由和独立的采集目标缺失监控。报告以临时文件逐个原子替换。作业错误时检查 systemd 状态及最后成功时间，超过五分钟的旧页面不能代表当前状态。

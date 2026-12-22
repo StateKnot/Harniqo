@@ -220,7 +220,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
           </button>
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
-          {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
+          {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}

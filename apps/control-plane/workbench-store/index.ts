@@ -164,8 +164,8 @@ export async function rerunFailed(db:Db, scope:ProjectPrincipal, source:Rerun, k
     await checkMembership(tx,scope,true);
     const {rows} = await sql<SubmitRun & {session_id:string}>`
       SELECT session_id,deployment_revision_id,configuration_revision_id,input_snapshot_id,
-        budget_policy_id,prompt,required_capabilities FROM harniqo.runs
-      WHERE (organization_id,project_id,principal_id,id) =
+        budget_policy_id,prompt,required_capabilities FROM harniqo.runs r
+      WHERE to_jsonb(r)->>'history_removed_at' IS NULL AND (organization_id,project_id,principal_id,id) =
         (${scope.organizationId},${scope.projectId},${scope.principalId},${source.runId})`.execute(tx);
     if (!rows[0]) throw new RunStoreError('NOT_FOUND');
     return rows[0];
@@ -446,7 +446,8 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
         'last_seq', r.last_seq, 'events_pruned_through', r.events_pruned_through,
         'snapshot_at', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'pending_approvals', harniqo.pending_outputs(r.id), 'pending_inputs', harniqo.pending_inputs(r.id)
-      ) ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}
+      ) || CASE WHEN to_jsonb(r)->>'history_removed_at' IS NOT NULL THEN '{"history_removed":true}'::jsonb ELSE '{}'::jsonb END
+      ${includePrompt ? sql`|| jsonb_build_object('prompt', r.prompt)` : sql``}
       ${includeOutput ? sql`|| CASE WHEN r.output_text IS NOT NULL THEN
         jsonb_build_object('output', jsonb_build_object('text', r.output_text, 'through_seq', r.last_seq))
         ELSE '{}'::jsonb END` : sql``}

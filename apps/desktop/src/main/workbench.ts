@@ -54,6 +54,7 @@ type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
 };
 
 type RunLocation = {
+  historyRemoved?: true;
   target: Target;
   deploymentRevisionId: string;
   reply?: { last: number; after: number; text: string; revision: number };
@@ -2794,9 +2795,9 @@ export class DesktopWorkbench {
         if(!current||projectPath(current)!==path||current.session_id!==target.session_id) throw stale();
         if(!validDispositionImpact(data)||projectPath(data)!==path||data.run_id!==runId||data.session_id!==target.session_id
           ||data.scope!==body.scope||!data.runs||data.archived>data.runs||(body.scope==='run'&&data.runs!==1)
-          ||data.categories.history.total!==data.runs||Object.values(data.categories).some(c=>c.linked>c.total||c.within_retention>c.total)
+          ||data.categories.history.total>data.runs||Object.values(data.categories).some(c=>c.linked>c.total||c.within_retention>c.total)
           ||(category&&data.committed?.changed!==preview?.impact.categories[category].total)
-          ||(category&&category!=='traces'&&(!data.file_removals||
+          ||((category==='inputs'||category==='artifacts')&&(!data.file_removals||
             data.file_removals.pending+data.file_removals.deleted<(data.committed?.changed??0)))
           ||(body.action==='preview'?data.committed!==null:data.committed?.action!==body.action||!data.committed.changed))
           throw new WorkbenchError('invalid_workbench_response');
@@ -2806,6 +2807,17 @@ export class DesktopWorkbench {
         } else {
           this.dispositionPreviews.delete(runId);
           this.taskCache=undefined;
+          if(category==='history') {
+            for(const [id,location] of this.runs) {
+              if(id!==runId&&(body.scope!=='session'||location.target.session_id!==target.session_id
+                ||projectPath(location.target)!==path)) continue;
+              this.dispositionPreviews.delete(id);
+              delete location.reply;
+              delete location.textRead;
+              if(location.snapshot) location.snapshot.canRerun=false;
+              if(id===runId) location.historyRemoved=true;
+            }
+          }
         }
         return data;
       } catch(error) {
@@ -3185,6 +3197,18 @@ export class DesktopWorkbench {
     }
     const revision = Number(raw.revision);
     const run: HarnessRun = { id: runId, deploymentId: target.id, state, revision };
+    if(snapshot.history_removed!==undefined&&snapshot.history_removed!==true) throw new WorkbenchError('invalid_workbench_response');
+    if(snapshot.history_removed===true||location.historyRemoved) {
+      if(!['succeeded','failed','cancelled'].includes(state)) throw new WorkbenchError('invalid_workbench_response');
+      location.historyRemoved=true;
+      delete location.reply;
+      delete location.textRead;
+      location.snapshot={revision,state,canRerun:false};
+      run.historyRemoved=true;
+      run.prompt='〔运行历史已清理〕';
+      run.message='原指令和回复已清理，执行状态与用量记录保留。';
+      return run;
+    }
     if (snapshot.continuation_refusal !== undefined) {
       if (state !== 'failed' || raw.native_session != null) throw new WorkbenchError('invalid_workbench_response');
       run.message = refusalMessage(snapshot.continuation_refusal);
@@ -3307,7 +3331,7 @@ export class DesktopWorkbench {
         return { run: summary };
       }
       const { state, revision } = run;
-      if (state === 'succeeded') {
+      if (state === 'succeeded'&&!run.historyRemoved) {
         const last = snapshot.last_seq;
         if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 1) {
           throw new WorkbenchError('invalid_workbench_response');
@@ -3380,6 +3404,10 @@ export class DesktopWorkbench {
         const last = snapshot.last_seq;
         if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < Math.max(1, follow.after)
           || run.revision! < (follow.run?.revision ?? 1)) throw new WorkbenchError('invalid_workbench_response');
+        if(run.historyRemoved) {
+          follow.run=run;
+          return run;
+        }
         if (snapshot.output !== undefined) {
           const output = object(snapshot.output);
           if (output.through_seq !== last || typeof output.text !== 'string' || (output.text.length > maxReplyLength && [...output.text].length > maxReplyLength)) {
@@ -3658,6 +3686,7 @@ export class DesktopWorkbench {
       location.textRead ??= this.readReplyPages(path, runId, progress, location, signal).finally(() => { delete location.textRead; });
       await location.textRead;
     }
+    if(location.historyRemoved) throw new WorkbenchError('disposition_changed');
     return { text: progress.text, revision: progress.revision };
   }
 
@@ -3666,6 +3695,10 @@ export class DesktopWorkbench {
     const snapshot = await this.request(`${path}?include_prompt=true&include_output=true`, 200, undefined, signal);
     const raw = object(snapshot.run);
     const scope = object(raw.scope);
+    if(snapshot.history_removed===true) {
+      this.snapshotRun(runId,location,snapshot);
+      throw new WorkbenchError('disposition_changed');
+    }
     const output = object(snapshot.output);
     const { target } = location;
     const last = snapshot.last_seq;

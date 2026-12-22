@@ -387,6 +387,10 @@ The optional trace_confirmation in a preview binds the deletion action to the re
 
 For a file category, use action delete_inputs with inputs_confirmation or delete_artifacts with artifacts_confirmation. Put the selected digest in confirmation and reuse the reviewed key and scope. Both actions require current retention authority and task ownership. The server binds the exact objects and run associations to the preview. A change in policy, scope, sharing, expiry or writer state can invalidate it. Each request commits one complete category or none. The changed count is the number of distinct files removed from access. Optional file_removals counts distinct storage objects over the selected runs, including earlier requests. Pending objects still consume storage quota. Refresh the preview for current acknowledgements.
 
+For delete_history or delete_audit use the distinct history_confirmation or audit_confirmation from the preview, with the same key and scope. Both require the owner and current retention administration rights. A manual history confirmation also covers eligible replay ranges. Each category is all-or-nothing. committed.changed counts histories or individual audit entries respectively. Audit removal includes the associated requests but leaves other records intact. categories.history.total counts remaining histories and can be smaller than runs.
+
+A RunSnapshot with history_removed true has a marker in place of any requested prompt and empty output text if requested. Discard cached replies and disable retry and branching from the removed content. The Run ID, execution state, billing data and cursor floor remain valid. A new event reader may need to recover from CURSOR_EXPIRED through the snapshot.
+
 Both task listing and search accept filter archived. Other filters, the unread total and ordinary outcome notifications exclude archived tasks. Outstanding approval and clarification alerts retain their independent access checks. A restored task keeps its previous read state.
 
 ## Task data export

@@ -1098,7 +1098,7 @@ async function taskCenter() {
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
-  let purged=false,removedInput=false,removedArtifact=false;
+  let purged=false,removedInput=false,removedArtifact=false,historyCleared=false,auditCleared=false;
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
@@ -1120,12 +1120,15 @@ async function taskCenter() {
       if(body.action==='preview') archiveKey=key;
       else {
         const token=body.action==='delete_inputs'?'d'.repeat(64):body.action==='delete_artifacts'?'e'.repeat(64):
+          body.action==='delete_history'?'a'.repeat(64):body.action==='delete_audit'?'f'.repeat(64):
           body.action==='delete_traces'?'b'.repeat(64):confirmation;
         if(key!==archiveKey||body.confirmation!==token||blocked)
           throw Error('wrong disposition confirmation');
         if(body.action==='delete_inputs') removedInput=true;
         else if(body.action==='delete_artifacts') removedArtifact=true;
         else if(body.action==='delete_traces') purged=true;
+        else if(body.action==='delete_history') historyCleared=true;
+        else if(body.action==='delete_audit') auditCleared=true;
         else {
           archived=body.action==='archive';
           if(++archiveAttempts===1) throw Error('lost receipt');
@@ -1136,13 +1139,15 @@ async function taskCenter() {
         ...(!removedInput&&!blocked?{inputs_confirmation:'d'.repeat(64)}:{}),
         ...(!removedArtifact&&!blocked?{artifacts_confirmation:'e'.repeat(64)}:{}),
         ...(removedInput?{file_removals:{pending:1,deleted:removedArtifact?1:0}}:{}),
+        ...(purged&&!blocked&&!historyCleared?{history_confirmation:'a'.repeat(64)}:{}),
+        ...(!blocked&&!auditCleared?{audit_confirmation:'f'.repeat(64)}:{}),
         ...(!purged&&!blocked&&body.action==='preview'?{trace_confirmation:'b'.repeat(64)}:{}),
         scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
         runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
         unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
           days:{inputs:7,history:90,traces:1,artifacts:8,reports:null,audit:30}},
-        categories:{inputs:{...empty,total:removedInput?0:1},history:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
-          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:empty,audit:empty}};
+        categories:{inputs:{...empty,total:removedInput?0:1},history:purged&&!blocked?{...empty,total:historyCleared?0:1}:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
+          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:empty,audit:{...empty,total:auditCleared?0:1}}};
     },
     runDiagnostic:async request=>{
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
@@ -1162,7 +1167,7 @@ async function taskCenter() {
       markers.push(id);
       return {ok:true,revision};
     },
-    readHarnessRun:async id=>id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',reply:'旧会话真实结果字段'}}
+    readHarnessRun:async id=>id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
       : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
         recovery:{canRerun:true,category:'model_rate_limit'}}},
     rerunHarnessRun:async (id,revision,key)=>{
@@ -1234,6 +1239,27 @@ async function taskCenter() {
   await until('trace receipt',()=>purged&&textIncludes('指令和最终回复已保留'));
   choose('旧会话任务');
   await until('reopen task',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('history available',()=>textIncludes('清理到期运行历史…'));
+  click('清理到期运行历史…');
+  await until('warn about history',()=>textIncludes('清理后不能重跑或创建分支'));
+  click('取消删除');
+  await until('cancel history',()=>!textIncludes('清理后不能重跑或创建分支'));
+  if(historyCleared) throw Error('history removed without confirmation');
+  click('清理到期运行历史…');
+  await until('history confirmation',()=>textIncludes('确认清理 1 条运行历史'));
+  click('确认清理 1 条运行历史');
+  await until('history receipt',()=>historyCleared&&textIncludes('已清理 1 条任务的指令与回复'));
+  choose('旧会话任务');
+  await until('removed history',()=>textIncludes('〔运行历史已清理〕')&&!textIncludes('旧会话真实结果字段'));
+  click('任务数据 · 导出、归档与清理');
+  await until('audit available',()=>textIncludes('清理到期审批与澄清审计…'));
+  click('清理到期审批与澄清审计…');
+  await until('audit confirmation',()=>textIncludes('确认清理 1 条审批与澄清审计'));
+  click('确认清理 1 条审批与澄清审计');
+  await until('audit receipt',()=>auditCleared&&textIncludes('已清理 1 条审批与澄清审计记录'));
+  choose('旧会话任务');
+  await until('reopen after audit',()=>textIncludes('任务数据 · 导出、归档与清理'));
   click('任务数据 · 导出、归档与清理');
   await until('personal archive confirmation',()=>textIncludes('确认归档 1 条任务'));
   click('确认归档 1 条任务');

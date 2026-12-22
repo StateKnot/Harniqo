@@ -487,14 +487,14 @@ export const validRetentionSettings=contractValidator<RetentionSettings>('Retent
 export const validRetentionChange=contractValidator<RetentionChange>('RetentionChange');
 
 export type DispositionCommand={scope:'run'|'session'} & (
-  {action:'preview';confirmation:null}|{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts';confirmation:string}
+  {action:'preview';confirmation:null}|{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit';confirmation:string}
 );
 export type DispositionImpact={
   organization_id:string;project_id:string;run_id:string;session_id:string;
   scope:DispositionCommand['scope'];confirmation:string;trace_confirmation?:string;
-  inputs_confirmation?:string;artifacts_confirmation?:string;
+  inputs_confirmation?:string;artifacts_confirmation?:string;history_confirmation?:string;audit_confirmation?:string;
   file_removals?:{pending:number;deleted:number};
-  committed:{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts';changed:number}|null;
+  committed:{action:'archive'|'restore'|'delete_traces'|'delete_inputs'|'delete_artifacts'|'delete_history'|'delete_audit';changed:number}|null;
   runs:number;archived:number;active_runs:number;uncertain_runs:number;pending_writers:number;
   unsettled_runs:number;managed_instances:number;branches:number;effective:RetentionPolicy;
   categories:Record<RetentionCategory,{total:number;linked:number;within_retention:number;retain_until:string|null}>;

@@ -94,7 +94,8 @@ async function snapshot(db: DB) {
 }
 
 // One physical connection for the entire cycle, no transaction across S3.
-export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false, expireFiles=false) {
+export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false, expireFiles=false,
+  content:{history:boolean;audit:boolean}={history:false,audit:false}) {
   return db.connection().execute(async conn=>{
     await conn.transaction().execute(requireAssetOwner);
     const lock=sql`hashtextextended('harniqo-site-maintenance',0)`;
@@ -107,7 +108,15 @@ export async function operate(db: DB, store: ObjectStore, apply: boolean, expire
       const gc=await sweepSite(conn,store,apply);
       const clear=apply&&expireTraces;
       const {rows}=await sql<{n:number}>`SELECT harniqo.expire_traces(${clear}) AS n`.execute(conn);
+      const historyEnabled=apply&&content.history;
+      const auditEnabled=apply&&content.audit;
+      const totals=await sql<{history:number;audit:number}>`SELECT
+        harniqo.expire_content('history',${historyEnabled}) AS history,
+        harniqo.expire_content('audit',${auditEnabled}) AS audit`.execute(conn);
+      const {history,audit}=totals.rows[0]!;
       return {...await snapshot(conn), checked, trace_enabled:Number(clear),
+        history_enabled:Number(historyEnabled),history_candidates:history,history_deleted:historyEnabled?history:0,
+        audit_enabled:Number(auditEnabled),audit_candidates:audit,audit_deleted:auditEnabled?audit:0,
         file_retention_enabled:Number(filesEnabled),file_candidates:files.rows[0]!.n,file_detached:filesEnabled?files.rows[0]!.n:0,
         trace_candidates:rows[0]!.n, trace_deleted:clear?rows[0]!.n:0, apply:Number(apply), expired:gc.expiredUploads,
         candidates:gc.eligibleObjects, deleted:gc.deletedObjects, failed_deletes:gc.failedDeletes, backlog:Number(gc.hasMore)};

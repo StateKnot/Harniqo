@@ -26,6 +26,7 @@ function Impact({data}:{data:DispositionImpact}) {
         })}</tbody>
       </table>
     </div>
+    {data.categories.history.total<data.runs&&<p>已清理 {data.runs-data.categories.history.total} 条任务的指令与回复。</p>}
     {data.file_removals&&<p>对象存储回执 · 待回收 {data.file_removals.pending} 个，已确认删除 {data.file_removals.deleted} 个。
       重新打开预览可查看最新状态。</p>}
     {effective.hold&&<p>组织或项目已暂停清理。</p>}
@@ -70,7 +71,10 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     if(result.committed) {
       setPreview(undefined);
       const category=removalCategory(result.committed.action);
-      const message=category&&category!=='traces'
+      const message=category==='history'
+        ?'已清理 '+result.committed.changed+' 条任务的指令与回复，执行状态和用量记录保留。'
+        :category==='audit'?'已清理 '+result.committed.changed+' 条审批与澄清审计记录。'
+        :category==='inputs'||category==='artifacts'
         ?'已移除 '+result.committed.changed+' 个'+labels[category]+'的访问入口。当前范围待回收 '+result.file_removals!.pending+
           ' 个，存储已确认删除 '+result.file_removals!.deleted+' 个。'
         :result.committed.action==='delete_traces'
@@ -131,6 +135,25 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
           确认归档 {data.runs-data.archived} 条任务</button>}
         {!!data.archived&&<button type="button" disabled={busy} onClick={()=>confirm('restore')}>恢复 {data.archived} 条任务</button>}
       </>}
+      {!retry&&(['history','audit'] as const).map(kind=>{
+        const count=data.categories[kind].total;
+        if(!count) return null;
+        const action=kind==='history'?'delete_history':'delete_audit';
+        const name=kind==='history'?'运行历史':'审批与澄清审计';
+        if(!reviewedConfirmation(data,action)) return <p key={kind}>{name}暂不能清理。请核对权限、保留期限和工作区状态。
+          {kind==='history'?'关联分支、重跑、报告或未到期的轨迹会阻止清理。':'尚未处理的请求会阻止清理。'}</p>;
+        return <div key={kind}>
+          {deleting===action?<div role="group" aria-label={'确认清理'+name}>
+            <p>{data.scope==='session'?'整个会话':'当前任务'}将清理 {count} 条{name}。此操作不可撤销。
+              {kind==='history'?<>将移除原指令、最终回复和 {data.categories.traces.total} 条任务的回放事件。
+                清理后不能重跑或创建分支。保留执行状态、费用、文件和独立审计记录。</>
+              :'将移除审批摘要、澄清问题、答复和操作明细，无法再从平台导出。执行状态和结算记录保留。'}
+              已保存的副本、原生工作区和备份不受影响。</p>
+            <button type="button" disabled={busy} onClick={()=>setDeleting(undefined)}>取消删除</button>
+            <button type="button" disabled={busy} onClick={()=>confirm(action)}>确认清理 {count} 条{name}</button>
+          </div>:<button type="button" disabled={busy} onClick={()=>setDeleting(action)}>清理到期{name}…</button>}
+        </div>;
+      })}
       {!retry&&(['inputs','artifacts'] as const).map(kind=>{
         const count=data.categories[kind].total;
         if(!count) return null;
@@ -149,7 +172,7 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
           </div>:<button type="button" disabled={busy} onClick={()=>setDeleting(action)}>清理到期{name}…</button>}
         </div>;
       })}
-      {retry&&removalCategory(retry)&&retry!=='delete_traces'&&<p>将重试已确认的{retry==='delete_inputs'?'输入文件':'产物'}清理请求，范围不变。</p>}
+      {retry&&removalCategory(retry)&&retry!=='delete_traces'&&<p>将重试已确认的{labels[removalCategory(retry)!]}清理请求，范围不变。</p>}
       {!data.trace_confirmation&&data.categories.traces.total>0&&<p>暂不能删除轨迹。需要保留管理权限、所有轨迹到期、
         工作区执行和结算完成、事件和最终回复完整，且无暂停要求或关联报告。</p>}
       {reviewedConfirmation(data,'delete_traces')&&!retry&&<>

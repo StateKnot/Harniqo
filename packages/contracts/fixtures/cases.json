@@ -15085,6 +15085,194 @@
         }
       },
       "expected_keyword": "minimum"
+    },
+    {
+      "id": "disposition-delete-history",
+      "schema": "DispositionCommand",
+      "valid": true,
+      "instance": {
+        "action": "delete_history",
+        "scope": "run",
+        "confirmation": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "id": "disposition-delete-history-unconfirmed",
+      "schema": "DispositionCommand",
+      "valid": false,
+      "instance": {
+        "action": "delete_history",
+        "scope": "run",
+        "confirmation": null
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "disposition-delete-audit",
+      "schema": "DispositionCommand",
+      "valid": true,
+      "instance": {
+        "action": "delete_audit",
+        "scope": "run",
+        "confirmation": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "id": "disposition-delete-audit-unconfirmed",
+      "schema": "DispositionCommand",
+      "valid": false,
+      "instance": {
+        "action": "delete_audit",
+        "scope": "run",
+        "confirmation": null
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "disposition-history-consent",
+      "schema": "DispositionImpact",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "run_id": "00000000-0000-4000-8000-000000000003",
+        "session_id": "00000000-0000-4000-8000-000000000004",
+        "scope": "session",
+        "confirmation": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "committed": null,
+        "runs": 1,
+        "archived": 0,
+        "active_runs": 1,
+        "uncertain_runs": 0,
+        "pending_writers": 1,
+        "unsettled_runs": 1,
+        "managed_instances": 1,
+        "branches": 0,
+        "effective": {
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "categories": {
+          "inputs": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "history": {
+            "total": 1,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "traces": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "artifacts": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "reports": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "audit": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          }
+        },
+        "history_confirmation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "audit_confirmation": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "id": "disposition-audit-invalid",
+      "schema": "DispositionImpact",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "run_id": "00000000-0000-4000-8000-000000000003",
+        "session_id": "00000000-0000-4000-8000-000000000004",
+        "scope": "session",
+        "confirmation": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "committed": null,
+        "runs": 1,
+        "archived": 0,
+        "active_runs": 1,
+        "uncertain_runs": 0,
+        "pending_writers": 1,
+        "unsettled_runs": 1,
+        "managed_instances": 1,
+        "branches": 0,
+        "effective": {
+          "days": {
+            "inputs": null,
+            "history": null,
+            "traces": null,
+            "artifacts": null,
+            "reports": null,
+            "audit": null
+          },
+          "hold": false
+        },
+        "categories": {
+          "inputs": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "history": {
+            "total": 1,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "traces": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "artifacts": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "reports": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          },
+          "audit": {
+            "total": 0,
+            "linked": 0,
+            "within_retention": 0,
+            "retain_until": null
+          }
+        },
+        "audit_confirmation": 12
+      },
+      "expected_keyword": "type"
     }
   ]
 }

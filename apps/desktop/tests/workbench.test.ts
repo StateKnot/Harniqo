@@ -333,6 +333,7 @@ function completedSnapshot(last = 5, runRevision = 6) {
 async function replyRecoveryFixture(options: {
   last?: number;
   expiredAfter?: number;
+  removed?: () => boolean;
   singleEventPages?: boolean;
   expiredResponse?: () => Response;
   outputResponse?: () => Response;
@@ -358,6 +359,8 @@ async function replyRecoveryFixture(options: {
     }], next_cursor: null });
     if (url.pathname.endsWith(`/runs/${run}`)) {
       assert.equal(url.searchParams.get('include_prompt'), 'true');
+      if(options.removed?.()) return Response.json({...completedSnapshot(last,7),history_removed:true,
+        prompt:'〔运行历史已清理〕',events_pruned_through:last});
       if (url.searchParams.get('include_output') !== 'true') return Response.json(completedSnapshot(last));
       calls.output++;
       assert.equal(calls.output, 1, 'one read must never loop through output snapshots');
@@ -380,6 +383,22 @@ async function replyRecoveryFixture(options: {
   assert.equal((await workspace.history(deployment, undefined)).ok, true);
   return { workspace, calls };
 }
+
+test('history removal discards cached replies and ignores late stale snapshots',async()=>{
+  let removed=false;
+  const {workspace,calls}=await replyRecoveryFixture({removed:()=>removed});
+  const before=await workspace.read(run);
+  assert.ok(before.ok&&before.run.reply==='original complete reply');
+  for(const flag of [true,false]) {
+    removed=flag;
+    const after=await workspace.read(run);
+    assert.ok(after.ok&&after.run.historyRemoved&&!after.run.reply&&!after.run.recovery);
+    assert.equal(after.run.prompt,'〔运行历史已清理〕');
+    if(removed) assert.deepEqual(await workspace.follow(run,crypto.randomUUID()),after);
+  }
+  assert.deepEqual(calls,{output:1,events:[0]});
+  workspace.close();
+});
 
 test('expired history replaces partial text with one complete snapshot and caches the recovered cursor', async () => {
   for (const expiredAfter of [0, 4]) {
@@ -1389,6 +1408,10 @@ test('personal task archive requires the reviewed session and key, retries uncer
     calls++;
     if(revoked) return new Response(null,{status:403});
     if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
+    const {action}=JSON.parse(String(init?.body));
+    if(action==='delete_history'||action==='delete_audit')
+      return Response.json({...data,categories:{...data.categories,[action.slice(7)]:empty,traces:empty},
+        committed:{action,changed:action==='delete_history'?2:1}});
     if(JSON.parse(String(init?.body)).action==='delete_inputs')
       return Response.json({...data,categories:{...data.categories,inputs:empty},file_removals:{pending:1,deleted:0},
         committed:{action:'delete_inputs',changed:1}});
@@ -1431,6 +1454,17 @@ test('personal task archive requires the reviewed session and key, retries uncer
   assert.equal((await client.taskDisposition(run,key,{...trace,confirmation})).ok,false);
   assert.ok((await client.taskDisposition(run,key,trace)).ok);
   assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
+  const history={scope:'session',action:'delete_history',confirmation:'e'.repeat(64)};
+  const audit={scope:'session',action:'delete_audit',confirmation:'c'.repeat(64)};
+  Object.assign(data,{history_confirmation:history.confirmation,audit_confirmation:audit.confirmation});
+  Object.assign(data.effective.days,{audit:1});
+  data.categories.audit={...empty,total:1};
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...history,confirmation:audit.confirmation})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,history)).ok);
+  assert.equal((await client.taskDisposition(run,key,audit)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.ok((await client.taskDisposition(run,key,audit)).ok);
   data.session_id=otherSession;
   assert.deepEqual(await client.taskDisposition(run,key,preview),{ok:false,error:'invalid_workbench_response'});
   data.session_id=firstSession;
