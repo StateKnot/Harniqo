@@ -1,0 +1,53 @@
+// Called from the HTTPS workbench integration test in a fresh process for each phase.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { setDefaultCACertificates } from 'node:tls';
+import { DesktopWorkbench } from '../src/main/workbench';
+
+async function main() {
+  let input = '';
+  for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
+  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected } = JSON.parse(input);
+  setDefaultCACertificates([readFileSync(certPath)]);
+  const origin = 'https://127.0.0.1:10073';
+  const client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
+    {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
+    {dir, origin, issuer, clientId, subject: 'authorized'});
+  try {
+    const page = await client.list();
+    assert.ok(page.ok, page.ok ? '' : page.error);
+    const target = page.deployments.find(item => item.sessionId === sessionId);
+    assert.ok(target);
+    const { id, pendingTicket } = target;
+    if (key) {
+      assert.equal(pendingTicket, undefined);
+      const files = await client.chooseFiles(id, async () => [join(dir, 'input.txt')]);
+      assert.ok(files.ok, files.ok ? '' : files.error);
+      const result = await client.start(id, prompt, key, files.files.map(file => file.handle), sessionId,
+        false, ['clarification']);
+      assert.deepEqual(result, {ok:false, error:'business_unavailable'});
+      return;
+    }
+    assert.equal(target.canSubmit, false);
+    assert.ok(pendingTicket);
+    const restored = await client.recoverSubmission(id, pendingTicket, false, async () => assert.fail('unexpected dismissal'));
+    assert.ok(restored.ok, restored.ok ? '' : restored.error);
+    assert.ok('item' in restored);
+    assert.equal(restored.item.id, expected.id);
+    assert.equal(restored.item.sessionId, sessionId);
+    assert.equal(restored.item.promptPreview, prompt);
+    const observed = await client.follow(restored.item.id, randomUUID());
+    assert.ok(observed.ok, observed.ok ? '' : observed.error);
+    assert.equal(observed.run.state, 'succeeded');
+    assert.equal(observed.run.reply, expected.reply);
+    const refreshed = await client.list();
+    assert.ok(refreshed.ok && refreshed.deployments.some(item => item.id === id &&
+      !item.pendingTicket && !item.recoveryUnavailable));
+  } finally {
+    client.close();
+  }
+}
+
+void main().catch(error => { console.error(error); process.exitCode = 1; });

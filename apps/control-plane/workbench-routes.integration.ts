@@ -631,6 +631,18 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal(starts,0);
       assert.partialDeepStrictEqual(await (await http(readableList,bearer)).json(),{deployments:[{can_upload:true}]});
     }
+    const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
+    const desktopDir = join(temp, 'desktop-profile');
+    async function desktopPhase(phase: {key: string} | {expected: {id: string; reply: string}}) {
+      const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
+      const child = spawn(process.execPath, [file], {
+        stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
+      });
+      child.stdin.end(JSON.stringify({dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
+        sessionId, prompt: submission.prompt, ...phase}));
+      const [code] = await once(child, 'close');
+      assert.equal(code, 0, 'desktop receipt process failed');
+    }
     const key = randomUUID();
     assert.equal((await http(sessionPath + '/runs', denied, submission, key)).status, 403);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${randomUUID()}`.execute(owner);
@@ -644,11 +656,21 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     let recovered: unknown;
     if (!liveCredentials) {
       dropSubmission = key;
-      await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
+      if (desktopRecovery) {
+        await mkdir(desktopDir, {mode: 0o700});
+        await writeFile(join(desktopDir,'input.txt'), inputBytes);
+        await desktopPhase({key});
+      } else await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
       assert.equal(dropSubmission, undefined);
       const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
       assert.equal(lookup.status, 200);
       recovered = await lookup.json();
+      if (desktopRecovery) {
+        // Reproduce the same POST with the immutable snapshot uploaded by the desktop.
+        const {rows} = await sql<{input_snapshot_id:string}>`SELECT input_snapshot_id FROM harniqo.runs
+          WHERE id = ${(recovered as {run_id:string}).run_id}`.execute(owner);
+        submission.input_snapshot_id = rows[0]!.input_snapshot_id;
+      }
     }
     const accepted = await http(sessionPath + '/runs', bearer, submission, key);
     const receipt = await accepted.json() as { run_id?: string; command_id?: string; code?: string };
@@ -1203,6 +1225,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     // A page stays readable with no live worker lease and without submit permission.
     await sql`UPDATE harniqo.project_memberships SET can_submit = false
       WHERE principal_id = ${principalId}::uuid`.execute(owner);
+    // Read-only access still permits recovery of the caller's own receipt, never a replay.
+    assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 403);
     const firstTasks=await (await http(taskUrl+'?limit=2',bearer)).json() as typeof tasks;
     assert.deepEqual(firstTasks.items.map(t=>t.id),[receipt.run_id,sameTimeHighId]);
     const lastTasks=await (await http(taskUrl+'?limit=2&cursor='+firstTasks.next_cursor,bearer)).json() as typeof tasks;
@@ -1288,6 +1312,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal(tail.status, 200);
     assert.deepEqual(await tail.json(), { run_id: receipt.run_id, events: [], next_after: outputSnapshot.last_seq, has_more: false });
     assert.equal((await http(expiredPath, otherPrincipal)).status, 404, 'retention metadata must not disclose another principal Run');
+    if (desktopRecovery) {
+      await desktopPhase({expected: {id: receipt.run_id, reply: fixtureReply}});
+      assert.equal(starts, 1);
+      console.log(JSON.stringify({scope:'desktop receipt recovery',processes:2,readOnly:true,pruned:true,starts}));
+    }
+    assert.equal((await http(sessionPath + '/run-submissions:lookup', otherPrincipal, undefined, key)).status, 404);
+    const readOnlyReceipt = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
+    assert.equal(readOnlyReceipt.status, 200);
+    assert.deepEqual(await readOnlyReceipt.json(), receipt);
     const revocableStream = await openEventProbe(streamUrl, bearer, String(outputSnapshot.last_seq));
     const shortSession = await jwt('authorized', 'Bearer', '3 seconds');
     const expiringStream = await openEventProbe(streamUrl, shortSession, String(outputSnapshot.last_seq));
@@ -1298,6 +1331,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const revokedAt = performance.now();
     await revocableStream.expectClosed();
     assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
+    assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 403);
     assert.equal((await http(streamPath, bearer)).status, 403);
     assert.equal((await http(usagePath, bearer)).status, 403);
     assert.equal((await http(budgetPath, bearer)).status, 403);

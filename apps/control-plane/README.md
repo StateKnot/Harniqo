@@ -78,6 +78,15 @@ HTTP 仅用于无凭据的公开发现。OIDC issuer 仍要求 HTTPS，后续登
 
 接口集成验证使用一次性 PostgreSQL（数据库名 `harniqo_workbench_route_test`）及临时 HTTPS 测试身份提供方。通过私有环境变量 `HARNIQO_TEST_POSTGRES_URL` 提供本机回环数据库 URL，设置 `HARNIQO_TEST_HARBOR_PYTHON` 指向[固定版本的 Harbor 环境](../runner/evaluation/README.md)中的 Python 绝对路径后运行 `pnpm --filter @harniqo/control-plane test:workbench-routes`。
 
+项目成员降为只读后，可按原会话和指令键查询本人已提交的回执。重新提交仍要求发送权限。另一个成员使用同一键无法取回原提交人的回执，失去读取权限后查询返回 403。
+
+从仓库根目录运行以下命令可加入桌面进程重启、附件与历史恢复验证。沿用上文的一次性数据库及 Harbor 环境。两个进程各自使用编译后的桌面业务代码。测试使用受控执行端，不启动 Electron 窗口。
+
+```sh
+apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
+HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.integration.ts
+```
+
 ## 后台 Hermes Worker
 
 使用独立的 `harniqo_worker` 数据库登录角色运行 Worker。将它的连接字符串保存到权限为 `0600` 的文件，设置 `HARNIQO_WORKER_DATABASE_URL_FILE`。直连 Worker 还需设置 `HARNIQO_WORKBENCH_FILE`，读取与同一控制面一致的 `platform` 对象（可单独导出仅含此字段的只读 JSON）。配置变更后同步重启 Worker。缺少平台信息时不启动。Worker 配置文件由管理员维护，通过 `HARNIQO_WORKER_FILE` 指定，包含 `targets` 数组、`concurrency`（1–8）和 `pollIntervalMs`（100–60000）。

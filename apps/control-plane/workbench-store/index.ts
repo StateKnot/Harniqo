@@ -385,7 +385,9 @@ export function lookupRunSubmission(
   db: Db, scope: ProjectPrincipal, sessionId: string, key: string,
 ): Promise<AcceptedRun> {
   return inScope(db, scope, async (tx) => {
-    await checkMembership(tx, scope, true);
+    // A former submitter may still read their own history. Replaying a POST
+    // stays behind the separate submit checks in acceptRun.
+    await checkMembership(tx, scope, false);
     const existing = await findCommand(tx, scope, key);
     if (!existing || existing.session_id !== sessionId.toLowerCase()) throw new RunStoreError('NOT_FOUND');
     const { sha256: _hash, session_id: _session, ...receipt } = existing;

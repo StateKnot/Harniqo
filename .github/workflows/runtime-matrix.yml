@@ -3,9 +3,9 @@ name: Multi-Harness contract and fault regression
 on:
   push:
     branches: [main]
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'apps/desktop/scripts/**', 'apps/desktop/src/main/update*', 'deploy/private/bundle.py', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'apps/desktop/scripts/**', 'apps/desktop/src/main/update*', 'apps/desktop/src/main/workbench.ts', 'apps/desktop/src/main/submission-cursor.ts', 'apps/desktop/tests/receipt-process.ts', 'deploy/private/bundle.py', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   pull_request:
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'apps/desktop/scripts/**', 'apps/desktop/src/main/update*', 'deploy/private/bundle.py', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'apps/desktop/scripts/**', 'apps/desktop/src/main/update*', 'apps/desktop/src/main/workbench.ts', 'apps/desktop/src/main/submission-cursor.ts', 'apps/desktop/tests/receipt-process.ts', 'deploy/private/bundle.py', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   workflow_dispatch:
 
 permissions:
@@ -59,4 +59,7 @@ jobs:
         if: "!cancelled() && steps.install.outcome == 'success'"
         env:
           HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10088/harniqo_workbench_route_test
-        run: node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts
+          HARNIQO_TEST_DESKTOP_RECOVERY: '1'
+        run: |
+          apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
+          node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts
