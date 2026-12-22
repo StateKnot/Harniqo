@@ -49,6 +49,24 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   await registerFixture(env.ownerUrl,{harness_release_id:b.harnessReleaseId,adapter_release_id:randomUUID(),
     image_digest:harness==='octop'?'sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7':harness==='opencode'?'sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c':'sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad'},'external' in options && options.external?'external':'dedicated',
     [organizationId,projectId,sid,b.deploymentRevisionId],harness);
+  const caps=await (await env.http('/v1/organizations/'+organizationId+'/projects/'+projectId+'/sessions/'+sid+'/capabilities',env.bearer)).json() as {
+    release:{features:{tool_approval:{status:string}}};disabled_by_policy?:string[];required_capabilities:string[];missing:string[]};
+  assert.equal(caps.release.features.tool_approval.status,'supported');
+  assert.equal(caps.disabled_by_policy?.includes('tool_approval')??false,!approval,'show the deployment approval policy before submit');
+  assert.equal(caps.required_capabilities.includes('tool_approval'),approval);
+  // Octop output approvals require file transport, advertised only after the Worker connects.
+  const needsFiles=harness==='octop' && approval;
+  assert.equal(caps.required_capabilities.includes('files'),needsFiles);
+  assert.deepEqual(caps.missing,needsFiles?['files']:[]);
+  if (needsFiles) {
+    const denied=await env.http('/v1/organizations/'+organizationId+'/projects/'+projectId+'/sessions/'+sid+'/runs',
+      env.bearer,{prompt:'before file transport',deployment_revision_id:b.deploymentRevisionId,
+        configuration_revision_id:b.configurationRevisionId,input_snapshot_id:b.inputSnapshotId,
+        budget_policy_id:b.budgetPolicyId,required_capabilities:[]},randomUUID());
+    assert.equal(denied.status,422);
+    assert.partialDeepStrictEqual(await denied.json(),{code:'CAPABILITY_UNSUPPORTED'});
+  }
+  console.info(JSON.stringify({scope:'M4-01 approval policy',harness,approval,beforeWorker:caps.missing,external:'external' in options && !!options.external}));
 }
 
 export async function respondToOutput(env:DedicatedEnvironment,path:string,run_id:string,n:number,deadline:number,decisions:unknown[]) {

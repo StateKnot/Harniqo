@@ -65,6 +65,9 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
     const sessions=path+'/sessions/'+sid;
     const deployments=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
     assert.equal(deployments.deployments.find(d=>d.id===deployment)?.harness,'octop');
+    const caps=await (await http(sessions+'/capabilities',bearer)).json() as {missing:string[];required_capabilities:string[]};
+    assert.equal(caps.required_capabilities.includes('files'),approval);
+    assert.deepEqual(caps.missing,[]);
     const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
       input_snapshot_id:b.inputSnapshotId as string,budget_policy_id:b.budgetPolicyId};
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());

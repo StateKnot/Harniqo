@@ -61,12 +61,13 @@ const fixtureRelease:RuntimeRelease={
   adapter_release_id:option.adapter_release_id,adapter_version:'fixture-a1',image_digest:option.image_digest,
   harness_source:'https://example.invalid/h',adapter_source:'https://example.invalid/a',image_source:'https://example.invalid/i',
   license:'MIT',stage:'preview',configuration_schema:'ConfigurationOption',profile:'workspace_vm',integration_mode:'managed_native',
-  stop_guarantee:'logical_turn',features:{mcp_tools:yes,workspace_memory:yes,new_session:yes,files:yes,reliable_stop:yes,tool_approval:unknown,usage:unknown,
+  stop_guarantee:'logical_turn',features:{mcp_tools:yes,workspace_memory:yes,new_session:yes,files:yes,reliable_stop:yes,tool_approval:yes,usage:unknown,
     event_history:unknown,artifacts:unknown,identity_attribution:unknown,native_resume:unknown,checkpoint_resume:unknown,
     clarification:unknown,branching:unknown,model_configuration:unknown},
   evidence:[{id:proofId,suite:'fixture-suite',report_sha256:'f'.repeat(64),tested_at:'2026-10-01T00:00:00Z',
-    passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools']}],
+    passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools','tool_approval']}],
 };
+let approvalDisabled=false;
 let pendingConsent=false;
 let personalGrant:string|null=null;
 const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
@@ -82,7 +83,7 @@ const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 
   readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
     mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],
     ...(pendingConsent || personalGrant ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:personalGrant}]} : {}),
-    missing:pendingConsent ? ['mcp_tools'] : [],disabled_by_policy:['clarification']}}),
+    missing:pendingConsent ? ['mcp_tools'] : [],disabled_by_policy:approvalDisabled?['clarification','tool_approval']:['clarification']}}),
   listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
   listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
   listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
@@ -662,6 +663,21 @@ async function interruptedUpload() {
   if (!note?.checked || !note.disabled || !textIncludes('当前工作区保留笔记')) throw Error('memory policy missing');
   const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');
   if (!blocked?.querySelector('input')?.disabled) throw Error('disabled tool advertised for submission');
+  const requirement=(name:string)=>Array.from(root.querySelectorAll('.runtime-checks label'))
+    .find(node=>node.textContent?.startsWith(name))!.querySelector('input')!;
+  requirement('工具审批').click();
+  await until('require supported approval',()=>requirement('工具审批').checked && enabled('下发指令'));
+  approvalDisabled=true;
+  click('刷新能力');
+  await until('deployment overrides version',()=>textIncludes('工具审批（部署已禁用）') && requirement('工具审批').checked
+    && textIncludes('未满足「工具审批」') && textIncludes('请切换到已启用这些能力的部署') && !enabled('下发指令'));
+  requirement('工具审批').click();
+  await until('explicitly remove requirement',()=>requirement('工具审批').disabled && !requirement('工具审批').checked
+    && enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  requirement('用量归属').click();
+  await until('unknown capability blocked',()=>textIncludes('未满足「用量归属」') && !enabled('下发指令'));
+  requirement('用量归属').click();
+  await until('explicitly remove unknown requirement',()=>enabled('下发指令'));
   const strong=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='强停止')!.querySelector('input')!;
   strong.click();
   await until('logical stop insufficient',()=>!enabled('下发指令') && textIncludes('未满足「强停止」'));

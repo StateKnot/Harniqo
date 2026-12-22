@@ -27,7 +27,7 @@ function Release({item}: {item:RuntimeRelease}) {
       <dt>配置 Schema</dt><dd>{item.configuration_schema}</dd>
       <dt>停止保证</dt><dd>{guarantees[item.stop_guarantee]}</dd>
     </dl>
-    <table><thead><tr><th>能力</th><th>状态</th><th>测试证据与限制</th></tr></thead>
+    <table><thead><tr><th>能力</th><th>版本支持状态</th><th>测试证据与限制</th></tr></thead>
       <tbody>{(Object.keys(item.features) as Array<keyof RuntimeRelease['features']>).map(key=>{
         const feature=item.features[key]!;
         return <tr key={key}><th scope="row">{names[key]}</th><td>{states[feature.status]}</td>
@@ -127,6 +127,9 @@ export function CapabilityChecks({checks,disabled,message}:{
   const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
   const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
   const needsConsent=grants?.some(a=>!a.grant_id);
+  const guidance=needsConsent ? '请先完成上方工具授权。'
+    : missing.some(key=>blocked.has(key)) ? '请切换到已启用这些能力的部署，或联系管理员核对部署配置。'
+    : '请选择其他部署，或联系管理员核对版本和测试证据。';
   return <fieldset className="runtime-checks" disabled={disabled||checks.busy}>
     <legend>本次任务必需能力</legend>
     {checks.consentMessage && <p role="status">{checks.consentMessage}</p>}
@@ -149,7 +152,7 @@ export function CapabilityChecks({checks,disabled,message}:{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
         }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
-      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{needsConsent ? '请先完成上方工具授权。' : '请选择其他部署，或联系管理员核对版本和测试证据。'}</p>}
+      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{guidance}</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>
   </fieldset>;

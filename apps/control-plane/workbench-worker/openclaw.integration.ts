@@ -58,7 +58,11 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
     const request={deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
       input_snapshot_id:b.inputSnapshotId,budget_policy_id:b.budgetPolicyId,prompt:'test'};
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
-    if (!approval) assert.equal((await send('require approval',['tool_approval'])).status,422);
+    if (!approval) {
+      const rejected=await send('require approval',['tool_approval']);
+      assert.equal(rejected.status,422);
+      assert.partialDeepStrictEqual(await rejected.json(),{code:'CAPABILITY_UNSUPPORTED'});
+    }
     for (const n of [1,2]) {
       gateway.lose=!approval && n===1;
       const response=await send('第'+n+'轮',n===1?['new_session']:['native_resume']);
