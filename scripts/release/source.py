@@ -14,7 +14,9 @@ import tempfile
 
 REQUIRED = {'LICENSE', 'README.md', '.node-version', 'package.json', 'pnpm-lock.yaml',
             'pnpm-workspace.yaml', 'deploy/private/notices/index.json', 'CONTRIBUTING.md', 'SECURITY.md',
-            'scripts/release/restore.sh'}
+            'scripts/release/restore.sh', 'THIRD_PARTY_NOTICES.md', 'deploy/qualification/octop/acp-upstream-LICENSE',
+            'deploy/private/notices/abstract-logging.LICENSE', 'deploy/private/notices/aws-sdk.LICENSE',
+            'deploy/private/notices/fastmcp.LICENSE', 'deploy/private/notices/tokenizers.LICENSE'}
 DENIED = {'.git', '.private', '.state', '.ssh', '.aws', '.venv', 'node_modules', '__pycache__'}
 PATTERNS = {
     'private-key': re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'),

@@ -63,4 +63,4 @@ Harniqo 读作「哈尼科」，取意于 Harness 与 IQ。建议仓库名 `harn
 
 2026-10-29 对 GitHub 仓库名称及公开搜索进行了重名初筛，未发现明显同名软件项目；域名、包名与商标尚未核验或注册。当前文档采用此项目名。
 
-正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)。项目采用 **MIT** 许可证；第三方依赖、数据和集成运行时分别遵循各自许可。镜像存放规范见 [images](images/README.md)。
+正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)。项目采用 **MIT** 许可证；第三方依赖、数据和集成运行时分别遵循各自许可，见[源码包第三方声明](THIRD_PARTY_NOTICES.md)。镜像存放规范见 [images](images/README.md)。
