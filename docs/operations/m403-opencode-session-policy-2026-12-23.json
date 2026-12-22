@@ -1,0 +1,105 @@
+{
+  "task": "M4-03",
+  "criteria": [
+    "AC-05",
+    "AC-10",
+    "AC-15"
+  ],
+  "date": "2026-12-23",
+  "source": "bb1bed28db19e70fe6fb086cabe78498c99404fd",
+  "phase": "集中验收",
+  "scope": "OpenCode 会话配置和审批结果复核、工作台失败分类及桌面提示的本机子项",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, PostgreSQL 17.11, HTTPS/JWT, Worker, mTLS Connector, SQLite, OpenCode Adapter，受控 HTTP Server",
+  "reproduced": [
+    "会话模型、工具权限或工作目录在提交后被修改，回复仍带原模型和路径时，原逻辑呈现成功。",
+    "原生历史报告成功的越界读取、未经许可写入或编辑，以及一次性许可与实际写入内容不符时，原逻辑仍可能接受最终答复。"
+  ],
+  "checks": [
+    "控制面、连接器、桌面主进程、渲染进程和测试类型通过。OpenCode 24 项串行回归通过，覆盖历史和权限变更、审批前复查、完成时核对操作与确认记录、失败后重开、拒绝未确认的写入和编辑。",
+    "工作台 HTTPS 集成验证托管、外部和审批三种配置。各自提交两轮，复用一个原生会话。拒绝写入后没有产物，一次允许后读回内容一致，其他身份下载返回 403。八个失败样例分别核对任务详情、终态事件、无敏感标记、产物列表为空。额外的编辑拦截分支由专项测试覆盖。",
+    "桌面主进程授权诊断及隐藏 Electron 测试通过。刷新诊断分别呈现原生鉴权、模型鉴权、模型不符、文件权限和限流提示，未触发重跑或生成诊断包。初次界面回归发现测试按钮辅助函数不在作用域内，调整后复验通过。Vite 仍提示存在大于 500 kB 的分块。"
+  ],
+  "observations": [
+    {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": false,
+      "fault": "native_authorization",
+      "reason": "native_authorization",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": false,
+      "fault": "model_mismatch",
+      "reason": "model_mismatch",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": false,
+      "fault": "session_model",
+      "reason": "model_mismatch",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": true,
+      "approval": false,
+      "fault": "native_authorization",
+      "reason": "native_authorization",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": true,
+      "approval": false,
+      "fault": "model_mismatch",
+      "reason": "model_mismatch",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": true,
+      "approval": false,
+      "fault": "external_read",
+      "reason": "file_boundary",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": true,
+      "fault": "model_authorization",
+      "reason": "model_authorization",
+      "artifacts": 0
+    },
+    {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": true,
+      "fault": "file_boundary",
+      "reason": "file_boundary",
+      "artifacts": 0
+    }
+  ],
+  "limitations": [
+    "未在指定服务器部署。固定 OpenCode 1.19.5 真实服务、获准模型、安装版客户端、原生文件操作和宿主停止仍待验。",
+    "检查覆盖可观测的会话和工具记录，不能撤销服务已经执行的操作。生产环境仍依赖原生权限和宿主隔离。"
+  ],
+  "logs_sha256": {
+    "m403-integrity-edit-red.log": "3e2fafb8adb7b090ba2fa21d2f110cce467e337bb02fece21486b1ead144a6ab",
+    "m403-integrity-main.log": "533f21cf5221c36bb79ae92068178f50d55b483979b949a44662d24ce54a5bd1",
+    "m403-integrity-red.log": "a3851a12a20532d4ec53fcb5d8e70f026925501e9ad2d32113106cffe4844290",
+    "m403-integrity-renderer-final.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m403-integrity-renderer.log": "9da63ca2109cb5d8362ae8e247551b12bc394d162f2d8f652b32573e891179f4",
+    "m403-integrity-route.log": "28f2c9002e9da1ae3cc1cffddd391d0b48cb7300fb8b876901b0646c03e0f0a2",
+    "m403-integrity-types-all.log": "766767b2644deada264d3d93bbf2fd56112383501b3cb03926eab060d5218fea",
+    "m403-integrity-types-verified.log": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "m403-integrity-verified.log": "9c4c1ed0fbe91c16ff4ad2ce33f3095f89741487fb99ea7e2e018828d4df932a"
+  }
+}
