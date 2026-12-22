@@ -38,7 +38,11 @@ Environment=HARNIQO_DISCOVERY_FILE=/etc/harniqo/discovery.json
 
 从客户端访问控制面 `GET /v1/auth/discovery`，核对 HTTP 200 和返回的 `issuer`、`client_id`。这个结果验证控制面已发布配置。[控制面启动说明](../../apps/control-plane/README.md)
 
-在桌面填入 HTTP 或 HTTPS 控制面地址，点击「测试连接」。通过 HTTP 连接时，再填入管理员单独提供的 HTTPS issuer 和公开客户端 ID。桌面核对两项后，用 `openid profile` 发起登录。通过受信 HTTPS 控制面连接时，直接使用发布的配置。点击「在浏览器登录」并核对桌面确认框中的身份服务，在浏览器完成登录后返回桌面查看结果。当前账号状态保存在当次桌面会话，「退出此客户端」清除本机状态。[原生应用浏览器登录规范](https://datatracker.ietf.org/doc/html/rfc8252#section-4.1)
+在桌面填入 HTTP 或 HTTPS 控制面地址，点击「测试连接」。通过 HTTP 连接时，再填入管理员单独提供的 HTTPS issuer 和公开客户端 ID。桌面核对两项后，用 `openid profile` 发起登录。通过受信 HTTPS 控制面连接时，直接使用发布的配置。点击「在浏览器登录」并核对桌面确认框中的身份服务，在浏览器完成登录后返回桌面查看结果。身份服务返回刷新令牌时，客户端会在到期前自动续期。未提供刷新令牌或续期失败时，需要重新登录。
+
+系统凭据库可用时，可在登录确认框选择「在此设备记住登录」。默认不勾选。主进程只将续期所需的信息经系统加密落盘，访问令牌只在内存中使用。Linux 仅支持可用的 libsecret 或 KWallet 后端。再次连接同一控制面和业务地址，核对身份服务、客户端 ID 和权限范围后，可以选择继续原账号或换账号。恢复时先申请新令牌，无法恢复时回到浏览器登录。
+
+「退出此客户端」停止本地订阅并移除该登录的保存记录。客户端会向身份服务声明的 HTTPS 撤销端点提交刷新令牌和访问令牌。未提供端点或提交失败时界面会提示仅本地退出。远端浏览器会话仍由身份服务管理。控制面本地验证签名 JWT，身份服务接受撤销请求后已签发的 JWT 仍可能在有效期内通过验签。需要立即停止访问时，请同时禁用控制面身份映射或撤销成员权限，参见[访问控制](../../apps/control-plane/workbench-access/README.md)。[原生应用浏览器登录规范](https://datatracker.ietf.org/doc/html/rfc8252#section-4.1)
 
 在具备 Docker、Chrome 和已打包桌面的开发机上，可以通过真实 Keycloak 和隔离浏览器运行两条连接路径。
 

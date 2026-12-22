@@ -33,7 +33,8 @@ const loginErrors: Record<LoginError, string> = {
 };
 
 type LoginState =
-  | { status: 'signing_in' | 'signed_out' }
+  | { status: 'signing_in' }
+  | { status: 'signed_out'; result: 'revoked' | 'local_only' | 'clear_failed' }
   | { status: 'signed_in'; account: SignedInAccount; error?: 'sign_out_failed' }
   | { status: 'signing_out'; account: SignedInAccount }
   | { status: 'error'; error: LoginError };
@@ -85,21 +86,12 @@ function App() {
   }
   useEffect(() => { setMounted(true); void readRuntime(); }, []);
 
-  useEffect(() => {
-    if (login?.status !== 'signed_in') return;
-    let timer: number;
-    function expire(): void {
-      if (login?.status !== 'signed_in') return;
-      const remaining = login.account.expiresAt - Date.now();
-      if (remaining > 0) {
-        timer = window.setTimeout(expire, Math.min(remaining, 2_147_483_647));
-      } else {
-        setLogin(current => current === login ? { status: 'error', error: 'login_expired' } : current);
-      }
-    }
-    expire();
-    return () => window.clearTimeout(timer);
-  }, [login]);
+  useEffect(() => window.harniqo.onLoginChanged(account => {
+    setLogin(current => current?.status !== 'signed_in' ? current
+      : account && account.subject === current.account.subject && account.issuer === current.account.issuer
+        ? { status: 'signed_in', account }
+        : { status: 'error', error: 'login_expired' });
+  }), []);
 
   async function checkPlatform(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,8 +142,8 @@ function App() {
     if (!account || signingOut) return;
     setLogin({ status: 'signing_out', account });
     try {
-      await window.harniqo.signOut();
-      setLogin({ status: 'signed_out' });
+      const result = await window.harniqo.signOut();
+      setLogin({ status: 'signed_out', result });
     } catch {
       setLogin({ status: 'signed_in', account, error: 'sign_out_failed' });
     }
@@ -218,7 +210,9 @@ function App() {
           <div className="login-result" role="status" aria-live="polite" aria-atomic="true">
             {signingIn && <p>请在系统浏览器完成登录。</p>}
             {account && <p>已登录 <bdi>{account.displayName}</bdi></p>}
-            {login?.status === 'signed_out' && <p>已退出此客户端。</p>}
+            {login?.status === 'signed_out' && <p>已退出此客户端。{login.result === 'revoked' ? '身份服务已确认撤销请求。'
+              : login.result === 'local_only' ? '身份服务未确认撤销，请在身份服务中检查会话。'
+              : '设备上的登录记录未能删除，请在身份服务中撤销会话。'}</p>}
             {loginError && <p className="probe-error" data-login-error={loginError}>{loginErrors[loginError]}</p>}
           </div>
           {signingIn && <button type="button" onClick={() => void cancelSignIn()}>取消登录</button>}

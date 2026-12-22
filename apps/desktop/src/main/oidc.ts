@@ -15,7 +15,8 @@ type LoginAccount = {
   expiresAt: number;
 };
 
-export type LoginSession = { account: LoginAccount; accessToken: string; expiresAt: number };
+export type LoginSession = { account: LoginAccount; accessToken: string; expiresAt: number;
+  provider?: oauth.AuthorizationServer; refreshToken?: string };
 
 export type OidcLoginErrorCode = 'oidc_invalid_provider' | 'oidc_browser_failed'
   | 'oidc_callback_failed' | 'oidc_token_rejected' | 'oidc_cancelled' | 'oidc_timed_out';
@@ -29,7 +30,7 @@ export class OidcLoginError extends Error {
 
 const loopbackHost = '127.0.0.1';
 
-function httpsEndpoint(value: unknown): URL {
+export function httpsEndpoint(value: unknown): URL {
   const url = typeof value === 'string' && /^https:\/\/[^/@?#\\\s]+(?:[/?][^#\\\s]*)?$/iu.test(value)
     ? URL.parse(value)
     : null;
@@ -193,6 +194,13 @@ export async function signIn(
     const sessionExpiry = Math.min(expiresAt, accessExpiry);
     return {
       account: { issuer: provider.issuer, subject: claims.sub, displayName: displayName || 'OIDC 用户', expiresAt: sessionExpiry },
+      ...(result.refresh_token || provider.revocation_endpoint ? { provider: {
+        issuer: provider.issuer, token_endpoint: provider.token_endpoint!, jwks_uri: provider.jwks_uri!,
+        ...(provider.id_token_signing_alg_values_supported
+          ? { id_token_signing_alg_values_supported: provider.id_token_signing_alg_values_supported } : {}),
+        ...(provider.revocation_endpoint ? { revocation_endpoint: provider.revocation_endpoint } : {}),
+      } } : {}),
+      ...(result.refresh_token ? { refreshToken: result.refresh_token } : {}),
       accessToken: result.access_token,
       expiresAt: sessionExpiry,
     };

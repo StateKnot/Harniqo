@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session, shell } from 'electron';
 import { desktopUpdater } from './updates';
 import type { UpdatePolicy } from './update-format';
 import { CHECK_UPDATES_CHANNEL } from '../shared/interface';
@@ -17,9 +17,10 @@ import {
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, LIST_MCP_INSTALLATIONS_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, DEPLOYMENT_ROLLOUT_CHANNEL, READ_DEPLOYMENT_LIFECYCLE_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_RUNTIME_RELEASES_CHANNEL, READ_SESSION_CAPABILITIES_CHANNEL, CHANGE_MCP_AUTHORIZATION_CHANNEL, LIST_TASKS_CHANNEL, MARK_TASK_READ_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
-  LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
+  LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
+import { CredentialStore, DesktopLogin } from './login-session';
 import { signIn } from './oidc';
 import type { LoginMetadata } from './oidc';
 import { APP_URL, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
@@ -50,6 +51,8 @@ let platformProbe: AbortController | undefined;
 let verifiedPlatform: { origin: string; metadata: LoginMetadata; requiresIdentityConfirmation: boolean } | undefined;
 let login: AbortController | undefined;
 let workbench: DesktopWorkbench | undefined;
+let activeLogin: DesktopLogin | undefined;
+let signingOut = false;
 let smokeFinished = false;
 const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 250_000
   : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
@@ -131,7 +134,7 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
     const [origin] = args;
     if (typeof origin !== 'string' || origin.length > 2048) return { error: 'invalid_platform_origin' };
-    if (platformProbe || login) return { error: 'probe_busy' };
+    if (platformProbe || login || signingOut || activeLogin) return { error: 'probe_busy' };
     const probe = new AbortController();
     platformProbe = probe;
     verifiedPlatform = undefined;
@@ -152,7 +155,7 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 2);
     const loginWindow = window;
-    if (login) return { error: 'login_busy' };
+    if (login || signingOut || activeLogin) return { error: 'login_busy' };
     const [origin, confirmation] = args;
     const verified = verifiedPlatform;
     if (!verified || origin !== verified.origin) return { error: 'platform_not_verified' };
@@ -178,25 +181,61 @@ async function configureAssets(): Promise<void> {
       ? { ...verified.metadata, required_scopes: ['openid', 'profile'] }
       : verified.metadata;
     try {
-      const signedIn = await signIn(metadata, async url => {
-        if (smokeBrowser) {
-          await promisify(execFile)(smokeBrowser, [url], { signal: attempt.signal, timeout: 18000 });
-          return;
-        }
-        const authorizationOrigin = new URL(url).origin;
-        const consent = await dialog.showMessageBox(loginWindow, {
-          type: 'question',
-          message: '在系统浏览器登录 Harniqo',
-          detail: `控制面 ${new URL(verified.origin).origin}\n身份服务 ${metadata.issuer}\n浏览器将打开 ${authorizationOrigin}`
-            + (apiOrigin ? `\n凭据仅发送至 Harniqo 业务地址 ${apiOrigin}` : ''),
-          buttons: ['继续', '取消'], defaultId: 1, cancelId: 1, noLink: true,
-          signal: attempt.signal,
+      const transport = smoke && process.env['NODE_EXTRA_CA_CERTS'] ? fetch : fetchIdentity;
+      const store = new CredentialStore(app.getPath('userData'), safeStorage, verified.origin, apiOrigin, metadata);
+      const canRemember = !smoke && await store.available();
+      const saved = canRemember ? await store.load() : undefined;
+      attempt.signal.throwIfAborted();
+      const details = ['控制面 ' + new URL(verified.origin).origin, '身份服务 ' + metadata.issuer,
+        '客户端 ID ' + metadata.client_id, ...(apiOrigin ? ['业务地址 ' + apiOrigin] : [])].join('\n');
+      let current: DesktopLogin | undefined;
+      let remember = false;
+      if (saved) {
+        const choice = await dialog.showMessageBox(loginWindow, {
+          type: 'question', message: '继续使用已保存的账号 ' + saved.account.displayName + '？',
+          detail: details, buttons: ['继续登录', '换账号并移除本机记录', '取消'],
+          defaultId: 2, cancelId: 2, noLink: true, signal: attempt.signal,
         });
-        if (consent.response !== 0) attempt.abort();
+        if (choice.response !== 0 && choice.response !== 1) return { error: 'login_cancelled' };
         attempt.signal.throwIfAborted();
-        await shell.openExternal(url);
-      }, attempt.signal, smoke && process.env['NODE_EXTRA_CA_CERTS'] ? undefined : fetchIdentity);
-      if (attempt.signal.aborted) return { error: 'login_cancelled' };
+        if (choice.response === 0) {
+          current = new DesktopLogin(saved, metadata, transport, store);
+          if (!await current.current()) current = undefined;
+        } else if (!await store.clear()) return { error: 'login_failed' };
+      }
+      if (!current) {
+        const fresh = await signIn(metadata, async url => {
+          if (smokeBrowser) {
+            await promisify(execFile)(smokeBrowser, [url], { signal: attempt.signal, timeout: 18000 });
+            return;
+          }
+          const authorizationOrigin = new URL(url).origin;
+          const consent = await dialog.showMessageBox(loginWindow, {
+            type: 'question',
+            message: '在系统浏览器登录 Harniqo',
+            detail: details + '\n浏览器将打开 ' + authorizationOrigin,
+            ...(canRemember ? { checkboxLabel: '在此设备记住登录（需身份服务支持续期）', checkboxChecked: false } : {}),
+            buttons: ['继续', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+            signal: attempt.signal,
+          });
+          if (consent.response !== 0) attempt.abort();
+          remember = canRemember && consent.checkboxChecked;
+          attempt.signal.throwIfAborted();
+          await shell.openExternal(url);
+        }, attempt.signal, transport);
+        attempt.signal.throwIfAborted();
+        const persisted = remember && await store.save(fresh);
+        current = new DesktopLogin(fresh, metadata, transport, persisted ? store : undefined);
+        if (remember && !persisted) await dialog.showMessageBox(loginWindow, {
+          type: 'warning', message: '本次登录仅在当前窗口有效。未能保存续期凭据。', signal: attempt.signal,
+        });
+      }
+      const signedIn = await current.current();
+      if (attempt.signal.aborted) {
+        await current.logout();
+        return { error: 'login_cancelled' };
+      }
+      if (!signedIn) return { error: 'login_failed' };
       const apiSession = session.fromPartition('harniqo-workbench', { cache: false });
       const fetchApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
       let available = Notification.isSupported();
@@ -218,6 +257,12 @@ async function configureAssets(): Promise<void> {
           notice.show();
         },
         close() { notice?.close(); notice = undefined; },
+      }, current);
+      activeLogin = current;
+      current.watch(account => {
+        if (activeLogin !== current) return;
+        if (!account) closeWorkbench();
+        if (!loginWindow.isDestroyed() && !loginWindow.webContents.isDestroyed()) loginWindow.webContents.send(LOGIN_CHANGED_CHANNEL,account);
       });
       return { account: signedIn.account };
     } catch {
@@ -226,11 +271,16 @@ async function configureAssets(): Promise<void> {
       login = undefined;
     }
   });
-  ipcMain.handle(SIGN_OUT_CHANNEL, (event, ...args: unknown[]): void => {
+  ipcMain.handle(SIGN_OUT_CHANNEL, async (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     login?.abort();
+    const current = activeLogin;
     closeWorkbench();
+    if (!current) return 'local_only';
+    signingOut = true;
+    try { return await current.logout(); }
+    finally { signingOut = false; }
   });
   ipcMain.handle(LIST_MANAGEMENT_PROJECTS_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
@@ -577,6 +627,8 @@ async function configureAssets(): Promise<void> {
 }
 
 function closeWorkbench(): void {
+  activeLogin?.detach();
+  activeLogin = undefined;
   workbench?.close();
   workbench = undefined;
 }

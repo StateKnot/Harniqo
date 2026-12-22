@@ -878,10 +878,11 @@ export class DesktopWorkbench {
   constructor(
     origin: string | undefined,
     private accessToken: string,
-    private readonly expiry: number,
+    private expiry: number,
     private readonly transport: typeof fetch,
     private readonly build: { sourceCommit: string; appVersion: string },
     private readonly notifications?: {available(): boolean; show(body: string): void; close(): void},
+    private readonly login?: import('./login-session').DesktopLogin,
   ) {
     this.origin = httpsApiOrigin(origin);
   }
@@ -924,8 +925,17 @@ export class DesktopWorkbench {
     this.stops.clear();
   }
 
+  private async refreshLogin() {
+    if (!this.login || this.signal.signal.aborted) return;
+    const session = await this.login.current();
+    if (!session || this.signal.signal.aborted) throw new WorkbenchError('sign_in_required');
+    this.accessToken = session.accessToken;
+    this.expiry = session.expiresAt;
+  }
+
   private async response(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal, timeout = 8000): Promise<Response> {
     if (!this.origin) throw new WorkbenchError('api_origin_required');
+    if (this.login) await this.refreshLogin();
     if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     this.signal.signal.throwIfAborted();
     if (path !== '/v1/handshakes') {
@@ -935,9 +945,10 @@ export class DesktopWorkbench {
       signal?.throwIfAborted();
       if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     }
+    const token = this.accessToken;
     const response = await this.transport(new URL(path, this.origin), {
       ...init,
-      headers: { accept: 'application/json', ...init?.headers, authorization: `Bearer ${this.accessToken}` },
+      headers: { accept: 'application/json', ...init?.headers, authorization: `Bearer ${token}` },
       signal: AbortSignal.any([this.signal.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]),
       redirect: 'error',
       credentials: 'omit',
@@ -1040,7 +1051,10 @@ export class DesktopWorkbench {
       throw new WorkbenchError('business_unavailable');
     }
     await response.body?.cancel();
-    if (response.status === 401) throw new WorkbenchError('sign_in_required');
+    if (response.status === 401) {
+      await this.login?.rejected(token);
+      throw new WorkbenchError('sign_in_required');
+    }
     if (response.status === 403) throw new WorkbenchError('access_denied');
     if (response.status === 404 && expectedStatus === 202) throw new WorkbenchError('deployment_changed');
     throw new WorkbenchError('business_unavailable');
@@ -1051,6 +1065,10 @@ export class DesktopWorkbench {
   }
 
   private async result<T>(operation: () => Promise<T>): Promise<WorkspaceResult<T>> {
+    if (this.login) {
+      try { await this.refreshLogin(); }
+      catch { this.close(); return { ok: false, error: 'sign_in_required' }; }
+    }
     if (this.signal.signal.aborted || this.expiry <= Date.now()) {
       this.close();
       return { ok: false, error: 'sign_in_required' };

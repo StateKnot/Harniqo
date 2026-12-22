@@ -130,7 +130,8 @@ export interface DesktopInterface {
   readonly getRuntimeInfo: () => Promise<RuntimeInfo>;
   readonly probePlatform: (origin: string) => Promise<PlatformProbe>;
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;
-  readonly signOut: () => Promise<void>;
+  readonly signOut: () => Promise<'revoked' | 'local_only' | 'clear_failed'>;
+  readonly onLoginChanged: (listener: (account?: SignedInAccount) => void) => () => void;
   readonly listManagementProjects: (cursor?: string) => Promise<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>;
   readonly createProjectDeployment: (projectId: string, name: string, key: string) => Promise<WorkspaceResult<{ deployment: { id: string; name: string } }>>;
   readonly listMcpInstallations: (projectId: string, cursor?: string) => Promise<WorkspaceResult<{ installations: McpInstallation[]; nextCursor: string | null }>>;
@@ -552,6 +553,7 @@ export type SignInResult = { readonly account: SignedInAccount } |
 export const RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 export const PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
+export const LOGIN_CHANGED_CHANNEL = 'harniqo:login-changed';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 export const CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';

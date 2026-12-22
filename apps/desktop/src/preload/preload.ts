@@ -6,6 +6,7 @@ const updateChannel: typeof import('../shared/interface').CHECK_UPDATES_CHANNEL 
 const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
+const loginChangedChannel: typeof import('../shared/interface').LOGIN_CHANGED_CHANNEL = 'harniqo:login-changed';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
 const createProjectDeploymentChannel: typeof import('../shared/interface').CREATE_PROJECT_DEPLOYMENT_CHANNEL = 'harniqo:create-project-deployment';
@@ -82,7 +83,13 @@ const desktop: DesktopInterface = Object.freeze({
     return ipcRenderer.invoke(signInChannel, origin, confirmation);
   },
   signOut: async () => {
-    if (navigator.userActivation.isActive) await ipcRenderer.invoke(signOutChannel);
+    if (!navigator.userActivation.isActive) throw new Error('user_action_required');
+    return ipcRenderer.invoke(signOutChannel);
+  },
+  onLoginChanged: (listener: (account?: import('../shared/interface').SignedInAccount) => void) => {
+    const receive = (_event: Electron.IpcRendererEvent, account?: import('../shared/interface').SignedInAccount) => listener(account);
+    ipcRenderer.on(loginChangedChannel,receive);
+    return () => { ipcRenderer.removeListener(loginChangedChannel,receive); };
   },
   listManagementProjects: (cursor?: string) => ipcRenderer.invoke(managementProjectsChannel, cursor),
   createProjectDeployment: async (projectId: string, name: string, key: string) => {

@@ -58,7 +58,7 @@ removes a caller-created private temporary profile, leaving ordinary app data
 alone. A GUI session is required; use an actual native desktop or Xvfb on Linux.
 
 The preload exposes `getRuntimeInfo()`, `probePlatform(origin)`,
-`signIn(origin, confirmation)` and `signOut()`. Main checks
+`signIn(origin, confirmation)`, `onLoginChanged(listener)` and `signOut()`. Main checks
 the exact window, top frame and document URL on every call. The probe requires
 transient user activation and performs one bounded discovery request at a time.
 The renderer receives the issuer or a typed error. Main bundles the shared
@@ -67,7 +67,11 @@ discovery client and canonical schema, with dependency notices in
 
 Sign-in uses authorization code with PKCE S256, a temporary loopback callback,
 and verification of the signed ID token. The renderer receives account details.
-The account is available for this desktop session and expires with the ID token.
+Main refreshes the access token before expiry when the issuer supplies a refresh token.
+The native consent dialog can remember this login with OS-backed encryption. Reuse
+requires the same platform, API, issuer, client and scopes, a confirmation and a fresh
+grant. Without a supported secure backend the session stays in memory. Sign-out closes
+the workbench, removes its saved credential and reports the issuer revocation result.
 See the [identity deployment guide](../../docs/operations/IDENTITY.md) for
 provider setup and the real Keycloak integration command.
 
