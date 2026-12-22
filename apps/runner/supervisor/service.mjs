@@ -10,12 +10,12 @@ import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes }
 import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
+import { acceptsComponent, contractVersion, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
+import release from '../../../package.json' with {type:'json'};
 
-const validateMetadata = contractValidator('PlatformMetadata');
 const validateQuestion = contractValidator('RunnerQuestionReceipt');
 const validateApproval = contractValidator('RunnerApprovalReceipt');
 const validateAssignment = contractValidator('Assignment');
-const contractVersion = '0.1.0';
 function publicConfig(config) {
   const { platformId, platformEpoch, organizationId, projectId, executionTargetId, buildId, targets } = config;
   if (![platformId,platformEpoch,organizationId,projectId,executionTargetId].every(id => uuid.test(id))
@@ -185,7 +185,7 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     }
   }
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
-    'input_binding_mismatch','progress_ack_unconfirmed','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','unexpected_runner_identity',
+    'input_binding_mismatch','progress_ack_unconfirmed','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','version_incompatible','unexpected_runner_identity',
     'invalid_assignment','invalid_runner_certificate','connector_scope_changed','unoffered_assignment',
     'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {
@@ -239,9 +239,16 @@ export async function startSupervisor(config,{signal,onIssue=code=>console.error
     if (grading && verification.runnerId!==identity.runner_id) throw Error('unexpected_runner_identity');
     if (!grading || !handshaken || prior?.certificate_pem!==identity.certificate_pem) {
       const metadata = await call('/runner/v1/handshakes',{component:'runner',build_id:config.buildId,
-        software_version:'0.1.0',supported_contract_versions:[contractVersion]});
-      if (!validateMetadata(metadata) || metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch
-        || metadata.selected_contract_version!==contractVersion) { authFailure=true; throw Error('unexpected_platform'); }
+        software_version:release.version,supported_contract_versions:[contractVersion]}).catch(error=>{
+          if (error.status===409) throw Error('version_incompatible');
+          throw error;
+        });
+      if (!supportedPlatform(metadata) || !acceptsComponent(metadata,'runner',release.version,[contractVersion]))
+        throw Error('version_incompatible');
+      if (metadata.platform_id!==config.platformId || metadata.platform_epoch!==config.platformEpoch) {
+        authFailure=true;
+        throw Error('unexpected_platform');
+      }
     }
     const capacity=grading?.capacity ?? (managed ? await managed(identity.runner_id,connectors,state,scheduled) : connectors.size);
     await call('/runner/v1/heartbeats',{capacity,build_id:config.buildId});

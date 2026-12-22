@@ -1,3 +1,4 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -25,7 +26,7 @@ const metadata = { file_object_id: fileId, sha256: digest, size_bytes: Buffer.by
 const target = { id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
   session_id: session, configuration_revision_id: revision, deployment_revision_id: revision,
   input_snapshot_id: revision, budget_policy_id: revision, can_submit: true, can_upload: true };
-const handshake = { platform_id: org, platform_epoch: revision, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
+const handshake = { platform_id: org, platform_epoch: revision, ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
 
 for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
   test(`file submit preserves the exact input and idempotency when ${lostStage} acknowledgement is lost`, async () => {

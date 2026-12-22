@@ -1,3 +1,4 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -32,7 +33,7 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'error');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: project,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
       id: deployment, name: 'Hermes', harness: 'hermes', ...scope, session_id: session, deployment_revision_id: revisionId,
       configuration_revision_id: revisionId, input_snapshot_id: revisionId, budget_policy_id: revisionId,

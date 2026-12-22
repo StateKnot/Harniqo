@@ -1,3 +1,4 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
@@ -41,7 +42,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
   const transport:typeof fetch=async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(p==='/v1/workbench/deployments') return Response.json({deployments:plan.candidates.map(c=>({
       id:c.deployment_id,name:c.name,harness:c.harness,organization_id:org,project_id:project,session_id:c.session_id,
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
@@ -172,7 +173,7 @@ test('runtime catalog binds capabilities to evidence, target revision and the su
   const transport:typeof fetch=async(input,init)=>{
     const path=new URL(String(input)).pathname;
     if (path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if (path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
       organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
       deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
@@ -214,7 +215,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
       case '/v1/handshakes':
         assert.equal(init?.method, 'POST');
         return Response.json({ platform_id: org, platform_epoch: revision,
-          selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+          ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
       case '/v1/workbench/deployments':
         return Response.json({ deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes',
           organization_id: org, project_id: project, session_id: session, configuration_revision_id: revision,
@@ -281,7 +282,7 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
     assert.equal(url.origin, origin);
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     assert.equal(init?.method, undefined, 'history must not submit a command');
     switch (url.pathname) {
       case '/v1/workbench/deployments':
@@ -344,7 +345,7 @@ async function replyRecoveryFixture(options: {
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
     assert.ok(init?.signal);
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     assert.equal(init?.method, undefined, 'recovery is read-only');
     if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
@@ -462,7 +463,7 @@ test('stopping a restored run retries the original command after a lost receipt 
     assert.equal(url.origin, origin);
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
       session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
@@ -520,7 +521,7 @@ test('a stale stop revision requires a refreshed snapshot and a new explicit com
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, async (input, init) => {
     const url = new URL(String(input));
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
       session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
@@ -568,7 +569,7 @@ test('a branch keeps its own session across catalog refresh and only submits the
     const url = new URL(String(input));
     switch (url.pathname) {
       case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
-        selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+        ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
       case '/v1/workbench/deployments': return Response.json({deployments:[root,{...root,id:second,project_id:second}]});
       case scope+'/sessions/'+firstSession+'/runs':
         assert.notEqual(init?.method,'POST');
@@ -626,7 +627,7 @@ test('approval IPC only responds to a read, unexpired item and binds the exact d
   const transport: typeof fetch = async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (pathname === '/v1/workbench/approvals') return Response.json({ items: [{ delivery: 'waiting', request: {
       id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
       revision: 1, runtime_instance_id: deployment, expires_at: new Date(Date.now() + 20_000).toISOString(),
@@ -664,7 +665,7 @@ test('question answers stay bound to the selected prompt and reuse the receipt k
   const transport: typeof fetch = async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (pathname === '/v1/workbench/input-requests') return Response.json({ items: [{ delivery: 'waiting', takeover: true, request: {
       id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
       revision: 2, runtime_instance_id: deployment, expires_at: new Date(Date.now() + (live ? 20_000 : -10)).toISOString(),
@@ -713,7 +714,7 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
     const url = new URL(String(input));
     assert.equal(url.origin,origin);
     if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if (url.pathname==='/v1/workbench/tasks') {
       polls++;
       if (polls===2) {
@@ -785,7 +786,7 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
     const url=new URL(String(input));
     if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if (url.pathname==='/v1/workbench/tasks') return Response.json({items:[{id:run,revision:3,state,accepted_at:acceptedAt,
       prompt_preview:'private',unread:true,target:{id:deployment,name:'Hermes',harness:'hermes',can_submit:false,
         organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
@@ -834,7 +835,7 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
   const transport:typeof fetch = async (input,init) => {
     switch (new URL(String(input)).pathname) {
       case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
-        selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+        ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
       case '/v1/workbench/deployments': return Response.json({deployments:[source,{...dest,handoff_mode:reserved?'reserved':'fresh'}]});
       case scope+'/sessions/'+firstSession+'/runs':
         return Response.json({runs:[{id:run,state:'succeeded',deployment_revision_id:revision,
@@ -890,7 +891,7 @@ test('personal MCP consent binds the loopback state, S256 challenge, installatio
     assert.equal(url.origin,origin);
     const path=url.pathname;
     if(path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
       organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
       deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
@@ -970,7 +971,7 @@ test('dataset preview binds scope, content and retry key before publishing',asyn
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
       {organization_id:org,project_id:project,can_submit:true,can_publish:allowed}],next_cursor:null});
     if(p===path+'/preview') return Response.json({...summary,existing_id:null,
@@ -1046,7 +1047,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
-      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
       {organization_id:org,project_id:project,can_submit:allowed,can_publish:allowed}],next_cursor:null});
     if(p==='/v1/workbench/deployments') return Response.json({deployments:roots.map((session_id,i)=>({

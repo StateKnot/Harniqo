@@ -1,3 +1,4 @@
+export { acceptsComponent, supportedPlatform, contractVersion } from '@harniqo/contracts/compatibility';
 import { contractValidator } from '@harniqo/contracts/validation';
 
 export type RequiredCapability='new_session'|'native_resume'|'tool_approval'|'clarification'|'files'|'strong_stop'|'usage'|'workspace_memory'|'mcp_tools';

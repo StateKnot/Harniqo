@@ -1,3 +1,4 @@
+import { guardConnection } from './release-schema.ts';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { databaseConnectionString } from './workbench-runtime.ts';
@@ -89,7 +90,7 @@ if (import.meta.main) {
     if (!databaseFile || !organizationId || !projectId || !principalId
       || process.argv.length > 8 || !['--dry-run', '--apply'].includes(action)) throw new Error('invalid_retention_options');
     const connectionString = await databaseConnectionString(databaseFile);
-    const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 15000,
+    const pool = new Pool({onConnect:guardConnection, connectionString, max: 1, connectionTimeoutMillis: 3000, statement_timeout: 15000,
       lock_timeout: 3000, idle_in_transaction_session_timeout: 20000 });
     pool.on('error', () => { process.exitCode = 1; });
     db = new Kysely({ dialect: new PostgresDialect({ pool }) });

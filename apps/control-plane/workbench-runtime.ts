@@ -1,3 +1,4 @@
+import { guardConnection, schemaChecks } from './release-schema.ts';
 import { constants } from 'node:fs';
 import {requireSite} from './workbench-worker/dispatch.ts';
 import {verifyHarbor} from './workbench-execution/harbor.ts';
@@ -79,7 +80,7 @@ export async function loadWorkbench(
     await verifyHarbor(python,scratch);
   }
   const connectionString = await databaseConnectionString(databasePath);
-  const pool = new Pool({
+  const pool = new Pool({onConnect:guardConnection,
     connectionString, max: 8, connectionTimeoutMillis: 3000, statement_timeout: 7000,
     lock_timeout: 4000, idle_in_transaction_session_timeout: 10000,
   });
@@ -174,7 +175,7 @@ export async function loadWorkbench(
       FROM pg_roles p WHERE p.rolname = current_user`.execute(db);
     if (roleCheck.rows[0]?.allowed !== true) throw new Error('invalid_workbench_database_role');
     await requireSite(pool,site);
-    const started = await startWorkbenchProducer(connectionString);
+    const started = await startWorkbenchProducer(connectionString,await schemaChecks());
     producer = started;
     const enqueue = createWorkbenchQueue(started);
     const reserveAndEnqueue: ReserveAndEnqueue = async (tx, pending) => {

@@ -1,3 +1,4 @@
+import { guardConnection } from './release-schema.ts';
 import { authorizeMcp, mcpAuthority } from './workspace-mcp.ts';
 import { createHash, createHmac, randomUUID, X509Certificate } from 'node:crypto';
 import { acknowledgeSlot, readManagedSlot } from './managed-workspace.ts';
@@ -104,7 +105,7 @@ export async function startWorkspaceModel(path: string) {
   const gateway=managedGateway(config);
   const connectionString=await databaseConnectionString(config.databaseFile);
   if (new URL(connectionString).username!=='harniqo_model_gateway') throw Error('invalid_gateway_identity');
-  const checks=new Pool({connectionString,max:1,connectionTimeoutMillis:2000,statement_timeout:4000,query_timeout:5000});
+  const checks=new Pool({onConnect:guardConnection,connectionString,max:1,connectionTimeoutMillis:2000,statement_timeout:4000,query_timeout:5000});
   checks.on('error',()=>console.error('Model verification connection failed'));
   const stop=new AbortController();
   const verification=modelCheckLoop(checks,{runnerId:config.runnerId},gatewayProvider(config.routes),stop.signal);
@@ -154,7 +155,7 @@ async function startModel(config:Config, derivedKey?:Buffer, trust?:{caFile:stri
       return { authorization:'Bearer '+token };
     },
   });
-  const pool = new Pool({connectionString,max:4,connectionTimeoutMillis:1500,statement_timeout:1500,query_timeout:2000});
+  const pool = new Pool({onConnect:guardConnection,connectionString,max:4,connectionTimeoutMillis:1500,statement_timeout:1500,query_timeout:2000});
   pool.on('error',()=>console.error('Model authority connection failed'));
   const budget = modelDispatch(pool,resourceId);
   try {

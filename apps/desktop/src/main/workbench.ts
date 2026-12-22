@@ -17,7 +17,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
-import { validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
+import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
 import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
@@ -34,7 +34,6 @@ const maxVisibleTools = 12;
 const maxActiveCalls = 64;
 const eventPageSize = 4;
 const maxEventPages = 256;
-const contractVersion = '0.1.0';
 
 type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
   hasPreviousSessions?: boolean;
@@ -853,7 +852,8 @@ export class DesktopWorkbench {
   private readonly acceptedSubmissions = new Map<string, { command: Submission; run: HarnessRun }>();
   private readonly stops = new Map<string, StopCommand>();
   private readonly origin: string | undefined;
-  private negotiated = false;
+  private negotiatedUntil = 0;
+  private site: string | undefined;
   private negotiating: Promise<void> | undefined;
   private projectRead = 0;
   private deploymentRead = 0;
@@ -914,6 +914,13 @@ export class DesktopWorkbench {
     if (!this.origin) throw new WorkbenchError('api_origin_required');
     if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     this.signal.signal.throwIfAborted();
+    if (path !== '/v1/handshakes') {
+      // Recheck writes even in an established session. Do not resend a failed mutation.
+      await this.negotiate(Boolean(init?.method && init.method !== 'GET'));
+      this.signal.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
+    }
     const response = await this.transport(new URL(path, this.origin), {
       ...init,
       headers: { accept: 'application/json', ...init?.headers, authorization: `Bearer ${this.accessToken}` },
@@ -1001,7 +1008,10 @@ export class DesktopWorkbench {
       if (path.endsWith('/branches') && ['CONFIGURATION_UNAVAILABLE', 'REVISION_CONFLICT'].includes(String(problem.code))) {
         throw new WorkbenchError('deployment_changed');
       }
-      if (problem.code === 'VERSION_INCOMPATIBLE') throw new WorkbenchError('version_incompatible');
+      if (problem.code === 'VERSION_INCOMPATIBLE') {
+        this.negotiatedUntil = 0;
+        throw new WorkbenchError('version_incompatible');
+      }
       if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError('quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
@@ -1038,8 +1048,9 @@ export class DesktopWorkbench {
     }
   }
 
-  private async negotiate() {
-    if (this.negotiated) return;
+  private async negotiate(refresh = false) {
+    if (!refresh && this.negotiatedUntil > Date.now()) return;
+    this.negotiatedUntil = 0;
     this.negotiating ??= (async () => {
       const platform = await this.request('/v1/handshakes', 200, {
         method: 'POST',
@@ -1049,13 +1060,13 @@ export class DesktopWorkbench {
           supported_contract_versions: [contractVersion],
         }),
       });
-      identifier(platform.platform_id);
-      identifier(platform.platform_epoch);
-      if (platform.selected_contract_version !== contractVersion || !Array.isArray(platform.supported_contract_versions)
-        || !platform.supported_contract_versions.includes(contractVersion)) {
+      if (!supportedPlatform(platform) || !acceptsComponent(platform,'desktop',this.build.appVersion,[contractVersion])) {
         throw new WorkbenchError('version_incompatible');
       }
-      this.negotiated = true;
+      const site = platform.platform_id + '/' + platform.platform_epoch;
+      if (this.site && this.site !== site) throw new WorkbenchError('platform_changed');
+      this.site = site;
+      this.negotiatedUntil = Date.now() + 30_000;
     })().finally(() => { this.negotiating = undefined; });
     await this.negotiating;
   }

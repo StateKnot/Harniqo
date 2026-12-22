@@ -1,8 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { ensureSchema, schemaPlan, guardConnection } from '../../apps/control-plane/release-schema.ts';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { bindConfiguration } from './configuration-binding.mjs';
 import { installSkill, manageConfigurationOption } from './configuration-option.mjs';
 import { constants } from 'node:fs';
-import { lstat, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(join(repository, 'apps/control-plane/package.json'));
 const { Pool } = require('pg');
-const { getConstructionPlans } = await import(require.resolve('pg-boss'));
 let stage = 'configuration';
 
 async function privateText(path, maximum = 32768) {
@@ -208,14 +208,15 @@ async function withMigrator(directory, operation) {
   console.log(JSON.stringify({ ok:true, ...receipt }));
 }
 
-async function migratorTransaction(directory, operation) {
+async function migratorTransaction(directory, operation, inspect=false) {
   const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
   if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
     || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
   const pool = new Pool({ connectionString: url.href, max: 1, connectionTimeoutMillis: 5000, statement_timeout: 10000 });
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    if (!inspect) await guardConnection(client);
+    await client.query(inspect ? 'BEGIN READ ONLY' : 'BEGIN');
     const receipt = await operation(client);
     await client.query('COMMIT');
     return receipt;
@@ -258,6 +259,13 @@ export async function changeDeploymentPermission(client, args, approval = false)
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'schema-plan') {
+    if (args.length) throw Error('UNEXPECTED_ARGUMENTS');
+    stage = 'schema-plan';
+    const plan = await migratorTransaction(directory, schemaPlan, true);
+    console.log(JSON.stringify({ok:true,...plan}));
+    return;
+  }
   if (['runner-vm-route','runner-vm-recover','runner-vm-preparer','runner-vm-grading'].includes(seedPath)) {
     stage = seedPath;
     const grading = seedPath === 'runner-vm-grading';
@@ -402,45 +410,15 @@ async function main() {
     }
     await client.query('GRANT CREATE ON DATABASE harniqo TO harniqo_migrator');
     await client.query('SET LOCAL ROLE harniqo_migrator');
-    const existing = await client.query("SELECT to_regnamespace('harniqo') IS NOT NULL AS present, to_regnamespace('harniqo_deploy') IS NOT NULL AS ledger");
-    if (existing.rows[0].present && !existing.rows[0].ledger) throw new Error('EXISTING_SCHEMA_HAS_NO_DEPLOY_LEDGER');
-    await client.query(`CREATE SCHEMA IF NOT EXISTS harniqo_deploy;
-      CREATE TABLE IF NOT EXISTS harniqo_deploy.schema_migrations (
-        name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
-      )`);
-    // The upstream export owns a transaction. Retain its DDL and lock inside
-    // this bootstrap transaction, which also owns SET LOCAL ROLE and seeding.
-    const construction = getConstructionPlans('harniqo_queue');
-    if (!/^\s*BEGIN;/u.test(construction) || !/COMMIT;\s*$/u.test(construction)) {
-      throw new Error('PG_BOSS_PLAN_WRAPPER_CHANGED');
-    }
-    const queueSql = construction.replace(/^\s*BEGIN;\s*/u, '').replace(/\s*COMMIT;\s*$/u, '');
-    const migrations = [{ name: '000-pg-boss-12.38.2-schema46.sql', sql: queueSql }];
-    for (const folder of ['workbench-store', 'workbench-access', 'workbench-queue', 'workbench-execution']) {
-      const path = join(repository, 'apps/control-plane', folder);
-      for (const file of await readdir(path)) {
-        if (/^\d{3}-[a-z0-9-]+\.sql$/u.test(file)) migrations.push({ name: file, sql: await readFile(join(path, file), 'utf8') });
-      }
-    }
-    migrations.sort((a, b) => a.name.localeCompare(b.name, 'en'));
-    for (const migration of migrations) {
-      stage = 'migration-' + migration.name;
-      const hash = createHash('sha256').update(migration.sql).digest('hex');
-      const applied = await client.query('SELECT sha256 FROM harniqo_deploy.schema_migrations WHERE name=$1', [migration.name]);
-      if (applied.rows.length) {
-        if (applied.rows[0].sha256 !== hash) throw new Error('APPLIED_MIGRATION_CHANGED');
-        continue;
-      }
-      await client.query(migration.sql);
-      await client.query('INSERT INTO harniqo_deploy.schema_migrations (name,sha256) VALUES ($1,$2)', [migration.name, hash]);
-    }
+    stage = 'schema';
+    const migrations = await ensureSchema(client, name=>{stage = 'migration-' + name;});
     stage = 'seed';
     const identity = await client.query('SELECT current_user AS role');
     if (identity.rows[0].role !== 'harniqo_migrator') throw new Error('MIGRATION_ROLE_CHANGED');
     await seedDatabase(client, seed);
     await client.query('COMMIT');
     committed = true;
-    console.log(JSON.stringify({ ok: true, migrations: migrations.map(item => item.name), profile: fields(seed.profile,emptyProfile) ? 'project_only' : 'profile.json', nativeReadiness: 'requires_current_heartbeat' }));
+    console.log(JSON.stringify({ ok: true, migrations, profile: fields(seed.profile,emptyProfile) ? 'project_only' : 'profile.json', nativeReadiness: 'requires_current_heartbeat' }));
   } finally {
     if (!committed) await client.query('ROLLBACK').catch(() => {});
     client.release();

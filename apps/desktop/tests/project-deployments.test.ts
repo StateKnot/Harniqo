@@ -1,3 +1,4 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -20,7 +21,7 @@ function fixture(serve: (url: URL, init: RequestInit) => Response | Promise<Resp
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer member-token');
     assert.equal(init.redirect, 'error');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: first,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (url.pathname === projectsPath || (url.pathname.endsWith('/deployments') && init.method!=='POST')) assert.equal(url.searchParams.get('limit'), '20');
     return serve(url, init);
   }, { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' });

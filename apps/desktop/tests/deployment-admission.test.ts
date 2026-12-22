@@ -1,3 +1,4 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -20,7 +21,7 @@ async function fixture(serve: (url: URL, init: RequestInit) => Response | Promis
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'error');
     if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: organization, platform_epoch: revision,
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
     if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
       ...target, can_submit: available(), can_stop: true, can_upload: available(),
     }] });
@@ -115,4 +116,30 @@ test('older servers and revoked access keep the normal workbench usable, and mis
   assert.deepEqual(await client.setAdmission(deployment, 'draining', 9, randomUUID()), { ok: false, error: 'access_denied' });
   assert.ok((await client.history(deployment, undefined)).ok);
   client.close();
+});
+
+test('a newer desktop reads the prior patch and refuses to write after a minimum or epoch change', async () => {
+  for (const reason of ['version_incompatible','platform_changed']) {
+    let handshakes = 0, writes = 0;
+    const client = new DesktopWorkbench('https://control.invalid','token',Date.now()+60000,async (input,init={}) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/handshakes') {
+        assert.equal(JSON.parse(String(init.body)).software_version,'0.1.2');
+        const changed = handshakes++ > 0;
+        return Response.json({...platformBuild, platform_id:organization,
+          platform_epoch:changed && reason==='platform_changed' ? randomUUID() : revision,
+          selected_contract_version:'0.1.0', supported_contract_versions:['0.1.0'],
+          minimum_component_versions:{...platformBuild.minimum_component_versions,
+            desktop:changed && reason==='version_incompatible' ? '0.1.10' : '0.1.0'}});
+      }
+      if (url.pathname==='/v1/workbench/deployments') return Response.json({deployments:[target]});
+      if (init.method==='PUT') writes++;
+      return Response.json(policy('accepting',7));
+    },{appVersion:'0.1.2',sourceCommit:'a'.repeat(40)});
+    assert.ok((await client.list()).ok);
+    assert.ok((await client.readAdmission(deployment)).ok);
+    assert.deepEqual(await client.setAdmission(deployment,'draining',7,randomUUID()),{ok:false,error:reason});
+    assert.equal(writes,0);
+    client.close();
+  }
 });

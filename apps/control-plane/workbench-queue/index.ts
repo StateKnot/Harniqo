@@ -23,7 +23,7 @@ export class WorkbenchQueueError extends Error {
   }
 }
 
-export async function startWorkbenchProducer(connectionString: string): Promise<PgBoss> {
+export async function startWorkbenchProducer(connectionString: string, sessionChecks: string[] = []): Promise<PgBoss> {
   let boss: PgBoss | undefined;
   try {
     boss = new PgBoss({
@@ -32,6 +32,11 @@ export async function startWorkbenchProducer(connectionString: string): Promise<
     });
     // pg-boss background errors can contain connection diagnostics. Keep them out of logs.
     boss.on('error', () => console.error('Harniqo workbench queue background error'));
+    if (sessionChecks.length) {
+      const db = boss.getDb();
+      if (!db.setSessionStatements) throw Error('QUEUE_SCHEMA_GUARD_MISSING');
+      await db.setSessionStatements(sessionChecks);
+    }
     await boss.start();
     const queue = await boss.getQueue(WORKBENCH_RUN_QUEUE);
     if (await boss.schemaVersion() !== 46 || !queue?.partition || queue.policy !== 'standard') {

@@ -76,6 +76,13 @@ test('operator enrollment, verified TLS certificate rotation, compatibility, cap
     const original = { cert: first.value.certificate_pem!, key: await file('first.key') };
     const build = { build_id: 'fixture', software_version: '0.1.0', component: 'runner', supported_contract_versions: ['0.1.0'] };
     const beat = { build_id: build.build_id, capacity: 1 };
+    assert.equal((await post('handshakes', {...build,software_version:'0.1.2+release.3'}, original)).status,200);
+    for (const software_version of ['0.0.9','0.1.1-rc.1','0.2.0','1.0.0']) {
+      const refusal=await post('handshakes',{...build,software_version},original);
+      assert.equal(refusal.status,409);
+      assert.equal(refusal.value.code,'VERSION_INCOMPATIBLE');
+      assert.equal((await post('heartbeats',beat,original)).status,409);
+    }
     assert.equal((await post('handshakes', build, original)).status, 200);
     assert.equal((await post('heartbeats', beat, original)).status, 204);
     assert.equal((await post('heartbeats', { ...beat, capacity: 2 }, original)).status, 400);

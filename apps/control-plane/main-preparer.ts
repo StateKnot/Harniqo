@@ -1,3 +1,4 @@
+import { guardConnection } from './release-schema.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { databaseConnectionString } from './workbench-runtime.ts';
@@ -21,7 +22,7 @@ async function serve() {
   }
   const scope = { organizationId: profile.organizationId, projectId: profile.projectId,
     executionTargetId: profile.executionTargetId, platformEpoch };
-  const db = new Pool({ connectionString: await databaseConnectionString(credentials), max: 10,
+  const db = new Pool({onConnect:guardConnection, connectionString: await databaseConnectionString(credentials), max: 10,
     connectionTimeoutMillis: 4000, lock_timeout: 5000, statement_timeout: 10000 });
   const stopping = new AbortController();
   const stop = () => stopping.abort();

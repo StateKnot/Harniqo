@@ -12,6 +12,7 @@ import type { Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import fastify from 'fastify';
 import semver from 'semver';
+import { acceptsComponent, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
 import type { Pool } from 'pg';
 import { contractValidator } from '@harniqo/contracts/validation';
 import type { PlatformMetadata } from '../workbench-routes.ts';
@@ -59,7 +60,6 @@ const validVerificationLease = contractValidator('RunnerVerificationLease');
 const validVerificationMaterial = contractValidator('RunnerVerificationMaterial');
 const validAssignment = contractValidator('Assignment');
 const validInput = contractValidator('RunnerAssignmentInput');
-const validPlatform = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validRevocation = contractValidator<Revoke>('RunnerRevocation');
 const errors = {
   UNAUTHENTICATED: [401, 'Runner authentication is required.'], FORBIDDEN: [403, 'The credential has no current authorization.'],
@@ -106,7 +106,7 @@ type Options = {
   assets?: ObjectStore; vmKeys?: VmKeys; operator?: { ca: Buffer; cert: X509Certificate; db: Pool }; pollMs?: number;
 };
 export function createRunnerApi({ tls, authority, platform, db, operator, assets, vmKeys = new Map(), pollMs = 10000 }: Options) {
-  if (!validPlatform(platform) || platform.selected_contract_version !== '0.1.0'
+  if (!supportedPlatform(platform)
     || !semver.valid(platform.minimum_component_versions.runner)) throw new Error('invalid_runner_platform');
   const epoch = platform.platform_epoch, policy = runnerPolicyId(platform);
   const app = fastify({
@@ -150,8 +150,7 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
   app.post('/runner/v1/handshakes', async req => {
     const body = req.body;
     if (!runnerHandshake(body) || !semver.valid(body.software_version)) fail('VALIDATION_FAILED');
-    const compatible = body.supported_contract_versions.includes(platform.selected_contract_version)
-      && semver.gte(body.software_version, platform.minimum_component_versions.runner);
+    const compatible = acceptsComponent(platform,'runner',body.software_version,body.supported_contract_versions);
     await handshake(db, peer(req), epoch, body.build_id, policy, compatible);
     if (!compatible) fail('VERSION_INCOMPATIBLE');
     return platform;

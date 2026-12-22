@@ -1,3 +1,4 @@
+import { guardConnection, schemaChecks } from './release-schema.ts';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -127,7 +128,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     return target ? target.open.lookupStart(assignment, requestSha256, signal) : { nativeRunId: null };
   };
   const connectionString = await databaseConnectionString(databasePath);
-  const pool = new Pool({ connectionString, max: config.concurrency + 2, connectionTimeoutMillis: 3000,
+  const pool = new Pool({onConnect:guardConnection, connectionString, max: config.concurrency + 2, connectionTimeoutMillis: 3000,
     statement_timeout: 7000, lock_timeout: 4000, idle_in_transaction_session_timeout: 10000 });
   pool.on('error', () => console.error('Harniqo Hermes worker lost an idle database connection.'));
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
@@ -152,7 +153,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     }
   })();
   try {
-    queue = await startWorkbenchProducer(connectionString);
+    queue = await startWorkbenchProducer(connectionString,await schemaChecks());
     const renewReadiness = async () => {
       await Promise.all(targets.map(async target => {
         const b = target.binding;

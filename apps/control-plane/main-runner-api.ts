@@ -1,3 +1,4 @@
+import { guardConnection } from './release-schema.ts';
 import { requireSite } from './workbench-worker/dispatch.ts';
 import { X509Certificate } from 'node:crypto';
 import { Pool } from 'pg';
@@ -8,7 +9,7 @@ import { loadVmKeys } from './runner-registration/vm-authority.ts';
 import { reconcileRunnerAssignments } from './runner-registration/dispatch.ts';
 
 async function connect(path: string, role: string) {
-  const db = new Pool({
+  const db = new Pool({onConnect:guardConnection,
     connectionString: await databaseConnectionString(path), max: 12,
     connectionTimeoutMillis: 3000, statement_timeout: 7000, lock_timeout: 4000, idle_in_transaction_session_timeout: 12000
   });

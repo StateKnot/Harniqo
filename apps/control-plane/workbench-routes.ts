@@ -42,8 +42,8 @@ import {
 import { ObjectStoreError } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
 import { registerAssets } from './workbench-assets/routes.ts';
+import { acceptsComponent, supportedPlatform } from '../../packages/contracts/compatibility.ts';
 
-const contractVersion = '0.1.0';
 const idempotencyPattern = /^[A-Za-z0-9._:-]{16,128}$/u;
 const projectRoute = '/v1/organizations/:organizationId/projects/:projectId';
 const sessionRoute = projectRoute + '/sessions/:sessionId';
@@ -79,7 +79,6 @@ const validatePreparationChange = contractValidator<{ expected_revision: number 
 const validateAnswer = contractValidator<{ answers: { value: string | string[] | boolean }[]; takeover_reason?: string }>('InputResponse');
 const validateApproval = contractValidator('ApprovalResponse');
 const validateStop = contractValidator<StopRequest>('StopRequest');
-const validatePlatformMetadata = contractValidator<PlatformMetadata>('PlatformMetadata');
 const validateHandshake = contractValidator<DesktopHandshake>('DesktopHandshakeRequest');
 const validateProblem = contractValidator('Problem');
 type EventPage = {
@@ -332,8 +331,7 @@ function sendContract(reply: FastifyReply, definition: keyof typeof responseVali
 
 export async function registerWorkbench(server: FastifyInstance, options: WorkbenchOptions): Promise<void> {
   const { db, authenticate, reserveAndEnqueue, platform } = options;
-  if (!validatePlatformMetadata(platform)
-    || platform.selected_contract_version !== contractVersion
+  if (!supportedPlatform(platform)
     || !semver.valid(platform.minimum_component_versions.desktop)
     || !semver.valid(platform.software_version)) throw new Error('invalid_workbench_platform');
 
@@ -369,8 +367,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (!validateHandshake(handshake) || !semver.valid(handshake.software_version)) {
       throw new WorkbenchProblem('VALIDATION_FAILED');
     }
-    if (!handshake.supported_contract_versions.includes(contractVersion)
-      || semver.lt(handshake.software_version, platform.minimum_component_versions.desktop)) {
+    if (!acceptsComponent(platform,'desktop',handshake.software_version,handshake.supported_contract_versions)) {
       throw new WorkbenchProblem('VERSION_INCOMPATIBLE');
     }
     return platform;

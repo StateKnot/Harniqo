@@ -14,14 +14,13 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
-import { getConstructionPlans, PgBoss } from 'pg-boss';
+import { applySchema } from './release-schema.ts';
 import { HermesAdapter } from '@harniqo/hermes-adapter';
 import { createDockerHermesAuthority } from '../runner/hermes-connector/docker-authority.ts';
 import { createControlPlane } from './discovery.ts';
 import { initializeConnectorState, openHermesConnector } from '../runner/hermes-connector/index.ts';
 import type { HermesConnector, HermesConnectorOptions } from '../runner/hermes-connector/index.ts';
 import { loadHermesWorker } from './hermes-worker-runtime.ts';
-import { WORKBENCH_QUEUE_SCHEMA } from './workbench-queue/index.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
@@ -133,67 +132,18 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
     }
     await sql`GRANT CREATE ON DATABASE harniqo_workbench_route_test TO harniqo_migrator`.execute(admin);
-    await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
-    const migrations = await Promise.all([
-      './workbench-store/001-first-run.sql', './workbench-access/002-external-identities.sql',
-      './workbench-queue/003-workbench-queue.sql', './workbench-execution/004-hermes-execution.sql',
-      './workbench-execution/005-runtime-readiness.sql',
-      './workbench-store/006-session-run-history.sql', './workbench-store/007-run-stop.sql',
-      './workbench-store/008-event-retention.sql', './workbench-store/009-files.sql', './workbench-store/010-object-lifecycle.sql',
-      './workbench-store/011-artifact-publication-claims.sql', './workbench-store/012-native-event-follow.sql',
-      './workbench-store/013-attempt-model-usage.sql', './workbench-store/014-deployment-admission.sql',
-      './workbench-store/015-deployment-directory.sql', './workbench-store/016-deployment-configuration.sql',
-      './workbench-store/017-configured-execution.sql', './workbench-store/018-managed-preparations.sql',
-      './workbench-store/019-runner-registration.sql','./workbench-store/020-runner-dispatch.sql','./workbench-store/021-vm-runner-leases.sql',
-      './workbench-store/022-workspace-model-authority.sql', './workbench-store/023-project-deployments.sql',
-      './workbench-store/024-runner-inputs.sql', './workbench-store/025-runner-artifacts.sql',
-      './workbench-store/026-runner-events.sql', './workbench-store/027-runner-model-usage.sql',
-      './workbench-store/028-attempt-environment-usage.sql', './workbench-store/029-run-rate-cards.sql',
-      './workbench-store/030-project-run-budget.sql', './workbench-store/031-workspace-model-budgets.sql',
-      './workbench-store/032-run-activity.sql', './workbench-store/033-vm-interruption.sql',
-      './workbench-store/034-managed-workspace-vms.sql', './workbench-store/035-project-spend.sql',
-      './workbench-store/036-workspace-execution-limits.sql', './workbench-store/037-run-execution-reference.sql',
-      './workbench-store/038-runner-tool-start.sql',
-      './workbench-store/039-native-log.sql', './workbench-store/040-runner-native-log.sql',
-      './workbench-store/041-branch-target.sql','./workbench-store/042-branch-preparation.sql','./workbench-store/043-session-branches.sql',
-      './workbench-store/044-continuation-refusal.sql','./workbench-store/045-runner-continuation.sql',
-      './workbench-store/046-output-approvals.sql','./workbench-store/047-runner-approvals.sql',
-      './workbench-store/048-clarifications.sql','./workbench-store/049-task-center.sql','./workbench-store/050-run-recovery.sql',
-      './workbench-store/051-runtime-catalog.sql','./workbench-store/052-target-harness.sql','./workbench-store/053-openclaw.sql','./workbench-store/054-openclaw-output.sql',
-      './workbench-store/055-output-capabilities.sql','./workbench-store/056-opencode.sql',
-      './workbench-store/057-opencode-output.sql','./workbench-store/058-opencode-diagnostics.sql','./workbench-store/059-octop.sql','./workbench-store/060-octop-output.sql',
-      './workbench-store/061-octop-usage.sql','./workbench-store/062-cross-harness.sql',
-      './workbench-store/063-configuration-history.sql', './workbench-store/064-model-checks.sql',
-      './workbench-store/065-tool-policy.sql', './workbench-store/066-skills.sql',
-      './workbench-store/067-memory-policy.sql', './workbench-store/068-mcp-installations.sql',
-      './workbench-store/069-mcp-bindings.sql', './workbench-store/070-mcp-member-grants.sql',
-      './workbench-store/071-mcp-consent.sql', './workbench-store/072-deployment-lifecycle.sql', './workbench-store/073-managed-rollouts.sql',
-      './workbench-store/074-rollout-recovery.sql', './workbench-store/075-rollout-compatibility.sql',
-      './workbench-store/076-rollout-transfer.sql', './workbench-store/077-vm-transfer.sql', './workbench-store/078-comparisons.sql', './workbench-store/079-comparison-workspaces.sql', './workbench-store/080-comparison-dispatch.sql',
-      './workbench-store/081-comparison-results.sql', './workbench-store/082-comparison-analysis.sql',
-      './workbench-store/083-comparison-reuse.sql',
-      './workbench-store/084-datasets.sql',
-      './workbench-store/085-experiments.sql',
-      './workbench-store/086-trial-execution.sql',
-      './workbench-store/087-provider-concurrency.sql',
-      './workbench-store/088-trial-retries.sql',
-      './workbench-store/089-experiment-usage.sql',
-      './workbench-store/090-harbor.sql',
-      './workbench-store/091-verification.sql',
-      './workbench-store/092-verification-leases.sql',
-      './workbench-store/093-verification-recovery.sql',
-      './workbench-store/094-document-verification.sql',
-      './workbench-store/095-code-verification.sql',
-      './workbench-store/096-browser-verification.sql',
-      './workbench-store/097-judge-verification.sql',
-      './workbench-store/098-trial-reviews.sql',
-      './workbench-store/099-verification-archives.sql',
-      './workbench-store/100-grading-policy.sql', './workbench-store/101-verification-spend.sql',
-      './workbench-store/102-experiment-report.sql', './workbench-store/105-recovery-roots.sql',
-    ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
+    const migrationPool = new Pool({connectionString:ownerUrl.href,max:1});
+    const migrator = await migrationPool.connect();
+    try {
+      await migrator.query('BEGIN');
+      await applySchema(migrator,()=>{});
+      await migrator.query('COMMIT');
+    } finally {
+      migrator.release(true);
+      await migrationPool.end();
+    }
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
-      for (const migration of migrations) await sql.raw(migration).execute(tx);
       await sql`INSERT INTO harniqo.project_memberships VALUES (${organizationId}, ${projectId}, ${principalId}, true, true),
         (${organizationId}, ${projectId}, ${otherPrincipalId}, true, false)`.execute(tx);
       await sql`INSERT INTO harniqo.external_identities (issuer, subject, organization_id, principal_id)
@@ -540,6 +490,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.deepEqual(await (await http(list, denied)).json(), { deployments: [] });
     const handshake = { component: 'desktop', build_id: 'qualification', software_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
     assert.equal((await http('/v1/handshakes', bearer, { ...handshake, software_version: '0.0.9' })).status, 409);
+    assert.equal((await http('/v1/handshakes', bearer, { ...handshake, software_version: '0.2.0' })).status, 409);
+    assert.equal((await http('/v1/handshakes', bearer, { ...handshake, software_version: '0.1.1' })).status, 200);
     assert.equal((await http('/v1/handshakes', bearer, handshake)).status, 200);
     const catalog='/v1/workbench/harness-releases';
     const capabilities=sessionPath+'/capabilities';

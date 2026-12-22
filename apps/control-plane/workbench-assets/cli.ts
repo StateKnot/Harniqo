@@ -1,3 +1,4 @@
+import { guardConnection } from '../release-schema.ts';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Pool } from 'pg';
 import { databaseConnectionString } from '../workbench-runtime.ts';
@@ -24,7 +25,7 @@ if (import.meta.main) {
     const apply = values.has('apply');
     if (apply && !values.has('assets-file')) throw new Error('asset_lifecycle_object_configuration_required');
     const connectionString = await databaseConnectionString(databaseFile);
-    const pool = new Pool({connectionString,max:1,connectionTimeoutMillis:3000,statement_timeout:3000,
+    const pool = new Pool({onConnect:guardConnection,connectionString,max:1,connectionTimeoutMillis:3000,statement_timeout:3000,
       lock_timeout:1000,idle_in_transaction_session_timeout:5000});
     pool.on('error',()=>{process.exitCode=1;});
     db = new Kysely<unknown>({dialect:new PostgresDialect({pool})});
