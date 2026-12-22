@@ -2998,7 +2998,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunnerLeaseRequest"
+                "$ref": "#/components/schemas/RunnerInputRequest"
               }
             }
           }
@@ -3386,7 +3386,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunnerLeaseRequest"
+                "$ref": "#/components/schemas/RunnerInputRequest"
               }
             }
           }
@@ -13129,6 +13129,67 @@
         "required": [
           "binding",
           "build_id"
+        ],
+        "additionalProperties": false
+      },
+      "ExecutionComponents": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HandshakeRequest"
+              },
+              {
+                "properties": {
+                  "component": {
+                    "const": "execution_agent"
+                  }
+                }
+              }
+            ]
+          },
+          "adapter": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HandshakeRequest"
+              },
+              {
+                "properties": {
+                  "component": {
+                    "const": "adapter"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "agent",
+          "adapter"
+        ],
+        "additionalProperties": false
+      },
+      "RunnerInputRequest": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          },
+          "build_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "components": {
+            "$ref": "#/components/schemas/ExecutionComponents"
+          }
+        },
+        "required": [
+          "binding",
+          "build_id",
+          "components"
         ],
         "additionalProperties": false
       },

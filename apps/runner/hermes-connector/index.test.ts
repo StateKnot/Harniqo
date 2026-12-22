@@ -153,7 +153,15 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     };
     await listen();
     const signal = AbortSignal.timeout(10_000);
-    assert.deepEqual(await open.ready(signal), { binding, ready: true, acceptsInputs: false, configurationSha256:'a'.repeat(64) });
+    const {components,...ready} = await open.ready(signal);
+    const digest = async (url: URL) => createHash('sha256').update(await readFile(url)).digest('hex');
+    assert.deepEqual(components,{
+      agent:{component:'execution_agent',software_version:'0.1.0',supported_contract_versions:['0.1.0'],
+        build_id:await digest(new URL('index.ts',import.meta.url))},
+      adapter:{component:'adapter',software_version:'0.1.0',supported_contract_versions:['0.1.0'],
+        build_id:await digest(new URL('../../../packages/adapters/hermes/adapter.ts',import.meta.url))},
+    });
+    assert.deepEqual(ready, { binding, ready: true, acceptsInputs: false, configurationSha256:'a'.repeat(64) });
     assert.equal(await open({ ...identity, workspaceId: randomUUID() }, signal), null);
     const session = await open(identity, signal);
     assert.ok(session);
@@ -179,7 +187,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const other = { ...identity, runId: randomUUID(), commandId: randomUUID(), attemptId: randomUUID(), leaseGeneration: 2 };
     assert.equal(await open(other, signal), null);
     available = false;
-    assert.deepEqual(await open.ready(signal), { binding, ready: false, acceptsInputs: false });
+    assert.deepEqual(await open.ready(signal), { binding, ready: false, acceptsInputs: false, components });
     assert.equal(await recovered.assertLive(signal), false);
     await assert.rejects(recovered.hasNativeSession(signal), { code: 'access_denied' });
     const beforeUnknownLookup = authorizations;

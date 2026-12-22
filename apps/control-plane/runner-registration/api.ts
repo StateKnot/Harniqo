@@ -12,7 +12,7 @@ import type { Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import fastify from 'fastify';
 import semver from 'semver';
-import { acceptsComponent, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
+import { acceptsComponent, acceptsExecution, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
 import type { Pool } from 'pg';
 import { contractValidator } from '@harniqo/contracts/validation';
 import type { PlatformMetadata } from '../workbench-routes.ts';
@@ -32,6 +32,7 @@ const runnerHandshake = contractValidator<{ build_id: string; software_version: 
 const runnerHeartbeat = contractValidator<{ build_id: string; capacity: number }>('RunnerHeartbeat');
 const runnerClaim = contractValidator<{ build_id: string; request_id: string; runtime_proofs?: Proof[] }>('RunnerClaimRequest');
 const runnerLease = contractValidator<LeaseRequest>('RunnerLeaseRequest');
+const runnerInput = contractValidator<LeaseRequest & {components: unknown}>('RunnerInputRequest');
 const artifactDeclaration=contractValidator<LeaseRequest & {files:ExecutionFile[]}>('RunnerArtifactDeclaration');
 const artifactReceipt=contractValidator('RunnerArtifactReceipt');
 const runnerComplete = contractValidator<LeaseRequest & { result: Parameters<typeof completeAssignment>[7] }>('RunnerCompleteRequest');
@@ -63,7 +64,7 @@ const validInput = contractValidator('RunnerAssignmentInput');
 const validRevocation = contractValidator<Revoke>('RunnerRevocation');
 const errors = {
   UNAUTHENTICATED: [401, 'Runner authentication is required.'], FORBIDDEN: [403, 'The credential has no current authorization.'],
-  VALIDATION_FAILED: [400, 'The Runner request is invalid.'], VERSION_INCOMPATIBLE: [409, 'A compatible Runner handshake is required.'],
+  VALIDATION_FAILED: [400, 'The Runner request is invalid.'], VERSION_INCOMPATIBLE: [409, 'Check the Runner, execution agent and adapter versions before dispatch.'],
   IDEMPOTENCY_CONFLICT: [409, 'The request identity was used with different content.'],
   NOT_FOUND: [404, 'No matching Runner registration was found.'],
   STALE_LEASE: [409, 'The assignment lease is no longer current.'], QUOTA_EXCEEDED: [429, 'Runner service capacity is exhausted.'],
@@ -108,7 +109,8 @@ type Options = {
 };
 export function createRunnerApi({ tls, authority, platform, db, operator, assets, vmKeys = new Map(), pollMs = 10000 }: Options) {
   if (!supportedPlatform(platform)
-    || !semver.valid(platform.minimum_component_versions.runner)) throw new Error('invalid_runner_platform');
+    || !semver.valid(platform.minimum_component_versions.runner)
+    || !semver.valid(platform.minimum_component_versions.execution_agent)) throw new Error('invalid_runner_platform');
   const epoch = platform.platform_epoch, policy = runnerPolicyId(platform);
   const app = fastify({
     https: {
@@ -228,15 +230,20 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
     const assignment = await renewAssignment(db, peer(req), epoch, req.body.build_id, policy, id(req.params), req.body.binding, vmKeys);
     return validAssignment(assignment) ? assignment : fail('INTERNAL_ERROR');
   });
+  function inputLease(body: unknown) {
+    if (runnerLease(body)) fail('VERSION_INCOMPATIBLE');
+    if (!runnerInput(body)) fail('VALIDATION_FAILED');
+    if (!acceptsExecution(platform,body.components)) fail('VERSION_INCOMPATIBLE');
+    return body;
+  }
   app.post(path + 'input', async req => {
-    if (!runnerLease(req.body)) fail('VALIDATION_FAILED');
-    const input = await readAssignmentInput(db, peer(req), epoch, req.body.build_id, policy, id(req.params), req.body.binding);
+    const body=inputLease(req.body);
+    const input = await readAssignmentInput(db, peer(req), epoch, body.build_id, policy, id(req.params), body.binding);
     if (input.files && (!assets || !validManifest({snapshotId:input.input_snapshot_id,files:input.files}))) fail('UPSTREAM_UNAVAILABLE');
     return validInput(input) ? input : fail('INTERNAL_ERROR');
   });
   app.post(path + 'input/:file_id', async (req,reply) => {
-    const body=req.body;
-    if (!runnerLease(body)) fail('VALIDATION_FAILED');
+    const body=inputLease(req.body);
     if (!assets) fail('UPSTREAM_UNAVAILABLE');
     const lookup=()=>readAssignmentInput(db,peer(req),epoch,body.build_id,policy,id(req.params),body.binding,id(req.params,'file_id'));
     const row=await lookup();

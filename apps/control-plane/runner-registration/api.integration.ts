@@ -47,7 +47,7 @@ test('operator enrollment, verified TLS certificate rotation, compatibility, cap
     const tls = { cert: await file('server.pem'), key: await file('server.key') };
     const platform = {
       platform_id: randomUUID(), platform_epoch: epoch, software_version: '0.1.0', build_id: 'api',
-      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'], minimum_component_versions: { desktop: '0.1.0', runner: '0.1.0', execution_agent: '0.1.0' }, feature_flags: []
+      selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'], minimum_component_versions: { desktop: '0.1.0', runner: '0.1.0', execution_agent: '0.1.1' }, feature_flags: []
     };
     app = createRunnerApi({ db, authority, platform, tls, operator: { db: operatorDb, cert: new X509Certificate(operator.certificatePem), ca: authority.ca }, pollMs: 0 });
     await app.listen({ host: '127.0.0.1', port: 10092 });
@@ -88,6 +88,18 @@ test('operator enrollment, verified TLS certificate rotation, compatibility, cap
     assert.equal((await post('heartbeats', { ...beat, capacity: 2 }, original)).status, 400);
     assert.equal((await post('handshakes', { ...build, supported_contract_versions: ['0.2.0'] }, original)).status, 409);
     assert.equal((await post('heartbeats', beat, original)).status, 409);
+    assert.equal((await post('handshakes', build, original)).status,200);
+    const path='assignments/'+randomUUID()+'/input';
+    const lease={binding:{platform_epoch:epoch,lease_generation:1},build_id:build.build_id};
+    const agent={...build,component:'execution_agent'};
+    const adapter={...build,component:'adapter'};
+    for (const endpoint of [path,path+'/'+randomUUID()]) {
+      for (const proof of [{},{components:{agent,adapter}},{components:{agent:{...agent,software_version:'0.1.1'},
+        adapter:{...adapter,supported_contract_versions:['0.2.0']}}}]) {
+        const refusal=await post(endpoint,{...lease,...proof},original);
+        assert.equal(refusal.value.code,'VERSION_INCOMPATIBLE');
+      }
+    }
     const rotation = { request_id: randomUUID(), csr_pem: (await file('second.csr')).toString() };
     const second = await post('certificates:rotate', rotation, original);
     assert.equal(second.status, 200, second.value.code);

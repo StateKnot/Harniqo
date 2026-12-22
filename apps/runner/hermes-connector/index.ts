@@ -2,6 +2,8 @@ import { containsSecret, CredentialOutput, protectPage, type OutputSecrets } fro
 import { ConnectorFiles } from './files.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import release from '../../../package.json' with { type: 'json' };
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -530,6 +532,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   }
 
   const endpoint = connectorPaths(options.harness,outputApproval);
+  // Guest images run these two modules directly, without a Git checkout.
+  const component = (name: string, source: URL) => ({
+    component: name, build_id: createHash('sha256').update(readFileSync(source)).digest('hex'),
+    software_version: release.version, supported_contract_versions: ['0.1.0'],
+  });
+  const components = {
+    agent: component('execution_agent', new URL(import.meta.url)),
+    adapter: component('adapter', new URL(`../../../packages/adapters/${options.harness ?? 'hermes'}/adapter.ts`, import.meta.url)),
+  };
   const server = createServer({
     ...options.tls, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.2',
     handshakeTimeout: 5000, maxHeaderSize: 8192, headersTimeout: 5000,
@@ -548,6 +559,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         async ready => {
           const digest = ready && request.headers['x-harniqo-configuration-proof'] === '1' ? await options.authority.configurationDigest?.(signal) : undefined;
           response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files, ...(digest ? { configurationSha256: digest } : {}),
+          ...(request.headers['x-harniqo-component-handshake'] === '1' ? { components } : {}),
           ...(files ? { fileProtocolVersion: HERMES_FILE_PROTOCOL_VERSION } : {}),
           ...(options.hermes.followEvents && request.headers['x-harniqo-event-protocol'] === String(HERMES_EVENT_PROTOCOL_VERSION)
             ? { eventProtocolVersion: HERMES_EVENT_PROTOCOL_VERSION } : {}) });

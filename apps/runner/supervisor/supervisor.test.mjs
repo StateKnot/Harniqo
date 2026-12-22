@@ -64,6 +64,26 @@ test('durable CSR and key survive lost enrollment and rotation receipts; second 
   await assert.rejects(openState(dir,'other-deployment'),/scope_changed/);
 });
 
+const platform={minimum_component_versions:{execution_agent:'0.1.1'}};
+const agent={component:'execution_agent',software_version:'0.1.1',supported_contract_versions:['0.1.0'],build_id:'guest-1'};
+const adapter={...agent,component:'adapter',build_id:'adapter-1'};
+
+test('a cold or changed execution agent cannot receive input before negotiation; stop stays available',async()=>{
+  const id=randomUUID(), binding={runtimeInstanceId:id};
+  for(const components of [undefined,{agent:{...agent,software_version:'0.1.0'},adapter},
+    {agent,adapter:{...adapter,supported_contract_versions:['1.0.0']}},{agent,adapter:agent}]) {
+    let inputs=0, opened=0;
+    const connector=Object.assign(async()=>{opened++;},{ready:async()=>({binding,ready:true,components})});
+    const options={platform,config:{},a:{runtime_instance_id:id},local:{},connector,
+      input:async()=>{inputs++;throw Error('unexpected_input');},save:()=>{}};
+    await assert.rejects(stepHermes(options),/version_incompatible/);
+    assert.equal(inputs,0);
+    assert.equal(opened,0);
+    assert.equal(options.local.stop,true);
+    await stepHermes({...options,stopping:true});
+  }
+});
+
 test('recover lost native start receipt without a duplicate start and publish only a stopped writer',async t=>{
   const dir=await directory(t);
   let db=await openState(dir,'test');
@@ -84,13 +104,17 @@ test('recover lost native start receipt without a duplicate start and publish on
   const native='run_'+randomBytes(16).toString('hex');
   const exec={assertLive:async()=>true,hermes:{attach:async id=>({nativeSessionId:id}),start:async()=>{starts++;throw Error('lost_native_receipt');},
     inspect:async()=>({nativeRunId:native,nativeSessionId:i.nativeSessionId,status:'completed'}),readReply:async()=>'verified reply'},confirmTerminal:async()=>proven ? {nativeRunId:native,writerExited:true} : null};
-  const connector=Object.assign(async()=>exec,{ready:async()=>({binding,ready:true,configurationSha256:i.configurationSha256}),lookupStart:async()=>({nativeRunId:native})});
+  let components={agent,adapter};
+  const connector=Object.assign(async()=>exec,{ready:async()=>({binding,components,ready:true,configurationSha256:i.configurationSha256}),lookupStart:async()=>({nativeRunId:native})});
   const input=async()=>({assignment:i,prompt:'task',input_snapshot_id:i.inputSnapshotId,native_resume:false,session_id:session});
-  const step=()=>stepHermes({config,a,local:db.assignments()[0].local,connector,signal:new AbortController().signal,input,
+  const step=()=>stepHermes({config,platform,a,local:db.assignments()[0].local,connector,signal:new AbortController().signal,input,
     started:async()=>{acks++; return {run_id:i.runId,native_run_id:native};},save:l=>db.update(a,l)});
   try {
     db.accept(a);
     await assert.rejects(step(),/lost_native_receipt/);
+    // A restart into an older build must not prevent lookup and retirement
+    // of the writer that already took the command.
+    components=undefined;
     db.close();
     db=await openState(dir,'test');
     await assert.rejects(step(),/unconfirmed_writer/);
@@ -117,12 +141,13 @@ test('recover lost native start receipt without a duplicate start and publish on
     assert.equal(db.assignments()[0].local.result.output_text,'!');
 
     db.release(a.id);
+    components={agent,adapter};
     const resumed = {...i,attemptId:randomUUID(),runId:randomUUID(),commandId:randomUUID(),leaseGeneration:2};
     const next = {...a,id:randomUUID(),owner:{...a.owner,run_id:resumed.runId,attempt_id:resumed.attemptId},
       binding:{...a.binding,lease_generation:2}};
     db.accept(next);
     exec.hasNativeSession=async()=>false;
-    await stepHermes({config,a:next,local:db.assignments()[0].local,connector,signal:AbortSignal.timeout(3000),
+    await stepHermes({config,platform,a:next,local:db.assignments()[0].local,connector,signal:AbortSignal.timeout(3000),
       input:async()=>({...await input(),assignment:resumed,native_resume:true}),save:item=>db.update(next,item)});
     db.close();
     db=await openState(dir,'test');

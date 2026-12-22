@@ -2998,7 +2998,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunnerLeaseRequest"
+                "$ref": "#/components/schemas/RunnerInputRequest"
               }
             }
           }
@@ -3386,7 +3386,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunnerLeaseRequest"
+                "$ref": "#/components/schemas/RunnerInputRequest"
               }
             }
           }

@@ -118,6 +118,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   let liveContainer: string | undefined;
   let requestedModel: string | undefined;
   let storage: ReturnType<typeof createS3Fixture> | undefined;
+  const originalPlatformFile = process.env.HARNIQO_WORKBENCH_FILE;
   const originalAssetsFile = process.env.HARNIQO_ASSETS_FILE;
   const originalHarbor=[process.env.HARNIQO_HARBOR_PYTHON,process.env.HARNIQO_HARBOR_SCRATCH] as const;
   const assetsFile = join(temp, 'assets.json');
@@ -236,6 +237,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       provider!.listen(10074, host, resolve);
     });
     const configPath = join(temp, 'workbench.json');
+    process.env.HARNIQO_WORKBENCH_FILE = configPath;
     const urlPath = join(temp, 'database-url');
     const discovery = { issuer, client_id: desktopClientId, required_scopes: ['openid', 'profile'], authorization_code_pkce_required: true };
     const unsafeDatabaseUrl = new URL(runtimeUrl);
@@ -602,7 +604,21 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         await http(projectPath+'/input-snapshots',bearer,{upload_ids:[expiring.upload_id]},randomUUID()),
       ]) {assert.equal(expired.status,410);assert.partialDeepStrictEqual(await expired.json(),{code:'UPLOAD_EXPIRED'});}
       assert.equal((await http(sessionPath+'/runs',bearer,submission,randomUUID())).status,422);
-      await sql`UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=${sessionId}`.execute(owner);
+      const newer = JSON.parse(await readFile(configPath,'utf8'));
+      newer.platform.minimum_component_versions.execution_agent = '0.1.1';
+      const higherMinimum = join(temp,'higher-minimum.json');
+      await writeFile(higherMinimum,JSON.stringify(newer));
+      const readiness = async () => (await sql<{ready: boolean}>
+        `SELECT ready_until IS NOT NULL AND ready_until > now() AS ready
+         FROM harniqo.hermes_execution_bindings WHERE runtime_instance_id=${runtimeInstanceId}`.execute(owner)).rows[0]?.ready;
+      assert.equal(await readiness(),true);
+      for (const file of [higherMinimum,configPath]) {
+        process.env.HARNIQO_WORKBENCH_FILE = file;
+        const worker = await loadHermesWorker(workerFile, workerDatabase);
+        try { assert.equal(await readiness(),file===configPath); }
+        finally { await worker.stop(); }
+      }
+      assert.equal(starts,0);
       assert.partialDeepStrictEqual(await (await http(readableList,bearer)).json(),{deployments:[{can_upload:true}]});
     }
     const key = randomUUID();
@@ -1365,6 +1381,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     for(const [i,key] of ['HARNIQO_HARBOR_PYTHON','HARNIQO_HARBOR_SCRATCH'].entries()){
       if(originalHarbor[i]===undefined) delete process.env[key]; else process.env[key]=originalHarbor[i];
     }
+    if(originalPlatformFile===undefined) delete process.env.HARNIQO_WORKBENCH_FILE;
+    else process.env.HARNIQO_WORKBENCH_FILE=originalPlatformFile;
     if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;
     else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
     await stopWorkerProcess();

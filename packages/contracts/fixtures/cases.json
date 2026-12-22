@@ -4381,6 +4381,96 @@
       "expected_keyword": "additionalProperties"
     },
     {
+      "id": "valid-ExecutionComponents",
+      "schema": "ExecutionComponents",
+      "valid": true,
+      "instance": {
+        "agent": {
+          "component": "execution_agent",
+          "build_id": "agent-1",
+          "software_version": "0.1.0",
+          "supported_contract_versions": [
+            "0.1.0"
+          ]
+        },
+        "adapter": {
+          "component": "adapter",
+          "build_id": "adapter-1",
+          "software_version": "0.1.0",
+          "supported_contract_versions": [
+            "0.1.0"
+          ]
+        }
+      }
+    },
+    {
+      "id": "invalid-ExecutionComponents",
+      "expected_keyword": "const",
+      "schema": "ExecutionComponents",
+      "valid": false,
+      "instance": {
+        "agent": {
+          "component": "adapter",
+          "build_id": "adapter-1",
+          "software_version": "0.1.0",
+          "supported_contract_versions": [
+            "0.1.0"
+          ]
+        },
+        "adapter": {
+          "component": "adapter",
+          "build_id": "adapter-1",
+          "software_version": "0.1.0",
+          "supported_contract_versions": [
+            "0.1.0"
+          ]
+        }
+      }
+    },
+    {
+      "id": "valid-RunnerInputRequest",
+      "schema": "RunnerInputRequest",
+      "valid": true,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0",
+        "components": {
+          "agent": {
+            "component": "execution_agent",
+            "build_id": "agent-1",
+            "software_version": "0.1.0",
+            "supported_contract_versions": [
+              "0.1.0"
+            ]
+          },
+          "adapter": {
+            "component": "adapter",
+            "build_id": "adapter-1",
+            "software_version": "0.1.0",
+            "supported_contract_versions": [
+              "0.1.0"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "invalid-RunnerInputRequest",
+      "expected_keyword": "required",
+      "schema": "RunnerInputRequest",
+      "valid": false,
+      "instance": {
+        "binding": {
+          "platform_epoch": "00000000-0000-4000-8000-000000000001",
+          "lease_generation": 1
+        },
+        "build_id": "runner-0.1.0"
+      }
+    },
+    {
       "id": "valid-RunnerLeaseRequest",
       "schema": "RunnerLeaseRequest",
       "valid": true,

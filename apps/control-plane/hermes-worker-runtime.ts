@@ -1,3 +1,4 @@
+import { acceptsExecution, supportedPlatform } from '../../packages/contracts/compatibility.ts';
 import { assignmentLog } from './workbench-diagnostics.ts';
 import { guardConnection, schemaChecks } from './release-schema.ts';
 import { isAbsolute } from 'node:path';
@@ -71,6 +72,12 @@ export async function renewHermesBinding(db: Kysely<unknown>, b: Target['binding
 
 export async function loadHermesWorker(configPath: string, databasePath: string): Promise<{ stop(): Promise<void> }> {
   const config = parseConfiguration(JSON.parse(await readFile(configPath, 'utf8')));
+  const platformPath = process.env.HARNIQO_WORKBENCH_FILE;
+  if (!platformPath) throw Error('worker_platform_required');
+  const platform: unknown = JSON.parse(await readFile(platformPath, 'utf8')).platform;
+  if (!supportedPlatform(platform)) throw Error('invalid_worker_platform');
+  const compatible = (target: Target, components: unknown) =>
+    target.binding.platformEpoch === platform.platform_epoch && acceptsExecution(platform, components);
   const loadTarget = async (spec: Target) => ({
     spec, binding: spec.binding,
     open: await loadHermesConnector({ ...(spec.outputApproval?{outputApproval:true}:{}),harness:spec.harness ?? 'hermes', origin: spec.origin, caFile: spec.caFile, certFile: spec.certFile, keyFile: spec.keyFile }),
@@ -123,9 +130,16 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     if (matched) observeAssignment(assignment);
     return matched;
   }
-  const open: OpenAuthorizedExecution = async (assignment, signal) => {
+  const open: OpenAuthorizedExecution = async (assignment, signal, purpose) => {
     const target = await matchingTarget(assignment);
-    return target ? target.open(assignment, signal) : null;
+    if (!target) return null;
+    if (purpose !== 'existing') {
+      // A readiness lease can outlive a guest replacement. Only gate new
+      // dispatches: a previously started writer must still be stoppable.
+      const info = await target.open.ready(signal);
+      if (!info.ready || !compatible(target.spec, info.components)) return null;
+    }
+    return target.open(assignment, signal);
   };
   open.lookupStart = async (assignment, requestSha256, signal) => {
     const target = await matchingTarget(assignment);
@@ -158,11 +172,17 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
   })();
   try {
     queue = await startWorkbenchProducer(connectionString,await schemaChecks());
+    const incompatibleTargets = new WeakSet<object>();
     const renewReadiness = async () => {
       await Promise.all(targets.map(async target => {
         const b = target.binding;
         const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)])).catch(() => undefined);
-        await renewHermesBinding(db, b, healthStopping.signal.aborted ? undefined : status, !!assets,target.spec.harness,target.spec.outputApproval);
+        const incompatible = status?.ready && !compatible(target.spec, status.components);
+        if (incompatible && !incompatibleTargets.has(target)) {
+          console.error(JSON.stringify({ event: 'hermes_worker_issue', code: 'version_incompatible', runtimeInstanceId: b.runtimeInstanceId }));
+          incompatibleTargets.add(target);
+        } else if (!incompatible) incompatibleTargets.delete(target);
+        await renewHermesBinding(db, b, healthStopping.signal.aborted || incompatible ? undefined : status, !!assets,target.spec.harness,target.spec.outputApproval);
       }));
     };
     await refreshManagedTargets();

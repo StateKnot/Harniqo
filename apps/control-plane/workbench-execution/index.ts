@@ -50,7 +50,7 @@ export type AuthorizedExecution = {
   } | null>;
 };
 
-export type OpenAuthorizedExecution = ((identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
+export type OpenAuthorizedExecution = ((identity: Readonly<AssignmentIdentity>, signal: AbortSignal, purpose?: 'start' | 'existing') =>
   Promise<AuthorizedExecution | null>) & {
   loadInputSnapshot?: InputSnapshotLoader;
   publishArtifacts?: ArtifactPublisher;
@@ -129,7 +129,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
     const provisioning = run.nativeRunId ? undefined : await beginProvisioning(db, job, attemptId);
     if (provisioning === 'terminal') return 'terminal';
     if (!run.nativeRunId && !provisioning) return 'pending';
-    const execution = await open(identity, operation);
+    const execution = await open(identity, operation, run.nativeRunId ? 'existing' : 'start');
     if (!execution || !matchesAssignment(identity, execution.identity) || !await execution.assertLive(operation)) {
       return startIssued ? await reconcile('execution_binding_unavailable') : 'pending';
     }

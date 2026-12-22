@@ -80,7 +80,7 @@ HTTP 仅用于无凭据的公开发现。OIDC issuer 仍要求 HTTPS，后续登
 
 ## 后台 Hermes Worker
 
-使用独立的 `harniqo_worker` 数据库登录角色运行 Worker。将它的连接字符串保存到权限为 `0600` 的文件，设置 `HARNIQO_WORKER_DATABASE_URL_FILE`。Worker 配置文件由管理员维护，通过 `HARNIQO_WORKER_FILE` 指定，包含 `targets` 数组、`concurrency`（1–8）和 `pollIntervalMs`（100–60000）。
+使用独立的 `harniqo_worker` 数据库登录角色运行 Worker。将它的连接字符串保存到权限为 `0600` 的文件，设置 `HARNIQO_WORKER_DATABASE_URL_FILE`。直连 Worker 还需设置 `HARNIQO_WORKBENCH_FILE`，读取与同一控制面一致的 `platform` 对象（可单独导出仅含此字段的只读 JSON）。配置变更后同步重启 Worker。缺少平台信息时不启动。Worker 配置文件由管理员维护，通过 `HARNIQO_WORKER_FILE` 指定，包含 `targets` 数组、`concurrency`（1–8）和 `pollIntervalMs`（100–60000）。
 
 每个 target 配置 `origin`、`caFile`、`certFile`、`keyFile` 和固定的 `binding`。binding 的组织、项目、主体、工作区、部署/配置/输入/预算修订、运行实例、Harness 发行包、平台 epoch 及实例代次须与数据库中的同一目标一致。Worker 从这些目标推导可处理的项目范围，调用地址和客户端证书由部署配置决定。
 

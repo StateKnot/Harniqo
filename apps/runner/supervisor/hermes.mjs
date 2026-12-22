@@ -6,6 +6,7 @@ import { prepareInputs } from '../../control-plane/workbench-execution/prepare-i
 import { readableArtifacts } from '../../control-plane/workbench-execution/read-artifacts.ts';
 import { validManifest, validArtifacts, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { flushProgress, followProgress, followSummary } from './events.mjs';
+import { acceptsExecution } from '../../../packages/contracts/compatibility.ts';
 import { coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
@@ -103,13 +104,20 @@ export async function acknowledgePublishedArtifacts(config, a, local, connector,
 
 // Perform at most one durable native transition. Native start is preceded by a durable intent;
 // a lost response is recovered read-only from the existing connector's per-Attempt journal.
-export async function stepHermes({config, a, local, save, input, readInputFile, publish, sendEvents, started, approval, question, connector, signal, stopping=false}) {
+export async function stepHermes({config, platform, a, local, save, input, readInputFile, publish, sendEvents, started, approval, question, connector, signal, stopping=false}) {
   const progress={a,local,send:sendEvents,save};
   if (!stopping && local.pendingEvents) await flushProgress(progress);
   const info = await observeTarget(config,a.runtime_instance_id,connector,signal);
+  // A cold VM was offered before the guest existed. Recheck warm agents
+  // here too, since a connector may have changed after the offer.
+  if (!stopping && !local.startIntent && !local.nativeRunId && !acceptsExecution(platform,info.components)) {
+    local.stop = true;
+    save(local);
+    throw Error('version_incompatible');
+  }
   if (!local.identity) {
     if (stopping) return;
-    const value = await input();
+    const value = await input(info.components);
     local.identity = identityFor(config,a,value,info);
     local.inputDigest=createHash('sha256').update(artifactManifest(value.files ?? [])).digest('hex');
     local.requestHash = createHash('sha256').update(JSON.stringify([local.identity.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
@@ -133,7 +141,7 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
   const execution = await connector(id,signal);
   if (!execution) throw Error('runtime_unavailable');
   if (!local.nativeRunId) {
-    const value = await input();
+    const value = await input(info.components);
     identityFor(config,a,value,info);
     const digest=createHash('sha256').update(JSON.stringify([id.nativeSessionId,value.prompt,a.owner.attempt_id])).digest('hex');
     if (digest !== local.requestHash || !await execution.assertLive(signal)) throw Error('native_input_changed');
@@ -151,7 +159,7 @@ export async function stepHermes({config, a, local, save, input, readInputFile, 
     if (local.inputDigest ? local.inputDigest!==manifestDigest : files.length>0) throw Error('native_input_changed');
     await prepareInputs(id,execution,async()=>({
       snapshotId:value.input_snapshot_id,
-      files:files.map(file=>({...file,read:requestSignal=>readInputFile(file,requestSignal)})),
+      files:files.map(file=>({...file,read:requestSignal=>readInputFile(file,requestSignal,info.components)})),
     }),signal);
     const attached = await execution.hermes.attach(id.nativeSessionId,undefined,signal);
     if (attached.nativeSessionId !== id.nativeSessionId || !await execution.assertLive(signal)) throw Error('native_binding_changed');

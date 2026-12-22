@@ -5104,6 +5104,67 @@
       ],
       "additionalProperties": false
     },
+    "ExecutionComponents": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HandshakeRequest"
+            },
+            {
+              "properties": {
+                "component": {
+                  "const": "execution_agent"
+                }
+              }
+            }
+          ]
+        },
+        "adapter": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HandshakeRequest"
+            },
+            {
+              "properties": {
+                "component": {
+                  "const": "adapter"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "agent",
+        "adapter"
+      ],
+      "additionalProperties": false
+    },
+    "RunnerInputRequest": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "components": {
+          "$ref": "#/$defs/ExecutionComponents"
+        }
+      },
+      "required": [
+        "binding",
+        "build_id",
+        "components"
+      ],
+      "additionalProperties": false
+    },
     "RunnerAssignmentInput": {
       "type": "object",
       "properties": {

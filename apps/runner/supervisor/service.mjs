@@ -11,7 +11,7 @@ import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes }
 import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
 import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
-import { acceptsComponent, contractVersion, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
+import { acceptsComponent, acceptsExecution, contractVersion, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
 import release from '../../../package.json' with {type:'json'};
 
 const validateQuestion = contractValidator('RunnerQuestionReceipt');
@@ -79,7 +79,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
   signal=AbortSignal.any([signal,state.storageFailure]);
   let grading;
   const jobs = new Map();
-  let identity, handshaken=false, authFailure=false, claiming;
+  let identity, platform, handshaken=false, authFailure=false, claiming;
   let rotation;
   async function call(path,body,options={}) {
     state.storageFailure.throwIfAborted();
@@ -137,8 +137,8 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
     const op = stopping ? short(signal,10000) : short(signal, Math.max(1,Math.min(15000,remaining)));
     const run=async()=>{
       if (!target?.connector) throw Error('restore_assigned_connector');
-      await stepHermes({config,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
-        readInputFile:(file,signal)=>call(base+'input/'+file.uploadId,leaseRequest,{signal,binary:true,timeout:30000}),
+      await stepHermes({config,platform,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
+        readInputFile:(file,signal,components)=>call(base+'input/'+file.uploadId,{...leaseRequest,components},{signal,binary:true,timeout:30000}),
         sendEvents:batch=>call('/runner/v1/events:batch',batch,{signal:op}),
         publish:async(files,artifacts)=>{
           const missing=async()=>{
@@ -156,7 +156,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
           }
           if (pending.length && (await missing()).length) throw Error('artifact_ack_unconfirmed');
         },
-        input:()=>call(base+'input',leaseRequest,{signal:op}),
+        input:components=>call(base+'input',{...leaseRequest,components},{signal:op}),
         question:async(native_run_id,prompt,received_command_id)=>{
           const receipt=await call(base+'question',{...leaseRequest,native_run_id,prompt,received_command_id},{signal:op});
           if (!validateQuestion(receipt) || receipt.native_run_id!==native_run_id) throw Error('invalid_question_ack');
@@ -215,6 +215,10 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
         if (offer) return {...offer,file_protocol_version:2};
         try {
           const observation=await observeTarget(config,id,connector,short(signal,4000));
+          if (observation.ready && !acceptsExecution(platform,observation.components)) {
+            scheduled(Error('version_incompatible'));
+            return undefined;
+          }
           if (observation.ready && /^[0-9a-f]{64}$/u.test(observation.configurationSha256))
             return {runtime_instance_id:id,configuration_sha256:observation.configurationSha256,
               ...(observation.acceptsInputs ? {file_protocol_version:2} : {})};
@@ -262,6 +266,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
         authFailure=true;
         throw Error('unexpected_platform');
       }
+      platform=metadata;
     }
     const capacity=grading?.capacity ?? (managed ? await managed(identity.runner_id,connectors,state,scheduled) : connectors.size);
     await call('/runner/v1/heartbeats',{capacity,build_id:config.buildId});
