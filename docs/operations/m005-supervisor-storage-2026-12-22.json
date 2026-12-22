@@ -1,0 +1,23 @@
+{
+  "task": "M0-05",
+  "source": "3c5f0bb0be001ed1c2e85c0a67b99399b06a70ab",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[状态库](../../apps/runner/supervisor/state.mjs)识别 SQLite 自动回滚和存储不足，[Supervisor](../../apps/runner/supervisor/service.mjs)停止调度和新续租，报告退出码 73。服务模板与[同目录恢复步骤](../../deploy/runner/supervisor.md#full-state-volume)已更新。",
+  "checks": [
+    "macOS arm64、Node 24.22.1，Supervisor 和工作区 VM 10 项、评分 15 项通过。Python 3.12.13 两项单元模板检查通过。",
+    "在隔离 SQLite 连接限制页数，复现事务已自动回滚而二次回滚覆盖存储错误。修复后分别在接单和事件更新触发 SQLITE_FULL，后续写入被拒，重开原库核对未确认请求和事件页。",
+    "检查私有 Runner 升级兼容旧服务模板，拒绝任意修改，评分服务使用相同退出策略。"
+  ],
+  "private_report_sha256": {
+    "m005-full-red.log": "02aa08f16a6c85f4c146bcba69c72b358caedd4c3a1160d510afa98153d63536",
+    "m005-full.log": "1184000d76df019b4d2d1cc45bfda26dc71839bc83a9abd3702e4c2706666466",
+    "m005-supervisor-final.log": "dd3450c0de9aaaff91baeb06193c00184f2b1aef2cc8a5fe7bcedbd4a6517e9d",
+    "m005-grading.log": "e5ed0a39de821ffc95291b8fe3fc594a1b48a9e0f4dfbd36fe040da3314d7826",
+    "m005-services.log": "c3fd73f997476960388d7530f857c6d5cf577b825fb735a2868c73c70bd6941b"
+  },
+  "remaining": [
+    "未填满物理磁盘，未在原生服务上注入故障。真实 systemd、评分 socket、租约截止、宿主停机回执和恢复须集中验证，存储故障不证明 VM 已停止。",
+    "AC-12 网络、文件、资源及 AC-30 实际执行验收仍未关闭。"
+  ]
+}
