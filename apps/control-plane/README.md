@@ -89,3 +89,33 @@ pnpm --filter @harniqo/control-plane worker
 ```
 
 服务管理器以 SIGTERM 停止 Worker 时，它先终止轮询并等待当前调用收敛，再关闭队列和数据库连接。下一次启动按持久状态恢复任务。原生提交回执不明的任务保持核对状态，避免重复触发 Agent。连接器需要单独部署在获准执行宿主。[Worker 行为](workbench-worker/README.md) · [专用 Hermes 连接器](../runner/hermes-connector/README.md)
+
+## 从请求编号定位后台执行
+
+在获准查看运维日志的主机上，按下列顺序查询。只共享排障需要的最小范围。日志不授予项目内容读取权限。
+
+1. 工作台响应头 `X-Request-Id` 由服务端生成。错误体的 `request_id` 与它一致。用编号查 API 的 `workbench_error`，其中只有时间、事件名、请求编号、状态码及错误类别。鉴权失败时不记录来访者指定的组织、项目或对象编号。
+2. 成功提交、查询回执、重跑和停止分别产生 `command_receipt`，对应 `submit`、`lookup`、`rerun` 和 `stop`。请求编号不同的重试可返回同一份回执。客户端只保留任务编号时，可直接从 `run_id` 反查。停止命令有独立的命令编号。
+3. 用组织、项目、Run 和原始执行命令编号查 Worker 的 `execution_binding`，取得 `attempt_id`、`runtime_instance_id`。同一 Worker 缓存最近 1024 个 Attempt，重启或淘汰后可能再次记录。此事件只表明匹配到执行目标。实际启动、完成及停止以持久化运行事件和执行回执为准。排队中、分配前被取消或日志缺失时，可能查不到该事件。
+
+私有安装的 API 日志可按请求编号筛选。示例只输出匹配的结构化记录。Worker 位于另一台主机时，在相应主机或集中日志系统查询。
+
+```sh
+journalctl -u harniqo-private-api.service --since '30 minutes ago' -o cat |
+  jq -Rc --arg id "$REQUEST_ID" 'fromjson? | select(.request_id == $id)'
+```
+
+## API 存活、就绪和基础指标
+
+私有安装通过 systemd 为 API 分配 `/run/harniqo-private-api`。手动部署在 Linux 上将 `HARNIQO_MONITOR_DIRECTORY` 指向服务用户拥有、模式 0700 的独立运行时目录。每个副本使用各自的目录。省略该变量时关闭监控套接字。目录不可用、路径过长或套接字被占用时，配置了监控的服务启动失败。监控入口只在 Unix 套接字监听，禁止转发到公开网关。
+
+```sh
+socket=/run/harniqo-private-api/monitor.sock
+curl --fail --unix-socket "$socket" http://localhost/healthz
+curl --fail --unix-socket "$socket" http://localhost/readyz
+curl --fail --unix-socket "$socket" http://localhost/metrics
+```
+
+- `/healthz` 报告进程能否响应。数据库故障时可以继续存活，避免因同一依赖故障反复重启副本。
+- `/readyz` 检查可写主库、平台接单状态及工作队列。排空、封存、只读升级预览、检查出错或超出 2.5 秒返回 503。健康副本返回 200。每次提交仍要通过授权、项目配额、具体部署健康及事务内接单检查。
+- `/metrics` 输出 Prometheus 文本。就绪值 `harniqo_api_ready` 为 0 时仍可采集。请求数与累计耗时只按请求类别和状态码段聚合，进程重启后重置。采集器使用本机受控账户。监控请求自身不计入业务接口请求数。

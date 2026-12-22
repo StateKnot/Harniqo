@@ -247,3 +247,33 @@ python3 -B deploy/private/control.py mcp-bind --input /mnt/custody/mcp-route.jso
 ```sh
 python3 -B deploy/private/control.py mcp-unbind --input /mnt/custody/mcp-route.json --certificate /mnt/custody/gateway.pem --admin-file /mnt/custody/bind-operator
 ```
+
+### 监控与运维日志
+
+API 的 [存活与就绪检查](../../apps/control-plane/README.md#api-存活就绪和基础指标)通过本机私有套接字提供。配置负载均衡时，使用就绪检查判断是否接收新流量。存活检查只用于判断进程能否响应。升级预览期间仍按原流程执行指定成员的只读探测。
+
+在使用 systemd 255 的 Linux 节点，可将 Harniqo 的 API 和后台执行服务放入独立日志命名空间。模板按天或文件大小轮转，持久化日志预算 512 MiB，易失日志预算 64 MiB，最长保留目标 30 天。空间压力可以使归档日志提前淘汰。轮转及清理按文件进行，不能保证逐条到期删除。业务审计记录、备份和远端采集副本各自执行保留策略。
+
+在首次启动前或已排空的维护窗口，由管理员在发行目录下执行。以下命令只为本机私有 API 装配模板。若目标文件已存在，先核对站点策略，不覆盖已有配置。
+
+```sh
+set -eu
+unit=harniqo-private-api.service
+policy=/etc/systemd/journald@harniqo.conf.d/60-retention.conf
+binding=/etc/systemd/system/$unit.d/60-harniqo-journal.conf
+test ! -e "$policy" && test ! -L "$policy" || exit 1
+test ! -e "$binding" && test ! -L "$binding" || exit 1
+install -D -m 0644 deploy/private/systemd/journald@harniqo.conf "$policy"
+install -D -m 0644 deploy/private/systemd/harniqo-journal.conf "$binding"
+systemctl daemon-reload
+```
+
+对同机其他 Harniqo 系统服务只装配各自的 `60-harniqo-journal.conf`。独立 Worker 主机还需要该机的命名空间策略。服务下次启动时加载绑定，已有日志仍由原命名空间管理。若命名空间的日志进程已在运行，在计划维护时重新加载对应日志配置并核对结果。不要改动全局 journald 策略。使用以下命令核实归属与用量。
+
+```sh
+systemctl show harniqo-private-api.service -p LogNamespace
+journalctl --namespace=harniqo --disk-usage
+journalctl --namespace=harniqo -u harniqo-private-api.service --since '30 minutes ago' -o cat
+```
+
+只授权运维人员读取诊断记录。若接入集中采集，按组织限制查询与导出，并单独设置保存期限。[从请求编号定位后台执行](../../apps/control-plane/README.md#从请求编号定位后台执行)中的查询示例在启用独立命名空间后需要加 `--namespace=harniqo`。

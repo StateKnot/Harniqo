@@ -59,4 +59,4 @@ jobs:
         if: "!cancelled() && steps.install.outcome == 'success'"
         env:
           HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10088/harniqo_workbench_route_test
-        run: node --test apps/control-plane/workbench-routes.integration.ts
+        run: node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts
