@@ -68,6 +68,22 @@ class TestMaterials(unittest.TestCase):
         with self.assertRaises(ValueError):
             materials.inventory(self.folder, expected, self.root / 'changed')
 
+    def test_native_files_are_bound_to_their_physical_owner(self):
+        native = b'\x7fELF' + b'\0' * 8
+        self.files['runtime/node/bin/node'] = native
+        self.files[self.package + 'prebuilds/linux-x64/demo.node'] = native + b'extension'
+        out = self.root / 'native'
+        report = materials.inventory(self.folder, self.manifest(), out)
+        self.assertEqual(report['native_files'], 2)
+        node, demo = json.loads((out / 'sbom.cdx.json').read_bytes())['components']
+        self.assertEqual(node['components'][0]['hashes'][0]['content'], materials.sha(native))
+        self.assertEqual(demo['components'][0]['name'], 'prebuilds/linux-x64/demo.node')
+        self.assertEqual(demo['components'][0]['hashes'][0]['content'], materials.sha(native + b'extension'))
+        self.assertIn(['pkg:npm/demo@1.0.0', 'inspect-native-dependencies'], report['review'])
+        self.files['runtime/unknown/tool'] = native
+        with self.assertRaisesRegex(ValueError, 'unattributed native'):
+            materials.inventory(self.folder, self.manifest(), self.root / 'unknown')
+
     def test_missing_text_is_not_silently_approved(self):
         del self.files[self.package + 'LICENSE']
         self.files[self.package + 'README.md'] = b'## License\nMIT'
@@ -133,12 +149,16 @@ class TestMaterials(unittest.TestCase):
                            'Name: Some_Pkg\nVersion: 1.1\nLicense-Expression: MIT\n\n')
             wheel.writestr('some_pkg-1.1.dist-info/licenses/LICENSE', 'text')
             wheel.writestr('some_pkg-1.1.dist-info/licenses/NOTICE', 'source attribution')
+            wheel.writestr('some_pkg.libs/helper.so.1', b'review bytes')
         checksum = bundle.digest(self.folder / name)
         lock = materials.wheel_lock('some-pkg==1.1 \\\n  --hash=sha256:' + checksum)
         meta = {'files': {name: checksum}, 'identity': 'standalone'}
         review, notices = [], []
         components = materials.wheel_materials(self.folder, meta, lock, review, notices)
-        self.assertFalse(review)
+        self.assertEqual(review, [['pkg:pypi/some-pkg@1.1','inspect-native-dependencies']])
+        native = components[0]['components'][0]
+        self.assertEqual(native['name'], 'some_pkg.libs/helper.so.1')
+        self.assertEqual(native['hashes'][0]['content'], materials.sha(b'review bytes'))
         self.assertIn('source attribution', notices[0])
         self.assertEqual(components[0]['purl'], 'pkg:pypi/some-pkg@1.1')
         meta['files'][name] = 'a' * 64

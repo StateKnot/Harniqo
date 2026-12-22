@@ -114,10 +114,47 @@ def component(ref, name, version, license_name, files, review, notices, kind='li
     return record
 
 
+NATIVE_SUFFIX = re.compile(r'(?i)\.(?:so(?:\.\d+)*|node|pyd|dylib|dll|exe)$')
+NATIVE_ROOT = re.compile(r'(runtime/node|runtime/node_modules/\.pnpm/[^/]+/node_modules/(?:@[^/]+/)?[^/]+)/(.+)')
+
+
+def native_file(stream, name, size, records):
+    # Never load a shared library or run a binary from a distribution.
+    head = stream.read(4)
+    if head != b'\x7fELF' and not NATIVE_SUFFIX.search(name):
+        return
+    if (name in records or name.startswith('/') or '\\' in name or '..' in name.split('/') or
+            not name.isprintable() or size > 512 * 1024**2):
+        raise ValueError('invalid native member')
+    digest = hashlib.sha256(head)
+    actual = len(head)
+    while chunk := stream.read(1024 * 1024):
+        actual += len(chunk)
+        digest.update(chunk)
+    if actual != size:
+        raise ValueError('truncated native member')
+    records[name] = digest.hexdigest()
+
+
+def attach_native(owner, records, review):
+    if not records:
+        return
+    ref = owner['bom-ref']
+    if 'components' not in owner:
+        review.append([ref, 'inspect-native-dependencies'])
+        owner['components'] = []
+    # Multiple physical pnpm installations may contain the same native file.
+    # Only combine copies with matching relative name and digest.
+    for name, digest in sorted(records.items()):
+        entry = {'type': 'file', 'name': name, 'hashes': [{'alg': 'SHA-256', 'content': digest}]}
+        if entry not in owner['components']:
+            owner['components'].append(entry)
+
+
 def npm_materials(runtime, meta, review, notices):
     # Inspect regular members in a single pass. pnpm aliases are represented by
     # their physical packages, not additional components for every symlink.
-    groups = {}
+    groups, native = {}, {}
     required = {'runtime/LICENSE', 'runtime/node/LICENSE', 'runtime/pnpm-lock.yaml',
                 'runtime/' + bundle.REQUIREMENTS}
     inputs = {}
@@ -132,6 +169,8 @@ def npm_materials(runtime, meta, review, notices):
                     filename == 'package.json' or TEXT.fullmatch(filename) or filename.lower().startswith('readme')):
                 target, key = groups.setdefault(parent, {}), filename
             else:
+                with archive.extractfile(member) as stream:
+                    native_file(stream, member.name, member.size, native)
                 continue
             if key in target or member.size > MAX_TEXT:
                 raise ValueError('duplicate or oversized package metadata')
@@ -149,6 +188,13 @@ def npm_materials(runtime, meta, review, notices):
     node['externalReferences'] = [{'type': 'distribution',
         'url': 'https://nodejs.org/dist/' + bundle.NODE.split('-')[1] + '/' + bundle.NODE + '.tar.xz',
         'hashes': [{'alg': 'SHA-256', 'content': bundle.NODE_SHA}]}]
+    by_folder = {}
+    for name, digest in native.items():
+        match = NATIVE_ROOT.fullmatch(name)
+        if not match or (match[1] != 'runtime/node' and match[1] not in groups):
+            raise ValueError('unattributed native runtime file')
+        by_folder.setdefault(match[1], {})[match[2]] = digest
+    attach_native(node, by_folder.get('runtime/node'), review)
     components = [node]
     seen = {}
     for folder, files in sorted(groups.items()):
@@ -165,12 +211,15 @@ def npm_materials(runtime, meta, review, notices):
                     break
         signature = (pkg.get('license'), texts)
         if key in seen:
-            if signature != seen[key]:
+            previous, owner = seen[key]
+            if signature != previous:
                 raise ValueError('conflicting notices for ' + key)
+            attach_native(owner, by_folder.get(folder), review)
             continue
-        seen[key] = signature
         item = component('pkg:npm/' + key.replace('@', '%40', 1) if name.startswith('@') else 'pkg:npm/' + key,
                          name, version, pkg.get('license'), texts, review, notices, digest=hashes[key])
+        seen[key] = (signature, item)
+        attach_native(item, by_folder.get(folder), review)
         item['externalReferences'] = [{'type': 'distribution',
             'url': f'https://registry.npmjs.org/{name}/-/{name.split("/")[-1]}-{version}.tgz',
             'hashes': [{'alg': 'SHA-512', 'content': hashes[key]}]}]
@@ -185,7 +234,7 @@ def wheel_materials(folder, meta, locks, review, notices):
         if not filename.startswith('wheels/'):
             continue
         with zipfile.ZipFile(folder / filename) as archive:
-            files = {}
+            files, native = {}, {}
             metadata = None
             for entry in archive.infolist():
                 if entry.is_dir():
@@ -193,6 +242,8 @@ def wheel_materials(folder, meta, locks, review, notices):
                 name = entry.filename
                 header = re.fullmatch(r'[^/]+\.dist-info/METADATA', name)
                 if not header and not TEXT.fullmatch(Path(name).name) and '.dist-info/licenses/' not in name:
+                    with archive.open(entry) as stream:
+                        native_file(stream, name, entry.file_size, native)
                     continue
                 if entry.file_size > MAX_TEXT or name in files or (header and metadata is not None):
                     raise ValueError('duplicate or oversized wheel metadata')
@@ -212,6 +263,7 @@ def wheel_materials(folder, meta, locks, review, notices):
                 files['LICENSE from METADATA'] = str(license_name)
             item = component(f'pkg:pypi/{name}@{version}', name, version, license_name, files, review, notices,
                              digest=checksum)
+            attach_native(item, native, review)
             item['hashes'] = [{'alg': 'SHA-256', 'content': checksum}]
             item['properties'] = item.get('properties', []) + [{'name': 'harniqo:wheel', 'value': Path(filename).name}]
             components.append(item)
@@ -250,6 +302,7 @@ def inventory(folder, expected, output, syft=None):
                components=components + packages,
                dependencies=[{'ref': 'harniqo', 'dependsOn': [c['bom-ref'] for c in components]}, *dependencies])
     summary = dict(release=expected, revision=meta['revision'], identity=meta['identity'], components=len(components) + len(packages),
+                   native_files=sum(len(item.get('components', [])) for item in components),
                    review=review, images=layer_reports, approved_for_distribution=False,
                    scope='runtime-and-image-packages' if layer_reports else 'runtime-and-image-archives')
     output.mkdir(mode=0o700)
