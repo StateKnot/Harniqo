@@ -306,6 +306,16 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const injectedId = randomUUID();
     workbench.writeDiagnostic = line => diagnostics.push(JSON.parse(line));
     server = createControlPlane(discovery, tls, workbench);
+    // AC-04: lose the HTTPS reply only after acceptRun has committed.
+    let dropSubmission: string | undefined;
+    if (!liveCredentials) server.addHook('onSend', async (request, reply, payload) => {
+      if (dropSubmission && request.headers['idempotency-key'] === dropSubmission && reply.statusCode === 202) {
+        dropSubmission = undefined;
+        reply.hijack();
+        reply.raw.destroy();
+      }
+      return payload;
+    });
     await server.listen({ host, port: 10073 });
     const binding = {
       organizationId, projectId, principalId, executionTargetId: executionId, workspaceId,
@@ -631,10 +641,33 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${epoch}`.execute(owner);
+    let recovered: unknown;
+    if (!liveCredentials) {
+      dropSubmission = key;
+      await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
+      assert.equal(dropSubmission, undefined);
+      const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
+      assert.equal(lookup.status, 200);
+      recovered = await lookup.json();
+    }
     const accepted = await http(sessionPath + '/runs', bearer, submission, key);
     const receipt = await accepted.json() as { run_id?: string; command_id?: string; code?: string };
     assert.equal(accepted.status, 202, receipt.code);
     assert.ok(receipt.run_id);
+    if (!liveCredentials) {
+      assert.deepEqual(receipt, recovered);
+      const conflict = await http(sessionPath + '/runs', bearer, { ...submission, prompt: 'different instruction' }, key);
+      assert.equal(conflict.status, 409);
+      assert.partialDeepStrictEqual(await conflict.json(), { code: 'IDEMPOTENCY_CONFLICT' });
+      const { rows } = await sql`SELECT
+        (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
+        (SELECT count(*) FROM harniqo.runs)::int AS runs,
+        (SELECT count(*) FROM harniqo.run_events)::int AS events,
+        (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
+        (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`.execute(owner);
+      assert.deepEqual(rows[0], { commands: 1, runs: 1, events: 1, jobs: 1, holds: 1 });
+      console.log(JSON.stringify({scope:'AC-04',lostReply:true,lookupBeforeRetry:true,conflict:409,...rows[0]}));
+    }
     const requestId = accepted.headers.get('x-request-id');
     assert.match(requestId ?? '', /^[a-f0-9-]{36}$/);
     assert.notEqual(requestId, injectedId);
