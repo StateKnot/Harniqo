@@ -1,0 +1,21 @@
+{
+  "task": "M8-03",
+  "source": "35d7e4d62bbcab9bc1fec98d04f7a637f11f227c",
+  "phase": "development",
+  "parent_status": "TODO",
+  "delivered": "[容量与故障用例](../../scripts/qualification/capacity/README.md)复用工作台订阅协议，按实际数据库提交时间核对事件送达和 1000 条补取，分四类记录服务端耗时及错误率，汇总多宿主 VM 占用与资源余量。服务端采样默认关闭。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 控制面类型检查、6 项 Node 回归和 Python 3.9.6 两项计数器回归通过。",
+    "用合成回执核对 18000 个唯一事件的 90000 次送达、校时、缺失、重复、慢类别和跨主机槽位统计。使用测试响应读取 1000 条 SSE。没有实测生产吞吐或延迟。",
+    "指定服务器 PostgreSQL 17.10 隔离容器无网络、无业务库挂载，用两条运行夹具验证按身份和游标导出一条运行及两条真实事务提交时间。临时库已停止，镜像提示缺本地语言包，SQL 检查正常。"
+  ],
+  "private_report_sha256": {
+    "m803-capacity-scope.log": "8fbed94abc457e044af923c907e8fdba1972319c8fbb2b7f3e1ac28313cc79d1",
+    "m803-capacity-review.log": "51d7ccf3c735abb8de431acca8848f4fa4cdf82d83fca0d7007dace166bdf0a4",
+    "m803-capacity-postgres.log": "0430da08d05deae23a2c229eafdecdd5ba7a0369c9a3a1dbfcfa0c83663241f1"
+  },
+  "remaining": [
+    "正式站点需校时、可跟踪提交时间的独立主库、授权长任务与真实事件负载、实际槽位及宿主计数器、控制面采样日志与告警。未执行真实压力、故障注入、配额与回收、存储规模、SaaS N−1 和集中验收。",
+    "工具只读现有运行，真实执行端负载、资金核对、工作区写者、调度预留和故障恢复按手册独立核验。"
+  ]
+}
