@@ -6,9 +6,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Native x64 required' }
 $SdkVersion = '10.0.26100.0'
-$Sdk = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin$SdkVersion\x64"
+$Sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits' '10' 'bin' $SdkVersion 'x64'
 $MakeAppx = Join-Path $Sdk 'makeappx.exe'
 $SignTool = Join-Path $Sdk 'signtool.exe'
+foreach ($tool in $MakeAppx, $SignTool) {
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Required SDK tool not found at $tool" }
+}
 $Request = Get-Content -LiteralPath (Join-Path $Stage 'request.json') -Raw | ConvertFrom-Json
 $Root = Join-Path $Stage 'artifacts\native\Harniqo-win32-x64'
 $Package = Join-Path $Stage $Request.file
@@ -63,7 +66,7 @@ function New-Tile([string]$Name, [int]$Size) {
         $graphics.FillRectangle([System.Drawing.Brushes]::White, 16, 15, 8, 34)
         $graphics.FillRectangle([System.Drawing.Brushes]::White, 40, 15, 8, 34)
         $graphics.FillRectangle([System.Drawing.Brushes]::White, 24, 28, 16, 8)
-        $bitmap.Save((Join-Path $Root "Assets$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Save((Join-Path $Root 'Assets' "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
     } finally {
         $graphics.Dispose()
         $bitmap.Dispose()
