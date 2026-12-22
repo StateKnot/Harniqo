@@ -15,6 +15,11 @@ class SourceTest(unittest.TestCase):
             ('fixture.txt', b'-----BEGIN ' + b'PRIVATE KEY-----'),
             ('config.json', b'Bearer ' + b'k' * 36),
             ('fixture.txt', b'/home/' + b'example/project'),
+            ('native.txt', b'C:' + br'\Users\private\work'),
+            ('native.json', b'C:' + br'\\Users\\private\\work'),
+            ('native.txt', b'D:' + b'/users/example/work'),
+            ('evidence.json', b'eyJ' + b'b'*28 + b'.eyJ' + b'a'*23 + b'.' + b'k'*40),
+            ('url.txt', b'postgresql:' + b'//sample:example@localhost/database'),
             ('file.txt', b'192.' + b'168.3.5'), ('example', b'\x00'),
         ]:
             with self.subTest(name=name), self.assertRaises(ValueError) as failure:
@@ -54,6 +59,8 @@ class SourceTest(unittest.TestCase):
             (repo / 'README.md').write_bytes(b'uncommitted')
             report = source.export(repo, commit, root / 'one')
             self.assertEqual(report, source.export(repo, commit, root / 'two'))
+            checked = source.check(repo, commit)
+            self.assertEqual(checked, {key: report[key] for key in ('commit','tree','files','approved_for_distribution')})
             self.assertFalse(report['approved_for_distribution'])
             archive = root / 'one' / report['archive']
             with tarfile.open(archive) as tar:
@@ -71,3 +78,5 @@ class SourceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'forbidden'):
                 source.export(repo, git('rev-parse', 'HEAD').decode().strip(), root / 'rejected')
             self.assertFalse((root / 'rejected').exists())
+            with self.assertRaisesRegex(ValueError, 'forbidden'):
+                source.check(repo, git('rev-parse', 'HEAD').decode().strip())

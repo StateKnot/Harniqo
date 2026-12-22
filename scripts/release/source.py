@@ -22,6 +22,7 @@ PATTERNS = {
     'private-key': re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'),
     'access-token': re.compile(r'\b(?:github_pat_|gh[pousr]_|sk-(?:proj-)?|AKIA)[A-Za-z0-9_-]{20,}'),
     'bearer': re.compile(r'(?i)\bBearer\s+[A-Za-z0-9_.-]{32,}'),
+    'signed-token': re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}'),
     'provider-workspace': re.compile(r'https?://[a-z0-9-]+\.[a-z0-9-]+\.maas\.aliyuncs\.com', re.I),
 }
 PRIVATE = re.compile(r'(?<![\d.])(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+(?!\d)')
@@ -30,6 +31,8 @@ FIXTURES = Path(__file__).with_name('public-fixtures.json')
 
 def literals(text):
     values = set(re.findall(r'/(?:Users|home)/[a-zA-Z0-9_.-]+/', text))
+    values.update(re.findall(r'(?i)\b[a-z]:[\\/]+users[\\/]+[^\s\\/"<>:]+[\\/]+', text))
+    values.update(re.findall(r'(?i)\bpostgres(?:ql)?://[^\s/@:]+:[^\s/@]+@[^\s/]+', text))
     for match in PRIVATE.finditer(text):
         try:
             values.add(str(ipaddress.IPv4Address(match.group())))
@@ -54,7 +57,7 @@ def inspect(name, raw, fixtures):
             raise ValueError(f'{reason} in {name} line {text.count(chr(10), 0, match.start()) + 1}')
     values = literals(text)
     if values and fixtures.get(name) != hashlib.sha256('\n'.join(values).encode()).hexdigest():
-        raise ValueError('review private network or home literals in ' + name)
+        raise ValueError('review private endpoint or home literals in ' + name)
 
 
 def git(repo, *args, data=None):
@@ -76,7 +79,7 @@ def entries(repo, commit):
     return files
 
 
-def export(repo, commit, output):
+def checked_files(repo, commit):
     if not re.fullmatch('[0-9a-f]{40}', commit) or git(repo, 'cat-file', '-t', commit) != b'commit\n':
         raise ValueError('expected full commit ID')
     files = entries(repo, commit)
@@ -85,6 +88,27 @@ def export(repo, commit, output):
     blobs = io.BytesIO(git(repo, 'cat-file', '--batch', data=request))
     metadata = git(repo, 'cat-file', 'commit', commit)
     inspect('Harniqo.commit', metadata, {})
+    yield 'Harniqo.commit', 0o644, metadata
+    for name, (mode, oid, size) in files.items():
+        if blobs.readline().split() != [oid, b'blob', str(size).encode()]:
+            raise ValueError('unexpected Git object')
+        data = blobs.read(size)
+        if blobs.read(1) != b'\n':
+            raise ValueError('truncated object')
+        inspect(name, data, fixtures)
+        yield 'Harniqo/' + name, mode, data
+
+
+def summary(repo, commit, count):
+    return dict(commit=commit, tree=git(repo, 'rev-parse', commit + '^{tree}').decode().strip(),
+                files=count - 1, approved_for_distribution=False)
+
+
+def check(repo, commit):
+    return summary(repo, commit, sum(1 for _ in checked_files(repo, commit)))
+
+
+def export(repo, commit, output):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
@@ -98,19 +122,13 @@ def export(repo, commit, output):
                 info.mode, info.size = mode, len(data)
                 archive.addfile(info, io.BytesIO(data))
 
-            add('Harniqo.commit', 0o644, metadata)
-            for name, (mode, oid, size) in files.items():
-                if blobs.readline().split() != [oid, b'blob', str(size).encode()]:
-                    raise ValueError('unexpected Git object')
-                data = blobs.read(size)
-                if blobs.read(1) != b'\n':
-                    raise ValueError('truncated object')
-                inspect(name, data, fixtures)
-                add('Harniqo/' + name, mode, data)
+            count = 0
+            for name, mode, data in checked_files(repo, commit):
+                add(name, mode, data)
+                count += 1
         with payload.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        report = dict(commit=commit, tree=git(repo, 'rev-parse', commit + '^{tree}').decode().strip(),
-                      archive=payload.name, sha256=digest, files=len(files), approved_for_distribution=False)
+        report = dict(summary(repo, commit, count), archive=payload.name, sha256=digest)
         (stage / 'source.json').write_text(json.dumps(report, indent=2) + '\n')
         stage.rename(output)
     return report
@@ -119,7 +137,10 @@ def export(repo, commit, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('commit')
-    parser.add_argument('output', type=Path)
+    parser.add_argument('output', type=Path, nargs='?')
+    parser.add_argument('--check', action='store_true', help='inspect the commit without creating an archive')
     args = parser.parse_args()
     os.umask(0o077)
-    print(json.dumps(export(Path.cwd(), args.commit, args.output)))
+    if args.check == (args.output is not None):
+        parser.error('specify either --check or an output directory')
+    print(json.dumps(check(Path.cwd(), args.commit) if args.check else export(Path.cwd(), args.commit, args.output)))

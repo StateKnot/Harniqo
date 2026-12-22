@@ -6,10 +6,13 @@
 
 ~~~sh
 COMMIT=$(git rev-parse HEAD)
+python3 -I -B scripts/release/source.py --check "$COMMIT"
 python3 -I -B scripts/release/source.py "$COMMIT" "../candidate-$COMMIT"
 ~~~
 
 工具按完整提交 ID 从 Git 读取普通文件、可执行位和该条提交的原始元数据，不打包父提交、工作区、Git 配置或镜像。仓库中新增的二进制、链接、子模块和超大文件需要单独复核。检查受限路径、私钥标记、部分令牌格式、私网 IPv4 及主目录字面量。[例外](public-fixtures.json)仅记录已审阅的网络策略、文档和测试样例中各文件去重排序后以 LF 拼接的字面量集合 SHA-256。变更前复核实际内容，禁止直接批量更新。自动检查无法判断任意文本是否包含用户数据，提交元数据、源码、第三方通知和全部发布材料仍须按[发行复核](../../deploy/operations/isolation-drill.md)人工确认。
+
+`--check` 只读取指定提交和文件，不生成归档。它和导出共用同一套检查，覆盖 Windows 用户目录、带密码的 PostgreSQL 连接地址及常见签名令牌格式。已有两个本机隔离测试地址和两个部署地址模板按路径及字面量集合摘要登记。修改这些样例须逐项复核。检查只针对该提交的快照，不含历史提交和未跟踪文件，也无法自动识别所有用户内容。通过时仍保留 `approved_for_distribution=false`，公开前须独立复核。
 
 ## 还原工作区
 
