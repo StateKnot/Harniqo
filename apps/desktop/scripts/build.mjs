@@ -44,6 +44,7 @@ for (const input of inputs.sort()) sourceFiles[path.relative(repository, input).
 const sourceInputHash = createHash('sha256').update(JSON.stringify(sourceFiles)).digest('hex');
 const info = {
   ...(process.env.HARNIQO_RELEASE_STAGE && process.platform === 'darwin' && { packageFormat: 'pkg' }),
+  ...(process.env.HARNIQO_RELEASE_STAGE && process.platform === 'win32' && { packageFormat: 'msix' }),
   appId: 'org.harniqo.desktop', appName: 'Harniqo', version: pkg.version, sourceCommit, sourceDirty, sourceInputHash,
 };
 const { dist: output } = await buildPaths();

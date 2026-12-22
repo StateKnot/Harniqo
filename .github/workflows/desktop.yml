@@ -7,6 +7,12 @@ on:
   pull_request:
     paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', '.github/workflows/desktop.yml']
   workflow_dispatch:
+    inputs:
+      windows_msix:
+        description: Build and unpack a test-signed Windows MSIX only
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +22,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-msix:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_msix
+    name: Windows x64 MSIX (untrusted test identity)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      HARNIQO_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+      - name: Install locked desktop dependencies
+        shell: bash
+        run: |
+          df -h .
+          npm install --prefix "$RUNNER_TEMP/harniqo-pnpm" --ignore-scripts --no-fund --no-audit --package-lock=false pnpm@11.5.2
+          export PATH="$RUNNER_TEMP/harniqo-pnpm/node_modules/.bin:$PATH"
+          pnpm --filter @harniqo/desktop... install --frozen-lockfile --store-dir "$RUNNER_TEMP/harniqo-pnpm-store"
+      - name: Verify native package without installation or publication
+        shell: bash
+        run: |
+          df -h .
+          node --test apps/desktop/scripts/test-windows-release.mjs
+          node apps/desktop/scripts/windows-release.mjs --check
   native:
+    if: ${{ !inputs.windows_msix }}
     name: ${{ matrix.os }} / ${{ matrix.arch }} (unsigned internal build)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25

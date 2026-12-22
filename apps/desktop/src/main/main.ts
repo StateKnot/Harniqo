@@ -27,7 +27,8 @@ import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
 app.setName('Harniqo');
-if (process.platform === 'win32') app.setAppUserModelId('org.harniqo.desktop');
+// MSIX already supplies the registered package family and application ID.
+if (process.platform === 'win32' && !process.windowsStore) app.setAppUserModelId('org.harniqo.desktop');
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{ scheme: 'harniqo', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
