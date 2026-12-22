@@ -9,13 +9,44 @@ import { DesktopWorkbench } from '../src/main/workbench';
 async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected } = JSON.parse(input);
+  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
+    approval, organizationId, projectId } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
-  const client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
+  let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
     {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
-    {dir, origin, issuer, clientId, subject: 'authorized'});
+    approval ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
   try {
+    if (approval) {
+      const page = await client.listWorkbenchProjects(undefined);
+      const scope = organizationId + '/' + projectId;
+      assert.ok(page.ok && page.projects.includes(scope), page.ok ? 'missing approval project' : page.error);
+      const selected = client.switchProject(scope);
+      assert.ok(selected);
+      client = selected;
+      const approvals = await client.listApprovals(undefined);
+      assert.ok(approvals.ok, approvals.ok ? '' : approvals.error);
+      const item = approvals.items.find(value => value.id === approval.id);
+      assert.ok(item);
+      assert.equal(item.projectId,projectId);
+      assert.equal(item.runId,approval.runId);
+      assert.equal(item.attemptId,approval.attemptId);
+      assert.equal(item.digest,approval.digest);
+      const allow = () => client.respondApproval(item.id,item.digest,'allow');
+      if (approval.action === 'verifyDenial') {
+        assert.equal(item.delivery,'accepted');
+        assert.equal(item.decision,'deny');
+        assert.deepEqual(await allow(), {ok:false,error:'approval_expired'});
+      } else {
+        assert.equal(item.delivery,'waiting');
+        if (approval.action === 'allow') {
+          const result = await allow();
+          assert.ok(result.ok, result.ok ? '' : result.error);
+          assert.deepEqual(await allow(), {ok:false,error:'approval_expired'});
+        } else assert.equal(approval.action,'inspect');
+      }
+      return;
+    }
     const page = await client.list();
     assert.ok(page.ok, page.ok ? '' : page.error);
     const target = page.deployments.find(item => item.sessionId === sessionId);

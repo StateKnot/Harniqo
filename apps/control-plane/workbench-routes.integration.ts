@@ -106,14 +106,15 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   let server: ReturnType<typeof createControlPlane> | undefined;
   let backgroundWorker: Awaited<ReturnType<typeof loadHermesWorker>> | undefined;
   let workerProcess: ChildProcess | undefined;
-  const stopWorkerProcess = async (signal: NodeJS.Signals = 'SIGTERM') => {
-    const child = workerProcess;
+  let apiProcess: ChildProcess | undefined;
+  const stopChild = async (child: ChildProcess | undefined, signal: NodeJS.Signals) => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
     child.kill(signal);
     try { await exited; }
     catch { child.kill('SIGKILL'); await once(child, 'exit', { signal: AbortSignal.timeout(3000) }); }
   };
+  const stopWorkerProcess = (signal: NodeJS.Signals = 'SIGTERM') => stopChild(workerProcess, signal);
   let connector: HermesConnector | undefined;
   let liveContainer: string | undefined;
   let requestedModel: string | undefined;
@@ -633,13 +634,16 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
-    async function desktopPhase(phase: {key: string} | {expected: {id: string; reply: string}}) {
+    async function desktopPhase(phase: {key: string} | {expected: {id: string; reply: string}} |
+      {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify({dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
-        sessionId, prompt: submission.prompt, ...phase}));
+      child.stdin.end(JSON.stringify('approval' in phase
+        ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
+        : {dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
+          sessionId, prompt: submission.prompt, ...phase}));
       const [code] = await once(child, 'close');
       assert.equal(code, 0, 'desktop receipt process failed');
     }
@@ -726,7 +730,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           const problem = await response.json() as { request_id: string };
           assert.match(problem.request_id, /^[a-f0-9-]{36}$/);
           assert.equal(problem.request_id,response.headers.get('x-request-id'));
-          const failure = diagnostics.find(d=>d.request_id===problem.request_id);
+          // A child API writes diagnostics on stdout, separately from the TLS response.
+          const failureLog = () => diagnostics.find(d=>d.request_id===problem.request_id);
+          for (let i=0; apiProcess && !failureLog() && i<100; i++) await new Promise(resolve=>setTimeout(resolve,10));
+          const failure = failureLog();
           assert.ok(failure);
           assert.deepEqual(failure,{time:failure.time,event:'workbench_error',request_id:problem.request_id,
             status:response.status,code:response.status===403?'FORBIDDEN':'NOT_FOUND'});
@@ -838,6 +845,36 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         workerProcess = child;
         return child;
       };
+      // Run the actual API executable across both approval crash boundaries.
+      // Only the disposable service files go to the child, never admin credentials.
+      const discoveryPath = join(temp, 'discovery.json');
+      await writeFile(discoveryPath, JSON.stringify(discovery), {mode:0o600});
+      const startApi = async () => {
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./main.ts', import.meta.url))], {
+          stdio: ['ignore','pipe','inherit'], env: {
+            PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: certPath,
+            HARNIQO_CONTROL_HOST: host, HARNIQO_CONTROL_PORT: new URL(origin).port,
+            HARNIQO_TLS_KEY_FILE: keyPath, HARNIQO_TLS_CERT_FILE: certPath,
+            HARNIQO_DISCOVERY_FILE: discoveryPath, HARNIQO_WORKBENCH_FILE: configPath,
+            HARNIQO_WORKBENCH_DATABASE_URL_FILE: urlPath, HARNIQO_ASSETS_FILE: assetsFile,
+            HARNIQO_MCP_CONSENT_DIRECTORY: temp,
+          },
+        });
+        apiProcess = child;
+        const output = createInterface({input:child.stdout});
+        output.on('line', line => { if (line.startsWith('{')) diagnostics.push(JSON.parse(line)); });
+        const signal = AbortSignal.timeout(10_000);
+        await Promise.race([
+          once(output, 'line', {signal}).then(([line]) => assert.equal(line,'Harniqo HTTPS workbench ready')),
+          once(child, 'exit', {signal}).then(() => { throw Error('api_exited_before_ready'); }),
+        ]);
+      };
+      const crashApi = async () => {
+        assert.ok(apiProcess && apiProcess.exitCode === null && apiProcess.signalCode === null);
+        await stopChild(apiProcess, 'SIGKILL');
+        assert.equal(apiProcess.signalCode, 'SIGKILL');
+        apiProcess = undefined;
+      };
       const approver = async (enabled: boolean) => sql`UPDATE harniqo.project_memberships SET can_approve=${enabled}
         WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(owner);
       const inbox = '/v1/workbench/approvals';
@@ -845,6 +882,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       startWorkerProcess();
       type Pending = { id: string; run_id: string; attempt_id: string; parameters_sha256: string; action_summary: string;
         binding: { platform_epoch: string; lease_generation: number }; revision: number; state: string };
+      const desktopApproval = (request:Pending, action:'inspect'|'verifyDenial'|'allow') =>
+        desktopPhase({approval:{id:request.id, runId:request.run_id, attemptId:request.attempt_id,
+          digest:request.parameters_sha256, action}});
       const pollApproval = async () => {
         for (let i = 0; i < 90; i++) {
           const result = await http(inbox, otherPrincipal);
@@ -870,6 +910,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.deepEqual(await (await http(inputInbox+selectedProject,bearer)).json(),{items:await getQuestions(bearer)});
       assert.deepEqual(await (await http(taskUrl+excludedProject,bearer)).json(),emptyTasks);
       await stopWorkerProcess('SIGKILL');
+      await server.close();
+      server = undefined;
+      await startApi();
+      assert.deepEqual((await getQuestions(bearer))[0],current);
       const q=current.request;
       const linked=bindings.filter(d=>d.run_id===receipt.run_id);
       assert.equal(linked.length,1);
@@ -944,7 +988,23 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.deepEqual(await (await http(taskUrl+excludedProject,otherPrincipal)).json(),emptyTasks);
       assert.equal((await getQuestions(bearer))[0]!.delivery,'received');
       await stopWorkerProcess('SIGKILL');
+      assert.equal(workerProcess?.signalCode, 'SIGKILL');
+      assert.equal(firstApproval.attempt_id,q.attempt_id);
+      // AC-06/07: leave one persisted event unacknowledged on a live connection.
+      const runUrl = runPath(receipt.run_id);
+      const pendingPage = await (await http(runUrl+'/events?after=0&limit=16',bearer)).json() as {events:{seq:number}[]};
+      const last = pendingPage.events.at(-1)!;
+      assert.ok(last.seq > 1);
+      const interrupted = await openEventProbe(origin + runUrl + '/stream', bearer);
+      for (const event of pendingPage.events.slice(0,-1)) assert.deepEqual(await interrupted.event(),event);
+      await crashApi();
+      await interrupted.close().catch(() => {});
+      await startApi();
+      const resumed = await openEventProbe(origin + runUrl + '/stream', bearer, String(last.seq-1));
+      try { assert.deepEqual(await resumed.event(),last); }
+      finally { await resumed.close(); }
       assert.deepEqual(await pollApproval(), firstApproval);
+      if (desktopRecovery) await desktopApproval(firstApproval,'inspect');
       assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });
       assert.equal(firstApproval.run_id, receipt.run_id);
       assert.deepEqual(await (await http(taskUrl,otherPrincipal)).json(),{items:[],unread_count:0,alerts:[
@@ -1008,13 +1068,25 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const responses = await Promise.all(keys.map(k => http(url, otherPrincipal, denial, k)));
       assert.deepEqual(responses.map(r => r.status).sort(), [202, 410]);
       const winner = responses.findIndex(r => r.status === 202);
-      assert.deepEqual(await (await http(url, otherPrincipal, denial, keys[winner])).json(), await responses[winner]!.json());
+      const decisionReceipt = await responses[winner]!.json();
+      assert.deepEqual(deliveries,[]);
+      // The approval transaction committed, but no worker could deliver the decision.
+      await crashApi();
+      workbench = await loadWorkbench(discovery, configPath, urlPath, assetsFile,temp);
+      workbench.writeDiagnostic = line => diagnostics.push(JSON.parse(line));
+      server = createControlPlane(discovery, tls, workbench);
+      await server.listen({host, port:Number(new URL(origin).port)});
+      const replay = await http(url, otherPrincipal, denial, keys[winner]);
+      assert.equal(replay.status,202);
+      assert.deepEqual(await replay.json(),decisionReceipt);
+      if (desktopRecovery) await desktopApproval(firstApproval,'verifyDenial');
       assert.equal((await http(url, otherPrincipal, { ...denial, decision: 'allow' }, keys[winner])).status, 409);
       const initialWorker = startWorkerProcess();
       const nextApproval = await pollApproval();
       assert.notEqual(nextApproval.id, firstApproval.id);
       assert.deepEqual(deliveries, ['deny']);
-      assert.equal((await http(respondPath(nextApproval), otherPrincipal, answer(nextApproval, 'allow'), randomUUID())).status, 202);
+      if (desktopRecovery) await desktopApproval(nextApproval,'allow');
+      else assert.equal((await http(respondPath(nextApproval), otherPrincipal, answer(nextApproval, 'allow'), randomUUID())).status, 202);
       await Promise.race([
         artifactPutPending,
         once(initialWorker, 'exit', { signal: AbortSignal.timeout(10_000) }).then(() => {
@@ -1022,6 +1094,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         }),
       ]);
       assert.deepEqual(deliveries, ['deny', 'allow']);
+      assert.equal(nextApproval.attempt_id,firstApproval.attempt_id);
+      assert.equal(starts,1);
+      console.log(JSON.stringify({scope:'approval process recovery', apiKills:2, pendingRestored:true,
+        cursorResumed:true, decisionReplayed:true, desktopApprover:desktopRecovery, starts, deliveries}));
       const seen = await (await http(inbox, otherPrincipal)).json() as { items: { delivery: string; decided_by: string }[] };
       assert.equal(seen.items.length, 2);
       assert.ok(seen.items.every(item => item.delivery === 'received' && item.decided_by === otherPrincipalId));
@@ -1453,6 +1529,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     if(originalAssetsFile===undefined) delete process.env.HARNIQO_ASSETS_FILE;
     else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
     await stopWorkerProcess();
+    await stopChild(apiProcess, 'SIGKILL');
     await server?.close();
     await workbench?.close?.();
     await backgroundWorker?.stop();
