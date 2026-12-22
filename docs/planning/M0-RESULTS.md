@@ -9,7 +9,7 @@
 | 任务 | 当前状态 | 已取得结果 | 尚需完成 |
 | --- | --- | --- | --- |
 | M0-01 产品规格 | ✅ `ACCEPTED` | [PRD](../product/PRD.md) 固定两种部署操作者、权限矩阵、导航和六条输入/结果/失败流程；8 项文档验收检查通过 | 应用实现由后续里程碑交付 |
-| M0-02 机器契约 | `IMPLEMENTED` | 60 个 Schema 定义、18 条 OpenAPI 路径、107 个正反例、15 个生命周期案例通过验证；干净服务器按完整 hash 锁安装后复跑通过 | 结合真实原生 Harness 与生产隔离准入冻结契约 |
+| M0-02 机器契约 | `IMPLEMENTED` | [契约矩阵](../operations/m002-contract-matrix-2026-12-22.json)核对 242 个定义、105 条路径、620 个正反例、15 个生命周期案例。当前版未在指定执行机复跑 | 结合真实原生 Harness 与生产隔离准入冻结契约 |
 | M0-03 首个 Harness | ✅ `ACCEPTED` · 已开发完成 | 固定四工具组合：两模型实际身份与 HTTP 目标、工具/文件/历史、原生取消、人工拒绝、重启后原生续聊均已验证 | 范围限于本次组合；locked-stream 的断线中断、重启后旧 Run 查询404按实声明，通用工具与生产隔离由后续任务验收 |
 | M0-04 多 Harness | ✅ `ACCEPTED` · 已开发完成 | 正式开发目标Hermes/OpenCode/OpenClaw均有运行证据；OpenCode实际发送、DSH SDK与Octop三身份试验补齐；原版失败、独立修改组合和preview均有具体结论 | 正式Adapter、完整能力套件、生产隔离及更多组合在后续阶段验收，不从技术准入推导已交付支持 |
 | M0-05 执行隔离 | `IN_PROGRESS` | 封闭KVM基线与第三轮真实NIC82项检查通过；临时规则、资源及原有效策略恢复均确认；固定实例组真实期限/进程故障恢复、v2宿主CPU/内存/swap限额与CPU压力对照通过；内部受限HTTPS上游传输已实现并独立验证；固定v2 Guest耗尽与外部停止恢复、有界console、本地事件spool恢复/容量停止、显式Host QEMU OOM恢复与本地IPC身份/ACL通过 | 生产Egress代理、持久服务权限与生产Supervisor、其余硬配额、控制面全局fencing及更广宿主故障恢复等完整准入 |
@@ -175,6 +175,8 @@ sudo tcpdump -nn -i "$HARNIQO_BRIDGE" -c 40 -s 96 \
 **变更与上述只读步骤分开。** 确认规则原因后，管理员只为该次/生产固定策略登记的专用bridge、Guest来源、网关目标和TCP10018提供最小入站例外；10019、管理端口、metadata、peer和直接外网继续拒绝。变更应记录精确规则身份与回滚方法；不得flush规则集、放开全局INPUT、修改既有业务网络或借特权Docker绕过。资格脚本默认不变更规则；显式`--allow-owned-host-canary-input`才允许两条完全绑定本任务身份的临时例外，停止VM后按完整selector精确撤销并核对有效策略。特权writer结果未决时不得宣称已恢复或删除其网络。第三轮已按此方式通过，旧失败保留；生产UID、资源硬配额与watchdog/fencing仍各自验收。
 
 ## 准入进度（2026-12-22）
+
+`d5bd744f` 的[Linux 组件回归](../operations/m005-linux-components-2026-12-22.json)与[桌面资源核验](../operations/m007-native-resources-2026-12-22.json)只覆盖组件和原生启动。托管 macOS 两项待回读。新旧版本的真实环境证据分开登记。
 
 M1～M4 开发状态与实际验收范围见[原任务清单](BACKLOG.md)。[M0-05 工作区挂载检查](../operations/m005-workspace-bindings-2026-12-22.json)与[满盘处理](../operations/m005-supervisor-storage-2026-12-22.json)均为开发证据，真实执行隔离和宿主回收待集中验收。M0-07 外部资源仍需落实，M0-02 正式契约及 M0-08 排期尚未冻结。
 
