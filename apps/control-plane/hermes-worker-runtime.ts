@@ -1,3 +1,4 @@
+import { assignmentLog } from './workbench-diagnostics.ts';
 import { guardConnection, schemaChecks } from './release-schema.ts';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -104,10 +105,11 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
   };
   // A worker configuration change must not redirect an existing Attempt to
   // a different protocol, even during the previous ready lease.
+  const observeAssignment = assignmentLog(console.log);
   async function matchingTarget(assignment:Parameters<OpenAuthorizedExecution>[0]) {
     const target=targets.find(candidate=>bindingKeys.every(key=>assignment[key]===candidate.binding[key]));
     if (!target) return;
-    return db.transaction().execute(async tx=>{
+    const matched = await db.transaction().execute(async tx=>{
       const a=assignment;
       await sql`SELECT set_config('app.organization_id',${a.organizationId},true),
         set_config('app.project_id',${a.projectId},true),set_config('app.principal_id',${a.principalId},true)`.execute(tx);
@@ -118,6 +120,8 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
           AND t.output_approval=${target.spec.outputApproval===true}`.execute(tx);
       return rows.length ? target : undefined;
     });
+    if (matched) observeAssignment(assignment);
+    return matched;
   }
   const open: OpenAuthorizedExecution = async (assignment, signal) => {
     const target = await matchingTarget(assignment);

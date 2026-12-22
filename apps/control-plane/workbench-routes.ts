@@ -20,7 +20,8 @@ import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,Com
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
 import { runtimeCatalog, sessionCapabilities } from './workbench-store/runtime-catalog.ts';
 import { markTaskRead, taskPage } from './workbench-store/tasks.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { commandReceipt, requestFailure } from './workbench-diagnostics.ts';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { contractValidator } from '@harniqo/contracts/validation';
@@ -183,6 +184,7 @@ export type PlatformMetadata = {
 type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
+  writeDiagnostic?: (line: string) => void;
   canaryMember?: string;
   activateReplica?: (instance?:string) => Promise<void>;
   harbor?:HarborConfig;
@@ -260,7 +262,7 @@ function sendProblem(reply: FastifyReply, code: ProblemCode) {
   for (const header of ['content-length', 'content-range', 'content-disposition', 'etag', 'accept-ranges']) reply.removeHeader(header);
   const [status, message] = problems[code];
   const problem = {
-    code, request_id: randomUUID(), message,
+    code, request_id: reply.request.id, message,
     retry_class: code === 'UPSTREAM_UNAVAILABLE' ? 'idempotent_transport'
       : (code === 'CURSOR_EXPIRED' || code === 'REVISION_CONFLICT') ? 'after_reconciliation' : 'never',
   };
@@ -373,13 +375,18 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (!auth) throw new WorkbenchProblem('UNAUTHENTICATED');
     return auth;
   };
-  server.setErrorHandler((error, _request, reply) => {
+  const write = options.writeDiagnostic ?? console.log;
+  server.setErrorHandler((error, request, reply) => {
     if (reply.raw.headersSent) { reply.raw.destroy(); return reply; }
-    return sendProblem(reply, problemCode(error));
+    const code = problemCode(error);
+    requestFailure(write, request.id, problems[code][0], code);
+    reply.header('x-request-id', request.id);
+    return sendProblem(reply, code);
   });
   if (options.close) server.addHook('onClose', options.close);
   server.addHook('onRequest', async (request, reply) => {
     setResponseHeaders(reply);
+    reply.header('x-request-id', request.id);
     if (request.protocol !== 'https') throw new WorkbenchProblem('UNAUTHENTICATED');
     const actor = await authenticate(request.headers.authorization);
     if (member !== undefined) {
@@ -909,6 +916,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       throw new WorkbenchProblem('VALIDATION_FAILED');
     }
     const accepted = await acceptRun(db, scope, session, key, input, reserveAndEnqueue, platform.platform_epoch);
+    commandReceipt(write, request.id, 'submit', scope, accepted);
     return sendContract(reply, 'AcceptedRun', accepted, 202);
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(sessionRoute + '/runs', async (request, reply) => {
@@ -932,14 +940,17 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{ Params: RouteParams }>(sessionRoute + '/run-submissions::lookup', async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
     const result = await lookupRunSubmission(db, scope, identifier(request.params.sessionId), idempotencyKey(request));
+    commandReceipt(write, request.id, 'lookup', scope, result);
     return sendContract(reply, 'AcceptedRun', result);
   });
   server.post<ConfigurationRequest>(runRoute+'/rerun',{bodyLimit:1024},async (request,reply)=>{
     if (Object.keys(request.query).length || !validateRerun(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     const scope=scopeFor(principal(request),request.params);
-    return sendContract(reply,'AcceptedRun',await rerunFailed(db,scope,{
+    const receipt = await rerunFailed(db,scope,{
       runId:identifier(request.params.runId),revision:request.body.expected_run_revision,
-    },idempotencyKey(request),reserveAndEnqueue,platform.platform_epoch),202);
+    },idempotencyKey(request),reserveAndEnqueue,platform.platform_epoch);
+    commandReceipt(write, request.id, 'rerun', scope, receipt);
+    return sendContract(reply,'AcceptedRun',receipt,202);
   });
   server.post<{ Params: RouteParams }>(runRoute + '/stop', { bodyLimit: 8192 }, async (request, reply) => {
     const scope = scopeFor(principal(request), request.params);
@@ -947,6 +958,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const key = idempotencyKey(request);
     if (!validateStop(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     const receipt = await requestRunStop(db, scope, runId, key, request.body);
+    commandReceipt(write, request.id, 'stop', scope, receipt);
     return sendContract(reply, 'StopReceipt', receipt, 202);
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(runRoute, async (request, reply) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -285,6 +286,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     workbench = await loadWorkbench(discovery, configPath, urlPath, liveCredentials ? undefined : assetsFile,temp);
     assert.throws(() => createControlPlane(discovery, null, workbench), /workbench_tls_required/u);
+    const diagnostics: Record<string,unknown>[] = [];
+    const injectedId = randomUUID();
+    workbench.writeDiagnostic = line => diagnostics.push(JSON.parse(line));
     server = createControlPlane(discovery, tls, workbench);
     await server.listen({ host, port: 10073 });
     const binding = {
@@ -467,6 +471,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const http = (path: string, token?: string, input?: unknown, key?: string) => fetch(origin + path, {
       method: input === undefined ? 'GET' : 'POST',
       headers: {
+        'x-request-id': injectedId, 'request-id': injectedId,
         ...(token && { authorization: 'Bearer ' + token }), ...(key && { 'idempotency-key': key }),
         ...(input !== undefined && { 'content-type': 'application/json' }),
       },
@@ -597,15 +602,26 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${epoch}`.execute(owner);
     const accepted = await http(sessionPath + '/runs', bearer, submission, key);
-    const receipt = await accepted.json() as { run_id?: string; code?: string };
+    const receipt = await accepted.json() as { run_id?: string; command_id?: string; code?: string };
     assert.equal(accepted.status, 202, receipt.code);
     assert.ok(receipt.run_id);
+    const requestId = accepted.headers.get('x-request-id');
+    assert.match(requestId ?? '', /^[a-f0-9-]{36}$/);
+    assert.notEqual(requestId, injectedId);
+    const submitLog = diagnostics.find(d=>d.request_id===requestId);
+    assert.ok(submitLog);
+    assert.deepEqual(submitLog,{time:submitLog.time, event:'command_receipt', request_id:requestId, operation:'submit',
+      organization_id:organizationId,project_id:projectId,run_id:receipt.run_id,command_id:receipt.command_id});
     if (!liveCredentials) await verifyAdmissionHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
       origin + projectPath + '/deployments/' + deployments.deployments[0]!.id + '/admission', bearer, otherPrincipal,
       () => http(sessionPath + '/runs', bearer, submission, randomUUID()));
     const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);
+    assert.notEqual(lookup.headers.get('x-request-id'),requestId);
+    const found = diagnostics.find(d=>d.request_id===lookup.headers.get('x-request-id'));
+    assert.ok(found);
+    assert.deepEqual(found,{...submitLog, time:found.time, request_id:lookup.headers.get('x-request-id'),operation:'lookup'});
     // The foreign organization deliberately reuses the project UUID. A valid
     // principal with submit rights elsewhere must never acquire this Run.
     const sibling = await jwt('sibling-project');
@@ -624,6 +640,11 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
           }
           const problem = await response.json() as { request_id: string };
           assert.match(problem.request_id, /^[a-f0-9-]{36}$/);
+          assert.equal(problem.request_id,response.headers.get('x-request-id'));
+          const failure = diagnostics.find(d=>d.request_id===problem.request_id);
+          assert.ok(failure);
+          assert.deepEqual(failure,{time:failure.time,event:'workbench_error',request_id:problem.request_id,
+            status:response.status,code:response.status===403?'FORBIDDEN':'NOT_FOUND'});
           const forbidden = response.status === 403;
           assert.deepEqual(problem, {
             code: forbidden ? 'FORBIDDEN' : 'NOT_FOUND', request_id: problem.request_id,
@@ -717,11 +738,17 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     }
     if (liveCredentials) backgroundWorker = await loadHermesWorker(workerFile, workerDatabase);
     else {
+      const bindings: Record<string,unknown>[] = [];
       const startWorkerProcess = () => {
         const child = spawn(process.execPath, [fileURLToPath(new URL('./main-worker.ts', import.meta.url))], {
           env: { ...process.env, HARNIQO_WORKER_FILE: workerFile,
             HARNIQO_WORKER_DATABASE_URL_FILE: workerDatabase, HARNIQO_ASSETS_FILE: assetsFile },
-          stdio: 'ignore',
+          stdio: ['ignore','pipe','ignore'],
+        });
+        createInterface({input:child.stdout}).on('line',line=>{
+          if (!line.startsWith('{')) return;
+          const record = JSON.parse(line);
+          if (record.event==='execution_binding') bindings.push(record);
         });
         workerProcess = child;
         return child;
@@ -759,6 +786,13 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.deepEqual(await (await http(taskUrl+excludedProject,bearer)).json(),emptyTasks);
       await stopWorkerProcess('SIGKILL');
       const q=current.request;
+      const linked=bindings.filter(d=>d.run_id===receipt.run_id);
+      assert.equal(linked.length,1);
+      assert.deepEqual(linked[0],{time:linked[0]!.time,event:'execution_binding',organization_id:organizationId,
+        project_id:projectId,run_id:receipt.run_id,command_id:receipt.command_id,attempt_id:q.attempt_id,
+        runtime_instance_id:runtimeInstanceId});
+      console.log(JSON.stringify({scope:'command diagnostics',serverRequestId:true,receiptLookup:true,
+        attemptAndRuntime:true,exactFields:true}));
       assert.equal(current.takeover,false);
       assert.deepEqual(await getQuestions(otherPrincipal),[]);
       assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),
