@@ -167,6 +167,8 @@ export interface DesktopInterface {
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly removeHarnessFile: (handle: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly clearHarnessFiles: () => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
+  readonly exportTaskData: (runId:string,key:string) =>
+    Promise<WorkspaceResult<{saved:false}|{saved:true;sha256:string;prunedRuns:number}>>;
   readonly taskDisposition: (runId:string,key:string,body:import('@harniqo/client/runtime').DispositionCommand) =>
     Promise<WorkspaceResult<import('@harniqo/client/runtime').DispositionImpact>>;
   readonly retentionSettings: (projectId:string,change?:{key:string;body:import('@harniqo/client/runtime').RetentionChange}) =>
@@ -581,6 +583,7 @@ export const LIST_HARNESS_RUNS_CHANNEL = 'harniqo:list-harness-runs';
 export const START_HARNESS_RUN_CHANNEL = 'harniqo:start-harness-run';
 export const FOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:follow-harness-run';
 export const UNFOLLOW_HARNESS_RUN_CHANNEL = 'harniqo:unfollow-harness-run';
+export const EXPORT_TASK_CHANNEL = 'harniqo:export-task';
 export const DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 export const RETENTION_CHANNEL = 'harniqo:retention';
 export const USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';

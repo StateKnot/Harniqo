@@ -34,6 +34,7 @@ function Impact({data}:{data:DispositionImpact}) {
 export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:string)=>void}) {
   const [preview,setPreview]=useState<Preview>();
   const [notice,setNotice]=useState('');
+  const [exporting,setExporting]=useState(false);
   const [retry,setRetry]=useState<Operation>();
   const [busy,setBusy]=useState(false);
   const lock=useRef(false);
@@ -69,6 +70,26 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
       changed(message);
     } else setPreview({id,impact:result});
   }
+  async function save() {
+    if(!preview||lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    setExporting(true);
+    setNotice('');
+    const result=await window.harniqo.exportTaskData(runId,preview.id)
+      .catch(()=>({ok:false,error:'business_unavailable'} as const));
+    lock.current=false;
+    setBusy(false);
+    setExporting(false);
+    if(result.ok) {
+      setNotice(result.saved?'数据包已保存。'+(result.prunedRuns?'其中 '+result.prunedRuns+' 条任务的早期轨迹已裁剪。':'')+
+        '文件 SHA-256 '+result.sha256:'已取消保存。');
+    } else if(['access_denied','sign_in_required','disposition_changed','history_not_found'].includes(result.error)) {
+      setPreview(undefined);
+      setNotice('权限或数据范围已变化，未保存文件。请重新预览。');
+    } else setNotice(result.error==='download_integrity_failed'?'数据包校验失败，未保存文件。':
+      result.error==='invalid_file_name'?'请使用 .tar 文件名。':'未完成导出，请检查连接、文件权限和磁盘空间后重试。');
+  }
   function inspect(scope:Scope) {
     if(!busy) {
       setPreview(undefined);
@@ -80,13 +101,17 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
   }
   return <section className="project-budget retention" aria-label="任务数据管理">
     <div className="workbench-heading">
-      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('run')}>预览任务归档与删除影响</button>
-      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('session')}>预览整个会话</button>
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('run')}>任务数据 · 导出与归档</button>
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('session')}>会话数据 · 导出与归档</button>
     </div>
-    {busy&&<p role="status">正在核对任务数据…</p>}
-    {notice&&<p role="status">{notice}</p>}
+    {busy&&<p role="status">{exporting?'正在导出并校验数据包…':'正在核对任务数据…'}</p>}
+    {notice&&<p role="status" style={{overflowWrap:"anywhere"}}>{notice}</p>}
     {data&&<>
       <Impact data={data}/>
+      {!retry&&<>
+        <p>数据包包含指令、回复、留存轨迹、输入文件、产物、关联报告和审批记录，可能含敏感业务数据。请保存在可信位置，已保存的副本无法远程撤回。</p>
+        <button type="button" disabled={busy} onClick={()=>void save()}>{data.scope==='session'?'导出会话数据包':'导出任务数据包'}</button>
+      </>}
       {blocked&&<p>工作区仍在执行或状态待确认，暂不能归档或物理删除。</p>}
       {retry?<button type="button" disabled={busy} onClick={()=>confirm(retry)}>重试原请求</button>:<>
         {!blocked&&data.archived<data.runs&&<button type="button" disabled={busy} onClick={()=>confirm('archive')}>

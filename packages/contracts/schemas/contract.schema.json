@@ -17223,6 +17223,90 @@
           }
         }
       }
+    },
+    "TaskExportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "confirmation"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "run",
+            "session"
+          ]
+        },
+        "confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
+    },
+    "TaskExportReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "run_id",
+        "session_id",
+        "scope",
+        "confirmation",
+        "runs",
+        "pruned_runs",
+        "entries",
+        "sha256"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "harniqo.tasks.v1"
+        },
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "run",
+            "session"
+          ]
+        },
+        "confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pruned_runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
     }
   }
 }

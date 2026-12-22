@@ -3,6 +3,7 @@ import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonRevie
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
 import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDetail,validDatasetPreview,
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
+import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { DiagnosticPreview, DiagnosticResult } from '../shared/interface';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
@@ -995,7 +996,7 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
-      if (path.endsWith('/disposition') && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
+      if ((path.endsWith('/disposition')||path.endsWith('/export')) && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
         throw new WorkbenchError('disposition_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/retention')) throw new WorkbenchError('retention_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
@@ -2722,6 +2723,48 @@ export class DesktopWorkbench {
         snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
       this.comparisonPreview=plan;
       return {plan};
+    });
+  }
+
+  exportTaskData(runId:unknown,key:unknown,picker:(name:string)=>Promise<string|undefined>) {
+    return this.result<{saved:false}|{saved:true;sha256:string;prunedRuns:number}>(async()=>{
+      if(typeof runId!=='string'||!uuid.test(runId)||typeof key!=='string'||!uuid.test(key))
+        throw new WorkbenchError('invalid_workbench_input');
+      const preview=this.dispositionPreviews.get(runId);
+      if(!preview||preview.key!==key) throw new WorkbenchError('disposition_changed');
+      if(this.downloading) throw new WorkbenchError('file_selection_busy');
+      const {impact}=preview;
+      const path=projectPath(impact)+'/runs/'+runId;
+      const check=()=>{
+        this.signal.signal.throwIfAborted();
+        const current=this.runs.get(runId)?.target;
+        if(!current||projectPath(current)!==projectPath(impact)||current.session_id!==impact.session_id||
+          this.dispositionPreviews.get(runId)!==preview) throw new WorkbenchError('disposition_changed');
+      };
+      const headers={'content-type':'application/json','idempotency-key':key};
+      this.downloading=true;
+      try {
+        check();
+        const id=impact.scope==='run'?runId:impact.session_id;
+        const destination=await picker('harniqo-'+impact.scope+'-'+id+'.tar');
+        if(!destination) return {saved:false};
+        check();
+        const saved=await saveTaskArchive(destination,impact,()=>this.response(path+'/export',200,{
+          method:'POST',headers:{...headers,accept:'application/x-tar'},
+          body:JSON.stringify({scope:impact.scope,confirmation:impact.confirmation})
+        },undefined,30*60_000),this.signal.signal,async()=>{
+          check();
+          const final=await this.request(path+'/disposition',200,{method:'POST',headers,
+            body:JSON.stringify({scope:impact.scope,action:'preview',confirmation:null})});
+          check();
+          if(!validDispositionImpact(final)||!isDeepStrictEqual(impact,final)) throw new WorkbenchError('disposition_changed');
+        });
+        return {saved:true,...saved};
+      } catch(error) {
+        if(error instanceof WorkbenchError&&['access_denied','disposition_changed','history_not_found'].includes(error.message)
+          &&this.dispositionPreviews.get(runId)===preview) this.dispositionPreviews.delete(runId);
+        throw error;
+      } finally {this.downloading=false;}
     });
   }
 

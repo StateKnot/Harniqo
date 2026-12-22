@@ -14744,6 +14744,59 @@
         "filter": "archived",
         "text": "sample"
       }
+    },
+    {
+      "id": "export-session",
+      "schema": "TaskExportRequest",
+      "valid": true,
+      "instance": {
+        "scope": "session",
+        "confirmation": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+    },
+    {
+      "id": "export-key",
+      "schema": "TaskExportRequest",
+      "valid": false,
+      "instance": {
+        "scope": "session",
+        "confirmation": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "object_key": "no"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "export-receipt",
+      "schema": "TaskExportReceipt",
+      "valid": true,
+      "instance": {
+        "scope": "session",
+        "confirmation": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "format": "harniqo.tasks.v1",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "runs": 2,
+        "pruned_runs": 1,
+        "entries": 5,
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    },
+    {
+      "id": "export-short-hash",
+      "schema": "TaskExportReceipt",
+      "valid": false,
+      "instance": {
+        "scope": "session",
+        "confirmation": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "format": "harniqo.tasks.v1",
+        "run_id": "00000000-0000-4000-8000-000000000001",
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "runs": 2,
+        "pruned_runs": 1,
+        "entries": 5,
+        "sha256": "0"
+      },
+      "expected_keyword": "minLength"
     }
   ]
 }

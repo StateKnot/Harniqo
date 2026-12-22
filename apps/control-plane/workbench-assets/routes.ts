@@ -1,3 +1,6 @@
+import {validTaskExportRequest} from '@harniqo/client/runtime';
+import {checkMembership,inScope} from '../workbench-store/index.ts';
+import {prepareTaskExport,taskArchive} from './task-export.ts';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -39,10 +42,10 @@ function send(reply: FastifyReply, definition: keyof typeof responses, value: un
 }
 
 /** Recheck even a stalled stream. Slow/failed authorization also closes the transfer. */
-function transfer(request: FastifyRequest, reply: FastifyReply, authorize: () => Promise<void>) {
+function transfer(request: FastifyRequest, reply: FastifyReply, authorize: () => Promise<void>, timeoutMs=120_000) {
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const deadline = setTimeout(abort, 120_000);
+  const deadline = setTimeout(abort, timeoutMs);
   deadline.unref();
   let checking = false;
   const recheck = setInterval(() => {
@@ -151,6 +154,29 @@ export async function registerAssets(server: FastifyInstance, db: Kysely<unknown
     if (!validateSnapshot(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return send(reply, 'InputSnapshotResponse', await createInputSnapshot(db, who, key(request), request.body.upload_ids), 201);
   });
+  server.post<{Params:Params;Querystring:Record<string,unknown>}>(projectRoute+'/runs/:runId/export',
+    {bodyLimit:1024},async(request,reply)=>{
+      if(!validTaskExportRequest(request.body)||Object.keys(request.query).length||request.headers.range!==undefined)
+        throw new WorkbenchProblem('VALIDATION_FAILED');
+      const who=scope(await principal(request),request.params);
+      const anchor=id(request.params.runId);
+      const review=key(request);
+      const impact=await prepareTaskExport(db,who,anchor,review,request.body);
+      const authorize=async()=>{
+        const current=await principal(request);
+        if(current.organizationId!==who.organizationId||current.principalId!==who.principalId)
+          throw new WorkbenchProblem('FORBIDDEN');
+        await inScope(db,who,tx=>checkMembership(tx,who,false));
+      };
+      await authorize();
+      const active=transfer(request,reply,authorize,30*60_000);
+      const stream=Readable.from(taskArchive(db,store,who,anchor,review,impact,active.signal,authorize),
+        {objectMode:false,highWaterMark:65536,signal:active.signal});
+      stream.once('close',active.close);
+      reply.raw.once('finish',active.close);
+      return reply.type('application/x-tar').header('content-disposition','attachment; filename="harniqo-tasks.tar"')
+        .header('accept-ranges','none').header('x-content-type-options','nosniff').send(stream);
+    });
   server.get<{ Params: Params }>(projectRoute + '/runs/:runId/artifacts', async (request, reply) => {
     const who = scope(await principal(request), request.params);
     return send(reply, 'ArtifactList', await listArtifacts(db, who, id(request.params.runId)));

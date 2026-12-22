@@ -145,6 +145,11 @@ export async function verifiedContent(file: { sha256: string; sizeBytes: number 
 /** Publish only verified bytes at the exact native save-dialog choice. */
 export async function saveVerifiedDownload(destination: string, file: { sha256: string; sizeBytes: number },
   download: () => Promise<Response>, signal: AbortSignal): Promise<void> {
+  return publishDownload(destination,signal,consume=>verifiedContent(file,download,signal,consume));
+}
+
+export async function publishDownload<T>(destination:string,signal:AbortSignal,
+  write:(consume:(bytes:Uint8Array)=>Promise<void>)=>Promise<T>,beforePublish?:()=>Promise<void>):Promise<T> {
   let temporary: string | undefined;
   try {
     if (!path.isAbsolute(destination) || !safeFilename(path.basename(destination))) throw new FileInputError('invalid_file_name');
@@ -158,14 +163,21 @@ export async function saveVerifiedDownload(destination: string, file: { sha256: 
     temporary = await mkdtemp(path.join(parent, '.harniqo-download-'));
     await chmod(temporary, 0o700);
     const staged = path.join(temporary, 'content');
+    let result:T;
     const output = await open(staged, 'wx', 0o600);
     try {
-      await verifiedContent(file, download, signal, async value => {
+      result=await write(async value => {
         let written = 0;
-        while (written < value.length) written += (await output.write(value, written, value.length - written)).bytesWritten;
+        while (written < value.length) {
+          const {bytesWritten}=await output.write(value,written,value.length-written);
+          if(!bytesWritten) throw new FileInputError('download_integrity_failed');
+          written+=bytesWritten;
+        }
       });
       await output.sync();
     } finally { await output.close(); }
+    signal.throwIfAborted();
+    await beforePublish?.();
     signal.throwIfAborted();
     if (await realpath(path.dirname(destination)) !== parent) throw new FileInputError('file_changed');
     const current = await lstat(outputPath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
@@ -174,5 +186,6 @@ export async function saveVerifiedDownload(destination: string, file: { sha256: 
     });
     if (original ? !current || !sameFile(original, current) : current !== undefined) throw new FileInputError('file_changed');
     await rename(staged, outputPath);
+    return result;
   } finally { if (temporary) await rm(temporary, { recursive: true, force: true }); }
 }

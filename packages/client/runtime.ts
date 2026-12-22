@@ -499,3 +499,29 @@ export type DispositionImpact={
 };
 export const validDispositionCommand=contractValidator<DispositionCommand>('DispositionCommand');
 export const validDispositionImpact=contractValidator<DispositionImpact>('DispositionImpact');
+
+export type TaskExportRequest=Pick<DispositionImpact,'scope'|'confirmation'>;
+export type TaskExportReceipt=TaskExportRequest & {
+  format:'harniqo.tasks.v1';run_id:string;session_id:string;runs:number;pruned_runs:number;entries:number;sha256:string;
+};
+export const validTaskExportRequest=contractValidator<TaskExportRequest>('TaskExportRequest');
+export const validTaskExportReceipt=contractValidator<TaskExportReceipt>('TaskExportReceipt');
+
+// Canonical USTAR subset shared by the writer and the desktop verifier. Only
+// regular files at generated paths. Original user filenames stay in JSON.
+const archiveId='[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const archivePath=new RegExp(`^(?:(?:manifest|receipt)[.]json|runs/${archiveId}/(?:record|events-[0-9]+)[.]json|(?:inputs|artifacts)/${archiveId}[.]bin|reports/(?:comparison|experiment)-${archiveId}[.]json)$`,'u');
+export function taskTarHeader(name:string,size:number) {
+  if(!archivePath.test(name)||name.length>99||!Number.isSafeInteger(size)||size<0||size>0o77777777777)
+    throw Error('invalid_archive_member');
+  const header=new Uint8Array(512);
+  const put=(offset:number,value:string)=>header.set(new TextEncoder().encode(value),offset);
+  put(0,name);
+  put(100,'0000600\0'+'0000000\0'+'0000000\0');
+  put(124,size.toString(8).padStart(11,'0'));
+  put(136,'00000000000');
+  put(148,'        0');
+  put(257,'ustar\0'+'00');
+  put(148,header.reduce((a,b)=>a+b,0).toString(8).padStart(6,'0')+'\0 ');
+  return header;
+}

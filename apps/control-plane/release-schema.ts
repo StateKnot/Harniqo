@@ -20,7 +20,7 @@ async function release() {
     }
   }
   migrations.sort((a,b)=>a.name.localeCompare(b.name,'en'));
-  if (migrations.length < 112 || migrations.some(({name},i)=>Number(name.slice(0,3))!==i)) {
+  if (migrations.length < 113 || migrations.some(({name},i)=>Number(name.slice(0,3))!==i)) {
     throw Error('INVALID_RELEASE_MIGRATION_SEQUENCE');
   }
   const steps = migrations.map(m=>({...m,sha256:hash(m.sql)}));
