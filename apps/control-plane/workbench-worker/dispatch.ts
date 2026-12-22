@@ -48,13 +48,16 @@ export function startDispatch(options:WorkbenchOptions,epoch:string) {
     timer.unref();
     return {kick,stop(){clearInterval(timer); return active;}};
   }
+  // Reclaim completed slots even while new candidates keep arriving.
+  const cleanup=loop('Execution workspace cleanup',async ()=>
+    (await sql<{queued:boolean}>`SELECT harniqo.release_execution_workspace() AS queued`.execute(db)).rows[0]?.queued===true);
   const comparisons=loop('Comparison',()=>dispatchComparison(db,epoch,reserveAndEnqueue));
   const trials=harbor && loop('Trial',()=>dispatchTrial(db,epoch,reserveAndEnqueue,assets),harbor.poll);
   return {
     compare:comparisons.kick, trials:trials?.kick,
     async close() {
       closing=true;
-      await Promise.all([comparisons.stop(),trials?.stop(),harbor?.close()]);
+      await Promise.all([cleanup.stop(),comparisons.stop(),trials?.stop(),harbor?.close()]);
     },
   };
 }

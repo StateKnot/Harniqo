@@ -146,6 +146,7 @@ export async function loadWorkbench(
         AND to_regclass('harniqo.comparison_reviews') IS NOT NULL
         AND to_regprocedure('harniqo.comparison_run(uuid,uuid,uuid,bigint)') IS NOT NULL
         AND to_regprocedure('harniqo.next_comparison_candidate()') IS NOT NULL
+        AND to_regprocedure('harniqo.release_execution_workspace()') IS NOT NULL
         AND to_regprocedure('harniqo.claim_comparison_workspace(uuid,uuid,uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.comparisons') IS NOT NULL
         AND to_regprocedure('harniqo.comparison_source(uuid,uuid,uuid)') IS NOT NULL

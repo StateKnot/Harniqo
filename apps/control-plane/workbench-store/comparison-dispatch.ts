@@ -125,10 +125,7 @@ async function admit(tx:Tx,scope:ProjectPrincipal,job:Job,epoch:string,enqueue:R
 export async function dispatchComparison(db:Db,epoch:string,enqueue:ReserveAndEnqueue) {
   return db.transaction().execute(async tx=>{
     const job=(await sql<Job>`SELECT * FROM harniqo.next_comparison_candidate()`.execute(tx)).rows[0];
-    if(!job) {
-      await sql`SELECT harniqo.release_unstarted_comparison()`.execute(tx);
-      return false;
-    }
+    if(!job) return false;
     const scope={organizationId:job.organization_id,principalId:job.principal_id,projectId:job.project_id};
     await sql`SELECT set_config('app.organization_id',${scope.organizationId},true),
       set_config('app.principal_id',${scope.principalId},true)`.execute(tx);

@@ -11,6 +11,7 @@ import { reconcileModelCheck } from '../workbench-worker/model-checks.ts';
 import { requestModelCheck, publishDeploymentRevision, readDeploymentConfiguration, saveDeploymentDraft } from '../workbench-store/deployment-configuration.ts';
 import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
 import { assignHermesJob, executeHermesAssignment } from './index.ts';
+import { verifyManagedWorkspaces } from './managed-workspaces.integration.ts';
 import { parseMaterialization } from '../../runner/hermes-connector/configuration.ts';
 
 export async function verifyConfiguredExecution(ownerUrl: URL, provisionerUrl: URL, owner: Kysely<unknown>, control: Kysely<unknown>,
@@ -21,7 +22,7 @@ export async function verifyConfiguredExecution(ownerUrl: URL, provisionerUrl: U
   try {
     const option = { option_id:randomUUID(),execution_target_id:randomUUID(),harness_release_id:randomUUID(),
       adapter_release_id:randomUUID(),image_digest:'sha256:'+'2'.repeat(64),model:'test-only',endpoint_ref:randomUUID(),
-      secret_ref:randomUUID(),budget_policy_id:budget,limits:{vcpus:1,memory_mib:256,disk_mib:1024,wall_time_seconds:60,max_output_bytes:2048} };
+      secret_ref:randomUUID(),budget_policy_id:budget,limits:{vcpus:1,memory_mib:1024,disk_mib:8192,wall_time_seconds:60,max_output_bytes:2048} };
     await registerFixture(ownerUrl, option, 'dedicated');
     const epoch = randomUUID();
     const manager = {...scope, principalId:randomUUID(), platformEpoch:epoch};
@@ -71,6 +72,9 @@ export async function verifyConfiguredExecution(ownerUrl: URL, provisionerUrl: U
     // The previous target is preserved privately for Run/Session history.
     const stale = await sql<{superseded:boolean}>`SELECT superseded FROM harniqo.run_targets WHERE session_id=${legacySession}`.execute(owner);
     assert.equal(stale.rows[0]?.superseded,true);
+    const empty = await sql<{queued:boolean}>`SELECT harniqo.release_execution_workspace() AS queued`.execute(control);
+    assert.equal(empty.rows[0]?.queued,false);
+    await verifyManagedWorkspaces(client,spec.sessionId,epoch,first.configuration_sha256);
     const key = randomUUID();
     const receipt = await acceptRun(control,scope,spec.sessionId,key,req,reserve);
     const run = (await readRunSnapshot(control,scope,receipt.run_id) as {run:{configuration_sha256:string}}).run;
