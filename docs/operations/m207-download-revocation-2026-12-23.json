@@ -1,0 +1,71 @@
+{
+  "task": "M2-07",
+  "related": [
+    "M3-05",
+    "M7-07"
+  ],
+  "source": "2fab765370c90fda27201602b7ed3d5da46fdc3f",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "AC-31 共享产物撤权、Range 续传和文件完整性",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Docker linux/amd64, PostgreSQL 17.11, SeaweedFS, HTTPS 工作台、受控 Hermes 执行与合成身份，独立 Electron 测试窗口。",
+  "images": {
+    "postgres": "sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+    "seaweed": "sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485"
+  },
+  "reproduced": [
+    "初次测试把移除成员后的拒绝预期写为 404，实测团队仍存在时是 403 FORBIDDEN。分别核对成员移除和共享关系撤销后的 403 与 404。",
+    "请求前四字节，代理更改对象最后一个字节。原实现返回 400 VALIDATION_FAILED，现按存储不可用返回 503，去除附件和范围头。上传校验保留原错误分类。",
+    "桌面端将有效接口返回的 NOT_FOUND 误报为部署未启用文件传输。现区分记录失效、文件服务未启用、访问被拒和下载中断。"
+  ],
+  "checks": [
+    "复用部署恢复演练 deploy/private/test_file_recovery.py。真实对象 PUT 后丢回执、Worker 被终止、发布事务回滚，原对象只写入一次并按原 Run 和 Attempt 恢复。",
+    "真实 S3 GET 后由测试代理分块并停住响应。收到部分文件后移除成员，测量撤权提交到客户端断流、上游读连接关闭及原凭据 If-Range 续传拒绝全部完成的时间。续传未触达存储。阈值 5000 ms。",
+    "代理分别返回对象缺失和请求范围外字节损坏。均没有发出成功分段。恢复正常响应后核对所有者的整份下载和 Range，移除源卷后从新卷恢复输入、产物及权限。",
+    "17 项生命周期与 S3 测试、60 项桌面工作台和文件回归、控制面与桌面类型检查通过。中断不覆盖原文件，无临时残留。隔离窗口确认旧预览、比较和成功提示清除，刷新授权后恢复。"
+  ],
+  "observations": [
+    {
+      "scope": "AC-31",
+      "partial": 4,
+      "revokedResume": 403,
+      "storageClosed": true,
+      "downloadClosedMs": 903
+    },
+    {
+      "scope": "AC-31",
+      "missing": 503,
+      "corruptionOutsideRange": 503
+    },
+    {
+      "scope": "restored file task",
+      "scan": {
+        "inputs": 1,
+        "artifacts": 1,
+        "bytes": "68"
+      },
+      "snapshot": true,
+      "attempt": true,
+      "otherPrincipalDenied": true,
+      "maintenanceRoleRequired": true,
+      "bytesMatched": true
+    }
+  ],
+  "logs_sha256": {
+    "first": "c6245c468d113ead09b765298ffddf1ff2468baba669bcd3325935eece9e3fea",
+    "revoked": "97015f9a1928e2f47a9fbcbaa7771821ebeb26e1b93c14f013064c652e73f199",
+    "types-fix": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "storage": "5125295aac663212ba0d5f229cc2ce93a3a16c80b9256f11ad85b933e5d5a706",
+    "life": "2191737a67041e88285ad1a0f2ef9ee6374f92b50f37663da840a5333a1543ab",
+    "desktop-first": "d33a80b839532065b8f842afabef97730f955ca53e3baaa6f898a268c01cdfca",
+    "desktop-fixed": "285bd3468291c7a1d470ea187fdbc4cb1a8f2676d480fbebb21bce265cf96440",
+    "renderer": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "desktop-final": "1ff732a72fa026d7c88e34adda0d0ddc2ef23cd27c72cb044f7bbe233396bbef"
+  },
+  "limits": [
+    "测试代理在真实 S3 读取后注入故障，未破坏已存数据。仅测单次小文件撤权，不能证明并发或大文件性能。",
+    "桌面窗口与服务端分开验证，仍需指定站点三端安装版、真实 Harness 产物、审批和传输撤权。已下载副本未远程移除。"
+  ]
+}
