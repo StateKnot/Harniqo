@@ -1,0 +1,24 @@
+{
+  "task": "M5-03",
+  "source": "d88e91cba50c652acd607d9adea52bb95408cdc2",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "从[候选原始运行](../../apps/desktop/src/renderer/comparison-results.tsx)进入已有文件预览、比较及保存流程。客户端校验候选、运行、快照与版本后记住只读位置，服务端按当前项目权限重新授权。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 桌面及控制面类型、工作台和文件 53 项、Electron 渲染器与 PostgreSQL 17.11 HTTPS/JWT 定向回归通过。",
+    "复现只读成员已看到文件名但无法读取目录。受控客户端测试覆盖校验运行身份前拒绝、通过后列举、失去权限拒绝。Electron 夹具核对只读界面、保存正确候选及返回并排结果。",
+    "临时数据库中通过已有文件接口检查未启用共享时拒绝、共享后列举和读取相同字节、跨组织和跨项目拒绝、共享移除后再次拒绝。对象服务为受控夹具。首次沙箱内 MCP 回环回调未通过，允许回环后同一测试集全部通过。"
+  ],
+  "private_report_sha256": {
+    "m503-reader-red.log": "836c6c9fc35955e87939e552d390a67ad71be040f335d3b4a4d786ccb8b5edd3",
+    "m503-reader.log": "fb9ff0a1412a761745f67d1ae40d57e8142ac61de4fb42737a7677c19ff3e1bb",
+    "m503-loopback.log": "0121112ec89db49e50f33622e2f5ccd44f1e2a32dcbf57be14b144512bd8d871",
+    "m503-renderer.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m503-tsc.log": "360aeba57776ff37725e8e7d01cac4f5c28f492d3db384f65de961e4ee4eef22",
+    "m503-control-types.log": "44f4220a45c555c79bd50fbe3efd4d044ef2e745a71f853a654ef99ca6715b8c",
+    "m503-access.log": "8f201c9bf95f5909946f31466e8fb0ced3c5d0ab1972b1de7481ac19601285cc"
+  },
+  "remaining": [
+    "指定服务器、真实存储、实际三端安装版和不同正式 Harness 实跑，含撤权期间的在途传输。"
+  ]
+}
