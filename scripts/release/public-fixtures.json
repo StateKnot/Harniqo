@@ -1,0 +1,23 @@
+{
+  "apps/control-plane/runner-registration/vm-dispatch.integration.ts": "d847cdb566193f65d0f01caa0190683091fc511b524164f88b14ec5d3f43c05d",
+  "apps/model-egress/policy.ts": "12b553a104b35ab3f26e373b3b2624e0eacc0ae40e99425bbe19a16bc3fa6511",
+  "apps/model-egress/transport.test.ts": "f5047344122f0dee9974ba6761e61c6b8649e1f3968d13a635ebbf7be53a3a0d",
+  "apps/runner/resource_broker/workspace_network.py": "12b553a104b35ab3f26e373b3b2624e0eacc0ae40e99425bbe19a16bc3fa6511",
+  "deploy/private/execution.example.json": "9ffa68c3d82b7817cd9e2ab52a6983003909b2dab11fffd2fecb236297d9a940",
+  "deploy/runner/workspace-guest.test.mjs": "b479f7bb427d84ecb254a866fae9bab0c3f9c07e9132c0c68e70a6ff1270190c",
+  "deploy/saas/edge.example.json": "a35635c80d5d5e9953d33176bd3a86845a78523a2120844aa0ce865963f737ab",
+  "deploy/saas/edge.py": "12b553a104b35ab3f26e373b3b2624e0eacc0ae40e99425bbe19a16bc3fa6511",
+  "deploy/saas/fleet.example.json": "5ba56f8e3e1ea6dca24e948e3473363abc8604477f6f30addb1718fd8b586f18",
+  "deploy/saas/fleet.py": "12b553a104b35ab3f26e373b3b2624e0eacc0ae40e99425bbe19a16bc3fa6511",
+  "deploy/saas/test_fleet.py": "a17f119af7c9ddb855e244815b243c78ad7a9067b88d82157f72c1fe4789c1cb",
+  "deploy/workbench/managed-vm.test.mjs": "41b9d5c9d04d71bd9402991cb4ba7f395fcbfef1f354b5683127bc0921f0972a",
+  "scripts/deploy/test_workspace_recovery.py": "73476b4c58056611b394dc204e8d6fc64378189e51dbe9e476b598c1c71c154f",
+  "scripts/qualification/qualify_kvm_network.py": "6fcdee4d1816f13922acd58ced0d8e36836f7273e7ff6b09ada7d6ed51520963",
+  "scripts/qualification/test_broker_deployment.py": "b1d8c89ca53dd154efa17210317aa30beb3de61ed15993e18481bcb386402e72",
+  "scripts/qualification/test_hermes_tools.py": "f5047344122f0dee9974ba6761e61c6b8649e1f3968d13a635ebbf7be53a3a0d",
+  "scripts/qualification/test_kvm_host_policy.py": "28e49a8f879af2e9e4b635144bdc283a51907304afe502c30481d83475b640a2",
+  "scripts/qualification/test_qualify_kvm_network.py": "178869591ab4b476ebbb0023f2ee59959e2ab318f0f5f6e92d329e4f2eb23105",
+  "scripts/qualification/test_workspace_pool.py": "7b91b0ae6d537248059f3b1420cd5c0ab7ea773236dc8949efe444fe9860f970",
+  "scripts/qualification/test_workspace_vm.py": "f5effb7e759edf6db1616364a6b451890e18522db61368df3f93f53f6c7af7a2",
+  "scripts/qualification/test_workspace_vm_transfer.py": "7b91b0ae6d537248059f3b1420cd5c0ab7ea773236dc8949efe444fe9860f970"
+}

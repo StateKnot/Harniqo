@@ -4,13 +4,28 @@
 
 开源的 Agent Harness 控制中心：通过 macOS、Windows、Linux 客户端，在自有云部署、使用和比较不同 Agent Harness。
 
-## 项目状态
+## 当前能力与验收状态
 
-开发主线是 **M0 技术准入 → M1 客户端与控制面底座 → M2 首个 Harness 真实闭环 → 多 Harness、比较与批量评测**。[会话执行规则](AGENTS.md)要求每轮核对原任务、交付、退出条件和最小验证；[当前主线](docs/planning/MAINLINE.md)列出有限的 M0 收尾项与本轮范围。
+Harniqo 正在按 [M0—M8 里程碑](docs/planning/ROADMAP.md)开发。仓库已包含桌面客户端、控制面、Runner 和部署工具。客户端可连接 HTTP 或 HTTPS 控制面，登录后按权限选择已配置的部署，在会话里下发指令、跟进任务和处理文件与审批。比较、批量实验与独立评分已有实现。不同 Harness 的能力取决于部署版本和授权。
 
-M0 的 8 项中 4 项已验收，完整生产执行准入仍在进行。M1-01 的独立工程工作面已开始：固定 workspace/工具链、Electron/React/TypeScript 可构建入口、只读桌面 Interface 与原生打包检查。本机 macOS arm64 与四组合[实际原生 CI](https://github.com/StateKnot/Harniqo/actions/runs/41595744654)的打包启动/渲染已验证，指定服务器构建通过；[工程结果](docs/operations/m1-engineering-2026-11-03.json)和[CI范围](docs/operations/m1-desktop-ci-2026-11-03.json)分别记录。登录、平台连接及真实 Harness 会话尚未实现，工程入口不代表可用产品或正式支持。
+**当前为工程版本。** [任务清单](docs/planning/BACKLOG.md)分别记录实现与验收。实际安装、模型、隔离、负载、故障恢复和正式发布按[集中验收条件](docs/planning/ACCEPTANCE.md)核对。已有原生构建记录仅覆盖对应提交、系统和操作。
 
-既有 Harness、VM、网络、限额和故障回收的结果、失败历史及范围见 [M0 执行证据索引](docs/planning/M0-RESULTS.md)。已有 Runner/transport/spool 实现按原 M2/M7 任务复用，整项和阶段状态以 [BACKLOG](docs/planning/BACKLOG.md) 为准。
+## 从源码开始
+
+使用干净的 Git 检出，或按[源码包说明](scripts/release/README.md)还原带提交身份的工作区。准备 Node.js 24.22.1、pnpm 11.5.2。先在仓库根目录检查公开的[三类对比输入](examples/evaluation/comparison/README.md)，这一步无需登录、模型密钥或运行中的服务。
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+node scripts/qualification/comparison-cases.mjs check
+```
+
+输入检查只核对样例。实际任务需要先完成以下配置。
+
+1. 根据场景选择[小型私有部署](deploy/private/README.md)或[多租户部署](deploy/saas/README.md)。独立部署随站点提供身份服务，也可配置外部 OIDC。按站点说明准备自己的数据库、存储、证书、账号和密钥。
+2. 按[工作台初始化](deploy/workbench/README.md)和[执行节点说明](deploy/private/execution.md)配置组织、项目、成员、预算、执行资源与至少一个部署。查看 [Hermes](deploy/workbench/managed-host.md)、[OpenCode](deploy/workbench/opencode.md)、[OpenClaw](deploy/workbench/openclaw.md) 或 [Octop](deploy/workbench/octop.md) 接入要求。
+3. 启动桌面客户端，输入控制面地址并登录。HTTP 连接还需管理员单独提供 HTTPS 身份服务地址和公开 Client ID。选择获授权部署，发送第一条指令，并在任务中心查看结果。
+
+开发与故障反馈见[贡献指南](CONTRIBUTING.md)，涉及安全与隐私的问题使用[私密报告渠道](SECURITY.md)。
 
 ## 客户端工程
 
