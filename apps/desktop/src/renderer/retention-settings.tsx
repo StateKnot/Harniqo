@@ -1,8 +1,8 @@
 import {useState, type FormEvent} from 'react';
 import type {RetentionCategory,RetentionChange,RetentionSettings} from '@harniqo/client/runtime';
 
-const labels={inputs:'输入文件',history:'运行历史',traces:'原始轨迹',artifacts:'产物',reports:'报告',audit:'审批审计'};
-const categories=Object.keys(labels) as RetentionCategory[];
+export const labels={inputs:'输入文件',history:'运行历史',traces:'原始轨迹',artifacts:'产物',reports:'报告',audit:'审批审计'};
+export const categories=Object.keys(labels) as RetentionCategory[];
 const names={project:'项目',organization:'组织'};
 type Scope=RetentionChange['scope'];
 type Command={key:string;body:RetentionChange};

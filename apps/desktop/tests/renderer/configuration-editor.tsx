@@ -1095,6 +1095,8 @@ async function taskCenter() {
   const cleaning: string[] = [];
   const attempts:string[]=[];
   const diagnosticCalls:string[]=[];
+  let archived=false,archiveKey='',archiveAttempts=0;
+  const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
@@ -1103,6 +1105,25 @@ async function taskCenter() {
     listHarnessDeployments:async()=>({ok:true,deployments:[]}),
     listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
     listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    taskDisposition:async(id,key,body)=>{
+      if(id!==second.id) throw Error('unexpected archive target');
+      const blocked=body.scope==='session';
+      const confirmation='c'.repeat(64);
+      if(body.action==='preview') archiveKey=key;
+      else {
+        if(key!==archiveKey||body.confirmation!==confirmation||blocked) throw Error('wrong archive confirmation');
+        archived=body.action==='archive';
+        if(++archiveAttempts===1) throw Error('lost receipt');
+      }
+      const empty={total:0,linked:0,within_retention:0,retain_until:null};
+      return {ok:true,organization_id:archiveOrg,project_id:projectId,run_id:id,session_id:second.sessionId,
+        scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
+        runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
+        unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
+          days:{inputs:null,history:90,traces:1,artifacts:null,reports:null,audit:30}},
+        categories:{inputs:empty,history:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
+          traces:empty,artifacts:empty,reports:empty,audit:empty}};
+    },
     runDiagnostic:async request=>{
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
       diagnosticCalls.push(request.action);
@@ -1112,7 +1133,7 @@ async function taskCenter() {
     listTasks:async(filter,text)=>{
       if (revoked) return {ok:false,error:'access_denied'};
       if (offline) return {ok:false,error:'business_unavailable'};
-      const items = [first,second,waiting].filter(t=>t.promptPreview.includes(text) && (filter!=='attention'||t.state==='failed'));
+      const items = [first,second,waiting].filter(t=>((t.id===second.id&&archived)===(filter==='archived'))&&t.promptPreview.includes(text) && (filter!=='attention'||t.state==='failed'));
       return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
     },
     markTaskRead:async(id,revision)=>{
@@ -1149,6 +1170,27 @@ async function taskCenter() {
   await until('unavailable request points to run',()=>textIncludes(waiting.id) && textIncludes('仅显示当前账号有权处理的请求'));
   choose('旧会话任务');
   await until('read from old session',()=>textIncludes('旧会话真实结果字段') && textIncludes(priorSessionId));
+  click('预览整个会话');
+  await until('unresolved workspace',()=>textIncludes('暂不能归档')&&textIncludes('90 天'));
+  if(textIncludes('确认归档')||archiveAttempts) throw Error('unexpected archive action');
+  click('预览任务归档与删除影响');
+  await until('personal archive confirmation',()=>textIncludes('确认归档 1 条任务'));
+  click('确认归档 1 条任务');
+  await until('lost receipt',()=>textIncludes('重试原请求'));
+  click('重试原请求');
+  await until('archived row removed',()=>textIncludes('已归档 1 条任务')&&!textIncludes('旧会话任务'));
+  const archiveFilter=root.querySelector<HTMLSelectElement>('[aria-label="任务筛选"]')!;
+  archiveFilter.value='archived';
+  archiveFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('archived row',()=>textIncludes('旧会话任务')&&!textIncludes('报表任务'));
+  choose('旧会话任务');
+  await until('archived details',()=>textIncludes('预览任务归档与删除影响'));
+  click('预览任务归档与删除影响');
+  await until('show restore',()=>textIncludes('恢复 1 条任务'));
+  click('恢复 1 条任务');
+  await until('restore confirmation',()=>textIncludes('已恢复 1 条任务')&&!textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('restored list',()=>textIncludes('旧会话任务')&&textIncludes('报表任务'));
   const search = root.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]')!;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'报表');
   search.dispatchEvent(new Event('input',{bubbles:true}));

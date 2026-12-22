@@ -1,4 +1,4 @@
-import { retentionSettings } from './workbench-store/retention.ts';
+import { retentionSettings,taskDisposition } from './workbench-store/retention.ts';
 import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
@@ -150,6 +150,7 @@ const responseValidators = {
   TaskReadReceipt: contractValidator('TaskReadReceipt'),
   RunHistoryPage: contractValidator('RunHistoryPage'),
   EventPage: contractValidator<EventPage>('EventPage'),
+  DispositionImpact: contractValidator('DispositionImpact'),
   RetentionSettings: contractValidator('RetentionSettings'),
   UsageLimits: contractValidator('UsageLimits'),
   ProjectRunBudget: contractValidator('ProjectRunBudget'),
@@ -452,7 +453,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.get<{Querystring:Record<string,unknown>}>('/v1/workbench/tasks',async (request,reply) => {
     const {filter='all',cursor,limit}=request.query;
     if (Object.keys(request.query).some(k=>!['filter','limit','cursor'].includes(k))
-      || typeof filter!=='string' || !['all','active','waiting','attention','completed','unread'].includes(filter)
+      || typeof filter!=='string' || !['all','active','waiting','attention','completed','unread','archived'].includes(filter)
       || (cursor!==undefined && typeof cursor!=='string')) throw new WorkbenchProblem('VALIDATION_FAILED');
     return tasks(request,reply,{filter,text:'',limit:queryInteger(limit,20,1,50),...(cursor===undefined?{}:{cursor})});
   });
@@ -460,6 +461,11 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if (Object.keys(request.query).length || !validateTaskSearch(request.body)
       || !request.body.text.trim() || /[\p{Cc}\p{Cs}]/u.test(request.body.text)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return tasks(request,reply,request.body);
+  });
+  server.post<ConfigurationRequest>(runRoute+'/disposition',{bodyLimit:1024},async (request,reply)=>{
+    if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'DispositionImpact',await taskDisposition(db,scopeFor(principal(request),request.params),
+      identifier(request.params.runId),idempotencyKey(request),request.body));
   });
   server.post<ConfigurationRequest>(runRoute+'/read',{bodyLimit:1024},async (request,reply) => {
     if (Object.keys(request.query).length || !validateTaskRead(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');

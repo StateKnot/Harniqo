@@ -6912,7 +6912,8 @@
             "waiting",
             "attention",
             "completed",
-            "unread"
+            "unread",
+            "archived"
           ]
         },
         "cursor": {
@@ -16967,6 +16968,259 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "DispositionCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "action",
+            "confirmation"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": [
+                "run",
+                "session"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "preview"
+              ]
+            },
+            "confirmation": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "action",
+            "confirmation"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": [
+                "run",
+                "session"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "archive",
+                "restore"
+              ]
+            },
+            "confirmation": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        }
+      ]
+    },
+    "DispositionCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "linked",
+        "within_retention",
+        "retain_until"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "linked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "within_retention": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retain_until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DispositionImpact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization_id",
+        "project_id",
+        "run_id",
+        "session_id",
+        "scope",
+        "confirmation",
+        "committed",
+        "runs",
+        "archived",
+        "active_runs",
+        "uncertain_runs",
+        "pending_writers",
+        "unsettled_runs",
+        "managed_instances",
+        "branches",
+        "effective",
+        "categories"
+      ],
+      "properties": {
+        "organization_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "run_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "session_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "run",
+            "session"
+          ]
+        },
+        "confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "committed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "action",
+                "changed"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "archive",
+                    "restore"
+                  ]
+                },
+                "changed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "archived": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "active_runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "uncertain_runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pending_writers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unsettled_runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "managed_instances": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "branches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "effective": {
+          "$ref": "#/$defs/RetentionEffective"
+        },
+        "categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inputs",
+            "history",
+            "traces",
+            "artifacts",
+            "reports",
+            "audit"
+          ],
+          "properties": {
+            "inputs": {
+              "$ref": "#/$defs/DispositionCount"
+            },
+            "history": {
+              "$ref": "#/$defs/DispositionCount"
+            },
+            "traces": {
+              "$ref": "#/$defs/DispositionCount"
+            },
+            "artifacts": {
+              "$ref": "#/$defs/DispositionCount"
+            },
+            "reports": {
+              "$ref": "#/$defs/DispositionCount"
+            },
+            "audit": {
+              "$ref": "#/$defs/DispositionCount"
+            }
+          }
         }
       }
     }

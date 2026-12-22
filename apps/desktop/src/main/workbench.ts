@@ -19,6 +19,7 @@ import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
 import * as oauth from 'oauth4webapi';
 import { browserAuthorization } from './oidc';
+import {validDispositionCommand,validDispositionImpact,type DispositionImpact} from '@harniqo/client/runtime';
 import {validRetentionChange,validRetentionSettings,type RetentionChange,type RetentionSettings} from '@harniqo/client/runtime';
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
@@ -861,6 +862,7 @@ export class DesktopWorkbench {
   private negotiating: Promise<void> | undefined;
   private projectRead = 0;
   private deploymentRead = 0;
+  private readonly dispositionPreviews=new Map<string,{key:string;impact:DispositionImpact}>();
   private readonly retentionPreviews=new Map<string,{key:string;body:RetentionChange}>();
   private projectScopes = new Map<string, string>();
   private managementPage: { projectId: string; scope: string; ids: Set<string>; grants: Map<string, string> } | undefined;
@@ -882,6 +884,7 @@ export class DesktopWorkbench {
   }
 
   close(): void {
+    this.dispositionPreviews.clear();
     this.retentionPreviews.clear();
     this.signal.abort();
     for (const key of this.follows.keys()) this.unfollow(key);
@@ -992,6 +995,8 @@ export class DesktopWorkbench {
     }
     if ([400, 409, 422, 429].includes(response.status)) {
       const problem = await jsonResponse(response);
+      if (path.endsWith('/disposition') && ['REVISION_CONFLICT','IDEMPOTENCY_CONFLICT'].includes(String(problem.code)))
+        throw new WorkbenchError('disposition_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/retention')) throw new WorkbenchError('retention_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/usage-limits')) throw new WorkbenchError('limits_changed');
       if (problem.code === 'REVISION_CONFLICT' && path.endsWith('/runs')) throw new WorkbenchError('handoff_changed');
@@ -2717,6 +2722,49 @@ export class DesktopWorkbench {
         snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
       this.comparisonPreview=plan;
       return {plan};
+    });
+  }
+
+  taskDisposition(runId:unknown,key:unknown,body:unknown):Promise<WorkspaceResult<DispositionImpact>> {
+    return this.result(async()=>{
+      if(typeof runId!=='string'||!uuid.test(runId)||typeof key!=='string'||!uuid.test(key)||!validDispositionCommand(body))
+        throw new WorkbenchError('invalid_workbench_input');
+      const stale=()=>new WorkbenchError('disposition_changed');
+      const target=this.runs.get(runId)?.target;
+      if(!target) throw stale();
+      const path=projectPath(target);
+      const preview=this.dispositionPreviews.get(runId);
+      if(body.action==='preview') this.dispositionPreviews.delete(runId);
+      else {
+        const p=preview?.impact;
+        if(!p||preview.key!==key||p.confirmation!==body.confirmation||p.scope!==body.scope
+          ||p.session_id!==target.session_id||projectPath(p)!==path
+          ||(body.action==='archive'?(p.archived===p.runs||p.active_runs||p.uncertain_runs||p.pending_writers):!p.archived))
+          throw stale();
+      }
+      try {
+        const data=await this.request(path+'/runs/'+runId+'/disposition',200,{
+          method:'POST',headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
+        const current=this.runs.get(runId)?.target;
+        if(!current||projectPath(current)!==path||current.session_id!==target.session_id) throw stale();
+        if(!validDispositionImpact(data)||projectPath(data)!==path||data.run_id!==runId||data.session_id!==target.session_id
+          ||data.scope!==body.scope||!data.runs||data.archived>data.runs||(body.scope==='run'&&data.runs!==1)
+          ||data.categories.history.total!==data.runs||Object.values(data.categories).some(c=>c.linked>c.total||c.within_retention>c.total)
+          ||(body.action==='preview'?data.committed!==null:data.committed?.action!==body.action||!data.committed.changed))
+          throw new WorkbenchError('invalid_workbench_response');
+        if(body.action==='preview') {
+          if(this.dispositionPreviews.size>=32) this.dispositionPreviews.delete(this.dispositionPreviews.keys().next().value!);
+          this.dispositionPreviews.set(runId,{key,impact:data});
+        } else {
+          this.dispositionPreviews.delete(runId);
+          this.taskCache=undefined;
+        }
+        return data;
+      } catch(error) {
+        if(error instanceof WorkbenchError&&['access_denied','disposition_changed','history_not_found'].includes(error.message))
+          this.dispositionPreviews.delete(runId);
+        throw error;
+      }
     });
   }
 

@@ -106,16 +106,89 @@ try {
   assert.deepEqual(saved.effective.days,days);
   await request({...confirmed,reason:'other'},409,key);
   await request(body,409);
+  // Use the older, retired session and the active one in the same project.
+  const tasks='/v1/workbench/tasks';
+  const all=await request(undefined,200,randomUUID(),tasks);
+  const past=all.items.find(t=>t.state==='failed'),live=all.items.find(t=>t.state==='reconciling');
+  const url=id=>path.replace('/retention','/runs/'+id+'/disposition');
+  const preview={scope:'session',action:'preview',confirmation:null};
+  await request(preview,403,randomUUID(),url(randomUUID()));
+  await request(preview,403,randomUUID(),url(past.id).replace(pid,randomUUID()));
+  await request({...preview,action:'delete'},400,randomUUID(),url(past.id));
+  const pendingArchive=randomUUID();
+  const blocked=await request(preview,200,pendingArchive,url(live.id));
+  assert.equal(blocked.uncertain_runs,1);
+  assert.equal(blocked.unsettled_runs,1);
+  assert.equal(blocked.pending_writers,1);
+  await request({...preview,action:'archive',confirmation:blocked.confirmation},409,pendingArchive,url(live.id));
+  const archiveKey=randomUUID(),secondKey=randomUUID();
+  const inspect=await request(preview,200,archiveKey,url(past.id));
+  const parallel=await request(preview,200,secondKey,url(past.id));
+  assert.equal(inspect.session_id,past.target.session_id);
+  assert.equal(inspect.runs,1);
+  assert.equal(inspect.categories.history.within_retention,0);
+  assert.ok(Date.parse(inspect.categories.history.retain_until)<Date.now());
+  assert.equal(inspect.archived,0);
+  assert.ok(!('members' in inspect));
+  const archive={...preview,action:'archive',confirmation:inspect.confirmation};
+  await request(archive,409,secondKey,url(past.id));
+  const archived=await request(archive,200,archiveKey,url(past.id));
+  assert.deepEqual(archived.committed,{action:'archive',changed:1});
+  assert.equal(archived.archived,1);
+  assert.equal((await request(undefined,200,randomUUID(),tasks)).items.length,1);
+  const search=await request({filter:'archived',text:'past'},200,randomUUID(),tasks+'/search');
+  assert.deepEqual(search.items.map(t=>t.id),[past.id]);
+  await request({...archive,confirmation:parallel.confirmation},409,secondKey,url(past.id));
+  await request({...archive,action:'restore'},409,archiveKey,url(past.id));
+  const restoreKey=randomUUID();
+  const single=await request({...preview,scope:'run'},200,restoreKey,url(past.id));
+  const restore={scope:'run',action:'restore',confirmation:single.confirmation};
+  assert.equal((await request(restore,200,restoreKey,url(past.id))).archived,0);
+  assert.equal((await request(archive,200,archiveKey,url(past.id))).archived,0);
+  await request({...archive,confirmation:parallel.confirmation},409,secondKey,url(past.id));
+  assert.equal((await request(undefined,200,randomUUID(),tasks+'?filter=archived')).items.length,0);
+  assert.equal((await request(undefined,200,randomUUID(),tasks)).items.length,2);
+  const multiKey=randomUUID();
+  const beforeAppend=await request(preview,200,multiKey,url(past.id));
+  // A new turn arriving after preview must not be silently swept into a batch.
+  await owner.query(`INSERT INTO harniqo.runs(organization_id,project_id,principal_id,id,session_id,workspace_id,
+    deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,
+    required_capabilities,prompt,state,revision,last_seq,accepted_at,ended_at,output_text)
+    SELECT organization_id,project_id,principal_id,gen_random_uuid(),session_id,workspace_id,deployment_revision_id,
+      configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,required_capabilities,
+      'new turn','failed',2,2,now()-interval '10 days',now()-interval '9 days','' FROM harniqo.runs WHERE id=$1`,[past.id]);
+  await request({...archive,confirmation:beforeAppend.confirmation},409,multiKey,url(past.id));
+  const both=await request(preview,200,multiKey,url(past.id));
+  assert.equal(both.runs,2);
+  const batch={...archive,confirmation:both.confirmation};
+  const retries=await Promise.all([request(batch,200,multiKey,url(past.id)),request(batch,200,multiKey,url(past.id))]);
+  assert.ok(retries.every(r=>r.committed.changed===2&&r.archived===2));
+  const partialKey=randomUUID();
+  const one=await request({...preview,scope:'run'},200,partialKey,url(past.id));
+  await request({...restore,confirmation:one.confirmation},200,partialKey,url(past.id));
+  const undoKey=randomUUID();
+  const partial=await request(preview,200,undoKey,url(past.id));
+  assert.equal(partial.archived,1);
+  const undone=await request({...restore,scope:'session',confirmation:partial.confirmation},200,undoKey,url(past.id));
+  assert.equal(undone.committed.changed,1);
+  assert.equal(undone.archived,0);
+  const policyKey=randomUUID();
+  const beforePolicy=await request(preview,200,policyKey,url(past.id));
   await grant('grant','organization');
   const floor={...body,scope:'organization',project_revision:1,hold:true,days:{...days,history:90,inputs:10}};
   const orgKey=randomUUID(),review=await request(floor,200,orgKey);
   assert.equal(review.preview.impact.projects,2);
-  assert.deepEqual(review.preview.impact.categories.history,{total:2,protected:2,due:0});
+  assert.deepEqual(review.preview.impact.categories.history,{total:3,protected:3,due:0});
   assert.equal(review.preview.effective.days.inputs,null);
   assert.equal(review.preview.effective.days.history,90);
   assert.equal(review.preview.effective.hold,true);
   const committed=await request({...floor,confirmation:review.preview.confirmation},200,orgKey);
   assert.deepEqual(committed.effective,review.preview.effective);
+  await request({...archive,confirmation:beforePolicy.confirmation},409,policyKey,url(past.id));
+  const held=await request(preview,200,randomUUID(),url(past.id));
+  assert.equal(held.effective.hold,true);
+  assert.equal(held.categories.history.within_retention,2);
+  await assert.rejects(control.query('SELECT * FROM harniqo.task_archives'),{code:'42501'});
   assert.equal(committed.organization.revision,1);
   assert.equal((await request(confirmed,200,key)).effective.hold,true);
   await grant('revoke','organization');
@@ -132,6 +205,8 @@ try {
   await assert.rejects(owner.query('DELETE FROM harniqo.retention_history'),/immutable_spend_record/);
   await owner.query('UPDATE harniqo.project_memberships SET can_read=false,can_submit=false,can_approve=false');
   await request(undefined,403);
+  await request(archive,403,archiveKey,url(past.id));
+  console.log('Archive and restore, forecast, task filters, stale and unauthorized commands passed');
   console.log('PG17 + control role: scoped grants, live and uncertain work, impact conflicts, replay, floors, hold and revocation passed');
 } finally {
   await app.close();

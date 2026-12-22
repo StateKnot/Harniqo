@@ -1,0 +1,99 @@
+import {useRef,useState} from 'react';
+import type {DispositionCommand,DispositionImpact} from '@harniqo/client/runtime';
+import {categories,labels} from './retention-settings';
+import {runDate} from './run-history';
+
+type Scope=DispositionCommand['scope'];
+type Operation='archive'|'restore';
+type Preview={id:string;impact:DispositionImpact};
+
+function Impact({data}:{data:DispositionImpact}) {
+  const {effective}=data;
+  return <>
+    <h4>{data.scope==='session'?'整个会话':'当前任务'} · 共 {data.runs} 条任务，已归档 {data.archived} 条</h4>
+    <p>工作区有 {data.active_runs} 条活动任务、{data.uncertain_runs} 条状态待确认任务、
+      {data.pending_writers} 条执行或评分未释放、{data.unsettled_runs} 条结算或模型请求待确认。</p>
+    <p>关联 {data.branches} 个分支，{data.managed_instances} 个托管实例尚未清理。</p>
+    <div className="retention-table">
+      <table><thead><tr><th>删除影响范围</th><th>总数</th><th>关联引用</th><th>保留要求</th><th>期限内</th><th>最晚到期</th></tr></thead>
+        <tbody>{categories.map(k=>{
+          const row=data.categories[k];
+          const days=effective.days[k];
+          return <tr key={k}><th scope="row">{labels[k]}</th><td>{row.total}</td><td>{row.linked}</td>
+            <td>{days===null?'长期保留':days+' 天'}</td><td>{days===null?'—':row.within_retention}</td>
+            <td>{row.retain_until?runDate.format(new Date(row.retain_until)):'—'}</td></tr>;
+        })}</tbody>
+      </table>
+    </div>
+    {effective.hold&&<p>组织或项目已暂停清理。</p>}
+    <p>轨迹按任务计。关联引用、未结束工作、待结算费用和保留要求需要在清理前核对。备份按独立周期保留。这里只预览删除影响。</p>
+    <p>归档仅调整个人任务列表。会话历史、文件和执行资源都会保留。后续新任务仍会出现在普通列表中。</p>
+  </>;
+}
+
+export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:string)=>void}) {
+  const [preview,setPreview]=useState<Preview>();
+  const [notice,setNotice]=useState('');
+  const [retry,setRetry]=useState<Operation>();
+  const [busy,setBusy]=useState(false);
+  const lock=useRef(false);
+  const data=preview?.impact;
+  const blocked=data&&!!(data.active_runs||data.uncertain_runs||data.pending_writers);
+  async function submit(id:string,body:DispositionCommand) {
+    if(lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    setNotice('');
+    const result=await window.harniqo.taskDisposition(runId,id,body)
+      .catch(()=>({ok:false,error:'business_unavailable'} as const));
+    lock.current=false;
+    setBusy(false);
+    if(!result.ok) {
+      if(body.action!=='preview'&&['business_unavailable','invalid_workbench_response'].includes(result.error)) {
+        setRetry(body.action);
+        setNotice('回执尚未确认，可使用原请求重试。');
+        return;
+      }
+      setRetry(undefined);
+      setPreview(undefined);
+      setNotice(result.error==='disposition_changed'?'任务或策略已变化，请重新预览。':
+        result.error==='access_denied'?'已失去任务访问权限。':'暂时无法读取或更新归档状态，请重新预览。');
+      return;
+    }
+    setRetry(undefined);
+    if(result.committed) {
+      setPreview(undefined);
+      const message=(result.committed.action==='archive'?'已归档 ':'已恢复 ')+result.committed.changed+' 条任务。当前范围已归档 '+
+        result.archived+' 条，可在任务中心筛选「已归档」。';
+      setNotice(message);
+      changed(message);
+    } else setPreview({id,impact:result});
+  }
+  function inspect(scope:Scope) {
+    if(!busy) {
+      setPreview(undefined);
+      void submit(crypto.randomUUID(),{action:'preview',scope,confirmation:null});
+    }
+  }
+  function confirm(action:Operation) {
+    if(preview) void submit(preview.id,{action,scope:preview.impact.scope,confirmation:preview.impact.confirmation});
+  }
+  return <section className="project-budget retention" aria-label="任务数据管理">
+    <div className="workbench-heading">
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('run')}>预览任务归档与删除影响</button>
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('session')}>预览整个会话</button>
+    </div>
+    {busy&&<p role="status">正在核对任务数据…</p>}
+    {notice&&<p role="status">{notice}</p>}
+    {data&&<>
+      <Impact data={data}/>
+      {blocked&&<p>工作区仍在执行或状态待确认，暂不能归档或物理删除。</p>}
+      {retry?<button type="button" disabled={busy} onClick={()=>confirm(retry)}>重试原请求</button>:<>
+        {!blocked&&data.archived<data.runs&&<button type="button" disabled={busy} onClick={()=>confirm('archive')}>
+          确认归档 {data.runs-data.archived} 条任务</button>}
+        {!!data.archived&&<button type="button" disabled={busy} onClick={()=>confirm('restore')}>恢复 {data.archived} 条任务</button>}
+      </>}
+      <button type="button" disabled={busy} onClick={()=>{setPreview(undefined);setRetry(undefined);setNotice('');}}>关闭预览</button>
+    </>}
+  </section>;
+}

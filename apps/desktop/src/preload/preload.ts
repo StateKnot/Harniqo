@@ -48,6 +48,7 @@ const diagnosticChannel:typeof import('../shared/interface').RUN_DIAGNOSTIC_CHAN
 const experimentChannel:typeof import('../shared/interface').EXPERIMENT_CHANNEL='harniqo:experiment';
 const datasetChannel:typeof import('../shared/interface').DATASET_CHANNEL='harniqo:dataset';
 const comparisonChannel:typeof import('../shared/interface').COMPARISON_CHANNEL='harniqo:comparison';
+const dispositionChannel: typeof import('../shared/interface').DISPOSITION_CHANNEL = 'harniqo:task-disposition';
 const retentionChannel: typeof import('../shared/interface').RETENTION_CHANNEL = 'harniqo:retention';
 const usageLimitsChannel: typeof import('../shared/interface').USAGE_LIMITS_CHANNEL = 'harniqo:usage-limits';
 const readProjectBudgetChannel: typeof import('../shared/interface').READ_PROJECT_RUN_BUDGET_CHANNEL = 'harniqo:read-project-run-budget';
@@ -192,6 +193,10 @@ const desktop: DesktopInterface = Object.freeze({
         && !navigator.userActivation.isActive)
       return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(comparisonChannel,deploymentId,request);
+  },
+  taskDisposition: async (runId:string,key:string,body:Parameters<DesktopInterface['taskDisposition']>[2])=>{
+    if(!navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(dispositionChannel,runId,key,body);
   },
   retentionSettings: async (projectId:string,change?:Parameters<DesktopInterface['retentionSettings']>[1]) => {
     if (change!==undefined && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;

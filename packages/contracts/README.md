@@ -376,3 +376,11 @@ GET /v1/organizations/{organization_id}/projects/{project_id}/retention reads bo
 POST a RetentionChange with both revisions, a fresh Idempotency-Key and null confirmation to preview. The response shows the saved rules and a separate proposed effective rule for the current project. Project previews count one project. Organization previews aggregate all its projects. The inventory counts ready snapshot files once per file, runs, runs with retained events, published artifacts, comparisons and experiments, and input and output approval audit entries. Active, uncertain and unsettled counts may overlap. A protected record cannot be due. The forecast does not authorize individual deletions.
 
 Confirm with the same key and body, replacing only confirmation with the returned digest. Changes to the selected revisions or aggregate forecast require another preview. Replaying a committed request returns its committed_revision alongside current rules, subject to current authorization. A changed request under a committed key conflicts. Use a new key for the next edit. Keep credentials and business samples out of the recorded reason.
+
+## Task disposition
+
+POST /v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/disposition with a fresh Idempotency-Key and a DispositionCommand. Preview the anchor run or its session using action preview and a null confirmation. The personal task owner needs current project read access on every call. The server derives the session from the anchor. Scope and workspace checks do not accept arbitrary run lists.
+
+Use the same key, scope, returned confirmation and action archive or restore. Mismatches require a fresh preview. The digest covers membership of the selected set, run and archive revisions, policy revisions and forecast. On success committed describes that command, while counts describe current state even on replay. A receipt cannot be used to confirm a new change. Replaying an earlier receipt does not undo later changes. Neither action erases content or changes the session's ability to accept new runs.
+
+Both task listing and search accept filter archived. Other filters, the unread total and ordinary outcome notifications exclude archived tasks. Outstanding approval and clarification alerts retain their independent access checks. A restored task keeps its previous read state.

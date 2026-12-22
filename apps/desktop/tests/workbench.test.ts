@@ -1362,3 +1362,59 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(preview)).ok,false);
   assert.deepEqual(await client.experiment({action:'read',projectId:project,id:manifest.draft.experiment_id}),{ok:true,experiment});
 });
+
+test('personal task archive requires the reviewed session and key, retries uncertain receipts and rejects scope changes',async()=>{
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run+'/disposition';
+  const item={id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11.100100Z',prompt_preview:'example',
+    unread:true,target:{id:deployment,name:'unit',harness:'openclaw',can_submit:false,organization_id:org,
+    project_id:project,session_id:firstSession,configuration_revision_id:revision,deployment_revision_id:revision,
+    input_snapshot_id:revision,budget_policy_id:revision}};
+  const empty={total:0,linked:0,within_retention:0,retain_until:null};
+  const confirmation='a'.repeat(64);
+  const data={organization_id:org,project_id:project,run_id:run,session_id:firstSession,scope:'session',confirmation,
+    committed:null,runs:2,archived:0,active_runs:0,uncertain_runs:0,pending_writers:0,unsettled_runs:0,managed_instances:0,
+    branches:0,effective:{hold:false,days:{inputs:null,history:7,traces:null,artifacts:null,reports:null,audit:null}},
+    categories:{history:{...empty,total:2},traces:empty,artifacts:empty,inputs:empty,reports:empty,audit:empty}};
+  let calls=0,commits=0,revoked=false;
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(url.pathname==='/v1/workbench/tasks') {
+      assert.equal(url.searchParams.get('filter'),'archived');
+      return Response.json({items:[item],unread_count:0,alerts:[]});
+    }
+    assert.equal(url.pathname,path);
+    assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+    calls++;
+    if(revoked) return new Response(null,{status:403});
+    if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
+    if(++commits===1) throw Error('lost');
+    return Response.json({...data,archived:2,committed:{action:'archive',changed:2}});
+  },build);
+  const preview={scope:'session',action:'preview',confirmation:null};
+  const archive={scope:'session',action:'archive',confirmation};
+  assert.ok((await client.listTasks('archived','')).ok);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...archive,scope:'run'})).ok,false);
+  assert.equal((await client.taskDisposition(run,revision,archive)).ok,false);
+  assert.equal((await client.taskDisposition(run,key,{...archive,action:'delete'})).ok,false);
+  assert.equal(calls,1);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,archive)).ok);
+  assert.equal(commits,2);
+  data.session_id=otherSession;
+  assert.deepEqual(await client.taskDisposition(run,key,preview),{ok:false,error:'invalid_workbench_response'});
+  data.session_id=firstSession;
+  data.uncertain_runs=1;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  data.uncertain_runs=0;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  revoked=true;
+  assert.deepEqual(await client.taskDisposition(run,key,archive),{ok:false,error:'access_denied'});
+  revoked=false;
+  assert.deepEqual(await client.taskDisposition(run,key,archive),{ok:false,error:'disposition_changed'});
+  client.close();
+});

@@ -5,6 +5,7 @@ import { PageButtons, usePages } from './directory-pages';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 import { RunUsage } from './run-usage';
 import { ArtifactList, type Baseline } from './artifact-list';
+import {TaskDisposition} from './task-disposition';
 import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
 import { runDate } from './run-history';
@@ -12,7 +13,7 @@ import { runDate } from './run-history';
 type Labels = Record<HarnessRun['state'],string>;
 type Message = (code:string) => string;
 const filters: Record<TaskFilter,string> = {
-  all:'全部任务', active:'执行中', waiting:'等待处理', attention:'失败或状态未知', completed:'已结束或取消', unread:'未读',
+  all:'未归档任务', archived:'已归档', active:'执行中', waiting:'等待处理', attention:'失败或状态未知', completed:'已结束或取消', unread:'未读',
 };
 const unavailable = () => ({ok:false,error:'business_unavailable'} as const);
 
@@ -76,7 +77,8 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
 }
 
 type Actions = {stopControls:(run:HarnessRun)=>ReactNode; refreshHistory:()=>void};
-function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory}: Actions & {
+function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged}: Actions & {
+  archiveChanged:(notice:string)=>void;
   task:WorkTask; labels:Labels; message:Message; changed:()=>void; offline:boolean;
 }) {
   const [run,setRun] = useState<HarnessRun>();
@@ -107,6 +109,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
       <RunActivity run={run} />
       {stopControls(run)}
       <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>
+      {!offline && !issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={archiveChanged}/>}
       {!offline && !issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={message}/>}
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />
@@ -118,7 +121,8 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
   </section>;
 }
 
-export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory}: Actions & {
+export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory,archiveVersion}: Actions & {
+  archiveVersion?:number;
   labels:Labels; message:Message; children:ReactNode; changed:()=>void;
 }) {
   const [expanded,setExpanded] = useState(false);
@@ -172,7 +176,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
     void poll();
     window.addEventListener('online',reload);
     return () => { active = false; window.clearTimeout(timer); window.removeEventListener('online',reload); };
-  }, [filter,text,pages.cursor,refresh]);
+  }, [filter,text,pages.cursor,refresh,archiveVersion]);
 
   async function mark(task: WorkTask) {
     if (marking) return;
@@ -216,7 +220,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
           </button>
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
-          {current?.id===task.id && <TaskDetail stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
+          {current?.id===task.id && <TaskDetail archiveChanged={n=>{setNotice(n);setSelected("");reload();}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}

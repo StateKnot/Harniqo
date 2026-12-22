@@ -15,3 +15,17 @@ export function retentionSettings(db:Kysely<unknown>,scope:ProjectPrincipal,chan
     return settings;
   });
 }
+
+const validDisposition=contractValidator('DispositionCommand');
+const validImpact=contractValidator('DispositionImpact');
+
+export function taskDisposition(db:Kysely<unknown>,scope:ProjectPrincipal,runId:string,key:string,body:unknown) {
+  if(!validDisposition(body)) throw new RunStoreError('VALIDATION_FAILED');
+  return inScope(db,scope,async tx=>{
+    const {rows}=await sql<{impact:unknown}>`SELECT harniqo.task_disposition(
+      ${scope.projectId},${runId},${key},${JSON.stringify(body)}::jsonb) AS impact`.execute(tx);
+    const impact=rows[0]?.impact;
+    if(!validImpact(impact)) throw Error('invalid_disposition_impact');
+    return impact;
+  });
+}

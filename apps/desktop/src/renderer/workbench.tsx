@@ -2,6 +2,7 @@ import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
+import {TaskDisposition} from './task-disposition';
 import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
@@ -181,6 +182,7 @@ function UploadStatus({ command, files }: { command: Command; files: SelectedFil
 
 export function Workbench() {
   const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
+  const [archiveVersion,setArchiveVersion]=useState(0);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
@@ -502,7 +504,7 @@ export function Workbench() {
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
       <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>
-      <TaskCenter stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+      <TaskCenter archiveVersion={archiveVersion} stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       </TaskCenter>
@@ -647,6 +649,7 @@ export function Workbench() {
               setTrackedRun(next);
               refreshHistory();
             }}/>}
+          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={()=>setArchiveVersion(n=>n+1)}/>}
           {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
           {run && <RunTimeline key={'timeline-' + run.id} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
