@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql,type Kysely,type Transaction } from 'kysely';
 import type { ComparisonCommand,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
 import { admitExecution } from './execution-manifest.ts';
-import { checkMembership,inScope,requestRunStop,RunStoreError,
+import { checkMembership,inScope,requestRunStop,stopProjectExecution,RunStoreError,
   type ProjectPrincipal,type ReserveAndEnqueue } from './index.ts';
 
 type Db=Kysely<unknown>;
@@ -16,7 +16,10 @@ export function comparisonExecution(db:Db,scope:ProjectPrincipal,id:string,epoch
   return inScope(db,scope,async tx=>{
     const {organizationId:org,projectId:pid,principalId:actor}=scope;
     await checkMembership(tx,scope,!!command);
-    if(command) {
+    if(command?.body.action==='cancel' && command.body.administrator_reason!==undefined) {
+      await stopProjectExecution(tx,pid,id,command.key,command.body.administrator_reason,
+        {kind:'comparison',root:command.body.root_id,snapshot:command.body.snapshot_sha256});
+    } else if(command) {
       const {body,key}=command;
       const row=(await sql<{principal_id:string;plan:ComparisonPlan}>`SELECT principal_id,plan FROM harniqo.comparisons
         WHERE organization_id=${org} AND project_id=${pid} AND id=${id}`.execute(tx)).rows[0];
@@ -61,9 +64,11 @@ export function comparisonExecution(db:Db,scope:ProjectPrincipal,id:string,epoch
         }
       }
     }
-    const result=(await sql<{progress:ComparisonProgress|null}>`SELECT harniqo.comparison_execution(${pid},${id}) AS progress`.execute(tx)).rows[0]?.progress;
-    if(!result) throw new RunStoreError('NOT_FOUND');
-    return result;
+    const row=(await sql<{progress:ComparisonProgress|null;maintainer:boolean}>`SELECT
+      harniqo.comparison_execution(${pid},${id}) AS progress,harniqo.project_stop_grant(${pid}) AS maintainer`.execute(tx)).rows[0];
+    if(!row?.progress) throw new RunStoreError('NOT_FOUND');
+    if(!row.progress.can_control && row.maintainer) row.progress.can_delegate_stop=true;
+    return row.progress;
   });
 }
 

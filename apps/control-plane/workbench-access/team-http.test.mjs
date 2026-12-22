@@ -156,7 +156,69 @@ test('team API binds authority to the verified identity and a committed project 
   assert.equal(download.body,'epo');
   await resource(member,content.replace(project,randomUUID()),403);
   await resource(member,content.replace(org,randomUUID()),403);
+  const comparison=randomUUID(),experiment=randomUUID(),dataset=randomUUID(),root=seed.profile.sessionId;
+  const snapshot='c'.repeat(64),reason='Scheduled maintenance';
+  const base=path.slice(0,path.indexOf('/runs/'));
+  const compare=base+'/comparisons/'+comparison+'/execution',batch=base+'/experiments/'+experiment+'/execution';
+  const cancelOne={action:'cancel',root_id:root,snapshot_sha256:snapshot,administrator_reason:reason};
+  const cancelAll={action:'cancel',revision:2,sha256:snapshot,administrator_reason:reason};
+  await admin.query(`INSERT INTO harniqo.comparisons(id,organization_id,project_id,principal_id,request_key,plan)
+    VALUES($1,$2,$3,$4,$5,$6)`,[comparison,org,project,owner,randomUUID(),
+    {organization_id:org,project_id:project,blockers:[],snapshot_sha256:snapshot}]);
+  await admin.query(`INSERT INTO harniqo.comparison_jobs(comparison_id,root_id,ordinal,organization_id,project_id,principal_id,snapshot_id)
+    VALUES($1,$2,1,$3,$4,$5,$6)`,[comparison,root,org,project,owner,seed.profile.inputSnapshotId]);
+  await admin.query(`INSERT INTO harniqo.dataset_versions(id,organization_id,project_id,author_id,name,license,confidential,version,sha256,task_count)
+    VALUES($1,$2,$3,$4,'Team','MIT',false,1,$5,2)`,[dataset,org,project,owner,snapshot]);
+  const trials=[1,2].map(ordinal=>({ordinal,task:ordinal,candidate:1,repetition:1,issues:[]}));
+  await admin.query(`INSERT INTO harniqo.experiment_manifests(organization_id,project_id,author_id,id,dataset_id,request_key,manifest)
+    VALUES($1,$2,$3,$4,$5,$6,$7)`,[org,project,owner,experiment,dataset,randomUUID(),
+    {draft:{experiment_id:experiment,concurrency:2},dataset:{id:dataset},sha256:snapshot,trials,candidates:[{}]}]);
+  await admin.query(`INSERT INTO harniqo.experiment_commands VALUES
+    ($1,$2,$3,$4,gen_random_uuid()::text,'{"action":"start"}',1),($1,$2,$3,$4,gen_random_uuid()::text,'{"action":"pause"}',2)`,
+    [org,project,owner,experiment]);
+  await admin.query(`INSERT INTO harniqo.trial_jobs(organization_id,project_id,principal_id,experiment_id,ordinal,claim)
+    VALUES($1,$2,$3,$4,1,NULL),($1,$2,$3,$4,2,gen_random_uuid())`,[org,project,owner,experiment]);
+  for(const [url,body] of [[compare,cancelOne],[batch,cancelAll]]) {
+    assert.equal((await resource(member,url)).can_delegate_stop,undefined);
+    await resource(member,url,403,body);
+    await resource(owner,url,403,body);
+  }
   await call(owner,{...grant,action:'set_project',roles:['maintainer'],revision:5});
+  const groupKey=randomUUID();
+  await resource(member,batch,400,{...cancelAll,action:'resume'});
+  await resource(member,batch,403,{...cancelAll,administrator_reason:undefined});
+  await resource(member,batch,409,{...cancelAll,revision:1});
+  await resource(member,compare,404,{...cancelOne,root_id:randomUUID()});
+  await resource(member,compare,409,{...cancelOne,snapshot_sha256:'e'.repeat(64)});
+  // Exercise admission already committed and roll back so the standalone Run
+  // test below can exercise a fresh stop on the same fixture.
+  const active=await admin.connect();
+  try {
+    await active.query('BEGIN');
+    await active.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",[org,member]);
+    await active.query(`UPDATE harniqo.trial_jobs SET session_id=$2,run_id=$3,snapshot_id=$4 WHERE experiment_id=$1 AND ordinal=1`,
+      [experiment,root,run,seed.profile.inputSnapshotId]);
+    await active.query("SELECT harniqo.stop_project_execution($1,'experiment',$2,$3,$4,NULL,2,$5)",[project,experiment,groupKey,snapshot,reason]);
+    const current=(await active.query('SELECT harniqo.experiment_execution($1,$2) AS progress',[project,experiment])).rows[0].progress;
+    assert.equal(current.state,'cancelling');
+    assert.deepEqual(current.items.map(i=>i.state),['stopping','cancelled']);
+    assert.equal((await active.query('SELECT actor FROM harniqo.project_stop_audit WHERE run_id=$1',[run])).rows[0].actor,member);
+  } finally { await active.query('ROLLBACK');active.release(); }
+  for(const [url,body] of [[compare,cancelOne],[batch,cancelAll]]) {
+    const progress=await resource(member,url);
+    assert.equal(progress.can_control,false);
+    assert.equal(progress.can_delegate_stop,true);
+    await resource(member,url.replace(project,randomUUID()),403,body);
+    await resource(member,url.replace(org,randomUUID()),403,body);
+    const [a,b]=await Promise.all([0,1].map(()=>resource(member,url,200,body,groupKey)));
+    assert.deepEqual(a,b);
+    assert.ok(a.items.length && a.items.every(i=>i.state==='cancelled'));
+    assert.equal(JSON.stringify(a).includes(reason),false);
+    await resource(member,url,409,{...body,administrator_reason:'changed'},groupKey);
+  }
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM harniqo.project_execution_stops WHERE actor=$1 AND reason=$2',
+    [member,reason])).rows[0].n,2);
+  assert.equal((await admin.query('SELECT FROM harniqo.trial_jobs WHERE experiment_id=$1 AND claim IS NOT NULL',[experiment])).rowCount,0);
   assert.equal((await resource(member,tasks)).items[0].target.can_stop,true);
   await resource(member,path+'/stop',400,{...stop,administrator_reason:undefined});
   await resource(member,path+'/stop',400,{...stop,administrator_reason:'  '});
@@ -173,6 +235,8 @@ test('team API binds authority to the verified identity and a committed project 
   const audit=await admin.query('SELECT actor,submitter,reason,command_id FROM harniqo.project_stop_audit WHERE run_id=$1',[run]);
   assert.deepEqual(audit.rows,[{actor:member,submitter:owner,reason:stop.administrator_reason,command_id:receipts[0].command_id}]);
   await call(owner,{...grant,action:'set_project',roles:[],revision:6});
+  await resource(member,compare,403,cancelOne,groupKey);
+  await resource(member,batch,403,cancelAll,groupKey);
   await resource(member,path+'/stop',403,stop,retry);
   await resource(member,path+'/events',403);
   await resource(member,content,403);

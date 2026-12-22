@@ -1,3 +1,4 @@
+import { DelegatedStop } from './delegated-stop';
 import { useEffect, useRef, useState } from 'react';
 import { ComparisonReuse } from './comparison-reuse';
 import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
@@ -252,6 +253,10 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
         {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
           expanded={expanded===item.root_id} toggle={()=>setExpanded(expanded?undefined:item.root_id)}
           names={stateNames} denied={denied} message={errorMessage} baseline={baseline} pin={pin}/>}
+        {progress.can_delegate_stop && !issue && !done(item.state) && item.state!=='stopping' &&
+          <DelegatedStop label="代停此候选" disabled={busy} submit={reason=>void request({
+            action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,administrator_reason:reason,
+          })}/>}
         {progress.can_control && !done(item.state) && item.state!=='stopping' &&
           <button type="button" disabled={busy} onClick={()=>void request({
             action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,

@@ -1399,6 +1399,7 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let delegate=false,delegatedReason='';
   let canReview=false;
   const reviewKeys:string[]=[];
   let record:import('@harniqo/client/runtime').ComparisonReview|undefined;
@@ -1451,11 +1452,16 @@ async function configureComparison() {
         if(i) detail.input_matches=false;
         return {ok:true,detail};
       }
-      if(!context && action.action==='progress'){
+      if(!context && delegate && action.action==='command') {
+        if(action.body.action!=='cancel' || action.body.root_id!==plan.draft.session_ids[1]) throw Error('invalid candidate');
+        delegatedReason=action.body.administrator_reason??'';
+      }
+      if(!context && (action.action==='progress'||action.action==='command')){
         if(revoked) return denied;
         return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:false,
+          ...(delegate?{can_delegate_stop:true as const}:{}),
           items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
-            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?'failed':'succeeded'}))}};
+            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):'succeeded'}))}};
       }
       if(action.action==='preview') {
         pinned=action.presetId===runtimeId;
@@ -1586,6 +1592,13 @@ async function configureComparison() {
   window.dispatchEvent(new Event('online'));
   await until('missing receipt only removes one result',()=>textIncludes('history_not_found') &&
     !textIncludes('partial result') && textIncludes('answer from A'));
+  delegate=true;
+  click('刷新执行状态');
+  await until('delegate a single candidate',()=>!!button('代停此候选'));
+  if(button('取消此候选') || button('开始对比') || button('新建并重跑')) throw Error('unexpected author rights');
+  fill(root.querySelector<HTMLInputElement>('.comparison-grid input[name=reason]')!,'切换部署');
+  click('代停此候选');
+  await until('await candidate stop',()=>delegatedReason==='切换部署' && !button('代停此候选'));
   revoked=true;
   click('刷新执行状态');
   await until('revoke view',()=>textIncludes('已不可访问')&&!textIncludes('answer from A')&&!textIncludes('saved task'));
@@ -1611,6 +1624,7 @@ async function configureDatasets() {
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let execution=executionFixture(experiment.manifest,'planned',0);
+  let stopReason='';
   const replay=structuredClone(experiment.manifest);
   replay.sha256='e'.repeat(64);
   replay.draft.experiment_id=crypto.randomUUID();
@@ -1680,6 +1694,7 @@ async function configureDatasets() {
       }
       if(action.action==='control') {
         const c=action.command;
+        if(c.administrator_reason) stopReason=c.administrator_reason;
         if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
           throw Error('stale command');
         execution=executionFixture(experiment.manifest,c.action==='pause'?'paused':c.action==='cancel'?'cancelled':'running',c.revision+1);
@@ -1866,6 +1881,16 @@ async function configureDatasets() {
   await until('cancel confirmation',()=>textIncludes('确认取消实验'));
   click('确认取消实验');
   await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
+  execution={...executionFixture(experiment.manifest,'paused',5),can_control:false,can_delegate_stop:true};
+  click('刷新进度');
+  await until('delegate paused execution',()=>textIncludes('代停实验'));
+  if(textIncludes('恢复派发')||textIncludes('取消实验')) throw Error('author rights leaked');
+  root.querySelector<HTMLInputElement>('.experiment-execution input[name=reason]')!.value='资源维护';
+  click('代停实验');
+  await until('confirm delegated stop',()=>textIncludes('确认代停实验') && textIncludes('代停原因 · 资源维护'));
+  if(stopReason) throw Error('stopped before confirmation');
+  click('确认代停实验');
+  await until('cancelled by maintainer',()=>stopReason==='资源维护' && textIncludes('已取消 120'));
   click('查看实验用量与费用');
   await until('adjusted charge',()=>textIncludes('已结算 1 项 · 0.14 USD')&&textIncludes('更正前 0.75 USD')
     &&textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('客观评分 · 已结算 0.03 USD')&&textIncludes('更正前 0.08 USD')

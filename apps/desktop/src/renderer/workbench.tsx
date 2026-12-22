@@ -1,3 +1,4 @@
+import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -485,21 +486,8 @@ export function Workbench({subject}:{subject?:string} = {}) {
       && stop?.status !== 'accepted'
       && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
     return <div className="workbench-notice">
-      {canStop && task?.sharedBy && <form key={run.id} onSubmit={event=>{
-        event.preventDefault();
-        const field=event.currentTarget.elements.namedItem('reason') as HTMLInputElement;
-        const reason=field.value.trim();
-        if (!reason || /[\p{Cc}\p{Cf}]/u.test(reason)) {
-          field.setCustomValidity('请输入有效的代停原因。');
-          field.reportValidity();
-          return;
-        }
-        void requestStop({key:window.crypto.randomUUID(),runId:run.id,revision:run.revision!,administratorReason:reason});
-      }}>
-        <label>代停原因（将记录你的身份和原因）<input name="reason" required maxLength={240}
-          onInput={event=>event.currentTarget.setCustomValidity('')}/></label>
-        <button type="submit">代停运行</button>
-      </form>}
+      {canStop && task?.sharedBy && <DelegatedStop key={run.id} label="代停运行" disabled={false}
+        submit={reason=>void requestStop({key:window.crypto.randomUUID(),runId:run.id,revision:run.revision!,administratorReason:reason})}/>}
       {canStop && !task?.sharedBy && <button id={inTask ? 'task-stop' : 'harness-stop'} type="button" onClick={() => void requestStop({
         key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
       })}>取消运行</button>}

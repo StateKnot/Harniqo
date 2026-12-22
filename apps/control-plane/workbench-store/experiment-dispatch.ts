@@ -5,7 +5,7 @@ import type { DatasetImport,ExperimentCommand,ExperimentManifest,ExperimentProgr
 import { prepareUpload,transferUpload,completeUpload,createInputSnapshot } from '../workbench-assets/store.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
 import { admitExecution,manifestHash,snapshotFiles } from './execution-manifest.ts';
-import { checkMembership,inScope,requestRunStop,RunStoreError,type ProjectPrincipal,type ReserveAndEnqueue } from './index.ts';
+import { checkMembership,inScope,requestRunStop,stopProjectExecution,RunStoreError,type ProjectPrincipal,type ReserveAndEnqueue } from './index.ts';
 
 type Db=Kysely<unknown>;
 type Tx=Transaction<unknown>;
@@ -15,9 +15,10 @@ type Input=Pick<DatasetImport['tasks'][number],'prompt'|'files'>;
 
 const lock=(tx:Tx,id:string)=>sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}::uuid::text,86))`.execute(tx);
 async function progress(tx:Tx,pid:string,id:string) {
-  const row=(await sql<{value:ExperimentProgress|null;summary:{can_review:boolean;counts:Record<string,number>}}>`
-    SELECT harniqo.experiment_execution(${pid},${id}) AS value,harniqo.trial_review_summary(${pid},${id}) AS summary`.execute(tx)).rows[0];
+  const row=(await sql<{value:ExperimentProgress|null;maintainer:boolean;summary:{can_review:boolean;counts:Record<string,number>}}>`
+    SELECT harniqo.experiment_execution(${pid},${id}) AS value,harniqo.project_stop_grant(${pid}) AS maintainer,harniqo.trial_review_summary(${pid},${id}) AS summary`.execute(tx)).rows[0];
   if(!row?.value || !row.summary) throw new RunStoreError('NOT_FOUND');
+  if(!row.value.can_control && row.maintainer) row.value.can_delegate_stop=true;
   row.value.can_review=row.summary.can_review;
   for(const item of row.value.items) {
     const count=row.summary.counts[item.ordinal];
@@ -43,6 +44,12 @@ export function experimentExecution(db:Db,scope:ProjectPrincipal,id:string,epoch
     await checkMembership(tx,scope,!!command);
     if(!command) return progress(tx,pid,id);
     const {key,body}=command;
+    if(body.administrator_reason!==undefined) {
+      if(body.action!=='cancel') throw new RunStoreError('VALIDATION_FAILED');
+      await stopProjectExecution(tx,pid,id,key,body.administrator_reason,
+        {kind:'experiment',revision:body.revision,snapshot:body.sha256});
+      return progress(tx,pid,id);
+    }
     await lock(tx,id);
     const current=await progress(tx,pid,id);
     if(!current.can_control) throw new RunStoreError('FORBIDDEN');

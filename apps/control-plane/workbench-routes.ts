@@ -579,7 +579,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     return sendContract(reply,'ExperimentProgress',await experimentExecution(db,scopeFor(principal(request),request.params),
       identifier(request.params.experimentId),epoch));
   });
-  server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:1024},async(request,reply)=>{
+  server.post<{Params:RouteParams}>(experimentExecutionPath,{bodyLimit:8192},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     if(!validateExperimentCommand(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     if(['start','resume'].includes(request.body.action)) await requireDispatcher(true);

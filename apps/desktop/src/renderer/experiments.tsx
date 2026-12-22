@@ -1,3 +1,4 @@
+import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
 import { VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
@@ -112,10 +113,15 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
           {progress.state==='paused' && button('resume')}
           {['running','paused'].includes(progress.state) && button('cancel')}
         </>}
+        {progress?.can_delegate_stop && !confirm && !error && ['running','paused'].includes(progress.state) &&
+          <DelegatedStop key={progress.revision} label="代停实验" disabled={busy} submit={reason=>setConfirm({
+            action:'cancel',sha256:plan.sha256,revision:progress.revision,administrator_reason:reason,
+          })}/>}
         {confirm?<div>
           <p>{confirm.action==='start'?'将按清单派发 '+plan.eligible+' 项试验，可能产生模型和环境费用。':
             '将取消未派发项，并请求停止运行中的试验。已产生的用量仍会计费。'}</p>
-          <button type="button" onClick={()=>void load(confirm)}>确认{actions[confirm.action]}</button>
+          {confirm.administrator_reason && <p>代停原因 · <bdi>{confirm.administrator_reason}</bdi></p>}
+          <button type="button" onClick={()=>void load(confirm)}>确认{confirm.administrator_reason?'代停实验':actions[confirm.action]}</button>
           <button type="button" onClick={()=>setConfirm(undefined)}>返回</button>
         </div>:<button type="button" disabled={busy} onClick={()=>void load()}>刷新进度</button>}
       </div>

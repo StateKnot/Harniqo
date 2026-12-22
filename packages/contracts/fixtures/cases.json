@@ -15637,6 +15637,141 @@
         "alerts": [],
         "unread_count": 1
       }
+    },
+    {
+      "id": "delegated-stop-comparison",
+      "schema": "ComparisonCommand",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "cancel",
+        "administrator_reason": "Maintenance",
+        "root_id": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "invalid-delegated-start-comparison",
+      "schema": "ComparisonCommand",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "action": "start",
+        "administrator_reason": "Maintenance"
+      },
+      "expected_keyword": "oneOf"
+    },
+    {
+      "id": "delegated-status-comparison",
+      "schema": "ComparisonProgress",
+      "valid": true,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "comparison_id": "00000000-0000-4000-8000-000000000001",
+        "can_control": false,
+        "items": [
+          {
+            "root_id": "00000000-0000-4000-8000-000000000001",
+            "state": "pending",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": null
+          }
+        ],
+        "can_delegate_stop": true
+      }
+    },
+    {
+      "id": "invalid-delegated-status-comparison",
+      "schema": "ComparisonProgress",
+      "valid": false,
+      "instance": {
+        "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "comparison_id": "00000000-0000-4000-8000-000000000001",
+        "can_control": true,
+        "items": [
+          {
+            "root_id": "00000000-0000-4000-8000-000000000001",
+            "state": "pending",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": null
+          }
+        ],
+        "can_delegate_stop": true
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "delegated-stop-experiment",
+      "schema": "ExperimentCommand",
+      "valid": true,
+      "instance": {
+        "action": "cancel",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "administrator_reason": "Maintenance"
+      }
+    },
+    {
+      "id": "invalid-delegated-start-experiment",
+      "schema": "ExperimentCommand",
+      "valid": false,
+      "instance": {
+        "action": "start",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 0,
+        "administrator_reason": "Maintenance"
+      },
+      "expected_keyword": "const"
+    },
+    {
+      "id": "delegated-status-experiment",
+      "schema": "ExperimentProgress",
+      "valid": true,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": false,
+        "state": "running",
+        "items": [
+          {
+            "ordinal": 1,
+            "state": "incompatible",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": "files"
+          }
+        ],
+        "can_delegate_stop": true
+      }
+    },
+    {
+      "id": "invalid-delegated-status-experiment",
+      "schema": "ExperimentProgress",
+      "valid": false,
+      "instance": {
+        "experiment_id": "00000000-0000-4000-8000-000000000001",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "revision": 1,
+        "can_control": true,
+        "state": "running",
+        "items": [
+          {
+            "ordinal": 1,
+            "state": "incompatible",
+            "session_id": null,
+            "run_id": null,
+            "attempt_id": null,
+            "issue": "files"
+          }
+        ],
+        "can_delegate_stop": true
+      },
+      "expected_keyword": "const"
     }
   ]
 }

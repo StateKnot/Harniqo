@@ -115,9 +115,9 @@ export const validComparison=contractValidator<Comparison>('Comparison');
 export const validComparisonPage=contractValidator<ComparisonPage>('ComparisonPage');
 export type ComparisonCommand=
   | {action:'start';snapshot_sha256:string}
-  | {action:'cancel';snapshot_sha256:string;root_id:string};
+  | {action:'cancel';snapshot_sha256:string;root_id:string;administrator_reason?:string};
 export type ComparisonProgress={
-  comparison_id:string;snapshot_sha256:string;can_control:boolean;
+  comparison_id:string;snapshot_sha256:string;can_control:boolean;can_delegate_stop?:true;
   items:{root_id:string;session_id:string|null;run_id:string|null;attempt_id:string|null;issue:string|null;
     state:'pending'|'preparing'|'accepted'|'queued'|'provisioning'|'running'|'waiting_approval'|'waiting_input'|
       'stopping'|'reconciling'|'succeeded'|'failed'|'cancelled'}[];
@@ -297,7 +297,7 @@ export const validExperimentDraft=contractValidator<ExperimentDraft>('Experiment
 export const validExperimentManifest=contractValidator<ExperimentManifest>('ExperimentManifest');
 export const validExperiment=contractValidator<Experiment>('Experiment');
 export const validExperimentPage=contractValidator<ExperimentPage>('ExperimentPage');
-export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number};
+export type ExperimentCommand={action:'start'|'pause'|'resume'|'cancel';sha256:string;revision:number;administrator_reason?:string};
 export type TrialVerification={id:string;state:'pending'|'running'|'passed'|'failed'|'verifier_error';reason?:string;checks?:boolean[];verdicts?:CodeVerdict[]};
 export type VerificationEvidence={
   format:'harniqo.verification.v1';organization_id:string;project_id:string;experiment_id:string;manifest_sha256:string;
@@ -338,7 +338,7 @@ export const validTrialReview=contractValidator<TrialReview>('TrialReview');
 export const validTrialReviewDraft=contractValidator<TrialReviewDraft>('TrialReviewDraft');
 export type ExperimentProgress={
   can_review?:boolean;
-  experiment_id:string;sha256:string;revision:number;can_control:boolean;
+  experiment_id:string;sha256:string;revision:number;can_control:boolean;can_delegate_stop?:true;
   state:'planned'|'running'|'paused'|'cancelling'|'cancelled'|'finished';
   items:{ordinal:number;review_count?:number;verification?:TrialVerification;judge?:TrialVerification;state:ComparisonProgress['items'][number]['state']|'incompatible';
     retry?:{first_attempt_id:string;attempt_id:string;reason:'never_authorized'|'not_dispatched';first_environment_ms:number};

@@ -282,6 +282,17 @@ export function acceptRun(
   });
 }
 
+function checkStopReason(reason: string | undefined): asserts reason is string {
+  if (!reason?.trim() || /[\p{Cc}\p{Cf}]/u.test(reason) || [...reason].length>240) throw new RunStoreError('VALIDATION_FAILED');
+}
+
+export async function stopProjectExecution(tx: Tx, pid: string, id: string, key: string, reason: string,
+  target: {kind:'comparison'; snapshot:string; root:string} | {kind:'experiment'; snapshot:string; revision:number}) {
+  checkStopReason(reason);
+  await sql`SELECT harniqo.stop_project_execution(${pid},${target.kind},${id},${key},${target.snapshot},
+    ${target.kind==='comparison'?target.root:null},${target.kind==='experiment'?target.revision:null},${reason})`.execute(tx);
+}
+
 export type StopRequest = {
   administrator_reason?: string;
   reason: 'user_requested' | 'administrator_requested' | 'budget_limit' | 'policy_violation';
@@ -308,7 +319,7 @@ export function requestRunStop(
     // A delegated stop has its own actor-scoped ledger. The personal path stays submitter-only.
     if (request.reason === 'administrator_requested') {
       const reason=request.administrator_reason;
-      if (!reason?.trim() || /[\p{Cc}\p{Cf}]/u.test(reason) || [...reason].length>240) throw new RunStoreError('VALIDATION_FAILED');
+      checkStopReason(reason);
       const digest=createHash('sha256').update(JSON.stringify([sha256,reason])).digest('hex');
       const {rows}=await sql<{receipt:StopReceipt}>`SELECT harniqo.stop_project_run(
         ${scope.projectId},${runId},${key},${request.expected_run_revision},${reason},${digest}) AS receipt`.execute(tx);

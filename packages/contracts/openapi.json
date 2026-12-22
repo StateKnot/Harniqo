@@ -16633,6 +16633,12 @@
               },
               "root_id": {
                 "$ref": "#/components/schemas/Identifier"
+              },
+              "administrator_reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
               }
             },
             "required": [
@@ -16737,6 +16743,9 @@
             },
             "minItems": 0,
             "maxItems": 16
+          },
+          "can_delegate_stop": {
+            "const": true
           }
         },
         "required": [
@@ -16745,7 +16754,16 @@
           "can_control",
           "items"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "can_delegate_stop": {
+            "properties": {
+              "can_control": {
+                "const": false
+              }
+            }
+          }
+        }
       },
       "ComparisonDirectory": {
         "type": "object",
@@ -19259,6 +19277,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "administrator_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
           }
         },
         "required": [
@@ -19266,7 +19290,16 @@
           "sha256",
           "revision"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "administrator_reason": {
+            "properties": {
+              "action": {
+                "const": "cancel"
+              }
+            }
+          }
+        }
       },
       "ExperimentProgress": {
         "type": "object",
@@ -19422,6 +19455,9 @@
           },
           "can_review": {
             "type": "boolean"
+          },
+          "can_delegate_stop": {
+            "const": true
           }
         },
         "required": [
@@ -19432,7 +19468,16 @@
           "state",
           "items"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "can_delegate_stop": {
+            "properties": {
+              "can_control": {
+                "const": false
+              }
+            }
+          }
+        }
       },
       "ExperimentAttemptUsage": {
         "type": "object",

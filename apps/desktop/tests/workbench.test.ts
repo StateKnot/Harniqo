@@ -37,6 +37,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
       output_sha256:null,artifact_count:0,artifacts_sha256:null,choices:0,notes:0,metrics:null})),
   };
   const posted:unknown[]=[];
+  let delegated=false;
   let reports=0;
   let corrupt=false;
   const transport:typeof fetch=async(url,init)=>{
@@ -68,7 +69,8 @@ test('comparison saves only a matching same-project preview and verifies the ret
     if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
     if(p===path+'/'+run+'/execution') {
       if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
-      return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+      return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:!delegated,
+        ...(delegated?{can_delegate_stop:true}:{}),
         items:draft.session_ids.map((root_id,i)=>({root_id,issue:null,session_id:i?(corrupt?revision:null):revision,
           attempt_id:null,run_id:i?null:key,state:i?'pending':'running'}))});
     }
@@ -116,6 +118,15 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await viewer.comparison('',detail)).ok,false);
   assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
   assert.equal((await viewer.comparison('',detail)).ok,true);
+  delegated=true;
+  const shared=await viewer.comparison('',{action:'progress',id:run});
+  assert.ok(shared.ok && 'progress' in shared && shared.progress.can_delegate_stop && !shared.progress.can_control);
+  const cancel={action:'cancel',snapshot_sha256:plan.snapshot_sha256,root_id:otherSession,administrator_reason:'maintenance'};
+  assert.equal((await viewer.comparison('',{...command,body:{...command.body,administrator_reason:'maintenance'}})).ok,false);
+  assert.equal((await viewer.comparison('',{...command,body:cancel})).ok,true);
+  assert.deepEqual(posted.at(-1),cancel);
+  delegated=false;
+  await viewer.comparison('',{action:'progress',id:run});
   assert.equal((await viewer.comparison('',preview)).ok,false);
   const publish={action:'publish',id:run,key,rootId:otherSession,name:preset.source.name,previousId:null};
   assert.equal((await viewer.comparison('',publish)).ok,false);
@@ -1159,6 +1170,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/execution') {
       if(init?.method!=='POST') return Response.json(retryProgress??executionFixture(manifest,'planned',0));
       commandKeys.push(new Headers(init.headers).get('idempotency-key')!);
+      if(retryProgress?.can_delegate_stop) {
+        assert.deepEqual(JSON.parse(String(init.body)),{action:'cancel',revision:1,sha256:manifest.sha256,administrator_reason:'maintenance'});
+        return Response.json({...retryProgress,state:'cancelling',revision:2});
+      }
       assert.deepEqual(JSON.parse(String(init.body)),{action:'start',revision:0,sha256:manifest.sha256});
       const progress=executionFixture(manifest,'running',1);
       if(commandKeys.length===1) throw Error('lost receipt');
@@ -1203,6 +1218,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   broken=false;
   assert.deepEqual(await client.experiment(control),{ok:true,progress:executionFixture(manifest,'running',1)});
   assert.ok(commandKeys[0] && commandKeys.length===3 && new Set(commandKeys).size===1);
+  retryProgress={...executionFixture(manifest,'paused',1),can_control:false,can_delegate_stop:true};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:retryProgress});
+  const stop={action:'cancel',revision:1,sha256:manifest.sha256,administrator_reason:'maintenance'};
+  assert.equal((await client.experiment({...control,command:{...stop,action:'resume'}})).ok,false);
+  assert.deepEqual(await client.experiment({...control,command:stop}),{ok:true,progress:{...retryProgress,state:'cancelling',revision:2}});
   retryProgress=executionFixture(manifest,'running',1);
   const trial=retryProgress.items.find(t=>t.state==='pending')!;
   Object.assign(trial,{state:'queued',session_id:firstSession,run_id:run,attempt_id:key});
