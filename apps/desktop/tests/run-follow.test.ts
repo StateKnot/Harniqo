@@ -196,6 +196,28 @@ test('live run renders deltas, reconnects at the validated sequence, and dedupli
   workbench.close();
 });
 
+test('a disconnect mid-character resumes at the last complete event without losing the reply', async () => {
+  const prefix = delta(3, '开头');
+  const tail = delta(4, '中文🙂结尾');
+  const wire = Buffer.from(prefix + tail);
+  const cursors: string[] = [];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('running', 2, 2, ''));
+    cursors.push(url.search);
+    if (cursors.length === 1) return new Response(wire.subarray(0, wire.indexOf('中') + 1), { headers });
+    if (cursors.length === 2) return new Response(wire.subarray(wire.indexOf('id: 4'), wire.indexOf('🙂') + 3), { headers });
+    return new Response(tail + status(5, 'succeeded', 3), { headers });
+  });
+  const read = () => workbench.follow(runId, reader);
+  assert.ok((await read()).ok);
+  assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'running', reply: '开头' } });
+  assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
+  assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
+  assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'succeeded', reply: '开头中文🙂结尾' } });
+  assert.deepEqual(cursors, ['?after=2', '?after=3', '?after=3']);
+  workbench.close();
+});
+
 test('tracks parallel tools and children, discards private fields and removes stale activity at termination', async () => {
   const source = (seq:number, type:string, payload:object) => frame(seq,{source:{scope,run_id:runId,type,payload}});
   const start = (seq:number, id:string) => source(seq,'tool.started',{tool_call_id:id,tool_name:'read_file',preview:'private'});
@@ -263,6 +285,48 @@ test('a live gap rebuilds the full prefix once and hides obsolete tool starts du
   workbench.close();
 });
 
+test('a repaired state-only gap surfaces a pending request before any subsequent event', async () => {
+  for (const waiting of ['waiting_approval', 'waiting_input']) {
+    let streams = 0;
+    const waitingEvent = status(3, waiting, 3);
+    const workbench = await fixture(url => {
+      if (url.pathname === path) return Response.json(streams ? snapshot(waiting, 3, 3) : snapshot('accepted', 1, 1));
+      assert.equal(url.search, '?after=0');
+      const events = ++streams === 1 ? waitingEvent : status(1, 'accepted', 1) + status(2, 'running', 2) + waitingEvent;
+      return new Response(events, { headers });
+    });
+    assert.partialDeepStrictEqual(await workbench.follow(runId, reader), { ok: true, run: { state: 'accepted' } });
+    assert.partialDeepStrictEqual(await workbench.follow(runId, reader),
+      { ok: true, run: { state: waiting, revision: 3 } });
+    assert.equal(streams, 2);
+    workbench.close();
+  }
+});
+
+test('two separate gaps in a long Run each restore the full reply after verified progress', async () => {
+  const prefix = status(1, 'accepted', 1) + status(2, 'running', 2) + delta(3, '甲');
+  const fourth = delta(4, '乙'), fifth = delta(5, '丙'), sixth = delta(6, '丁'), seventh = delta(7, '戊');
+  const restored = prefix + fourth + fifth;
+  const streams = [[prefix, fifth], [restored, seventh], [restored + sixth + seventh, status(8, 'succeeded', 3)]];
+  const snapshots = [2, 5, 7];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('running', 2, snapshots.shift()!));
+    assert.equal(url.search, '?after=0');
+    return new Response(new ReadableStream({ start(controller) {
+      for (const chunk of streams.shift()!) controller.enqueue(Buffer.from(chunk));
+      controller.close();
+    } }), { headers });
+  });
+  const read = () => workbench.follow(runId, reader);
+  assert.ok((await read()).ok);
+  for (const reply of ['甲', '甲乙丙', '甲乙丙丁戊']) {
+    assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'running', reply } });
+  }
+  assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'succeeded', reply: '甲乙丙丁戊' } });
+  assert.equal(streams.length, 0);
+  workbench.close();
+});
+
 test('cursor expiration and gaps replace the body from a scoped snapshot at its exact through_seq', async () => {
   for (const expired of [true, false]) {
     let snapshots = 0;
@@ -285,6 +349,28 @@ test('cursor expiration and gaps replace the body from a scoped snapshot at its 
     assert.equal(await read(), '完整');
     assert.equal(await read(), '完整正文');
     assert.deepEqual(cursors, [2, 5]);
+    workbench.close();
+  }
+});
+
+test('an expired cursor or observed gap cannot resume from a snapshot behind the missing events', async () => {
+  for (const expired of [true, false]) {
+    let snapshots = 0;
+    let streams = 0;
+    const workbench = await fixture(url => {
+      if (url.pathname === path) {
+        ++snapshots;
+        return Response.json(snapshot('running', 2, expired ? 2 : 3, '旧'));
+      }
+      ++streams;
+      return expired
+        ? Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' }, { status: 410 })
+        : new Response(delta(5, '缺少第四条'), { headers });
+    });
+    assert.ok((await workbench.follow(runId, reader)).ok);
+    assert.deepEqual(await workbench.follow(runId, reader), { ok: false, error: 'invalid_workbench_response' });
+    assert.equal(snapshots, 2);
+    assert.equal(streams, 1);
     workbench.close();
   }
 });
@@ -342,8 +428,9 @@ test('decoder handles fragmented UTF-8, CRLF, heartbeat and incomplete last fram
   assert.deepEqual((seen[0]!.envelope.source as { payload: { text: string } }).payload.text, '中文');
 });
 
-test('invalid wire ID, malformed JSON and oversized unfinished frames are rejected', async () => {
-  for (const wire of ['id: -1\ndata: {}\n\n', 'id: 1\ndata: {\n\n', 'data: ' + 'x'.repeat(2 * 1024 * 1024)]) {
+test('invalid wire ID, malformed JSON or UTF-8 and oversized unfinished frames are rejected', async () => {
+  const badUtf8 = Buffer.concat([Buffer.from('id: 1\ndata: {"text":"'), Buffer.from([0xff]), Buffer.from('"}\n\n')]);
+  for (const wire of [badUtf8, 'id: -1\ndata: {}\n\n', 'id: 1\ndata: {\n\n', 'data: ' + 'x'.repeat(2 * 1024 * 1024)]) {
     const frames = runStreamFrames(new Response(wire, { headers }), AbortSignal.timeout(1000));
     await assert.rejects(frames.next(), /invalid_workbench_response/u);
   }

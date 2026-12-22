@@ -78,7 +78,7 @@ type Follow = {
   run?: HarnessRun;
   frames?: AsyncGenerator<RunStreamFrame[]>;
   recent: Map<number, string>;
-  reconcile: boolean;
+  resyncMinSeq?: number;
   replayThrough?: number;
   fromOutput?: boolean;
   rebuilt?: boolean;
@@ -3754,7 +3754,7 @@ export class DesktopWorkbench {
       if (!follow) {
         if (this.follows.size >= 2) throw new WorkbenchError('invalid_workbench_input');
         this.terminalReaders.delete(key);
-        follow = { runId, after: 0, controller: new AbortController(), busy: false, recent: new Map(), reconcile: false };
+        follow = { runId, after: 0, controller: new AbortController(), busy: false, recent: new Map() };
         this.follows.set(key, follow);
       }
       if (follow.runId !== runId || follow.busy) throw new WorkbenchError('invalid_workbench_input');
@@ -3797,12 +3797,17 @@ export class DesktopWorkbench {
     const signal = follow.controller.signal;
     for (;;) {
       signal.throwIfAborted();
-      if (!follow.run || follow.reconcile) {
+      if (!follow.run || follow.resyncMinSeq !== undefined) {
         const snapshot = await this.request(`${path}?include_prompt=true&include_output=true`, 200, undefined, signal);
-        const run = this.snapshotRun(follow.runId, location, snapshot);
+        // A snapshot must cover the observed gap or advance past an expired
+        // cursor. Otherwise reconnecting would request the same missing range.
         const last = snapshot.last_seq;
-        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < Math.max(1, follow.after)
-          || run.revision! < (follow.run?.revision ?? 1)) throw new WorkbenchError('invalid_workbench_response');
+        const minimum = Math.max(1, follow.after, follow.resyncMinSeq ?? 0, follow.replayThrough ?? 0);
+        if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < minimum) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        const run = this.snapshotRun(follow.runId, location, snapshot);
+        if (run.revision! < (follow.run?.revision ?? 1)) throw new WorkbenchError('invalid_workbench_response');
         if(run.historyRemoved) {
           follow.run=run;
           return run;
@@ -3817,7 +3822,7 @@ export class DesktopWorkbench {
           follow.fromOutput = true;
           delete follow.replayThrough;
           follow.recent.clear();
-        } else if (follow.reconcile) {
+        } else if (follow.resyncMinSeq !== undefined) {
           // Active runs have no durable output yet. Rebuild only from a complete
           // retained prefix, never replace a verified snapshot with a partial one.
           if (follow.fromOutput || follow.rebuilt || ['succeeded','failed','cancelled'].includes(run.state)
@@ -3827,7 +3832,7 @@ export class DesktopWorkbench {
           follow.after = 0;
           follow.recent.clear();
           follow.run = run;
-          follow.reconcile = false;
+          delete follow.resyncMinSeq;
           continue;
         } else if (run.state === 'succeeded') {
           // Older completed Runs can have only retained event pages. Keep page progress across failed pulls.
@@ -3838,7 +3843,7 @@ export class DesktopWorkbench {
         }
         if (run.state === 'succeeded' && !run.reply) run.message = '本次运行已结束，服务器未记录文本回复。';
         if (!follow.fromOutput && !['succeeded','failed','cancelled'].includes(run.state)) follow.replayThrough = last;
-        follow.reconcile = false;
+        delete follow.resyncMinSeq;
         follow.run = run;
         return run;
       }
@@ -3853,7 +3858,7 @@ export class DesktopWorkbench {
           follow.frames = runStreamFrames(response, connection);
         } catch (error) {
           if (!(error instanceof WorkbenchError) || error.message !== 'cursor_expired') throw error;
-          follow.reconcile = true;
+          follow.resyncMinSeq = follow.after + 1;
           continue;
         } finally {
           clearTimeout(timer);
@@ -3876,7 +3881,7 @@ export class DesktopWorkbench {
         if (seq !== follow.after + 1) {
           await follow.frames.return(undefined);
           delete follow.frames;
-          follow.reconcile = true;
+          follow.resyncMinSeq = seq;
           break;
         }
         const visible = envelope.platform !== undefined
@@ -3890,10 +3895,13 @@ export class DesktopWorkbench {
       if (follow.replayThrough !== undefined) {
         if (follow.after < follow.replayThrough) continue;
         delete follow.replayThrough;
-        changed ||= !!(follow.run.activeTools?.length || follow.run.activeChildren?.length || follow.run.generating
+        // The renderer has not seen a repaired snapshot yet. Surface even a
+        // status-only change, since a waiting Run may not send another event.
+        changed ||= !!(follow.rebuilt || follow.run.activeTools?.length || follow.run.activeChildren?.length || follow.run.generating
           || follow.run.children?.length || follow.run.tools?.length);
+        delete follow.rebuilt;
       }
-      if (changed && !follow.reconcile) {
+      if (changed && follow.resyncMinSeq === undefined) {
         if (follow.run.state === 'succeeded' && !follow.run.reply) follow.run.message = '本次运行已结束，服务器未记录文本回复。';
         return follow.run;
       }

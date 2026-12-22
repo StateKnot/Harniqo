@@ -54,8 +54,8 @@ export async function* runStreamFrames(response: Response, signal: AbortSignal):
       const part = await reader.read().finally(() => clearTimeout(idle));
       signal.throwIfAborted();
       if (part.done) {
-        decoder.decode();
-        // A disconnected socket can end halfway through an event. Only blank-line-terminated frames commit.
+        // Only a blank line commits an event. A disconnect may leave part of
+        // a UTF-8 character buffered in the decoder. Discard it with the tail.
         return;
       }
       const chunk = decoder.decode(part.value, { stream: true });
