@@ -614,3 +614,4 @@
 | 2026-12-22 | M0-02 / M1-06 | `3debaaf1` [代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)。Runner、直连 Worker 及输入 API 检查执行代理和 Adapter。三平台契约与本机 624 个样例一致。HTTPS + PostgreSQL 覆盖握手、授权输入、文件、审批、回执恢复与停止。 | IMPLEMENTED | 需[协调升级](../../deploy/workbench/runner-api.md#execution-component-upgrade)并复验真实 Guest、Harness 与模型。 |
 | 2026-12-22 | M4-06 | `815b022b` 回退演练因变更时间门槛发生冲突。按数据库实际变更时间出具测试回执，加入过期拒绝用例后完整联测通过，见[代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)。 | IMPLEMENTED | 实际切换、恢复与回退未验。 |
 | 2026-12-22 | M0-07 | `3debaaf1` [同源原生构建](../operations/m007-component-builds-2026-12-22.json)。四组合均确认未签名包启动与隔离。前一批两个托管 macOS 作业最终取消。 | IN_PROGRESS | 指定服务器连接、真实桌面、签名和独立备份资源未齐。 |
+| 2026-12-22 | M0-05 / M7-04 | `ed6c070c` [Guest 基础盘准入](../operations/m005-guest-admission-2026-12-22.json)。两个真实提交的 Guest 配合稀疏空盘复现旧版被放行，修复后只允许文件内容与候选版本一致的基础盘。本机 14 项与 Ubuntu 组件 CI 通过。 | IN_PROGRESS / IMPLEMENTED | 指定服务器未连通，真实升级、VM 隔离、停止回收及回退仍待验。 |

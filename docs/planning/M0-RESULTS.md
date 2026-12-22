@@ -176,6 +176,8 @@ sudo tcpdump -nn -i "$HARNIQO_BRIDGE" -c 40 -s 96 \
 
 ## 准入进度（2026-12-22）
 
+`ed6c070c` 的[Guest 基础盘准入](../operations/m005-guest-admission-2026-12-22.json)复现并修复了旧镜像清单仍被接受的问题。稀疏盘及 Linux CI 仅用于组件验证。指定主机尚未同步，实际启动与隔离待验。
+
 `d5bd744f` 的[Linux 组件回归](../operations/m005-linux-components-2026-12-22.json)与[桌面资源核验](../operations/m007-native-resources-2026-12-22.json)只覆盖组件和原生启动。该版本托管 macOS 两项最终取消。后续 `3debaaf1` 的[代理握手与契约复验](../operations/m002-agent-compatibility-2026-12-22.json)和[同源原生构建](../operations/m007-component-builds-2026-12-22.json)均通过相应用例。新旧版本的真实环境证据分开登记。
 
 M1～M4 开发状态与实际验收范围见[原任务清单](BACKLOG.md)。[M0-05 工作区挂载检查](../operations/m005-workspace-bindings-2026-12-22.json)与[满盘处理](../operations/m005-supervisor-storage-2026-12-22.json)均为开发证据，真实执行隔离和宿主回收待集中验收。M0-07 外部资源仍需落实，M0-02 正式契约及 M0-08 排期尚未冻结。
