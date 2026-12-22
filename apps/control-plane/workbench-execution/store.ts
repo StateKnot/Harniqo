@@ -99,6 +99,14 @@ async function withScope<T>(db: Db, scope: Pick<HermesJob, 'organizationId' | 'p
 }
 
 async function lockRun(tx: Tx, job: HermesJob): Promise<RunRow> {
+  // At READ COMMITTED a waiting FOR UPDATE can return the updated Run with
+  // pre-wait snapshots of its commands and reservations. Read them in a new
+  // statement after acquiring the lock, including stops committed while waiting.
+  const locked = await sql`SELECT 1 FROM harniqo.runs
+    WHERE (organization_id, project_id, principal_id, id) =
+      (${job.organizationId}, ${job.projectId}, ${job.principalId}, ${job.runId})
+    FOR UPDATE`.execute(tx);
+  if (!locked.rows.length) throw new HermesExecutionError('assignment_unavailable');
   const { rows } = await sql<RunRow>`
     SELECT r.id, r.session_id, r.state, r.revision, r.last_seq, r.active_attempt_id, r.prompt,
       r.configuration_revision_id, r.configuration_sha256, r.input_snapshot_id, r.budget_policy_id,
@@ -123,8 +131,7 @@ async function lockRun(tx: Tx, job: HermesJob): Promise<RunRow> {
       (r.organization_id, r.project_id, r.principal_id, r.session_id)
     WHERE (r.organization_id, r.project_id, r.principal_id, r.id, c.id) =
       (${job.organizationId}, ${job.projectId}, ${job.principalId}, ${job.runId}, ${job.commandId})
-      AND c.operation = 'submit_run' AND c.state IN ('accepted', 'applied')
-    FOR UPDATE OF r`.execute(tx);
+      AND c.operation = 'submit_run' AND c.state IN ('accepted', 'applied')`.execute(tx);
   const run = rows[0];
   if (!run) throw new HermesExecutionError('assignment_unavailable');
   return run;

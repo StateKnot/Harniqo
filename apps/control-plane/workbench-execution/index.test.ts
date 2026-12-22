@@ -8,7 +8,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
-import { acceptRun, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
+import { acceptRun, inScope, readRunEvents, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
 import { assignHermesJob, executeHermesAssignment, listHermesAssignments } from './index.ts';
 import type { HermesJob, OpenAuthorizedExecution } from './index.ts';
 import { HermesConnectorError } from '../workbench-connector/protocol.ts';
@@ -285,13 +285,59 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql`UPDATE harniqo.project_memberships SET can_submit = true WHERE principal_id = ${scope.principalId}`.execute(owner);
 
     const unassigned = await submit(session);
-    assert.equal((await stop(unassigned)).state, 'stopping');
-    assert.equal(await assignHermesJob(worker, unassigned), 'terminal');
+    // Pause dispatch at the Run lock. The worker's SELECT starts before the
+    // stop command exists, but must act on the command committed ahead of it.
+    let dispatch: ReturnType<typeof assignHermesJob> | undefined;
+    await inScope(control, scope, async tx => {
+      const { rows } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid FROM harniqo.runs
+        WHERE id = ${unassigned.runId} FOR UPDATE`.execute(tx);
+      const blocker = rows[0]!.pid;
+      dispatch = assignHermesJob(worker, unassigned);
+      dispatch.catch(() => {}); // The result is checked after the lock is released.
+      const deadline = Date.now() + 3000;
+      while (true) {
+        const blocked = await sql`SELECT 1 FROM pg_stat_activity WHERE usename = 'harniqo_worker'
+          AND ${blocker} = ANY(pg_blocking_pids(pid))`.execute(admin);
+        if (blocked.rows.length) break;
+        assert.ok(Date.now() < deadline, 'dispatch did not wait for the Run lock');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      const stopReceipt = await requestRunStop(tx, scope, unassigned.runId, randomUUID(),
+        { reason: 'user_requested', expected_run_revision: 1 });
+      assert.equal(stopReceipt.state, 'stopping');
+      assert.deepEqual(await readRunEvents(control, scope, unassigned.runId, 1, 1),
+        { run_id: unassigned.runId, events: [], next_after: 1, has_more: false });
+    });
+    assert.equal(await dispatch, 'terminal');
+    const stoppingPage = await readRunEvents(control, scope, unassigned.runId, 1, 1) as { next_after: number };
+    assert.partialDeepStrictEqual(stoppingPage, { next_after: 2, has_more: true,
+      events: [{ seq: 2, platform: { payload: { state: 'stopping' } } }] });
+    assert.partialDeepStrictEqual(await readRunEvents(control, scope, unassigned.runId, stoppingPage.next_after, 1),
+      { next_after: 3, has_more: false, events: [{ seq: 3, platform: { payload: { state: 'cancelled' } } }] });
     assert.equal((await readRunSnapshot(control, scope, unassigned.runId) as { run: { state: string } }).run.state, 'cancelled');
 
     const queued = await submit(session);
-    await assignHermesJob(worker, queued);
-    await stop(queued);
+    // AC-29: allocate the stop transaction's ID first, then commit its
+    // event last. A reconnect must use the per-Run sequence, not writer IDs.
+    const cursor = await inScope(control, scope, async tx => {
+      const { rows: [first] } = await sql<{ xid: string }>`SELECT pg_current_xact_id()::text AS xid`.execute(tx);
+      assert.equal(await assignHermesJob(worker, queued), 'assigned');
+      const receipt = await requestRunStop(tx, scope, queued.runId, randomUUID(),
+        { reason: 'user_requested', expected_run_revision: 2 });
+      assert.equal(receipt.state, 'stopping');
+      const { rows: writers } = await sql<{ xid: string }>`SELECT xmin::text AS xid FROM harniqo.run_events
+        WHERE run_id = ${queued.runId} AND seq IN (2, 3) ORDER BY seq`.execute(tx);
+      assert.equal(writers[1]!.xid, first!.xid);
+      assert.ok(BigInt(writers[0]!.xid) > BigInt(writers[1]!.xid));
+      const visible = await readRunEvents(control, scope, queued.runId, 1, 2) as { next_after: number };
+      assert.partialDeepStrictEqual(visible, { next_after: 2, has_more: false,
+        events: [{ seq: 2, platform: { payload: { state: 'queued' } } }] });
+      return visible.next_after;
+    });
+    assert.partialDeepStrictEqual(await readRunEvents(control, scope, queued.runId, cursor, 2),
+      { next_after: 3, has_more: false, events: [{ seq: 3, platform: { payload: { state: 'stopping' } } }] });
+    console.log(JSON.stringify({ scope: 'AC-29', waitedForStop: true, reversedWriterIds: true,
+      resumedAfter: cursor, next: 3 }));
     await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = NULL`.execute(owner);
     assert.equal(await executeHermesAssignment(worker, queued, async () => {
       assert.fail('cancelling before start authorization must close dispatch without native execution');

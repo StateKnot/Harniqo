@@ -30,6 +30,17 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d harniqo_workbench_route_test"
           --health-interval 3s --health-timeout 3s --health-retries 15
+      # Both fixtures create the same cluster-wide runtime roles.
+      execution:
+        image: postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652
+        env:
+          POSTGRES_DB: harniqo_workbench_execution_test
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - '127.0.0.1:10087:5432'
+        options: >-
+          --health-cmd "pg_isready -U postgres -d harniqo_workbench_execution_test"
+          --health-interval 3s --health-timeout 3s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +60,10 @@ jobs:
           node --test scripts/release/drill.test.mjs
       - name: Hermes, OpenClaw, OpenCode, Octop and shared fault cases
         run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/runtime-matrix.test.mjs
+      - name: PostgreSQL dispatch, stop and event replay races
+        env:
+          HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10087/harniqo_workbench_execution_test
+        run: node --test apps/control-plane/workbench-execution/index.test.ts
       - name: Install pinned Harbor executor
         run: |
           python3.12 -m venv "$RUNNER_TEMP/harbor"
