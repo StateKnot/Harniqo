@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { RolloutCommand, RolloutStatus } from '@harniqo/client/runtime';
 import { PageButtons, usePages } from './directory-pages';
 import { PreparationPanel } from './deployment-preparations';
-import type { ModelCheck, DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
+import type { ModelSecretInfo, ModelCheck, DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
 type Props = { newlyCreated?: boolean; projectId: string; deploymentId: string; onLost: () => void; onPublished: () => void };
 type OptionsPage = { options: DeploymentConfigurationOption[]; nextCursor: string | null };
-type Command = { rollout?: RolloutCommand; check?: string; retire?: string; option?: string; revision: number; key: string };
+type Command = { revoke?:ModelSecretInfo; rollout?: RolloutCommand; check?: string; retire?: string; option?: string; revision: number; key: string };
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 const messages: Record<string, string> = {
   deployment_draining: '尚有活动任务或未释放的执行。请在排空后继续。',
@@ -98,7 +98,8 @@ function differences(previous: DeploymentConfigurationOption, current: Deploymen
   return changed.length ? '与当前版本不同的设置 · ' + changed.join('、') : '与当前版本的运行设置相同';
 }
 
-function ConfigurationHistory({ projectId, current, disabled, restore, retire, onLost }: {
+function ConfigurationHistory({ projectId, current, disabled, restore, retire, inspect, onLost }: {
+  inspect:(ref:string)=>void;
   projectId: string; current: DeploymentConfiguration; disabled: boolean; restore: (id: string) => void; retire: (id: string) => void; onLost: () => void;
 }) {
   const pages = usePages();
@@ -138,6 +139,7 @@ function ConfigurationHistory({ projectId, current, disabled, restore, retire, o
             <p>部署版本 <bdi>{id}</bdi></p><p>配置 SHA-256 <bdi>{item.configuration_sha256}</bdi></p>
             <OptionFacts option={item.option} />
           </details>
+          {!used && <button type="button" disabled={disabled} onClick={()=>inspect(item.option.secret_ref)}>查看历史凭据</button>}
           {!retired && !used && <button type="button" disabled={disabled} onClick={() => restore(option)}>保存为回退草稿</button>}
           {retired ? <p>弃用时间 {new Date(retired.recorded_at).toLocaleString()} · 操作人 <bdi>{retired.principal_id}</bdi></p>
             : used ? <p>当前发布或草稿仍在使用这个组合。</p>
@@ -159,6 +161,9 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [selection, setSelection] = useState('');
   const [history, setHistory] = useState(false);
+  const [secret,setSecret]=useState<ModelSecretInfo>();
+  const review=useRef<HTMLElement>(null);
+  useEffect(()=>{ if (secret) review.current?.focus(); },[secret]);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<Command>();
   const [confirmRecovery, setConfirmRecovery] = useState<string>();
@@ -171,15 +176,34 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const current = head?.ok ? head.configuration : undefined;
   const selected = page?.ok ? page.options.find(item => item.option_id === selection) : undefined;
 
+  async function inspect(ref:string) {
+    if (working.current || pending) return;
+    working.current=true;
+    const turn=++ticket.current;
+    setBusy(true);
+    setNotice('');
+    setSecret(undefined);
+    const result=await window.harniqo.modelSecret(projectId,deploymentId,ref).catch(unavailable);
+    if (turn!==ticket.current) return;
+    working.current=false;
+    setBusy(false);
+    if (result.ok) setSecret(result.secret);
+    else if (result.error==='access_denied') { onPublished(); onLost(); }
+    else setNotice(message(result.error));
+  }
+
   async function synchronize(pages: (string | undefined)[], command?: Command) {
     if (working.current) return;
     working.current = true;
     const turn = ++ticket.current;
     setBusy(true);
     setNotice('');
-    let receipt: WorkspaceResult<{ configuration: DeploymentConfiguration } | { check: ModelCheck } | { rollout: RolloutStatus }> | undefined;
+    setSecret(undefined);
+    let receipt: WorkspaceResult<{secret:ModelSecretInfo} | { configuration: DeploymentConfiguration } | { check: ModelCheck } | { rollout: RolloutStatus }> | undefined;
     if (command) {
-      receipt = await (command.rollout
+      receipt = await (command.revoke
+        ? window.harniqo.modelSecret(projectId,deploymentId,command.revoke.secret_ref,{key:command.key,revision:command.revoke.revision})
+        : command.rollout
         ? window.harniqo.deploymentRollout(projectId, deploymentId, command.rollout, command.key)
         : command.check
         ? window.harniqo.requestModelCheck(projectId, deploymentId, command.check, command.revision, command.key)
@@ -215,10 +239,11 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       const uncertain = !receipt.ok && (receipt.error === 'business_unavailable' || receipt.error === 'invalid_workbench_response');
       setPending(uncertain ? command : undefined);
       setNotice(uncertain ? '操作回执未确认。可使用原操作编号重试。' : !receipt.ok ? message(receipt.error)
+        : command.revoke ? '已撤销项目模型凭据 '+command.revoke.secret_ref+'。引用它的配置已停用。'
         : command.rollout ? '版本切换请求已确认。'
         : command.check ? '测试请求已受理。' : command.retire ? '配置组合已弃用。' : command.option ? '草稿保存已确认。' : '发布已确认。');
     }
-    if (command?.rollout) onPublished();
+    if (command?.rollout || (command?.revoke && receipt?.ok)) onPublished();
     else if (configuration.ok && (current?.published?.deployment_revision_id !== configuration.configuration.published?.deployment_revision_id
       || (current !== undefined && current.binding_status !== configuration.configuration.binding_status))) {
       onPublished();
@@ -278,6 +303,21 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     {pending && <button type="button" disabled={busy} onClick={() => void synchronize(cursors, pending)}>重试上次操作</button>}
     {head && !head.ok && <p role="alert">{message(head.error)}</p>}
     {current && <>
+      <h5>模型凭据</h5>
+      <p>更换凭据时，选择使用新引用的已批准组合，保存草稿并测试连接。发布且绑定成功后，可从发布历史撤销旧引用。</p>
+      {published && <button type="button" disabled={busy || !!pending} onClick={()=>void inspect(published.option.secret_ref)}>查看当前凭据</button>}
+      {draft && draft.secret_ref!==published?.option.secret_ref &&
+        <button type="button" disabled={busy || !!pending} onClick={()=>void inspect(draft.secret_ref)}>查看草稿凭据</button>}
+      {secret && <section ref={review} tabIndex={-1} aria-label="项目凭据影响范围">
+        <p>项目模型凭据 <code>{secret.secret_ref}</code></p>
+        {secret.revoked ? <p role="status">此引用已永久撤销，请更换配置组合。</p> : <>
+          <p>关联 {secret.deployments} 个部署、{secret.options} 个可用组合和 {secret.templates} 个模板。</p>
+          <p role="alert">撤销会永久停用整个项目内使用此引用的配置，可能中断正在运行的任务。供应商侧的密钥仍需单独停用。</p>
+          <button type="button" disabled={busy || !!pending} onClick={()=>void synchronize([undefined],
+            {revoke:secret,revision:current.revision,key:crypto.randomUUID()})}>确认永久撤销此引用</button>
+        </>}
+        <button type="button" disabled={busy} onClick={()=>setSecret(undefined)}>关闭凭据详情</button>
+      </section>}
       <h5>当前发布</h5>
       <p>{current.binding_status === 'unpublished' ? '尚未发布' : current.binding_status === 'ready'
         ? '当前版本已绑定执行目标' : '当前版本正在等待执行绑定'}</p>
@@ -292,7 +332,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       {published && <button type="button" aria-expanded={history} onClick={() => setHistory(value => !value)}>
         {history ? '收起发布历史' : '查看发布历史'}
       </button>}
-      {history && published && <ConfigurationHistory projectId={projectId} current={current} disabled={busy || !!pending || !!openJob || !rollout}
+      {history && published && <ConfigurationHistory inspect={inspect} projectId={projectId} current={current} disabled={busy || !!pending || !!openJob || !rollout}
         restore={option => void synchronize([undefined], { option, revision: current.revision, key: crypto.randomUUID() })}
         onLost={() => { onPublished(); onLost(); }}
         retire={retire => void synchronize([undefined], { retire, revision: current.revision, key: crypto.randomUUID() })} />}
@@ -355,7 +395,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
           <select value={selection} disabled={busy || !!pending || !page.options.length} onChange={event => setSelection(event.currentTarget.value)}>
             <option value="">{page.options.length ? '选择配置组合' : '此页没有可用组合'}</option>
             {page.options.map(item => <option key={item.option_id} value={item.option_id}>
-              {item.model} · {memorySummary(item)} · {skillSummary(item)} · {toolSummary(item)} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
+              {item.model} · 凭据 {item.secret_ref} · {memorySummary(item)} · {skillSummary(item)} · {toolSummary(item)} · {item.limits.vcpus} vCPU · {item.limits.memory_mib} MiB · {item.option_id}
             </option>)}
           </select>
         </label>
@@ -364,7 +404,12 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
           {cursors.length > 1 && <button type="button" disabled={busy || !!pending} onClick={() => void synchronize(cursors.slice(0, -1))}>上一页组合</button>}
           {page.nextCursor && <button type="button" disabled={busy || !!pending} onClick={() => void synchronize([...cursors.slice(-31), page.nextCursor!])}>下一页组合</button>}
         </div>
-        {selected && <OptionFacts option={selected} />}
+        {selected && <>
+          <OptionFacts option={selected} />
+          {published && published.option.secret_ref!==selected.secret_ref &&
+            <p role="status">保存后将使用新的模型凭据。请核对模型端点和其他配置变更。</p>}
+          <button type="button" disabled={busy || !!pending} onClick={()=>void inspect(selected.secret_ref)}>查看所选凭据</button>
+        </>}
       </>}
       <div className="workbench-history-pages">
         <button type="button" disabled={busy || !!pending || !!openJob || !selected || selected.option_id === draft?.option_id}

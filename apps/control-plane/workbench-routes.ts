@@ -37,7 +37,7 @@ import { branchInputs, createBranch, listBranches, readBranch, type BranchReques
 import { deploymentRollout, readDeploymentLifecycle, requireManagedDeployment, createProjectDeployment, listDeploymentProjects, listProjectDeployments, listMcpInstallations } from './workbench-store/deployment-directory.ts';
 import { readDeploymentAdmission, setDeploymentAdmission } from './workbench-store/deployment-admission.ts';
 import {
-  requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
+  manageModelSecret, requestModelCheck, configurationHistory, retireConfigurationOption, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision,
 } from './workbench-store/deployment-configuration.ts';
 import {
   grantFirstPreparation, listFirstPreparationMembers, listPreparationMembers, listPreparations, readPreparation, createPreparation, changePreparation,
@@ -75,6 +75,7 @@ const validatePreset=contractValidator<PublishComparisonPreset>('PublishComparis
 const validateCreateComparison = contractValidator<{draft:ComparisonDraft;snapshot_sha256:string;origin?:ComparisonOrigin}>('CreateComparison');
 const validateRollout = contractValidator<object>('RolloutCommand');
 const validateDraft = contractValidator<{ expected_revision: number; option_id: string }>('DeploymentConfigurationDraft');
+const validateRevokeModelSecret = contractValidator<{expected_revision:string}>('RevokeModelSecret');
 const validateRetirement = contractValidator<{ expected_revision: number; option_id: string }>('RetireConfigurationOption');
 const validatePublish = contractValidator<{ expected_revision: number }>('DeploymentConfigurationPublish');
 const validatePreparationCreate = contractValidator<{ principal_id: string; deployment_revision_id: string }>('CreateManagedPreparation');
@@ -109,6 +110,7 @@ const responseValidators = {
   ManagedPreparationPage: contractValidator('ManagedPreparationPage'),
   ManagedPreparation: contractValidator('ManagedPreparation'),
   DeploymentConfiguration: contractValidator('DeploymentConfiguration'),
+  ModelSecretInfo: contractValidator('ModelSecretInfo'),
   ModelCheck: contractValidator('ModelCheck'),
   ConfigurationHistoryPage: contractValidator('ConfigurationHistoryPage'),
   ConfigurationOptionPage: contractValidator('ConfigurationOptionPage'),
@@ -695,6 +697,19 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
       const change=request.method==='POST'?{key:idempotencyKey(request),body:request.body}:undefined;
       return sendContract(reply,'UsageLimits',await usageLimits(db,scope,change));
+    }
+  });
+  server.route<{Params:RouteParams;Querystring:Record<string,unknown>}>({
+    method:['GET','POST'],url:projectRoute+'/model-secrets/:secretRef',bodyLimit:4096,
+    async handler(request,reply) {
+      const scope=scopeFor(principal(request),request.params);
+      if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+      let change;
+      if (request.method==='POST') {
+        if (!validateRevokeModelSecret(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+        change={key:idempotencyKey(request),revision:request.body.expected_revision};
+      }
+      return sendContract(reply,'ModelSecretInfo',await manageModelSecret(db,scope,identifier(request.params.secretRef),change));
     }
   });
   server.get<{ Params: RouteParams; Querystring: Record<string, unknown> }>(projectRoute + '/budget', async (request, reply) => {

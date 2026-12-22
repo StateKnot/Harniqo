@@ -511,3 +511,32 @@ test('retention changes bind preview, scope, key and body, retain uncertain writ
   assert.deepEqual(await client.retentionSettings(first),{ok:false,error:'invalid_workbench_response'});
   client.close();
 });
+
+test('model reference only sends revision, rejects returned keys, stale edits and wrong scopes',async()=>{
+  const ref=randomUUID(),key=randomUUID(),revision='d'.repeat(64);
+  const info={secret_ref:ref,revision,revoked:false,deployments:1,options:2,templates:1};
+  let calls=0;
+  const client=fixture((url,init)=>{
+    if (url.pathname===projectsPath) return catalog([projectRow(first)]);
+    if (url.pathname===projectPath(first)) return deployments([deploymentRow(firstDeployment)]);
+    assert.equal(url.pathname,`/v1/organizations/${org}/projects/${first}/model-secrets/${ref}`);
+    calls++;
+    if (calls===1) return Response.json({...info,key:'forbidden'});
+    if (calls===2) return Response.json(info);
+    assert.equal(init.method,'POST');
+    assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+    assert.deepEqual(JSON.parse(String(init.body)),{expected_revision:revision});
+    if (calls===3) return Response.json({code:'REVISION_CONFLICT'},{status:409});
+    return Response.json({...info,revoked:true,options:0,deployments:0,templates:0});
+  });
+  await selectManagementPage(client);
+  assert.equal((await client.modelSecret(second,firstDeployment,ref)).ok,false);
+  assert.equal((await client.modelSecret(first,firstDeployment,ref,{key,revision,value:'forbidden'})).ok,false);
+  assert.equal(calls,0);
+  assert.deepEqual(await client.modelSecret(first,firstDeployment,ref),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await client.modelSecret(first,firstDeployment,ref),{ok:true,secret:info});
+  const change=()=>client.modelSecret(first,firstDeployment,ref,{key,revision});
+  assert.deepEqual(await change(),{ok:false,error:'configuration_revision_changed'});
+  const done=await change();
+  assert.ok(done.ok && done.secret.revoked);
+});

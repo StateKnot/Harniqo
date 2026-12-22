@@ -64,7 +64,7 @@ const fixtureRelease:RuntimeRelease={
 let pendingConsent=false;
 let personalGrant:string|null=null;
 const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
-  | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
+  | 'modelSecret' | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
   listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
   changeMcpAuthorization:async(_deployment,_session,id,grant)=>{
@@ -114,9 +114,17 @@ const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 
     if (!head.published) return denied;
     return {ok:true,nextCursor:null,revisions:[
       {...head.published,...metadata,retirement:null},
-      {...head.published,...metadata,option:{...option,model:'older/model',memory_policy:'disabled',skills:[{name:'outline',version:'1.0.0',sha256:'d'.repeat(64)}],tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
+      {...head.published,...metadata,option:{...option,secret_ref:oldRef,model:'older/model',memory_policy:'disabled',skills:[{name:'outline',version:'1.0.0',sha256:'d'.repeat(64)}],tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
         configuration_revision_id:oldConfig,retirement:retired ? {principal_id:projectId,recorded_at:'2026-12-21T08:10:00Z'} : null},
     ]};
+  },
+  modelSecret: async (project,deployment,ref,change)=>{
+    if (project!==projectId || deployment!==deploymentId || ref!==oldRef) throw Error('wrong secret');
+    if (change) {
+      if (!change.key || change.revision!=='c'.repeat(64)) throw Error('wrong revision');
+      revoked=true;
+    }
+    return {ok:true,secret:{secret_ref:ref,revoked,deployments:revoked?0:2,options:revoked?0:3,templates:0,revision:'c'.repeat(64)}};
   },
   retireConfigurationOption: async (project,deployment,id,revision) => {
     if (project!==projectId || deployment!==deploymentId || id!==oldOption || revision!==2) throw Error('wrong retirement');
@@ -162,7 +170,8 @@ const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 
   },
 };
 let retired=false;
-const oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
+let revoked=false;
+const oldRef=crypto.randomUUID(), oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
 Object.defineProperty(window, 'harniqo', { value: api });
 const tree=createRoot(root);
 tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
@@ -208,7 +217,7 @@ async function run() {
   if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
 
   click('查看发布历史');
-  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、产物审批、技能版本或顺序、记忆策略') && textIncludes('已关闭工作区笔记') && textIncludes('outline@1.0.0') && textIncludes(oldRelease));
+  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、凭据、产物审批、技能版本或顺序、记忆策略') && textIncludes('已关闭工作区笔记') && textIncludes('outline@1.0.0') && textIncludes(oldRelease));
   if (Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='弃用此组合').length!==1) throw Error('current option exposed');
   click('弃用此组合');
   await until('inspect retirement scope',()=>textIncludes('确认弃用组合'));
@@ -218,6 +227,17 @@ async function run() {
   await until('confirm retired option',()=>textIncludes('确认弃用组合'));
   click('确认弃用组合');
   await until('retained snapshot',()=>retired && textIncludes('配置组合已弃用') && textIncludes('older/model · 已弃用') && textIncludes(oldConfig));
+  click('查看历史凭据');
+  await until('review all affected deployments',()=>textIncludes('关联 2 个部署、3 个可用组合') && textIncludes(oldRef));
+  click('关闭凭据详情');
+  await until('cancel without revoking',()=>!revoked && !textIncludes('确认永久撤销此引用'));
+  click('查看历史凭据');
+  await until('inspect again',()=>textIncludes('确认永久撤销此引用'));
+  click('确认永久撤销此引用');
+  await until('revoke previous model reference',()=>revoked && textIncludes('已撤销项目模型凭据 '+oldRef));
+  click('查看历史凭据');
+  await until('no repeat action',()=>textIncludes('此引用已永久撤销') && !textIncludes('确认永久撤销此引用'));
+  click('关闭凭据详情');
   click('收起发布历史');
   Array.from(root.querySelectorAll('summary')).find(node => node.textContent === '托管实例')!.click();
   await until('member options', () => !!root.querySelector('option[value="' + member + '"]'));

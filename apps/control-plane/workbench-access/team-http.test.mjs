@@ -102,7 +102,7 @@ test('team API binds authority to the verified identity and a committed project 
     return {organizationId:org,principalId};
   },
     reserveAndEnqueue:async()=>{throw Error('unexpected enqueue');},
-    platform:{platform_id:randomUUID(),platform_epoch:randomUUID(),build_id:'preview',
+    platform:{platform_id:randomUUID(),platform_epoch:seed.profile.platformEpoch,build_id:'preview',
       software_version:'0.1.0',selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0'],
       feature_flags:[],minimum_component_versions:{desktop:'0.1.0',runner:'0.1.0',execution_agent:'0.1.0'}}});
   async function call(actor,body,status=200,key=randomUUID()){
@@ -151,6 +151,78 @@ test('team API binds authority to the verified identity and a committed project 
   const invitation=await call(owner,grant);
   await call(member,{action:'accept',invitation_id:invitation.invitation_id,revision:4});
   assert.deepEqual((await call(member,'projects')).items[0].roles,['operator','approver']);
+  await t.test('managers revoke all bindings of one project reference, never the replacement',async()=>{
+    const ref=randomUUID(),replacement=randomUUID(),dep=seed.profile.deploymentId,dep2=randomUUID();
+    const projectUrl='/v1/organizations/'+org+'/projects/'+project;
+    const url=projectUrl+'/model-secrets/'+ref;
+    await admin.query('INSERT INTO harniqo.deployment_admissions(organization_id,project_id,deployment_id) VALUES($1,$2,$3)',[org,project,dep2]);
+    const install=(deployment,secret)=>admin.query(`INSERT INTO harniqo.deployment_configuration_options
+      (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
+        image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
+      VALUES($1,$2,$3,gen_random_uuid(),$4,$5,gen_random_uuid(),$6,'fixture',gen_random_uuid(),$7,$8,1,512,1024,60,1024)
+      RETURNING option_id`,[org,project,deployment,seed.profile.executionTargetId,seed.profile.harnessReleaseId,
+        'sha256:'+'b'.repeat(64),secret,seed.profile.budgetPolicyId]);
+    const first=(await install(dep,ref)).rows[0].option_id;
+    const next=(await install(dep,replacement)).rows[0].option_id;
+    await resource(member,url,403);
+    await resource(owner,url.replace(project,randomUUID()),403);
+    await resource(owner,url.replace(ref,randomUUID()),404);
+    const initial=await resource(owner,url);
+    await install(dep2,ref);
+    await admin.query(`INSERT INTO harniqo.project_configuration_templates(organization_id,project_id,option_id,snapshot)
+      SELECT organization_id,project_id,option_id,harniqo.configuration_option_snapshot(o)
+      FROM harniqo.deployment_configuration_options o WHERE option_id=$1`,[first]);
+    await resource(owner,url,409,{expected_revision:initial.revision});
+    const view=await resource(owner,url);
+    assert.deepEqual(view,{secret_ref:ref,deployments:2,templates:1,options:2,revoked:false,revision:view.revision});
+    const epoch=seed.profile.platformEpoch,target=seed.profile.executionTargetId;
+    await admin.query(`INSERT INTO harniqo.deployment_preparation_hosts
+      (login_role,organization_id,project_id,execution_target_id,platform_epoch)
+      VALUES('harniqo_provisioner',$1,$2,$3,$4)`,[org,project,target,epoch]);
+    const configuration=projectUrl+'/deployments/'+dep+'/configuration';
+    async function draft(option_id,expected_revision) {
+      const reply=await server.inject({url:configuration+'/draft',method:'PUT',
+        headers:{'x-forwarded-proto':'https',authorization:owner,'idempotency-key':randomUUID()},
+        payload:{option_id,expected_revision}});
+      assert.equal(reply.statusCode,200,reply.body.slice(0,200));
+      assert.equal(reply.json().draft.option_id,option_id);
+    }
+    const provisioner=pool('harniqo_provisioner');
+    t.after(()=>provisioner.end());
+    const claim=async()=>(await provisioner.query('SELECT harniqo.claim_model_check($1,$2,$3,$4,null) AS job',
+      [org,project,target,epoch])).rows[0].job;
+    const authorize=async job=>(await provisioner.query('SELECT harniqo.confirm_model_check($1,$2,null) AS ok',
+      [job.id,job.lease])).rows[0].ok;
+    await draft(first,0);
+    const check={option_id:first,expected_revision:1};
+    await resource(owner,configuration+'/checks',200,check);
+    const oldJob=await claim();
+    assert.equal(oldJob.secretRef,ref);
+    assert.equal(await authorize(oldJob),true);
+    const key=randomUUID(),body={expected_revision:view.revision};
+    await resource(member,url,403,body);
+    await resource(owner,url,400,{...body,key:'forbidden'});
+    const gone=await resource(owner,url,200,body,key);
+    assert.deepEqual(gone,{secret_ref:ref,deployments:0,templates:0,options:0,revoked:true,revision:gone.revision});
+    assert.deepEqual(await resource(owner,url,200,body,key),gone);
+    assert.deepEqual(await resource(owner,url),gone);
+    assert.equal(await authorize(oldJob),false);
+    assert.equal((await resource(owner,configuration)).model_check.status,'expired');
+    assert.equal((await resource(owner,configuration+'/checks',409,check)).code,'CONFIGURATION_UNAVAILABLE');
+    await draft(next,1);
+    await resource(owner,configuration+'/checks',200,{option_id:next,expected_revision:2});
+    const newJob=await claim();
+    assert.equal(newJob.secretRef,replacement);
+    assert.equal(await authorize(newJob),true);
+    await resource(owner,url.replace(ref,replacement),409,body,key);
+    await resource(owner,url,409,body);
+    await assert.rejects(install(dep2,ref),{code:'HQ122'});
+    await assert.rejects(admin.query('UPDATE harniqo.deployment_configuration_options SET enabled=true WHERE option_id=$1',[first]),{code:'HQ122'});
+    await assert.rejects(admin.query('UPDATE harniqo.project_configuration_templates SET enabled=true WHERE option_id=$1',[first]),{code:'HQ122'});
+    const listed=await resource(owner,projectUrl+'/deployments/'+dep+'/configuration/options');
+    assert.deepEqual(listed.options.map(o=>o.option_id),[next]);
+    assert.equal((await resource(owner,url.replace(ref,replacement))).revoked,false);
+  });
   const shared=(await resource(member,tasks)).items[0];
   assert.equal(shared?.id,run,'a project member should see the submitted task');
   assert.equal(shared.shared_by,owner);

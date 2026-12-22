@@ -17,6 +17,7 @@ const listDeploymentConfigurationOptionsChannel: typeof import('../shared/interf
 const saveDeploymentDraftChannel: typeof import('../shared/interface').SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
 const listConfigurationHistoryChannel: typeof import('../shared/interface').LIST_CONFIGURATION_HISTORY_CHANNEL = 'harniqo:list-configuration-history';
 const requestModelCheckChannel: typeof import('../shared/interface').REQUEST_MODEL_CHECK_CHANNEL = 'harniqo:request-model-check';
+const modelSecretChannel: typeof import('../shared/interface').MODEL_SECRET_CHANNEL = 'harniqo:model-secret';
 const retireConfigurationOptionChannel: typeof import('../shared/interface').RETIRE_CONFIGURATION_OPTION_CHANNEL = 'harniqo:retire-configuration-option';
 const publishDeploymentRevisionChannel: typeof import('../shared/interface').PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 const listPreparationMembersChannel: typeof import('../shared/interface').LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';
@@ -122,6 +123,10 @@ const desktop: DesktopInterface = Object.freeze({
   requestModelCheck: async (projectId: string, deploymentId: string, option: string, revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(requestModelCheckChannel, projectId, deploymentId, option, revision, key);
+  },
+  modelSecret: async (projectId:string, deploymentId:string, ref:string, change?:{key:string;revision:string}) => {
+    if (change && !navigator.userActivation.isActive) return {ok:false,error:'user_action_required'} as const;
+    return ipcRenderer.invoke(modelSecretChannel,projectId,deploymentId,ref,change);
   },
   retireConfigurationOption: async (projectId: string, deploymentId: string, option: string, revision: number, key: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;

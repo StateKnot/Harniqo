@@ -98,3 +98,17 @@ export function publishDeploymentRevision(db: Kysely<unknown>, scope: Configurat
   input: { expected_revision: number }) {
   return changeConfiguration(db, scope, deploymentId, key, 'publish', input.expected_revision, null);
 }
+
+type ModelSecretInfo = {
+  secret_ref:string; revoked:boolean; deployments:number; options:number; templates:number; revision:string;
+};
+
+export function manageModelSecret(db: Kysely<unknown>, scope: ProjectPrincipal, ref: string,
+  change?: { key:string; revision:string }) {
+  return inScope(db, scope, async tx => {
+    const { rows } = await sql<{ result: StoreResult<ModelSecretInfo> }>`
+      SELECT harniqo.manage_model_secret(${scope.projectId}::uuid,${ref}::uuid,
+        ${change?.key ?? null},${change?.revision ?? null}) AS result`.execute(tx);
+    return unwrap(rows[0]!.result);
+  });
+}

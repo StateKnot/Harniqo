@@ -18219,6 +18219,56 @@
         "snapshot"
       ],
       "additionalProperties": false
+    },
+    "ModelSecretInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secret_ref",
+        "revoked",
+        "deployments",
+        "options",
+        "templates",
+        "revision"
+      ],
+      "properties": {
+        "secret_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "deployments": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "options": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "templates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "$ref": "#/$defs/Sha256"
+        }
+      }
+    },
+    "RevokeModelSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expected_revision"
+      ],
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/Sha256"
+        }
+      }
     }
   }
 }

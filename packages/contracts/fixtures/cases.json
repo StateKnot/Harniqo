@@ -15822,6 +15822,52 @@
         },
         "object_key": "private"
       }
+    },
+    {
+      "id": "valid-ModelSecretInfo",
+      "schema": "ModelSecretInfo",
+      "valid": true,
+      "instance": {
+        "secret_ref": "00000000-0000-4000-8000-000000000001",
+        "revoked": false,
+        "deployments": 1,
+        "options": 2,
+        "templates": 2,
+        "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "id": "invalid-ModelSecretInfo-key",
+      "schema": "ModelSecretInfo",
+      "valid": false,
+      "instance": {
+        "secret_ref": "00000000-0000-4000-8000-000000000001",
+        "revoked": false,
+        "deployments": 1,
+        "options": 2,
+        "templates": 2,
+        "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "key": "not-allowed"
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
+      "id": "valid-RevokeModelSecret",
+      "schema": "RevokeModelSecret",
+      "valid": true,
+      "instance": {
+        "expected_revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "id": "invalid-RevokeModelSecret-key",
+      "schema": "RevokeModelSecret",
+      "valid": false,
+      "instance": {
+        "expected_revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "key": "not-allowed"
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

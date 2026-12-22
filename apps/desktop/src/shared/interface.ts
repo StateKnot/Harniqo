@@ -140,6 +140,8 @@ export interface DesktopInterface {
   readonly listDeploymentConfigurationOptions: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ options: DeploymentConfigurationOption[]; nextCursor: string | null }>>;
   readonly saveDeploymentDraft: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly listDeploymentConfigurationHistory: (projectId: string, deploymentId: string, cursor?: string) => Promise<WorkspaceResult<{ revisions: ConfigurationPublication[]; nextCursor: string | null }>>;
+  readonly modelSecret: (projectId:string, deploymentId:string, ref:string, change?:{key:string;revision:string}) =>
+    Promise<WorkspaceResult<{secret:ModelSecretInfo}>>;
   readonly retireConfigurationOption: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
   readonly requestModelCheck: (projectId: string, deploymentId: string, optionId: string, revision: number, key: string) => Promise<WorkspaceResult<{ check: ModelCheck }>>;
   readonly publishDeploymentRevision: (projectId: string, deploymentId: string, revision: number, key: string) => Promise<WorkspaceResult<{ configuration: DeploymentConfiguration }>>;
@@ -570,6 +572,10 @@ export const LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL = 'harniqo:list-deplo
 export const SAVE_DEPLOYMENT_DRAFT_CHANNEL = 'harniqo:save-deployment-draft';
 export const LIST_CONFIGURATION_HISTORY_CHANNEL = 'harniqo:list-configuration-history';
 export const REQUEST_MODEL_CHECK_CHANNEL = 'harniqo:request-model-check';
+export type ModelSecretInfo = {
+  secret_ref:string; revoked:boolean; deployments:number; options:number; templates:number; revision:string;
+};
+export const MODEL_SECRET_CHANNEL = 'harniqo:model-secret';
 export const RETIRE_CONFIGURATION_OPTION_CHANNEL = 'harniqo:retire-configuration-option';
 export const PUBLISH_DEPLOYMENT_REVISION_CHANNEL = 'harniqo:publish-deployment-revision';
 export const LIST_PREPARATION_MEMBERS_CHANNEL = 'harniqo:list-preparation-members';

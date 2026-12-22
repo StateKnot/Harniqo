@@ -1031,6 +1031,7 @@ export class DesktopWorkbench {
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('preparation_conflict');
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
+      if (problem.code==='REVISION_CONFLICT' && path.includes('/model-secrets/')) throw new WorkbenchError('configuration_revision_changed');
       if (response.status === 409 && /\/configuration\//u.test(path)) {
         if (problem.code === 'MODEL_CHECK_REQUIRED') throw new WorkbenchError('model_check_required');
         if (problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('configuration_revision_changed');
@@ -1263,14 +1264,14 @@ export class DesktopWorkbench {
   }
 
   private withManagedDeployment<T>(projectId: unknown, deploymentId: unknown,
-    operation: (path: string, id: string) => Promise<T>): Promise<WorkspaceResult<T>> {
+    operation: (path: string, id: string, scope:string) => Promise<T>): Promise<WorkspaceResult<T>> {
     return this.result(async () => {
       if (typeof projectId !== 'string' || !uuid.test(projectId) || typeof deploymentId !== 'string' || !uuid.test(deploymentId)) {
         throw new WorkbenchError('invalid_workbench_input');
       }
       const { scope, grants } = this.admissionContext(deploymentId, projectId);
       try {
-        const result = await operation(`${scope}/deployments/${deploymentId}`, deploymentId);
+        const result = await operation(`${scope}/deployments/${deploymentId}`, deploymentId, scope);
         const current = this.admissionContext(deploymentId, projectId);
         if (current.grants !== grants || current.scope !== scope) throw new WorkbenchError('deployment_changed');
         return result;
@@ -1352,6 +1353,30 @@ export class DesktopWorkbench {
       if (new Set(ids).size !== ids.length || ids.some(value => value === cursor)
         || (nextCursor && nextCursor !== ids.at(-1))) throw new WorkbenchError('invalid_workbench_response');
       return { revisions, nextCursor };
+    });
+  }
+
+  modelSecret(projectId:unknown,deploymentId:unknown,ref:unknown,change?:unknown) {
+    return this.withManagedDeployment(projectId,deploymentId,async (_path,_id,scope)=>{
+      if (typeof ref!=='string' || !uuid.test(ref)) throw new WorkbenchError('invalid_workbench_input');
+      let init;
+      if (change!==undefined) {
+        const command=object(change);
+        if (Object.keys(command).length!==2 || typeof command.key!=='string' || !uuid.test(command.key)
+          || typeof command.revision!=='string' || !/^[a-f0-9]{64}$/u.test(command.revision))
+          throw new WorkbenchError('invalid_workbench_input');
+        init={method:'POST',headers:{'idempotency-key':command.key,'content-type':'application/json'},
+          body:JSON.stringify({expected_revision:command.revision})};
+      }
+      const row=object(await this.request(scope+'/model-secrets/'+ref,200,init));
+      if (Object.keys(row).length!==6 || row.secret_ref!==ref || typeof row.revoked!=='boolean' || (init && !row.revoked))
+        throw new WorkbenchError('invalid_workbench_response');
+      const options=configurationNumber(row.options,0),templates=configurationNumber(row.templates,0);
+      const deployments=configurationNumber(row.deployments,0,options);
+      if ((row.revoked && (options || templates)) || !!deployments!==!!options)
+        throw new WorkbenchError('invalid_workbench_response');
+      return {secret:{secret_ref:ref,revoked:row.revoked,deployments,options,templates,
+        revision:configurationText(row.revision,/^[a-f0-9]{64}$/u)}};
     });
   }
 
