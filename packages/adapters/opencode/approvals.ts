@@ -9,6 +9,13 @@ type Reply={info:Json;parts:Json[]};
 type Pending={id:string;prompt:HermesApproval;fingerprint:string};
 const attempt=(id:string)=>id.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u,'$1-$2-$3-$4-$5');
 
+function fingerprint(turn:string,call:Json,pattern:string,parameters:string) {
+  return hash(JSON.stringify([turn,call.sessionID,call.messageID,call.callID,pattern,parameters]));
+}
+function parameters(attemptId:string,filename:string,mediaType:string,byteSize:number,contentSha256:string) {
+  return hash(JSON.stringify([attemptId,filename,mediaType,byteSize,contentSha256]));
+}
+
 export class OutputApprovals {
   readonly #db:DatabaseSync;
   readonly #server:OpenCodeServer;
@@ -40,7 +47,7 @@ export class OutputApprovals {
     if (typeof args.filePath!=='string' || ![relative+filename,'./'+relative+filename,meta.filepath].includes(args.filePath)
       || !isDeepStrictEqual(request.patterns,[pattern]) || /[*?\[\]{}]/u.test(filename) || Buffer.byteLength(filename)>255) return;
     const mediaType='application/octet-stream',byteSize=Buffer.byteLength(args.content),contentSha256=hash(args.content);
-    const parametersSha256=hash(JSON.stringify([attemptId,filename,mediaType,byteSize,contentSha256]));
+    const parametersSha256=parameters(attemptId,filename,mediaType,byteSize,contentSha256);
     const prompt={attemptId,filename,mediaType,byteSize,contentSha256,parametersSha256,generation:1,promptId:hash(id).slice(0,32)};
     if (!validOutputApproval(prompt)) return;
     const directory=join(this.#directory,relative.slice(0,-1));
@@ -50,7 +57,7 @@ export class OutputApprovals {
       if (error.code!=='ENOENT') throw error;
       return undefined;
     })) return;
-    return {id,prompt,fingerprint:hash(JSON.stringify([turn,request.sessionID,tool.messageID,tool.callID,pattern,parametersSha256]))};
+    return {id,prompt,fingerprint:fingerprint(turn,call,pattern,parametersSha256)};
   }
 
   async pending(turn:string,session:string,replies:Reply[],signal:AbortSignal) {
@@ -93,9 +100,26 @@ export class OutputApprovals {
     return {resolved:true as const};
   }
 
+  // After reject, OpenCode 1.19.5 can end on tool-calls without a final
+  // text reply. Match the exact acknowledged denial, including tool input.
+  deniedWrite(turn:string,last:Reply) {
+    const tools=last.parts.filter(p=>p.type==='tool');
+    const call=tools[0];
+    if (tools.length!==1 || !call || call.tool!=='write' || object(call.state).status!=='error') return false;
+    const {filePath,content}=object(object(call.state).input??{});
+    if (typeof filePath!=='string' || typeof content!=='string' || !content.isWellFormed()) return false;
+    const filename=filePath.slice(filePath.lastIndexOf('/')+1);
+    const relative='harniqo-run-'+attempt(turn)+'/outputs/'+filename;
+    if (![relative,'./'+relative,workspace+'/'+relative].includes(filePath)) return false;
+    const digest=parameters(attempt(turn),filename,'application/octet-stream',Buffer.byteLength(content),hash(content));
+    return !!this.#db.prepare(`SELECT 1 FROM output_requests WHERE turn=? AND fingerprint IN (?,?)
+      AND decision='deny' AND received=1`).get(turn,fingerprint(turn,call,relative,digest),
+        fingerprint(turn,call,workspace.slice(1)+'/'+relative,digest));
+  }
+
   approvedFile(attemptId:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
-    const parameters=hash(JSON.stringify([attemptId,file.filename,file.mediaType,file.byteSize,file.sha256]));
+    const digest=parameters(attemptId,file.filename,file.mediaType,file.byteSize,file.sha256);
     return !!this.#db.prepare(`SELECT 1 FROM output_requests WHERE turn=? AND filename=? AND parameters=?
-      AND decision='allow' AND received=1`).get('run_'+attemptId.replaceAll('-',''),file.filename,parameters);
+      AND decision='allow' AND received=1`).get('run_'+attemptId.replaceAll('-',''),file.filename,digest);
   }
 }

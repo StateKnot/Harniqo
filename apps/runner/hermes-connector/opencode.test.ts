@@ -126,6 +126,52 @@ test('approval binds the exact Attempt, path, tool, bytes and decision across re
   assert.equal(restarted.approvedFile(input.idempotencyKey,{...file,sha256:'0'.repeat(64)}),false);
 });
 
+test('only a confirmed denial matching the final failed write releases an idle session',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  const state=server.requestWrite(relative+'result.txt','输出');
+  const pending=await client.inspect(id,server.id);
+  assert.ok(pending.status==='waiting_for_approval' && pending.approval);
+  await client.respondApproval(id,server.id,pending.approval,'deny',Date.now()+5000,signal);
+  const restarted=open();
+  const message=server.messages.at(-1)!;
+  const part=message.parts[0]!;
+  Object.assign(state,{status:'error',time:{...state.time,end:Date.now()}});
+  Object.assign(message.info,{finish:'tool-calls',time:{completed:Date.now()}});
+  const status=async()=> (await restarted.inspect(id,server.id)).status;
+  assert.equal(await status(),'running');
+  server.active=false;
+  state.input.content='different';
+  assert.equal(await status(),'unknown');
+  state.input.content='输出';
+  const call=part.callID;
+  part.callID='other';
+  assert.equal(await status(),'unknown');
+  part.callID=call;
+  assert.equal(await status(),'failed');
+  assert.equal((await open().attach(server.id)).nativeSessionId,server.id);
+  assert.deepEqual(server.decisions,['reject']);
+});
+
+test('a lost denial receipt cannot turn an idle tool error into a confirmed outcome',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  const state=server.requestWrite(relative+'result.txt','内容');
+  const pending=await client.inspect(id,server.id);
+  assert.ok(pending.status==='waiting_for_approval' && pending.approval);
+  server.loseApproval=true;
+  await assert.rejects(client.respondApproval(id,server.id,pending.approval,'deny',Date.now()+5000,signal));
+  Object.assign(state,{status:'error',time:{...state.time,end:Date.now()}});
+  Object.assign(server.messages.at(-1)!.info,{finish:'tool-calls',time:{completed:Date.now()}});
+  server.active=false;
+  const restarted=open();
+  assert.equal((await restarted.inspect(id,server.id)).status,'unknown');
+  await assert.rejects(restarted.attach(server.id),/opencode_history_changed/);
+  assert.deepEqual(server.decisions,['reject']);
+});
+
 for (const path of ['other.txt','../other.txt','*.txt','nested/file','edit.txt']) {
   test('unsupported write is rejected and attributed to the Attempt: '+path,async t=>{
     const {api,server,signal,input,open,relative}=await fixture(t,true);

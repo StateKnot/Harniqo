@@ -257,10 +257,14 @@ export class OpenCodeAdapter {
       }
       return this.#save({...identity,status:last.info.error && object(last.info.error).name==='MessageAbortedError'?'cancelled':'failed'});
     }
-    if (last.info.finish!=='stop' || assistants.some(m=>{
+    if (assistants.some(m=>{
       const completed=object(m.time).completed;
       return typeof completed!=='number' || !Number.isSafeInteger(completed) || completed<=0;
     })) return {...identity,status:'unknown'};
+    if (last.info.finish==='tool-calls' && this.#approvals?.deniedWrite(id,last)) {
+      return this.#save({...identity,status:'failed'});
+    }
+    if (last.info.finish!=='stop') return {...identity,status:'unknown'};
     const output=visible(last.parts);
     if (!output.trim() || !output.isWellFormed() || output.includes('\0') || Buffer.byteLength(output)>262144) {
       return this.#save({...identity,status:'failed'});

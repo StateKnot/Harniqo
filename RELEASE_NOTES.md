@@ -17,7 +17,7 @@ Linux amd64 执行环境。模型列为计划核对的目标，正式支持精�
 ## 镜像与限制
 
 - **hermes** 安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。 镜像 `sha256:75bb26db4828c79a92565bcf00b61ea40d4da35d807007f50a9f91fe7ffb7e52`。 Adapter 源码 SHA-256 `dbc281d78abb5e0fda723a3aff3ab7936f10c377f7995d6e3d314b2a38b54378`。
-- **opencode** 专用服务。文件输出需另行审批，分支与强停止未开放。 镜像 `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c`。 Adapter 源码 SHA-256 `cac07fa23bdba7f625f623776beefc64799cd1f2b509637e0f4fbc7abb2ed877`。
+- **opencode** 专用服务。文件输出需另行审批，分支与强停止未开放。 镜像 `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c`。 Adapter 源码 SHA-256 `c113a4817a91ec73cb2b2f5b14a7ea7cd47694d3ccf6cd1eb884363cd65a24d8`。
 - **openclaw** 固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。 镜像 `sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad`。 Adapter 源码 SHA-256 `893ecd66ad5fe6596db9b3420f66af7b4b42000a245244c0f18259dbba2ec22f`。
 - **octop** 完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。 镜像 `sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7`。 Adapter 源码 SHA-256 `9bde9ab7d8f51a3bb498211187d154b4477bcadcde9a6321fa3da6a4038539f8`。
 - **octop-harness** 独立 SDK 与 SQLite 历史实验。无完整服务授权结论。 镜像 `sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7523b62a409831e912a73d5`。

@@ -32,3 +32,27 @@ node scripts/qualification/runtime_runs.mjs "$origin" "$plan" > "$private/run-ch
 ```
 
 The tool only issues GET requests. It verifies project, release, session, output, history and contiguous events under the same assertions as the four [CI fixture integrations](../../.github/workflows/runtime-matrix.yml). A failed target does not skip the remaining targets. A nonzero exit requires investigation. A successful read cannot prove model identity, absence of duplicate external effects or physical stop. Retain independent evidence for those cases. Review the complete evidence before producing the [release matrix](../../deploy/workbench/runtime-catalog.md#multi-harness-release-matrix).
+
+## Offline OpenCode adapter regression (M4-03)
+
+Run on a Docker host with Linux amd64 support, Python 3.11+ and the offline
+Debian filesystem used by [the file recovery check](../../docs/operations/m102-paired-files-2026-12-23.json).
+Use the OpenCode 1.19.5 baseline npm archive pinned by `prepare_opencode.py`
+and the Node archive pinned by `deploy/private/bundle.py`. The command checks
+both archives locally. It never pulls images or uses model credentials.
+
+```sh
+df -h .
+python3 -I -B scripts/qualification/opencode_native.py \
+  --package .state/qualification/opencode/opencode-linux-x64-baseline-1.19.5.tgz \
+  --node images/toolchains/node/v24.22.1/node-v24.22.1-linux-x64.tar.xz
+```
+
+For a locally cached official image use
+`--image postgres@sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28`.
+Only Node and OpenCode run. Container loopback ports 10075–10077 have no
+host mapping. The adapter must recover a dropped prompt acknowledgement
+without resubmitting, retain context and event cursors, handle both decisions
+on a native write, continue after denial and stop only the active request.
+The model stream is scripted. Keep this diagnostic separate from the release
+matrix, target model, production image, VM and installed desktop evidence.
