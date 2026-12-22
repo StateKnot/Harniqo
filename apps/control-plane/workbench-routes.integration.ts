@@ -26,6 +26,7 @@ import { loadWorkbench } from './workbench-runtime.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
+import { verifyConnectionScope } from './workbench-store/connection-scope.integration.ts';
 import { verifyTrialReviews } from './workbench-store/trial-reviews.integration.ts';
 import { verifySupervisorHttp } from './runner-registration/supervisor-http.integration.ts';
 import { verifyManagedPreparationHttp } from './workbench-worker/preparation-http.integration.ts';
@@ -45,8 +46,8 @@ const audience = 'harniqo-workbench';
 const desktopClientId = 'harniqo-desktop';
 const liveCredentials = process.env.HARNIQO_LIVE_HERMES_CREDENTIAL_DIRECTORY;
 
-function database(url: URL) {
-  return new Kysely<unknown>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url.href, max: 2 }) }) });
+function database(url: URL, max = 2) {
+  return new Kysely<unknown>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url.href, max }) }) });
 }
 
 async function removeDisposableRuntime(directory: string): Promise<void> {
@@ -720,6 +721,14 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.ok(receipt.run_id);
     if (!liveCredentials) {
       assert.deepEqual(receipt, recovered);
+      const pooled = database(runtimeUrl, 1);
+      try {
+        await verifyConnectionScope(pooled, receipt.run_id, { organizationId, projectId, principalId },
+          { organizationId: foreignOrg, projectId, principalId: foreignMember },
+          { organizationId, projectId: siblingProject, principalId: siblingMember });
+      } finally {
+        await pooled.destroy();
+      }
       const conflict = await http(sessionPath + '/runs', bearer, { ...submission, prompt: 'different instruction' }, key);
       assert.equal(conflict.status, 409);
       assert.partialDeepStrictEqual(await conflict.json(), { code: 'IDEMPOTENCY_CONFLICT' });
