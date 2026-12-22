@@ -67,6 +67,8 @@ python3 -I -B deploy/saas/fleet.py "$INVENTORY" --inputs "$INPUTS" --output "$RE
 
 有成员 MCP 授权时在 site 增加 mcp 对象。gatewayIPs 是执行端工具和授权端点地址，consentIPs 是控制端授权服务地址，projections 仅列 `<secret UUID>.<版本>.json` 文件名。将不含令牌的授权投影与最小权限 openbao.json 放入 api 目录。执行计划增加绝对 mcpDirectory，指向网关账号独占、末级名为 mcp 的授权目录。网关使用单独的 OpenBao 授权和[已批准的工具绑定](../workbench/README.md)。不得在 API 和网关间混用令牌。
 
+服务型 MCP 使用[按版本绑定的 OpenBao 凭据](../private/README.md#服务型-mcp-凭据)。把工具地址加入 gatewayIPs，在网关账号的 mcpDirectory 放置绑定文件和该节点独有的 gateway.pem、gateway.key。安装检查使用另一套证书。两端各自经本机受限转发访问 OpenBao，地址为 https://localhost 加站点选定端口（10000 至 10100，排除 10023）。服务绑定文件和私钥均不放入 API 目录或 projections 清单。迁移旧路由后移除网关明文令牌。
+
 ## 4. 扩缩容
 
 先在清单加入新主机，重新计算所有故障域。先配置凭据、入口来源和 Broker 验证清单，再加入 API 后端、启用 Worker 或发布新执行目标。新增 Worker 会参与现有持久队列，不需要复制任务。缩容时先对移除后的清单重算余量。按入口、控制、调度、执行分批排空，确认凭据轮换、订阅重连和停止回执。清理完成前保留旧 Broker 验证密钥和原平台代次。失联中的 VM 继续占用资源，不能因备用主机上线而在新主机上强制恢复同一写入会话。

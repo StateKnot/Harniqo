@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { memberToken, revokeMemberTokens, storeMemberCode } from './mcp-oauth.ts';
 import { mcpDigest } from './mcp.ts';
 import { after, before, test } from 'node:test';
@@ -21,13 +21,25 @@ let folder: string;
 let ca: Buffer;
 let keyBytes: Buffer;
 const port = 10040;
+let serviceReads=0;
+let serviceKey='test-only';
+let serviceAccess:{scope:string;digest:string;binding:string;singleUse?:string};
+function serviceGrant(route:{organization_id:string;project_id:string;endpoint_ref:string;secret_ref:string;secret_version:number}) {
+  const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex');
+  const fingerprint=hash(new X509Certificate(ca).raw);
+  const scope='secret/data/harniqo/mcp-services/'+[route.organization_id,route.project_id,route.endpoint_ref,
+    route.secret_ref,route.secret_version].join('/');
+  const binding=hash(scope+'/'+fingerprint);
+  serviceAccess={scope,digest:mcpDigest(route),binding};
+  return {kind:'harniqo.openbao.mcp-service.v1',fingerprint,binding,ca:ca.toString(),origin:'https://localhost:'+port};
+}
 const secretVersions = new Map<string,{version:number;value:any}>();
 const personalPolicy=()=>({client_id:'desktop',authorization_endpoint:'https://localhost:'+port+'/authorize',
   revocation_endpoint:'https://localhost:'+port+'/revoke',token_endpoint:'https://localhost:'+port+'/token',scopes:['reports.read'],ca:ca.toString(),private_addresses:['127.0.0.1','::1']});
 const sockets = new Set<Duplex>();
 const seen: { method: string | undefined; path: string | undefined; body: Buffer; headers: IncomingHttpHeaders; socket: Duplex }[] = [];
 let server: ReturnType<typeof createServer>;
-const operations: Route['operations'] = ['/ok', '/error', '/sse', '/redirect', '/large', '/chunked-large', '/idle', '/stream-idle', '/upgrade']
+const operations: Route['operations'] = ['/ok', '/error', '/sse', '/echo-header', '/echo-body', '/echo-encoded', '/redirect', '/large', '/chunked-large', '/idle', '/stream-idle', '/upgrade']
   .flatMap(path => [{ method: 'GET' as const, path }, { method: 'POST' as const, path }]);
 
 before(async () => {
@@ -39,10 +51,31 @@ before(async () => {
   await chmod(key, 0o600); await chmod(cert, 0o600);
   ca = await readFile(cert);
   keyBytes = await readFile(key);
+  await writeFile(join(folder,'gateway.pem'),ca,{mode:0o600});
+  await writeFile(join(folder,'gateway.key'),keyBytes,{mode:0o600});
   server = createServer({ key: keyBytes, cert: ca }, (request, response) => {
     const parts: Buffer[] = [];
     request.on('data', chunk => parts.push(Buffer.from(chunk)));
     request.on('end', () => {
+      if (request.url==='/v1/auth/harniqo-gateway/login') {
+        assert.equal(JSON.parse(Buffer.concat(parts).toString()).name,serviceAccess.binding);
+        serviceAccess.singleUse=randomUUID();
+        response.setHeader('content-type','application/json');
+        response.end(JSON.stringify({auth:{client_token:serviceAccess.singleUse,lease_duration:60,
+          policies:['harniqo-mcp-service-'+createHash('sha256').update(serviceAccess.scope).digest('hex')]}}));
+        return;
+      }
+      if (request.url?.startsWith('/v1/secret/data/harniqo/mcp-services/')) {
+        assert.equal(request.method,'GET');
+        assert.equal(request.url,'/v1/'+serviceAccess.scope);
+        assert.ok(serviceAccess.singleUse);
+        assert.equal(request.headers.authorization,'Bearer '+serviceAccess.singleUse);
+        delete serviceAccess.singleUse;
+        serviceReads++;
+        response.setHeader('content-type','application/json');
+        response.end(JSON.stringify({data:{metadata:{version:1},data:{route_sha256:serviceAccess.digest,key:serviceKey}}}));
+        return;
+      }
       seen.push({ method: request.method, path: request.url, body: Buffer.concat(parts), headers: request.headers, socket: request.socket });
       if (request.url?.startsWith('/v1/secret/data/harniqo/mcp/')) {
         if(request.headers.authorization!=='Bearer store-only'){response.writeHead(403);response.end();return;}
@@ -87,6 +120,19 @@ before(async () => {
           response.writeHead(200,{'content-type':'application/json'});
           response.end(reply({content:[{type:'text',text:'found'}],_meta:{private:'ignored'}}));
         } else { response.writeHead(400); response.end(); }
+        return;
+      }
+      if (request.url?.startsWith('/echo-')) {
+        const key=request.headers.authorization?.slice(7) ?? String(request.headers['x-api-key'] ?? request.headers['api-key']);
+        if (request.url==='/echo-header') response.writeHead(401,{'x-debug-context':'input='+key});
+        else if (request.url==='/echo-encoded') response.writeHead(200,{'content-encoding':'gzip'});
+        else {
+          response.writeHead(429,{'content-type':'application/json'});
+          response.write('{"message":"upstream rejected '+key.slice(0,5));
+          setTimeout(()=>response.end(key.slice(5)+'"}'),15);
+          return;
+        }
+        response.end('hidden');
         return;
       }
       if (request.url === '/redirect') { response.writeHead(302, { location: 'https://elsewhere.invalid/ok' }); response.end('redirect'); }
@@ -151,6 +197,28 @@ test('real TLS preserves exact request/SSE bytes, hostname and fresh provider cr
   assert.equal(seen.at(-1)?.headers.authorization, 'Bearer version-2'); assert.notEqual(seen.at(-1)?.socket, socket);
   assert.equal(second.headers['mcp-session-id'], undefined);
   assert.equal(second.body.writableFinished, true);
+});
+
+test('upstream credentials cannot be echoed into downstream headers, split error streams or receipts', async () => {
+  for (const header of ['authorization','x-api-key','api-key']) {
+    const key='fixture-only-value';
+    const client=transport({}, {getSecret:async()=>({[header]:header==='authorization'?'Bearer '+key:key})});
+    for (const path of ['/echo-header','/echo-body','/echo-encoded']) {
+      const sink=destination();
+      await assert.rejects(client.exchange(input(path),sink),error=>{
+        assert.ok(error instanceof EgressTransportError);
+        assert.equal(error.code,path==='/echo-encoded'?'response_encoding_rejected':'response_credential_rejected');
+        assert.ok(!JSON.stringify(error).includes(key));
+        return true;
+      });
+      assert.ok(!JSON.stringify(sink.headers).includes(key));
+      assert.ok(!Buffer.concat(sink.chunks).includes(key.slice(0,5)));
+    }
+    const safe=destination();
+    const payload=Buffer.from('a harmless near match fixture-only-valu');
+    await client.exchange(input('/ok',payload),safe);
+    assert.deepEqual(Buffer.concat(safe.chunks),payload);
+  }
 });
 
 test('request operation/body/header rejection happens before DNS or provider access', async () => {
@@ -514,19 +582,22 @@ test('guest revocation terminates an active TLS stream and rejects the old permi
 test('MCP installation rechecks scoped credentials, paged descriptors and server identity over pinned TLS', async () => {
   const { verifyInstallation } = await import(new URL('../../deploy/workbench/mcp.mjs',import.meta.url).href);
   const org=randomUUID(), project=randomUUID();
-  const binding={organization_id:org, project_id:project, endpoint_ref:randomUUID(), secret_ref:randomUUID(),
-    secret_version:1, url:'https://localhost:'+port+'/mcp', ca:ca.toString(), private_addresses:['127.0.0.1','::1'], token:'test-only'};
-  const spec={name:'reports',version:'1.0.0',credential_file:'private',skills:[]};
+  const route={organization_id:org, project_id:project, endpoint_ref:randomUUID(), secret_ref:randomUUID(),
+    secret_version:1, url:'https://localhost:'+port+'/mcp', ca:ca.toString(), private_addresses:['127.0.0.1','::1']};
+  const binding={...route,grant:serviceGrant(route)};
+  const spec={name:'reports',version:'1.0.0',credential_file:join(await realpath(folder),'service.json'),skills:[]};
   let valid=true;
-  const inspect=(specification:object, credential=binding, preview=false) =>
+  const inspect=(specification:object, credential:typeof route & {grant?:object;token?:string;oauth?:object}=binding, preview=false) =>
     verifyInstallation(org,project,'spec',async (file:string) => JSON.stringify(file==='spec' ? specification : credential),preview,
       async (...scope:unknown[])=>{
         assert.deepEqual(scope,[org,project,binding.secret_ref,credential.secret_version]);
         return valid;
       });
   const start=seen.length;
+  const reads=serviceReads;
   valid=false;
-  await assert.rejects(inspect(spec,binding,true));
+  await assert.rejects(inspect(spec,binding,true),/mcp_grant_unavailable/);
+  assert.equal(serviceReads,reads);
   assert.equal(seen.length,start);
   valid=true;
   const preview=await inspect(spec,binding,true);
@@ -544,7 +615,7 @@ test('MCP installation rechecks scoped credentials, paged descriptors and server
     assert.equal(r.headers['mcp-session-id'],i%4 ? 'local-session' : undefined);
     assert.equal(r.headers.accept,'application/json, text/event-stream');
   }
-  const personal={...binding,oauth:personalPolicy()};
+  const personal={...route,token:'test-only',oauth:personalPolicy()};
   const delegated=await inspect(spec,personal,true);
   assert.deepEqual(seen.slice(start+8).map(r=>JSON.parse(r.body.toString()).method),handshake);
   const afterPreview=seen.length;
@@ -558,7 +629,13 @@ test('MCP installation rechecks scoped credentials, paged descriptors and server
   await assert.rejects(inspect(approved,{...binding,secret_version:2}),/MCP_ROUTE_CHANGED/);
   await assert.rejects(inspect({...approved,tools:[pin,pin]}),/INVALID_MCP_TOOL_PINS/);
   assert.equal(seen.length,afterPreview);
-  await assert.rejects(inspect(approved,{...binding,token:'invalid'}),/MCP_CREDENTIAL_REJECTED/);
+  await assert.rejects(inspect(approved,{...binding,token:'invalid'}),/MCP_ROUTE_UNAVAILABLE/);
+  await assert.rejects(inspect(approved,{...route,token:'test-only'}),/MCP_ROUTE_UNAVAILABLE/);
+  await assert.rejects(inspect(spec,{...binding,url:binding.url+'-other'},true),/mcp_grant_unavailable/);
+  assert.equal(seen.length,afterPreview);
+  serviceKey='invalid';
+  try { await assert.rejects(inspect(approved),/MCP_CREDENTIAL_REJECTED/); }
+  finally { serviceKey='test-only'; }
   await assert.rejects(inspect({...approved,version:'1.1.0'}),/MCP_SERVER_MISMATCH/);
   await assert.rejects(inspect({...approved,tools:[{...pin,sha256:'f'.repeat(64)}]}),/MCP_TOOL_CHANGED/);
 });
@@ -576,7 +653,9 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   const binding={organization_id:org,project_id:project,endpoint_ref:randomUUID(),secret_ref:randomUUID(),secret_version:1,
     url:'https://localhost:'+port+'/mcp',ca:ca.toString(),private_addresses:['127.0.0.1','::1']};
   const path=join(dir,binding.secret_ref+'.1.json');
-  await writeFile(path,JSON.stringify({...binding,token:'test-only'}),{mode:0o600});
+  const projection={...binding,grant:serviceGrant(binding)};
+  await writeFile(path,JSON.stringify(projection),{mode:0o600});
+  const reads=serviceReads;
   const tool={name:'lookup',description:'private tool text',inputSchema:{type:'object'}};
   const spec={name:'reports',version:'1.0.0',protocol:'2025-11-25',route_sha256:mcpDigest(binding),
     endpoint_ref:binding.endpoint_ref,secret_ref:binding.secret_ref,secret_version:1,tools:[{name:tool.name,sha256:mcpDigest(tool)}]};
@@ -599,6 +678,13 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   for(const invalid of [{tool:'export'},{installation_id:randomUUID()},{url:'https://other.invalid'}]) assert.equal((await send(invalid)).status,403);
   assert.equal((await send({},'a'.repeat(64))).status,403);
   assert.equal(steps.size,0);
+  assert.equal(serviceReads,reads);
+  await writeFile(path,JSON.stringify({...binding,token:'test-only'}));
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  await writeFile(path,JSON.stringify({...projection,token:'test-only'}));
+  assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
+  assert.equal(serviceReads,reads);
+  await writeFile(path,JSON.stringify(projection));
   const info=await send({action:'describe',arguments:undefined});
   assert.deepEqual(JSON.parse(info.body.toString()),tool);
   const step_id=randomUUID();
@@ -608,6 +694,7 @@ test('managed MCP uses a fresh Attempt grant, checks tool digest and revocation,
   assert.equal(calls()[0]!.headers.authorization,'Bearer test-only');
   assert.deepEqual(JSON.parse(calls()[0]!.body.toString()).params,{name:'lookup',arguments:{n:1}});
   assert.equal((await send({step_id})).status,403);
+  assert.equal(serviceReads,reads+2); // One grant for each admitted operation, none on replay.
   revokeAfter=seen.length+4; // Just after the last page of discovery.
   assert.equal(JSON.parse((await send()).body.toString()).error,'mcp_unavailable');
   assert.equal(calls().length,1);

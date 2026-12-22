@@ -1,3 +1,4 @@
+import { mcpServiceToken } from '../../apps/control-plane/provider-token.ts';
 import { validatePolicy } from '../../apps/model-egress/mcp-oauth.ts';
 import { inspectMcp, mcpDigest } from '../../apps/model-egress/mcp.ts';
 
@@ -35,22 +36,26 @@ export async function verifyInstallation(org, project, source, privateText, prev
   const file = JSON.parse(await privateText(spec.credential_file,65536));
   const personal = Object.hasOwn(file,'oauth');
   if (personal) validatePolicy(file.oauth);
-  if (!exact(file,[...(personal ? ['oauth'] : []),'organization_id','project_id','endpoint_ref','secret_ref','secret_version','url','private_addresses','ca','token'])
+  if (!exact(file,[...(personal ? ['oauth','token'] : ['grant']),'organization_id','project_id','endpoint_ref','secret_ref','secret_version','url','private_addresses','ca'])
     || file.organization_id !== org || file.project_id !== project || !matches(file.endpoint_ref,uuid)
     || !matches(file.secret_ref,uuid) || !Number.isSafeInteger(file.secret_version) || file.secret_version < 1
     || !Array.isArray(file.private_addresses) || !(file.ca === null || matches(file.ca,/^-----BEGIN CERTIFICATE-----/u))
     || !matches(file.url,/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-zA-Z0-9_./~-]*$/u)
-    || typeof file.token !== 'string') throw Error('MCP_ROUTE_UNAVAILABLE');
+    || (personal && typeof file.token !== 'string')) throw Error('MCP_ROUTE_UNAVAILABLE');
   const url = new URL(file.url);
   if (url.href !== file.url || url.pathname.includes('//')) throw Error('INVALID_MCP_ENDPOINT');
-  const {token, ...binding} = file;
+  const {token:discoveryToken,grant,...binding} = file;
   const route_sha256 = mcpDigest(binding);
   if (!preview && spec.route_sha256 !== route_sha256) throw Error('MCP_ROUTE_CHANGED');
   const { name, version, skills } = spec;
   const { endpoint_ref, secret_ref, secret_version } = file;
+  const allowed=()=>current(org,project,secret_ref,secret_version);
+  const signal=AbortSignal.timeout(25000);
+  const token=personal ? discoveryToken : await mcpServiceToken(spec.credential_file,grant,binding,allowed,signal);
   const observed = await inspectMcp({ id:endpoint_ref, secretRef:secret_ref, origin:url.origin, path:url.pathname,
     privateAddressExceptions:file.private_addresses, ...(file.ca ? {ca:file.ca} : {}),
-    current:() => current(org,project,secret_ref,secret_version), token:async () => token }, { name, version });
+    current:allowed, token:async () => token }, { name, version },signal);
+  if (JSON.stringify(observed).includes(token)) throw Error('MCP_INVALID_REPLY');
   if (!preview && spec.tools.some(t => !observed.tools.some(o => t.name === o.name && t.sha256 === o.sha256))) {
     throw Error('MCP_TOOL_CHANGED');
   }

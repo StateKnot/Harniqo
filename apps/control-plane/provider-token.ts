@@ -2,6 +2,7 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { request } from 'node:https';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
+import { mcpDigest } from '../model-egress/mcp.ts';
 import { UpstreamTransport } from '../model-egress/transport.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
 
@@ -42,10 +43,60 @@ async function login(file:string, path:string, origin:string, ca:string, fingerp
     }
   } finally {response.destroy();}
   const {auth}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const expected='harniqo-model-'+createHash('sha256').update(scope).digest('hex');
+  const prefix=scope.startsWith('secret/data/harniqo/mcp-services/')?'harniqo-mcp-service-':'harniqo-model-';
+  const expected=prefix+createHash('sha256').update(scope).digest('hex');
   valid(auth.policies?.length===1 && auth.policies[0]===expected &&
     Number.isInteger(auth.lease_duration) && auth.lease_duration>0 && auth.lease_duration<=60);
   return auth.client_token;
+}
+
+function localStore(origin:unknown,ca:unknown) {
+  return typeof ca==='string' && ca.length>0 && typeof origin==='string' &&
+    /^https:\/\/localhost:(?:100[0-9]{2}|10100)$/u.test(origin) && new URL(origin).port!=='10023';
+}
+
+async function readImmutableKey(origin:string,ca:string,secretRef:string,path:string,token:string,
+  signal?:AbortSignal,current?:()=>Promise<boolean>):Promise<Record<string,unknown>> {
+  valid(typeof token==='string' && /^[!-~]{1,4096}$/u.test(token));
+  const transport=new UpstreamTransport({
+    routes:[{id:'secret-grant',origin,operations:[{method:'GET',path}],secretRef,ca,
+      privateAddressExceptions:['127.0.0.1']}],
+    resolve:async()=>[{address:'127.0.0.1',family:4}],
+    limits:{maxResponseBytes:32768,totalTimeoutMs:5000},
+    getSecret:async()=>({authorization:'Bearer '+token}),
+  });
+  const chunks:Buffer[]=[];
+  const receipt=await transport.exchange({routeId:'secret-grant',method:'GET',path,headers:{accept:'application/json'}},
+    {onHeaders:()=>{}, body:new Writable({write(chunk,_encoding,done){chunks.push(Buffer.from(chunk));done();}})},signal,current);
+  valid(receipt.upstreamStatus===200);
+  const {data,metadata}=JSON.parse(Buffer.concat(chunks).toString('utf8')).data;
+  valid(metadata.version===1 && !metadata.destroyed && !metadata.deletion_time && data && typeof data==='object');
+  return data;
+}
+
+type McpRoute = {organization_id:string;project_id:string;endpoint_ref:string;secret_ref:string;secret_version:number};
+
+// The public grant and the route are separate. Rotating a gateway certificate
+// leaves the reviewed route digest intact. The KV record pins that exact digest.
+export async function mcpServiceToken(file:string,grant:unknown,route:McpRoute,
+  current:()=>Promise<boolean>,signal:AbortSignal):Promise<string> {
+  try {
+    valid(grant && typeof grant==='object' && !Array.isArray(grant) && Object.keys(grant).length===5);
+    const {kind,origin,ca,fingerprint,binding}=grant as Record<string,string>;
+    valid(kind==='harniqo.openbao.mcp-service.v1' && origin && ca && localStore(origin,ca) && fingerprint && binding);
+    const ids=[route.organization_id,route.project_id,route.endpoint_ref,route.secret_ref];
+    valid(ids.every(id=>typeof id==='string' && uuid.test(id)) &&
+      Number.isSafeInteger(route.secret_version) && route.secret_version>=1);
+    const path='/v1/secret/data/harniqo/mcp-services/'+ids.join('/')+'/'+route.secret_version;
+    valid(!signal.aborted && await current());
+    const token=await login(file,path,origin,ca,fingerprint,binding,signal);
+    const data=await readImmutableKey(origin,ca,route.secret_ref,path,token,signal,current);
+    valid(data.route_sha256===mcpDigest(route) && typeof data.key==='string' &&
+      /^[A-Za-z0-9._~+/-]{1,4096}={0,2}$/u.test(data.key) && !signal.aborted && await current());
+    return data.key;
+  } catch {
+    throw Error('mcp_grant_unavailable');
+  }
 }
 
 // Only a trusted host reads the grant. Never interpret a missing or rejected
@@ -65,27 +116,13 @@ export async function providerToken(provider:Provider, ref:Reference, signal?:Ab
     valid(grant.providerBase===providerBase &&
       ref.endpointRef===endpointRef && ref.secretRef===secretRef &&
       [organizationId,projectId,endpointRef,secretRef].every(id=>typeof id==='string' && uuid.test(id)) &&
-      typeof ca==='string' && ca.length>0 &&
-      typeof origin==='string' && /^https:\/\/localhost:(?:100[0-9]{2}|10100)$/u.test(origin) &&
-      new URL(origin).port!=='10023');
+      localStore(origin,ca));
     const path='/v1/secret/data/harniqo/models/'+[organizationId,projectId,endpointRef,secretRef].join('/');
     const automatic=grant.kind==='harniqo.openbao.gateway.v1';
     valid(automatic ? grant.token===undefined : grant.kind==='harniqo.openbao.model.v1');
     const token=automatic ? await login(providerGrantFile,path,origin,ca,grant.fingerprint,grant.binding,signal) : grant.token;
-    valid(typeof token==='string' && /^[!-~]{1,4096}$/u.test(token));
-    const transport=new UpstreamTransport({
-      routes:[{id:'model-grant',origin,operations:[{method:'GET',path}],secretRef,ca,
-        privateAddressExceptions:['127.0.0.1']}],
-      resolve:async()=>[{address:'127.0.0.1',family:4}],
-      limits:{maxResponseBytes:32768,totalTimeoutMs:5000},
-      getSecret:async()=>({authorization:'Bearer '+token}),
-    });
-    const chunks:Buffer[]=[];
-    const receipt=await transport.exchange({routeId:'model-grant',method:'GET',path,headers:{accept:'application/json'}},
-      {onHeaders:()=>{}, body:new Writable({write(chunk,_encoding,done){chunks.push(Buffer.from(chunk));done();}})},signal);
-    valid(receipt.upstreamStatus===200);
-    const {data,metadata}=JSON.parse(Buffer.concat(chunks).toString('utf8')).data;
-    valid(metadata.version===1 && data.providerBase===providerBase && typeof data.key==='string' &&
+    const data=await readImmutableKey(origin,ca,secretRef,path,token,signal);
+    valid(data.providerBase===providerBase && typeof data.key==='string' &&
       /^[!-~]{1,8192}$/u.test(data.key));
     return data.key;
   } catch {

@@ -4,7 +4,7 @@
 
 M7-01 开发中的安装入口。适用于客户边界内的单控制节点、独立受控 Linux 执行节点和独立评分身份。各节点使用 Ubuntu 24.04 x86_64。控制节点提供 PostgreSQL 17、数据库队列、API、Harbor 批测调度、Runner mTLS API、可选 HTTP 发现和可选独立 Keycloak。数据保留在客户环境。此拓扑存在单节点故障窗口。
 
-默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。OpenBao 覆盖本机 MCP 成员授权和宿主模型网关的按需授权。独立网关可经受限 SSH 转发访问控制节点。基础镜像可单独离线传递，执行槽位按[宿主配置](execution.md)生成。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
+默认在控制节点部署 SeaweedFS 和 OpenBao，两项都可独立关闭。客户仍需准备批准的执行环境。OpenBao 覆盖本机 MCP 成员授权、服务型 MCP 凭据和宿主模型网关的按需授权。独立网关可经受限 SSH 转发访问控制节点。基础镜像可单独离线传递，执行槽位按[宿主配置](execution.md)生成。准备资源时保留运行时、VM、评分镜像及其相应许可和来源。管理端按[工作台说明](../workbench/README.md)审批部署配置，服务凭据交由对应账号保管。禁止将生产凭据写入源码、发行包或排障日志。
 
 ## 组装和传递
 
@@ -59,7 +59,7 @@ python3 -B deploy/private/control.py services
 
 - `services` 使用已校验镜像，等待 SeaweedFS 选出主节点，创建专用桶，再用限定桶的应用身份写入、读取和删除随机对象。引导身份只用于建桶。移除 `objects` 可使用客户 [S3 接口](../../apps/control-plane/workbench-assets/object-store.ts)。
 - 启用 OpenBao 时，首次运行 `services` 应报告 `initialized=false`、`sealed=true`。下面的 `/mnt/custody` 必须是已挂载的加密离线介质，挂载点归 root 且权限 0700，子目录 `harniqo` 须不存在。初始化一次，分开保管五份密钥和引导令牌。初始操作应由授权保管人共同完成。切勿把凭据值写到命令行或服务环境。初始化中断先保全该介质和卷，检查 `recovery.json` 及服务状态。已初始化的库禁止重建。
-- 不使用本机 OpenBao 时移除 `openbao` 并跳过全部 `bao-` 操作。该模式未启用客户端 MCP 成员授权。
+- 不使用本机 OpenBao 时移除 `openbao` 并跳过全部 `bao-` 操作。该模式未启用本机 MCP 成员授权和服务型 MCP 凭据绑定。
 
 ```sh
 python3 -B deploy/private/control.py bao-init --input /mnt/custody/harniqo
@@ -223,3 +223,27 @@ python3 -I -B deploy/private/materials.py "$BUNDLE_DIR" "$MANIFEST_SHA256" "$NEW
 4. 按原绑定参数执行 `model-unbind`，清理旧路由并在供应商侧作废旧密钥。其他项目使用相同供应商密钥时，先协调它们的轮换。项目撤销不会删除 OpenBao 记录或替其他项目作废授权。
 
 旧配置快照仍可查阅。重新同步模板、恢复旧草稿或重试操作不能恢复已撤销的项目引用。绑定变动导致确认失效时，刷新后重新核对影响范围。
+
+## 服务型 MCP 凭据
+
+先升级到迁移 123 和配套的安装工具与网关。服务型 MCP 的旧明文文件需要先迁移。安装工具和每台网关分别持有自己的证书，成员 OAuth 仍使用独立的授权流程。
+
+1. 在站点目录之外的受保护介质上准备 [MCP 路由文件](../workbench/README.md#register-a-remote-mcp-service-for-one-project) `mcp-route.json`。复制一份并仅在副本中增加 `token` 字段，命名为 `mcp-import.json`。导入材料和操作员凭据均使用 0600，归控制机 root 所有。迁移现有安装时保留路由字段、地址顺序和证书换行，确保清单中的路由摘要不变。
+2. 初始化专用 KV 后导入。导入账号需要检查挂载配置并在对应路径创建记录。每个组织、项目、端点、凭据引用、版本对应一条独立的 `secret/data/harniqo/mcp-services/` 记录。只接受首次写入，轮换用新版本。导入成功后按保管流程处理原始材料。
+
+```sh
+python3 -B deploy/private/control.py mcp-import --input /mnt/custody/mcp-import.json --admin-file /mnt/custody/import-operator
+```
+
+3. 在安装账号和各网关账号自己的受保护目录下分别运行 `python3 -B deploy/private/gateway.py identity /absolute/path/to/mcp` 生成身份。目标目录必须尚未创建。向控制机交付各自的公开证书并核对指纹，私钥留在原节点。为每个证书分别在控制机执行绑定命令，绑定账号权限与模型证书绑定流程一致，策略仅覆盖这个 MCP 版本的单条 KV 路径。
+
+```sh
+python3 -B deploy/private/control.py mcp-bind --input /mnt/custody/mcp-route.json --certificate /mnt/custody/gateway.pem --admin-file /mnt/custody/bind-operator
+```
+
+4. 从 `/etc/harniqo-private/` 取命令输出的 `*.binding.json`，分别投放给匹配证书的持有者。保存成 `<secret_ref>.<secret_version>.json`，与 `gateway.pem` 和 `gateway.key` 同目录。目录权限 0700，文件权限 0600。独立节点使用上文的回环转发访问同一个 OpenBao。不得把这些文件交给客户端、虚机或 Runner。将安装工具的文件路径填入 `credential_file`，执行工具检查、安装和配置发布。每次操作按授权取用，绑定缺失、证书不符、路由变化、KV 不可用时停止调用。
+5. 更换凭据时先完成[新安装切换和旧版本撤销](../workbench/README.md#rotate-one-project-mcp-credential-version)。对旧版本的每个证书用原路由、原证书执行下列命令，阻止签发新授权。已签发的单次授权最长 60 秒。最后在供应商侧作废旧凭据。仅轮换证书时沿用原路由和版本，先更新绑定文件再解绑旧证书。
+
+```sh
+python3 -B deploy/private/control.py mcp-unbind --input /mnt/custody/mcp-route.json --certificate /mnt/custody/gateway.pem --admin-file /mnt/custody/bind-operator
+```

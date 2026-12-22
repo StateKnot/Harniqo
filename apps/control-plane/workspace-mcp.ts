@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import type { GuestIngressOptions } from '../model-egress/guest-ingress.ts';
+import { mcpServiceToken } from './provider-token.ts';
 import { memberToken } from '../model-egress/mcp-oauth.ts';
 import { invokeMcp, mcpDigest, type McpCommand } from '../model-egress/mcp.ts';
 import { readServiceFile } from './runner-registration/authority.ts';
@@ -47,15 +48,15 @@ export async function mcpProjection(directory:string, grant:Grant) {
   const m = grant.manifest;
   if (!uuid.test(m.secret_ref) || !Number.isSafeInteger(m.secret_version) || m.secret_version < 1) throw Error('invalid_reference');
   const path = join(directory,m.secret_ref+'.'+m.secret_version+'.json');
-  const { token, ...binding } = JSON.parse((await readServiceFile(path,true)).toString('utf8'));
+  const { token, grant:service, ...binding } = JSON.parse((await readServiceFile(path,true)).toString('utf8'));
   if (binding.organization_id !== grant.organizationId || binding.project_id !== grant.projectId
     || binding.endpoint_ref !== m.endpoint_ref || binding.secret_ref !== m.secret_ref || binding.secret_version !== m.secret_version
     || mcpDigest(binding) !== m.route_sha256) throw Error('invalid_projection');
   if (m.oauth_scopes) {
-    if (!grant.member || !binding.oauth || mcpDigest(binding.oauth.scopes)!==mcpDigest(m.oauth_scopes)
+    if (service!==undefined || !grant.member || !binding.oauth || mcpDigest(binding.oauth.scopes)!==mcpDigest(m.oauth_scopes)
       || (token!==undefined && token!==null)) throw Error('invalid_member_projection');
-  } else if (grant.member || binding.oauth || typeof token !== 'string' || !token) throw Error('invalid_projection');
-  return { token, binding };
+  } else if (grant.member || binding.oauth || token!==undefined || !service) throw Error('invalid_projection');
+  return { path, service, binding };
 }
 
 export function authorizeMcp(route:Route, key:Buffer, budget:Dispatch, lookup:ReturnType<typeof mcpAuthority>,
@@ -99,13 +100,13 @@ export function authorizeMcp(route:Route, key:Buffer, budget:Dispatch, lookup:Re
           installationId:installation,manifestSha256:manifest_sha256},
         resource:binding.url,policy:binding.oauth,current,signal,
         store:JSON.parse((await readServiceFile(join(directory,'openbao.json'),true)).toString('utf8')),
-      }) : projected.token;
+      }) : await mcpServiceToken(projected.path,projected.service,binding,current,signal);
       const result = await invokeMcp({ id:manifest.endpoint_ref, secretRef:manifest.secret_ref,
         origin:url.origin, path:url.pathname, privateAddressExceptions:binding.private_addresses,
         ...(binding.ca ? {ca:binding.ca} : {}), current,
         token:async () => {
           const latest = await mcpProjection(directory,grant);
-          if (!grant.member && latest.token !== token) throw Error('credential_changed');
+          if (!grant.member && mcpDigest(latest.service)!==mcpDigest(projected.service)) throw Error('credential_changed');
           return token;
         } },manifest,command,signal,() => { dispatched=true; });
       const bytes = Buffer.from(JSON.stringify(result));

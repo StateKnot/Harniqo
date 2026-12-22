@@ -309,17 +309,18 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
         data = {k:v for k,v in restored.items() if k in ('seaweed','bao')}
         require(action!='bao-init', 'cannot initialize recovered key storage')
     require(deployment == dict(revision=release['revision'], root=str(ROOT), site=site), 'wrong release for this site')
-    if action in ('model-import', 'model-grant', 'model-bind', 'model-unbind'):
+    if action in ('model-import', 'model-grant', 'model-bind', 'model-unbind', 'mcp-import', 'mcp-bind', 'mcp-unbind'):
         require('openbao' in site and input_path is not None and admin_file is not None,
                 'managed OpenBao, private --input and --admin-file required')
         require(not admin_file.is_relative_to(ADMIN) and not input_path.is_relative_to(ADMIN),
                 'keep import material and operator tokens outside the deployment')
         admin = secure(admin_file).decode().strip()
         require(re.fullmatch('[!-~]{1,4096}', admin), 'invalid operator token')
-        if action in ('model-bind', 'model-unbind'):
+        if action in ('model-bind', 'model-unbind', 'mcp-bind', 'mcp-unbind'):
             require(certificate is not None, 'gateway --certificate required')
-        services.model(ADMIN, site, admin, json.loads(secure(input_path)), action,
-                       secure(certificate) if certificate else None)
+        configure = services.mcp_service if action.startswith('mcp-') else services.model
+        configure(ADMIN, site, admin, json.loads(secure(input_path)), action,
+                  secure(certificate) if certificate else None)
         return
     if action.startswith('bao-'):
         require('openbao' in site and input_path is not None, 'managed OpenBao and --input required')
@@ -420,7 +421,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['init', 'check', 'services', 'bao-init', 'bao-unseal',
                                            'bao-provision', 'model-import', 'model-grant',
-                                           'model-bind', 'model-unbind', 'up', 'down', 'diagnose'])
+                                           'model-bind', 'model-unbind', 'mcp-import', 'mcp-bind',
+                                           'mcp-unbind', 'up', 'down', 'diagnose'])
     parser.add_argument('--input', type=Path)
     parser.add_argument('--admin-file', type=Path)
     parser.add_argument('--certificate', type=Path)

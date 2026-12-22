@@ -75,6 +75,25 @@ function filteredHeaders(response: IncomingMessage, maximum: number, isMcp: bool
   return Object.freeze(result);
 }
 
+// Do not pass a reflected host credential to the guest, even on HTTP errors.
+// Hold only a possible prefix at the end of a chunk so SSE stays streaming.
+function responseCredentials(auth:Record<string,string>) {
+  const values=[auth.authorization?.replace(/^(?:Bearer|Basic)\s+/iu,''),auth['api-key'],auth['x-api-key']];
+  return values.filter((value):value is string=>!!value).map(value=>Buffer.from(value,'latin1'));
+}
+
+function safePrefix(data:Buffer,credentials:Buffer[]) {
+  let end=data.length;
+  for (const value of credentials) {
+    if (data.includes(value)) return -1;
+    const start=Math.max(0,data.length-value.length+1);
+    for (let i=data.indexOf(value[0]!,start);i>=0 && i<end;i=data.indexOf(value[0]!,i+1)) {
+      if (value.subarray(0,data.length-i).equals(data.subarray(i))) { end=i; break; }
+    }
+  }
+  return end;
+}
+
 export class UpstreamTransport {
   readonly configurationSha256: string;
   private readonly routes = new Map<string, FrozenRoute>();
@@ -265,6 +284,18 @@ export class UpstreamTransport {
           state.upstreamStatus = status;
           if (status >= 300 && status < 400) throw new PolicyError('upstream_redirect_rejected');
           const forwarded = filteredHeaders(response, this.limits.maxHeaderBytes, Object.hasOwn(auth, 'mcp-protocol-version'));
+          const credentials=responseCredentials(auth);
+          if (credentials.length) {
+            if ((response.headers['content-encoding'] ?? 'identity').toLowerCase()!=='identity' ||
+              (response.headers['transfer-encoding'] ?? 'chunked').toLowerCase()!=='chunked')
+              throw new PolicyError('response_encoding_rejected');
+            for (const [name,values] of Object.entries(forwarded)) {
+              for (const text of [name,...(Array.isArray(values)?values:[values])]) {
+                const data=Buffer.from(text,'latin1');
+                if (credentials.some(value=>data.includes(value))) throw new PolicyError('response_credential_rejected');
+              }
+            }
+          }
           const length = response.headers['content-length'];
           if (length !== undefined && (!/^[0-9]+$/.test(length) || Number(length) > this.limits.maxResponseBytes)) {
             throw new PolicyError('response_too_large');
@@ -279,11 +310,20 @@ export class UpstreamTransport {
           }
           guard();
           const maximum = this.limits.maxResponseBytes;
-          const counter = new Transform({ transform(chunk: Buffer, _encoding, done) {
-            state.responseBodyBytes += chunk.length;
-            if (state.responseBodyBytes > maximum) done(new PolicyError('response_too_large'));
-            else { idle(); done(null, chunk); }
-          } });
+          let pending:Buffer=Buffer.alloc(0);
+          const counter = new Transform({
+            transform(chunk: Buffer, _encoding, done) {
+              state.responseBodyBytes += chunk.length;
+              if (state.responseBodyBytes > maximum) return done(new PolicyError('response_too_large'));
+              idle();
+              const data=pending.length?Buffer.concat([pending,chunk]):chunk;
+              const end=safePrefix(data,credentials);
+              if (end<0) return done(new PolicyError('response_credential_rejected'));
+              pending=data.subarray(end);
+              done(null,data.subarray(0,end));
+            },
+            flush(done) { done(null,pending); },
+          });
           await pipeline(response, counter, target.body);
           guard();
           if (!response.complete || !target.body.writableFinished) throw new PolicyError('response_incomplete');

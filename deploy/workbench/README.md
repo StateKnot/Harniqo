@@ -428,11 +428,11 @@ Interactive reruns share the normal admission, budget, queue, native-session and
 
 ### Register a remote MCP service for one project
 
-Apply migration 068. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Managed Hermes workspace VMs can use [explicit deployment pins](#bind-mcp-tools-to-a-managed-hermes-vm). See [member OAuth](#member-oauth-for-managed-mcp-tools-development) for the development profile.
+Apply the schema through migration 123. Use the same Node 24 toolchain, installed control-plane and model-egress dependencies, and private migrator directory as for configuration options. The operator registers a remote service. The project manager can inspect its record in **项目部署管理 → 选择项目 → MCP 服务与工具**. Registration grants no execution rights. Managed Hermes workspace VMs can use [explicit deployment pins](#bind-mcp-tools-to-a-managed-hermes-vm). See [member OAuth](#member-oauth-for-managed-mcp-tools-development) for the development profile.
 
 The verifier uses the [2025-11-25 Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded POST exchange. It negotiates the exact protocol and server identity, sends the initialized notification, then reads up to 16 pages and 256 tools. JSON and finite SSE replies are supported. Each response is limited to 256 KiB and the full probe to 25 seconds. There are no tool calls, subprocesses, redirects, automatic credential discovery or server-initiated requests. The desktop's HTTP/HTTPS platform setting is independent of this credential-bearing HTTPS route.
 
-1. Project a separate versioned bearer credential from the approved secret store into a private, absolute-path file owned by the operator (0600). Use the following shape, replacing all placeholders privately. Authorize a DNS hostname with a fixed path and no query. Use a PEM trust bundle in `ca` for a private CA, or null for bundled roots. An empty `private_addresses` list permits no private IPs. Add only reviewed exact addresses for a private service. Keep the endpoint and credential together under operator control. Change the secret version on rotation.
+1. Prepare the token-free service route below. Follow the [OpenBao import and certificate binding procedure](../private/README.md#服务型-mcp-凭据) for the installer and each gateway. Keep the generated projection with its matching local certificate and key in an owner-only directory. Set `credential_file` to that projection's absolute path. A service route with a raw `token` field is rejected. Authorize a DNS hostname with a fixed path and no query. Use a PEM trust bundle in `ca` for a private CA, or null for bundled roots. An empty `private_addresses` list permits no private IPs. Add only reviewed exact addresses for a private service. Keep the endpoint and credential together under operator control. Change the secret version on rotation.
 
 ```json
 {
@@ -443,8 +443,7 @@ The verifier uses the [2025-11-25 Streamable HTTP transport](https://modelcontex
   "secret_version": 1,
   "url": "https://reports.example.invalid/mcp",
   "private_addresses": [],
-  "ca": null,
-  "token": "<projected bearer value>"
+  "ca": null
 }
 ```
 
@@ -483,10 +482,10 @@ Apply the release schema through migration 123. Discovery and installation now c
 
 ### Bind MCP tools to a managed Hermes VM
 
-Apply migrations 068 and 069. Upgrade the control plane, model gateway, preparer, connector, guest and desktop together. Rebuild the Hermes image and VM base with the MCP launcher. Only register `mcp_tools` as supported on the verified Hermes `workspace_vm` release with passing evidence. Dedicated connectors have no broker for this operation.
+Apply the schema through migration 123. Upgrade the control plane, model gateway, preparer, connector, guest and desktop together. Rebuild the Hermes image and VM base with the MCP launcher. Only register `mcp_tools` as supported on the verified Hermes `workspace_vm` release with passing evidence. Dedicated connectors have no broker for this operation.
 
 1. Install one reviewed tool set per intended grant. Each set is a direct authorization for all members who can execute the deployment. Use a narrowly scoped service credential. Exclude tools that require individual consent, per-call review or user OAuth until those workflows are in place. To narrow a tool set, register a separate installation containing just the approved tools.
-2. In the private gateway profile set `mcpDirectory` to an absolute directory readable by the gateway identity. Project the same versioned credential JSON as in the installation step into `<secret_ref>.<secret_version>.json`. Use a private regular file owned by that identity with mode 0600. Never mount it in the VM. Apply the profile to every eligible gateway and restart those gateway processes before provisioning. A gateway without this setting denies MCP requests.
+2. In the private gateway profile set `mcpDirectory` to an absolute directory readable by the gateway identity. Place the service route and grant generated for this gateway certificate in `<secret_ref>.<secret_version>.json`. Use a private regular file owned by that identity with mode 0600. Never mount it in the VM. Apply the profile to every eligible gateway and restart those gateway processes before provisioning. A gateway without this setting denies MCP requests.
 3. Use a fresh configuration option ID and an explicit tool policy. Add the following `mcp` field. Copy the installation ID, manifest digest, service name, version and **ordered** tool names from each receipt. Include all referenced skill pins in the option's `skills` list. Use one to four distinct installations. The example contains placeholders.
 
 ```json
@@ -510,9 +509,9 @@ The gateway handles only the approved tool descriptor and bounded JSON input. Re
 
 ### Member OAuth for managed MCP tools (development)
 
-Apply migrations 070 and 071 and upgrade all gateways, workbench replicas and desktops before enabling member grants. This profile is implemented and awaits consolidated validation with real providers. Existing project service credentials are unchanged. An earlier development-only personal manifest without a revocation endpoint needs a new installation and deployment revision.
+Apply migrations 070 and 071 and upgrade all gateways, workbench replicas and desktops before enabling member grants. This profile is implemented and awaits consolidated validation with real providers. Project service credentials use a separate certificate binding. An earlier development-only personal manifest without a revocation endpoint needs a new installation and deployment revision.
 
-For a pre-registered public OAuth client, add the following property to the private installation credential. The inspection bearer is for tool discovery only. Omit the top-level `token` entirely from the runtime projection for personal installations. The gateway rejects a personal projection carrying a service bearer. Legacy project installations still require their original token.
+For a pre-registered public OAuth client, add the following property and a temporary top-level `token` to the token-free route above for inspection. This discovery bearer must be limited to tool discovery. Omit the top-level `token` entirely from the runtime projection for personal installations. The gateway rejects a personal projection carrying a service bearer. Keep the service-only `grant` field out of personal projections.
 
 ```json
 {
