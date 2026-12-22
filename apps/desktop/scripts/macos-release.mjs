@@ -162,6 +162,7 @@ async function build(stage, signing, cpu) {
   const commit = run('/usr/bin/git', ['rev-parse', 'HEAD']);
   const clean = () => assert.equal(run('/usr/bin/git', ['status', '--porcelain']), '', 'Use a clean checkout');
   if (signing) clean();
+  if (signing) assert.ok(process.env.HARNIQO_UPDATE_CONFIG, 'Provide HARNIQO_UPDATE_CONFIG for signed releases');
   const env = { ...process.env, HARNIQO_RELEASE_STAGE: path.basename(stage), HARNIQO_SOURCE_SHA: commit };
   if (signing) env.CI = 'true';
   for (const file of ['build.mjs', 'package.mjs']) {
@@ -169,6 +170,7 @@ async function build(stage, signing, cpu) {
   }
   const bundle = path.join(stage, 'artifacts/native', 'Harniqo-darwin-' + process.arch);
   const info = JSON.parse(await readFile(path.join(stage, 'dist/build-info.json'), 'utf8'));
+  if (signing) assert.ok(info.updatePolicy, 'Missing signed update policy');
   assert.equal(info.sourceCommit, commit);
   assert.equal(info.packageFormat, 'pkg');
   assert.equal(info.appId, id);

@@ -18,6 +18,8 @@ node apps/desktop/scripts/windows-release.mjs --check
 
 ## 正式构建
 
+先按[桌面更新与恢复](DESKTOP-UPDATES.md)设置 `HARNIQO_UPDATE_CONFIG`，使用批准的渠道公开配置。发行后将受信构建回执和安装包交给独立签名环境。
+
 只在批准的发行环境执行。构建账号通过当前用户的个人证书库使用可签名的代码签名证书。由发行负责人事先核准证书 DER 的 SHA-256 指纹、证书完整 Subject 和 HTTPS 时间戳地址，分别传入下列参数。证书私钥由系统签名提供程序保管。避免从待验证的包或清单反向选定受信身份。
 
 ```powershell

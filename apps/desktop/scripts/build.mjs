@@ -42,7 +42,14 @@ for (const filename of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
 const sourceFiles = {};
 for (const input of inputs.sort()) sourceFiles[path.relative(repository, input).split(path.sep).join('/')] = createHash('sha256').update(await readFile(input)).digest('hex');
 const sourceInputHash = createHash('sha256').update(JSON.stringify(sourceFiles)).digest('hex');
+let updatePolicy;
+if (process.env.HARNIQO_RELEASE_STAGE && ['darwin','win32'].includes(process.platform) && process.env.HARNIQO_UPDATE_CONFIG) {
+  updatePolicy = JSON.parse(await readFile(process.env.HARNIQO_UPDATE_CONFIG, 'utf8'));
+  const { default: format } = await import('../src/main/update-format.js');
+  format.validatePolicy(updatePolicy);
+}
 const info = {
+  ...(updatePolicy && { updatePolicy }),
   ...(process.env.HARNIQO_RELEASE_STAGE && process.platform === 'darwin' && { packageFormat: 'pkg' }),
   ...(process.env.HARNIQO_RELEASE_STAGE && process.platform === 'win32' && { packageFormat: 'msix' }),
   appId: 'org.harniqo.desktop', appName: 'Harniqo', version: pkg.version, sourceCommit, sourceDirty, sourceInputHash,

@@ -1,4 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron';
+import { desktopUpdater } from './updates';
+import type { UpdatePolicy } from './update-format';
+import { CHECK_UPDATES_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -64,10 +67,10 @@ async function configureAssets(): Promise<void> {
     ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]
     : [{ label: '文件', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   const root = path.join(app.getAppPath(), 'dist');
-  const build = JSON.parse(await readFile(path.join(root, 'build-info.json'), 'utf8')) as BuildInfo;
+  const {updatePolicy, ...build} = JSON.parse(await readFile(path.join(root, 'build-info.json'), 'utf8')) as BuildInfo & {updatePolicy?: UpdatePolicy};
   if (build.appId !== 'org.harniqo.desktop' || build.appName !== 'Harniqo' || build.version !== app.getVersion() || !/^[a-f0-9]{40}$/.test(build.sourceCommit) || typeof build.sourceDirty !== 'boolean' || !/^[a-f0-9]{64}$/.test(build.sourceInputHash)) throw new Error('INVALID_BUILD_IDENTITY');
   const deb = app.isPackaged && process.platform === 'linux' && process.execPath === '/opt/harniqo-desktop/Harniqo';
-  runtime = Object.freeze({ ...build, ...(deb && { packageFormat: 'deb' as const }), appVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node });
+  runtime = Object.freeze({ ...build, ...(updatePolicy && { updateChannel: updatePolicy.channel }), ...(deb && { packageFormat: 'deb' as const }), appVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node });
   const manifest = JSON.parse(await readFile(path.join(root, 'renderer-manifest.json'), 'utf8')) as Record<string, { sha256: string; size: number; contentType: string }>;
   // The decoder is served only in its own session, never in the logged-in window.
   const assets = new Set(Object.keys(manifest).filter(key => key !== '/preview.js'));
@@ -90,6 +93,34 @@ async function configureAssets(): Promise<void> {
   desktopSession.setDevicePermissionHandler(() => false);
   desktopSession.on('will-download', (event) => event.preventDefault());
   desktopSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: resolveAssetPath(details.url, details.method, assets) === undefined }));
+  const checkUpdates = updatePolicy && desktopUpdater({
+    runtime, userData:app.getPath('userData'), request:fetch,
+    progress: fraction => window?.setProgressBar(fraction),
+    confirm: async (step, version, size) => {
+      const owner = window;
+      if (!owner || owner.isDestroyed()) return false;
+      const download = step === 'download';
+      const {response} = await dialog.showMessageBox(owner, {
+        type:'question', title:'Harniqo 更新', defaultId:1, cancelId:1,
+        buttons:download ? ['下载更新','取消'] : ['打开安装器并退出','稍后安装'],
+        message: (download ? '发现新版本 ' : '安装包已校验，准备安装 ') + version,
+        detail: download ? '安装包大小约 ' + Math.ceil(size / 1048576) + ' MB，下载完成后会再次确认。'
+          : '请先保存未发送的内容。退出客户端后，云端任务继续运行。取消安装后可重新检查更新。'
+      });
+      return response === 0 && owner === window && !owner.isDestroyed();
+    },
+    launch: async file => {
+      if (!window || window.isDestroyed()) return 'closed';
+      const result = await shell.openPath(file);
+      if (!result) setImmediate(() => app.quit());
+      return result;
+    },
+  }, updatePolicy);
+  ipcMain.handle(CHECK_UPDATES_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
+    return checkUpdates ? checkUpdates() : 'unavailable';
+  });
   ipcMain.handle(RUNTIME_INFO_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);

@@ -18,6 +18,8 @@ node apps/desktop/scripts/macos-release.mjs --check
 
 ## 受控发行构建
 
+先按[桌面更新与恢复](DESKTOP-UPDATES.md)设置 `HARNIQO_UPDATE_CONFIG`，使用批准的渠道公开配置。发行后将受信构建回执和安装包交给独立签名环境。
+
 此步骤向 Apple 提交应用和安装包。仅在批准的发行环境执行。构建账号需有同一团队各一张有效的 Developer ID Application 和 Developer ID Installer 证书及对应私钥。通过 `xcrun notarytool store-credentials` 预先建立受限的钥匙串配置。参数只传已核准的十位 Team ID 与配置名。不得向不受信任提交提供签名或公证权限。
 
 ```bash

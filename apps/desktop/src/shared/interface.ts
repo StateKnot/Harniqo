@@ -15,6 +15,7 @@ export interface BuildInfo {
 export interface RuntimeInfo extends BuildInfo {
   readonly appVersion: string;
   readonly isPackaged: boolean;
+  readonly updateChannel?: 'stable' | 'preview';
   readonly packageFormat?: 'deb' | 'pkg' | 'msix';
   readonly platform: string;
   readonly arch: string;
@@ -116,7 +117,12 @@ export type DiagnosticAction =
 export type DiagnosticPreview = {ticket:string;json:string;sha256:string};
 export type DiagnosticResult = {preview:DiagnosticPreview}|{saved:boolean};
 
+export type UpdateResult = 'user_action_required' | 'unavailable' | 'busy' | 'current' | 'check_failed' |
+  'download_failed' | 'cancelled' | 'deferred' | 'changed' | 'launch_failed' | 'opened';
+export const CHECK_UPDATES_CHANNEL = 'harniqo:check-updates';
+
 export interface DesktopInterface {
+  readonly checkForUpdates: () => Promise<UpdateResult>;
   readonly runDiagnostic:(request:DiagnosticAction)=>Promise<WorkspaceResult<DiagnosticResult>>;
   readonly experiment:(action:ExperimentAction)=>Promise<WorkspaceResult<ExperimentResult>>;
   readonly dataset:(action:DatasetAction)=>Promise<WorkspaceResult<DatasetResult>>;

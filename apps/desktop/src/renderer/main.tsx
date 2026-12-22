@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { PlatformProbe, RuntimeInfo, SignedInAccount, SignInResult } from '../shared/interface';
+import type { UpdateResult, PlatformProbe, RuntimeInfo, SignedInAccount, SignInResult } from '../shared/interface';
 import { DESKTOP_TELEMETRY } from '../shared/interface';
 import { Workbench } from './workbench';
 import './style.css';
@@ -37,6 +37,31 @@ type LoginState =
   | { status: 'signed_in'; account: SignedInAccount; error?: 'sign_out_failed' }
   | { status: 'signing_out'; account: SignedInAccount }
   | { status: 'error'; error: LoginError };
+
+const updateMessages: Record<UpdateResult,string> = {
+  user_action_required:'请点击检查更新。', unavailable:'此安装包未配置更新渠道。', busy:'正在处理更新。', current:'此渠道没有更高版本。',
+  check_failed:'无法获取可信的更新信息。请检查网络、系统时间和发布渠道后重试。',
+  download_failed:'下载或完整性校验失败。当前版本可以继续使用，请重新检查更新。',
+  cancelled:'已取消下载。', deferred:'已保留安装包。再次检查更新即可继续安装。',
+  changed:'发布内容已变更，已停止安装。请重新检查更新。',
+  launch_failed:'无法打开系统安装器。请检查系统安装权限后重试。', opened:'已请求系统打开安装器。'
+};
+
+function DesktopUpdates({channel}: {channel:'stable'|'preview'}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function check() {
+    setBusy(true);
+    setMessage('正在检查发布信息或下载已确认的更新…');
+    try { setMessage(updateMessages[await window.harniqo.checkForUpdates()]); }
+    catch { setMessage(updateMessages.check_failed); }
+    finally { setBusy(false); }
+  }
+  return <section aria-label="客户端更新">
+    <button type="button" disabled={busy} onClick={check}>检查更新（{channel === 'stable' ? '稳定版' : '预览版'}）</button>
+    <span role="status">{message}</span>
+  </section>;
+}
 
 function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo>();
@@ -144,6 +169,7 @@ function App() {
         <div className="brand"><span className="brand-mark" aria-hidden="true">H</span><span>Harniqo</span></div>
         <span className="edition">{channel ? channel[0] : '工程版本'}</span>
       </header>
+      {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} />}
       <section className="connection" aria-labelledby="connection-title"
         data-platform-state={checking ? 'checking' : probe ? ('issuer' in probe ? 'discovered'
           : probe.error === 'identity_not_configured' ? 'identity_pending' : 'error') : 'disconnected'}

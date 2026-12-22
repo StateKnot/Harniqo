@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopInterface, DeploymentAdmission, IdentityConfirmation, MainRuntimeInfo, RuntimeInfo } from '../shared/interface';
 
 // Sandboxed preloads cannot load local CommonJS modules; keep the wire name type checked without a runtime import.
+const updateChannel: typeof import('../shared/interface').CHECK_UPDATES_CHANNEL = 'harniqo:check-updates';
 const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
@@ -67,6 +68,7 @@ const listHarnessArtifactsChannel: typeof import('../shared/interface').LIST_HAR
 const previewHarnessArtifactChannel: typeof import('../shared/interface').PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';
 const saveHarnessArtifactChannel: typeof import('../shared/interface').SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';
 const desktop: DesktopInterface = Object.freeze({
+  checkForUpdates: async () => navigator.userActivation.isActive ? ipcRenderer.invoke(updateChannel) : 'user_action_required',
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
     const main: MainRuntimeInfo = await ipcRenderer.invoke(channel);
     return Object.freeze({ ...main, rendererSecurity: Object.freeze({ sandboxed: process.sandboxed, contextIsolated: process.contextIsolated }) });

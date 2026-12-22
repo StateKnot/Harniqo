@@ -20,6 +20,10 @@ for (let i = 0; i < args.length; i++) {
 if (packaged && !executable) executable = JSON.parse(await readFile(path.join(directory, 'artifacts/package.json'), 'utf8')).executablePath;
 if (!packaged) executable = require('electron');
 const expected = JSON.parse(await readFile(path.join(directory, 'dist/build-info.json'), 'utf8'));
+if (expected.updatePolicy) {
+  expected.updateChannel = expected.updatePolicy.channel;
+  delete expected.updatePolicy;
+}
 const createdProfile = await mkdtemp(path.join(os.tmpdir(), 'harniqo-native-smoke-'));
 let profile = createdProfile;
 let output = '';

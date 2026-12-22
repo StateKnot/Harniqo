@@ -82,11 +82,13 @@ async function release(stage, signing) {
   };
   clean();
   if (process.env.HARNIQO_SOURCE_SHA) assert.equal(process.env.HARNIQO_SOURCE_SHA, commit);
+  if (!signing.check) assert.ok(process.env.HARNIQO_UPDATE_CONFIG, 'Provide HARNIQO_UPDATE_CONFIG for signed releases');
   const env = { ...process.env, CI: 'true', HARNIQO_RELEASE_STAGE: path.basename(stage), HARNIQO_SOURCE_SHA: commit };
   for (const script of ['build.mjs', 'package.mjs']) {
     execFileSync(process.execPath, [path.join(import.meta.dirname, script)], { cwd: desktop, env, stdio: 'inherit' });
   }
   const info = JSON.parse(await readFile(path.join(stage, 'dist/build-info.json'), 'utf8'));
+  if (!signing.check) assert.ok(info.updatePolicy, 'Missing signed update policy');
   const payload = path.join(stage, 'artifacts/native/Harniqo-win32-x64');
   assert.equal(await realpath(payload), payload);
   assert.equal(info.appId, 'org.harniqo.desktop');
