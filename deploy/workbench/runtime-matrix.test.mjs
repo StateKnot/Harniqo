@@ -104,3 +104,104 @@ test('the read-only run verifier binds the origin, never follows redirects and c
   }
   assert.ok(!JSON.stringify(summary).includes(plan.bearer));
 });
+
+const source='a'.repeat(40);
+function nativeFixture() {
+  const f=fixture(), id=f.add('hermes');
+  const {manifest}=f.rows[0];
+  const support={source,model:'model-a',served_model:'model-a',configuration_sha256:hash('settings'),adapter_sha256:hash('adapter')};
+  const report={...JSON.parse(f.files.get(id)),support};
+  const pin={harness:'hermes',harness_version:'test',adapter_version:'test',adapter_sha256:support.adapter_sha256,
+    image_digest:manifest.image_digest,models:['model-a','model-b']};
+  function save(reports) {
+    manifest.evidence=reports.map(r=>{
+      const text=JSON.stringify(r);
+      f.files.set(r.id,text);
+      return {id:r.id,suite:r.suite,passed:r.passed,tested_at:r.tested_at,report_sha256:hash(text)};
+    });
+    for (const feature of Object.values(manifest.features))
+      if (feature.status==='supported') feature.evidence_ids=reports.map(r=>r.id);
+  }
+  return {report,save,manifest,pin,legacy:f.run,run:()=>releaseMatrix(f.rows,key=>f.files.get(key),{source,pins:[pin]})};
+}
+
+test('release support cannot combine a model with another model’s fault evidence',async()=>{
+  const f=nativeFixture();
+  const a=structuredClone(f.report);
+  const b={...structuredClone(f.report),id:randomUUID()};
+  a.cases=a.cases.filter(c=>c.name!=='fault_isolated');
+  b.cases=b.cases.filter(c=>c.name==='fault_isolated');
+  b.support.model=b.support.served_model='model-b';
+  f.save([a,b]);
+  const split=await f.run();
+  assert.deepEqual(split.qualified,[]);
+  assert.deepEqual((await f.legacy()).qualified,[]);
+  b.support.model=b.support.served_model='model-a';
+  f.save([a,b]);
+  const together=await f.run();
+  assert.deepEqual(together.qualified,['hermes']);
+  assert.equal(together.releases[0].model,'model-a');
+  assert.equal(together.releases[0].report_sha256.length,2);
+});
+
+test('the operator must name an exact build to evaluate model support against the shipped pins',async()=>{
+  const f=fixture();
+  f.add('hermes');
+  const client={query:async()=>({rows:f.rows})};
+  const run=revision=>manageRuntime(client,['matrix','/reports',revision],path=>f.files.get(path.slice(9,-5)));
+  await assert.rejects(run('main'),/INVALID_SUPPORT_SOURCE/);
+  const value=await run(source);
+  assert.equal(value.schema,'harniqo.runtime-support.v1');
+  assert.equal(value.releases[0].evidence,'unpinned_release');
+  assert.deepEqual(value.qualified,[]);
+});
+
+test('separate configurations, stale builds, unknown models and unconfirmed served models fail closed',async()=>{
+  const f=nativeFixture();
+  for (const mismatch of [{model:'model-b'},{served_model:'other'},{source:'0'.repeat(40)},
+    {adapter_sha256:hash('new adapter')},{configuration_sha256:'test'},{model:'new',served_model:'new'}]) {
+    f.save([{...f.report,support:{...f.report.support,...mismatch}}]);
+    assert.deepEqual((await f.run()).qualified,[]);
+  }
+  const other=structuredClone(f.report);
+  other.id=randomUUID();
+  other.support.configuration_sha256=hash('another configuration');
+  other.cases=other.cases.filter(c=>c.name!=='wrong_model_rejected');
+  f.save([f.report,other]);
+  const {releases}=await f.run();
+  assert.deepEqual(releases.map(r=>r.eligible),[true,false]);
+  assert.equal(releases[0].configuration_sha256,hash('settings'));
+  f.pin.image_digest='sha256:'+hash('upstream change');
+  assert.deepEqual((await f.run()).qualified,[]);
+});
+
+test('release notes require three distinct pinned integrations and publish only the checked scope',async()=>{
+  const {releaseNotes}=await import('../../scripts/release/support.mjs');
+  const {default:pins}=await import('./runtime-support.json',{with:{type:'json'}});
+  const f=fixture();
+  for (const harness of ['hermes','hermes','opencode','openclaw']) {
+    const pin=pins.find(p=>p.harness===harness);
+    const id=f.add(harness);
+    const doc=f.rows.at(-1).manifest;
+    const r=JSON.parse(f.files.get(id));
+    for (const name of ['harness_version','adapter_version','image_digest']) doc[name]=r.subject[name]=pin[name];
+    r.support={source,model:'qwen3.8-flash',served_model:'qwen3.8-flash',configuration_sha256:hash('model'),
+      adapter_sha256:pin.adapter_sha256};
+    const text=JSON.stringify(r);
+    doc.evidence[0].report_sha256=hash(text);
+    f.files.set(id,text);
+  }
+  const result=await manageRuntime({query:async()=>({rows:f.rows})},['matrix','/reports',source],
+    path=>f.files.get(path.slice(9,-5)));
+  assert.equal(result.minimum_distinct_met,true);
+  const text=releaseNotes(result,source);
+  assert.match(text,/qwen3\.8-flash/);
+  assert.ok(text.includes(hash('model')));
+  assert.doesNotMatch(text,/example.invalid|trace_sha256|harness_release_id/);
+  assert.throws(()=>releaseNotes(result,'c'.repeat(40)),/SOURCE/);
+  const changed=structuredClone(result);
+  changed.releases.at(-1).image_digest='sha256:'+hash('changed');
+  assert.throws(()=>releaseNotes(changed,source),/UNPINNED/);
+  result.releases.pop();
+  assert.throws(()=>releaseNotes(result,source),/MINIMUM/);
+});

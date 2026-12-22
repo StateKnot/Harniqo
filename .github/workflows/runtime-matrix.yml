@@ -3,9 +3,9 @@ name: Multi-Harness contract and fault regression
 on:
   push:
     branches: [main]
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   pull_request:
-    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
+    paths: ['packages/**', 'apps/runner/hermes-connector/**', 'apps/runner/evaluation/**', 'apps/control-plane/**', 'deploy/workbench/**', 'deploy/qualification/**', 'scripts/release/**', 'scripts/qualification/**', 'docs/operations/**', 'research/**', 'apps/desktop/package.json', 'RELEASE_NOTES.md', 'pnpm-lock.yaml', '.github/workflows/runtime-matrix.yml']
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,8 @@ jobs:
           df -h .
           npm install --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-fund --no-audit --package-lock=false pnpm@11.5.2
           "$RUNNER_TEMP/pnpm/node_modules/.bin/pnpm" install --frozen-lockfile --ignore-scripts --store-dir "$RUNNER_TEMP/store"
+      - name: Check supported versions and preview notes
+        run: node scripts/release/support.mjs --check
       - name: Hermes, OpenClaw, OpenCode, Octop and shared fault cases
         run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/runtime-matrix.test.mjs
       - name: Install pinned Harbor executor

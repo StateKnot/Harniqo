@@ -27,19 +27,7 @@ function observations(report) {
   return result;
 }
 
-async function assess({manifest:doc,blocked},readReport) {
-  const reports=new Map();
-  let evidence='checked';
-  try {
-    await verifyRelease(doc,async id=>{
-      const text=await readReport(id);
-      reports.set(id,observations(JSON.parse(text)));
-      return text;
-    });
-  } catch {
-    reports.clear();
-    evidence='unavailable_or_invalid';
-  }
+function assess({manifest:doc,blocked},reports,evidence) {
   const capabilities={};
   for (const name of features) {
     const claim=doc.features[name];
@@ -59,11 +47,52 @@ async function assess({manifest:doc,blocked},readReport) {
     stage,profile,integration_mode,stop_guarantee,evidence,capabilities,missing_core,missing_faults,unverified_claims,eligible};
 }
 
-export async function releaseMatrix(rows,readReport) {
+// The AC-15 catalog can contain historical reports without model attribution.
+// Only evidence for the same release, build, adapter, model and configuration
+// participates in an M8 support decision.
+async function evaluate(row,readReport,target) {
+  const doc=row.manifest;
+  const data=new Map();
+  try {
+    await verifyRelease(doc,async id=>{
+      const text=await readReport(id);
+      data.set(id,JSON.parse(text));
+      return text;
+    });
+  } catch {
+    return [assess(row,new Map(),'unavailable_or_invalid')];
+  }
+  if (!target) {
+    if ([...data.values()].some(report=>Object.hasOwn(report,'support')))
+      return [assess(row,new Map(),'source_required')];
+    return [assess(row,new Map([...data].map(([id,r])=>[id,observations(r)])),'checked')];
+  }
+  const pin=target.pins.find(p=>p.harness===doc.harness && p.harness_version===doc.harness_version
+    && p.adapter_version===doc.adapter_version && p.image_digest===doc.image_digest);
+  const groups=new Map();
+  for (const [id,report] of data) {
+    const binding=report.support;
+    if (!pin || !binding || binding.source!==target.source || binding.adapter_sha256!==pin.adapter_sha256
+      || !pin.models.includes(binding.model) || binding.served_model!==binding.model
+      || typeof binding.configuration_sha256!=='string' || !/^[a-f0-9]{64}$/u.test(binding.configuration_sha256)) continue;
+    const key=JSON.stringify([binding.model,binding.configuration_sha256]);
+    if (!groups.has(key)) groups.set(key,new Map());
+    groups.get(key).set(id,observations(report));
+  }
+  if (!groups.size) return [assess(row,new Map(),pin?'missing_model_evidence':'unpinned_release')];
+  return [...groups].map(([key,reports])=>{
+    const [model,configuration_sha256]=JSON.parse(key);
+    return {...assess(row,reports,'checked'),model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
+      report_sha256:doc.evidence.filter(e=>reports.has(e.id)).map(e=>e.report_sha256).sort()};
+  });
+}
+
+export async function releaseMatrix(rows,readReport,target) {
   const releases=[];
   // An unreadable report on one release must not hide the other deployments.
-  for (const row of rows) releases.push(await assess(row,readReport));
+  for (const row of rows) releases.push(...await evaluate(row,readReport,target));
   const qualified=[...new Set(releases.filter(r=>r.eligible).map(r=>r.harness))].sort();
   const missing_targets=[...native].filter(h=>!releases.some(r=>r.harness===h && r.integration_mode!=='delegated_composition'));
-  return {schema:'harniqo.runtime-matrix.v1',qualified,minimum_distinct_met:qualified.length>=3,missing_targets,releases};
+  const format=target?{schema:'harniqo.runtime-support.v1',source:target.source}:{schema:'harniqo.runtime-matrix.v1'};
+  return {...format,qualified,minimum_distinct_met:qualified.length>=3,missing_targets,releases};
 }

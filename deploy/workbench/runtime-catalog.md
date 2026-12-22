@@ -133,6 +133,10 @@ The result includes version IDs, profiles, integration modes, stop guarantees, b
 
 For this matrix, the registration report must use `suite=harniqo.native.v1` and `environment=native`. Add a `cases` array to the report before computing its registration digest. Every entry has a distinct `name`, `result=passed` and a `trace_sha256` of the original private evidence. For a supported feature, include its exact feature name both in the report's `passed` array and in `cases`, and reference that report from the feature. Include the required fault cases in `cases`. Preserve failed trials independently and leave failing features unclaimed. The operator must review original traces and provenance before registering evidence. The matrix checks the registered report digest and case references, not physical execution. A component report, a delegated combination or a preview cannot supply a formal slot.
 
+### Release support
+
+The catalog matrix alone does not establish compatibility with a particular model. Reports containing a `support` binding return `source_required` in the legacy view. For M8-06 use `runtime matrix "$reports" "$COMMIT"` against the matching installed source revision. This filters evidence by the [pinned combinations](runtime-support.json) and groups observations by model and configuration within each release. A missing served-model observation cannot qualify. See the [release procedure](../../scripts/release/README.md#版本支持) before preparing public notes.
+
 ## Single-task comparison profiles (M5-01)
 
 Managed deployments use the current published revision. The service derives conservative environment and network identifiers from the execution target and host pins. Runtime defaults are scoped to the adapter and image. When these differ, use an explicit configuration comparison.

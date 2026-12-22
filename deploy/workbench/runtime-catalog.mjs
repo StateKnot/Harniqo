@@ -112,12 +112,19 @@ export async function manageRuntime(client,args,privateText) {
     if(!match.rowCount) throw Error('COMPARISON_PROFILE_CONFLICT');
     return {session_id:session,release_id:release};
   }
-  if (action==='matrix' && values.length===1) {
+  if (action==='matrix' && (values.length===1 || values.length===2)) {
+    let target;
+    if (values.length===2) {
+      const source=values[1];
+      if (!/^[a-f0-9]{40}$/u.test(source)) throw Error('INVALID_SUPPORT_SOURCE');
+      const {default:pins}=await import('./runtime-support.json',{with:{type:'json'}});
+      target={source,pins:pins.filter(pin=>!pin.experiment)};
+    }
     const {releaseMatrix}=await import('./runtime-matrix.mjs');
     const rows=await client.query(`SELECT manifest,
       harniqo.missing_features(manifest,$1::text[],true) AS blocked
       FROM harniqo.runtime_releases WHERE retired_at IS NULL ORDER BY manifest->>'harness',id`,[[...requirements]]);
-    return releaseMatrix(rows.rows,id=>privateText(join(values[0],id+'.json'),1048576));
+    return releaseMatrix(rows.rows,id=>privateText(join(values[0],id+'.json'),1048576),target);
   }
   if (action==='import' && values.length===1) {
     const [path]=values;
