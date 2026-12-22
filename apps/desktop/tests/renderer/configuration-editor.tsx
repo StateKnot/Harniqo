@@ -1603,6 +1603,8 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let delayPage=false,missingPage=false,pruned=false;
+  let releasePage:(()=>void)|undefined;
   let asking=false;
   let resumeLookup:(()=>void)|undefined;
   let holdLookup=true;
@@ -1666,7 +1668,14 @@ async function configureComparison() {
         if(!context && i && offline) return {ok:false,error:'interrupted'};
         const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
         if(action.before===3) {
+          if(i && missingPage) return {ok:false,error:'history_not_found'};
+          if(i && delayPage) await new Promise<void>(resolve=>{releasePage=resolve;});
           detail.events=[{at:detail.accepted_at,seq:1,type:'run.status_changed',state:'accepted',reason:'first-event'}];
+          detail.next_before=null;
+        }
+        if(!i && pruned) {
+          detail.events=[];
+          detail.pruned_through=4;
           detail.next_before=null;
         }
         if(i) detail.input_matches=false;
@@ -1842,12 +1851,42 @@ async function configureComparison() {
   click('更早事件');
   await until('prior page',()=>textIncludes('first-event'));
   click('最新事件');
+  await until('back to recent events',()=>!textIncludes('first-event') && !!button('更早事件'));
+  click('更早事件');
+  await until('prior page before retention',()=>textIncludes('first-event'));
+  pruned=true;
+  window.dispatchEvent(new Event('online'));
+  await until('trace retention refresh',()=>textIncludes('截至 #4 的事件已过保留期'));
+  if(textIncludes('first-event') || button('更早事件') || !textIncludes('answer from A')) {
+    throw Error('pruned journal survived a retention refresh or lost final output');
+  }
   click('返回并排对比');
   await until('back to both',()=>root.querySelectorAll('.comparison-grid article:not([hidden]) .comparison-reply').length===2);
+  const expandPeer=()=>Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='查看原始运行')[1]!.click();
+  expandPeer();
+  await until('peer expanded',()=>!!button('更早事件'));
+  delayPage=true;
+  click('更早事件');
+  await until('old event page in flight',()=>!!releasePage);
   missing=true;
   window.dispatchEvent(new Event('online'));
   await until('missing receipt only removes one result',()=>textIncludes('history_not_found') &&
     !textIncludes('partial result') && textIncludes('answer from A'));
+  if(!button('返回并排对比')) throw Error('lost the only return action when expanded run disappeared');
+  click('返回并排对比');
+  await until('other result is still visible',()=>!!root.querySelector('.comparison-grid article:not([hidden]) .comparison-reply')
+    ?.textContent?.includes('answer from A'));
+  releasePage!();
+  delayPage=missing=false;
+  click('重试读取');
+  await until('candidate reloads',()=>textIncludes('partial result'));
+  expandPeer();
+  await until('no stale events after reload',()=>!!button('更早事件') && !textIncludes('first-event'));
+  missingPage=true;
+  click('更早事件');
+  await until('unavailable older page also clears this candidate',()=>textIncludes('history_not_found') &&
+    !textIncludes('partial result') && !button('保存文件'));
+  click('返回并排对比');
   delegate=true;
   click('刷新执行状态');
   await until('delegate a single candidate',()=>!!button('代停此候选'));

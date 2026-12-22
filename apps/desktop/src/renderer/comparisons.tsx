@@ -238,6 +238,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   return <section aria-label="候选执行" className="comparison-execution">
     <ComparisonReuse {...context} progress={progress} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
     <h3>候选执行</h3>
+    {expanded && <button type="button" onClick={()=>setExpanded(undefined)}>返回并排对比</button>}
     {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
     {progress && !progress.items.length && <>
       <p>尚未执行。每个候选使用独立工作区，最多同时运行 {plan.draft.concurrency} 个。</p>
@@ -253,7 +254,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
         {analysis?.metrics[i]?.run_id===item.run_id && <Measurements metric={analysis.metrics[i]!}/>}
         {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}
         {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
-          expanded={expanded===item.root_id} toggle={()=>setExpanded(expanded?undefined:item.root_id)}
+          expanded={expanded===item.root_id} expand={()=>setExpanded(item.root_id)}
           names={stateNames} denied={denied} message={errorMessage} baseline={baseline} pin={pin}/>}
         {progress.can_delegate_stop && !issue && !done(item.state) && item.state!=='stopping' &&
           <DelegatedStop label="代停此候选" disabled={busy} submit={reason=>void request({
