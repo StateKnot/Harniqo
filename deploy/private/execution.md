@@ -76,6 +76,8 @@ node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private runner-vm-prep
 
 ## 执行机原位升级
 
+排空前，使用**候选版本**的源码目录，以能读取原基础盘的预备账号，按[基础盘校验](../runner/workspace-vm.md)运行 `workspace_vm_base.py verify`，传入当前登记的四个固定值。出现 `guest_runtime_mismatch` 表示基础盘中的 Guest 文件与候选版本不同，即使 Adapter 相同也无法原位切换。保留旧服务、基础盘和恢复点。需要新 Guest 时，先在独立执行机用候选版本构建基础盘，按首次安装流程登记并验收新工作区。原工作区如需保留数据，按[排空后的离线导出流程](../workbench/managed-host.md#export-a-drained-revision)核对版本、备份与目标暂存条件，保留源盘和停止凭据。不得改写清单或登记值。
+
 与[控制面升级计划](../workbench/upgrade.md#切换托管工作区执行机)配套使用。适用于既有登记、基础盘和槽位布局不变的工作区执行机，保留原身份库和磁盘。升级前在同一维护窗口排空任务，停止并禁用预备账号的用户单元、所有模型网关及 Runner，保留原单元文件、账号会话和网关转发。确保没有其他服务管理器会启动旧进程。核对每个工作区的停止证明和物理资源后完成协调备份。禁止重新执行首次登记或 `prepare`。
 
 在控制机进入 `runners` 阶段后，从执行机**当前发行包安装根目录**执行。要求新旧版本均支持此工具，安装根目录为 `/opt` 的直接子目录。票据路径为本节点收到的管理员独占普通文件，`TICKET_SHA256` 取自已批准计划输出，`RUNNER_PACKAGE` 为对应离线包目录。预留一份临时包和独立安装空间。

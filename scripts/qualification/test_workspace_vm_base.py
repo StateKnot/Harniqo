@@ -163,6 +163,26 @@ class WorkspaceBase(unittest.TestCase):
             altered[i] = changed
             with self.assertRaises(ValueError):
                 base.resolve(*altered)
+        # An approved, correctly pinned older image can share the adapter
+        # and filenames while lacking the Runner's command handshake.
+        sidecar = sealed.with_suffix('.provenance.json')
+        previous = sidecar.read_bytes()
+        record = json.loads(previous)
+        record['source_commit'] = record['release']['source_commit'] = '1'*40
+        def resolve_repin():
+            data = base.broker._json(record)
+            sidecar.chmod(0o600)
+            sidecar.write_bytes(data)
+            sidecar.chmod(0o400)
+            return base.resolve(self.images,entry['sha256'],hashlib.sha256(data).hexdigest(),
+                                image_id,release['adapter_sha256'])
+        self.assertEqual(resolve_repin(),sealed)  # unrelated commits are compatible
+        connector = 'apps/runner/hermes-connector/index.ts'
+        record['release']['files'][connector] = 'a'*64
+        with self.assertRaisesRegex(ValueError,'guest_runtime_mismatch'):
+            resolve_repin()
+        record = json.loads(previous)
+        self.assertEqual(resolve_repin(),sealed)
         sealed.chmod(0o600)
         with self.assertRaises(ValueError):
             base.resolve(*args)

@@ -217,6 +217,10 @@ def validate_manifest(record, images, raw, expected_image, adapter):
         raise ValueError('guest_release_mismatch')
     for value in [runtime['sha256'], *runtime['files'].values()]:
         sha(value)
+    # A valid older pin can share the adapter but lack the current Agent
+    # handshake. Compare the shipped Guest bytes, not a repository revision.
+    if any(digest(ROOT/name) != runtime['files'][name] for name in RUNTIME):
+        raise ValueError('guest_runtime_mismatch')
     inputs = record['inputs']
     if inputs.keys()!={'ubuntu_sha256','docker_sha256','node_sha256','hermes_sha256','installer_sha256','builder_sha256'} or inputs['node_sha256']!=NODE_SHA:
         raise ValueError('invalid_inputs')

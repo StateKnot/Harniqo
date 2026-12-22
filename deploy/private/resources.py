@@ -51,9 +51,8 @@ def check_bases(images, pins):
         record = json.loads((images/WORKSPACE/(name+'.provenance.json')).read_bytes())
         base.resolve(images, name, pins['manifest'], record['image_id'], record['adapter_sha256'])
         require(record['inputs']['ubuntu_sha256'] == base.NOBLE_SHA and
-                record['inputs']['installer_sha256'] == base.digest(ROOT/'deploy/runner/workspace-base-guest.sh')
-                and all(base.digest(ROOT/f) == h for f, h in record['release']['files'].items()),
-                'guest runtime does not match installed release')
+                record['inputs']['installer_sha256'] == base.digest(ROOT/'deploy/runner/workspace-base-guest.sh'),
+                'guest build inputs do not match installed release')
         records.append(dict(component='harniqo-workspace', sha256=name, manifest_sha256=pins['manifest'],
                             image_id=record['image_id'], adapter_sha256=record['adapter_sha256'],
                             relative_path=record['relative_path']))
