@@ -13,6 +13,7 @@ import { checkFile, prepareUpload, transferUpload, completeUpload, createInputSn
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
 import { ObjectStoreError } from './object-store.ts';
 import type { ObjectStore } from './object-store.ts';
+import { verifyRestoredAssets } from './recovery.ts';
 import { reconcileAssets } from './lifecycle.ts';
 
 test('asset and connector accept the same character count as Hermes output approval', () => {
@@ -296,6 +297,33 @@ test('File lifecycle recovers uncertain uploads and reclaims only unreferenced e
         oldResume.resolve();newResume.resolve();await oldResult;
         if(replacement)await replacement.catch(()=>{});
       }
+    });
+    await t.test('restored input and artifact bytes must match the published references across projects',async()=>{
+      await assert.rejects(verifyRestoredAssets(control,store),/asset_lifecycle_owner_required/);
+      const keys = await sql<{object_key:string;kind:string}>`
+        SELECT object_key,'input' AS kind FROM harniqo.workbench_uploads WHERE state='ready'
+        UNION ALL SELECT object_key,'artifact' FROM harniqo.workbench_artifacts`.execute(owner);
+      const expected = {inputs:keys.rows.filter(r=>r.kind==='input').length,artifacts:1,
+        bytes:String(keys.rows.length*bytes.length)};
+      assert.ok(expected.inputs>=2);
+      const before = {writes:putCount,deletes:removed.length};
+      assert.deepEqual(await verifyRestoredAssets(owner,store),expected);
+      for (const kind of ['input','artifact']) {
+        const key=keys.rows.find(r=>r.kind===kind)!.object_key;
+        const original=objects.get(key)!;
+        objects.delete(key);
+        await assert.rejects(verifyRestoredAssets(owner,store),/restored_object_missing/);
+        objects.set(key,Buffer.alloc(original.length,9));
+        await assert.rejects(verifyRestoredAssets(owner,store),/restored_object_corrupt/);
+        objects.set(key,original);
+      }
+      const key=keys.rows[0]!.object_key;
+      await assert.rejects(sql`UPDATE harniqo.workbench_objects SET sha256=repeat('1',64)
+        WHERE object_key=${key}`.execute(owner),/immutable_object_identity/);
+      const offline={...store,async get(){throw new ObjectStoreError('unavailable');}};
+      await assert.rejects(verifyRestoredAssets(owner,offline),/restored_object_unavailable/);
+      assert.deepEqual(await verifyRestoredAssets(owner,store),expected);
+      assert.deepEqual({writes:putCount,deletes:removed.length},before);
     });
   } finally {await control.destroy();await worker.destroy();await owner.destroy();await admin.destroy();}
 });

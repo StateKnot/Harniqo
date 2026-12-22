@@ -249,6 +249,21 @@ authority=(python3 -B deploy/private/recovery_authority.py --volume "$DATABASE_V
 
 在隔离环境复核恢复窗口内的权限变更、账号与已撤销令牌，补做外部身份、模型网关、对象存储和 OpenBao 的凭据撤销或轮换。控制面 TLS、身份库与存储原有配置仍随快照恢复。按原属主与权限将已绑定的 FRESH 部署到空白机器的 `/etc/harniqo-private`。先运行 [control.py 的 check 和 services](README.md)，使用原份额执行 bao-unseal，再以独立管理员材料执行 bao-provision，重新签发所需网关与 MCP 授权。禁止运行 init 或 bao-init。执行 up 时沿用恢复卷、验证已激活代次及八个数据库角色，跳过初始建站和授权。恢复旧节点前须按新 epoch 和恢复代次重建并登记执行端，重建评分签发密钥，旧运行盘只作离线数据恢复。完成登录、历史、文件、提交、评分和权限复核后才能解除业务隔离。
 
+### 核对恢复的输入文件和产物
+
+保持恢复站与业务流量隔离，完成恢复代次激活与服务启动后，在控制节点已安装的发行目录运行以下命令。核对期间暂停上传、任务、保留清理和其他存储写入。使用原站点配置的受信 CA，回执保存在私有目录。
+
+```bash
+umask 077
+NODE_EXTRA_CA_CERTS=/etc/harniqo-private/trust.pem \
+  /opt/harniqo/node/bin/node deploy/private/check.mjs /etc/harniqo-private restored-data \
+  > "$RECEIPTS/restored-data.json"
+```
+
+命令核对恢复代次、八个数据库角色和迁移版本。迁移所有者在只读一致性快照下逐页检查全部 ready 输入与已发布产物的归属、对象登记、大小与摘要，逐个流式读回内容。每个对象读取限时 60 秒。按有效文件总量安排读取流量和恢复窗口。该操作不列举桶、不改动对象，也不复用备份里的巡检结果。
+
+退出码为零时将 `verifiedFiles.inputs`、`artifacts` 和十进制字节总数 `bytes` 与恢复点清单及已确认的清理范围核对。空清单也须核对。登记不匹配、对象缺失、字节损坏或访问失败均会终止并返回非零。保持隔离，核对备份配对、保留清单、存储端点和权限，修复后完整重跑。此检查不覆盖未发布的上传、存储历史版本或工作区盘。
+
 ## 恢复执行端和成员工作区
 
 1. 在新执行机按[执行节点配置](execution.md)核验相同版本的基础镜像和适配器。控制机重新批准预备目标，使用新 epoch 申请一次性票据。使用新 Runner ID、已启用的 generation、新 Broker 密钥和新数据库凭据重建节点。依次完成 Runner 注册、预备主机登记、网关授权和评分槽登记。禁止复用旧票据、资源标识或 VM 写盘。

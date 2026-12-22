@@ -184,6 +184,7 @@ async function checkRecovered(site) {
   const {recovery}=await json('deployment.json');
   const {platform}=await json('workbench.json');
   require(recovery.epoch===platform.platform_epoch&&recovery.platform===platform.platform_id);
+  let migrator;
   for(const role of ['admin','migrator','control','worker','runner_api','runner_operator','provisioner','model_gateway']) {
     const name='harniqo_'+role;
     const url=new URL((await file(role+'.database-url')).toString().trim());
@@ -193,6 +194,7 @@ async function checkRecovered(site) {
     try {
       await client.connect();
       require((await client.query('SELECT current_user')).rows[0].current_user===name);
+      if(role==='migrator') migrator=url.href;
       if(role==='admin') {
         const result=await client.query(
           'SELECT platform,epoch,generation,snapshot,activated_at FROM harniqo_recovery.sites ORDER BY generation DESC LIMIT 1');
@@ -202,17 +204,30 @@ async function checkRecovered(site) {
       }
     } finally {await client.end();}
   }
+  return migrator;
 }
 
 let phase='configuration';
+let verifiedFiles;
 try {
-  require(['local','objects','dependencies','live','recovered','restored-objects','canary','promote','fleet'].includes(mode));
+  require(['local','objects','dependencies','live','recovered','restored-data','restored-objects','canary','promote','fleet'].includes(mode));
   const site=await json('site.json');
   if(mode==='canary'||mode==='promote'||mode==='fleet') {
     await checkCutover(site);
-  } else if(mode==='recovered') {
+  } else if(mode==='recovered'||mode==='restored-data') {
     phase='restored_authority';
-    await checkRecovered(site);
+    const migrator=await checkRecovered(site);
+    if(mode==='restored-data') {
+      phase='restored_files';
+      const {checkRestoredFiles}=await import('../../apps/control-plane/workbench-assets/recovery.ts');
+      const store=await loadS3ObjectStore(join(dir,'assets.json'));
+      try {verifiedFiles=await checkRestoredFiles(migrator,store);}
+      catch(error) {
+        if(['restored_reference_mismatch','restored_object_unavailable','restored_object_missing',
+            'restored_object_corrupt'].includes(error.message)) phase=error.message;
+        throw error;
+      } finally {store.close();}
+    }
   } else if(mode==='objects'||mode==='restored-objects') {
     phase='s3_bucket';
     await ensureBucket(site,mode==='objects');
@@ -222,7 +237,7 @@ try {
   } else {
     await checkControl(site);
   }
-  console.log(JSON.stringify({checked:mode}));
+  console.log(JSON.stringify({checked:mode,verifiedFiles}));
 } catch {
   console.error(JSON.stringify({failed:phase}));
   process.exitCode=1;
