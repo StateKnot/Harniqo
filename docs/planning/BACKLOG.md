@@ -128,7 +128,7 @@
 
 | ID | 工作面 | 要开发什么 | 交付物 | 验收条件 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| M8-01 | 桌面发行 | 目标 OS/架构安装包、macOS 签名与公证、Windows 签名、Linux 包管理、更新签名/完整性与发布渠道 | 三端正式包、更新元数据与校验值 | 在真实系统安装与登录；发布来源可信；更新失败可恢复；不把缺签名内部构建宣称为正式发行 | IN_PROGRESS。[Ubuntu deb 与签名 APT 快照](../operations/DESKTOP-UBUNTU.md)、[macOS 应用与安装包发行流程](../operations/DESKTOP-MACOS.md)已实现。Windows 发行和桌面签名更新待开发，正式签名及四种原生组合待集中验收。 |
+| M8-01 | 桌面发行 | 目标 OS/架构安装包、macOS 签名与公证、Windows 签名、Linux 包管理、更新签名/完整性与发布渠道 | 三端正式包、更新元数据与校验值 | 在真实系统安装与登录；发布来源可信；更新失败可恢复；不把缺签名内部构建宣称为正式发行 | IN_PROGRESS。[Ubuntu deb 与签名 APT 快照](../operations/DESKTOP-UBUNTU.md)、[macOS 原生发行流程](../operations/DESKTOP-MACOS.md)、[Windows MSIX 发行流程](../operations/DESKTOP-WINDOWS.md)已实现。桌面签名更新及失败恢复待开发，正式签名及四种原生组合待集中验收。 |
 | M8-02 | 三端流程 | 完整对话/审批/文件/对比/实验/通知/断网/重开/升级/回退、可访问性与平台差异回归 | 原生 E2E 与人工验收记录 | 每个声称支持的 OS/架构组合有证据；Linux 服务验收不能替代 macOS/Windows；已知平台限制公开 | TODO |
 | M8-03 | 性能/故障 | 按 M0 负载执行容量、流量、对象量、长会话、长任务、限流、API/DB/Worker/执行 VM 故障与恢复 | 容量/SLO、故障报告及运行参数 | 达到冻结目标；无重复写工作区、静默丢任务或无限积压；观测、告警、预算和回收均工作；结论带实际负载 | TODO |
 | M8-04 | 权限/供应链 | 跨组织/项目测试、原生连接权限、恶意产物、出网与 VM 边界、依赖/镜像来源及分发资料核查 | 隔离与发布检查报告、SBOM/NOTICE | 必选安全用例通过，重大已知问题关闭；真实凭据、内部地址、用户对话/代码不进入公开仓库或发布证据 | TODO |
@@ -523,3 +523,5 @@
 | 2026-12-22 | M8-01 / Ubuntu 桌面安装包和签名软件源 | [Ubuntu 24.04 amd64 桌面发行](../operations/DESKTOP-UBUNTU.md)从干净提交构建 deb，提供应用入口、受限路径的用户命名空间配置、版本和来源信息、签名 APT 快照及升级回退步骤。 | **IN_PROGRESS。** Ubuntu 24.04.5 amd64 独立源码目录，类型检查、原生打包与临时签名 APT 读取通过。[开发记录](../operations/m801-ubuntu-apt-2026-12-22.json) | M8-01 macOS 桌面发行。为 arm64 与 x64 原生构建接入 Developer ID 签名、公证及安装包校验，保留内部构建入口。 |
 
 | 2026-12-22 | M8-01 / macOS 原生应用和安装包发行流程 | [macOS 安装包](../operations/DESKTOP-MACOS.md)按原生架构编译，区分工程包和系统安装包。接入应用与安装器独立身份校验、时间戳、两次公证与附票、Gatekeeper 和解包内容检查。 | **IN_PROGRESS。** macOS 26.6.2 arm64，Node 24.22.1。干净提交编译、临时签名、pkg 生成与解包、原生架构和目标卷检查通过。[开发记录](../operations/m801-macos-installer-2026-12-22.json) | M8-01 Windows 桌面发行。衔接 x64 原生打包，生成签名安装程序，核对应用与安装器的发布者、版本、内容和卸载路径。 |
+
+| 2026-12-22 | M8-01 / Windows x64 原生安装包与发布者核验 | [Windows 桌面发行](../operations/DESKTOP-WINDOWS.md)固定 MSIX 包名和启动入口，核对 x64 可执行文件、内嵌构建版本、应用与安装包签名身份，解包对照清单和文件。正式路径要求受信证书和时间戳。开发路径独立使用临时身份。 | **IN_PROGRESS。** [Windows Server 2025 x64 原生开发检查](https://github.com/StateKnot/Harniqo/actions/runs/50977573863/job/157377658721)通过，使用临时身份签名应用与 MSIX，解包复核发布者、架构和 77 个输入文件，未安装或发布。[开发记录](../operations/m801-windows-msix-2026-12-22.json) | M8-01 桌面签名更新。实现 Windows 与 macOS 更新清单签名、受信渠道绑定、客户端校验下载、安装交接及失败恢复，Ubuntu 沿用已实现的签名 APT 源。 |
