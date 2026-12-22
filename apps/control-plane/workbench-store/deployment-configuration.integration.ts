@@ -1,14 +1,52 @@
 import assert from 'node:assert/strict';
+import { deploymentRollout } from './deployment-directory.ts';
+import { registerFixture } from './runtime-catalog.integration.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
-import { listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision } from './deployment-configuration.ts';
+import { requestModelCheck, listConfigurationOptions, readDeploymentConfiguration, saveDeploymentDraft, publishDeploymentRevision } from './deployment-configuration.ts';
 import type { ConfigurationOption } from './deployment-configuration.ts';
 
-export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, control: Kysely<unknown>) {
-  const scope = { organizationId: randomUUID(), projectId: randomUUID(), principalId: randomUUID() };
+// Exercise the real claim and lease checks with a synthetic provider result.
+export async function passFixtureCheck(admin: Kysely<unknown>, control: Kysely<unknown>,
+  scope: {organizationId:string; projectId:string; platformEpoch:string; principalId:string},
+  deployment: string, target: string, option: string, revision: number) {
+  const {organizationId:org,projectId:project,platformEpoch:epoch} = scope;
+  const pending = await requestModelCheck(control,scope,deployment,randomUUID(),{
+    option_id:option,expected_revision:revision});
+  assert.equal(pending.status,'pending');
+  await admin.transaction().execute(async tx=>{
+    await sql`SET LOCAL SESSION AUTHORIZATION harniqo_provisioner`.execute(tx);
+    const {rows} = await sql<{claim:{id:string;lease:string}}>`SELECT
+      harniqo.claim_model_check(${org},${project},${target},${epoch},null) AS claim`.execute(tx);
+    const {id,lease}=rows[0]!.claim;
+    assert.equal(id,pending.id);
+    const result=await sql<{ok:boolean}>`SELECT harniqo.confirm_model_check(${id},${lease},'passed') AS ok`.execute(tx);
+    assert.equal(result.rows[0]?.ok,true);
+  });
+}
+
+export async function rollForward(admin: Kysely<unknown>, control: Kysely<unknown>,
+  scope: {organizationId:string; projectId:string; platformEpoch:string; principalId:string},
+  deployment: string, target: string, option: string) {
+  await saveDeploymentDraft(control,scope,deployment,randomUUID(),{expected_revision:2,option_id:option});
+  await passFixtureCheck(admin,control,scope,deployment,target,option,3);
+  await assert.rejects(publishDeploymentRevision(control,scope,deployment,randomUUID(),{expected_revision:3}),
+    {code:'HQ062',message:'ROLLOUT_CONFLICT'});
+  const change = (key: string, body: object) => deploymentRollout(control,scope,deployment,scope.platformEpoch,{key,body});
+  const started = await change(randomUUID(),{action:'start',option_id:option,expected_revision:3}) as {job:{id:string}};
+  const advance = {action:'advance',job_id:started.job.id,expected_state:'draining'};
+  const key = randomUUID();
+  const published = await change(key,advance);
+  assert.deepEqual(await change(key,advance),published);
+  assert.partialDeepStrictEqual(published,{job:{state:'preparing',id:started.job.id}});
+  return readDeploymentConfiguration(control,scope,deployment);
+}
+
+export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, control: Kysely<unknown>, ownerUrl: URL) {
+  const scope = { platformEpoch: randomUUID(), organizationId: randomUUID(), projectId: randomUUID(), principalId: randomUUID() };
   const reader = { ...scope, principalId: randomUUID() };
   const manager = { ...scope, principalId: randomUUID() };
   const deployment = randomUUID();
@@ -36,6 +74,7 @@ export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, cont
     endpoint_ref: randomUUID(), secret_ref: randomUUID(), budget_policy_id: budgetId,
     limits: { vcpus: 2, memory_mib: 1024, disk_mib: 4096, wall_time_seconds: 60, max_output_bytes: 5368709120 },
   };
+  await registerFixture(ownerUrl,first,'dedicated');
   const second = { ...first, option_id:randomUUID(), model:'example/test-2' };
   const ops = new URL('../../../deploy/workbench/', import.meta.url);
   const { manageConfigurationOption } = await import(new URL('configuration-option.mjs',ops).href);
@@ -108,8 +147,16 @@ export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, cont
     await assert.rejects(publishDeploymentRevision(control, manager, deployment, randomUUID(), {expected_revision:1}),{code:'CONFIGURATION_UNAVAILABLE'});
     assert.deepEqual(await listConfigurationOptions(control, scope, deployment, null), {options:[second],next_cursor:null});
     await changeOption('approve',first);
-    const publications = await Promise.allSettled([manager,scope].map(actor =>
-      publishDeploymentRevision(control, actor, deployment, randomUUID(), {expected_revision:1})));
+    await sql`INSERT INTO harniqo.deployment_preparation_hosts VALUES
+      ('harniqo_provisioner',${scope.organizationId},${scope.projectId},${first.execution_target_id},${scope.platformEpoch})`.execute(admin);
+    await passFixtureCheck(admin,control,scope,deployment,first.execution_target_id,first.option_id,1);
+    const publications = await Promise.allSettled([manager,scope].map(async actor => {
+      const publishKey = randomUUID();
+      const publish = () => publishDeploymentRevision(control, actor, deployment, publishKey, {expected_revision:1});
+      const result = await publish();
+      assert.deepEqual(await publish(),result);
+      return result;
+    }));
     const successes = publications.filter(x=>x.status==='fulfilled');
     const failures = publications.filter(x=>x.status==='rejected');
     assert.equal(successes.length,1);
@@ -127,10 +174,7 @@ export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, cont
       first.limits.max_output_bytes,
     ].join('\n')).digest('hex');
     assert.equal(published.published!.configuration_sha256,digest);
-    await saveDeploymentDraft(control,manager,deployment,randomUUID(),{expected_revision:2,option_id:second.option_id});
-    const publishKey = randomUUID();
-    const newer = await publishDeploymentRevision(control,manager,deployment,publishKey,{expected_revision:3});
-    assert.deepEqual(await publishDeploymentRevision(control,manager,deployment,publishKey,{expected_revision:3}),newer);
+    const newer = await rollForward(admin,control,manager,deployment,second.execution_target_id,second.option_id);
     assert.notEqual(newer.published!.deployment_revision_id,published.published!.deployment_revision_id);
     assert.notEqual(newer.published!.configuration_revision_id,published.published!.configuration_revision_id);
     assert.notEqual(newer.published!.configuration_sha256,digest);
@@ -138,7 +182,7 @@ export async function verifyDeploymentConfiguration(admin: Kysely<unknown>, cont
       organizationId:scope.organizationId, projectId:scope.projectId, principalId:randomUUID(),
       workspaceId:randomUUID(), sessionId:randomUUID(), deploymentId:deployment, name:'Hermes test',
       executionTargetId:first.execution_target_id, runtimeInstanceId:randomUUID(), harnessReleaseId:first.harness_release_id,
-      platformEpoch:randomUUID(), deploymentRevisionId:randomUUID(), configurationRevisionId:randomUUID(),
+      platformEpoch:scope.platformEpoch, deploymentRevisionId:randomUUID(), configurationRevisionId:randomUUID(),
       inputSnapshotId:randomUUID(), budgetPolicyId:budgetId,
     };
     const seed = {profile,identities:[{issuer:'https://example.invalid',subject:profile.principalId,

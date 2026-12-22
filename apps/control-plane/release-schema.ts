@@ -8,7 +8,7 @@ const hash = (text:string) => createHash('sha256').update(text).digest('hex');
 const fence = "hashtextextended('harniqo-schema-release',0)";
 const roles = ['control','worker','provisioner','runner_api','runner_operator','model_gateway'].map(name=>'harniqo_'+name);
 
-async function release() {
+export async function releaseMigrations() {
   const construction = getConstructionPlans('harniqo_queue');
   if (!/^\s*BEGIN;/u.test(construction) || !/COMMIT;\s*$/u.test(construction)) throw Error('PG_BOSS_PLAN_WRAPPER_CHANGED');
   const migrations = [{name:'000-pg-boss-12.38.2-schema46.sql',
@@ -28,8 +28,8 @@ async function release() {
   return {steps,fingerprint};
 }
 
-let cached: ReturnType<typeof release> | undefined;
-const installed = () => cached ??= release();
+let cached: ReturnType<typeof releaseMigrations> | undefined;
+const installed = () => cached ??= releaseMigrations();
 
 // Two statements, so a migration that finished before acquiring the shared
 // lock cannot be hidden by an earlier query snapshot. Session lock is held

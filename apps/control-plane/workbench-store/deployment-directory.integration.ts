@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { listDeploymentProjects, listProjectDeployments } from './deployment-directory.ts';
 import type { ProjectPrincipal } from './index.ts';
 
-export async function verifyDeploymentDirectory(admin: Kysely<unknown>, control: Kysely<unknown>) {
+export async function verifyDeploymentDirectory(admin: Kysely<unknown>, control: Kysely<unknown>, migration: string) {
   const scope: ProjectPrincipal = { organizationId: randomUUID(), projectId: randomUUID(), principalId: randomUUID() };
   const empty = { ...scope, projectId: randomUUID() };
   const foreign = { ...scope, organizationId: randomUUID() };
@@ -31,7 +30,6 @@ export async function verifyDeploymentDirectory(admin: Kysely<unknown>, control:
   await target(first, conflicting, 'Atlas');
   await target(second, conflicting, 'atlas');
   await target(foreign, stable, 'Other organization');
-  const migration = await readFile(new URL('./015-deployment-directory.sql', import.meta.url), 'utf8');
   await admin.transaction().execute(async tx => {
     await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
     await sql.raw(migration).execute(tx);

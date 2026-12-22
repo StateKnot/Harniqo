@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { passFixtureCheck, rollForward } from './deployment-configuration.integration.ts';
+import { registerFixture } from './runtime-catalog.integration.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
@@ -10,7 +12,7 @@ import { saveDeploymentDraft, publishDeploymentRevision } from './deployment-con
 type Claim = { preparation_id: string; lease_token: string; state: string; configuration_sha256: string;
   binding: { platformEpoch: string; sessionId: string; inputSnapshotId: string; workspaceId: string; runtimeInstanceId: string } };
 
-export async function verifyManagedPreparations(admin: Kysely<unknown>, control: Kysely<unknown>) {
+export async function verifyManagedPreparations(admin: Kysely<unknown>, control: Kysely<unknown>, ownerUrl: URL) {
   const manager = {organizationId:randomUUID(),projectId:randomUUID(),platformEpoch:randomUUID(),principalId:randomUUID()};
   const {organizationId:org,projectId:project,platformEpoch:epoch} = manager;
   const member = {...manager,principalId:randomUUID()};
@@ -25,12 +27,17 @@ export async function verifyManagedPreparations(admin: Kysely<unknown>, control:
     VALUES (${org},100,5)`.execute(admin);
   await sql`INSERT INTO harniqo.workbench_project_budgets (organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
     VALUES (${org},${project},${budget},100,5)`.execute(admin);
+  const optionRelease = await registerFixture(ownerUrl,{
+    harness_release_id:randomUUID(),adapter_release_id:randomUUID(),image_digest:'sha256:'+'f'.repeat(64)},'dedicated');
   await sql`INSERT INTO harniqo.deployment_configuration_options
     (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
     image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes)
-    VALUES (${org},${project},${deployment},${option},${target},gen_random_uuid(),gen_random_uuid(),${'sha256:'+'f'.repeat(64)},
+    VALUES (${org},${project},${deployment},${option},${target},${optionRelease.harness_release_id},
+    ${optionRelease.adapter_release_id},${optionRelease.image_digest},
     'fixture/model',gen_random_uuid(),gen_random_uuid(),${budget},1,256,1024,60,4096)`.execute(admin);
   await saveDeploymentDraft(control,manager,deployment,randomUUID(),{option_id:option,expected_revision:0});
+  await sql`INSERT INTO harniqo.deployment_preparation_hosts VALUES ('harniqo_provisioner',${org},${project},${target},${epoch})`.execute(admin);
+  await passFixtureCheck(admin,control,manager,deployment,target,option,1);
   const published = (await publishDeploymentRevision(control,manager,deployment,randomUUID(),{expected_revision:1})).published!;
   const input = {principal_id:member.principalId,deployment_revision_id:published.deployment_revision_id};
   const key = randomUUID();
@@ -54,6 +61,8 @@ export async function verifyManagedPreparations(admin: Kysely<unknown>, control:
   const claim = () => host(sql< {value:Claim|null} >`SELECT harniqo.claim_preparation(${org},${project},${target},${epoch}) AS value`);
   const advance = (lease:string,action:string,diag:string|null=null) => host(sql<{value:boolean}>
     `SELECT harniqo.advance_preparation(${id},${lease},${action},${diag}) AS value`);
+  await sql`DELETE FROM harniqo.deployment_preparation_hosts WHERE organization_id=${org} AND project_id=${project}
+    AND execution_target_id=${target} AND platform_epoch=${epoch}`.execute(admin);
   await assert.rejects(claim(),{code:'42501'});
   await assert.rejects(sql`SELECT harniqo.claim_preparation(${org},${project},${target},${epoch})`.execute(control),{code:'42501'});
   await assert.rejects(host(sql`SELECT state AS value FROM harniqo.deployment_preparations`),{code:'42501'});
@@ -153,7 +162,10 @@ export async function verifyManagedPreparations(admin: Kysely<unknown>, control:
   assert.equal(rotatedCleanup.state,'cleaning');
   assert.equal(await host(sql`SELECT harniqo.advance_preparation(${next.preparation_id},${rotatedCleanup.lease_token},'cleaned',NULL) AS value`),true);
   async function publishDeploymentRevisionAfterDraft() {
-    await saveDeploymentDraft(control,manager,deployment,randomUUID(),{option_id:option,expected_revision:2});
-    return (await publishDeploymentRevision(control,manager,deployment,randomUUID(),{expected_revision:3})).published!.deployment_revision_id;
+    const nextOption = randomUUID();
+    await sql`INSERT INTO harniqo.deployment_configuration_options
+      SELECT (jsonb_populate_record(o,jsonb_build_object('option_id',${nextOption}::uuid,'max_output_bytes',8192))).*
+      FROM harniqo.deployment_configuration_options o WHERE option_id=${option}`.execute(admin);
+    return (await rollForward(admin,control,manager,deployment,target,nextOption)).published!.deployment_revision_id;
   }
 }
