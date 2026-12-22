@@ -268,7 +268,8 @@ export async function completeUpload(db: Db, store: ObjectStore, scope: ProjectP
   });
 }
 async function snapshot(tx: Tx, scope: ProjectPrincipal, id: string) {
-  const exists = await sql`SELECT 1 FROM harniqo.input_snapshots WHERE organization_id=${scope.organizationId}
+  const exists = await sql`SELECT 1 FROM harniqo.input_snapshots s WHERE to_jsonb(s)->>'removed_at' IS NULL
+    AND organization_id=${scope.organizationId}
     AND project_id=${scope.projectId} AND principal_id=${scope.principalId} AND id=${id}`.execute(tx);
   if (!exists.rows.length) throw new RunStoreError('NOT_FOUND');
   const result = await sql<Upload>`SELECT u.id,u.filename,u.media_type,u.size_bytes::float8 AS size_bytes,u.sha256,u.object_key,u.state
@@ -320,7 +321,9 @@ export async function createInputSnapshot(db: Db, scope: ProjectPrincipal, key: 
         (organization_id,project_id,principal_id,snapshot_id,file_id,ordinal)
         VALUES (${scope.organizationId},${scope.projectId},${scope.principalId},${id},${fileId},${ordinal})`.execute(tx);
     }
-    return describeInputSnapshot(tx,scope,id);
+    const saved=await describeInputSnapshot(tx,scope,id);
+    if(saved.files.length!==ids.length) throw new RunStoreError('NOT_FOUND');
+    return saved;
   });
 }
 

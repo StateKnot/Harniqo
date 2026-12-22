@@ -1098,7 +1098,7 @@ async function taskCenter() {
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
-  let purged=false;
+  let purged=false,removedInput=false,removedArtifact=false;
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
@@ -1119,9 +1119,13 @@ async function taskCenter() {
       const confirmation='c'.repeat(64);
       if(body.action==='preview') archiveKey=key;
       else {
-        if(key!==archiveKey||body.confirmation!==(body.action==='delete_traces'?'b'.repeat(64):confirmation)||blocked)
+        const token=body.action==='delete_inputs'?'d'.repeat(64):body.action==='delete_artifacts'?'e'.repeat(64):
+          body.action==='delete_traces'?'b'.repeat(64):confirmation;
+        if(key!==archiveKey||body.confirmation!==token||blocked)
           throw Error('wrong disposition confirmation');
-        if(body.action==='delete_traces') purged=true;
+        if(body.action==='delete_inputs') removedInput=true;
+        else if(body.action==='delete_artifacts') removedArtifact=true;
+        else if(body.action==='delete_traces') purged=true;
         else {
           archived=body.action==='archive';
           if(++archiveAttempts===1) throw Error('lost receipt');
@@ -1129,13 +1133,16 @@ async function taskCenter() {
       }
       const empty={total:0,linked:0,within_retention:0,retain_until:null};
       return {ok:true,organization_id:archiveOrg,project_id:projectId,run_id:id,session_id:second.sessionId,
+        ...(!removedInput&&!blocked?{inputs_confirmation:'d'.repeat(64)}:{}),
+        ...(!removedArtifact&&!blocked?{artifacts_confirmation:'e'.repeat(64)}:{}),
+        ...(removedInput?{file_removals:{pending:1,deleted:removedArtifact?1:0}}:{}),
         ...(!purged&&!blocked&&body.action==='preview'?{trace_confirmation:'b'.repeat(64)}:{}),
         scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
         runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
         unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
-          days:{inputs:null,history:90,traces:1,artifacts:null,reports:null,audit:30}},
-        categories:{inputs:empty,history:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
-          traces:{...empty,total:purged?0:1},artifacts:empty,reports:empty,audit:empty}};
+          days:{inputs:7,history:90,traces:1,artifacts:8,reports:null,audit:30}},
+        categories:{inputs:{...empty,total:removedInput?0:1},history:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
+          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:empty,audit:empty}};
     },
     runDiagnostic:async request=>{
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
@@ -1193,6 +1200,27 @@ async function taskCenter() {
   await until('archive integrity feedback',()=>textIncludes('早期轨迹已裁剪')&&textIncludes('f'.repeat(64)));
   click('导出会话数据包');
   await until('revoked preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
+  click('任务数据 · 导出、归档与清理');
+  await until('file consent available',()=>textIncludes('清理到期输入文件…'));
+  click('清理到期输入文件…');
+  await until('input loss warning',()=>textIncludes('原输入快照将无法再用于重跑'));
+  click('取消删除');
+  await until('cancel input removal',()=>!textIncludes('原输入快照将无法再用于重跑'));
+  if(removedInput||removedArtifact) throw Error('removed files without consent');
+  click('清理到期输入文件…');
+  await until('confirm input',()=>textIncludes('确认移除 1 个输入文件'));
+  click('确认移除 1 个输入文件');
+  await until('pending ack',()=>removedInput&&!removedArtifact&&textIncludes('当前范围待回收 1 个'));
+  choose('旧会话任务');
+  await until('reopen for artifact',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('read ack',()=>textIncludes('对象存储回执')&&textIncludes('清理到期产物…'));
+  click('清理到期产物…');
+  await until('download warning',()=>textIncludes('立即停止提供预览和下载'));
+  click('确认移除 1 个产物');
+  await until('artifact submitted',()=>removedArtifact&&textIncludes('存储已确认删除 1 个'));
+  choose('旧会话任务');
+  await until('reopen after artifact',()=>textIncludes('任务数据 · 导出、归档与清理'));
   click('任务数据 · 导出、归档与清理');
   await until('trace consent available',()=>textIncludes('删除到期轨迹…'));
   click('删除到期轨迹…');

@@ -33,6 +33,19 @@ Environment=HARNIQO_GC_MODE=apply
 
 每轮按任务 ID 检查至多 25 条终态任务。预览不推进游标，实际执行推进游标，到末尾后下轮从头开始。报告中 trace_enabled、trace_candidates 和 trace_deleted 分别表示开关、本轮符合条件和本轮已删除轨迹的任务数。候选数仅反映本轮扫描范围。遇到超时或事务冲突，本轮轨迹清理和游标修改一起回滚。文件回收另行提交。
 
+## 到期文件清理
+
+迁移 114 后，手动确认的输入和产物清理会立即撤下访问入口，进入已有的对象回收队列。站点处于 inspect 模式时队列等待处理。实际回收依赖 HARNIQO_GC_MODE=apply，存储删除失败会按精确对象键重试。收到存储确认后才扣减已用容量。清理影响对象存储中的当前文件，版本化桶的历史版本、独立备份与工作区副本遵循各自的保留策略。
+
+按项目期限自动移除文件需要额外启用。先检查组织约束、历史项目策略和待处理数量，确认站点授权后在 harniqo-operations.service 的 [Service] 段配置以下两行并重载。
+
+~~~ini
+Environment=HARNIQO_GC_MODE=apply
+Environment=HARNIQO_FILE_RETENTION=apply
+~~~
+
+将第二行改为 Environment=HARNIQO_FILE_RETENTION=inspect 可停止自动发起新清理。已确认的任务仍会继续回收。每轮最多选取 25 条终态任务作为起点，若输入由同一会话共用，会再按整个会话复核期限及关联引用。预览不推进扫描游标。file_retention_enabled 表示自动清理是否启用，file_candidates 统计本轮可清理的文件，file_detached 统计已撤下访问入口的文件。deletion_pending、failed_deletes 和 deleted 涵盖全部对象回收来源。
+
 ## 告警与处置
 
 将 harniqo.prom 交给本地 textfile collector，监控抓取 job 命名为 harniqo-operations。用 `promtool check rules deploy/operations/alerts.yml` 检查并加载[规则](alerts.yml)，由运营方配置告警路由和独立的采集目标缺失监控。报告以临时文件逐个原子替换。作业错误时检查 systemd 状态及最后成功时间，超过五分钟的旧页面不能代表当前状态。

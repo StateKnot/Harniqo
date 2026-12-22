@@ -1389,6 +1389,9 @@ test('personal task archive requires the reviewed session and key, retries uncer
     calls++;
     if(revoked) return new Response(null,{status:403});
     if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
+    if(JSON.parse(String(init?.body)).action==='delete_inputs')
+      return Response.json({...data,categories:{...data.categories,inputs:empty},file_removals:{pending:1,deleted:0},
+        committed:{action:'delete_inputs',changed:1}});
     if(JSON.parse(String(init?.body)).action==='delete_traces')
       return Response.json({...data,categories:{...data.categories,traces:empty},committed:{action:'delete_traces',changed:1}});
     if(++commits===1) throw Error('lost');
@@ -1406,6 +1409,16 @@ test('personal task archive requires the reviewed session and key, retries uncer
   assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
   assert.ok((await client.taskDisposition(run,key,archive)).ok);
   assert.equal(commits,2);
+  const file={scope:'session',action:'delete_inputs',confirmation:'b'.repeat(64)};
+  Object.assign(data,{inputs_confirmation:file.confirmation,artifacts_confirmation:'f'.repeat(64)});
+  Object.assign(data.effective.days,{inputs:7,artifacts:7});
+  Object.assign(data.categories,{inputs:{...empty,total:1,linked:1},artifacts:{...empty,total:1}});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,file)).ok,false);
+  Object.assign(data.categories,{inputs:{...empty,total:1}});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...file,action:'delete_artifacts'})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,file)).ok);
   const trace={scope:'session',action:'delete_traces',confirmation:'d'.repeat(64)};
   Object.assign(data,{trace_confirmation:trace.confirmation});
   Object.assign(data.effective.days,{traces:1});

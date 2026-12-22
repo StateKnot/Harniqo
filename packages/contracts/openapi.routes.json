@@ -7264,7 +7264,7 @@
         "operationId": "previewOrChangeRunArchive",
         "responses": {
           "200": {
-            "description": "Run or session impact, archive state and confirmed deletion of expired replay events.",
+            "description": "Run or session impact, archive state, confirmed replay or file removal and storage acknowledgements.",
             "content": {
               "application/json": {
                 "schema": {

@@ -94,7 +94,7 @@ async function snapshot(db: DB) {
 }
 
 // One physical connection for the entire cycle, no transaction across S3.
-export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false) {
+export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false, expireFiles=false) {
   return db.connection().execute(async conn=>{
     await conn.transaction().execute(requireAssetOwner);
     const lock=sql`hashtextextended('harniqo-site-maintenance',0)`;
@@ -102,10 +102,13 @@ export async function operate(db: DB, store: ObjectStore, apply: boolean, expire
     if (!acquired.rows[0]?.ok) throw Error('maintenance_busy');
     try {
       const checked=await inspect(conn,store);
+      const filesEnabled=apply&&expireFiles;
+      const files=await sql<{n:number}>`SELECT harniqo.expire_files(${filesEnabled}) AS n`.execute(conn);
       const gc=await sweepSite(conn,store,apply);
       const clear=apply&&expireTraces;
       const {rows}=await sql<{n:number}>`SELECT harniqo.expire_traces(${clear}) AS n`.execute(conn);
       return {...await snapshot(conn), checked, trace_enabled:Number(clear),
+        file_retention_enabled:Number(filesEnabled),file_candidates:files.rows[0]!.n,file_detached:filesEnabled?files.rows[0]!.n:0,
         trace_candidates:rows[0]!.n, trace_deleted:clear?rows[0]!.n:0, apply:Number(apply), expired:gc.expiredUploads,
         candidates:gc.eligibleObjects, deleted:gc.deletedObjects, failed_deletes:gc.failedDeletes, backlog:Number(gc.hasMore)};
     } finally {

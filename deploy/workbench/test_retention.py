@@ -33,7 +33,7 @@ OLDER = '''
     2,2,now()-interval '11 days',now()-interval '10 days','' FROM harniqo.run_targets WHERE superseded;
 '''
 
-TEST=r"""
+PRELUDE=r"""
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
@@ -64,6 +64,8 @@ try {
   await registerWorkbench(app,{db,platform,authenticate:async()=>({organizationId:org,principalId:actor}),
     site:{organizationId:org,platformId:platform.platform_id,epoch:platform.platform_epoch}});
 
+"""
+TEST=PRELUDE+r"""
   const days={inputs:null,history:7,traces:1,artifacts:null,reports:12,audit:30};
   const body={scope:'project',days,hold:false,project_revision:0,organization_revision:0,reason:'Keep run records',confirmation:null};
   const view=await request();

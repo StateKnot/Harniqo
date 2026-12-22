@@ -352,6 +352,14 @@ export function Workbench() {
     }
   }
 
+  function dispositionChanged(action:string) {
+    setArchiveVersion(n=>n+1);
+    if(action.startsWith('delete_')) {
+      if(action==='delete_artifacts') setBaseline(undefined);
+      if(run&&isTerminal(run.state)) retry();
+    }
+  }
+
   function refreshHistory() {
     setHistory({ status: 'loading' });
     setHistoryAttempt(attempt => attempt + 1);
@@ -504,7 +512,7 @@ export function Workbench() {
       <RuntimeCatalog message={errorMessage}/>
       <ComparisonHistory errorMessage={errorMessage}/>
       <Datasets targets={catalog.status==='loaded'?catalog.deployments:[]} errorMessage={errorMessage}/>
-      <TaskCenter archiveVersion={archiveVersion} stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+      <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={run=>stopControls(run,true)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
         <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
         <ToolApprovals waiting={run?.state === 'waiting_approval'} />
       </TaskCenter>
@@ -649,11 +657,11 @@ export function Workbench() {
               setTrackedRun(next);
               refreshHistory();
             }}/>}
-          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={()=>setArchiveVersion(n=>n+1)}/>}
+          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={(_,action)=>dispositionChanged(action)}/>}
           {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
-          {run && <RunTimeline key={'timeline-' + run.id} run={run} labels={statusLabels} />}
+          {run && <RunTimeline key={'timeline-' + run.id + archiveVersion} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
-          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state} runId={run.id} projectId={deployment.projectId}
+          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state + archiveVersion} runId={run.id} projectId={deployment.projectId}
             pin={setBaseline} baseline={baseline?.projectId === deployment.projectId ? baseline : undefined} message={errorMessage} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>

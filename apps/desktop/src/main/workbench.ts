@@ -1,3 +1,4 @@
+import {removalCategory,reviewedConfirmation} from '../shared/disposition';
 import { validComparisonReport,validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
 import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
 import { validComparisonDirectory,validComparisonRun,type ComparisonProgress,validComparisonCommand,validComparisonProgress,type Comparison,validComparison, validComparisonPlan, validComparisonDraft, validComparisonPage, type ComparisonPlan } from '@harniqo/client/runtime';
@@ -2777,17 +2778,14 @@ export class DesktopWorkbench {
       if(!target) throw stale();
       const path=projectPath(target);
       const preview=this.dispositionPreviews.get(runId);
+      const category=removalCategory(body.action);
       if(body.action==='preview') this.dispositionPreviews.delete(runId);
       else {
         const p=preview?.impact;
-        const clearing=body.action==='delete_traces';
-        if(!p||preview.key!==key||(clearing?p.trace_confirmation:p.confirmation)!==body.confirmation||p.scope!==body.scope
+        if(!p||preview.key!==key||reviewedConfirmation(p,body.action)!==body.confirmation||p.scope!==body.scope
           ||p.session_id!==target.session_id||projectPath(p)!==path
-          ||(clearing?(p.active_runs||p.uncertain_runs||p.pending_writers||p.unsettled_runs||p.effective.hold
-            ||!p.effective.days.traces||!p.categories.traces.total||p.categories.traces.within_retention
-            ||p.categories.traces.linked||p.categories.reports.total||p.trace_confirmation===p.confirmation)
-            :body.action==='archive'?(p.archived===p.runs||p.active_runs||p.uncertain_runs||p.pending_writers):!p.archived))
-          throw stale();
+          ||(body.action==='archive'&&(p.archived===p.runs||p.active_runs||p.uncertain_runs||p.pending_writers))
+          ||(body.action==='restore'&&!p.archived)) throw stale();
       }
       try {
         const data=await this.request(path+'/runs/'+runId+'/disposition',200,{
@@ -2797,7 +2795,9 @@ export class DesktopWorkbench {
         if(!validDispositionImpact(data)||projectPath(data)!==path||data.run_id!==runId||data.session_id!==target.session_id
           ||data.scope!==body.scope||!data.runs||data.archived>data.runs||(body.scope==='run'&&data.runs!==1)
           ||data.categories.history.total!==data.runs||Object.values(data.categories).some(c=>c.linked>c.total||c.within_retention>c.total)
-          ||(body.action==='delete_traces'&&data.committed?.changed!==preview?.impact.categories.traces.total)
+          ||(category&&data.committed?.changed!==preview?.impact.categories[category].total)
+          ||(category&&category!=='traces'&&(!data.file_removals||
+            data.file_removals.pending+data.file_removals.deleted<(data.committed?.changed??0)))
           ||(body.action==='preview'?data.committed!==null:data.committed?.action!==body.action||!data.committed.changed))
           throw new WorkbenchError('invalid_workbench_response');
         if(body.action==='preview') {

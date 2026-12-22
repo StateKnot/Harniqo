@@ -78,7 +78,7 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
 
 type Actions = {stopControls:(run:HarnessRun)=>ReactNode; refreshHistory:()=>void};
 function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged}: Actions & {
-  archiveChanged:(notice:string)=>void;
+  archiveChanged:(notice:string,action:string)=>void;
   task:WorkTask; labels:Labels; message:Message; changed:()=>void; offline:boolean;
 }) {
   const [run,setRun] = useState<HarnessRun>();
@@ -121,8 +121,8 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
   </section>;
 }
 
-export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory,archiveVersion}: Actions & {
-  archiveVersion?:number;
+export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}: Actions & {
+  archiveVersion?:number; removed?:(action:string)=>void;
   labels:Labels; message:Message; children:ReactNode; changed:()=>void;
 }) {
   const [expanded,setExpanded] = useState(false);
@@ -220,7 +220,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
           </button>
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
-          {current?.id===task.id && <TaskDetail archiveChanged={n=>{setNotice(n);setSelected("");reload();}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
+          {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={task.id} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}

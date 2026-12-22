@@ -7264,7 +7264,7 @@
         "operationId": "previewOrChangeRunArchive",
         "responses": {
           "200": {
-            "description": "Run or session impact, archive state and confirmed deletion of expired replay events.",
+            "description": "Run or session impact, archive state, confirmed replay or file removal and storage acknowledgements.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24437,7 +24437,9 @@
                 "enum": [
                   "archive",
                   "restore",
-                  "delete_traces"
+                  "delete_traces",
+                  "delete_inputs",
+                  "delete_artifacts"
                 ]
               },
               "confirmation": {
@@ -24550,7 +24552,9 @@
                     "enum": [
                       "archive",
                       "restore",
-                      "delete_traces"
+                      "delete_traces",
+                      "delete_inputs",
+                      "delete_artifacts"
                     ]
                   },
                   "changed": {
@@ -24645,6 +24649,38 @@
             "pattern": "^[a-f0-9]{64}$",
             "minLength": 64,
             "maxLength": 64
+          },
+          "inputs_confirmation": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "artifacts_confirmation": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "file_removals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pending",
+              "deleted"
+            ],
+            "properties": {
+              "pending": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "deleted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
           }
         }
       },
