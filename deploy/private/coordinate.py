@@ -104,6 +104,22 @@ def unchanged(source, dest):
     require(before == after, 'control configuration changed')
 
 
+# Read under the same database write barrier as the physical backup. A
+# subsequent resume/re-seal creates a different revision even without new jobs.
+def upgrade_seal(server, revision):
+    gate = json.loads(run('docker','exec','-u','postgres',server,'psql','-XqAtw','-U','harniqo_admin',
+                          '-d','harniqo','-v','ON_ERROR_STOP=1','-c',r"""
+        SELECT jsonb_build_object(
+          'revision',revision,'mode',mode,'workload',harniqo_deploy.workload(),
+          'system',(SELECT system_identifier::text FROM pg_control_system()),
+          'schema',(SELECT encode(sha256(convert_to(string_agg(name||':'||sha256,E'\n'
+            ORDER BY name COLLATE "C"),'UTF8')),'hex') FROM harniqo_deploy.schema_migrations)
+        ) FROM harniqo_deploy.intake WHERE singleton"""))
+    require(gate['revision']==revision and gate['mode']=='sealed' and gate['workload']
+            and all(value==0 for value in gate['workload'].values()), 'platform is not sealed at this revision')
+    return dict(revision=revision, system=gate['system'], schema=gate['schema'])
+
+
 def capture(root, spec, servers, image, pins):
     config = root/'config'
     site = vault.read(config/'site.json')
@@ -118,6 +134,7 @@ def capture(root, spec, servers, image, pins):
             stack.enter_context(freeze(server,key))
         database = servers['database']
         point = recovery_plan.begin(root,database,spec['custody'])
+        seal = upgrade_seal(database,spec['upgradeRevision']) if 'upgradeRevision' in spec else None
         bindings = check_hosts(database,spec['runners'],root,pins)
         with fleet(spec['runners'],point,bindings,root/'workspaces'):
             check_bases(root,bindings,pins)
@@ -131,6 +148,9 @@ def capture(root, spec, servers, image, pins):
             require(cold == data_recovery.stopped_volume('harniqo-private-data',expected),
                     'object storage restarted')
             unchanged(control.ADMIN,root)
+            if seal:
+                require(upgrade_seal(database,seal['revision'])==seal, 'database changed during upgrade backup')
+                control.write(config/'upgrade-seal.json',dict(point=point['id'],**seal))
     return point
 
 
@@ -229,6 +249,8 @@ def maintenance():
 
 
 def coordinate(spec, *, stage_only=False, online=False):
+    require(not online or 'upgradeRevision' not in spec, 'upgrade requires a maintenance window')
+    require(not os.path.lexists(control.ADMIN/'upgrade-seal.json'), 'unexpected upgrade marker in live configuration')
     release = vault.read(control.ROOT/'release.json')
     spool = Path(spec['spool'])
     pg.private(spool)

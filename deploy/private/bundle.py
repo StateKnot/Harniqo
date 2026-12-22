@@ -194,7 +194,7 @@ def verify(folder, expected):
     return meta
 
 
-def install_runtime(folder, meta, destination):
+def extract_runtime(folder, meta, destination):
     require(destination.is_absolute() and destination.resolve() == destination and not destination.exists()
             and not destination.is_symlink() and destination.parent.is_dir(), 'use a new absolute physical path')
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
@@ -205,6 +205,10 @@ def install_runtime(folder, meta, destination):
                 digest(root / 'pnpm-lock.yaml') == meta['pnpm_lock'], 'wrong source locks')
         check_runtime(root)
         root.rename(destination)
+
+
+def install_runtime(folder, meta, destination):
+    extract_runtime(folder, meta, destination)
     if meta['identity'] == 'runner':
         return
     # Venv entry points contain absolute paths. Build in final location. A

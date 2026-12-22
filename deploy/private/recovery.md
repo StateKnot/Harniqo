@@ -37,6 +37,8 @@ vault=(python3 -B deploy/private/vault.py --restic /opt/backup/restic
 
 ### 跨节点协调采集
 
+若该恢复点用于版本升级，请先按[升级与回退前检](../workbench/upgrade.md#私有站点升级与回退前检)封存接单，将本次封存的 UUID 填入维护计划的 `upgradeRevision`。此前采集的普通恢复点仍可按原流程恢复，不能替代本次封存的升级恢复点。
+
 [coordinate.py](coordinate.py) 在小型私有控制机运行，支持自有或外部身份、本地 SeaweedFS、可选本地 OpenBao 和独立受管 VM 执行机。下列维护模式要求事先批准的停写窗口。禁止把 --maintenance-window 配置为周期任务。外部对象存储和客户自管快照按下节的逐项流程交接。
 
 **执行机。** 为每个 [预备账号](execution.md) 配置只接收备份控制机请求的专用 SSH 身份。该身份可读工作区全部用户数据，应单独保管、限制来源并审计。用服务端强制命令限制为以下入口，禁用终端、转发、用户启动脚本和其他远程命令。保持预备账号已有的 libvirt 权限和文件归属。不要向控制机开放通用远程 shell。示例为管理员控制的固定入口，不能拼接 SSH_ORIGINAL_COMMAND。

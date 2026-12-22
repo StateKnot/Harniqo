@@ -21,7 +21,7 @@ from bundle import require
 from test_recovery_plan import exercise
 
 
-def release(folder, mode):
+def release(folder, mode, revision='a'*40):
     folder.mkdir()
     names = [] if mode=='runner' else ['postgres','seaweed','bao']
     files = ['bundle.py','runtime.tar.gz']+[name+'.tar' for name in names]
@@ -31,7 +31,8 @@ def release(folder, mode):
     for name in files:
         (folder/name).write_bytes(secrets.token_bytes(128))
     images = {k:dict(source=bundle.IMAGES[k],config=bundle.CONFIGS[k],id=bundle.CONFIGS[k]) for k in names}
-    entry = dict(format=bundle.FORMAT,revision='a'*40,identity=mode,images=images,node=bundle.NODE_SHA,
+    entry = dict(format=bundle.FORMAT,revision=revision,identity=mode,images=images,node=bundle.NODE_SHA,
+                 pnpm_lock='c'*64,harbor_lock='d'*64,
                  files={name:bundle.digest(folder/name) for name in files})
     (folder/'release.json').write_text(json.dumps(entry))
     return bundle.digest(folder/'release.json')

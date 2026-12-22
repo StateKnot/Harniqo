@@ -1,4 +1,4 @@
-import { platformIntake, ensureSchema, schemaPlan, guardConnection } from '../../apps/control-plane/release-schema.ts';
+import { applySchema, platformIntake, ensureSchema, schemaPlan, guardConnection } from '../../apps/control-plane/release-schema.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { bindConfiguration } from './configuration-binding.mjs';
 import { installSkill, manageConfigurationOption } from './configuration-option.mjs';
@@ -208,15 +208,15 @@ async function withMigrator(directory, operation) {
   console.log(JSON.stringify({ ok:true, ...receipt }));
 }
 
-async function migratorTransaction(directory, operation, inspect=false) {
+async function migratorTransaction(directory, operation, mode='runtime') {
   const url = new URL((await privateText(join(directory, 'migrator.database-url'), 8192)).trim());
   if (url.protocol !== 'postgresql:' || url.hostname !== '127.0.0.1' || url.pathname !== '/harniqo'
     || url.username !== 'harniqo_migrator' || url.search || url.hash) throw new Error('INVALID_MIGRATOR_DATABASE');
   const pool = new Pool({ connectionString: url.href, max: 1, connectionTimeoutMillis: 5000, statement_timeout: 10000 });
   const client = await pool.connect();
   try {
-    if (!inspect) await guardConnection(client);
-    await client.query(inspect ? 'BEGIN READ ONLY' : 'BEGIN');
+    if (mode === 'runtime') await guardConnection(client);
+    await client.query(mode === 'inspect' ? 'BEGIN READ ONLY' : 'BEGIN');
     const receipt = await operation(client);
     await client.query('COMMIT');
     return receipt;
@@ -265,10 +265,22 @@ async function main() {
     if (!action || args.length !== (action === 'status' ? 1 : 2)) throw Error('EXPECTED_INTAKE_ACTION');
     return withMigrator(directory, client => platformIntake(client, action, revision));
   }
+  if (seedPath === 'schema-upgrade') {
+    stage = 'schema-upgrade';
+    const [revision, source, target] = args;
+    if (args.length !== 3 || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(revision)
+      || ![source,target].every(digest => /^[a-f0-9]{64}$/u.test(digest))) throw Error('EXPECTED_UPGRADE_PLAN');
+    const migrations = await migratorTransaction(directory, async client => {
+      await client.query("SET LOCAL lock_timeout='5s'");
+      return applySchema(client,name=>{ stage='migration-'+name; },{revision,source,target});
+    }, 'upgrade');
+    console.log(JSON.stringify({ok:true,applied:migrations.length,fingerprint:target,revision}));
+    return;
+  }
   if (seedPath === 'schema-plan') {
     if (args.length) throw Error('UNEXPECTED_ARGUMENTS');
     stage = 'schema-plan';
-    const plan = await migratorTransaction(directory, schemaPlan, true);
+    const plan = await migratorTransaction(directory, schemaPlan, 'inspect');
     console.log(JSON.stringify({ok:true,...plan}));
     return;
   }

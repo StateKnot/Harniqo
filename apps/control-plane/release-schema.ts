@@ -60,7 +60,8 @@ export async function schemaPlan(client:ClientBase) {
   }
   const active = await client.query(`SELECT usename,count(*)::int AS connections FROM pg_stat_activity
     WHERE datname=current_database() AND usename=ANY($1::text[]) GROUP BY usename ORDER BY usename`,[roles]);
-  return {fingerprint,applied:rows.length,pending:steps.slice(rows.length).map(m=>m.name),active:active.rows};
+  const currentFingerprint = hash(rows.map(m=>m.name+':'+m.sha256).join('\n'));
+  return {fingerprint,currentFingerprint,applied:rows.length,pending:steps.slice(rows.length).map(m=>m.name),active:active.rows};
 }
 
 // Re-running private up on a current database only needs a shared lock.
@@ -85,10 +86,12 @@ export async function ensureSchema(client:ClientBase, progress:(name:string)=>vo
 }
 
 // Caller owns the transaction and migration role. Never seed a project here.
-export async function applySchema(client:ClientBase, progress:(name:string)=>void) {
+export async function applySchema(client:ClientBase, progress:(name:string)=>void,
+  expected?:{revision:string; source:string; target:string}) {
   if (!(await client.query(`SELECT pg_try_advisory_xact_lock(${fence}) AS locked`)).rows[0].locked)
     throw Error('RUNTIME_CONNECTIONS_ACTIVE');
   const existing = (await client.query("SELECT to_regnamespace('harniqo') IS NOT NULL AS present, to_regclass('harniqo_deploy.schema_migrations') IS NOT NULL AS ledger")).rows[0];
+  if (expected && (!existing.present || !existing.ledger)) throw Error('UPGRADE_REQUIRES_EXISTING_DATABASE');
   if (existing.present && !existing.ledger) throw Error('EXISTING_SCHEMA_HAS_NO_DEPLOY_LEDGER');
   await client.query(`CREATE SCHEMA IF NOT EXISTS harniqo_deploy;
     CREATE TABLE IF NOT EXISTS harniqo_deploy.schema_migrations (
@@ -97,10 +100,13 @@ export async function applySchema(client:ClientBase, progress:(name:string)=>voi
   const plan = await schemaPlan(client);
   if (existing.present && !plan.applied) throw Error('EXISTING_SCHEMA_HAS_NO_DEPLOY_LEDGER');
   if (plan.active.length) throw Error('RUNTIME_CONNECTIONS_ACTIVE');
+  if (expected && (plan.applied<107 || plan.currentFingerprint!==expected.source || plan.fingerprint!==expected.target))
+    throw Error('UPGRADE_PLAN_CHANGED');
   // An older installation has no intake gate until migration 106.
-  if (plan.applied >= 107 && plan.pending.length) {
+  if (expected || (plan.applied >= 107 && plan.pending.length)) {
     const status = await platformIntake(client,'status');
     if (status.mode !== 'sealed' || !status.idle) throw Error('PLATFORM_NOT_DRAINED');
+    if (expected && status.revision!==expected.revision) throw Error('INTAKE_REVISION_CONFLICT');
   }
   const {steps} = await installed();
   for (const step of steps.slice(plan.applied)) {
@@ -116,6 +122,12 @@ export async function applySchema(client:ClientBase, progress:(name:string)=>voi
   }
   await client.query(`GRANT USAGE ON SCHEMA harniqo_deploy TO ${roles.join(',')};
     GRANT SELECT(name,sha256) ON harniqo_deploy.schema_migrations TO ${roles.join(',')}`);
+  if (expected) {
+    const actual = await schemaPlan(client);
+    if (actual.currentFingerprint!==expected.target || actual.active.length) throw Error('UPGRADE_PLAN_CHANGED');
+    const gate = await platformIntake(client,'status');
+    if (gate.revision!==expected.revision || gate.mode!=='sealed' || !gate.idle) throw Error('PLATFORM_NOT_DRAINED');
+  }
   return steps.map(m=>m.name);
 }
 
