@@ -1,5 +1,6 @@
 import { guardConnection, schemaChecks } from './release-schema.ts';
 import { constants } from 'node:fs';
+import {startReplica} from './workbench-worker/replica.ts';
 import {requireSite} from './workbench-worker/dispatch.ts';
 import {verifyHarbor} from './workbench-execution/harbor.ts';
 import { open, readFile } from 'node:fs/promises';
@@ -90,8 +91,10 @@ export async function loadWorkbench(
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
   let producer: Awaited<ReturnType<typeof startWorkbenchProducer>> | undefined;
   let assets: ObjectStore | undefined;
+  let stopReplica:(()=>Promise<void>)|undefined;
   let closing: Promise<void> | undefined;
   const close = () => closing ??= (async () => {
+    await stopReplica?.();
     assets?.close();
     try { await producer?.stop({ graceful: true, close: true }); }
     finally { await db.destroy(); }
@@ -191,7 +194,10 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { ...(config.canaryMember !== undefined ? {canaryMember:config.canaryMember} : {}),
+    const activateReplica=async(instance?:string)=>{
+      stopReplica=await startReplica(pool,role==='worker'?'dispatch':'api',site?.organizationId,config.platform,process.env,instance);
+    };
+    return { activateReplica, ...(config.canaryMember !== undefined ? {canaryMember:config.canaryMember} : {}),
       ...(site?{site}:{}), ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
       ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {

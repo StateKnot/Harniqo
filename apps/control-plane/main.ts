@@ -26,6 +26,8 @@ async function main() {
   try {
     const server = createControlPlane(config, tls, workbench);
     await server.listen({ host: HARNIQO_CONTROL_HOST, port: Number(HARNIQO_CONTROL_PORT) });
+    try { await workbench?.activateReplica?.(); }
+    catch (error) { await server.close(); throw error; }
     const shutdown = () => { void server.close().catch(() => { process.exitCode = 1; }); };
     process.once('SIGTERM', shutdown);
     process.once('SIGINT', shutdown);

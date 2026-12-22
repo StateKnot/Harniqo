@@ -142,8 +142,15 @@ async function checkControl(site) {
 }
 
 async function checkCutover(site) {
-  const {platform}=await json('workbench.json');
+  const {platform,access}=await json('workbench.json');
   const origin='https://'+site.host+':'+site.httpsPort;
+  if(mode==='fleet') {
+    phase='fleet_discovery';
+    for(const base of [origin,'http://'+site.host+':'+site.httpPort]) {
+      const discovery=parseAuthenticationDiscovery(await request(base+'/v1/auth/discovery'));
+      require(discovery.issuer===access.issuer&&discovery.client_id===access.desktopClientId);
+    }
+  }
   let token='';
   for await(const chunk of process.stdin) {
     token+=chunk.toString('utf8');
@@ -199,9 +206,9 @@ async function checkRecovered(site) {
 
 let phase='configuration';
 try {
-  require(['local','objects','dependencies','live','recovered','restored-objects','canary','promote'].includes(mode));
+  require(['local','objects','dependencies','live','recovered','restored-objects','canary','promote','fleet'].includes(mode));
   const site=await json('site.json');
-  if(mode==='canary'||mode==='promote') {
+  if(mode==='canary'||mode==='promote'||mode==='fleet') {
     await checkCutover(site);
   } else if(mode==='recovered') {
     phase='restored_authority';

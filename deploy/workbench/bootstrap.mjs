@@ -297,6 +297,17 @@ async function runnerCutover(directory, args) {
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'saas-rollout') {
+    stage='saas-rollout';
+    if(args.length!==3) throw Error('EXPECTED_SAAS_ROLLOUT');
+    const [path,action,revision]=args;
+    const spec=JSON.parse(await privateText(path,4*1024*1024));
+    const {rollout}=await import('../saas/release.mjs');
+    const result=await migratorTransaction(directory,client=>rollout(client,spec,action,revision),
+      ['status','drain','seal','migrate'].includes(action)?'upgrade':'runtime');
+    console.log(JSON.stringify({ok:true,...result}));
+    return;
+  }
   if (seedPath === 'runner-cutover') {
     stage = 'runner-cutover';
     return runnerCutover(directory,args);

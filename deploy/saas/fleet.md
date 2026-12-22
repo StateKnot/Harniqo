@@ -1,5 +1,7 @@
 # SaaS 服务部署与扩缩容
 
+已有站点按[组织分批升级与故障交接](rollout.md)切换版本。
+
 适用 Ubuntu 24.04 amd64、systemd 255、cgroup v2 和可用的 cgroup BPF 网络过滤。控制面与执行机安装[同一提交的 Linux 发行物](../private/README.md#组装和传递)，统一路径 /opt/harniqo。控制节点和调度节点安装含 Harbor 的控制包，执行节点安装 Runner 包。SaaS 不启动私有版的单机 Compose、API 和内嵌调度。TLS 入口、四层负载均衡、高可用 PostgreSQL 17、S3、身份和 Secret 服务由运营方部署并提供独立验收证据。
 
 ## 1. 准备清单

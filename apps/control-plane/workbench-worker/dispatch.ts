@@ -70,6 +70,7 @@ export async function startDispatchWorker(options:WorkbenchOptions) {
       ${platformId},${epoch},${instance},${running}) AS ok`.execute(db);
     if(response.rows[0]?.ok!==true) throw Error('wrong_dispatch_site');
   }
+  await options.activateReplica?.(instance);
   await beat(true);
   const dispatcher=startDispatch(options,site.epoch);
   let active:Promise<void>|undefined;

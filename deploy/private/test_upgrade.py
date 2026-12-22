@@ -85,7 +85,10 @@ def check(parent):
         bootstrap(error='APPLIED_MIGRATION_CHANGED')
         sql(f"DELETE FROM {table} WHERE name='{last}'")
         require(bootstrap()['pending']==[last],'wrong planned migration')
-        if last=='106-platform-drain.sql':
+        if last=='107-saas-replicas.sql':
+            sql(f"DELETE FROM {table} WHERE name='106-platform-drain.sql';"
+                " DROP FUNCTION harniqo_deploy.report_replica(uuid,uuid,uuid,uuid,text,text,text,boolean);"
+                " DROP TABLE harniqo_deploy.saas_replicas;")
             # Reconstruct 105 in this disposable empty database only. A queued
             # job without a connected worker is still an upgrade blocker.
             sql("""DROP FUNCTION harniqo_deploy.check_intake() CASCADE;
@@ -94,11 +97,11 @@ def check(parent):
                   INSERT INTO harniqo_queue.job(name,data) VALUES('harniqo-workbench-run','{}');""")
             bootstrap(config/'seed.json','PLATFORM_NOT_DRAINED')
             require(sql("SELECT to_regclass('harniqo_deploy.intake') IS NULL")=='t','partial migration escaped')
-            require(bootstrap()['pending']==[last],'failed migration changed history')
+            require(bootstrap()['pending']==['106-platform-drain.sql',last],'failed migration changed history')
             sql("DELETE FROM harniqo_queue.job WHERE name='harniqo-workbench-run'")
             bootstrap(config/'seed.json')
             require(not bootstrap()['pending'],'clean legacy upgrade failed')
-            print('105 to 106 refused offline backlog, rolled back and retried successfully')
+            print('105 to 107 refused offline backlog, rolled back and retried successfully')
         sql(f"DELETE FROM {table} WHERE name='001-first-run.sql'")
         bootstrap(error='UNKNOWN_OR_MISSING_MIGRATION')
         print('future database refused on preflight/bootstrap/runtime/queue, digest drift and gaps rejected, missing tail reported')

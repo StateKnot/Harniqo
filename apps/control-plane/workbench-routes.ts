@@ -172,6 +172,7 @@ type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
   canaryMember?: string;
+  activateReplica?: (instance?:string) => Promise<void>;
   harbor?:HarborConfig;
   site?:Site;
   mcpDirectory?:string;

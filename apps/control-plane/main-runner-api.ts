@@ -1,4 +1,5 @@
 import { guardConnection } from './release-schema.ts';
+import { startReplica } from './workbench-worker/replica.ts';
 import { requireSite } from './workbench-worker/dispatch.ts';
 import { X509Certificate } from 'node:crypto';
 import { Pool } from 'pg';
@@ -73,6 +74,10 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
     }
     const app = createRunnerApi({ ...(assets ? {assets} : {}), tls: { key: tlsKey, cert: tlsCert }, authority, platform, db, vmKeys, ...(operator ? { operator } : {}) });
     await app.listen({ host: env.HARNIQO_RUNNER_API_HOST ?? '127.0.0.1', port });
+    let stopReplica;
+    try {
+      stopReplica=await startReplica(db,'runner',access?.admission==='saas'?access.organizationId:undefined,platform,env);
+    } catch(error) { await app.close(); throw error; }
     let active: Promise<unknown> | undefined;
     const reconcile = () => {
       if (!active) active = reconcileRunnerAssignments(db, platform.platform_epoch)
@@ -82,7 +87,7 @@ export async function startRunnerApi(env: NodeJS.ProcessEnv = process.env) {
     reconcile();
     return async () => {
       clearInterval(timer);
-      try { await app.close(); await active; }
+      try { await stopReplica?.(); await app.close(); await active; }
       finally { assets?.close(); await Promise.all([db.end(), operatorDb?.end()]); }
     };
   } catch (error) { assets?.close(); await Promise.all([db.end(), operatorDb?.end()]); throw error; }

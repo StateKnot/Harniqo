@@ -186,7 +186,8 @@ def service(role,node,site,edges):
         for key in keys:
             allowed.update(deps[key]['addresses'])
     permit('postgres','objects')
-    env={'NODE_ENV':'production'}
+    env={'NODE_ENV':'production','HARNIQO_FLEET_NODE':node['name'],
+         'HARNIQO_FLEET_RELEASE_FILE':'%d/release.json'}
     credentials=dict(HARNIQO_WORKBENCH_FILE='workbench.json',HARNIQO_ASSETS_FILE='assets.json',
                      NODE_EXTRA_CA_CERTS='trust.pem')
     extra=[]
@@ -231,6 +232,7 @@ def service(role,node,site,edges):
            'ProtectHome=yes','NoNewPrivileges=yes','CapabilityBoundingSet=','Restart=on-failure','RestartSec=5',
            'TimeoutStopSec=150','WorkingDirectory='+ROOT,'ExecStart='+ROOT+'/node/bin/node '+ROOT+
            '/apps/control-plane/'+program+'.ts',*network(allowed),*extra]
+    lines.append('LoadCredential=release.json:'+ROOT+'/release.json')
     lines.extend('LoadCredential='+f+':/etc/harniqo-saas/'+role+'/'+f for f in sorted(files))
     lines.extend('Environment='+k+'='+str(v) for k,v in env.items())
     return '\n'.join(lines+['[Install]','WantedBy=multi-user.target','']),keys
