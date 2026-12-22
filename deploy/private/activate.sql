@@ -61,7 +61,7 @@ BEGIN
       revision=revision+1,changed_at=clock_timestamp()
       WHERE state NOT IN ('failed','cleaned','cleanup_failed');
     UPDATE harniqo.saas_site SET platform_epoch=s.epoch;
-    UPDATE harniqo_recovery.sites SET activated_at=clock_timestamp(),evidence=doc->'proofs' WHERE generation=s.generation;
+    -- Only retention-replay.sql can mark this generation active, in the same transaction.
 END $$;
 
 -- The recovered cluster must not accept a previously issued enrollment, old

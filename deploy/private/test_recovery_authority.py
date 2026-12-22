@@ -10,10 +10,12 @@ from uuid import uuid4
 
 from recovery_plan import catalog
 
-from bundle import IMAGES, require, run
+from backup_job import save
+from bundle import IMAGES, digest, require, run
+from retention_checkpoint import checkpoint
 import control
 from database_backup import capture, restore
-from recovery_authority import archive_plans, activate, bind, execute, isolate, offline, record, report
+from recovery_authority import activation_sql, archive_plans, activate, bind, execute, isolate, offline, record, report
 from test_recovery_plan import exercise
 from vault import index, inspect, read
 
@@ -145,7 +147,8 @@ def rebuild_twice(db, target, base, receipt):
              'missing or mismatched')
     execute(db,sql,dict(payload,archives=plans))
     proofs = {k:'e'*64 for k,v in report(db)['checks'].items() if v['writer']}
-    execute(db,(here/'activate.sql').read_text(),dict(payload,proofs=proofs))
+    execute(db,activation_sql(),dict(payload,proofs=proofs,approval=dict(sha256='8'*64,coverage='7'*64),
+                                    inventory=checkpoint(db,payload['platform'],payload['prior'])))
     execute(db,ENROLL%("'"+payload['epoch']+"'::uuid"))
     execute(db,script)
     print('subsequent VM rebuild refused blank / wrong-owner data, claimed pinned workspace archive',flush=True)
@@ -161,15 +164,93 @@ def rebuild_twice(db, target, base, receipt):
     print('further recovery before VM claim retains the same installation pin',flush=True)
 
 
+EXPECTED={'history':1,'traces':1,'audit':1,'comparison':1,'inputs':1,'objects':2}
+BEFORE_BACKUP="""
+ INSERT INTO harniqo.output_approvals(id,organization_id,project_id,principal_id,run_id,attempt_id,
+    runtime_instance_id,instance_generation,platform_epoch,lease_generation,native_run_id,prompt_id,
+    generation,parameters_sha256,summary,expires_at,state,actor,command_id)
+ SELECT gen_random_uuid(),organization_id,project_id,principal_id,id,gen_random_uuid(),gen_random_uuid(),1,
+    gen_random_uuid(),1,'private-native-id',repeat('a',32),1,repeat('e',64),'synthetic summary',now(),
+    'denied',principal_id,gen_random_uuid() FROM harniqo.runs;
+ INSERT INTO harniqo.comparisons(id,organization_id,project_id,principal_id,request_key,plan)
+ SELECT gen_random_uuid(),organization_id,project_id,principal_id,'comparison-fixture',jsonb_build_object(
+   'organization_id',organization_id,'project_id',project_id,'candidates','[{},{}]'::jsonb,'draft','{}'::jsonb,
+   'blockers','[]'::jsonb,'snapshot_sha256',repeat('a',64)) FROM harniqo.runs;
+ INSERT INTO harniqo.comparison_jobs(comparison_id,root_id,ordinal,organization_id,project_id,
+   principal_id,snapshot_id,session_id,run_id)
+ SELECT c.id,r.session_id,1,r.organization_id,r.project_id,r.principal_id,r.input_snapshot_id,r.session_id,r.id
+   FROM harniqo.comparisons c CROSS JOIN harniqo.runs r;
+ INSERT INTO harniqo.comparison_reviews(organization_id,project_id,author_id,comparison_id,request_key,review)
+ SELECT organization_id,project_id,principal_id,id,gen_random_uuid()::text,
+   jsonb_build_object('kind','note','root_id',(SELECT session_id FROM harniqo.runs),'reason','synthetic review','task_scope','fixture')
+   FROM harniqo.comparisons;
+ INSERT INTO harniqo.workbench_uploads(organization_id,project_id,principal_id,id,
+   request_key,request_hash,filename,media_type,size_bytes,sha256,state,expires_at)
+ SELECT organization_id,project_id,principal_id,gen_random_uuid(),gen_random_uuid()::text,repeat('a',64),
+   'synthetic.txt','text/plain',11,repeat('b',64),'prepared',now()+interval '1 hour' FROM harniqo.runs;
+ INSERT INTO harniqo.workbench_objects(organization_id,project_id,principal_id,object_key,purpose,
+   upload_id,run_id,attempt_id,filename,size_bytes,sha256,published_at,writer_until)
+ SELECT u.organization_id,u.project_id,u.principal_id,concat_ws('/','harniqo',u.organization_id,u.project_id,
+   u.principal_id,gen_random_uuid()),kind,CASE WHEN kind='input' THEN u.id END,
+   CASE WHEN kind='artifact' THEN r.id END,CASE WHEN kind='artifact' THEN gen_random_uuid() END,
+   u.filename,u.size_bytes,u.sha256,now(),now()-interval '1 minute'
+ FROM harniqo.workbench_uploads u CROSS JOIN harniqo.runs r CROSS JOIN (VALUES('input'),('artifact')) kinds(kind);
+ UPDATE harniqo.workbench_uploads u SET state='ready',verified_at=now(),object_key=o.object_key
+   FROM harniqo.workbench_objects o WHERE o.upload_id=u.id;
+ INSERT INTO harniqo.input_snapshot_files SELECT r.organization_id,r.project_id,r.principal_id,
+   r.input_snapshot_id,u.id,0 FROM harniqo.runs r CROSS JOIN harniqo.workbench_uploads u;
+ INSERT INTO harniqo.workbench_artifacts(organization_id,project_id,principal_id,id,run_id,attempt_id,
+   filename,media_type,size_bytes,sha256,object_key)
+ SELECT organization_id,project_id,principal_id,gen_random_uuid(),run_id,attempt_id,filename,'text/plain',
+   size_bytes,sha256,object_key FROM harniqo.workbench_objects WHERE purpose='artifact';
+"""
+AFTER_BACKUP="""
+ SELECT harniqo.runner_status(id,'failed','') FROM harniqo.runs;
+ SELECT harniqo.remove_reports(jsonb_build_array(jsonb_build_object(
+   'id',id,'kind','comparison','runs',1,'reviews',1))) FROM harniqo.comparisons;
+ SELECT harniqo.remove_content('audit',jsonb_build_object('items',jsonb_build_array(jsonb_build_array(id,1)),
+   'changed',1)) FROM harniqo.runs;
+ SET LOCAL ROLE harniqo_migrator;
+ SELECT harniqo.remove_files('inputs',jsonb_build_array(jsonb_build_array(o.id,o.upload_id,jsonb_build_array(r.id))))
+   FROM harniqo.workbench_objects o CROSS JOIN harniqo.runs r WHERE o.purpose='input';
+ SELECT harniqo.remove_files('artifacts',jsonb_build_array(jsonb_build_array(o.id,a.id,jsonb_build_array(a.run_id))))
+   FROM harniqo.workbench_objects o JOIN harniqo.workbench_artifacts a USING(object_key);
+ RESET ROLE;
+ SELECT harniqo.remove_content('history',jsonb_build_object('items',jsonb_build_array(jsonb_build_array(id,1)),
+   'changed',1,'ranges',jsonb_build_array(jsonb_build_array(id,0,last_seq)))) FROM harniqo.runs;
+"""
+REDACTED="""
+ SELECT history_removed_at IS NOT NULL AND prompt<>'synthetic' AND output_text=''
+   AND NOT EXISTS(SELECT FROM harniqo.output_approvals)
+   AND NOT EXISTS(SELECT FROM harniqo.comparison_reviews)
+   AND NOT EXISTS(SELECT FROM harniqo.retained_reports)
+   AND NOT EXISTS(SELECT FROM harniqo.workbench_artifacts)
+   AND NOT EXISTS(SELECT FROM harniqo.input_snapshot_files)
+   AND EXISTS(SELECT FROM harniqo.input_snapshots WHERE removed_at IS NOT NULL)
+   AND (SELECT count(*) FROM harniqo.file_removals)=2
+   AND (SELECT count(*) FROM harniqo.workbench_objects WHERE state='deleting')=2
+   AND NOT EXISTS(SELECT FROM harniqo.run_events) FROM harniqo.runs;
+"""
+
+
 def check(base, image, started):
     point = base/'point'
     point.mkdir()
     pg = point/'postgres'
     config = point/'config'
 
+    inventory=base/'removals.json'
+
     def backup(server):
-        execute(server,SEED+ENROLL%'platform_epoch'+(STARTED if started else ''))
-        return capture(pg,{'database':server},image)
+        execute(server,SEED+ENROLL%'platform_epoch'+(STARTED+BEFORE_BACKUP if started else ''))
+        checksum=capture(pg,{'database':server},image)
+        platform=read(config/'workbench.json')['platform']
+        if started:
+            execute(server,AFTER_BACKUP)
+        facts=checkpoint(server,platform['platform_id'],platform['platform_epoch'])
+        save(inventory,facts)
+        require('synthetic' not in inventory.read_text(),'leaked business data')
+        return checksum
 
     checksum = exercise(point,image,backup)
     platform = read(config/'workbench.json')['platform']
@@ -218,7 +299,44 @@ def check(base, image, started):
             key.write_bytes((config/key.name).read_bytes())
             rejected(lambda:activate(db,target,evidence),'authority configuration changed')
             key.write_bytes(original)
-            activate(db,target,evidence)
+            rejected(lambda:activate(db,target,evidence),'independent removal inventory')
+            evidence['retention']=dict(sha256='c'*64,coverage='b'*64)
+            rejected(lambda:activate(db,target,evidence,inventory),'digest mismatch')
+            evidence['retention']['sha256']=digest(inventory)
+            missing=dict(evidence,retention=dict(sha256=digest(inventory)))
+            rejected(lambda:activate(db,target,missing,inventory,preview=True),'coverage evidence required')
+            for field,value,expected in [('epoch',status['epoch'],'wrong removal inventory'),
+                                         ('cluster','1','wrong removal inventory or approval'),
+                                         ('captured','2000-01-01T00:00:00+00:00','outside recovery window')]:
+                bad=base/('wrong-'+field+'.json')
+                save(bad,dict(read(inventory),**{field:value}))
+                wrong=dict(evidence,retention=dict(sha256=digest(bad),coverage='b'*64))
+                rejected(lambda:activate(db,target,wrong,bad,preview=True),expected)
+            if started:
+                bad=base/'wrong-org.json'
+                tampered=read(inventory)
+                tampered['entries'][0]['org']=str(uuid4())
+                save(bad,tampered)
+                wrong=dict(evidence,retention=dict(sha256=digest(bad),coverage='b'*64))
+                rejected(lambda:activate(db,target,wrong,bad,preview=True),'removal identity mismatch')
+                bad=base/'missing-traces.json'
+                tampered=read(inventory)
+                tampered['entries']=[x for x in tampered['entries'] if x['kind']!='traces']
+                save(bad,tampered)
+                wrong=dict(evidence,retention=dict(sha256=digest(bad),coverage='b'*64))
+                rejected(lambda:activate(db,target,wrong,bad),'missing replay removal')
+                require(execute(db,"SELECT count(*) FROM harniqo.comparison_reviews;")=='1',
+                        'failed activation did not roll back prior removals')
+            preview=activate(db,target,evidence,inventory,preview=True)
+            require(report(db)==status and execute(db,'SELECT count(*) FROM pg_roles WHERE rolcanlogin;')=='1',
+                    'preview opened site')
+            require(execute(db,"SELECT prompt FROM harniqo.runs;")=='synthetic','preview committed removal')
+            activate(db,target,evidence,inventory)
+            require(report(db)['retention']==preview,'activation differs from preview')
+            require(preview['replayed']==(EXPECTED if started else {}),'unexpected replay '+str(preview))
+            if started:
+                require(execute(db,REDACTED)=='t','restored removed content')
+            print('independent removal inventory, rollback and replay OK',preview['replayed'],flush=True)
             if started:
                 require(execute(db,"SELECT released_at IS NOT NULL FROM harniqo.hermes_attempts;")=='t','orphan writer')
             rejected(lambda:activate(db,target,evidence),'already activated')

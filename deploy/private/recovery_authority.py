@@ -18,13 +18,14 @@ from bundle import CONFIGS, IMAGES, digest, require, run, verify_image
 from control import recovery_volumes, secure, validate, write
 from database_backup import DATA, private
 from vault import ROLES, inspect, read
+from retention_checkpoint import INVENTORY, verified
 
 HERE = Path(__file__).resolve().parent
 HASH = r'[a-f0-9]{64}'
 REPORT = """
 SELECT jsonb_build_object('platform',s.platform,'prior',s.prior_epoch,'epoch',s.epoch,
     'generation',s.generation,'snapshot',s.snapshot,'issuer',s.issuer,'config',s.config_sha256,
-    'activated',s.activated_at IS NOT NULL,'preparedAt',s.prepared_at,
+    'activated',s.activated_at IS NOT NULL,'retention',s.evidence->'retention','preparedAt',s.prepared_at,
     'checks',coalesce((SELECT jsonb_object_agg(r.kind||'/'||r.reference,
         jsonb_build_object('writer',r.writer,'details',r.details,'proof',s.evidence->(r.kind||'/'||r.reference),
           'decisions',coalesce((SELECT jsonb_agg(jsonb_build_object('outcome',outcome,'evidence',evidence_sha256,
@@ -40,13 +41,13 @@ def psql(server):
             '-U','harniqo_admin','-d','harniqo']
 
 
-def execute(server, sql, payload=None):
+def execute(server, sql, payload=None, *, rollback=False):
     # COPY's data stream carries public identifiers and evidence digests, never executable SQL.
     body = 'BEGIN;\nSET LOCAL search_path=pg_catalog,pg_temp;\n'
     if payload is not None:
         body += 'CREATE TEMP TABLE recovery_input(data jsonb) ON COMMIT DROP;\nCOPY recovery_input FROM STDIN;\n'
         body += json.dumps(payload, separators=(',', ':')).replace('\\','\\\\') + '\n\\.\n'
-    body += sql + '\nCOMMIT;\n'
+    body += sql + ('\nROLLBACK;\n' if rollback else '\nCOMMIT;\n')
     result = subprocess.run(psql(server), input=body.encode(), capture_output=True, timeout=300)
     if result.returncode:
         # Keep raw SQL parameters, server details and provider material off the console.
@@ -191,7 +192,7 @@ def check_target(target, status):
 
 def bind(server, target, receipt, volumes):
     status = report(server)
-    require(status['activated'] and status['snapshot']==receipt['snapshot'] and status['platform']==receipt['platform']
+    require(status['activated'] and status['retention'] and status['snapshot']==receipt['snapshot'] and status['platform']==receipt['platform']
             and status['prior']==receipt['epoch'], 'inactive or unrelated recovery')
     files = check_target(target,status)
     site = json.loads(files['site.json'])
@@ -213,15 +214,25 @@ def bind(server, target, receipt, volumes):
         pending.replace(target/'deployment.json')
 
 
-def activate(server, target, evidence):
+def activation_sql():
+    return INVENTORY+'\n'+(HERE/'activate.sql').read_text()+'\n'+(HERE/'retention-replay.sql').read_text()
+
+
+def activate(server, target, evidence, inventory=None, *, preview=False):
     status = report(server)
     require(not status['activated'], 'already activated')
     identity = {k:status[k] for k in ('epoch','prior','platform','snapshot','generation','issuer','config')}
     expected = {name for name,check in status['checks'].items() if check['writer']}
-    require(set(evidence)=={'epoch','proofs'} and evidence['epoch']==status['epoch']
-            and set(evidence['proofs'])==expected and all(re.fullmatch(HASH,v) and v!='0'*64
+    require(isinstance(evidence,dict) and set(evidence)-{'retention'}=={'epoch','proofs'}
+            and evidence['epoch']==status['epoch'] and isinstance(evidence['proofs'],dict)
+            and set(evidence['proofs'])==expected and all(isinstance(v,str) and re.fullmatch(HASH,v) and v!='0'*64
                 for v in evidence['proofs'].values()), 'incomplete stop evidence')
     files = check_target(target,status)
+    require(inventory and 'retention' in evidence,'independent removal inventory required')
+    payload = dict(**identity,proofs=evidence['proofs'],approval=evidence['retention'],
+                   inventory=verified(inventory,status,evidence['retention']))
+    if preview:
+        return json.loads(execute(server,activation_sql(),payload,rollback=True))
     # psql hashes each replacement password locally. A crash leaves worker logins
     # disabled and this step can be retried with the same prepared configuration.
     for role in ROLES:
@@ -233,7 +244,7 @@ def activate(server, target, evidence):
         subprocess.run([*psql(server),'-c','\\password harniqo_'+role],input=secret*2,
                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=30)
     enable = ''.join('ALTER ROLE harniqo_'+role+' LOGIN;\n' for role in ROLES if role!='admin')
-    execute(server,(HERE/'activate.sql').read_text()+'\n'+enable,dict(**identity,proofs=evidence['proofs']))
+    execute(server,activation_sql()+'\n'+enable,payload)
 
 
 def record(server, data):
@@ -254,7 +265,7 @@ def record(server, data):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('isolate','report','activate','record','bind'))
+    parser.add_argument('action', choices=('isolate','report','preview','activate','record','bind'))
     parser.add_argument('--volume', required=True)
     parser.add_argument('--receipt', required=True, type=Path)
     parser.add_argument('--point', type=Path)
@@ -263,6 +274,7 @@ if __name__ == '__main__':
     parser.add_argument('--generation', type=int)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--volumes', type=Path)
+    parser.add_argument('--retention', type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     receipt = read(args.receipt)
@@ -276,9 +288,12 @@ if __name__ == '__main__':
             status = report(server)
             require(status['snapshot']==receipt['snapshot'] and status['platform']==receipt['platform'],
                     'wrong recovery receipt')
-            if args.action=='activate':
-                require(args.target and args.evidence, 'supply --target and --evidence')
-                activate(server,args.target,read(args.evidence))
+            if args.action in ('preview','activate'):
+                require(args.target and args.evidence and args.retention, 'supply --target, --evidence and --retention')
+                result=activate(server,args.target,read(args.evidence),args.retention,preview=args.action=='preview')
+                if result is not None:
+                    print(json.dumps(dict(preview=result,activated=False)))
+                    raise SystemExit(0)
             elif args.action=='bind':
                 require(args.target and args.volumes, 'supply --target and --volumes')
                 bind(server,args.target,receipt,read(args.volumes))
