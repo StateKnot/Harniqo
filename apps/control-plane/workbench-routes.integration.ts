@@ -84,6 +84,10 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const sessionId = randomUUID();
   const principalId = randomUUID();
   const otherPrincipalId = randomUUID();
+  const siblingProject = randomUUID();
+  const siblingMember = randomUUID();
+  const foreignOrg = randomUUID();
+  const foreignMember = randomUUID();
   const executionId = randomUUID();
   const runtimeInstanceId = randomUUID();
   const harnessReleaseId = randomUUID();
@@ -145,10 +149,14 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const epoch = randomUUID();
     await owner.transaction().execute(async tx => {
       await sql`INSERT INTO harniqo.project_memberships VALUES (${organizationId}, ${projectId}, ${principalId}, true, true),
-        (${organizationId}, ${projectId}, ${otherPrincipalId}, true, false)`.execute(tx);
+        (${organizationId}, ${projectId}, ${otherPrincipalId}, true, false),
+        (${organizationId}, ${siblingProject}, ${siblingMember}, true, true),
+        (${foreignOrg}, ${projectId}, ${foreignMember}, true, true)`.execute(tx);
       await sql`INSERT INTO harniqo.external_identities (issuer, subject, organization_id, principal_id)
         VALUES (${issuer}, 'authorized', ${organizationId}, ${principalId}),
           (${issuer}, 'other-principal', ${organizationId}, ${otherPrincipalId}),
+          (${issuer}, 'sibling-project', ${organizationId}, ${siblingMember}),
+          (${issuer}, 'foreign-org', ${foreignOrg}, ${foreignMember}),
           (${issuer}, 'no-project', ${organizationId}, ${randomUUID()})`.execute(tx);
       await sql`INSERT INTO harniqo.run_targets (
         organization_id, project_id, principal_id, session_id, workspace_id, deployment_id, deployment_name,
@@ -598,6 +606,46 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
     assert.equal(lookup.status, 200);
     assert.deepEqual(await lookup.json(), receipt);
+    // The foreign organization deliberately reuses the project UUID. A valid
+    // principal with submit rights elsewhere must never acquire this Run.
+    const sibling = await jwt('sibling-project');
+    const foreign = await jwt('foreign-org');
+    const checkIsolation = async (attempts: [string, unknown?, string?][]) => {
+      for (const [path, body, requestKey] of attempts) {
+        for (const [target, token] of [
+          [path, foreign], [path.replace(organizationId, foreignOrg), bearer],
+          [path, sibling], [path.replace(projectId, siblingProject), sibling],
+        ] as const) {
+          const response = await http(target, token, body, requestKey);
+          assert.ok(response.status === 403 || response.status === 404, target + ' ' + response.status);
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+          for (const name of ['etag', 'content-range', 'content-disposition', 'location']) {
+            assert.equal(response.headers.get(name), null);
+          }
+          const problem = await response.json() as { request_id: string };
+          assert.match(problem.request_id, /^[a-f0-9-]{36}$/);
+          const forbidden = response.status === 403;
+          assert.deepEqual(problem, {
+            code: forbidden ? 'FORBIDDEN' : 'NOT_FOUND', request_id: problem.request_id,
+            message: forbidden ? 'Access is not granted.' : 'The requested resource is unavailable.',
+            retry_class: 'never',
+          });
+        }
+      }
+    };
+    if (!liveCredentials) {
+      const run = runPath(receipt.run_id);
+      await checkIsolation([
+        [history], [history, submission, randomUUID()],
+        [sessionPath + '/run-submissions:lookup', undefined, key],
+        [run + '?include_prompt=true&include_output=true'], [run + '/events'], [run + '/stream'],
+        [run + '/usage'], [run + '/read', { revision: 1 }],
+        [run + '/stop', { reason: 'user_requested', expected_run_revision: 1 }, randomUUID()],
+      ]);
+      assert.deepEqual(await (await http(list, sibling)).json(), { deployments: [] });
+      const hidden = await http('/v1/workbench/tasks/search', sibling, { text: receipt.run_id });
+      assert.deepEqual(await hidden.json(), { items: [], unread_count: 0, alerts: [] });
+    }
     await checkBudget(otherPrincipal, 1, 1);
     const taskUrl = '/v1/workbench/tasks';
     const readUrl = runPath(receipt.run_id)+'/read';
@@ -771,6 +819,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const respondPath = (a: Pending) => projectPath + '/approvals/' + a.id + '/responses';
       const url = respondPath(firstApproval);
       const denial = answer(firstApproval, 'deny');
+      assert.deepEqual(await (await http(inbox, sibling)).json(), { items: [] });
+      await checkIsolation([[url, denial, randomUUID()]]);
       assert.equal((await http(url, bearer, denial, randomUUID())).status, 403);
       await approver(false);
       assert.equal((await http(url, otherPrincipal, denial, randomUUID())).status, 403);
@@ -957,6 +1007,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal(artifacts[0]!.owner.run_id,receipt.run_id);
       const path=projectPath+'/artifacts/'+artifacts[0]!.id+'/content';
       assert.equal((await http(path,otherPrincipal)).status,404);
+      await checkIsolation([[runPath(receipt.run_id) + '/artifacts'], [path]]);
       const download=await http(path,bearer);assert.equal(download.status,200);
       assert.deepEqual(Buffer.from(await download.arrayBuffer()),outputBytes);
       const range=await fetch(origin+path,{headers:{authorization:'Bearer '+bearer,range:'bytes=2-7'}});
