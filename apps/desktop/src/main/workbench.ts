@@ -924,6 +924,7 @@ export class DesktopWorkbench {
   private taskCache: {path:string;tag:string;data:Record<string,unknown>} | undefined;
   private taskRecords: TaskRecord[] = [];
   private readonly notified = new Set<string>();
+  private noticeKeys: string[] = [];
   private questionRead = 0;
   private approvalRead = 0;
   private readonly responding = new Set<string>();
@@ -983,11 +984,8 @@ export class DesktopWorkbench {
     this.selectable.clear();
     this.targets.clear();
     this.branches.clear();
-    this.taskRead++;
-    this.taskCache = undefined;
-    this.taskRecords = [];
+    this.discardTasks();
     this.notified.clear();
-    try { this.notifications?.close(); } catch { /* The window can already be closed. */ }
     this.questions.clear();
     this.approvals.clear();
     this.managedTargets.clear();
@@ -1762,6 +1760,26 @@ export class DesktopWorkbench {
     });
   }
 
+  private dismissTaskNotice() {
+    this.noticeKeys = [];
+    try { this.notifications?.close(); } catch { /* The window can already be closed. */ }
+  }
+
+  private discardTasks() {
+    // A page requested before revocation must not restore records or show a notice.
+    this.taskRead++;
+    this.taskCache = undefined;
+    this.taskRecords = [];
+    this.dismissTaskNotice();
+  }
+
+  private async taskResult<T>(id: unknown, operation: () => Promise<T>) {
+    const result = await this.result(operation);
+    if (!result.ok && ['access_denied','history_not_found','sign_in_required'].includes(result.error)
+      && this.taskRecords.some(record => record.item.id === id)) this.discardTasks();
+    return result;
+  }
+
   async listTasks(filter: unknown, text: unknown, cursor?: unknown): Promise<WorkspaceResult<TaskPage>> {
     const ticket = ++this.taskRead;
     const result = await this.result(async () => {
@@ -1798,6 +1816,8 @@ export class DesktopWorkbench {
       this.taskCache = !text.trim() && tag && /^"[a-f0-9]{64}"$/u.test(tag) ? {path,tag,data} : undefined;
       this.taskRecords = records;
       for (const {item,target} of records) this.rememberRun(item.id,target,target.deployment_revision_id);
+      // A successful poll may return an empty page after a grant is removed.
+      if (this.noticeKeys.some(key => !alerts.some(a => a.key === key))) this.dismissTaskNotice();
       const fresh = alerts.filter(a => !this.notified.has(a.key));
       for (const alert of fresh) this.notified.add(alert.key);
       while (this.notified.size > 256) this.notified.delete(this.notified.values().next().value!);
@@ -1805,19 +1825,21 @@ export class DesktopWorkbench {
       try {
         notificationsAvailable = !!this.notifications?.available();
         const first = fresh.find(a => a.waiting) ?? fresh[0];
-        if (first && notificationsAvailable) this.notifications!.show(first.body + (fresh.length>1 ? ' · 另有 '+(fresh.length-1)+' 项更新' : ''));
+        if (first && notificationsAvailable) {
+          this.notifications!.show(first.body + (fresh.length>1 ? ' · 另有 '+(fresh.length-1)+' 项更新' : ''));
+          this.noticeKeys = fresh.map(alert => alert.key);
+        }
       } catch { notificationsAvailable = false; }
       return {items:records.map(r=>r.item),nextCursor,unreadCount,notificationsAvailable};
     });
     if (!result.ok && ticket === this.taskRead && result.error !== 'business_unavailable') {
-      this.taskRecords = [];
-      this.taskCache = undefined;
+      this.discardTasks();
     }
     return result;
   }
 
   markTaskRead(id: unknown, revision: unknown) {
-    return this.result(async () => {
+    return this.taskResult(id, async () => {
       const record = this.taskRecords.find(r => r.item.id === id && r.item.revision === revision);
       if (!record) throw new WorkbenchError('task_changed');
       const receipt = await this.request(projectPath(record.target)+'/runs/'+record.item.id+'/read',200,{
@@ -3742,7 +3764,7 @@ export class DesktopWorkbench {
   }
 
   read(runId: unknown, projection?: unknown) {
-    return this.result(async () => {
+    return this.taskResult(runId, async () => {
       if (typeof runId !== 'string' || !uuid.test(runId) || (projection !== undefined && projection !== 'identity')) {
         throw new WorkbenchError('invalid_workbench_input');
       }

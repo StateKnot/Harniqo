@@ -1,5 +1,5 @@
 import { PendingLink, PendingInbox } from './pending-navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { HARNESS_LABELS, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
 import { diagnostics, labels as instanceLabels } from './deployment-preparations';
 import { PageButtons, usePages } from './directory-pages';
@@ -78,7 +78,10 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
 }
 
 type Actions = {stopControls:(run:HarnessRun,task:WorkTask)=>ReactNode; refreshHistory:()=>void};
-function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged}: Actions & {
+const lostAccess = (error: string) => ['access_denied','history_not_found','sign_in_required'].includes(error);
+
+function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged,discard}: Actions & {
+  discard:(error:string)=>void;
   archiveChanged:(notice:string,action:string)=>void;
   task:WorkTask; labels:Labels; message:Message; changed:()=>void; offline:boolean;
 }) {
@@ -90,12 +93,13 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
     let active = true;
     void window.harniqo.readHarnessRun(task.id).catch(unavailable).then(result => {
       if (!active) return;
+      if (!result.ok && lostAccess(result.error)) { discard(result.error); return; }
       setIssue(result.ok ? '' : result.error);
       if (result.ok) setRun(result.run);
       else if (result.error !== 'business_unavailable') setRun(undefined);
     });
     return () => { active=false; };
-  },[task.id,task.revision,attempt,offline]);
+  },[task.id,task.revision,attempt,offline,discard]);
   const terminal = run && ['succeeded','failed','cancelled'].includes(run.state);
   return <section className="workbench-run" aria-label="任务详情">
     <div className="workbench-heading"><h4>{HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi> · {task.id}</h4>
@@ -141,6 +145,15 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
   const [marking,setMarking] = useState(false);
   const [refresh,setRefresh] = useState(0);
   const reload = () => setRefresh(n=>n+1);
+  const generation = useRef(0);
+  const discard = useCallback((reason:string) => {
+    generation.current++;
+    setPage(undefined);
+    setLast(undefined);
+    setSelected('');
+    setNotice(message(reason));
+    setRefresh(n=>n+1);
+  },[message]);
   const offline = error === 'business_unavailable';
   const current = page?.items.find(item=>item.id===selected);
   useEffect(() => {
@@ -152,9 +165,10 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
   useEffect(() => {
     let active = true;
     let timer: number;
+    const version = generation.current;
     async function poll() {
       const result = await window.harniqo.listTasks(filter,text,pages.cursor ?? undefined).catch(unavailable);
-      if (!active) return;
+      if (!active || version !== generation.current) return;
       setError(result.ok ? '' : result.error);
       if (result.ok) {
         setPage(result);
@@ -176,6 +190,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
     setMarking(true);
     const result = await window.harniqo.markTaskRead(task.id,task.revision).catch(unavailable);
     setMarking(false);
+    if (!result.ok && lostAccess(result.error)) { discard(result.error); return; }
     setNotice(result.ok ? '' : result.error==='task_changed' ? '任务有新进展，请查看更新。' : message(result.error));
     reload();
   }
@@ -220,7 +235,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
           }}>查看同一会话</button>}
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
           <PendingLink run={task.id} state={task.state}/>
-          {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
+          {current?.id===task.id && <TaskDetail discard={discard} archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}

@@ -1339,7 +1339,7 @@ async function taskCenter() {
   const delegated:string[]=[];
   const submitted={id:crypto.randomUUID(),runId:viewer.id,name:'项目说明.txt',sizeBytes:12,mediaType:'text/plain',
     snapshotId:crypto.randomUUID(),sha256:'f'.repeat(64)};
-  let canReadInputs=true;
+  let canReadInputs=true, denyDetail=false, denyRead=false;
   let offline = false, revoked = false;
   const markers: string[] = [];
   const cleaning: string[] = [];
@@ -1416,6 +1416,7 @@ async function taskCenter() {
       return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
     },
     markTaskRead:async(id,revision)=>{
+      if (denyRead) { offline=true; return {ok:false,error:'history_not_found'}; }
       if (id!==first.id || revision!==3) throw Error('wrong task');
       first.unread=false;
       markers.push(id);
@@ -1426,7 +1427,8 @@ async function taskCenter() {
       delegated.push(reason);
       return {ok:true,receipt:{runId:id,commandId:key,state:'stopping',stopConfirmed:false}};
     },
-    readHarnessRun:async id=>id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
+    readHarnessRun:async id=>denyDetail && id===viewer.id ? (offline=true,{ok:false,error:'access_denied'}) :
+      id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
       : id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
       : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
         recovery:{canRerun:true,category:'model_rate_limit'}}},
@@ -1471,6 +1473,21 @@ async function taskCenter() {
   canReadInputs=false;
   click('刷新附件');
   await until('revoked input cleared',()=>!textIncludes('附件只读内容')&&!textIncludes(submitted.name));
+  denyDetail=true;
+  click('刷新详情');
+  await until('denied detail clears cached task summaries before offline refresh',()=>textIncludes('连接中断')
+    && !textIncludes('只读指令') && !textIncludes('项目共享 · 提交人') && !textIncludes('2 条未读'));
+  denyDetail=false;
+  offline=false;
+  click('重新连接任务中心');
+  await until('granted again',()=>textIncludes('只读指令') && !root.querySelector('[aria-label="任务详情"]'));
+  denyRead=true;
+  click('标为已读');
+  await until('denied read receipt discards cached page',()=>textIncludes('连接中断') && !textIncludes('报表任务') && !textIncludes('2 条未读'));
+  denyRead=false;
+  offline=false;
+  click('重新连接任务中心');
+  await until('reloaded current grants',()=>textIncludes('协作指令') && textIncludes('2 条未读'));
   choose('协作指令');
   await until('maintainer stop',()=>textIncludes('代停运行'));
   const reason=root.querySelector<HTMLInputElement>('input[name=reason]')!;

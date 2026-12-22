@@ -935,12 +935,71 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
   available=false;
   const searched=await client.listTasks('attention','private body');
   assert.ok(searched.ok && !searched.notificationsAvailable);
-  assert.equal((await client.listTasks('all','')).ok,false);
+  closed=false;
+  assert.deepEqual(await client.listTasks('all',''),{ok:false,error:'access_denied'});
   assert.equal((await client.readPreparation(project,deployment,key)).ok,false);
   assert.equal((await client.markTaskRead(run,3)).ok,false);
   assert.equal(notices.length,1);
+  assert.ok(closed,'permission loss must dismiss an outstanding system notification');
   client.close();
-  assert.ok(closed);
+});
+
+test('task denial discards stale polls, read actions and notices while transport outages preserve the last page', async () => {
+  const item = {id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11Z',prompt_preview:'private',
+    unread:true,target:{id:deployment,name:'hidden',harness:'hermes',can_submit:false,organization_id:org,
+      project_id:project,session_id:firstSession,configuration_revision_id:revision,deployment_revision_id:revision,
+      input_snapshot_id:revision,budget_policy_id:revision}};
+  const alerts=[{event_id:key,revision:1,state:'waiting_approval',run_id:run,project_id:project}];
+  let shown='', reads=0;
+  let mode:'active'|'pending'|'offline'|'empty'='active';
+  let signalStart!:()=>void, signalFinish!:()=>void;
+  const started=new Promise<void>(resolve=>{signalStart=resolve;});
+  const release=new Promise<void>(resolve=>{signalFinish=resolve;});
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async input=>{
+    const path=new URL(String(input)).pathname;
+    if (path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,...platformBuild,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (path==='/v1/workbench/tasks') {
+      if(mode==='offline') throw new TypeError('offline');
+      const snapshot=mode==='empty'?{items:[],unread_count:0,alerts:[]}:{items:[item],unread_count:1,alerts};
+      if (mode==='pending') { signalStart(); await release; }
+      return Response.json(snapshot);
+    }
+    if(path.endsWith('/read')) {
+      reads++;
+      return Response.json({code:'NOT_FOUND'},{status:404});
+    }
+    assert.ok(path.endsWith('/runs/'+run));
+    return Response.json({code:'FORBIDDEN'},{status:403});
+  },build,{available:()=>true,show:body=>{shown=body;},close:()=>{shown='';}});
+  try {
+    assert.ok((await client.listTasks('all','')).ok);
+    assert.ok(shown && !shown.includes('private') && !shown.includes('hidden'));
+    mode='offline';
+    assert.deepEqual(await client.listTasks('all',''),{ok:false,error:'business_unavailable'});
+    assert.ok(shown);
+    mode='pending';
+    const late=client.listTasks('all','');
+    await started;
+    assert.deepEqual(await client.read(run),{ok:false,error:'access_denied'});
+    signalFinish();
+    assert.deepEqual(await late,{ok:false,error:'task_changed'});
+    assert.equal(shown,'');
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+    assert.equal(reads,0);
+    mode='active';
+    alerts[0]!.revision++;
+    assert.ok((await client.listTasks('all','')).ok && shown);
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'history_not_found'});
+    assert.equal(shown,'');
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+    assert.equal(reads,1);
+    alerts[0]!.revision++;
+    assert.ok((await client.listTasks('all','')).ok && shown);
+    mode='empty';
+    assert.ok((await client.listTasks('all','')).ok);
+    assert.equal(shown,'','a successful empty snapshot must dismiss a resolved alert');
+  } finally { signalFinish(); client.close(); }
 });
 
 test('a failure requires an authorized recovery snapshot and retries bind only the source revision', async () => {

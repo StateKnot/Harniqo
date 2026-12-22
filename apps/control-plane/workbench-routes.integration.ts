@@ -857,7 +857,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.equal(taskPage.status,200);
     const tag = taskPage.headers.get('etag')!;
     assert.match(tag,/^"[0-9a-f]{64}"$/u);
-    const tasks = await taskPage.json() as {items:{id:string;revision:number;unread:boolean}[]; unread_count:number; next_cursor?:string};
+    const tasks = await taskPage.json() as {items:{id:string;revision:number;unread:boolean;target:{can_stop:boolean}}[]; unread_count:number; next_cursor?:string};
     assert.equal(tasks.unread_count,1);
     assert.equal(tasks.items[0]?.id,receipt.run_id);
     const selectedProject='?project_id='+projectId;
@@ -876,7 +876,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       assert.equal(response.status,200);
       assert.deepEqual((await response.json() as Record<string,unknown>)[key],[]);
     }
-    const conditional = (token:string)=>fetch(origin+taskUrl,{headers:{authorization:'Bearer '+token,'if-none-match':tag}});
+    const conditional = (token:string,cachedTag=tag)=>fetch(origin+taskUrl,{headers:{authorization:'Bearer '+token,'if-none-match':cachedTag}});
     assert.equal((await conditional(bearer)).status,304);
     assert.equal((await conditional(otherPrincipal)).status,200);
     const read = {revision:tasks.items[0]!.revision};
@@ -1542,12 +1542,38 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const expiringStream = await openEventProbe(streamUrl, shortSession, String(outputSnapshot.last_seq));
     await expiringStream.expectClosed();
     assert.equal((await http(streamPath + '?after=' + outputSnapshot.last_seq, shortSession)).status, 401);
+    const beforeRevoke=await http(taskUrl,bearer);
+    const lastTaskTag=beforeRevoke.headers.get('etag')!;
+    assert.match(lastTaskTag,/^"[0-9a-f]{64}"$/u);
+    const snapshot=await beforeRevoke.json() as typeof tasks;
+    assert.ok(snapshot.unread_count>0 && snapshot.items[0]?.id===receipt.run_id);
+    assert.equal((await conditional(bearer,lastTaskTag)).status,304);
     await sql`UPDATE harniqo.project_memberships SET can_read = false
       WHERE principal_id = ${principalId}::uuid`.execute(owner);
     const revokedAt = performance.now();
     await revocableStream.expectClosed();
     assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 403);
+    const revokedTasks=await conditional(bearer,lastTaskTag);
+    assert.equal(revokedTasks.status,200);
+    assert.notEqual(revokedTasks.headers.get('etag'),lastTaskTag);
+    assert.deepEqual(await revokedTasks.json(),emptyTasks);
+    for (const response of [
+      await http(taskUrl+'?limit=2&cursor='+firstTasks.next_cursor,bearer),
+      await http(taskUrl+'/search'+selectedProject,bearer,{text:'session:'+sessionId}),
+      await http(taskUrl+'/search',bearer,{text:receipt.run_id}),
+    ]) {
+      assert.equal(response.status,200);
+      assert.deepEqual(await response.json(),emptyTasks);
+    }
+    const revokedRead=await http(readUrl,bearer,{revision:snapshot.items[0]!.revision});
+    // mark_task_read conceals inaccessible records exactly like an unknown run.
+    assert.equal(revokedRead.status,404);
+    assert.deepEqual(await revokedRead.json(),{
+      code:'NOT_FOUND',request_id:revokedRead.headers.get('x-request-id'),
+      message:'The requested resource is unavailable.',retry_class:'never',
+    });
+    console.log(JSON.stringify({scope:'M3-06 task revocation',conditional:[304,200],cursor:0,search:0,unread:0,alerts:0,mark:revokedRead.status}));
     assert.equal((await http(streamPath, bearer)).status, 403);
     assert.equal((await http(usagePath, bearer)).status, 403);
     assert.equal((await http(budgetPath, bearer)).status, 403);
@@ -1558,9 +1584,19 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.deepEqual(await (await http(readableList, bearer)).json(), { deployments: [] });
 
     if (!liveCredentials) {
-      // Exercise cancellation intake with a real DB/HTTPS boundary while the worker is offline.
-      await sql`UPDATE harniqo.project_memberships SET can_read = true, can_submit = true
+      await sql`UPDATE harniqo.project_memberships SET can_read = true
         WHERE principal_id = ${principalId}::uuid`.execute(owner);
+      const restoredTasks=await (await http(taskUrl+selectedProject,bearer)).json() as typeof tasks;
+      assert.deepEqual(restoredTasks.items,snapshot.items);
+      assert.equal(restoredTasks.unread_count,snapshot.unread_count);
+      assert.equal(restoredTasks.items[0]!.unread,true,'denied mark must not advance the read receipt');
+      await sql`UPDATE harniqo.project_memberships SET can_submit = true
+        WHERE principal_id = ${principalId}::uuid`.execute(owner);
+      assert.ok(restoredTasks.items.every(item=>item.target.can_stop===false));
+      const allowed=await (await http(taskUrl+selectedProject,bearer)).json() as typeof tasks;
+      assert.deepEqual(allowed.items,restoredTasks.items.map(item=>({...item,target:{...item.target,can_stop:true}})));
+      console.log(JSON.stringify({scope:'M3-06 task restoration',unchangedReadReceipts:true,readOnly:true,submitRestored:true}));
+      // Exercise cancellation intake with a real DB/HTTPS boundary while the worker is offline.
       await sql`UPDATE harniqo.workbench_organization_budgets SET run_limit = 2`.execute(owner);
       await sql`UPDATE harniqo.workbench_project_budgets SET run_limit = 2`.execute(owner);
       await sql`UPDATE harniqo.hermes_execution_bindings SET ready_until = now() + interval '30 seconds'`.execute(owner);
