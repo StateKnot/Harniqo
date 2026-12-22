@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,16 +10,29 @@ const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 let packaged = false;
 let receiptPath;
+let releaseReceipt, installer;
 let executable;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--packaged') packaged = true;
   else if (args[i] === '--receipt' && args[i + 1]) receiptPath = path.resolve(args[++i]);
+  else if (args[i] === '--release-receipt' && args[i + 1]) releaseReceipt = path.resolve(args[++i]);
+  else if (args[i] === '--installer' && args[i + 1]) installer = path.resolve(args[++i]);
   else if (args[i] === '--app' && args[i + 1]) { executable = path.resolve(args[++i]); packaged = true; }
   else throw new Error(`Unknown smoke argument: ${args[i]}`);
 }
+let installed;
+if (releaseReceipt || installer) {
+  if (!releaseReceipt || !installer || !executable || !receiptPath) throw new Error('Supply --app, --release-receipt, --installer and --receipt together');
+  if ([releaseReceipt, installer, executable].includes(receiptPath)) throw new Error('Use a separate output receipt');
+  await mkdir(path.dirname(receiptPath), {recursive:true, mode:0o700});
+  if (await lstat(receiptPath).catch(error => { if (error.code !== 'ENOENT') throw error; })) throw new Error('Output receipt already exists');
+  const {installedBuild} = await import('./installed-smoke.mjs');
+  installed = await installedBuild(releaseReceipt, installer, executable);
+  executable = installed.app;
+}
 if (packaged && !executable) executable = JSON.parse(await readFile(path.join(directory, 'artifacts/package.json'), 'utf8')).executablePath;
 if (!packaged) executable = require('electron');
-const expected = JSON.parse(await readFile(path.join(directory, 'dist/build-info.json'), 'utf8'));
+const expected = installed?.expected ?? JSON.parse(await readFile(path.join(directory, 'dist/build-info.json'), 'utf8'));
 if (expected.updatePolicy) {
   expected.updateChannel = expected.updatePolicy.channel;
   delete expected.updatePolicy;
@@ -52,13 +65,14 @@ try {
     const failure = records.length === 1 ? JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length)) : undefined;
     const diagnostic = /^HARNESS_DIALOGUE_SMOKE_FAILED: status=[a-z_]+; runId=(?:[0-9a-f-]{36}|unavailable); runState=[a-z_]+; replyMatched=(?:true|false|unavailable)$/;
     const reason = typeof failure?.error === 'string' && (/^[A-Z0-9_]+(?:: [a-z_]+)?$/.test(failure.error) || diagnostic.test(failure.error))
-      ? failure.error : errorOutput;
+      ? failure.error : installed ? 'INSTALLED_APP_SMOKE_FAILED' : errorOutput;
     throw new Error(`Native application failed (exit=${exitCode}, timeout=${timedOut}). ${reason}`);
   }
   result = JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));
   if (result.status !== 'passed' || !result.rendered || result.runtime?.isPackaged !== packaged) throw new Error('Native application did not pass smoke');
-  for (const key of Object.keys(expected)) if (result.runtime[key] !== expected[key]) throw new Error(`Native package identity differs from current build: ${key}`);
+  for (const key of Object.keys(expected)) if (result.runtime[key] !== expected[key]) throw new Error(`Native package identity differs from expected build: ${key}`);
   if (result.runtime.platform !== process.platform || result.runtime.arch !== process.arch) throw new Error('Native runtime platform or architecture mismatch');
+  if (installed) result.installed = installed.evidence;
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {
   result = { schemaVersion: 1, status: 'failed', error: error instanceof Error ? error.message : String(error) };
@@ -66,7 +80,7 @@ try {
   process.exitCode = 1;
 } finally {
   try {
-    if (receiptPath) { await mkdir(path.dirname(receiptPath), { recursive: true }); await writeFile(receiptPath, JSON.stringify(result, null, 2) + '\n'); }
+    if (receiptPath) { await mkdir(path.dirname(receiptPath), { recursive: true }); await writeFile(receiptPath, JSON.stringify(result, null, 2) + '\n', installed ? {flag:'wx', mode:0o600} : {}); }
   } finally {
     await rm(createdProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

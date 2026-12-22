@@ -161,5 +161,8 @@ if __name__=='__main__':
         sign(repo,args.key)
         result = dict(package=deb.name,sha256=sha(deb),commit=info['sourceCommit'],
                       fingerprint=args.key,inReleaseSha256=sha(repo/'InRelease'))
+        result.update({field: info[field] for field in (
+            'appId', 'appName', 'version', 'sourceCommit', 'sourceDirty', 'sourceInputHash', 'platform', 'arch')})
+        result.update(packageFormat='deb', asarSha256=sha(bundle/'resources/app.asar'))
         repo.rename(out)
         print(json.dumps(result))
