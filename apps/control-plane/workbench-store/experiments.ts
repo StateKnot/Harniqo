@@ -32,14 +32,9 @@ function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
     (task.judge && task.judge.version_id!=='0e977841-e69f-4674-a490-8c76298e4fda'))
     issues.add('verifier');
   if(pin) {
-    if((task.verifier==='file'||task.verifier==='code') && (!pin.capabilities.includes('files') || pin.disabled_by_policy.includes('files')
-      || pin.tool_policy?.write_output==='disabled')) issues.add('files');
-    if(task.files && (!c.accepts_files || pin.tool_policy?.read_inputs===false || !pin.capabilities.includes('files')))
-      issues.add('files');
-    if((task.require_approval||approval||pin.required_capabilities.includes('tool_approval')) &&
-      (!pin.approval_enabled || !pin.capabilities.includes('tool_approval'))) issues.add('approval');
-    if(!executionRequirements(pin,!!task.files,task.require_approval||approval) && !issues.has('approval') && !issues.has('files'))
-      issues.add('capability');
+    const check=executionRequirements(pin,!!task.files,task.require_approval||approval,task.verifier);
+    if(check.requirements.has('files') && !c.accepts_files) issues.add('files');
+    for(const issue of check.issues) issues.add(issue);
   }
   return [...issues];
 }

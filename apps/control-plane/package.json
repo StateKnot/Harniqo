@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test discovery.test.ts workbench-store/experiment-report.test.ts && node --test --test-name-pattern=\"^(?!.*PostgreSQL)\" workbench-access/index.test.ts",
+    "test": "node --test discovery.test.ts workbench-store/execution-manifest.test.mjs workbench-store/experiment-report.test.ts && node --test --test-name-pattern=\"^(?!.*PostgreSQL)\" workbench-access/index.test.ts",
     "test:harbor": "node --test workbench-execution/harbor.test.ts",
     "test:workbench-store": "node --test workbench-store/index.test.ts",
     "test:workbench-routes": "node --test workbench-routes.integration.ts",

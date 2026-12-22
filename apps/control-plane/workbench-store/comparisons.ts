@@ -1,4 +1,4 @@
-import { manifestHash as hash,snapshotFiles } from './execution-manifest.ts';
+import { executionRequirements,manifestHash as hash,snapshotFiles } from './execution-manifest.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { checkOrigin } from './comparison-reuse.ts';
@@ -39,9 +39,9 @@ async function planFor(tx:Transaction<unknown>,scope:ProjectPrincipal,input:Comp
     if (source.budget!==budget.budget_policy_id) blockers.add('budget');
     if (source.missing.length || c.stage==='incompatible') blockers.add('capability');
     if (c.memory_policy==='workspace' && !c.capabilities.includes('workspace_memory')) blockers.add('capability');
-    if ((draft.require_approval || c.required_capabilities.includes('tool_approval')) && (!c.approval_enabled || !c.capabilities.includes('tool_approval'))) blockers.add('approval');
-    if (files.length && (!source.files || !c.capabilities.includes('files') || c.tool_policy?.read_inputs===false))
-      blockers.add('files');
+    const check=executionRequirements(c,!!files.length,draft.require_approval);
+    if (check.requirements.has('files') && !source.files) blockers.add('files');
+    for(const issue of check.issues) blockers.add(issue);
     candidates.push(c);
   }
   if (candidates.length!==count || new Set(candidates.map(c=>c.deployment_id)).size!==count)

@@ -4,7 +4,7 @@ import { sql,type Kysely,type Transaction } from 'kysely';
 import type { DatasetImport,ExperimentCommand,ExperimentManifest,ExperimentProgress,ExperimentUsage } from '@harniqo/client/runtime';
 import { prepareUpload,transferUpload,completeUpload,createInputSnapshot } from '../workbench-assets/store.ts';
 import type { ObjectStore } from '../workbench-assets/object-store.ts';
-import { admitExecution,manifestHash,snapshotFiles } from './execution-manifest.ts';
+import { admitExecution,executionRequirements,manifestHash,snapshotFiles } from './execution-manifest.ts';
 import { checkMembership,inScope,requestRunStop,stopProjectExecution,RunStoreError,type ProjectPrincipal,type ReserveAndEnqueue } from './index.ts';
 
 type Db=Kysely<unknown>;
@@ -147,7 +147,7 @@ async function admit(tx:Tx,scope:ProjectPrincipal,j:Job,epoch:string,enqueue:Res
   }
   await sql`SELECT set_config('app.trial_claim',${j.claim},true)`.execute(tx);
   const run=await admitExecution(tx,scope,sid,'trial:'+id+':'+n,{
-    candidate,platform_epoch:plan.platform_epoch,initial_memory:plan.initial_memory,input_snapshot_id:snapshot,
+    candidate,verifier:task.verifier,platform_epoch:plan.platform_epoch,initial_memory:plan.initial_memory,input_snapshot_id:snapshot,
     prompt:input.prompt,input_sha256:manifestHash([input.prompt,files]),files,
     budget_policy_id:plan.budget.budget_policy_id,require_approval:task.require_approval||plan.draft.require_approval,
   },enqueue,epoch);
@@ -169,7 +169,16 @@ export async function dispatchTrial(db:Db,epoch:string,enqueue:ReserveAndEnqueue
     });
     if(!row?.input) throw new RunStoreError('NOT_FOUND');
     const {input,manifest}=row;
-    const snapshot=await stage(db,assets,scope,j,input,manifest.trials[j.ordinal-1]!.task);
+    // Older plans may predate output capability checks. Reject them before
+    // staging files or reserving a managed workspace.
+    const trial=manifest.trials[j.ordinal-1]!;
+    const task=manifest.tasks[trial.task-1]!;
+    const target=manifest.candidates[trial.candidate-1]!;
+    if(!target.pin) throw new RunStoreError('REVISION_CONFLICT');
+    const check=executionRequirements(target.pin,!!input.files.length,task.require_approval||manifest.draft.require_approval,task.verifier);
+    if(check.issues.size || (check.requirements.has('files') && !target.accepts_files))
+      throw new RunStoreError('CAPABILITY_UNSUPPORTED');
+    const snapshot=await stage(db,assets,scope,j,input,trial.task);
     await inScope(db,scope,tx=>admit(tx,scope,j,epoch,enqueue,snapshot,input,manifest));
   } catch(error) {
     const code=error instanceof Error && 'code' in error?String(error.code):'';
