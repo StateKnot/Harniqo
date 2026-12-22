@@ -14,10 +14,13 @@ from email.policy import default
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundle
+import image_materials
 
 PACKAGE = re.compile(r'runtime/node_modules/\.pnpm/[^/]+/node_modules/((?:@[^/]+/)?[^/]+)/package\.json')
 TEXT = re.compile(r'(?i)^(?:licen[cs]e|notice|copying|copyright)(?:[._-].*)?$')
 MAX_TEXT = 8 * 1024 * 1024
+SUPPLEMENTS = Path(__file__).with_name('notices')
+INDEX = json.loads((SUPPLEMENTS / 'index.json').read_bytes())
 
 
 def sha(data):
@@ -77,15 +80,29 @@ def readme_license(readme):
     return ''
 
 
-def component(ref, name, version, license_name, files, review, notices, kind='library'):
+def component(ref, name, version, license_name, files, review, notices, kind='library', *, digest=None):
     record = {'type': kind, 'bom-ref': ref, 'name': name, 'version': version}
     if ref.startswith('pkg:'):
         record['purl'] = ref
+    supplement = INDEX.get(ref)
+    if supplement and supplement['digest'] == digest:
+        # The digest is for the registry resolution (npm) or the actual wheel.
+        declared = supplement['license']
+        if license_name and len(license_name) <= 100 and license_name != declared:
+            raise ValueError('conflicting license declaration for ' + ref)
+        license_name = declared
+        record['properties'] = [{'name': 'harniqo:license-source', 'value': supplement['source']}]
+        if extra := supplement.get('notice'):
+            raw = (SUPPLEMENTS / extra['file']).read_bytes()
+            if sha(raw) != extra['sha256']:
+                raise ValueError('incorrect supplemental license for ' + ref)
+            files = {**files, 'LICENSE from ' + extra['url']: text(raw)}
+            record['properties'].append({'name': 'harniqo:supplement-sha256', 'value': extra['sha256']})
     if isinstance(license_name, str) and re.fullmatch(r'[a-zA-Z0-9 ().+/-]{1,100}', license_name):
         record['licenses'] = [{'license': {'name': license_name}}]
     else:
         review.append([ref, 'inspect-license-metadata'])
-    if not any(re.match(r'(?i)^(?:licen[cs]e|copying|readme)', Path(f).name) for f in files):
+    if not any(re.match(r'(?i)^(?:licen[cs]e|copying|readme)', Path(f).name) or f.startswith('LICENSE from ') for f in files):
         review.append([ref, 'missing-license-text'])
     if files:
         parts = [f'===== {ref} =====']
@@ -93,7 +110,7 @@ def component(ref, name, version, license_name, files, review, notices, kind='li
             parts.extend([filename, content])
         section = '\n'.join(parts) + '\n'
         notices.append(section)
-        record['properties'] = [{'name': 'harniqo:notice-sha256', 'value': sha(section.encode())}]
+        record.setdefault('properties', []).append({'name': 'harniqo:notice-sha256', 'value': sha(section.encode())})
     return record
 
 
@@ -153,7 +170,7 @@ def npm_materials(runtime, meta, review, notices):
             continue
         seen[key] = signature
         item = component('pkg:npm/' + key.replace('@', '%40', 1) if name.startswith('@') else 'pkg:npm/' + key,
-                         name, version, pkg.get('license'), texts, review, notices)
+                         name, version, pkg.get('license'), texts, review, notices, digest=hashes[key])
         item['externalReferences'] = [{'type': 'distribution',
             'url': f'https://registry.npmjs.org/{name}/-/{name.split("/")[-1]}-{version}.tgz',
             'hashes': [{'alg': 'SHA-512', 'content': hashes[key]}]}]
@@ -193,7 +210,8 @@ def wheel_materials(folder, meta, locks, review, notices):
             license_name = metadata.get('License-Expression') or metadata.get('License')
             if license_name and len(license_name) > 100:
                 files['LICENSE from METADATA'] = str(license_name)
-            item = component(f'pkg:pypi/{name}@{version}', name, version, license_name, files, review, notices)
+            item = component(f'pkg:pypi/{name}@{version}', name, version, license_name, files, review, notices,
+                             digest=checksum)
             item['hashes'] = [{'alg': 'SHA-256', 'content': checksum}]
             item['properties'] = item.get('properties', []) + [{'name': 'harniqo:wheel', 'value': Path(filename).name}]
             components.append(item)
@@ -202,18 +220,25 @@ def wheel_materials(folder, meta, locks, review, notices):
     return components
 
 
-def inventory(folder, expected, output):
+def inventory(folder, expected, output, syft=None):
     meta = bundle.verify(folder, expected)
     notices, review = [], []
     components, locks = npm_materials(folder / 'runtime.tar.gz', meta, review, notices)
     components.extend(wheel_materials(folder, meta, locks, review, notices))
+    layer_reports, packages, dependencies = {}, [], []
     for name, image in sorted(meta['images'].items()):
         source, version = image['source'].split('@')
         ref = 'image-' + name
         components.append({'type': 'container', 'bom-ref': ref, 'name': source, 'version': version,
                            'hashes': [{'alg': 'SHA-256', 'content': meta['files'][name + '.tar']}],
                            'properties': [{'name': 'harniqo:config', 'value': image['config']}]})
-        review.append([ref, 'inspect-layers-and-notices'])
+        if syft:
+            items, layer_reports[ref] = image_materials.inspect(syft, folder / (name + '.tar'), ref, image['config'])
+            packages.extend(items)
+            dependencies.append({'ref': ref, 'dependsOn': [item['bom-ref'] for item in items]})
+            review.append([ref, 'inspect-package-licenses-notices-and-source'])
+        else:
+            review.append([ref, 'inspect-layers-and-notices'])
     materials = '\n'.join(notices).encode()
     app = {'type': 'application', 'bom-ref': 'harniqo', 'name': 'Harniqo ' + meta['identity'],
            'version': meta['revision'], 'licenses': [{'license': {'id': 'MIT'}}],
@@ -222,9 +247,11 @@ def inventory(folder, expected, output):
                ('notice-sha256', sha(materials)), ('pnpm-lock-sha256', meta['pnpm_lock']),
                ('wheel-lock-sha256', meta['harbor_lock']))]}
     bom = dict(bomFormat='CycloneDX', specVersion='1.6', version=1, metadata={'component': app},
-               components=components, dependencies=[{'ref': 'harniqo', 'dependsOn': [c['bom-ref'] for c in components]}])
-    summary = dict(release=expected, revision=meta['revision'], identity=meta['identity'], components=len(components),
-                   review=review, scope='runtime-and-image-archives', approved_for_distribution=False)
+               components=components + packages,
+               dependencies=[{'ref': 'harniqo', 'dependsOn': [c['bom-ref'] for c in components]}, *dependencies])
+    summary = dict(release=expected, revision=meta['revision'], identity=meta['identity'], components=len(components) + len(packages),
+                   review=review, images=layer_reports, approved_for_distribution=False,
+                   scope='runtime-and-image-packages' if layer_reports else 'runtime-and-image-archives')
     output.mkdir(mode=0o700)
     (output / 'NOTICE.txt').write_bytes(materials)
     for filename, data in [('sbom.cdx.json', bom), ('review.json', summary)]:
@@ -237,10 +264,11 @@ if __name__ == '__main__':
     parser.add_argument('folder', type=Path)
     parser.add_argument('expected', help='independently approved release.json SHA-256')
     parser.add_argument('output', type=Path)
+    parser.add_argument('--syft', type=Path, help='pinned Linux amd64 executable for all image layers')
     args = parser.parse_args()
     os.umask(0o077)
     if args.output.resolve().is_relative_to(args.folder.resolve()):
         parser.error('write the report outside the verified release')
-    result = inventory(args.folder, args.expected, args.output)
+    result = inventory(args.folder, args.expected, args.output, args.syft)
     print(json.dumps(dict(components=result['components'], review_items=len(result['review']),
                           approved_for_distribution=False)))

@@ -1,4 +1,5 @@
 import base64
+from unittest.mock import patch
 import io
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import zipfile
 
 import bundle
 import materials
+import image_materials
 
 
 class TestMaterials(unittest.TestCase):
@@ -71,6 +73,52 @@ class TestMaterials(unittest.TestCase):
         self.files[self.package + 'README.md'] = b'## License\nMIT'
         report = materials.inventory(self.folder, self.manifest(), self.root / 'out')
         self.assertEqual(report['review'], [['pkg:npm/demo@1.0.0', 'missing-license-text']])
+
+    def test_supplements_bind_version_digest_and_original_bytes(self):
+        ref = 'pkg:pypi/tokenizers@0.23.3'
+        entry = materials.INDEX[ref]
+
+        def inspect(purl=ref, digest=entry['digest']):
+            review, notices = [], []
+            item = materials.component(purl, 'tokenizers', purl.split('@')[-1], None, {}, review, notices,
+                                       digest=digest)
+            return review, notices, item
+
+        review, notices, item = inspect()
+        self.assertEqual(review, [])
+        self.assertIn('Apache License', notices[0])
+        self.assertEqual(item['licenses'][0]['license']['name'], 'Apache-2.0')
+        for review, notices, _ in [inspect(digest='a' * 64), inspect(purl=ref + '1')]:
+            self.assertEqual(len(review), 2)
+            self.assertFalse(notices)
+        with patch.dict(entry['notice'], sha256='0' * 64), self.assertRaisesRegex(ValueError, 'incorrect'):
+            inspect()
+
+    def test_image_packages_bound_to_config_and_layer(self):
+        layer = 'sha256:' + '1' * 64
+        raw = json.dumps({'rootfs': {'diff_ids': [layer]}, 'env': 'private-value'}).encode()
+        config = 'sha256:' + materials.sha(raw)
+        metadata = dict(imageID=config, config=base64.b64encode(raw).decode(), layers=[dict(digest=layer)])
+        artifact = dict(name='test', type='apk', version='1.1', locations=[dict(layerID=layer, path='/private')])
+        report = dict(source=dict(type='image', metadata=metadata), artifacts=[artifact])
+        items, summary = image_materials.extract(report, 'image-a', config)
+        self.assertEqual(summary['without_license_metadata'], 1)
+        self.assertEqual(items[0]['bom-ref'], 'image-a-package-0')
+        self.assertNotIn('private', json.dumps([items, summary]))
+        with self.assertRaisesRegex(ValueError, 'config mismatch'):
+            image_materials.extract(report, 'image-a', config + '1')
+        artifact['locations'] = [dict(layerID='other')]
+        with self.assertRaisesRegex(ValueError, 'unbound'):
+            image_materials.extract(report, 'image-a', config)
+        metadata['layers'] = []
+        with self.assertRaisesRegex(ValueError, 'layer mismatch'):
+            image_materials.extract(report, 'image-a', config)
+
+    def test_image_tool_checked_before_execution(self):
+        binary = self.root / 'syft'
+        binary.write_bytes(b'wrong binary')
+        with self.assertRaisesRegex(ValueError, 'unexpected Syft'):
+            image_materials.inspect(binary, self.runtime, 'image-a', 'invalid')
 
     def test_unlocked_npm_version_stops_export(self):
         self.files[self.package+'package.json'] = b'{"name":"demo","version":"1.0.1","license":"MIT"}'

@@ -91,3 +91,7 @@ images/idq-<本轮标识>，raw是8GiB稀疏、不可启动的资格文件，保
 M7-01 的[基础镜像资源包](../deploy/private/README.md#离线传递执行和评分基础镜像)在 `images/private/` 下单独保存。仅允许选择封存的工作区 raw 和来源清单、已签名的普通评分基础镜像，以及指定的浏览器评分基础镜像和来源记录。活动盘和凭据不参与传递。
 
 M7-01 的站点离线包存入 `images/private/<commit>-<mode>/`。上游镜像清单和 Linux amd64 配置摘要固定在[构建器](../deploy/private/bundle.py)，生成的 release.json 逐项记录实际归档摘要。站点凭据、数据库和 VM 写入层单独保管。详见[安装流程](../deploy/private/README.md)。
+
+## M8-04 离线镜像清点
+
+仅用于生成分发清单，不进入产品。Linux amd64 使用 [Syft 1.58.0](https://github.com/anchore/syft/releases/tag/v1.58.0) 的 [tar.gz](https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz)，按[上游摘要](https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_checksums.txt)核对归档 SHA-256 `8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8`，仅取 `syft`，程序 SHA-256 `13015b73402eaea5fb8eb3d681b8f7e687a1eb430d9a29e98cdb53c5d47affbc`。缓存留在私有构建目录。上游签名和工具准入仍需发行复核。[操作说明](../deploy/private/README.md#离线交付材料)
