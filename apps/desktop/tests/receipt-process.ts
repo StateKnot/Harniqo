@@ -10,7 +10,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, organizationId, projectId } = JSON.parse(input);
+    approval, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
@@ -58,6 +58,14 @@ async function main() {
       assert.ok(files.ok, files.ok ? '' : files.error);
       const result = await client.start(id, prompt, key, files.files.map(file => file.handle), sessionId,
         false, ['clarification']);
+      if (quota) {
+        assert.deepEqual(result, {ok:false, error:'upload_quota_exceeded'});
+        assert.deepEqual(await client.readUpload(key), {ok:true,
+          progress:{stage:'prepare',verified:0,total:1,canEdit:true}});
+        assert.deepEqual(await client.editUpload(key), files);
+        assert.deepEqual(await client.removeFile(files.files[0]!.handle), {ok:true,files:[]});
+        return;
+      }
       assert.deepEqual(result, {ok:false, error:'business_unavailable'});
       return;
     }

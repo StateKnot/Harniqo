@@ -615,7 +615,7 @@ async function interruptedUpload() {
       if (expected!==sessionId) throw Error('session not bound');
       if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
       keys.push(key);
-      return {ok:false,error:'business_unavailable'};
+      return {ok:false,error:keys.length===1 ? 'upload_quota_exceeded' : 'business_unavailable'};
     },
     readHarnessUpload:async key=>{
       if (key!==keys.at(-1)) throw Error('wrong upload');
@@ -667,7 +667,8 @@ async function interruptedUpload() {
   strong.click();
   await until('draft preserved',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   click('下发指令');
-  await until('not sent',()=>textIncludes('指令尚未下发') && enabled('返回编辑'));
+  await until('quota keeps attachment and draft',()=>textIncludes('指令尚未下发') && textIncludes('上传空间或待处理文件数已达上限')
+    && input.value==='分析附件' && textIncludes('sample.txt') && enabled('返回编辑') && enabled('继续上传并下发'));
   click('返回编辑');
   await until('edit keeps draft and attachment',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   click('下发指令');
@@ -1166,12 +1167,15 @@ async function answerInputs() {
   const second = { ...first, id: crypto.randomUUID(), questionId: crypto.randomUUID(),
     prompt: '请选择格式', choices: ['文本','PDF'], multiple: true, takeover: true };
   const keys: string[] = [];
+  // A question ID is scoped to its interaction. A retry can ask the same question.
+  const retry = {...first, id:crypto.randomUUID(),attemptId:crypto.randomUUID(),prompt:'重新执行后请填写标题'};
+  let current = first;
   const extra: Partial<DesktopInterface> = {
     listTasks:async()=>({ok:true,nextCursor:null,notificationsAvailable:false,unreadCount:1,items:[{
       id:first.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:1,
       state:'waiting_input', promptPreview:'生成报告', acceptedAt:new Date().toISOString(), unread:true,
     }]}),
-    listQuestions: async () => ({ ok: true, nextCursor: null, items: keys.length < 2 ? [first] :
+    listQuestions: async () => ({ ok: true, nextCursor: null, items: keys.length < 2 ? [current] :
       keys.length === 2 ? [second] : [{ ...second, delivery: 'received', respondedBy: member },
         { ...first, expiresAt: new Date(Date.now() - 1000).toISOString() }] }),
     answerQuestion: async (id, questionId, value, reason, key) => {
@@ -1204,6 +1208,16 @@ async function answerInputs() {
   await until('answer enabled', () => enabled('提交回答'));
   click('提交回答');
   await until('answer retained', () => enabled('提交回答') && textIncludes('已保留草稿')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  current = retry;
+  click('刷新问题');
+  await until('retry question shown',()=>textIncludes(retry.attemptId));
+  if (enabled('提交回答') || root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value !== '') {
+    throw Error('previous answer leaked into another Attempt');
+  }
+  current = first;
+  click('刷新问题');
+  await until('original draft restored',()=>textIncludes(first.attemptId) && enabled('提交回答')
     && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
   click('提交回答');
   await until('separate takeover', () => textIncludes(second.prompt) && !textIncludes(first.prompt));

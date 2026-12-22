@@ -304,6 +304,68 @@ for (const stage of ['prepare', 'transfer']) {
   });
 }
 
+test('upload quota pauses the same draft without repeating verified files or sending a Run', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-upload-quota-'));
+  const first = path.join(directory,'first.txt'), second = path.join(directory,'second.txt');
+  const secondId = '00000000-0000-4000-8000-000000000010';
+  const stored = [{...metadata,filename:'first.txt'}, {...metadata,filename:'second.txt',file_object_id:secondId}];
+  const prepared: string[] = [], transfers: string[] = [];
+  let retryKey: string | null = null, starts = 0;
+  const workspace = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async (input,init) => {
+    const route = new URL(String(input)).pathname;
+    if (route === '/v1/handshakes') return Response.json(handshake);
+    if (route === '/v1/workbench/deployments') return Response.json({deployments:[target]});
+    if (route === base+'/uploads') {
+      const {filename} = JSON.parse(String(init?.body));
+      prepared.push(filename);
+      const id = filename === 'first.txt' ? uploadId : secondId;
+      if (id === secondId) {
+        const requestKey = new Headers(init?.headers).get('idempotency-key');
+        assert.ok(requestKey);
+        if (!retryKey) {
+          retryKey = requestKey;
+          return Response.json({code:'QUOTA_EXCEEDED'}, {status:429});
+        }
+        assert.equal(requestKey,retryKey);
+      }
+      return Response.json({upload_id:id,upload_path:'/v1/transfer/uploads/'+id+'/content',
+        expires_at:new Date(Date.now()+60_000).toISOString(),maximum_size_bytes:64*1024*1024},{status:201});
+    }
+    for (const [index,id] of [uploadId,secondId].entries()) {
+      if (route === '/v1/transfer/uploads/'+id+'/content') {
+        assert.equal(await new Response(init?.body).text(),bytes);
+        transfers.push(id);
+        return new Response(null,{status:204});
+      }
+      if (route === base+'/uploads/'+id+'/complete') return Response.json({
+        upload_id:id,state:'ready',file:stored[index],verified_at:new Date().toISOString()});
+    }
+    if (route === base+'/input-snapshots') {
+      assert.deepEqual(JSON.parse(String(init?.body)).upload_ids,[uploadId,secondId]);
+      return Response.json({id:snapshotId,files:stored},{status:201});
+    }
+    assert.equal(route,base+'/sessions/'+session+'/runs');
+    assert.partialDeepStrictEqual(JSON.parse(String(init?.body)),{prompt:'分析两个附件',input_snapshot_id:snapshotId});
+    starts++;
+    return Response.json({run_id:runId,initial_state:'accepted'},{status:202});
+  },build);
+  try {
+    await Promise.all([writeFile(first,bytes),writeFile(second,bytes)]);
+    assert.ok((await workspace.list()).ok);
+    const files = await workspace.chooseFiles(deployment, async () => [first,second]);
+    assert.ok(files.ok);
+    const send = () => workspace.start(deployment,'分析两个附件',key,files.files.map(f=>f.handle),session);
+    assert.deepEqual(await send(),{ok:false,error:'upload_quota_exceeded'});
+    assert.equal(starts,0);
+    assert.deepEqual(await workspace.readUpload(key),{ok:true,progress:{stage:'prepare',total:2,verified:1,canEdit:true}});
+    await writeFile(second,'changed on disk');
+    assert.ok((await send()).ok);
+    assert.deepEqual(prepared,['first.txt','second.txt','second.txt']);
+    assert.deepEqual(transfers,[uploadId,secondId]);
+    assert.equal(starts,1);
+  } finally { workspace.close(); await rm(directory,{recursive:true,force:true}); }
+});
+
 test('returning to an interrupted draft preserves frozen bytes and is blocked while a request is in flight', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-draft-'));
   const source = path.join(directory, 'input.txt');

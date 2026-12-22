@@ -701,7 +701,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     }
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
-    async function desktopPhase(phase: {key: string} | {expected: {id: string; reply: string}} |
+    async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
@@ -730,6 +730,22 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       if (desktopRecovery) {
         await mkdir(desktopDir, {mode: 0o700});
         await writeFile(join(desktopDir,'input.txt'), inputBytes);
+        // Exhaust this principal's pending file slots, without touching Run limits.
+        const slots: string[] = [];
+        for (let i=0; i<16; i++) {
+          const res = await http(projectPath+'/uploads',bearer,{filename:'pending.txt',media_type:'text/plain',
+            size_bytes:inputBytes.length,sha256:createHash('sha256').update(inputBytes).digest('hex'),purpose:'input'},randomUUID());
+          assert.equal(res.status,201);
+          slots.push((await res.json() as {upload_id:string}).upload_id);
+        }
+        const blockedKey = randomUUID();
+        await desktopPhase({key:blockedKey,quota:true});
+        const missing = await http(sessionPath+'/run-submissions:lookup',bearer,undefined,blockedKey);
+        assert.equal(missing.status,404);
+        const expired = await sql`UPDATE harniqo.workbench_uploads SET expires_at=clock_timestamp()-interval '1 second'
+          WHERE id IN (${sql.join(slots)}) AND state='prepared'`.execute(owner);
+        assert.equal(expired.numAffectedRows,16n);
+        console.log(JSON.stringify({scope:'M3-04 attachment quota',pending:slots.length,editable:true,lookup:missing.status}));
         await desktopPhase({key});
       } else await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
       assert.equal(dropSubmission, undefined);
@@ -1014,7 +1030,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       await owner.transaction().execute(async tx => {
         await sql`SELECT set_config('app.organization_id',${organizationId},true),
           set_config('app.principal_id',${otherPrincipalId},true)`.execute(tx);
-        for (const scenario of ['expiry','revocation','changed','stop','takeover']) {
+        for (const scenario of ['expiry','revocation','changed','stop','takeover','attempt']) {
           await sql`SAVEPOINT question_fence`.execute(tx);
           if (scenario === 'expiry') await sql`UPDATE harniqo.input_requests SET expires_at=clock_timestamp()-interval '1 second'
             WHERE id=${q.id}`.execute(tx);
@@ -1029,6 +1045,15 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
                 WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(tx);
             }
             if (scenario === 'stop') await sql`UPDATE harniqo.runs SET state='stopping' WHERE id=${receipt.run_id}`.execute(tx);
+            if (scenario === 'attempt') {
+              await sql`UPDATE harniqo.runs SET active_attempt_id=${randomUUID()} WHERE id=${receipt.run_id}`.execute(tx);
+              const stale = await sql<{value:string}>`SELECT harniqo.answer_input(${projectId},${q.id},
+                ${randomUUID()},${payload}::jsonb) AS value`.execute(tx);
+              assert.equal(stale.rows[0]!.value,'INTERACTION_EXPIRED');
+              const inactive = await sql<{state:string}>`SELECT state FROM harniqo.input_requests
+                WHERE id=${q.id} AND claimed_at IS NULL`.execute(tx);
+              assert.equal(inactive.rows[0]!.state,'superseded');
+            }
           }
           const observed = scenario === 'changed' ? {...question,choices:['PDF','CSV']} : question;
           const dispatch = async () => (await sql<{value:unknown}>`SELECT harniqo.sync_input(${receipt.run_id},
@@ -1040,6 +1065,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
             assert.deepEqual(audit.rows,[{actor:otherPrincipalId,takeover_reason:'值班交接'}]);
           }
           assert.equal(await dispatch(),null);
+          if (scenario === 'attempt') console.log(JSON.stringify({scope:'M3-04 replaced attempt',
+            state:'superseded',lateResponse:'INTERACTION_EXPIRED',dispatch:null}));
           await sql`ROLLBACK TO SAVEPOINT question_fence`.execute(tx);
         }
       });

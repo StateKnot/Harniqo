@@ -1135,7 +1135,7 @@ export class DesktopWorkbench {
         throw new WorkbenchError('version_incompatible');
       }
       if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError(
-        path.includes('/uploads/') ? 'upload_quota_exceeded' : 'quota_exceeded');
+        (path.endsWith('/uploads') || path.includes('/uploads/')) ? 'upload_quota_exceeded' : 'quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
       if (problem.code === 'INTEGRITY_MISMATCH') throw new WorkbenchError('upload_integrity_failed');

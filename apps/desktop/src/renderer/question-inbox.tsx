@@ -10,6 +10,10 @@ const status = {
 
 type Draft = { text: string; selected: string[]; reason: string; key: string; deadline: number };
 
+function draftKey(item: WorkQuestion) {
+  return [item.projectId, item.runId, item.attemptId, item.id, item.questionId].join('/');
+}
+
 export function QuestionInbox({ waiting }: { waiting: boolean }) {
   const {pages,search,advance,cursor} = useInboxPages('waiting_input');
   const [items, setItems] = useState<WorkQuestion[]>([]);
@@ -36,7 +40,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       setDrafts(current => {
         if (result && !result.ok && ['access_denied', 'sign_in_required'].includes(result.error)) return {};
         return Object.fromEntries(Object.entries(current).filter(([id, draft]) => draft.deadline > time
-          && !(result?.ok && result.items.some(q => q.questionId === id && q.delivery !== 'waiting'))));
+          && !(result?.ok && result.items.some(q => q.delivery !== 'waiting' && draftKey(q) === id))));
       });
       const live = result?.ok && result.items.some(q => ['waiting', 'accepted', 'unconfirmed'].includes(q.delivery));
       timer = window.setTimeout(read, waiting || live ? 1500 : 6000);
@@ -63,7 +67,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       setItems(previous => previous.filter(q => q.id !== item.id));
       setDrafts(previous => {
         const remaining = { ...previous };
-        delete remaining[item.questionId];
+        delete remaining[draftKey(item)];
         return remaining;
       });
     }
@@ -87,13 +91,14 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     {items.map(item => {
       const seconds = Math.ceil((Date.parse(item.expiresAt) - now) / 1000);
       const pending = item.delivery === 'waiting';
-      const draft = drafts[item.questionId] ?? { text: '', reason: '', selected: [], key: '', deadline: Date.parse(item.expiresAt) };
+      const scope = draftKey(item);
+      const draft = drafts[scope] ?? { text: '', reason: '', selected: [], key: '', deadline: Date.parse(item.expiresAt) };
       const edit = (change: Partial<Draft>) => {
         const updated = { ...draft, ...change, key: crypto.randomUUID() };
-        setDrafts(current => ({ ...current, [item.questionId]: updated }));
+        setDrafts(current => ({ ...current, [scope]: updated }));
       };
       const ready = (item.multiple ? draft.selected.length > 0 : !!draft.text.trim()) && (!item.takeover || !!draft.reason.trim());
-      return <article key={item.id} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
+      return <article key={scope} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
         data-pending-state={pending && seconds > 0 ? 'waiting_input' : undefined}>
         <strong>{pending ? seconds > 0 ? '等待回答 · 剩余 ' + seconds + ' 秒' : '已过期' : status[item.delivery]}</strong>
         <p><bdi>{item.prompt}</bdi></p>
@@ -105,7 +110,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
         {pending && seconds > 0 && <fieldset className="question-answer" disabled={sending}>
           <legend>{item.choices.length ? item.multiple ? '可多选' : '请选择一项' : '文字回答'} · 仅使用本次运行已有的附件</legend>
           {item.choices.length ? item.choices.map(choice => <label key={choice}>
-            <input type={item.multiple ? 'checkbox' : 'radio'} name={item.questionId}
+            <input type={item.multiple ? 'checkbox' : 'radio'} name={scope}
               checked={item.multiple ? draft.selected.includes(choice) : draft.text === choice}
               onChange={event => edit(item.multiple ? { selected: event.currentTarget.checked
                 ? [...draft.selected, choice] : draft.selected.filter(v => v !== choice) } : { text: choice })} />
