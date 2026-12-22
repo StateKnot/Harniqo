@@ -76,6 +76,87 @@ test('OpenClaw keeps one device and session across turns, scopes deltas and veri
   assert.equal(g.calls.filter(call=>call==='sessions.create').length,1);
 });
 
+test('OpenClaw rejects a reused device ledger before connecting as another principal or workspace',async t=>{
+  const {open,gateway:g,options}=fixture(t);
+  const first=open();
+  await first.attach(session);
+  const device=first.deviceId;
+  first.close();
+  for (const field of ['organizationId','projectId','principalId','workspaceId','runtimeInstanceId','platformEpoch'] as const) {
+    const binding={...options.binding,[field]:randomUUID()};
+    assert.throws(()=>new OpenClawAdapter({...options,binding}),/gateway_binding_mismatch/u);
+  }
+  assert.deepEqual(g.calls,['connect','sessions.create','chat.history']);
+  const original=open();
+  assert.equal(original.deviceId,device);
+  await original.attach(session);
+  assert.equal(g.calls.filter(c=>c==='sessions.create').length,1);
+});
+
+test('OpenClaw ignores events from a different physical session even with the same key and Run',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  const foreign={sessionId:randomUUID()};
+  g.tool('start',1,100,{toolCallId:'other'},foreign);
+  g.chat('delta',1,{...foreign,deltaText:'other'});
+  g.chat('error',2,foreign);
+  g.chat('delta',1,{sessionId:g.sessionId,deltaText:'本轮'});
+  g.finish('本轮',11);
+  g.chat('final',2,{sessionId:g.sessionId});
+  assert.equal((await client.inspect(g.runId,session)).status,'completed');
+  client.close();
+  const page=await readNativeEventPage(open(),g.runId,null,AbortSignal.timeout(1000));
+  assert.deepEqual(page.events.map(e=>e.text),['本轮']);
+});
+
+test('OpenClaw never commits a previous untagged reply or usage when the live final outruns history',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open(),command=input();
+  await client.attach(session);
+  await client.start(command);
+  g.finish('旧回复',17);
+  g.chat('final',1);
+  assert.equal((await client.inspect(g.runId,session)).status,'completed');
+  await client.attach(session);
+  await client.start({...input(),text:command.text});
+  g.finish('新回复',23);
+  g.chat('final',1);
+  const current=g.messages.splice(-2);
+  delete g.messages[0]!.__openclaw;
+  assert.equal((await client.inspect(g.runId,session)).status,'unknown');
+  client.close();
+  const next=open();
+  g.messages[0]!.__openclaw={id:randomUUID()};
+  assert.equal((await next.inspect(g.runId,session)).status,'unknown');
+  current[0]!.__openclaw={id:g.inputs[0]!.consumedByEventId};
+  g.messages.push(...current);
+  const result=await next.inspect(g.runId,session);
+  assert.ok(result.status==='completed');
+  assert.equal(result.output,'新回复');
+  assert.deepEqual(result.tokens,{total:23});
+  assert.equal(g.calls.filter(c=>c==='chat.send').length,2);
+});
+
+test('OpenClaw does not publish a live final against a contradictory input receipt',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.finish('已核对');
+  g.chat('final',1);
+  const receipt=g.inputs[0]!;
+  for (const invalid of [[{...receipt,runId:'other'}],[receipt,receipt],[{...receipt,sessionId:randomUUID()}],
+    [{...receipt,cancelled:true}],[{...receipt,state:'pending'}]]) {
+    g.inputs=invalid;
+    assert.equal((await client.inspect(g.runId,session)).status,'unknown');
+  }
+  // The user turn key remains sufficient when the optional receipt is absent.
+  g.inputs=[];
+  assert.equal((await client.inspect(g.runId,session)).status,'completed');
+});
+
 test('OpenClaw rejects extra privileges, unavailable scopes and protocol drift before creating a Session',async t=>{
   for (const changes of [{scopes:['operator.read','operator.write','operator.admin']},{scopes:['operator.read']},{version:'other'}]) {
     const {open,gateway}=fixture(t);
@@ -86,14 +167,17 @@ test('OpenClaw rejects extra privileges, unavailable scopes and protocol drift b
 });
 
 test('lost or conflicting native start receipt stays uncertain after restart and never resends',async t=>{
-  for (const changes of [{lose:true},{mismatch:true}]) {
+  for (const changes of [{lose:true},{mismatch:true},{startReceipt:{sessionId:randomUUID()}},
+    {startReceipt:{sessionKey:'agent:main:harniqo-'+randomUUID()}}]) {
     const {open,gateway:g}=fixture(t);
     Object.assign(g,changes);
     const client=open(), command=input();
     await client.attach(session);
     await assert.rejects(client.start(command));
     client.close();
-    await assert.rejects(open().start(command),/unconfirmed/u);
+    const restarted=open();
+    await assert.rejects(restarted.start(command),/unconfirmed/u);
+    if (!g.lose) assert.equal(await restarted.recoverStart(session,command.idempotencyKey,AbortSignal.timeout(1000)),undefined);
     assert.equal(g.calls.filter(call=>call==='chat.send').length,1);
   }
 });
@@ -238,7 +322,7 @@ test('lost start acknowledgement requires the original device, session, intent a
     const next=open(),lookup=(id=command.idempotencyKey)=>next.recoverStart(session,id,AbortSignal.timeout(1000));
     assert.equal(await lookup(randomUUID()),undefined);
     const proof=g.inputs[0]!;
-    for (const invalid of [[],[{...proof,runId:'another'}],[proof,proof],[{...proof,state:'pending',cancelled:true}]]) {
+    for (const invalid of [[],[{...proof,runId:'another'}],[proof,proof],[{...proof,sessionId:randomUUID()}],[{...proof,state:'pending',cancelled:true}]]) {
       g.inputs=invalid;
       assert.equal(await lookup(),undefined);
     }
@@ -292,7 +376,7 @@ test('recovery rejects identical stale inputs, competing native evidence and non
   g.wait={...wait,terminalReply:undefined};
   assert.equal(await read(),'unknown');
   g.messages.push(...turn);
-  for (const invalid of [{runId:'other'},{yielded:true},{pendingError:true},{stopReason:'aborted'},
+  for (const invalid of [{runId:'other'},{sessionId:randomUUID()},{yielded:true},{pendingError:true},{stopReason:'aborted'},
     {status:'pending'},{terminalReply:{disposition:'visible',text:'旧回复'}},
     {terminalReceipt:{runId:g.runId,sessionId:'foreign'}},{endedAt:undefined}]) {
     g.wait={...wait,...invalid};

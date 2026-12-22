@@ -42,6 +42,7 @@ export class Transcript extends EventTarget {
     return item;
   }
   mismatch=false;
+  startReceipt:Json={};
 
   create=()=>{
     queueMicrotask(()=>this.frame({type:'event',event:'connect.challenge',payload:{nonce:'fixture-nonce',ts:Date.now()}}));
@@ -126,7 +127,7 @@ export class Transcript extends EventTarget {
         this.inputs=[{runId:this.runId,state:'consumed',consumedByEventId:eventId}];
         this.messages.push({role:'user',__openclaw:{idempotencyKey:this.runId+':user'},content:[{type:'text',text:p.message}]});
         if (this.lose) this.close();
-        else response({runId:this.mismatch?randomUUID():this.runId});
+        else response({runId:this.mismatch?randomUUID():this.runId,...this.startReceipt});
         break;
       case 'chat.abort':
         assert.equal(p.sessionKey,key);

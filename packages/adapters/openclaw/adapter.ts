@@ -66,6 +66,11 @@ function keyFor(session:string) {
   if (!session.startsWith(prefix) || !uuid.test(session.slice(prefix.length))) throw Error('invalid_session');
   return session;
 }
+function matchesSession(value:Json,key:string,id:string) {
+  return (!('sessionId' in value) || value.sessionId===id)
+    && (!('sessionKey' in value) || value.sessionKey===key)
+    && (!('agentId' in value) || value.agentId==='main');
+}
 function idle(info:Json) {
   if ('hasActiveRun' in info && info.hasActiveRun!==false) return false;
   if ('activeRunIds' in info && (!Array.isArray(info.activeRunIds) || info.activeRunIds.length)) return false;
@@ -77,7 +82,7 @@ function text(message:Json) {
   return message.content.map(object).map(part=>part.type==='text' && typeof part.text==='string'?part.text:'').join('');
 }
 
-function matchingTurn(messages:Json[],id:string,prompt:string) {
+function matchingTurn({messages,receipt}:History,id:string,prompt:string) {
   const last=messages.findLastIndex(m=>m.role==='user');
   if (last<0 || digest(text(messages[last]!))!==prompt) return;
   const turn=messages.slice(last);
@@ -87,15 +92,21 @@ function matchingTurn(messages:Json[],id:string,prompt:string) {
   // OpenClaw buildRunUserTurnIdempotencyKey appends the role to the client Run ID.
   const key=id+':user';
   if ([user.idempotencyKey,turn[0]!.idempotencyKey].some(k=>k!==undefined && k!==key)) return;
-  const linked=user.runId===id || user.idempotencyKey===key || turn[0]!.idempotencyKey===key;
-  return {turn,user,linked,answerMeta:meta.at(-1)!};
+  const conflict=receipt!==undefined && (!consumed(receipt) || (user.id!==undefined && user.id!==receipt?.consumedByEventId));
+  const linked=user.runId===id || user.idempotencyKey===key || turn[0]!.idempotencyKey===key
+    || (consumed(receipt) && user.id===receipt?.consumedByEventId);
+  return {turn,linked,conflict,answerMeta:meta.at(-1)!};
 }
 
 // Count only this turn and only complete native measurements. In particular,
 // a missing intermediate tool-step receipt must not become zero usage.
-function completed(history:Json[], model:string, promptHash:string,id:string) {
+function completed(history:History, model:string, promptHash:string,id:string,liveFinal:boolean) {
   const match=matchingTurn(history,id,promptHash);
   if (!match) throw Error('gateway_turn_mismatch');
+  // A live final belongs to this Run, but the transcript may still end at
+  // an earlier identical prompt. Do not freeze its reply or bill its usage.
+  if (match.conflict || (liveFinal && !match.linked && match.answerMeta.runId!==id)) return;
+  if (match.turn.at(-1)?.role!=='assistant') return;
   const replies=match.turn.filter(m=>m.role==='assistant');
   const answer=replies.at(-1);
   if (!answer || answer.stopReason==='toolUse' || answer.stopReason==='error' || answer.stopReason==='aborted'
@@ -113,8 +124,16 @@ function completed(history:Json[], model:string, promptHash:string,id:string) {
   return {model,output,tokens:{total}};
 }
 
-type History = {id:string;info:Json;messages:Json[];receipt?:Json};
-function consumed(receipt:Json|undefined) {
+// An omitted optional receipt is different from a conflicting response.
+// Only the former can fall back to a directly Run-tagged live transcript.
+function inputReceipt(receipts:unknown,runId:string|undefined,key:string,sessionId:string) {
+  if (!runId || receipts===undefined || (Array.isArray(receipts) && !receipts.length)) return undefined;
+  if (!Array.isArray(receipts) || receipts.length!==1) return null;
+  const receipt=object(receipts[0]);
+  return receipt.runId===runId && matchesSession(receipt,key,sessionId) ? receipt : null;
+}
+type History = {id:string;key:string;info:Json;messages:Json[];receipt:Json|null|undefined};
+function consumed(receipt:History['receipt']) {
   return receipt?.state==='consumed' && typeof receipt.consumedByEventId==='string'
     && !!receipt.consumedByEventId && !receipt.cancelled;
 }
@@ -123,13 +142,11 @@ function consumed(receipt:Json|undefined) {
 // terminal outcome and identify this turn even when prompts are repeated.
 function reconcile(history:History,wait:Json|undefined,id:string,model:string,prompt:string) {
   if (!consumed(history.receipt)) return;
-  const match=matchingTurn(history.messages,id,prompt);
-  if (!match) return;
-  const {turn,user,answerMeta}=match;
-  if (user.id!==undefined && user.id!==history.receipt!.consumedByEventId) return;
-  const linked=match.linked || user.id===history.receipt!.consumedByEventId;
+  const match=matchingTurn(history,id,prompt);
+  if (!match || match.conflict) return;
+  const {turn,linked,answerMeta}=match;
   const answer=turn.at(-1)!;
-  if (wait && (wait.runId!==id || wait.yielded || wait.pendingError || wait.providerStarted===false
+  if (wait && (wait.runId!==id || !matchesSession(wait,history.key,history.id) || wait.yielded || wait.pendingError || wait.providerStarted===false
     || (wait.stopReason!==undefined && wait.stopReason!=='stop' && wait.stopReason!=='error'))) return;
   const receipt=wait?.terminalReceipt===undefined?undefined:object(wait.terminalReceipt);
   if (receipt && (receipt.runId!==id || receipt.sessionId!==history.id || receipt.rerouted!==false
@@ -202,12 +219,10 @@ export class OpenClawAdapter {
     const id=response.sessionId ?? info.sessionId;
     if (response.sessionKey!==key || typeof id!=='string' || !id || !Array.isArray(response.messages)
       || (current.upstream!==null && current.upstream!==id)) throw Error('gateway_history_mismatch');
-    if ((info.sessionId!==undefined && info.sessionId!==id) || (info.agentId!==undefined && info.agentId!=='main')) {
+    if (!matchesSession(info,key,id) || !matchesSession(response,key,id)) {
       throw Error('gateway_history_mismatch');
     }
-    const receipts=response.inputReceipts;
-    const receipt=runId && Array.isArray(receipts) && receipts.length===1 ? object(receipts[0]) : undefined;
-    return {id,info,messages:response.messages.map(object),...(receipt && receipt.runId===runId?{receipt}:{})};
+    return {id,key,info,messages:response.messages.map(object),receipt:inputReceipt(response.inputReceipts,runId,key,id)};
   }
 
   async hasNativeSession(session:string,signal:AbortSignal) {
@@ -245,7 +260,7 @@ export class OpenClawAdapter {
     const key=keyFor(session);
     const device=this.#device();
     if (!uuid.test(idempotencyKey) || !message.trim() || Buffer.byteLength(message)>65536 ||
-      device.session!==session || !device.upstream) throw Error('gateway_start_rejected');
+      device.session!==session || typeof device.upstream!=='string' || !device.upstream) throw Error('gateway_start_rejected');
     const id='run_'+idempotencyKey.replaceAll('-','');
     const existing=this.#db.prepare('SELECT prompt_sha,acknowledged FROM turns WHERE id=?').get(id);
     if (existing) {
@@ -260,7 +275,7 @@ export class OpenClawAdapter {
     this.#probeAt=performance.now()+5000;
     const receipt=await rpc.request('chat.send',{sessionKey:key,sessionId:device.upstream,message,idempotencyKey:id,
       thinking:'off',deliver:false,suppressCommandInterpretation:true,timeoutMs:this.#options.timeoutMs},signal);
-    if (receipt.runId!==id) {
+    if (receipt.runId!==id || !matchesSession(receipt,key,device.upstream)) {
       // A contradictory receipt must never be treated as a lost one.
       this.#db.prepare('UPDATE turns SET acknowledged=-1 WHERE id=?').run(id);
       throw Error('gateway_run_mismatch');
@@ -283,10 +298,10 @@ export class OpenClawAdapter {
   }
 
   #event(event:string,payload:Json) {
-    if (this.#closed || !['chat','agent'].includes(event) || typeof payload.runId!=='string'
-      || ('agentId' in payload && payload.agentId!=='main')) return;
-    const session=this.#device().session;
-    if (typeof session!=='string' || payload.sessionKey!==keyFor(session)) return;
+    if (this.#closed || !['chat','agent'].includes(event) || typeof payload.runId!=='string') return;
+    const {session,upstream}=this.#device();
+    if (typeof session!=='string' || typeof upstream!=='string' || payload.sessionKey!==keyFor(session)
+      || !matchesSession(payload,session,upstream)) return;
     const id=payload.runId;
     const turn=this.#db.prepare('SELECT last_seq,preview,truncated FROM turns WHERE id=? AND terminal IS NULL AND outcome IS NULL').get(id);
     if (!turn || typeof payload.seq!=='number' || !Number.isSafeInteger(payload.seq) || payload.seq<0) return;
@@ -377,7 +392,7 @@ export class OpenClawAdapter {
     if (!row.terminal && connected && performance.now()<this.#probeAt) return {...identity,status:'running'};
     const probe=!row.terminal;
     const wait=probe?await (await this.#connect(signal)).lookup(nativeRunId,signal):undefined;
-    const history=await this.#history(nativeSessionId,signal,probe?nativeRunId:undefined);
+    const history=await this.#history(nativeSessionId,signal,nativeRunId);
     signal.throwIfAborted();
     // An event or the host's stop proof may have arrived during either read.
     const current=this.#turn(nativeRunId,nativeSessionId);
@@ -389,9 +404,12 @@ export class OpenClawAdapter {
     }
     const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,String(current.prompt_sha));
     if (!terminal) return {...identity,status:'unknown'};
-    let result:HermesRun=terminal==='final'
-      ? {...identity,status:'completed',...completed(history.messages,this.model,String(current.prompt_sha),nativeRunId)}
-      : {...identity,status:terminal==='aborted'?'cancelled':'failed'};
+    let result:HermesRun;
+    if (terminal==='final') {
+      const reply=completed(history,this.model,String(current.prompt_sha),nativeRunId,current.terminal==='final');
+      if (!reply) return {...identity,status:'unknown'};
+      result={...identity,status:'completed',...reply};
+    } else result={...identity,status:terminal==='aborted'?'cancelled':'failed'};
     if (result.status==='completed' && this.#options.sensitive?.(result.output)) {
       const {output:_blocked,...rest}=result;
       result={...rest,status:'failed'};

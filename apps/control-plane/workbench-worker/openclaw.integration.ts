@@ -65,13 +65,17 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
     }
     for (const n of [1,2]) {
       gateway.lose=!approval && n===1;
-      const response=await send('第'+n+'轮',n===1?['new_session']:['native_resume']);
+      const response=await send(approval?'查看执行状态':'第'+n+'轮',n===1?['new_session']:['native_resume']);
       assert.equal(response.status,202);
       const {run_id}=await response.json() as {run_id:string};
       const deadline=Date.now()+12000;
       while (!gateway.active && Date.now()<deadline) await delay(50);
       assert.ok(gateway.active,'OpenClaw command did not reach Gateway');
       if (!gateway.lose) {
+        const foreign={sessionId:randomUUID()};
+        gateway.tool('start',1,999,{toolCallId:'never-send'},foreign);
+        gateway.chat('delta',1,{...foreign,deltaText:'never-send'});
+        gateway.chat('error',2,foreign);
         gateway.tool('start',1,1000,{args:{path:'never-send'}});
         gateway.tool('result',2,1020,{isError:false,result:'never-send'});
       }
@@ -86,19 +90,31 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
       gateway.finish(text,n*10);
       if (approval) gateway.chat('final',2);
       const run=path+'/runs/'+run_id;
-      if (!approval && n===2) {
+      if (n===2) {
         const receipt=gateway.wait;
-        gateway.wait=undefined;
+        // With approvals the final arrives first, while history still shows
+        // the identical prompt from turn one without its original Run tag.
+        const delayed=approval?gateway.messages.splice(-2):[];
+        if (approval) {
+          assert.deepEqual(gateway.messages[0]!.content,delayed[0]!.content);
+          delete gateway.messages[0]!.__openclaw;
+        } else gateway.wait=undefined;
         for (;;) {
           const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output?:unknown};
           if (snapshot.run.state==='reconciling') {
             assert.ok(!snapshot.output);
             break;
           }
-          assert.ok(Date.now()<deadline,'missing final did not enter reconciliation: '+snapshot.run.state);
+          assert.notEqual(snapshot.run.state,'succeeded','published an unverified answer');
+          assert.ok(Date.now()<deadline,'unverified turn did not enter reconciliation: '+snapshot.run.state);
           await delay(50);
         }
-        gateway.wait=receipt;
+        if (approval) {
+          const input=gateway.inputs[0]!;
+          input.sessionId=gateway.sessionId;
+          delayed[0]!.__openclaw={id:input.consumedByEventId};
+          gateway.messages.push(...delayed);
+        } else gateway.wait=receipt;
       }
       for (;;) {
         const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output:{text:string}};
@@ -141,6 +157,8 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
     }
     assert.equal(gateway.calls.filter(c=>c==='sessions.create').length,1);
     assert.equal(gateway.calls.filter(c=>c==='chat.send').length,2);
+    console.info(JSON.stringify({scope:'M4-02 session',approval,turns:2,creates:1,sends:2,
+      recovered:approval?'delayed_history':'lost_receipts',tokens:[10,20],foreignEvents:0}));
   } finally {
     await worker?.stop();
     await connector.close();
