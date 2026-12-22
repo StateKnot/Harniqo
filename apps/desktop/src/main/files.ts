@@ -133,7 +133,10 @@ export async function verifiedContent(file: { sha256: string; sizeBytes: number 
   try {
     for (;;) {
       signal.throwIfAborted();
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        signal.throwIfAborted();
+        throw new FileInputError('download_unavailable');
+      });
       if (done) break;
       count += value.byteLength;
       if (count > file.sizeBytes) throw new FileInputError('download_integrity_failed');

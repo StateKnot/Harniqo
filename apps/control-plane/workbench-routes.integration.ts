@@ -23,6 +23,7 @@ import { initializeConnectorState, openHermesConnector } from '../runner/hermes-
 import type { HermesConnector, HermesConnectorOptions } from '../runner/hermes-connector/index.ts';
 import { loadHermesWorker } from './hermes-worker-runtime.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
+import { downloadProbe } from './workbench-assets/download.integration.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
@@ -134,6 +135,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
   const assetsFile = join(temp, 'assets.json');
   const inputBytes = Buffer.from('frozen input for the same native attempt');
   const outputBytes = Buffer.from('verified downloadable output');
+  const downloads = downloadProbe(outputBytes);
   const workspaceDirectory = join(temp, 'file-workspace');
   const objectData = new Map<string, Buffer>();
   let artifactPuts=0;
@@ -285,6 +287,12 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
               result.resume();
               return;
             }
+            if (request.method === 'GET' && result.statusCode === 200 && downloads.active()) {
+              const data: Buffer[] = [];
+              result.on('data', chunk => data.push(chunk));
+              result.once('end', () => downloads.send(response, Buffer.concat(data)));
+              return;
+            }
             response.writeHead(result.statusCode!,result.headers);
             result.pipe(response);
           });
@@ -309,6 +317,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           response.writeHead(200, {etag:'"fixture"'}).end();
         } else if (request.method === 'GET' && objectData.has(path)) {
           const bytes=objectData.get(path)!;
+          if (downloads.active()) return downloads.send(response, bytes);
           response.writeHead(200, {'content-type':'application/octet-stream','content-length':bytes.length}).end(bytes);
         } else if (request.method === 'DELETE') { objectData.delete(path); response.writeHead(204).end(); }
         else response.writeHead(404, {'content-type':'application/xml'}).end('<Error><Code>NoSuchKey</Code></Error>');
@@ -1289,6 +1298,10 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         assert.equal(shared.status,200);
         assert.deepEqual(Buffer.from(await shared.arrayBuffer()),outputBytes);
         await checkIsolation([[filesPath],[path]]);
+        await downloads.verify(origin + path, otherPrincipal, shared.headers.get('etag')!, async () => {
+          await sql`DELETE FROM harniqo.team_members WHERE organization_id=${organizationId}
+            AND principal_id=${otherPrincipalId}`.execute(owner);
+        });
       } finally {
         await sql`DELETE FROM harniqo.team_members WHERE organization_id=${organizationId} AND principal_id=${otherPrincipalId}`.execute(owner);
         await sql`DELETE FROM harniqo.team_projects WHERE organization_id=${organizationId} AND project_id=${projectId}`.execute(owner);
@@ -1296,6 +1309,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       }
       assert.equal((await http(filesPath,otherPrincipal)).status,404);
       assert.equal((await http(path,otherPrincipal)).status,404);
+      await downloads.verifyIntegrity(origin + path, bearer);
       const download=await http(path,bearer);assert.equal(download.status,200);
       assert.deepEqual(Buffer.from(await download.arrayBuffer()),outputBytes);
       const range=await fetch(origin+path,{headers:{authorization:'Bearer '+bearer,range:'bytes=2-7'}});

@@ -217,7 +217,10 @@ export async function registerAssets(server: FastifyInstance, db: Kysely<unknown
     const active = transfer(request, reply, authorize);
     try {
       const body = await store.get(file.object_key, active.signal);
-      const stream = Readable.from(sliceVerified(checkedBytes(body, file, active.signal, authorize), range),
+      // Published bytes come from storage. A mismatch must not blame the
+      // caller's download request or mark a partial Range response complete.
+      const verified = checkedBytes(body, file, active.signal, authorize, 'UPSTREAM_UNAVAILABLE');
+      const stream = Readable.from(sliceVerified(verified, range),
         { objectMode: false, highWaterMark: 64 * 1024, signal: active.signal });
       stream.once('close', () => active.close());
       reply.raw.once('finish', () => active.close());

@@ -75,7 +75,7 @@ export function ArtifactList({runId, projectId, baseline, pin, message, inputs}:
 
   function failed(error: string) {
     setIssue(error);
-    if (['access_denied','sign_in_required','history_not_found','download_integrity_failed'].includes(error)) {
+    if (['access_denied','sign_in_required','history_not_found','download_integrity_failed','download_unavailable'].includes(error)) {
       setCurrent(undefined);
       setPrevious(undefined);
       setOrigin(undefined);

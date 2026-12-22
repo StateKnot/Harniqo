@@ -1228,7 +1228,7 @@ async function compareArtifacts() {
   const active = '<script>alert(1)</script><a href="https://example.invalid/">外链</a>';
   let revoked = false;
   let pinned: Baseline | undefined;
-  let saved = false;
+  let saved = false, interrupted = false;
   const requests: string[] = [];
   const extra: Partial<DesktopInterface> = {
     listHarnessArtifacts: async id => revoked ? {ok:false,error:'access_denied'} :
@@ -1240,6 +1240,7 @@ async function compareArtifacts() {
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
     },
     saveHarnessArtifact:async(runId,id)=>{
+      if (interrupted) return {ok:false,error:'download_unavailable'};
       saved = runId===after.runId && id===after.id;
       return {ok:true,saved};
     },
@@ -1264,6 +1265,17 @@ async function compareArtifacts() {
   if (requests.join()!==[after.id,before.id].join()) throw Error('wrong comparison');
   click('保存文件');
   await until('save complete',()=>saved && textIncludes('文件已通过校验并保存'));
+  interrupted=true;
+  click('保存文件');
+  await until('interrupted save clears stale previews and success',()=>textIncludes('download_unavailable')
+    && !textIncludes(active) && !textIncludes('旧文本') && !textIncludes('文件已通过校验并保存') && !textIncludes(after.sha256));
+  interrupted=false;
+  click('刷新产物');
+  await until('refresh reauthorizes both files',()=>textIncludes('已更改') && textIncludes(after.sha256));
+  click('预览');
+  await until('preview restored after verification',()=>textIncludes(active));
+  click('与基准对比');
+  await until('comparison restored after verification',()=>textIncludes('旧文本'));
   revoked=true;
   click('刷新产物');
   await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));

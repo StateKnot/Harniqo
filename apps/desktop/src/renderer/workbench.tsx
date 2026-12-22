@@ -50,6 +50,7 @@ const errors: Record<string, string> = {
   preview_unsupported: '该文件无法安全预览，可能是格式不符、内容损坏、加密或超过限制。可保存原文件。打开前请确认来源。',
   diagnostic_expired: '运行记录已更新或预览已失效，请重新预览诊断包。',
   download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
+  download_unavailable: '未能完整读取文件。请刷新文件列表，确认仍有访问权限后重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
   submission_pending: '上次提交尚未确认，请查询原指令。',

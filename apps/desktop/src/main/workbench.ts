@@ -1076,7 +1076,17 @@ export class DesktopWorkbench {
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
       throw new WorkbenchError('business_unavailable');
     }
-    if (response.status === 404 && /\/(uploads|input-snapshots|artifacts)(?:\/|$)/.test(path)) {
+    if (response.status === 503 && path.endsWith('/content') && (init?.method ?? 'GET') === 'GET') {
+      await response.body?.cancel();
+      throw new WorkbenchError('download_unavailable');
+    }
+    if (response.status === 404 && /\/artifacts(?:\/|$)/u.test(path)) {
+      // The file service may be absent. A typed denial from a registered route
+      // instead means the caller must discard the previously listed record.
+      const problem = await jsonResponse(response).catch(() => undefined);
+      throw new WorkbenchError(problem?.code === 'NOT_FOUND' ? 'history_not_found' : 'files_unavailable');
+    }
+    if (response.status === 404 && /\/(uploads|input-snapshots)(?:\/|$)/.test(path)) {
       await response.body?.cancel();
       throw new WorkbenchError('files_unavailable');
     }

@@ -92,19 +92,20 @@ export async function prepareUpload(db: Db, scope: ProjectPrincipal, key: string
 }
 
 export async function* checkedBytes(body: AsyncIterable<Uint8Array>, file: Pick<FileMetadata,'size_bytes'|'sha256'>,
-  signal: AbortSignal, authorize?: () => Promise<void>): AsyncGenerator<Uint8Array> {
+  signal: AbortSignal, authorize?: () => Promise<void>,
+  mismatch: 'VALIDATION_FAILED' | 'UPSTREAM_UNAVAILABLE' = 'VALIDATION_FAILED'): AsyncGenerator<Uint8Array> {
   let bytes = 0;
   let lastCheck = 0;
   const hash = createHash('sha256');
   for await (const chunk of body) {
     signal.throwIfAborted();
-    if (!(chunk instanceof Uint8Array) || (bytes += chunk.byteLength) > file.size_bytes) throw new RunStoreError('VALIDATION_FAILED');
+    if (!(chunk instanceof Uint8Array) || (bytes += chunk.byteLength) > file.size_bytes) throw new RunStoreError(mismatch);
     if (authorize && Date.now() - lastCheck >= 1000) { await authorize(); lastCheck = Date.now(); }
     hash.update(chunk);
     yield chunk;
   }
   signal.throwIfAborted();
-  if (bytes !== file.size_bytes || hash.digest('hex') !== file.sha256) throw new RunStoreError('VALIDATION_FAILED');
+  if (bytes !== file.size_bytes || hash.digest('hex') !== file.sha256) throw new RunStoreError(mismatch);
   if (authorize) await authorize();
 }
 function usableUpload(row: Upload) {

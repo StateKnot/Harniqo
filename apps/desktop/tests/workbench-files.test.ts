@@ -1,7 +1,7 @@
 import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -148,6 +148,7 @@ test('artifact identity is checked before save; download reauthorizes and stores
   const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
   const destination = path.join(directory, 'result.txt');
   let wrongOwner = false, corrupt = false, downloads = 0, displayName = 'result.txt';
+  let failure: (() => Response) | undefined;
   const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async (input, init) => {
     const url = new URL(String(input));
     assert.equal(url.origin, origin);
@@ -160,6 +161,7 @@ test('artifact identity is checked before save; download reauthorizes and stores
       owner: { kind: 'agent_attempt', run_id: runId, attempt_id: revision }, file: metadata,
       display_name: displayName, published_at: new Date().toISOString() }] });
     assert.equal(url.pathname, `${base}/artifacts/${artifactId}/content`); downloads++;
+    if (failure) return failure();
     return new Response(corrupt ? 'invalid' : bytes);
   }, build);
   try {
@@ -201,6 +203,23 @@ test('artifact identity is checked before save; download reauthorizes and stores
     assert.equal(renders,1);
     assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => destination), { ok: false, error: 'download_integrity_failed' });
     assert.equal(await readFile(destination, 'utf8'), bytes); assert.equal(downloads, 4);
+    for (const [error, response] of [
+      ['history_not_found', () => Response.json({ code:'NOT_FOUND' }, {status:404})],
+      ['files_unavailable', () => new Response(null, {status:404})],
+      ['access_denied', () => Response.json({ code:'FORBIDDEN' }, {status:403})],
+      ['download_unavailable', () => Response.json({ code:'UPSTREAM_UNAVAILABLE' }, {status:503})],
+      ['download_unavailable', () => new Response(new ReadableStream({
+        start(controller) { controller.enqueue(Buffer.from('partial')); },
+        pull(controller) { controller.error(new TypeError('terminated')); },
+      }))],
+    ] as const) {
+      failure = response;
+      assert.deepEqual(await preview(), {ok:false,error});
+      assert.equal(renders,1);
+      assert.deepEqual(await workspace.saveArtifact(runId, artifactId, async () => destination), {ok:false,error});
+      assert.equal(await readFile(destination,'utf8'),bytes);
+      assert.deepEqual(await readdir(directory),['result.txt']);
+    }
   } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
