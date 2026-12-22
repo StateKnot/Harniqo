@@ -15,12 +15,13 @@ import type { PreparationHost } from './preparations.ts';
 
 type Scope = { organizationId: string; projectId: string; principalId: string; deploymentId: string;
   executionTargetId: string; platformEpoch: string };
-type Environment = { projectUrl: string; token: string; temp: string; certPath: string; keyPath: string;
+type Environment = { desktopRerun?:(runId:string,revision:number,key:string)=>Promise<void>;
+  projectUrl: string; token: string; temp: string; certPath: string; keyPath: string;
   workerDatabase: string; provisionerUrl: URL; gatewayUrl: URL };
 
 export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope: Scope, env: Environment) {
   const base = env.projectUrl + '/deployments/' + scope.deploymentId;
-  async function request(url: string, body?: object, expected = 200, key = randomUUID()) {
+  async function request(url: string, body?: object, expected = 200, key:string = randomUUID()) {
     const r = await fetch(url, {
       headers: { authorization: 'Bearer ' + env.token, ...(body && { 'content-type': 'application/json', 'idempotency-key': key }) },
       ...(body && { method: 'POST', body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(5000),
@@ -287,7 +288,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.equal(prior.recovery.can_rerun,true);
     const retryUrl=env.projectUrl+'/runs/'+failed.run_id+'/rerun';
     const command={expected_run_revision:prior.run.revision,acknowledge_side_effects:true};
-    const retryKey=randomUUID();
+    const retryKey='rerun:'+failed.run_id+':'+prior.run.revision;
     await request(retryUrl,{...command,acknowledge_side_effects:false},400);
     await request(retryUrl,{...command,prompt:'override'},400);
     await request(retryUrl,{...command,expected_run_revision:prior.run.revision+1},409);
@@ -295,6 +296,7 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     await request(retryUrl,command,403);
     await permissions(true,true);
     assert.equal(starts,3);
+    if (env.desktopRerun) await env.desktopRerun(failed.run_id,prior.run.revision,retryKey);
     const [receipt,again] = await Promise.all([request(retryUrl,command,202,retryKey),request(retryUrl,command,202,retryKey)]);
     assert.deepEqual(receipt,again);
     await request(retryUrl,command,409);
@@ -310,6 +312,8 @@ export async function verifyManagedPreparationHttp(owner: Kysely<unknown>, scope
     assert.equal(saved.recovery.can_rerun,false);
     assert.deepEqual(await request(retryUrl,command,202,retryKey),receipt);
     assert.equal(starts,4);
+    console.log(JSON.stringify({scope:'M3-07 rerun',desktop:!!env.desktopRerun,newStarts:starts-3,
+      distinctAttempt:true,originalPreserved:true,concurrentReceipt:true,otherKey:409}));
     // A missing native continuation cannot become a replacement conversation.
     // The first retirement proof is unavailable. Only the retry can release it.
     missing = true;

@@ -10,9 +10,39 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (rerun) {
+    const {runId,revision,key}=rerun;
+    const deliveries:Response[]=[];
+    let posts=0;
+    const transport:typeof fetch=async(url,init)=>{
+      if (!new URL(String(url)).pathname.endsWith('/rerun')) return fetch(url,init);
+      posts++;
+      // Deliver the first write twice concurrently and lose both real responses.
+      deliveries.push(...await Promise.all([fetch(url,init),fetch(url,init)]));
+      throw new TypeError('lost receipt');
+    };
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const tasks=await client.listTasks('attention',runId);
+      assert.ok(tasks.ok && tasks.items.some(t=>t.id===runId && t.projectId===projectId));
+      const source=await client.read(runId);
+      assert.ok(source.ok && source.run.recovery?.canRerun && source.run.revision===revision);
+      assert.deepEqual(await client.rerun(runId,revision,key),{ok:false,error:'business_unavailable'});
+      assert.deepEqual(deliveries.map(r=>r.status),[202,202]);
+      const [first,again]=await Promise.all(deliveries.map(r=>r.json()));
+      assert.deepEqual(first,again);
+      const recovered=await client.read(runId);
+      assert.ok(recovered.ok && recovered.run.recovery?.nextRunId===first.run_id && !recovered.run.recovery?.canRerun);
+      assert.deepEqual(await client.rerun(runId,revision,key),{ok:false,error:'task_changed'});
+      assert.equal(posts,1);
+      console.log(JSON.stringify({scope:'M3-07 desktop lost rerun',posts,deliveries:deliveries.length,foundByRead:true}));
+    } finally { client.close(); }
+    return;
+  }
   let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
     {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
     approval ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});

@@ -4,6 +4,7 @@ import { ArtifactList, type Baseline } from '../../src/renderer/artifact-list';
 import { createRoot } from 'react-dom/client';
 import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
 import { ExecutionIdentity } from '../../src/renderer/run-identity';
+import { RunRecoveryPanel } from '../../src/renderer/run-recovery';
 import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
 import {forgetReports} from '../../src/renderer/report-removal';
 import {RetentionPanel} from '../../src/renderer/retention-settings';
@@ -358,6 +359,7 @@ async function run() {
   const approvals = await approveOutputs();
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
+  await recoverLostRerun();
   const tasks = await taskCenter();
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
@@ -1328,6 +1330,35 @@ async function compareArtifacts() {
   return true;
 }
 
+async function recoverLostRerun() {
+  const tree=createRoot(root);
+  const run={id:crypto.randomUUID(),deploymentId,revision:4,state:'failed' as const,recovery:{canRerun:true}};
+  const nextRunId=crypto.randomUUID();
+  const calls:string[]=[];
+  const extra:Partial<DesktopInterface>={
+    rerunHarnessRun:async(id,revision,key)=>{
+      calls.push(key);
+      return {ok:false,error:'business_unavailable'};
+    },
+    readHarnessRun:async id=>{
+      calls.push('read:'+id);
+      return {ok:true,run:{...run,recovery:{canRerun:false,nextRunId}}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<RunRecoveryPanel run={run} offline={false} message={e=>e} accepted={()=>{calls.push('unexpected receipt');}}/>);
+  await until('explicit repeat available',()=>textIncludes('再次执行'));
+  click('再次执行');
+  await until('repeat confirmation',()=>textIncludes('确认再次执行'));
+  const confirm=Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认再次执行')!;
+  confirm.click();
+  confirm.click();
+  await until('lost reply resolves through the source',()=>textIncludes(nextRunId) && textIncludes('已受理新运行'));
+  if (calls.join()!==['rerun:'+run.id+':4','read:'+run.id].join() || textIncludes('再次执行') || textIncludes('重新确认原请求'))
+    throw Error('duplicate rerun or wrong reconciliation');
+  tree.unmount();
+}
+
 async function taskCenter() {
   const tree = createRoot(root);
   const first = {id:crypto.randomUUID(),deploymentId,deploymentName:'个人执行器',harness:'openclaw' as const,sessionId,projectId,revision:3,
@@ -1431,9 +1462,9 @@ async function taskCenter() {
       id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
       : id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
       : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
-        recovery:{canRerun:true,category:'model_rate_limit'}}},
+        recovery:{canRerun:true,category:'model_rate_limit',...(attempts.length===1 && {rerunUnconfirmed:true})}}},
     rerunHarnessRun:async (id,revision,key)=>{
-      if (id!==first.id || revision!==3) throw Error('wrong retry');
+      if (id!==first.id || revision!==3 || key!=='rerun:'+first.id+':3') throw Error('wrong retry');
       attempts.push(key);
       if (attempts.length===1) return {ok:false,error:'business_unavailable'};
       return {ok:true,runId:successor,acceptedAt:new Date().toISOString()};
@@ -1650,6 +1681,11 @@ async function taskCenter() {
   click('确认再次执行');
   await until('ambiguous receipt',()=>textIncludes('提交回执未确认') && textIncludes('重新确认原请求'));
   if (attempts.slice().length!==1) throw Error('automatically repeated');
+  choose('只读指令');
+  await until('unconfirmed action stays with its source',()=>textIncludes('项目共享 · 提交人') && !textIncludes('重新确认原请求'));
+  choose('报表任务');
+  await until('reopen unconfirmed retry without posting it',()=>textIncludes('重新确认原请求') && textIncludes('可能重复写入'));
+  if (attempts.slice().length!==1) throw Error('reopened task posted automatically');
   click('重新确认原请求');
   await until('new logical run',()=>textIncludes(successor));
   if (attempts.slice().length!==2 || attempts[0]!==attempts[1]) throw Error('changed rerun key');

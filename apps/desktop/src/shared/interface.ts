@@ -505,6 +505,8 @@ export type RunRecovery = {
   canRerun: boolean;
   previousRunId?: string;
   nextRunId?: string;
+  /** Local to the authorized desktop context. Never inferred from a server-supplied flag. */
+  rerunUnconfirmed?: boolean;
   lastEventAt?: string;
 };
 

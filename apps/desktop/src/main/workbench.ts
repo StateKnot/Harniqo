@@ -58,6 +58,8 @@ type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
 
 type RunLocation = {
   receiptKey?: string;
+  rerun?: { revision:number; key:string; sending:boolean };
+  successorId?: string;
   historyRemoved?: true;
   target: Target;
   deploymentRevisionId: string;
@@ -3650,6 +3652,8 @@ export class DesktopWorkbench {
     if(snapshot.history_removed===true||location.historyRemoved) {
       if(!['succeeded','failed','cancelled'].includes(state)) throw new WorkbenchError('invalid_workbench_response');
       location.historyRemoved=true;
+      delete location.rerun;
+      delete location.successorId;
       delete location.reply;
       delete location.textRead;
       location.snapshot={revision,state,canRerun:false};
@@ -3685,6 +3689,19 @@ export class DesktopWorkbench {
       run.recovery = {canRerun:info.can_rerun,...(category && {category}),...(lastEventAt && {lastEventAt}),
         ...(info.previous_run_id!==undefined && {previousRunId:identifier(info.previous_run_id)}),
         ...(info.next_run_id!==undefined && {nextRunId:identifier(info.next_run_id)})};
+      // The original failed Run keeps its revision when its one successor is created.
+      // An earlier GET can therefore arrive with the same revision after acceptance.
+      if (run.recovery.nextRunId) {
+        if (run.recovery.nextRunId === runId || (location.successorId && location.successorId !== run.recovery.nextRunId))
+          throw new WorkbenchError('invalid_workbench_response');
+        location.successorId=run.recovery.nextRunId;
+      } else if (location.successorId && run.recovery.canRerun) {
+        run.recovery.nextRunId=location.successorId;
+        run.recovery.canRerun=false;
+      } else if (location.rerun?.revision===revision && !location.successorId) {
+        run.recovery.rerunUnconfirmed=true;
+        if (location.rerun.sending) run.recovery.canRerun=false;
+      }
     }
     if (snapshot.activity !== undefined) restoreActivity(run, snapshot.activity);
     // Concurrent detail readers must not replace a newer revision with an older response.
@@ -4068,20 +4085,35 @@ export class DesktopWorkbench {
       if (typeof runId!=='string' || !uuid.test(runId) || typeof revision!=='number' || !Number.isSafeInteger(revision)
         || revision<1 || typeof key!=='string' || !idempotencyKey.test(key)) throw new WorkbenchError('invalid_workbench_input');
       const location=this.runs.get(runId);
-      if (!location?.snapshot?.canRerun || location.snapshot.state!=='failed' || location.snapshot.revision!==revision) {
-        throw new WorkbenchError('task_changed');
+      if (!location?.snapshot?.canRerun || location.snapshot.state!=='failed' || location.snapshot.revision!==revision
+        || location.successorId || location.rerun?.sending) throw new WorkbenchError('task_changed');
+      if (location.rerun && (location.rerun.key!==key || location.rerun.revision!==revision))
+        throw new WorkbenchError('idempotency_conflict');
+      const command = {revision,key,sending:true};
+      location.rerun = command;
+      try {
+        const receipt=await this.request(`${projectPath(location.target)}/runs/${runId}/rerun`,202,{
+          method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
+          body:JSON.stringify({expected_run_revision:revision,acknowledge_side_effects:true}),
+        });
+        const next=identifier(receipt.run_id);
+        identifier(receipt.command_id);
+        const acceptedAt=usageTime(receipt.accepted_at);
+        if (receipt.initial_state!=='accepted' || runId===next || !acceptedAt
+          || (location.successorId && location.successorId!==next)) throw new WorkbenchError('invalid_workbench_response');
+        location.successorId=next;
+        delete location.rerun;
+        this.rememberRun(next,location.target,location.deploymentRevisionId);
+        return {runId:next,acceptedAt};
+      } catch (error) {
+        if (error instanceof WorkbenchError && !['business_unavailable','invalid_workbench_response','sign_in_required'].includes(error.message))
+          delete location.rerun;
+        throw error;
+      } finally {
+        command.sending=false;
+        // Require a new authorized source snapshot before any further POST.
+        location.snapshot.canRerun=false;
       }
-      const receipt=await this.request(`${projectPath(location.target)}/runs/${runId}/rerun`,202,{
-        method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
-        body:JSON.stringify({expected_run_revision:revision,acknowledge_side_effects:true}),
-      });
-      const next=identifier(receipt.run_id);
-      identifier(receipt.command_id);
-      const acceptedAt=usageTime(receipt.accepted_at);
-      if (receipt.initial_state!=='accepted' || runId===next || !acceptedAt) throw new WorkbenchError('invalid_workbench_response');
-      location.snapshot.canRerun=false;
-      this.rememberRun(next,location.target,location.deploymentRevisionId);
-      return {runId:next,acceptedAt};
     });
   }
 

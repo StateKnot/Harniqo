@@ -702,12 +702,13 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+      {rerun:{runId:string;revision:number;key:string}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('approval' in phase
+      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
         : {dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
@@ -1669,7 +1670,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert);
       await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
         platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
-        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl });
+        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl,
+          ...(desktopRecovery && {desktopRerun:(runId:string, revision:number, retryKey:string) =>
+            desktopPhase({rerun:{runId,revision,key:retryKey}})}) });
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
           settlePendingStop: async () => {

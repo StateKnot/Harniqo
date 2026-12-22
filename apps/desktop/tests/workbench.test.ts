@@ -1007,6 +1007,9 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   const acceptedAt='2026-12-19T22:11:11.100100Z';
   const commands:string[]=[];
   let category='uncertain', state='reconciling', canRerun=false;
+  let started!:()=>void, finish!:()=>void;
+  const inFlight=new Promise<void>(resolve=>{started=resolve;});
+  const lost=new Promise<void>(resolve=>{finish=resolve;});
   const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
     const url=new URL(String(input));
     if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
@@ -1022,7 +1025,7 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
     assert.equal(init?.method,'POST');
     assert.deepEqual(JSON.parse(String(init.body)),{expected_run_revision:3,acknowledge_side_effects:true});
     commands.push(new Headers(init.headers).get('idempotency-key')!);
-    if (commands.length===1) throw Error('lost receipt');
+    if (commands.length===1) { started(); await lost; throw Error('lost receipt'); }
     return Response.json({initial_state:'accepted',accepted_at:acceptedAt,run_id:otherSession,command_id:revision},{status:202});
   },build);
   assert.ok((await client.listTasks('all','')).ok);
@@ -1037,8 +1040,24 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   }
   assert.equal((await client.rerun(run,2,key)).ok,false);
   assert.deepEqual(commands,[]);
-  assert.deepEqual(await client.rerun(run,3,key),{ok:false,error:'business_unavailable'});
+  const first=client.rerun(run,3,key);
+  await inFlight;
+  try {
+    assert.equal((await client.rerun(run,3,key)).ok,false);
+    assert.equal((await client.rerun(run,3,otherSession)).ok,false);
+    assert.deepEqual(commands,[key]);
+  } finally { finish(); }
+  assert.deepEqual(await first,{ok:false,error:'business_unavailable'});
+  // The lost receipt must be reconciled against an authorized source read before another POST.
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  const restored=await client.read(run);
+  assert.ok(restored.ok && restored.run.recovery?.canRerun && restored.run.recovery.rerunUnconfirmed);
+  assert.equal((await client.rerun(run,3,otherSession)).ok,false);
+  assert.deepEqual(commands,[key]);
   assert.deepEqual(await client.rerun(run,3,key),{ok:true,runId:otherSession,acceptedAt});
+  // A same-revision snapshot without the child can arrive after its receipt.
+  const stale=await client.read(run);
+  assert.ok(stale.ok && stale.run.recovery?.nextRunId===otherSession && !stale.run.recovery.canRerun);
   assert.equal((await client.rerun(run,3,key)).ok,false);
   assert.deepEqual(commands,[key,key]);
   client.close();

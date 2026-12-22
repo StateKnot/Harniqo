@@ -25,7 +25,9 @@ type Props = {
 export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
   const [info,setInfo]=useState(run.recovery);
   const [error,setError]=useState('');
-  const [pending,setPending]=useState<{key:string;uncertain:boolean}>();
+  const [pending,setPending]=useState<'confirm'|'uncertain'>();
+  const uncertain = pending==='uncertain' || info?.rerunUnconfirmed;
+  const confirming = uncertain || pending==='confirm';
   const [sending,setSending]=useState(false);
   const [checking,setChecking]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -40,7 +42,7 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
   // A terminal stream frame can precede the detailed projection.
   useEffect(()=>{
     let active=true;
-    if (!diagnosis || offline || (run.recovery && !refresh)) return;
+    if (!diagnosis || offline || (run.recovery && !refresh)) { setChecking(false); return; }
     setChecking(true);
     void window.harniqo.readHarnessRun(run.id).then(result=>{
       if (!active) return;
@@ -58,11 +60,14 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
   },[run.id,run.revision,run.state,run.recovery,diagnosis,offline,refresh]);
 
   async function execute() {
-    if (lock.current || checking || !pending || !run.revision || !info?.canRerun || offline) return;
+    if (lock.current || checking || !confirming || !run.revision || !info?.canRerun || offline) return;
     lock.current=true;
     setSending(true);
     try {
-      const result=await window.harniqo.rerunHarnessRun(run.id,run.revision,pending.key)
+      // The platform permits exactly one successor per failed Run. Both panels
+      // and a newly opened desktop can reconstruct the same independent command.
+      const key='rerun:'+run.id+':'+run.revision;
+      const result=await window.harniqo.rerunHarnessRun(run.id,run.revision,key)
         .catch(()=>({ok:false,error:'business_unavailable'} as const));
       if (!alive.current) return;
       if (result.ok) {
@@ -71,7 +76,7 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
         setError('');
         accepted(result.runId,result.acceptedAt);
       } else if (['business_unavailable','invalid_workbench_response','sign_in_required'].includes(result.error)) {
-        setPending({...pending,uncertain:true});
+        setPending('uncertain');
         setChecking(true);
         setRefresh(n=>n+1);
       } else {
@@ -96,14 +101,16 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
       {error && <p role="alert">{message(error)}</p>}
       {info?.nextRunId ? <p role="status">已受理新运行 <bdi>{info.nextRunId}</bdi>，可在任务中心按编号查看。</p>
         : run.state==='failed' && <>
-          {pending?.uncertain && <p role="status">提交回执未确认。请先刷新诊断，确认时将沿用原请求编号。</p>}
+          {uncertain && <p role="status">提交回执未确认。{offline || error || !info?.canRerun || checking
+            ? '请等待连接恢复或刷新诊断，暂勿另行下发。'
+            : '尚未查到新运行。重新确认将沿用原请求编号。'}</p>}
           {!offline && !sending && !checking && <button type="button" onClick={()=>setRefresh(n=>n+1)}>刷新诊断</button>}
-          {info?.canRerun && run.revision && !offline && !error && !checking && (pending ? <>
+          {info?.canRerun && run.revision && !offline && !error && !checking && (confirming ? <>
             <p>将以原指令、配置和文件快照在当前会话创建新运行，启动新的执行尝试（Attempt）。可能重复写入或外部操作，并产生新费用。旧审批不会沿用。</p>
-            <button type="button" disabled={sending} onClick={()=>void execute()}>{pending.uncertain ? '重新确认原请求' : '确认再次执行'}</button>
-            {!pending.uncertain && <button type="button" disabled={sending} onClick={()=>setPending(undefined)}>返回</button>}
-          </> : <button type="button" onClick={()=>setPending({key:crypto.randomUUID(),uncertain:false})}>再次执行</button>)}
-          {!info?.canRerun && !offline && !error && !checking && <p>此记录当前无法直接重跑。请核对最新会话、部署和提交权限，或创建分支。</p>}
+            <button type="button" disabled={sending} onClick={()=>void execute()}>{uncertain ? '重新确认原请求' : '确认再次执行'}</button>
+            {!uncertain && <button type="button" disabled={sending} onClick={()=>setPending(undefined)}>返回</button>}
+          </> : <button type="button" onClick={()=>setPending('confirm')}>再次执行</button>)}
+          {!uncertain && !info?.canRerun && !offline && !error && !checking && <p>此记录当前无法直接重跑。请核对最新会话、部署和提交权限，或创建分支。</p>}
         </>}
     </>}
   </section>;
