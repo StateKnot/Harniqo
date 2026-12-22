@@ -1,0 +1,26 @@
+{
+  "task": "M1-04",
+  "source": "38665739c29c338201193bc2e8096b6a4cbd526a",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[代停候选和批量实验](../operations/IDENTITY.md#代停候选和批量实验)已接入桌面和控制面。维护者可填写原因代停其他成员的单个候选，或确认取消正在运行或暂停的实验。待派发任务撤销领取，已受理运行等待停止确认，审计保留实际操作者、提交人及原因。",
+  "checks": [
+    "11 隔离 PostgreSQL 17 与 Fastify 项目授权回归、Mac 工作台 37 项、隐藏 Electron 控件、两端类型检查和 609 个契约样例通过。",
+    "11 仅本轮临时数据库，在迁移 120 上使用合成身份和真实成员授权。Fastify 注入覆盖待派发候选、暂停实验、撤销已领取试验、同键并发和更改原因、跨组织和项目、过期版本、角色限制和撤权重放。混合排队与已受理的实验通过回滚事务直接检查数据库函数，核对 stopping、cancelled、cancelling 及实际操作者。",
+    "Mac 以受控传输检查主进程请求正文、计划关联和无效命令。隐藏 Electron 检查填写原因、单候选代停、实验二次确认、个人与普通成员入口。界面批量样例为合成数据。Vite 保留大于 500 kB 的分块提示。",
+    "11 临时源码和依赖副本核对后回收，实际可用空间增加 24207360 字节。Mac 本次工作台测试输出已清理，继续复用 .state/toolchains、.state/qualification 和工作区依赖。"
+  ],
+  "private_report_sha256": {
+    "m104-groups-contracts.log": "bf0822ddc036dd19dc63dbf19bcaa3a4b3c4ede5a310a1c5c130c0902258ab94",
+    "m104-groups-server-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m104-groups-api1.log": "1a4d138104d28cb510322ab7107c5cdf56af5e4c6f77e402eb3f2f297632cb9b",
+    "m104-groups-desktop-types2.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m104-groups-workbench.log": "40209b82022239ff153643640bc6d10490d73485a087bc71730a5d5463dd1d76",
+    "m104-groups-renderer.log": "a8756cf054bafaddd362c417b7240827eef7064d11dd938fb22d4a01c7f4d80c",
+    "m104-groups-cleanup.log": "6b96d653c7460a98cf86fb5cb395cfb08af5176535e484b9dc9618e36fc85e5d"
+  },
+  "remaining": [
+    "任务输入附件当前仍依赖提交人导出，需向获准读取该项目的成员提供已绑定运行的附件读取入口，并防止访问未提交上传或其他项目的对象。",
+    "AC-02/03 集中验证真实双组织、三个操作系统安装版、调度器竞争与执行端最终停止、撤权后活动连接和下载。未更改常驻服务、真实租户或 Mac 安装包。"
+  ]
+}
