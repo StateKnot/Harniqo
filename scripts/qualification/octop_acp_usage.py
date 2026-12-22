@@ -43,20 +43,30 @@ def attribute(data, report_hash):
     thread, session = native['outer_thread_id'], native['inner_session_id']
     outer = [m for m in data['outer-history.json'] if m['type'] == 'ai']
     inner = [m['info'] for m in data['inner-history.json'] if m['info']['role'] == 'assistant']
-    users = [m['info'] for m in data['inner-history.json'] if m['info']['role'] == 'user']
+    users = [m for m in data['inner-history.json'] if m['info']['role'] == 'user']
+    source = data['outer-input.json']
+    original = [m['content'] for m in data['outer-history.json'] if m['type'] == 'human']
     prompts = [m['kwargs'] for m in data['acp-observed.json']
                if m.get('direction') == 'outer-request' and m.get('method') == 'prompt']
     actions = [call for m in outer for call in m.get('tool_calls', [])]
     tools = [m for m in data['outer-history.json'] if m['type'] == 'tool']
     if (operator['native_report_sha256'] != report_hash or thread == session
-            or data['outer-input.json']['thread_id'] != thread or len(users) != 1
+            or source['thread_id'] != thread or len(users) != 1
             or len(prompts) != 1 or prompts[0]['session_id'] != session
             or len(actions) != 1 or actions != data['outer-tool-actions.json']
             or actions[0]['name'] != 'acp_runner' or len(tools) != 1
-            or tools[0]['tool_call_id'] != actions[0]['id']
-            or users[0]['sessionID'] != session
-            or any(m['sessionID'] != session or m['parentID'] != users[0]['id'] for m in inner)):
+            or tools[0].get('name') != 'acp_runner' or tools[0]['tool_call_id'] != actions[0]['id']
+            or users[0]['info']['sessionID'] != session
+            or any(m['sessionID'] != session or m['parentID'] != users[0]['info']['id'] for m in inner)):
         raise ValueError('unbound ACP session or tool')
+    delegated = source.get('delegated_prompt')
+    inner_text = ''.join(p['text'] for p in users[0]['parts'] if p['type'] == 'text')
+    if (not isinstance(delegated, str) or not delegated.strip()
+            or original != [source['prompt']] or delegated not in source['prompt']
+            or actions[0]['args']['message'] != delegated
+            or prompts[0]['prompt'] != [dict(type='text', text=delegated)]
+            or inner_text != delegated):
+        raise ValueError('unbound delegated prompt')
     requests = data['outer-http.json']['calls']
     audit = data['inner-audit-summary.json']
     sends = [a for a in audit if a['kind'] == 'request_started']
@@ -71,7 +81,8 @@ def attribute(data, report_hash):
         raise ValueError('incomplete request receipts')
     outer_model = outer[0]['response_metadata']['model_name']
     inner_model = inner[0]['modelID']
-    if (any(m['response_metadata']['model_name'] != outer_model for m in outer)
+    if (any(m['response_metadata']['model_name'] != outer_model
+            or m['response_metadata'].get('model') not in (None, '', outer_model) for m in outer)
             or any(a['model'] != outer_model for a in requests)
             or any(m['modelID'] != inner_model or m['providerID'] != 'harniqo' for m in inner)
             or any(not a['model_matches_expected'] or a['model_sha256'] != digest(inner_model) for a in sends)

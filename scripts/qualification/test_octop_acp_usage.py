@@ -4,7 +4,8 @@ from octop_acp_usage import attribute, digest, reconcile
 
 
 def trace():
-    action = dict(id='run', name='acp_runner')
+    action = dict(id='run', name='acp_runner', args=dict(message='read file'))
+    part = dict(type='text', text='read file')
     outer = dict(input_tokens=30, output_tokens=7, total_tokens=37,
                  input_token_details=dict(cache_read=10), output_token_details=dict(reasoning=2))
     inner = dict(input=7, output=5, reasoning=4, cache=dict(read=12, write=1), total=29)
@@ -12,20 +13,21 @@ def trace():
         'report.json': dict(outer_thread_id='thread', inner_session_id='session',
                             outer_model_calls=1, inner_model_calls=1, outer_usage=[outer], inner_usage=[inner]),
         'operator-report.json': dict(native_report_sha256=digest('native'), outer_model_calls=1, inner_model_calls=1),
-        'outer-input.json': dict(thread_id='thread'),
+        'outer-input.json': dict(thread_id='thread', prompt='delegate read file', delegated_prompt='read file'),
         'outer-tool-actions.json': [action],
         'outer-history.json': [
             dict(id='reply', type='ai', response_metadata=dict(model_name='common'), usage_metadata=outer,
-                 tool_calls=[action]), dict(type='tool', tool_call_id='run')],
+                 tool_calls=[action]), dict(type='tool', tool_call_id='run', name='acp_runner'),
+            dict(type='human', content='delegate read file')],
         'inner-history.json': [
-            dict(info=dict(role='user', id='start', sessionID='session')),
+            dict(info=dict(role='user', id='start', sessionID='session'), parts=[part.copy()]),
             dict(info=dict(role='assistant', id='reply', parentID='start', sessionID='session',
                            providerID='harniqo', modelID='common', cost=0, tokens=inner))],
         'outer-http.json': dict(calls=[dict(model='common', status=200)]),
         'inner-audit-summary.json': [
             dict(kind='request_started', request_id='request', model_matches_expected=True, model_sha256=digest('common')),
             dict(kind='response', request_id='request', status=200, redirected=False, network_error=False)],
-        'acp-observed.json': [dict(direction='outer-request', method='prompt', kwargs=dict(session_id='session'))],
+        'acp-observed.json': [dict(direction='outer-request', method='prompt', kwargs=dict(session_id='session', prompt=[part]))],
     }
 
 
@@ -56,6 +58,21 @@ class Ledger(unittest.TestCase):
             data = trace()
             change(data)
             with self.assertRaises(ValueError):
+                attribute(data, self.report)
+
+    def test_other_task_cannot_supply_delegated_usage(self):
+        for change in [
+            lambda d: d['outer-input.json'].update(prompt='different task'),
+            lambda d: d['outer-input.json'].update(delegated_prompt='different task'),
+            lambda d: d['outer-tool-actions.json'][0]['args'].update(message='different task'),
+            lambda d: d['acp-observed.json'][0]['kwargs']['prompt'][0].update(text='different task'),
+            lambda d: d['inner-history.json'][0]['parts'][0].update(text='different task'),
+            lambda d: d['outer-history.json'][1].update(name='other_tool'),
+            lambda d: d['outer-history.json'][0]['response_metadata'].update(model='other_model'),
+        ]:
+            data = trace()
+            change(data)
+            with self.subTest(change=change), self.assertRaises(ValueError):
                 attribute(data, self.report)
 
     def charge(self, role):

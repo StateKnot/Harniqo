@@ -16,7 +16,7 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
   const request={pending_id:'ab01',action_requests:[{name:'write_file',args}],
     review_configs:[{action_name:'write_file',allowed_decisions:['approve','reject']}]};
   const settings={
-    args,usage:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
+    args,usage:'normal',evidence:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
     model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
     calls:[] as Json[],lines:[] as Json[],logins:0,revoked:false,creates:0,closed:0,delayed:false,hold:false,unreadable:false,cancels:0
   };
@@ -99,18 +99,30 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
       }
       if (data.type==='cancel' && data.thread_id===thread) {settings.cancels++;return;}
       settings.calls.push(data);
+      if (settings.evidence==='shared') settings.shared=true;
+      if (settings.evidence==='wrongUser') settings.wrongUser=true;
       if (settings.hold) return;
       if (settings.broken) {this.dispatchEvent(new Event('close'));return;}
       if (settings.err) this.frame({type:'error',message:'secret-body'});
       if (!settings.omit) this.frame({type:'updates',thread_id:settings.unbound?'another':thread,
-        data:{response_metadata:{model_name:settings.served}}});
+        data:{response_metadata:{model_name:settings.served,...(settings.evidence==='mixed'?{model:'foreign'}:{})}}});
+      if (settings.evidence==='tool') this.frame({type:'tool_result',messages:[{response_metadata:{model:settings.served}}]});
+      if (settings.evidence==='stale') this.frame({type:'state_snapshot',data:{messages:[
+        {type:'human',content:'old prompt'},{type:'ai',response_metadata:{model:settings.served}}]}});
+      if (settings.evidence==='delta') this.frame({type:'state_update',data:{messages:[
+        {type:'ai',response_metadata:{model_name:settings.served,model:settings.served}}]}});
       const id='call-'+settings.calls.length;
       const usage=sample(id,10*settings.calls.length,2);
       if (settings.usage!=='missing') {
         this.frame(usage);
+        const metadata={prompt_tokens:usage.usage.input_tokens,completion_tokens:2};
+        if (settings.usage==='sources') metadata.completion_tokens++;
+        const alias=settings.usage==='alias'?{prompt_tokens:999}:{};
         this.frame({type:'state_snapshot',data:{messages:[
-          {role:'assistant',id:'prior',usage_metadata:sample('prior',999,999).usage},
-          {type:'human'}, {type:'ai',id,usage_metadata:usage.usage}]}});
+          ...settings.calls.slice(0,-1).map(c=>({type:'human',content:c.text})),
+          {role:'assistant',id:'prior',usage_metadata:sample('prior',999,999).usage,
+            ...(settings.evidence==='prior'?{response_metadata:{model:settings.served}}:{})},
+          {type:'human',content:data.text}, {type:'ai',id,usage_metadata:{...usage.usage,...alias},response_metadata:{token_usage:metadata}}]}});
         if (settings.usage==='conflict') this.frame(sample(id,999,2));
         if (settings.usage==='unmatched') this.frame(sample('foreign',9,2));
       }

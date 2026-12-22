@@ -269,10 +269,42 @@ test('Octop refuses publication if the final native history changed the approved
   assert.equal(client.approvedFile(input.idempotencyKey,{...waiting.approval,sha256:waiting.approval.contentSha256}),false);
 });
 
-for (const mode of ['missing','conflict','unmatched']) test('Octop keeps usage unknown on '+mode+' receipts',async t=>{
+test('Octop accepts matching assistant metadata on a native state update',async t=>{
+  const {settings,open,input,observe}=await runtime(t);
+  settings.omit=true;
+  settings.evidence='delta';
+  const {nativeRunId}=await open().start(input);
+  const result=await observe(nativeRunId);
+  assert.equal(result.status,'completed');
+  assert.deepEqual(result.tokens,{input:10,output:2,total:12});
+});
+
+for (const evidence of ['mixed','shared','wrongUser','prior','tool','stale']) test('Octop rejects unbound turn evidence: '+evidence,async t=>{
+  const {settings,open,input,observe}=await runtime(t);
+  settings.evidence=evidence;
+  settings.omit=['prior','tool','stale'].includes(evidence);
+  const {nativeRunId}=await open().start(input);
+  const result=await observe(nativeRunId);
+  if (settings.omit) assert.equal(result.status,'unknown');
+  else {
+    assert.equal(result.status,'failed');
+    assert.equal(result.diagnostic,evidence==='mixed'?'model_mismatch':'native_authorization');
+  }
+  assert.ok(!('output' in result));
+  assert.equal(result.tokens,undefined);
+  open();
+  assert.deepEqual(await observe(nativeRunId),result);
+  assert.equal(settings.calls.length,1);
+});
+
+for (const mode of ['missing','conflict','unmatched','alias','sources']) test('Octop keeps usage unknown on '+mode+' receipts',async t=>{
   const {settings,open,input,observe}=await runtime(t);
   settings.usage=mode;
+  settings.unreadable=true;
   const {nativeRunId}=await open().start(input);
+  await assert.rejects(observe(nativeRunId),/request_failed/u);
+  open();
+  settings.unreadable=false;
   const result=await observe(nativeRunId);
   assert.equal(result.status,'completed');
   assert.equal(result.tokens,undefined);

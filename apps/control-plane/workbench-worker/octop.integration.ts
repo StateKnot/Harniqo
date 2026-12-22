@@ -79,7 +79,9 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
     for (const n of approval?[1,2]:[1,2,3,4]) {
       server.settings.hold=n===3;
       if (n===2 && !approval) server.settings.usage='missing';
-      if (n===4) server.settings.served='other';
+      if (n===1 && approval) server.settings.usage='sources';
+      if (n===2 && approval) server.settings.usage='normal';
+      if (n===4) server.settings.evidence='mixed';
       const sent=await send('指令'+n,[n===1?'new_session':'native_resume','usage',...(approval?['tool_approval','files']:[])]);
       assert.equal(sent.status,202);
       const {run_id}=await sent.json() as {run_id:string};
@@ -123,9 +125,10 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Aw
             assert.partialDeepStrictEqual(snapshot,{run:{native_session:{native_id:native.nativeSessionId}}});
             const usage=await (await http(run+'/usage',bearer)).json() as {records:unknown[]};
             assert.equal(usage.records.length,1);
+            if (server.settings.usage!=='normal') assert.equal(Object.hasOwn(usage.records[0] as object,'tokens'),false);
             const inputTokens=n*10+(approval?20:0),outputTokens=approval?6:2;
-            assert.partialDeepStrictEqual(usage.records[0],server.settings.usage==='missing'
-              ?{source:'unavailable',precision:'unknown'}
+            assert.partialDeepStrictEqual(usage.records[0],server.settings.usage!=='normal'
+              ?{source:'unavailable',precision:'unknown',cost:{precision:'unknown'}}
               :{source:'octop_service_usage',precision:'actual',model:'test-model',cost:{precision:'unknown'},
                 tokens:{input:inputTokens,output:outputTokens,total:inputTokens+outputTokens}});
           } else {

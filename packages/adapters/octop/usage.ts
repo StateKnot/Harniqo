@@ -14,6 +14,8 @@ function read(value:unknown):Counts|undefined {
   if (!object(value)) return;
   const input=value.input_tokens??value.prompt_tokens,output=value.output_tokens??value.completion_tokens;
   if (!count(input) || !count(output) || !input || !output) return;
+  if ((value.prompt_tokens!=null && value.prompt_tokens!==input)
+      || (value.completion_tokens!=null && value.completion_tokens!==output)) return;
   const total=input+output;
   if (!count(total) || (value.total_tokens!==undefined && value.total_tokens!==total)) return;
   return {input,output,total};
@@ -47,20 +49,16 @@ export class OctopMeter {
       this.#samples.set(key,null);
     } else this.#samples.set(key,sample);
   }
-  observe(frame:Json,expected:string) {
+  observe(frame:Json,expected:string,messages:Json[]) {
     if (frame.type==='usage') {
       this.#observe(frame.call_id,frame.model,frame.usage,expected);
       return;
     }
-    if (frame.type!=='state_update' && frame.type!=='state_snapshot') return;
-    const messages=object(frame.data)?frame.data.messages:frame.data;
-    if (!Array.isArray(messages)) return;
-    const last=messages.findLastIndex(m=>object(m) && ['human','user'].includes(String(m.role??m.type)));
-    for (const m of messages.slice(last+1)) {
-      if (!object(m) || !['ai','assistant'].includes(String(m.role??m.type))) continue;
+    for (const m of messages) {
       const meta=object(m.response_metadata)?m.response_metadata:{};
-      const usage=m.usage_metadata??meta.token_usage??meta.usage;
-      if (usage) this.#observe(m.id,meta.model_name??meta.model,usage,expected);
+      for (const usage of [m.usage_metadata,meta.token_usage,meta.usage]) {
+        if (usage!=null) this.#observe(m.id,meta.model_name??meta.model,usage,expected);
+      }
     }
   }
   result(keys:string[]) {

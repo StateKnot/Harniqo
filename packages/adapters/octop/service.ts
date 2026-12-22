@@ -157,9 +157,9 @@ export class OctopService {
     }
     return token;
   }
-  async #authorize(signal:AbortSignal) {
+  async #authorize(signal:AbortSignal,existingToken?:string) {
     const {username,userId,agentId,provider,model}=this.#expert;
-    const token=await this.#access(signal);
+    const token=existingToken??await this.#access(signal);
     const me=await this.#api('/auth/me',signal,token);
     if (me.id!==userId || me.username!==username) denied();
     const agent=await this.#api(this.#prefix,signal,token);
@@ -247,8 +247,11 @@ export class OctopService {
     await this.#exchange(token,thread,{type:'user_turn',thread_id:thread,text:input,
       default_model:provider+'/'+model,skills:[],mcp_servers:[],knowledge_base_ids:[],
       ...(this.#expert.outputApproval?{conversation_mode:'craft',hitl_policy:{mode:'ask',tools:[]}}:{conversation_mode:'ask'}),
-      reasoning_mode:'disabled'},signal,observer);
-    const after=await this.#history(thread,token,AbortSignal.any([signal,AbortSignal.timeout(8000)]),before.length);
+      reasoning_mode:'disabled'},signal,before.filter(l=>l.role==='user').length+1,observer);
+    const readback=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
+    const after=await this.#history(thread,token,readback,before.length);
+    // An administrator may have reassigned the expert while the turn was running.
+    await this.#authorize(readback,token);
     return answerFor(after,expected,promptDigest(input),model,token);
   }
   async pending(thread:string,expected:string,prompt:string,signal:AbortSignal) {
@@ -276,8 +279,7 @@ export class OctopService {
       if (frame.type==='error' || !frame.type || frame.team_member_continuing
         || (frame.thread_id!==undefined && frame.thread_id!==thread)
         || (frame.agent_id!==undefined && frame.agent_id!==this.#expert.agentId)) throw invalid();
-      meter.observe(frame,this.#expert.model);
-      if (verifyModel(frame,this.#expert.model) && !observed) {observed=true;accepted();}
+      if (observeModel(frame,this.#expert.model,meter) && !observed) {observed=true;accepted();}
       if (frame.type==='hitl_required' && observed) throw new Pause(frame.request);
       if (frame.type==='done') {
         if (!observed || frame.hitl_paused) throw invalid();
@@ -287,7 +289,7 @@ export class OctopService {
     }
     throw Error('octop_resume_unconfirmed');
   }
-  async #exchange(token:string,thread:string,body:Json,signal:AbortSignal,observer?:TurnObserver) {
+  async #exchange(token:string,thread:string,body:Json,signal:AbortSignal,turn:number,observer?:TurnObserver) {
     signal.throwIfAborted();
     const url=this.#base.replace(/^http:/u,'ws:')+this.#prefix+'/chat/ws?token='+encodeURIComponent(token);
     // The service requires a query token. Never surface the socket URL or a native error body.
@@ -326,8 +328,7 @@ export class OctopService {
               ws.send(JSON.stringify(body));
               return;
             }
-            observer?.meter.observe(frame,this.#expert.model);
-            if (verifyModel(frame,this.#expert.model)) observed=true;
+            if (observeModel(frame,this.#expert.model,observer?.meter,{turn,text:body.text})) observed=true;
             if (frame.type==='hitl_required' && observed && this.#expert.outputApproval) throw new Pause(frame.request);
             if (frame.type==='done' || frame.type==='turn.ended') {
               if (frame.hitl_paused || !observed) throw Error('octop_missing_model');
@@ -363,22 +364,41 @@ async function* frames(stream:ReadableStream<Uint8Array>) {
     }
   }
 }
-function verifyModel(frame:Json,expected:string) {
+// Only native assistant messages and direct update metadata can attest a model.
+// Tool payloads and arbitrary nested data are not execution receipts.
+function observeModel(frame:Json,expected:string,meter?:OctopMeter,request?:{turn:number;text:unknown}) {
   if (frame.type==='usage' && frame.model && frame.model!==expected) modelMismatch();
-  let found=false;
-  const queue:unknown[]=[frame];
-  while (queue.length) {
-    const node=queue.pop();
-    if (!node || typeof node!=='object') continue;
-    const meta=(node as Json).response_metadata;
-    if (meta && typeof meta==='object') {
-      const model=(meta as Json).model_name || (meta as Json).model;
-      if (model) {
-        if (model!==expected) modelMismatch();
-        found=true;
-      }
-    }
-    for (const child of Object.values(node)) if (child && typeof child==='object') queue.push(child);
+  const snapshot=frame.type==='state_snapshot';
+  const update=frame.type==='state_update' || frame.type==='updates';
+  if (!snapshot && !update) {
+    meter?.observe(frame,expected,[]);
+    return false;
   }
-  return found;
+  const data=frame.data??frame.values;
+  const body=data && typeof data==='object' && !Array.isArray(data)?data as Json:{};
+  const raw=Array.isArray(data)?data:body.messages;
+  const messages=raw!=null?list(Array.isArray(raw)?raw:[raw]):[];
+  const human=(m:Json)=>['human','user'].includes(String(m.role??m.type));
+  const last=messages.findLastIndex(human);
+  const assistants=messages.slice(last+1).filter(m=>['ai','assistant'].includes(String(m.role??m.type)));
+  // A snapshot can precede the new user message or replay the pre-approval
+  // response. Resume requires fresh update metadata from the SSE stream.
+  if (snapshot) {
+    if (last<0) return false;
+    const content=messages[last]!.content;
+    const prompt=Array.isArray(content)?text({role:'user',content}):content;
+    if (request && (messages.filter(human).length!==request.turn || prompt!==request.text)) return false;
+  }
+  meter?.observe(frame,expected,assistants);
+  let found=false;
+  for (const node of update?[frame,body,...assistants]:assistants) {
+    if (node.response_metadata==null) continue;
+    const meta=record(node.response_metadata);
+    for (const model of [meta.model_name,meta.model]) {
+      if (model==null || model==='') continue;
+      if (model!==expected) modelMismatch();
+      found=true;
+    }
+  }
+  return found && (!snapshot || !!request);
 }
