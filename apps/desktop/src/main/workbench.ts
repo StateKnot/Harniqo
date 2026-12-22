@@ -3410,14 +3410,21 @@ export class DesktopWorkbench {
     });
   }
 
-  saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string) => Promise<string | undefined>, input?:unknown) {
+  saveArtifact(runId: unknown, artifactId: unknown, picker: (name: string, isInput: boolean) => Promise<string | undefined>, reference: unknown) {
     return this.result(async () => {
-      if (typeof artifactId !== 'string' || !uuid.test(artifactId)) throw new WorkbenchError('invalid_workbench_input');
+      if (typeof artifactId !== 'string' || !uuid.test(artifactId) || !reference || typeof reference !== 'object'
+        || !('sha256' in reference) || typeof reference.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(reference.sha256)) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
       if (this.downloading) throw new WorkbenchError('file_selection_busy');
       this.downloading = true;
       try {
+        const input = 'snapshotId' in reference ? reference : undefined;
         const {file:artifact,url}=await this.resolveFile(runId,artifactId,input);
-        const destination = await picker(artifact.name);
+        if ('attemptId' in artifact && !isDeepStrictEqual(reference, {
+          attemptId:artifact.attemptId, sha256:artifact.sha256, name:artifact.name,
+        })) throw new WorkbenchError('history_not_found');
+        const destination = await picker(artifact.name, 'snapshotId' in artifact);
         if (!destination) return { saved: false };
         const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(120_000)]);
         await saveVerifiedDownload(destination, artifact, () => this.response(

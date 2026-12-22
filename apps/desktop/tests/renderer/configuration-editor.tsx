@@ -1243,19 +1243,25 @@ async function compareArtifacts() {
   let revoked = false;
   let pinned: Baseline | undefined;
   let saved = false, interrupted = false;
+  let office = false;
+  let release: (()=>void) | undefined;
+  let defer = false;
   const requests: string[] = [];
   const extra: Partial<DesktopInterface> = {
     listHarnessArtifacts: async id => revoked ? {ok:false,error:'access_denied'} :
       {ok:true,artifacts:id===before.runId ? [before,earlier] : [after]},
     previewHarnessArtifact:async(runId,id,hash,page)=>{
       const file = id===before.id ? before : after;
-      if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page !== 1) throw Error('artifact identity');
+      if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page < 1 || page > (office ? 2 : 1)) throw Error('artifact identity');
+      if (defer) await new Promise<void>(resolve=>{release=resolve;});
+      if (office) return {ok:true,preview:{kind:'text',pages:2,label:'幻灯片文字',text:page===1?'':'后页数据'}};
       requests.push(id);
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
     },
-    saveHarnessArtifact:async(runId,id)=>{
+    saveHarnessArtifact:async(runId,id,ref)=>{
       if (interrupted) return {ok:false,error:'download_unavailable'};
-      saved = runId===after.runId && id===after.id;
+      saved = runId===after.runId && id===after.id && 'attemptId' in ref
+        && ref.sha256===after.sha256 && ref.attemptId===after.attemptId && ref.name===after.name;
       return {ok:true,saved};
     },
   };
@@ -1290,6 +1296,31 @@ async function compareArtifacts() {
   await until('preview restored after verification',()=>textIncludes(active));
   click('与基准对比');
   await until('comparison restored after verification',()=>textIncludes('旧文本'));
+  click('关闭预览');
+  await until('closed both previews',()=>!textIncludes(active));
+  office=true;
+  click('预览');
+  await until('cover is not an empty file',()=>textIncludes('本页没有可预览的文字') && !textIncludes('空文件'));
+  click('与基准对比');
+  await until('two covers are not equal by text',()=>textIncludes('缺少可比较的文字') && textIncludes('文件内容不同') && !textIncludes('本页文字相同'));
+  click('下一页');
+  await until('page after cover',()=>textIncludes('后页数据') && textIncludes('2 / 2'));
+  click('关闭预览');
+  await until('closed office preview',()=>!textIncludes('后页数据'));
+  office=false;
+  defer=true;
+  click('预览');
+  await until('preview pending',()=>!!release && textIncludes('正在校验'));
+  // A second card clears the shared baseline while this preview is pending.
+  pinned=undefined;
+  show(after.runId);
+  await until('comparison scope changed',()=>!textIncludes('比较基准') && textIncludes(after.sha256));
+  release!();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  if (textIncludes(active) || textIncludes('关闭预览') || textIncludes('正在校验')) throw Error('late preview leaked across baseline change');
+  defer=false;
+  click('预览');
+  await until('fresh preview without baseline',()=>textIncludes(active));
   revoked=true;
   click('刷新产物');
   await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
@@ -1411,7 +1442,7 @@ async function taskCenter() {
         ref?.snapshotId!==submitted.snapshotId || ref.sha256!==sha) throw Error('input mismatch');
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:'附件只读内容'}};
     },
-    saveHarnessArtifact:async(id,file,ref)=>({ok:true,saved:id===viewer.id&&file===submitted.id&&ref?.snapshotId===submitted.snapshotId}),
+    saveHarnessArtifact:async(id,file,ref)=>({ok:true,saved:id===viewer.id&&file===submitted.id&&'snapshotId' in ref&&ref.snapshotId===submitted.snapshotId}),
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
     readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),

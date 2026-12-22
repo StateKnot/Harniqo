@@ -61,17 +61,29 @@ if (process.versions.electron) {
     const slides = zipSync({
       'ppt/presentation.xml':strToU8('<root xmlns:r="urn:r"><sldId r:id="b"/><sldId r:id="a"/></root>'),
       'ppt/_rels/presentation.xml.rels':strToU8('<root><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></root>'),
-      'ppt/slides/slide1.xml':strToU8('<p><t>后</t></p>'),
-      'ppt/slides/slide2.xml':strToU8('<p><t>先</t></p>'),
+      'ppt/slides/slide1.xml':strToU8('<sld><p><t>后</t><br/><r><t>续</t></r></p></sld>'),
+      'ppt/slides/slide2.xml':strToU8('<sld><pic/></sld>'),
     });
-    assert.equal((await preview('pptx',slides)).text,'先');
+    const cover = await preview('pptx',slides);
+    assert.equal(cover.pages,2);
+    assert.equal(cover.text,'');
+    assert.equal((await preview('pptx',slides,2)).text,'后\n续');
+    await assert.rejects(preview('pptx',slides,3),/preview_unsupported/);
+    const separated = paragraph.replace('<w:t>已完成</w:t>',
+      '<w:pPr><w:tabs><w:tab/></w:tabs></w:pPr><w:r><w:t>甲</w:t><w:tab/><w:t>乙</w:t><w:br/><w:t>丙</w:t><w:cr/><w:t>丁</w:t></w:r>');
+    assert.equal((await preview('docx',doc(separated))).text,'甲\t乙\n丙\n丁');
     const sheet = target => zipSync({
-      'xl/workbook.xml':strToU8('<root xmlns:r="urn:r"><sheet name="费用" r:id="s"/></root>'),
-      'xl/_rels/workbook.xml.rels':strToU8('<root><Relationship Id="s" Target="'+target+'"/></root>'),
+      'xl/workbook.xml':strToU8('<root xmlns:r="urn:r"><sheet name="封面" r:id="first"/><sheet name="费用" r:id="s"/></root>'),
+      'xl/_rels/workbook.xml.rels':strToU8('<root><Relationship Id="first" Target="/xl/worksheets/sheet2.xml"/><Relationship Id="s" Target="'+target+'"/></root>'),
       'xl/sharedStrings.xml':strToU8('<sst><si><t>金额</t></si></sst>'),
-      'xl/worksheets/sheet1.xml':strToU8('<root><row><c r="A1" t="s"><v>0</v></c><c r="C1"><f>10+1</f><v>11</v></c></row></root>'),
+      'xl/worksheets/sheet1.xml':strToU8('<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="C1"><f>10+1</f><v>11</v></c><c r="D1" t="b"><f>1=2</f><v/></c><c r="E1" t="b"><v>0</v></c><c r="F1" t="b"><v>1</v></c></row></sheetData></worksheet>'),
+      'xl/worksheets/sheet2.xml':strToU8('<worksheet><sheetData/></worksheet>'),
     });
-    assert.equal((await preview('xlsx',sheet('worksheets/sheet1.xml'))).text,'A1 金额\tC1 11');
+    const book = sheet('worksheets/sheet1.xml');
+    const blank = await preview('xlsx',book);
+    assert.equal(blank.pages,2);
+    assert.equal(blank.text,'');
+    assert.equal((await preview('xlsx',book,2)).text,'A1 金额\tC1 11\tD1 [公式无缓存值]\tE1 FALSE\tF1 TRUE');
     for (const [format, bytes] of [['xlsx',sheet('https://example.invalid/file')],['png',strToU8(active)],
       ['docx',doc('<!DOCTYPE root>'+paragraph)],['docx',doc('x'.repeat(4200000))],['text',[0xff]]]) {
       await assert.rejects(preview(format,bytes),/preview_unsupported/);
@@ -82,12 +94,20 @@ if (process.versions.electron) {
     }});
     ipcMain.handle('harniqo:preview-harness-artifact',async (ev,...args) => {
       assert.equal(ev.sender,ui.webContents);
-      assert.deepEqual(args,['run','artifact','digest',2]);
+      assert.deepEqual(args,['run','artifact','digest',2,undefined]);
       return {ok:true,preview:second};
+    });
+    ipcMain.handle('harniqo:save-harness-artifact',async (ev,...args) => {
+      assert.equal(ev.sender,ui.webContents);
+      assert.deepEqual(args,['run','artifact',{sha256:'digest',attemptId:'attempt',name:'report.pdf'}]);
+      return {ok:true,saved:false};
     });
     await ui.loadURL('data:text/html,<html></html>');
     const call = "window.harniqo.previewHarnessArtifact('run','artifact','digest',2)";
     assert.equal((await ui.webContents.executeJavaScript(call)).error,'user_action_required');
+    const save = "window.harniqo.saveHarnessArtifact('run','artifact',{sha256:'digest',attemptId:'attempt',name:'report.pdf'})";
+    assert.equal((await ui.webContents.executeJavaScript(save)).error,'user_action_required');
+    assert.equal((await ui.webContents.executeJavaScript(save,true)).ok,true);
     assert.equal(await ui.webContents.executeJavaScript(call+".then(r => new ImageData(new Uint8ClampedArray(r.preview.pixels),r.preview.width,r.preview.height).width)",true),60);
     ui.destroy();
     console.log('Isolated text, PNG, JPEG, PDF, Word, Excel and PowerPoint checks passed, unsafe or oversized inputs refused');

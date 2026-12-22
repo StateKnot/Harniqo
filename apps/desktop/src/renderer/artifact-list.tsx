@@ -25,10 +25,20 @@ export function RunInputs(props:Scope) {
   </details>;
 }
 
-export function ArtifactList({runId, projectId, baseline, pin, message, inputs}: Scope & (
+type FileListProps = Scope & (
   {inputs:true;baseline?:never;pin?:never} |
   {inputs?:false;baseline:Baseline|undefined;pin:(value:Baseline|undefined)=>void}
-)) {
+);
+
+export function ArtifactList(props: FileListProps) {
+  // A different card can change the shared baseline during a preview or save.
+  // Unmount the old state so late replies cannot populate the new comparison.
+  const {projectId, runId, inputs, baseline} = props;
+  const scope = JSON.stringify([projectId,runId,inputs,baseline?.projectId,baseline?.runId,baseline?.id,baseline?.sha256]);
+  return <ScopedFiles key={scope} {...props}/>;
+}
+
+function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileListProps) {
   const title=inputs?'输入附件':'运行产物';
   const [artifacts, setArtifacts] = useState<RunFile[]>();
   const [origin, setOrigin] = useState<RunFile[]>();
@@ -86,7 +96,9 @@ export function ArtifactList({runId, projectId, baseline, pin, message, inputs}:
   async function save(file: RunFile) {
     if (busy) return;
     setBusy('正在下载并校验文件…'); setSaved(undefined); setIssue(undefined);
-    const result = await window.harniqo.saveHarnessArtifact(runId, file.id, inputReference(file))
+    const reference = 'snapshotId' in file ? {snapshotId:file.snapshotId,sha256:file.sha256}
+      : {attemptId:file.attemptId,sha256:file.sha256,name:file.name};
+    const result = await window.harniqo.saveHarnessArtifact(runId, file.id, reference)
       .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
     setBusy('');
     if (!result.ok) failed(result.error);

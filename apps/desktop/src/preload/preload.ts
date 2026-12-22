@@ -260,9 +260,9 @@ const desktop: DesktopInterface = Object.freeze({
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
     return ipcRenderer.invoke(previewHarnessArtifactChannel, runId, artifactId, sha256, page, input);
   },
-  saveHarnessArtifact: async (runId: string, artifactId: string, input?: import('../shared/interface').InputReference) => {
+  saveHarnessArtifact: async (runId: string, artifactId: string, reference: import('../shared/interface').SaveReference) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(saveHarnessArtifactChannel, runId, artifactId, input);
+    return ipcRenderer.invoke(saveHarnessArtifactChannel, runId, artifactId, reference);
   },
   followHarnessRun: (runId: string, reader: string) => ipcRenderer.invoke(followChannel, runId, reader),
   unfollowHarnessRun: (reader: string) => ipcRenderer.invoke(unfollowChannel, reader),

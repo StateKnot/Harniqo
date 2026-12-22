@@ -204,7 +204,7 @@ export interface DesktopInterface {
   readonly listHarnessArtifacts: (runId: string) => Promise<WorkspaceResult<{ artifacts: HarnessArtifact[] }>>;
   readonly previewHarnessArtifact: (runId: string, artifactId: string, sha256: string, page: number, input?: InputReference) =>
     Promise<WorkspaceResult<{ preview: import('./preview').Preview }>>;
-  readonly saveHarnessArtifact: (runId: string, artifactId: string, input?: InputReference) => Promise<WorkspaceResult<{ saved: boolean }>>;
+  readonly saveHarnessArtifact: (runId: string, artifactId: string, reference: SaveReference) => Promise<WorkspaceResult<{ saved: boolean }>>;
   readonly followHarnessRun: (runId: string, reader: string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
   readonly unfollowHarnessRun: (reader: string) => Promise<void>;
   readonly readHarnessRun: (runId: string, projection?: 'identity') => Promise<WorkspaceResult<{ run: HarnessRun }>>;
@@ -672,6 +672,7 @@ export const CLEAR_HARNESS_FILES_CHANNEL = 'harniqo:clear-harness-files';
 export type InputReference = {snapshotId:string;sha256:string};
 export type HarnessInput = Omit<HarnessArtifact,'attemptId'|'publishedAt'> & InputReference;
 export type RunFile = HarnessArtifact | HarnessInput;
+export type SaveReference = InputReference | Pick<HarnessArtifact,'attemptId'|'sha256'|'name'>;
 export const LIST_HARNESS_INPUTS_CHANNEL = 'harniqo:list-harness-inputs';
 export const LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
 export const PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';

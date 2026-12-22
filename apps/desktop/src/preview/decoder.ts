@@ -61,7 +61,7 @@ async function decode(): Promise<Preview> {
   }
   if (format === 'docx' || format === 'xlsx' || format === 'pptx') {
     const result = office(data, format, page);
-    if (result.kind !== 'text' || !result.text.trim() || result.text.length > maxCharacters) throw Error('no_text');
+    if (result.kind !== 'text' || (result.pages === 1 && !result.text.trim()) || result.text.length > maxCharacters) throw Error('no_text');
     return result;
   }
   if (page !== 1) throw Error('bad_page');

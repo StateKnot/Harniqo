@@ -708,8 +708,8 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 3);
     const owner = window;
-    return workbench?.saveArtifact(args[0], args[1], async name => {
-      const result = await dialog.showSaveDialog(owner, { title: args[2]===undefined ? '保存运行产物' : '保存输入附件', defaultPath: suggestedDownload(name), buttonLabel: '保存' });
+    return workbench?.saveArtifact(args[0], args[1], async (name, isInput) => {
+      const result = await dialog.showSaveDialog(owner, { title: isInput ? '保存输入附件' : '保存运行产物', defaultPath: suggestedDownload(name), buttonLabel: '保存' });
       return result.canceled || owner.isDestroyed() ? undefined : result.filePath;
     }, args[2]) ?? { ok: false, error: 'sign_in_required' };
   });

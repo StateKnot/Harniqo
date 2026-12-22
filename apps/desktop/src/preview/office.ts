@@ -25,7 +25,12 @@ function xml(bytes?: Uint8Array) {
 }
 
 function paragraphs(doc: Document) {
-  return elements(doc, 'p').map(p => elements(p, 't').map(t => t.textContent).join('')).join('\n');
+  return elements(doc, 'p').map(p => Array.from(p.getElementsByTagName('*'), node => {
+    if (node.localName === 't') return node.textContent;
+    if (node.localName === 'tab' && node.parentElement?.localName === 'r') return '\t';
+    if (node.localName === 'br' || node.localName === 'cr') return '\n';
+    return '';
+  }).join('')).join('\n');
 }
 
 // Follow only the local worksheet/slide identifiers. Ignore hyperlinks, media, scripts and external workbooks.
@@ -59,17 +64,21 @@ function worksheet(doc: Document, shared?: Uint8Array) {
       const key = cell.getAttribute('r') ?? '';
       const raw = elements(cell, 'v')[0]?.textContent ?? '';
       let value = raw;
-      if (type === 's') {
+      if (!raw && elements(cell, 'f').length) value = '[公式无缓存值]';
+      else if (type === 's') {
         if (!/^\d+$/u.test(raw) || strings[Number(raw)] === undefined) throw Error('missing_string');
         value = strings[Number(raw)]!;
       } else if (type === 'inlineStr') value = rich(cell);
-      else if (type === 'b') value = raw === '1' ? 'TRUE' : 'FALSE';
-      else if (!raw && elements(cell, 'f').length) value = '[公式无缓存值]';
+      else if (type === 'b' && raw) {
+        if (raw !== '1' && raw !== '0') throw Error('invalid_boolean');
+        value = raw === '1' ? 'TRUE' : 'FALSE';
+      }
+      if (!value) continue;
       length += key.length + value.length + 4;
       if (length > maxCharacters) throw Error('sheet_too_large');
       cells.push(key + ' ' + value);
     }
-    lines.push(cells.join('\t'));
+    if (cells.length) lines.push(cells.join('\t'));
   }
   return lines.join('\n');
 }
@@ -96,6 +105,7 @@ export function office(data: Uint8Array, format: 'docx' | 'xlsx' | 'pptx', page:
   const entry = order[page - 1];
   if (!entry) throw Error('bad_page');
   const doc = xml(parts[entry.path]);
+  if (doc.documentElement.localName !== (sheet ? 'worksheet' : 'sld')) throw Error('invalid_part');
   return { kind: 'text', pages: order.length, label: sheet ? '工作表 ' + entry.name + ' · 原始值' : '幻灯片文字',
     text: sheet ? worksheet(doc, parts['xl/sharedStrings.xml']) : paragraphs(doc) };
 }

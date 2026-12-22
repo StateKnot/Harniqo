@@ -32,7 +32,10 @@ function changes(before: string, after: string) {
 }
 
 function compare(a: Preview, b: Preview) {
-  if (a.kind === 'text' && b.kind === 'text') return changes(a.text,b.text);
+  if (a.kind === 'text' && b.kind === 'text') {
+    if ((a.pages > 1 && !a.text.trim()) || (b.pages > 1 && !b.text.trim())) return '所选页面缺少可比较的文字，请翻页查看。';
+    return changes(a.text,b.text);
+  }
   if (a.kind !== 'bitmap' || b.kind !== 'bitmap') return '文件类型不同，请并排查看。';
   if (a.width !== b.width || a.height !== b.height) return '预览尺寸不同，请并排查看。';
   let count = 0;
@@ -59,7 +62,7 @@ function Page({ item, busy, load }: { item: Inspected; busy: boolean; load: (pag
       <button type="button" disabled={busy || page <= 1} onClick={() => load(page-1)}>上一页</button>
       <button type="button" disabled={busy || page >= result.pages} onClick={() => load(page+1)}>下一页</button>
     </div>}
-    {result.kind === 'text' ? <pre>{result.text || '（空文件）'}</pre>
+    {result.kind === 'text' ? <pre>{result.pages > 1 && !result.text.trim() ? '本页没有可预览的文字，可继续翻页。' : result.text || '（空文件）'}</pre>
       : <canvas ref={ref} width={result.width} height={result.height} aria-label="只读页面" />}
   </div>;
 }
