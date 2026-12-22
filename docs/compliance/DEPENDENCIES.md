@@ -6,6 +6,8 @@ Harniqo 自有源码、契约、原创文档和合成测试样本采用根目录
 
 本文是当前来源清点与依赖准入基线，不是尚未构建的发行物 SBOM。M1 解析完整依赖树，M2 构建运行镜像，M8 分发时仍须按实际版本、包内容和交付方式核对。新增或更换依赖必须更新本清单及相应锁文件；不能拿本次主仓许可核验覆盖未知的未来版本或插件。
 
+M8-01 [macOS 安装包](../operations/DESKTOP-MACOS.md)使用现有锁定依赖 `@electron/packager`、`@electron/osx-sign` 2.7.2（BSD-2-Clause）及 Apple 构建机预装的签名、公证和打包工具。Electron 45.2.1 的 `checksums.json` 中，darwin-arm64 与 darwin-x64 ZIP 的 SHA-256 分别为 `a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922` 和 `308578d938129666a165f2a3b5c9e0fc866d553e6d53a38ca114bc5209b765f0`。发行构建分别核对下载、最终安装包摘要和签名。应用资源包含 Electron 和 Chromium 许可，Apple 工具不随安装包复制。
+
 M8-01 [Ubuntu 桌面打包](../operations/DESKTOP-UBUNTU.md)使用固定的 Electron 45.2.1 和现有 pnpm 锁文件。Linux x64 的 `electron-v45.2.1-linux-x64.zip` 按锁定 npm 包内 `electron/checksums.json` 校验，SHA-256 为 `616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb`。Ubuntu 24.04 构建机预装 Python 3.12、dpkg、apt-utils、GnuPG、AppArmor 和 desktop-file-utils，工具本身不随 deb 复制。系统运行库和 AppArmor 由 deb 的 Depends 声明，详见[生成脚本](../../apps/desktop/scripts/ubuntu-release.py)。正式分发前留存实际系统包清单、许可、源快照、签名指纹、构建与安装包摘要。
 
 M7-03 的[离线恢复工具](../../deploy/private/recovery.md)调用运维方独立预置的 [restic 0.18.1](https://github.com/restic/restic/releases/tag/v0.18.1)（[BSD-2-Clause](https://github.com/restic/restic/blob/v0.18.1/LICENSE)）。[发行压缩包摘要](../../deploy/private/restic.sha256)来自官方 SHA256SUMS，分别覆盖 Linux amd64 运行端和 macOS arm64 开发端。安装包只包含调用脚本和校验清单。PostgreSQL 自带的物理备份与验证工具复用控制节点固定镜像。
