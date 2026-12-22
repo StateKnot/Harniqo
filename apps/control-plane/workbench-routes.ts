@@ -171,6 +171,7 @@ export type PlatformMetadata = {
 type RouteParams = Record<string, unknown>;
 
 export type WorkbenchOptions = {
+  canaryMember?: string;
   harbor?:HarborConfig;
   site?:Site;
   mcpDirectory?:string;
@@ -337,6 +338,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     || !semver.valid(platform.minimum_component_versions.desktop)
     || !semver.valid(platform.software_version)) throw new Error('invalid_workbench_platform');
 
+  const member = options.canaryMember;
+  if (member !== undefined && (member.split('/').length !== 2 || !member.split('/').every(id => validateIdentifier(id)))) {
+    throw new Error('invalid_canary_member');
+  }
   const authByRequest = new WeakMap<FastifyRequest, Principal>();
   const principal = (request: FastifyRequest) => {
     const auth = authByRequest.get(request);
@@ -351,7 +356,16 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.addHook('onRequest', async (request, reply) => {
     setResponseHeaders(reply);
     if (request.protocol !== 'https') throw new WorkbenchProblem('UNAUTHENTICATED');
-    authByRequest.set(request, await authenticate(request.headers.authorization));
+    const actor = await authenticate(request.headers.authorization);
+    if (member !== undefined) {
+      if (member !== actor.organizationId + '/' + actor.principalId) throw new WorkbenchProblem('FORBIDDEN');
+      const route = request.method + ' ' + request.routeOptions.url;
+      if (!['GET /v1/meta', 'POST /v1/handshakes', 'GET /v1/workbench/deployments'].includes(route)) {
+        throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
+      }
+      reply.header('x-harniqo-canary', 'restricted');
+    }
+    authByRequest.set(request, actor);
   });
   if (options.assets) await registerAssets(server, db, options.assets, request => authenticate(request.headers.authorization, 'recheck'));
 

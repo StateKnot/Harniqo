@@ -113,7 +113,10 @@ def settings(directory, site, release):
     write(directory / 'deployment.json', dict(revision=release['revision'], root=str(ROOT), site=site))
 
 
-def unit_files(site):
+def unit_files(site, *, root=None):
+    root = root or ROOT
+    node = root / 'node/bin/node'
+
     def unit(name, program, port, creds, extra=None):
         env = {'NODE_ENV': 'production', **(extra or {})}
         if name == RUNNER:
@@ -124,7 +127,7 @@ def unit_files(site):
         lines = ['[Unit]', 'After=network-online.target docker.service', 'Wants=network-online.target',
                  '[Service]', 'DynamicUser=yes', 'UMask=0077', 'PrivateTmp=yes', 'NoNewPrivileges=yes',
                  'ProtectSystem=strict', 'ProtectHome=yes', 'Restart=on-failure', 'RestartSec=5',
-                 'WorkingDirectory=' + str(ROOT), f'ExecStart={NODE} {ROOT}/apps/control-plane/{program}.ts']
+                 'WorkingDirectory=' + str(root), f'ExecStart={node} {root}/apps/control-plane/{program}.ts']
         if name == API:
             lines.append('StateDirectory=harniqo-private-api')
             if 'openbao' in site:
@@ -143,7 +146,7 @@ def unit_files(site):
         API: unit(API, 'main', site['httpsPort'], dict(**common, **discovery,
                   HARNIQO_TLS_CERT_FILE='api.pem', HARNIQO_TLS_KEY_FILE='api.key',
                   HARNIQO_WORKBENCH_DATABASE_URL_FILE='control.database-url'),
-                  dict(HARNIQO_HARBOR_PYTHON=ROOT / 'harbor/bin/python',
+                  dict(HARNIQO_HARBOR_PYTHON=root / 'harbor/bin/python',
                        HARNIQO_HARBOR_SCRATCH='/var/lib/harniqo-private-api')),
         RUNNER: unit(RUNNER, 'main-runner-api', site['runnerPort'],
                      {**common, 'HARNIQO_TLS_CERT_FILE': 'runner.pem', 'HARNIQO_TLS_KEY_FILE': 'runner.key',
@@ -297,6 +300,9 @@ def operate(action, release, input_path=None, admin_file=None, certificate=None)
     site = json.loads(secure(ADMIN / 'site.json'))
     validate(site, release['identity'])
     deployment = json.loads(secure(ADMIN / 'deployment.json'))
+    if action in ('up','down'):
+        require('canaryMember' not in json.loads(secure(ADMIN/'workbench.json')),
+                'finish or abort the active preview using cutover.py')
     restored = data = None
     if 'recovery' in deployment:
         restored = recovery_volumes(site, deployment.pop('recovery'), json.loads(secure(ADMIN/'workbench.json'))['platform'])

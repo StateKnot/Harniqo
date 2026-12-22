@@ -1,4 +1,5 @@
 // Run from the release tree. Report a bounded phase only, never an SDK error.
+import {isDeepStrictEqual} from 'node:util';
 import {createHash,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -18,8 +19,9 @@ const file=name=>readFile(join(dir,name));
 const json=async name=>JSON.parse(await file(name));
 const require=ok=>{if(!ok) throw Error();};
 
-async function request(url) {
-  const result=await fetch(url,{signal:AbortSignal.timeout(8000),redirect:'error'});
+async function request(url, options={}, canary) {
+  const result=await fetch(url,{...options,signal:AbortSignal.timeout(8000),redirect:'error'});
+  if(canary!==undefined) require(result.headers.get('x-harniqo-canary')===canary);
   require(result.status===200);
   let data='';
   for await(const chunk of result.body) {
@@ -139,6 +141,35 @@ async function checkControl(site) {
   } finally {store.close();}
 }
 
+async function checkCutover(site) {
+  const {platform}=await json('workbench.json');
+  const origin='https://'+site.host+':'+site.httpsPort;
+  let token='';
+  for await(const chunk of process.stdin) {
+    token+=chunk.toString('utf8');
+    require(token.length<=65536);
+  }
+  require(/^[\x21-\x7e]+$/u.test(token));
+  const headers={authorization:'Bearer '+token};
+  const marker=mode==='canary'?'restricted':null;
+  phase='desktop_handshake';
+  const body=JSON.stringify({component:'desktop',build_id:'upgrade-probe',
+    software_version:platform.minimum_component_versions.desktop,supported_contract_versions:['0.1.0']});
+  const actual=await request(origin+'/v1/handshakes',
+    {method:'POST',headers:{...headers,'content-type':'application/json'},body},marker);
+  require(isDeepStrictEqual(actual,platform));
+  phase='workbench_deployments';
+  const targets=await request(origin+'/v1/workbench/deployments',{headers},marker);
+  require(contractValidator('WorkbenchDeploymentList')(targets));
+  if(mode==='promote') {
+    phase='runner_tls_boundary';
+    const denied=await fetch('https://'+site.host+':'+site.runnerPort+'/runner/v1/handshakes',
+      {method:'POST',signal:AbortSignal.timeout(8000),redirect:'error'});
+    await denied.body?.cancel();
+    require(denied.status===401);
+  }
+}
+
 // On restore the cluster has already been migrated. Check the real logins and
 // epoch before enabling any writer, without replaying initialization grants.
 async function checkRecovered(site) {
@@ -168,9 +199,11 @@ async function checkRecovered(site) {
 
 let phase='configuration';
 try {
-  require(['local','objects','dependencies','live','recovered','restored-objects'].includes(mode));
+  require(['local','objects','dependencies','live','recovered','restored-objects','canary','promote'].includes(mode));
   const site=await json('site.json');
-  if(mode==='recovered') {
+  if(mode==='canary'||mode==='promote') {
+    await checkCutover(site);
+  } else if(mode==='recovered') {
     phase='restored_authority';
     await checkRecovered(site);
   } else if(mode==='objects'||mode==='restored-objects') {

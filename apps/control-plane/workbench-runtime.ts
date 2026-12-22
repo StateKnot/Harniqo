@@ -17,7 +17,7 @@ import type { ReserveAndEnqueue } from './workbench-store/index.ts';
 import { loadS3ObjectStore } from './workbench-assets/object-store.ts';
 import type { ObjectStore } from './workbench-assets/object-store.ts';
 
-type Configuration = { access: WorkbenchAccessConfig; platform: PlatformMetadata };
+type Configuration = { canaryMember?: string; access: WorkbenchAccessConfig; platform: PlatformMetadata };
 const validatePlatform = contractValidator<PlatformMetadata>('PlatformMetadata');
 
 function fields(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -27,12 +27,14 @@ function fields(value: unknown, keys: readonly string[]): value is Record<string
 
 function configuration(value: unknown): Configuration {
   const accessFields = ['organizationId', 'issuer', 'jwksUri', 'audience', 'desktopClientId', 'accessTokenProfile', 'algorithm'];
-  if (!fields(value, ['access', 'platform']) || !(fields(value.access, accessFields)
+  if (!(fields(value, ['access', 'platform']) || (fields(value, ['access', 'platform', 'canaryMember'])
+      && typeof value.canaryMember === 'string')) || !(fields(value.access, accessFields)
       || (fields(value.access,[...accessFields,'admission']) && value.access.admission==='saas'))
     || !Object.values(value.access).every(field => typeof field === 'string') || !validatePlatform(value.platform)) {
     throw new Error('invalid_workbench_configuration');
   }
-  return { access: value.access as WorkbenchAccessConfig, platform: value.platform };
+  return { access: value.access as WorkbenchAccessConfig, platform: value.platform,
+    ...(typeof value.canaryMember === 'string' ? {canaryMember:value.canaryMember} : {}) };
 }
 
 export async function databaseConnectionString(path: string): Promise<string> {
@@ -189,7 +191,8 @@ export async function loadWorkbench(
       if (readiness.rows[0]?.ready !== true) throw new WorkbenchProblem('UPSTREAM_UNAVAILABLE');
       await enqueue(tx, pending);
     };
-    return { ...(site?{site}:{}), ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
+    return { ...(config.canaryMember !== undefined ? {canaryMember:config.canaryMember} : {}),
+      ...(site?{site}:{}), ...(python && scratch ? {harbor:{organizationId:config.access.organizationId,python,scratch}} : {}),
       ...(mcpDirectory ? {mcpDirectory} : {}), db, authenticate, reserveAndEnqueue, platform: config.platform, close, ...(assets ? { assets } : {}) };
   } catch (error) {
     await close();
