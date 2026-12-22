@@ -78,9 +78,11 @@ HTTP 仅用于无凭据的公开发现。OIDC issuer 仍要求 HTTPS，后续登
 
 接口集成验证使用一次性 PostgreSQL（数据库名 `harniqo_workbench_route_test`）及临时 HTTPS 测试身份提供方。通过私有环境变量 `HARNIQO_TEST_POSTGRES_URL` 提供本机回环数据库 URL，设置 `HARNIQO_TEST_HARBOR_PYTHON` 指向[固定版本的 Harbor 环境](../runner/evaluation/README.md)中的 Python 绝对路径后运行 `pnpm --filter @harniqo/control-plane test:workbench-routes`。
 
+常规工作台集成测试会占用回环地址 `127.0.0.1:10010`。它以[受控网关](../../scripts/qualification/workbench_output_fixture.py)提供原生审批请求，通过 Hermes Adapter 和项目注册的 `harniqo_write_output` 工具读写临时工作区。首个请求被拒后检查目录为空，参数变化后须重新批准。此流程不启动上游 Hermes 或调用模型。
+
 项目成员降为只读后，可按原会话和指令键查询本人已提交的回执。重新提交仍要求发送权限。另一个成员使用同一键无法取回原提交人的回执，失去读取权限后查询返回 403。
 
-从仓库根目录运行以下命令可加入桌面进程重启、附件与历史恢复验证。沿用上文的一次性数据库及 Harbor 环境。两个进程各自使用编译后的桌面业务代码。测试使用受控执行端，不启动 Electron 窗口。
+从仓库根目录运行以下命令可加入桌面进程重启、附件与历史恢复验证。沿用上文的一次性数据库及 Harbor 环境。各次重启使用独立进程加载编译后的桌面业务代码。测试使用受控执行端，不启动 Electron 窗口。
 
 ```sh
 apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json

@@ -662,6 +662,66 @@ test('a branch keeps its own session across catalog refresh and only submits the
   workspace.close();
 });
 
+// A poll taken before submission may return its waiting page after the receipt.
+for (const kind of ['approval', 'question'] as const) {
+  for (const arrival of ['during','after']) test(`late ${kind} poll ${arrival} submission cannot restore a waiting action`, async () => {
+    const digest = 'f'.repeat(64);
+    let releasePage!: () => void, pollStarted!: () => void, releasePost!: () => void, postStarted!: () => void;
+    const poll = new Promise<void>(resolve => { pollStarted = resolve; });
+    const page = new Promise<void>(resolve => { releasePage = resolve; });
+    const post = new Promise<void>(resolve => { postStarted = resolve; });
+    const sent = new Promise<void>(resolve => { releasePost = resolve; });
+    let posts = 0, reads = 0;
+    const transport: typeof fetch = async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+        ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      if (init?.method === 'POST') {
+        posts++;
+        postStarted();
+        if (posts === 1) await sent;
+        return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+          accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+      }
+      if (++reads === 2) { pollStarted(); await page; }
+      return Response.json({items:[{delivery:'waiting',takeover:false,request:{
+        id:key, run_id:run, scope:{organization_id:org,project_id:project}, attempt_id:firstSession,
+        binding:{platform_epoch:revision,lease_generation:7}, revision:1, runtime_instance_id:deployment,
+        expires_at:new Date(Date.now()+20_000).toISOString(), state:'pending',
+        ...(kind==='approval' ? {tool_name:'harniqo_write_output',action_summary:'发布文件',parameters_sha256:digest}
+          : {questions:[{id:otherSession,kind:'select',choices:['A','B'],prompt:'格式'}]}),
+      }}]});
+    };
+    const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build);
+    const list = () => kind === 'approval' ? client.listApprovals(undefined) : client.listQuestions(undefined);
+    const send = () => kind === 'approval' ? client.respondApproval(key,digest,'deny')
+      : client.answerQuestion(key,otherSession,'A','',deployment);
+    const expired = {ok:false,error:kind === 'approval' ? 'approval_expired' : 'input_expired'};
+    assert.ok((await list()).ok);
+    const late = list();
+    await poll;
+    const receipt = send();
+    await post;
+    const duplicate = await send();
+    if (arrival === 'after') {
+      releasePost();
+      assert.ok((await receipt).ok);
+    }
+    releasePage();
+    const stale = await late;
+    const repeated = await send();
+    if (arrival === 'during') {
+      releasePost();
+      assert.ok((await receipt).ok);
+    }
+    assert.deepEqual(duplicate,expired);
+    assert.deepEqual(stale,expired);
+    assert.deepEqual(repeated,expired);
+    assert.equal(posts,1);
+    client.close();
+  });
+}
+
 test('approval IPC only responds to a read, unexpired item and binds the exact decision to its lease and digest', async () => {
   const digest = 'f'.repeat(64);
   const binding = { platform_epoch: revision, lease_generation: 7 };

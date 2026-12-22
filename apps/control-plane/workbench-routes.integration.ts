@@ -117,6 +117,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
   let backgroundWorker: Awaited<ReturnType<typeof loadHermesWorker>> | undefined;
   let workerProcess: ChildProcess | undefined;
   let apiProcess: ChildProcess | undefined;
+  let outputTool: ChildProcess | undefined;
   const stopChild = async (child: ChildProcess | undefined, signal: NodeJS.Signals) => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
@@ -382,6 +383,14 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const nativeRunId = 'run_' + randomBytes(16).toString('hex');
     const fixtureReply = liveCredentials ? 'HARNIQO_WORKBENCH_LIVE_OK' : 'Reply from the controlled execution fixture.';
     const hermesToken = randomBytes(32).toString('hex');
+    const native = new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: hermesToken });
+    let toolEvents: AsyncIterator<string>;
+    async function readPrompt(session: string) {
+      assert.equal((await toolEvents.next()).value, 'waiting');
+      const run = await native.inspect(nativeRunId, session);
+      assert.ok(run.status === 'waiting_for_approval' && run.approval);
+      return run.approval;
+    }
     const imageId = process.env.HARNIQO_LIVE_HERMES_IMAGE;
     if (liveCredentials) {
       assert.equal(process.platform, 'linux');
@@ -458,7 +467,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           return { nativeRunId: id, writerExited: true };
         },
       },
-      hermes: liveCredentials ? new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: hermesToken }) : {
+      hermes: liveCredentials ? native : {
         async attach(nativeSessionId) { assert.equal(writerStopped, false); return { nativeSessionId }; },
         async start(input) {
           assert.equal(writerStopped, false, 'recovery must not start the stopped writer');
@@ -473,30 +482,40 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           assert.equal(manifest.files.length,1);
           assert.deepEqual(await readFile(join(root,'inputs',manifest.files[0]!.uploadId)),inputBytes);
           const attemptId = manifest.assignment.attemptId;
-          const contentSha256 = createHash('sha256').update(outputBytes).digest('hex');
-          const params = [attemptId, 'result.txt', 'text/plain', outputBytes.length, contentSha256];
-          waiting = { attemptId, promptId: randomBytes(16).toString('hex'), generation: 1, filename: 'result.txt',
-            mediaType: 'text/plain', byteSize: outputBytes.length, contentSha256,
-            parametersSha256: createHash('sha256').update(JSON.stringify(params)).digest('hex') };
+          // Keep the upstream gateway controlled but run the actual registered file
+          // tool against the connector's sealed Attempt. Never fabricate a write.
+          const script = fileURLToPath(new URL('../../scripts/qualification/workbench_output_fixture.py', import.meta.url));
+          const child = spawn(process.env.HARNIQO_TEST_HARBOR_PYTHON!, ['-I', '-B', script], {
+            stdio: ['pipe','pipe','inherit'], timeout: 100_000, env: { PATH: process.env.PATH },
+          });
+          outputTool = child;
+          toolEvents = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+          child.stdin.end(JSON.stringify({workspace:workspaceDirectory, attempt:attemptId, run:nativeRunId,
+            session:input.nativeSessionId, token:hermesToken, content:outputBytes.toString()}));
+          waiting = await readPrompt(input.nativeSessionId);
           starts++;
           return { nativeRunId, replayed: false };
         },
-        async respondApproval(id, _session, current, decision) {
+        async respondApproval(id, session, current, decision, expiresAtMs, signal) {
           assert.equal(id, nativeRunId);
           assert.deepEqual(current, waiting);
-          deliveries.push(decision);
           const root = join(workspaceDirectory, 'harniqo-run-' + current.attemptId, 'outputs');
           assert.deepEqual(await readdir(root), []);
+          const receipt = await native.respondApproval(id, session, current, decision, expiresAtMs, signal);
+          deliveries.push(decision);
           if (decision === 'deny') {
-            waiting = { ...current, promptId: randomBytes(16).toString('hex') };
+            waiting = await readPrompt(session);
+            await assert.rejects(native.respondApproval(id, session, current, 'allow', Date.now() + 5000),
+              {code:'conflict'});
+            await assert.rejects(native.respondApproval(id, session, waiting, 'allow', Date.now() - 1),
+              {code:'invalid_input'});
+            assert.deepEqual(await readdir(root), []);
           } else {
-            const uploadId = randomUUID();
-            await writeFile(join(root, uploadId + '.data'), outputBytes, { mode: 0o600 });
-            await writeFile(join(root, uploadId + '.json'), JSON.stringify({ uploadId, filename: current.filename,
-              mediaType: current.mediaType, byteSize: current.byteSize, sha256: current.contentSha256 }), { mode: 0o600 });
+            assert.equal((await toolEvents.next()).value, 'written');
+            assert.equal((await readdir(root)).length, 2);
             waiting = undefined;
           }
-          return { resolved: true };
+          return receipt;
         },
         async answerQuestion(id, _session, prompt, answer) {
           assert.equal(id,nativeRunId);
@@ -1096,7 +1115,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         const submit = async () => (await sql<{ value: unknown }>`SELECT harniqo.decide_output(
           ${projectId},${firstApproval.id},${randomUUID()},${JSON.stringify(answer(firstApproval,'allow'))}::jsonb) AS value`
           .execute(tx)).rows[0]!.value;
-        for (const scenario of ['expire', 'stop', 'revoke', 'changed']) {
+        for (const scenario of ['expire', 'stop', 'revoke', 'changed', 'attempt', 'generation']) {
           await sql`SAVEPOINT approval_fence`.execute(tx);
           if (scenario === 'expire') {
             await sql`UPDATE harniqo.output_approvals SET expires_at=clock_timestamp()-interval '1 second'
@@ -1106,12 +1125,16 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
             assert.partialDeepStrictEqual(await submit(), { decision_status: 'accepted' });
             if (scenario === 'stop') {
               await sql`UPDATE harniqo.runs SET state='stopping' WHERE id=${receipt.run_id}`.execute(tx);
+            } else if (scenario === 'attempt') {
+              await sql`UPDATE harniqo.runs SET active_attempt_id=${randomUUID()} WHERE id=${receipt.run_id}`.execute(tx);
+              assert.equal(await submit(), 'INTERACTION_EXPIRED');
             } else if (scenario === 'revoke') {
               for (const value of [false, true]) await sql`UPDATE harniqo.project_memberships SET can_approve=${value}
                 WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(tx);
             }
           }
-          const observed = scenario === 'changed' ? { ...waiting, parametersSha256: '1'.repeat(64) } : waiting;
+          const observed = scenario === 'changed' ? { ...waiting, parametersSha256: '1'.repeat(64) }
+            : scenario === 'generation' ? { ...waiting, generation: waiting!.generation + 1 } : waiting;
           const result = await sql<{ dispatch: unknown }>`SELECT harniqo.sync_output(${receipt.run_id},
             ${firstApproval.attempt_id},${nativeRunId},${JSON.stringify(observed)}::jsonb,NULL) AS dispatch`.execute(tx);
           assert.equal(result.rows[0]!.dispatch, null);
@@ -1140,6 +1163,10 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const initialWorker = startWorkerProcess();
       const nextApproval = await pollApproval();
       assert.notEqual(nextApproval.id, firstApproval.id);
+      assert.notEqual(nextApproval.parameters_sha256, firstApproval.parameters_sha256);
+      const stale = await http(respondPath(nextApproval), otherPrincipal, answer(firstApproval,'allow'), randomUUID());
+      assert.equal(stale.status, 410);
+      assert.deepEqual(await pollApproval(), nextApproval);
       assert.deepEqual(deliveries, ['deny']);
       if (desktopRecovery) await desktopApproval(nextApproval,'allow');
       else assert.equal((await http(respondPath(nextApproval), otherPrincipal, answer(nextApproval, 'allow'), randomUUID())).status, 202);
@@ -1151,6 +1178,20 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       ]);
       assert.deepEqual(deliveries, ['deny', 'allow']);
       assert.equal(nextApproval.attempt_id,firstApproval.attempt_id);
+      for (const [request, action] of [[firstApproval,'denied'],[nextApproval,'allowed']] as const) {
+        const audit = await sql<{action:string; actor:string|null; command_id:string|null}>`
+          SELECT action,actor,command_id FROM harniqo.output_approval_audit
+          WHERE approval_id=${request.id} ORDER BY seq`.execute(owner);
+        assert.deepEqual(audit.rows.filter(row=>row.action!=='rejected').map(row=>row.action),
+          ['pending',action,'dispatched','received']);
+        assert.ok(audit.rows.some(row=>row.action==='rejected' && row.actor===otherPrincipalId));
+        const command = audit.rows.at(-1)!.command_id;
+        assert.ok(command);
+        assert.ok(audit.rows.filter(row=>[action,'dispatched','received'].includes(row.action))
+          .every(row=>row.command_id===command && row.actor===otherPrincipalId));
+      }
+      console.log(JSON.stringify({scope:'AC-10', tool:'harniqo_write_output', gateway:'controlled',
+        deniedFiles:0, stalePrompt:'conflict', expiredDecision:'invalid_input', staleResponse:stale.status, writtenBytes:outputBytes.length, auditedDecisions:2}));
       assert.equal(starts,1);
       console.log(JSON.stringify({scope:'approval process recovery', apiKills:2, pendingRestored:true,
         cursorResumed:true, decisionReplayed:true, desktopApprover:desktopRecovery, starts, deliveries}));
@@ -1602,6 +1643,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     else process.env.HARNIQO_ASSETS_FILE=originalAssetsFile;
     await stopWorkerProcess();
     await stopChild(apiProcess, 'SIGKILL');
+    await stopChild(outputTool, 'SIGKILL');
     await server?.close();
     await workbench?.close?.();
     await backgroundWorker?.stop();

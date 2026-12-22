@@ -918,8 +918,7 @@ export class DesktopWorkbench {
   // A terminal reader no longer needs a stream, but its detail, files and
   // usage still depend on the scoped location until the renderer leaves.
   private readonly terminalReaders = new Map<string, string>();
-  private approvals = new Map<string, { item: ToolApproval; path: string; revision: number;
-    binding: { platform_epoch: string; lease_generation: number } }>();
+  private approvals = new Map<string, ReturnType<typeof parseApproval>>();
   private questions = new Map<string, ReturnType<typeof parseQuestion>>();
   private taskRead = 0;
   private taskCache: {path:string;tag:string;data:Record<string,unknown>} | undefined;
@@ -927,6 +926,7 @@ export class DesktopWorkbench {
   private readonly notified = new Set<string>();
   private questionRead = 0;
   private approvalRead = 0;
+  private readonly responding = new Set<string>();
   private readonly managedTargets = new Map<string, string>();
   private readonly changingAdmission = new Set<string>();
   private readonly runs = new Map<string, RunLocation>();
@@ -1829,6 +1829,25 @@ export class DesktopWorkbench {
     });
   }
 
+  private async sendInteraction(kind: 'approval' | 'question', entry: ReturnType<typeof parseApproval> | ReturnType<typeof parseQuestion>,
+    init: RequestInit) {
+    if (this.responding.has(entry.path)) throw new WorkbenchError(kind === 'approval' ? 'approval_expired' : 'input_expired');
+    this.responding.add(entry.path);
+    try {
+      const receipt = await this.request(entry.path, 202, init);
+      if (receipt.interaction_id !== entry.item.id || receipt.run_id !== entry.item.runId || receipt.decision_status !== 'accepted'
+        || !usageTime(receipt.accepted_at)) throw new WorkbenchError('invalid_workbench_response');
+      const commandId = identifier(receipt.command_id);
+      if (kind === 'question') this.questions.delete(entry.item.id);
+      return { commandId };
+    } finally {
+      // A poll started before or during the POST can still contain the old waiting action.
+      if (kind === 'approval') this.approvalRead++;
+      else this.questionRead++;
+      this.responding.delete(entry.path);
+    }
+  }
+
   listQuestions(cursor: unknown) {
     return this.result(async () => {
       const read = ++this.questionRead;
@@ -1838,6 +1857,7 @@ export class DesktopWorkbench {
       const page = new Map<string, ReturnType<typeof parseQuestion>>();
       const items = data.items.map(raw => {
         const entry = parseQuestion(raw);
+        if (entry.item.delivery === 'waiting' && this.responding.has(entry.path)) throw new WorkbenchError('input_expired');
         this.checkProject({organization_id:entry.organizationId,project_id:entry.item.projectId});
         page.set(entry.item.id, entry);
         return entry.item;
@@ -1860,17 +1880,12 @@ export class DesktopWorkbench {
           && new Set(answer).size === answer.length && answer.every(v => choices.includes(v))
         : typeof answer === 'string' && choices.includes(answer);
       if (!valid || (takeover ? !readableInput(reason, 512) : reason !== '')) throw new WorkbenchError('invalid_input');
-      const receipt = await this.request(entry.path, 202, {
+      return this.sendInteraction('question', entry, {
         method: 'POST', headers: { 'idempotency-key': identifier(key), 'content-type': 'application/json' },
         body: JSON.stringify({ attempt_id: entry.item.attemptId, binding: entry.binding,
           expected_request_revision: entry.revision, answers: [{ question_id: questionId, value: answer }],
           ...(takeover ? { takeover_reason: reason } : {}) }),
       });
-      if (receipt.interaction_id !== id || receipt.run_id !== entry.item.runId || receipt.decision_status !== 'accepted'
-        || !usageTime(receipt.accepted_at)) throw new WorkbenchError('invalid_workbench_response');
-      const commandId = identifier(receipt.command_id);
-      this.questions.delete(entry.item.id);
-      return { commandId };
     });
   }
 
@@ -1883,6 +1898,7 @@ export class DesktopWorkbench {
       const page = new Map<string, ReturnType<typeof parseApproval>>();
       const items = data.items.map(raw => {
         const entry = parseApproval(raw);
+        if (entry.item.delivery === 'waiting' && this.responding.has(entry.path)) throw new WorkbenchError('approval_expired');
         this.checkProject({organization_id:entry.organizationId,project_id:entry.item.projectId});
         page.set(entry.item.id, entry);
         return entry.item;
@@ -1902,14 +1918,11 @@ export class DesktopWorkbench {
         throw new WorkbenchError('approval_expired');
       }
       this.approvals.delete(entry.item.id);
-      const receipt = await this.request(entry.path, 202, {
+      return this.sendInteraction('approval', entry, {
         method: 'POST', headers: { 'idempotency-key': randomUUID(), 'content-type': 'application/json' },
         body: JSON.stringify({ attempt_id: entry.item.attemptId, binding: entry.binding,
           expected_request_revision: entry.revision, parameters_sha256: digest, decision }),
       });
-      if (receipt.interaction_id !== id || receipt.run_id !== entry.item.runId || receipt.decision_status !== 'accepted'
-        || !usageTime(receipt.accepted_at)) throw new WorkbenchError('invalid_workbench_response');
-      return { commandId: identifier(receipt.command_id) };
     });
   }
 
