@@ -48,7 +48,7 @@ node apps/control-plane/workbench-assets/cli.ts \
 - 默认上传 TTL 为一小时。过期且没有任何 snapshot 引用的上传（包括 ready）可转为 `expired`；保留原 ID、幂等键及元数据墓碑，相同键仍返回410，逻辑上传 quota不再计入。对象存储实际释放取决于删除完成及其版本/保留配置，不能把逻辑 quota释放当作物理磁盘测量。
 - 活跃传输、有效 writer 窗口及未确认释放的 Artifact Attempt 均跳过。新对象 writer 窗口15分钟，普通孤儿最早24小时后可回收；已过期上传对应对象可以提前进入候选，但仍须满足 writer/引用保护。
 - 只删除日志中的精确 key。先提交不可重新引用的 `deleting` 状态，再调用 S3 DELETE，最后记 `deleted`。DELETE 成功而返回丢失，或数据库完成回执丢失时，下一批可安全重复同一个 DELETE。
-- writer期限不是 S3 服务端停止证明。`deleted` 墓碑保留，距离 `last_delete_at` 至少24小时后再次成为精确重删候选，处理延迟 PUT 在首次 DELETE 后重新出现的内容；仍受 scope、batch、时间和游标限制。持续回收需管理员明确运行维护入口，本实现没有创建生产定时任务。
+- writer期限不是 S3 服务端停止证明。`deleted` 墓碑保留，距离 `last_delete_at` 至少24小时后再次成为精确重删候选，处理延迟 PUT 在首次 DELETE 后重新出现的内容；仍受 scope、batch、时间和游标限制。[站点运维作业](../../../deploy/operations/README.md)可按计划运行。默认只巡检，启用自动回收须明确设置 apply。
 - API/Worker 对日志只有登记、读取、发布和 writer认领列权限，不能更改回收状态/记账或删除日志。墓碑不恢复为可发布状态；回收、发布和引用的数据库检查保持互斥。
 
 本入口不实施已引用输入、已发布产物或数据库墓碑的最终保留/销毁政策，也不清除数据库从未记录的旧对象。跨站备份、bucket版本历史清理、正式保留政策和真实 SeaweedFS/S3 故障/容量验收仍属于原M7/M8及集中验收；本轮不把它们标为完成。

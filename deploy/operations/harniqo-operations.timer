@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Harniqo execution and object reconciliation
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

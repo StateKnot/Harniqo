@@ -90,7 +90,7 @@ def setup(source, target, epoch):
         folder = Path(tmp)
         # Do not reuse consent tickets, previous grant files or the prior runner signing key.
         for name in ('site.json','discovery.json','seed.json','initial-grant.json',
-                     'api.pem','api.key','runner.pem','runner.key','trust.pem','assets.json','broker.keys',
+                     'api.pem','api.key','runner.pem','runner.key','trust.pem','assets.json','maintenance.json','broker.keys',
                      'identity.key','identity.pem','identity-db.password','realm.json','s3.json',
                      'bao.key','bao.pem','bao.json'):
             path = source/name

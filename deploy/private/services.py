@@ -28,12 +28,14 @@ def prepare(root, site, write):
         objects = site['objects']
         bucket = objects['bucket']
         identities = []
-        for name, actions in [('bootstrap', ['Admin']), ('assets', ['Read:'+bucket, 'Write:'+bucket, 'List:'+bucket])]:
+        for name, actions in [('bootstrap', ['Admin']), ('assets', ['Read:'+bucket, 'Write:'+bucket, 'List:'+bucket]),
+                              ('maintenance', ['Read:'+bucket, 'Write:'+bucket])]:
             cred = dict(accessKey=secrets.token_hex(12), secretKey=secrets.token_hex(32))
             identities.append(dict(name=name, credentials=[cred], actions=actions))
+            if name != 'bootstrap':
+                write(root/(name+'.json'), dict(endpoint='http://127.0.0.1:'+str(objects['port']), region='us-east-1',
+                      bucket=bucket, accessKeyId=cred['accessKey'], secretAccessKey=cred['secretKey']))
         mounted('s3.json', dict(identities=identities))
-        write(root/'assets.json', dict(endpoint='http://127.0.0.1:'+str(objects['port']), region='us-east-1',
-              bucket=bucket, accessKeyId=cred['accessKey'], secretAccessKey=cred['secretKey']))
     if 'openbao' in site:
         (root/'mcp').mkdir(mode=0o700)
         with tempfile.TemporaryDirectory(dir=root) as tmp:

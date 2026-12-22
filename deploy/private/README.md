@@ -27,6 +27,8 @@ python3 -I -B bundle.py install "$PWD" "$MANIFEST_SHA256" /opt/harniqo
 
 安装目标须不存在。安装器先核对文件集合、来源和逐文件摘要。控制节点从本地 wheel 安装 Harbor，检查锁、依赖和运行时导入，再导入镜像。执行节点仅安装代码和独立 Node 运行时。成功后才会写入 `/opt/harniqo/release.json`。失败时保留输出，将未激活目录隔离后重试，禁止覆盖已有运行实例。
 
+[执行运维与文件巡检](../operations/README.md)使用独立的系统身份，面板只展示汇总数据。
+
 ## 初始化控制节点
 
 创建 `0700` 的输入目录，由 root 持有。下列文件均为 root 持有的 `0600` 普通文件，禁止链接。站点首次初始化后请备份整个 `/etc/harniqo-private`、凭据来源、数据库及对象，迁移时沿用原站点身份。

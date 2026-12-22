@@ -1,0 +1,40 @@
+# 执行运维与文件巡检
+
+平台运维通过专用管理机读取 `/var/lib/harniqo-operations/index.html`，按需刷新查看最新快照。面板按控制数据库汇总，显示排队、容量、失联、停止证明、在途消耗与对象健康。只有获准的运维人员和本机指标采集器可读。不要将目录挂到 HTTP 发现、租户站点或公共文件服务。
+
+## 安装与权限
+
+使用同一发行版的控制包和已迁移至 109 的数据库。私有版在控制节点运行。SaaS 每个独立主库及其对应的对象存储部署一个作业，若共享管理机，按库分开账号、凭据、unit 和输出目录。不要同时调度还原副本。监控数据只跨越本地机器边界进入运营方选定的监控系统。
+
+- 创建无登录账号 harniqo-maintenance 和专用只读组 harniqo-ops。服务通过 systemd LoadCredential 读取迁移所有者数据库文件和 maintenance.json。账号只能运行受控版本，不能写安装目录。该服务拥有跨项目读写权限，勿把该账号或凭据授予面板读者。
+- 内置 SeaweedFS 的新站点生成独立维护身份。已有站点与外置 S3 由平台管理员按[存储配置](../../apps/control-plane/workbench-assets/OBJECT-STORAGE.md)提供相同端点和桶的独立凭据，限制在 harniqo/ 前缀的读取和删除，按存储实现授予识别 404 所需的最小权限。不要重新初始化已有站点。凭据文件置于 /etc/harniqo-private，由 root 独占。SaaS 可用 systemd 覆盖配置更换凭据路径及私有 CA。
+- 确认数据库和桶一一对应，存储保留、版本策略和备份已核实。没有对象服务时此作业不能完成巡检。控制面的调度与宿主停止保护独立运行。
+
+以下命令供 Linux 站点管理员在安装目录执行，首次仅巡检。
+
+```sh
+systemd-analyze verify --man=no deploy/operations/harniqo-operations.{service,timer}
+install -m 0644 deploy/operations/harniqo-operations.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl start harniqo-operations.service
+systemctl enable --now harniqo-operations.timer
+```
+
+每次完成后约一分钟再运行。数据库会话锁阻止并发巡检。默认 inspect 写入巡检时间、观测结果与脱敏报告，只预览回收。完成核对并获得站点回收授权后，通过 `systemctl edit harniqo-operations.service` 写入以下配置并重载。切回 inspect 可停止后续删除。升级、还原或存储切换前停 timer，等待当前 service 完成，重新核实凭据和桶后再启用。
+
+```ini
+[Service]
+Environment=HARNIQO_GC_MODE=apply
+```
+
+## 告警与处置
+
+将 harniqo.prom 交给本地 textfile collector，监控抓取 job 命名为 harniqo-operations。用 `promtool check rules deploy/operations/alerts.yml` 检查并加载[规则](alerts.yml)，由运营方配置告警路由和独立的采集目标缺失监控。报告以临时文件逐个原子替换。作业错误时检查 systemd 状态及最后成功时间，超过五分钟的旧页面不能代表当前状态。
+
+| 信号 | 核对与恢复 |
+| --- | --- |
+| 失联、写入者不匹配、VM 待停止 | [Worker](../../apps/control-plane/workbench-worker/README.md)按原分配恢复原生回执。[Runner](../../apps/runner/supervisor/service.mjs)续约、观察并交回停止证明，[Broker watcher](../runner/README.md)按所有权核对宿主域与进程，回收失效租约的受管 VM。Runner API 每五秒核对数据库。对照原节点的本地日志和分配记录，恢复原连接，保留未知写入者。不得凭过期时间重启第二个写入者或清空日志。 |
+| 模型回执超时、异常释放 | 核对五分钟以上未确认的供应商请求。已有尝试的终态费用保留待结算，按[账单](../workbench/README.md#project-spending-and-reconciliation)补录，巡检不会释放资金。评分 VM 单独核对。 |
+| 排队与容量 | 在线容量为有效注册报告的容量总数。检查批测组织、项目、模型池额度及交互预留。[调度器](../../apps/control-plane/workbench-store/087-provider-concurrency.sql)等待可用容量。[批测重试](../../apps/control-plane/workbench-store/088-trial-retries.sql)仅限能证明未派发或未授权、没有消耗证据并满足原策略的任务，至多一次。 |
+| 文件缺失、损坏、读取超时 | 暂停回收，按受控恢复流程核对存储凭据和恢复点。单轮检查最多 25 个发布对象，按实际流长度与 SHA-256 判断。正常对象每天复查，异常五分钟后重查。超时保留上次缺失或损坏结论。超过 25 小时未巡检时检查吞吐。 |
+| 回收积压 | 每次最多处理 50 项过期上传和 50 个对象候选。保留传输、有效写入、快照、产物及未释放尝试。只对日志中的精确键按[回收边界](../../apps/control-plane/workbench-assets/README.md#回收边界)操作。失败后按原键重试，确认删除后释放逻辑占用。历史版本与从未登记的对象须单独核对。 |

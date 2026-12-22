@@ -14,7 +14,7 @@ export type AssetLifecycleOptions = {
 type Tx = Transaction<unknown>;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
-async function owner(tx: Tx) {
+export async function requireAssetOwner(tx: Tx) {
   const result = await sql<{ allowed: boolean }>`SELECT current_user=pg_get_userbyid(c.relowner)
     AND NOT p.rolsuper AND NOT p.rolbypassrls AS allowed
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles p ON p.rolname=current_user
@@ -22,11 +22,22 @@ async function owner(tx: Tx) {
   if (result.rows[0]?.allowed !== true) throw new Error('asset_lifecycle_owner_required');
 }
 
-/** Explicit, bounded operator operation. No bucket listing, unregistered key inference, or production scheduling. */
+/** Explicit, bounded operator operation. No bucket listing or unregistered key inference. */
 export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | undefined,
   scope: ProjectPrincipal, options: AssetLifecycleOptions = {}) {
+  if (!scope) throw new Error('invalid_asset_lifecycle_options');
+  return batch(db,store,scope,options);
+}
+
+// Missing arguments on the scoped CLI can never opt into site-wide maintenance.
+export function sweepSite(db: Kysely<unknown>, store: ObjectStore, apply: boolean) {
+  return batch(db,store,null,{apply,batchSize:50,maxDurationMs:20_000});
+}
+
+async function batch(db: Kysely<unknown>, store: ObjectStore | undefined,
+  scope: ProjectPrincipal | null, options: AssetLifecycleOptions) {
   const { apply = false, batchSize = 25, maxDurationMs = 30_000, before, afterUploadId, afterObjectId } = options;
-  if (![scope.organizationId,scope.projectId,scope.principalId].every(v=>typeof v==='string' && uuid.test(v))
+  if ((scope !== null && ![scope.organizationId,scope.projectId,scope.principalId].every(v=>typeof v==='string' && uuid.test(v)))
     || typeof apply !== 'boolean' || (apply && !store) || !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100
     || !Number.isInteger(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > 120_000
     || (before !== undefined && (!(before instanceof Date) || !Number.isFinite(before.getTime())))
@@ -43,7 +54,7 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
     });
   };
   const cutoff = await bounded(async tx => {
-    await owner(tx);
+    await requireAssetOwner(tx);
     const now = (await sql<{ now: Date }>`SELECT clock_timestamp() AS now`.execute(tx)).rows[0]!.now;
     if (before && before.getTime() > now.getTime()) throw new Error('asset_lifecycle_future_cutoff');
     return before ?? now;
@@ -55,8 +66,8 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
   // Lock the same upload row used by transfer, completion and snapshot publication.
   const expiredIds = await bounded(async tx => {
     const uploads = await sql<{ id: string }>`SELECT u.id FROM harniqo.workbench_uploads u
-      WHERE u.organization_id=${scope.organizationId} AND u.project_id=${scope.projectId}
-        AND u.principal_id=${scope.principalId} AND u.state<>'expired' AND u.expires_at<=${cutoff}
+      WHERE ${scope ? sql`u.organization_id=${scope.organizationId} AND u.project_id=${scope.projectId}
+        AND u.principal_id=${scope.principalId}` : sql`true`} AND u.state<>'expired' AND u.expires_at<=${cutoff}
         AND (u.transfer_until IS NULL OR u.transfer_until<=statement_timestamp())
         AND NOT EXISTS (SELECT 1 FROM harniqo.input_snapshot_files f WHERE
           (f.organization_id,f.project_id,f.principal_id,f.file_id)=(u.organization_id,u.project_id,u.principal_id,u.id))
@@ -64,7 +75,7 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
           (o.organization_id,o.project_id,o.principal_id,o.upload_id)=(u.organization_id,u.project_id,u.principal_id,u.id)
           AND o.writer_until>statement_timestamp() AND o.state='registered')
         ${afterUploadId ? sql`AND u.id>${afterUploadId}::uuid` : sql``}
-      ORDER BY u.id LIMIT ${batchSize} FOR UPDATE OF u SKIP LOCKED`.execute(tx);
+      ORDER BY ${scope ? sql`u.id` : sql`u.expires_at,u.id`} LIMIT ${batchSize} FOR UPDATE OF u SKIP LOCKED`.execute(tx);
     const ids = uploads.rows.map(row=>row.id);
     result.examinedUploads = ids.length;
     result.nextUploadId = ids.at(-1) ?? result.nextUploadId;
@@ -75,8 +86,8 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
       // Current and superseded keys are all durable. Preserve a live writer's
       // grace period even when its logical upload has reached TTL.
       await sql`UPDATE harniqo.workbench_objects SET gc_after=LEAST(gc_after,${cutoff})
-        WHERE organization_id=${scope.organizationId} AND project_id=${scope.projectId}
-          AND principal_id=${scope.principalId} AND upload_id=ANY(${ids}::uuid[]) AND state='registered'`.execute(tx);
+        WHERE ${scope ? sql`organization_id=${scope.organizationId} AND project_id=${scope.projectId}
+          AND principal_id=${scope.principalId}` : sql`true`} AND upload_id=ANY(${ids}::uuid[]) AND state='registered'`.execute(tx);
       result.expiredUploads = ids.length;
     }
     return ids;
@@ -84,11 +95,11 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
 
   // Dry-run includes the effect of its proposed expirations without persisting them.
   const ignoredUploads = apply ? [] : expiredIds;
-  const eligible = sql`o.organization_id=${scope.organizationId} AND o.project_id=${scope.projectId}
-    AND o.principal_id=${scope.principalId}
+  const eligible = sql`${scope ? sql`o.organization_id=${scope.organizationId} AND o.project_id=${scope.projectId}
+    AND o.principal_id=${scope.principalId}` : sql`true`}
     AND ((o.state IN ('registered','deleting') AND (o.gc_after<=${cutoff} OR o.upload_id=ANY(${ignoredUploads}::uuid[])))
       OR (o.state='deleted' AND o.last_delete_at<=${cutoff}::timestamptz - interval '24 hours'))
-    AND o.writer_until<=statement_timestamp()
+    AND o.writer_until<=statement_timestamp() AND (o.claim_until IS NULL OR o.claim_until<=statement_timestamp())
     AND NOT EXISTS (SELECT 1 FROM harniqo.workbench_uploads u WHERE
       (u.organization_id,u.project_id,u.principal_id,u.object_key)=(o.organization_id,o.project_id,o.principal_id,o.object_key)
       AND u.state<>'expired' AND NOT u.id=ANY(${ignoredUploads}::uuid[]))
@@ -100,7 +111,8 @@ export async function reconcileAssets(db: Kysely<unknown>, store: ObjectStore | 
   if (remaining() < 100) { result.hasMore = true; return result; }
   const candidates = await bounded(tx=>sql<{ id: string }>`SELECT o.id FROM harniqo.workbench_objects o WHERE ${eligible}
     ${afterObjectId ? sql`AND o.id>${afterObjectId}::uuid` : sql``}
-    ORDER BY o.id LIMIT ${batchSize}`.execute(tx));
+    ORDER BY ${scope ? sql`o.id` : sql`COALESCE(o.last_delete_at +
+      CASE WHEN o.state='deleted' THEN interval '24 hours' ELSE interval '0' END,o.gc_after),o.id`} LIMIT ${batchSize}`.execute(tx));
   result.hasMore ||= candidates.rows.length === batchSize;
   for (const { id } of candidates.rows) {
     if (remaining() < 100) { result.hasMore = true; break; }
