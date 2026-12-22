@@ -4,7 +4,7 @@ import {categories,labels} from './retention-settings';
 import {runDate} from './run-history';
 
 type Scope=DispositionCommand['scope'];
-type Operation='archive'|'restore';
+type Operation=Exclude<DispositionCommand['action'],'preview'>;
 type Preview={id:string;impact:DispositionImpact};
 
 function Impact({data}:{data:DispositionImpact}) {
@@ -26,7 +26,7 @@ function Impact({data}:{data:DispositionImpact}) {
       </table>
     </div>
     {effective.hold&&<p>组织或项目已暂停清理。</p>}
-    <p>轨迹按任务计。关联引用、未结束工作、待结算费用和保留要求需要在清理前核对。备份按独立周期保留。这里只预览删除影响。</p>
+    <p>轨迹按任务计。关联引用、未结束工作、待结算费用和保留要求需要在清理前核对。备份按独立周期保留。</p>
     <p>归档仅调整个人任务列表。会话历史、文件和执行资源都会保留。后续新任务仍会出现在普通列表中。</p>
   </>;
 }
@@ -34,6 +34,7 @@ function Impact({data}:{data:DispositionImpact}) {
 export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:string)=>void}) {
   const [preview,setPreview]=useState<Preview>();
   const [notice,setNotice]=useState('');
+  const [deleting,setDeleting]=useState(false);
   const [exporting,setExporting]=useState(false);
   const [retry,setRetry]=useState<Operation>();
   const [busy,setBusy]=useState(false);
@@ -44,6 +45,7 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     if(lock.current) return;
     lock.current=true;
     setBusy(true);
+    setDeleting(false);
     setNotice('');
     const result=await window.harniqo.taskDisposition(runId,id,body)
       .catch(()=>({ok:false,error:'business_unavailable'} as const));
@@ -58,13 +60,15 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
       setRetry(undefined);
       setPreview(undefined);
       setNotice(result.error==='disposition_changed'?'任务或策略已变化，请重新预览。':
-        result.error==='access_denied'?'已失去任务访问权限。':'暂时无法读取或更新归档状态，请重新预览。');
+        result.error==='access_denied'?'无权查看任务或管理保留策略。':'暂时无法读取或更新任务数据，请重新预览。');
       return;
     }
     setRetry(undefined);
     if(result.committed) {
       setPreview(undefined);
-      const message=(result.committed.action==='archive'?'已归档 ':'已恢复 ')+result.committed.changed+' 条任务。当前范围已归档 '+
+      const message=result.committed.action==='delete_traces'
+        ?'已删除 '+result.committed.changed+' 条任务的执行轨迹。指令和最终回复已保留。'
+        :(result.committed.action==='archive'?'已归档 ':'已恢复 ')+result.committed.changed+' 条任务。当前范围已归档 '+
         result.archived+' 条，可在任务中心筛选「已归档」。';
       setNotice(message);
       changed(message);
@@ -97,12 +101,14 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     }
   }
   function confirm(action:Operation) {
-    if(preview) void submit(preview.id,{action,scope:preview.impact.scope,confirmation:preview.impact.confirmation});
+    if(!preview) return;
+    const confirmation=action==='delete_traces'?preview.impact.trace_confirmation:preview.impact.confirmation;
+    if(confirmation) void submit(preview.id,{action,scope:preview.impact.scope,confirmation});
   }
   return <section className="project-budget retention" aria-label="任务数据管理">
     <div className="workbench-heading">
-      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('run')}>任务数据 · 导出与归档</button>
-      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('session')}>会话数据 · 导出与归档</button>
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('run')}>任务数据 · 导出、归档与清理</button>
+      <button type="button" disabled={busy||!!retry} onClick={()=>inspect('session')}>会话数据 · 导出、归档与清理</button>
     </div>
     {busy&&<p role="status">{exporting?'正在导出并校验数据包…':'正在核对任务数据…'}</p>}
     {notice&&<p role="status" style={{overflowWrap:"anywhere"}}>{notice}</p>}
@@ -118,6 +124,19 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
           确认归档 {data.runs-data.archived} 条任务</button>}
         {!!data.archived&&<button type="button" disabled={busy} onClick={()=>confirm('restore')}>恢复 {data.archived} 条任务</button>}
       </>}
+      {!data.trace_confirmation&&data.categories.traces.total>0&&<p>暂不能删除轨迹。需要保留管理权限、所有轨迹到期、
+        工作区执行和结算完成、事件和最终回复完整，且无暂停要求或关联报告。</p>}
+      {data.trace_confirmation&&!retry&&<>
+        <h4>清理到期轨迹</h4>
+        <p>仅删除{data.scope==='session'?'本会话':'当前任务'}中 {data.categories.traces.total} 条任务的事件和原生日志。
+          指令、最终回复、文件和审批记录保留。已导出的副本和独立备份不受影响。</p>
+        {deleting?<div role="group" aria-label="确认删除轨迹">
+          <p>删除后无法在客户端回放这些事件，此操作不可撤销。</p>
+          <button type="button" disabled={busy} onClick={()=>setDeleting(false)}>取消删除</button>
+          <button type="button" disabled={busy} onClick={()=>confirm('delete_traces')}>确认删除 {data.categories.traces.total} 条任务的轨迹</button>
+        </div>:<button type="button" disabled={busy} onClick={()=>setDeleting(true)}>删除到期轨迹…</button>}
+      </>}
+      {retry==='delete_traces'&&<p>将重试已确认的轨迹删除请求，范围不变。</p>}
       <button type="button" disabled={busy} onClick={()=>{setPreview(undefined);setRetry(undefined);setNotice('');}}>关闭预览</button>
     </>}
   </section>;

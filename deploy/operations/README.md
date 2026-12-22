@@ -27,6 +27,12 @@ systemctl enable --now harniqo-operations.timer
 Environment=HARNIQO_GC_MODE=apply
 ```
 
+## 到期轨迹清理
+
+迁移 113 后，原有文件回收配置仍只允许回收文件。自动清理执行轨迹需要站点另行启用。先复核历史保留设置和暂停要求，再在同一服务的 [Service] 段同时设置 `Environment=HARNIQO_GC_MODE=apply` 和 `Environment=HARNIQO_TRACE_RETENTION=apply`。要单独关闭轨迹清理，把后者改为 `Environment=HARNIQO_TRACE_RETENTION=inspect`。重载后查看下一轮报告。项目内的手动删除使用单独的保留管理授权。
+
+每轮按任务 ID 检查至多 25 条终态任务。预览不推进游标，实际执行推进游标，到末尾后下轮从头开始。报告中 trace_enabled、trace_candidates 和 trace_deleted 分别表示开关、本轮符合条件和本轮已删除轨迹的任务数。候选数仅反映本轮扫描范围。遇到超时或事务冲突，本轮轨迹清理和游标修改一起回滚。文件回收另行提交。
+
 ## 告警与处置
 
 将 harniqo.prom 交给本地 textfile collector，监控抓取 job 命名为 harniqo-operations。用 `promtool check rules deploy/operations/alerts.yml` 检查并加载[规则](alerts.yml)，由运营方配置告警路由和独立的采集目标缺失监控。报告以临时文件逐个原子替换。作业错误时检查 systemd 状态及最后成功时间，超过五分钟的旧页面不能代表当前状态。

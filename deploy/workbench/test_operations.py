@@ -71,7 +71,9 @@ try {
   await owner.query("UPDATE harniqo.workbench_objects SET writer_until=now()-interval '1 minute' WHERE upload_id<>$1",[writing.id]);
   files.set(keep.key,Buffer.from('same-size'));
   files.delete(writing.key);
-  const preview=await operate(db,store,false);
+  const preview=await operate(db,store,false,true);
+  assert.equal(preview.trace_enabled,0);
+  assert.equal(preview.trace_deleted,0);
   assert.equal(preview.checked,3);
   assert.equal(preview.missing,1);
   assert.equal(preview.corrupt,1);
@@ -84,6 +86,7 @@ try {
   const age=()=>owner.query("UPDATE harniqo.object_inspections SET checked_at=now()-interval '6 minutes'");
   await age();offline=true;
   const failed=await operate(db,store,true);
+  assert.equal(failed.trace_enabled,0);
   assert.equal(failed.checked,2);
   assert.equal(failed.unavailable,2);
   assert.equal(failed.corrupt,1);
@@ -106,7 +109,9 @@ try {
   assert.equal(recovered.corrupt+recovered.missing+recovered.unavailable,0);
   assert.equal(recovered.deleted,1);
   assert.equal(recovered.deletion_pending,0);
-  const repeat=await operate(db,store,true);
+  const repeat=await operate(db,store,true,true);
+  assert.equal(repeat.trace_enabled,1);
+  assert.equal(repeat.trace_deleted,0);
   assert.equal(repeat.checked+repeat.deleted,0);
   assert.equal(repeat.writers,1);
   assert.equal(repeat.reserved,1);

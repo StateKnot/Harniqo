@@ -17,6 +17,7 @@ const gauges = {
   reserved:'未结算运行预留',billing_pending:'运行待账单',grading_pending:'评分待账单',
   checked:'本轮检查文件',missing:'文件缺失',corrupt:'文件内容不符',unavailable:'读取未确认',overdue:'文件巡检逾期',
   candidates:'本轮回收候选',expired:'本轮过期上传',deleted:'本轮删除确认',failed_deletes:'本轮删除失败',
+  trace_enabled:'启用轨迹自动清理',trace_candidates:'本轮可清理轨迹的任务',trace_deleted:'本轮已清理轨迹的任务',
   deletion_pending:'删除待确认',backlog:'回收可能有积压',apply:'启用自动回收',
 };
 type Key=keyof typeof gauges;
@@ -75,7 +76,7 @@ if (import.meta.main) {
     pool.on('error',()=>{process.exitCode=1;});
     db=new Kysely({dialect:new PostgresDialect({pool})});
     store=await loadS3ObjectStore(assets);
-    const alerts=await publish(output,await operate(db,store,mode==='apply'));
+    const alerts=await publish(output,await operate(db,store,mode==='apply',process.env.HARNIQO_TRACE_RETENTION==='apply'));
     if (alerts.length) console.warn('Harniqo operations alerts',alerts.join(','));
   } catch {
     console.error('Harniqo operations failed. Check service credentials, database release, storage and output directory.');

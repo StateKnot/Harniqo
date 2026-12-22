@@ -42,6 +42,7 @@ import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {Kysely,PostgresDialect} from 'kysely';
 import Fastify from 'fastify';
+import {pruneRunEvents} from './workbench-retention.ts';
 import {registerWorkbench} from './workbench-routes.ts';
 const dir=process.argv[1], read=file=>readFileSync(dir+'/'+file,'utf8').trim();
 const {organizationId:org,projectId:pid,principalId:actor}=JSON.parse(read('profile.json'));
@@ -172,6 +173,49 @@ try {
   const undone=await request({...restore,scope:'session',confirmation:partial.confirmation},200,undoKey,url(past.id));
   assert.equal(undone.committed.changed,1);
   assert.equal(undone.archived,0);
+
+  const ownerDb=new Kysely({dialect:new PostgresDialect({pool:owner})});
+  const scope={organizationId:org,projectId:pid,principalId:actor};
+  const prune=()=>pruneRunEvents(ownerDb,scope,{retentionDays:1,apply:true});
+  const expire=async apply=>(await owner.query('SELECT harniqo.expire_traces($1) AS n',[apply])).rows[0].n;
+  const seed=async(seq)=>owner.query(`INSERT INTO harniqo.run_events
+    (organization_id,project_id,principal_id,event_id,run_id,seq,persisted_at,platform)
+    SELECT organization_id,project_id,principal_id,gen_random_uuid(),id,$1::bigint,ended_at,
+      CASE WHEN $1=1 THEN '{"type":"run.status_changed","payload":{"state":"accepted","run_revision":1}}'::jsonb
+      ELSE '{"type":"run.status_changed","payload":{"state":"failed","run_revision":2}}'::jsonb END
+    FROM harniqo.runs WHERE ended_at IS NOT NULL AND events_pruned_through=0 ON CONFLICT DO NOTHING`,[seq]);
+  await seed(1);
+  assert.equal(await expire(true),0);
+  assert.equal((await request(preview,200,randomUUID(),url(past.id))).trace_confirmation,undefined);
+  await seed(2);
+  await assert.rejects(control.query('SELECT harniqo.expire_traces(true)'),{code:'42501'});
+  await assert.rejects(control.query('SELECT harniqo.remove_trace_ranges(NULL)'),{code:'42501'});
+  assert.equal(await expire(false),2);
+  const purgeKey=randomUUID(),purgePreview=await request(preview,200,purgeKey,url(past.id));
+  assert.equal(purgePreview.categories.traces.total,2);
+  assert.ok(purgePreview.trace_confirmation);
+  const purge={...preview,action:'delete_traces',confirmation:purgePreview.trace_confirmation};
+  await request({...purge,confirmation:purgePreview.confirmation},409,purgeKey,url(past.id));
+  await request({...purge,scope:'run'},409,purgeKey,url(past.id));
+  await request(purge,409,randomUUID(),url(past.id));
+  await grant('revoke',pid);
+  await request(purge,403,purgeKey,url(past.id));
+  assert.equal((await request(preview,200,randomUUID(),url(past.id))).trace_confirmation,undefined);
+  await grant('grant',pid);
+  const reviewOne=randomUUID();
+  const oneRun=await request({...preview,scope:'run'},200,reviewOne,url(past.id));
+  const deleteOne={...purge,scope:'run',confirmation:oneRun.trace_confirmation};
+  const receipts=await Promise.all([1,2].map(()=>request(deleteOne,200,reviewOne,url(past.id))));
+  for(const r of receipts) {
+    assert.deepEqual(r.committed,{action:'delete_traces',changed:1});
+    assert.equal(r.categories.traces.total,0);
+  }
+  await request(purge,409,purgeKey,url(past.id));
+  await request({...deleteOne,scope:'session'},409,reviewOne,url(past.id));
+  const afterPurge=(await owner.query('SELECT prompt,output_text,events_pruned_through FROM harniqo.runs WHERE id=$1',[past.id])).rows[0];
+  assert.deepEqual(afterPurge,{prompt:'past',output_text:'',events_pruned_through:'2'});
+  assert.equal(await expire(false),1);
+  assert.equal((await owner.query('SELECT * FROM harniqo.trace_removals')).rowCount,1);
   const policyKey=randomUUID();
   const beforePolicy=await request(preview,200,policyKey,url(past.id));
   await grant('grant','organization');
@@ -187,6 +231,10 @@ try {
   await request({...archive,confirmation:beforePolicy.confirmation},409,policyKey,url(past.id));
   const held=await request(preview,200,randomUUID(),url(past.id));
   assert.equal(held.effective.hold,true);
+  assert.equal(held.trace_confirmation,undefined);
+  await request({...purge,confirmation:beforePolicy.trace_confirmation},409,policyKey,url(past.id));
+  assert.equal(await expire(true),0);
+  assert.equal((await prune()).prunedRuns,0);
   assert.equal(held.categories.history.within_retention,2);
   await assert.rejects(control.query('SELECT * FROM harniqo.task_archives'),{code:'42501'});
   assert.equal(committed.organization.revision,1);
@@ -202,6 +250,35 @@ try {
   await request(confirmed,403,key);
   assert.equal((await request()).can_manage_project,false);
   assert.equal((await owner.query('SELECT * FROM harniqo.retention_history')).rowCount,2);
+  await request(deleteOne,403,reviewOne,url(past.id));
+  await grant('grant','organization');
+  const resume={...floor,hold:false,organization_revision:1};
+  const resumeKey=randomUUID(),resuming=await request(resume,200,resumeKey);
+  await request({...resume,confirmation:resuming.preview.confirmation},200,resumeKey);
+  assert.equal(await expire(true),1);
+  assert.equal(await expire(true),0);
+  assert.equal((await owner.query('SELECT * FROM harniqo.trace_removals')).rowCount,2);
+  await owner.query(`INSERT INTO harniqo.runs(organization_id,project_id,principal_id,id,session_id,workspace_id,
+    deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,
+    required_capabilities,prompt,state,revision,last_seq,accepted_at,ended_at,output_text)
+    SELECT organization_id,project_id,principal_id,gen_random_uuid(),session_id,workspace_id,deployment_revision_id,
+      configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,required_capabilities,
+      'expired','failed',2,2,now()-interval '8 days',now()-interval '7 days','retained'
+      FROM harniqo.runs CROSS JOIN generate_series(1,2) WHERE id=$1`,[past.id]);
+  await seed(1);
+  await seed(2);
+  const groupKey=randomUUID(),group=await request(preview,200,groupKey,url(past.id));
+  assert.equal(group.categories.traces.total,2);
+  const firstPage=await pruneRunEvents(ownerDb,scope,{retentionDays:1,maxEvents:1,apply:true});
+  assert.equal(firstPage.prunedEvents,1);
+  await request({...purge,confirmation:group.trace_confirmation},409,groupKey,url(past.id));
+  const revised=await request(preview,200,groupKey,url(past.id));
+  const receipt=await request({...purge,confirmation:revised.trace_confirmation},200,groupKey,url(past.id));
+  assert.deepEqual(receipt.committed,{action:'delete_traces',changed:2});
+  assert.equal(receipt.categories.traces.total,0);
+  assert.equal((await owner.query("SELECT * FROM harniqo.runs WHERE output_text='retained' AND events_pruned_through=2")).rowCount,2);
+  assert.equal((await owner.query('SELECT * FROM harniqo.run_events WHERE run_id=$1',[live.id])).rowCount>0,true);
+  console.log('Trace purge: gap, distinct consent, scope, replay, revocation, hold, owner dry run and scheduled expiry passed');
   await assert.rejects(owner.query('DELETE FROM harniqo.retention_history'),/immutable_spend_record/);
   await owner.query('UPDATE harniqo.project_memberships SET can_read=false,can_submit=false,can_approve=false');
   await request(undefined,403);

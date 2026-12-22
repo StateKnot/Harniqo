@@ -17020,7 +17020,8 @@
               "type": "string",
               "enum": [
                 "archive",
-                "restore"
+                "restore",
+                "delete_traces"
               ]
             },
             "confirmation": {
@@ -17132,7 +17133,8 @@
                   "type": "string",
                   "enum": [
                     "archive",
-                    "restore"
+                    "restore",
+                    "delete_traces"
                   ]
                 },
                 "changed": {
@@ -17221,6 +17223,12 @@
               "$ref": "#/$defs/DispositionCount"
             }
           }
+        },
+        "trace_confirmation": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
         }
       }
     },

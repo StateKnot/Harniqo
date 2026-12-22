@@ -383,6 +383,8 @@ POST /v1/organizations/{organization_id}/projects/{project_id}/runs/{run_id}/dis
 
 Use the same key, scope, returned confirmation and action archive or restore. Mismatches require a fresh preview. The digest covers membership of the selected set, run and archive revisions, policy revisions and forecast. On success committed describes that command, while counts describe current state even on replay. A receipt cannot be used to confirm a new change. Replaying an earlier receipt does not undo later changes. Neither action erases content or changes the session's ability to accept new runs.
 
+The optional trace_confirmation in a preview binds the deletion action to the reviewed event sequence ranges and the ordinary confirmation. Send action delete_traces with that distinct value in confirmation, the same scope and Idempotency-Key. This requires personal ownership and effective project retention administration. The whole selection must be eligible. Conflicts require a new preview. On success committed.changed counts runs that lost replay events. Retrying a committed request checks authorization and returns the original count with current inventory. Deletion does not include output projections, files or backups. Update desktop and control plane together for this schema extension.
+
 Both task listing and search accept filter archived. Other filters, the unread total and ordinary outcome notifications exclude archived tasks. Outstanding approval and clarification alerts retain their independent access checks. A restored task keeps its previous read state.
 
 ## Task data export

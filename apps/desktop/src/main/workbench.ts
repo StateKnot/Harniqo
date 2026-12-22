@@ -2780,9 +2780,13 @@ export class DesktopWorkbench {
       if(body.action==='preview') this.dispositionPreviews.delete(runId);
       else {
         const p=preview?.impact;
-        if(!p||preview.key!==key||p.confirmation!==body.confirmation||p.scope!==body.scope
+        const clearing=body.action==='delete_traces';
+        if(!p||preview.key!==key||(clearing?p.trace_confirmation:p.confirmation)!==body.confirmation||p.scope!==body.scope
           ||p.session_id!==target.session_id||projectPath(p)!==path
-          ||(body.action==='archive'?(p.archived===p.runs||p.active_runs||p.uncertain_runs||p.pending_writers):!p.archived))
+          ||(clearing?(p.active_runs||p.uncertain_runs||p.pending_writers||p.unsettled_runs||p.effective.hold
+            ||!p.effective.days.traces||!p.categories.traces.total||p.categories.traces.within_retention
+            ||p.categories.traces.linked||p.categories.reports.total||p.trace_confirmation===p.confirmation)
+            :body.action==='archive'?(p.archived===p.runs||p.active_runs||p.uncertain_runs||p.pending_writers):!p.archived))
           throw stale();
       }
       try {
@@ -2793,6 +2797,7 @@ export class DesktopWorkbench {
         if(!validDispositionImpact(data)||projectPath(data)!==path||data.run_id!==runId||data.session_id!==target.session_id
           ||data.scope!==body.scope||!data.runs||data.archived>data.runs||(body.scope==='run'&&data.runs!==1)
           ||data.categories.history.total!==data.runs||Object.values(data.categories).some(c=>c.linked>c.total||c.within_retention>c.total)
+          ||(body.action==='delete_traces'&&data.committed?.changed!==preview?.impact.categories.traces.total)
           ||(body.action==='preview'?data.committed!==null:data.committed?.action!==body.action||!data.committed.changed))
           throw new WorkbenchError('invalid_workbench_response');
         if(body.action==='preview') {

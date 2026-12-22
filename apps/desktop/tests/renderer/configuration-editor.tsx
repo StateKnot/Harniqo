@@ -1098,6 +1098,7 @@ async function taskCenter() {
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
+  let purged=false;
   const successor=crypto.randomUUID();
   const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
     deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
@@ -1118,18 +1119,23 @@ async function taskCenter() {
       const confirmation='c'.repeat(64);
       if(body.action==='preview') archiveKey=key;
       else {
-        if(key!==archiveKey||body.confirmation!==confirmation||blocked) throw Error('wrong archive confirmation');
-        archived=body.action==='archive';
-        if(++archiveAttempts===1) throw Error('lost receipt');
+        if(key!==archiveKey||body.confirmation!==(body.action==='delete_traces'?'b'.repeat(64):confirmation)||blocked)
+          throw Error('wrong disposition confirmation');
+        if(body.action==='delete_traces') purged=true;
+        else {
+          archived=body.action==='archive';
+          if(++archiveAttempts===1) throw Error('lost receipt');
+        }
       }
       const empty={total:0,linked:0,within_retention:0,retain_until:null};
       return {ok:true,organization_id:archiveOrg,project_id:projectId,run_id:id,session_id:second.sessionId,
+        ...(!purged&&!blocked&&body.action==='preview'?{trace_confirmation:'b'.repeat(64)}:{}),
         scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
         runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
         unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
           days:{inputs:null,history:90,traces:1,artifacts:null,reports:null,audit:30}},
         categories:{inputs:empty,history:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
-          traces:empty,artifacts:empty,reports:empty,audit:empty}};
+          traces:{...empty,total:purged?0:1},artifacts:empty,reports:empty,audit:empty}};
     },
     runDiagnostic:async request=>{
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
@@ -1177,9 +1183,9 @@ async function taskCenter() {
   await until('unavailable request points to run',()=>textIncludes(waiting.id) && textIncludes('仅显示当前账号有权处理的请求'));
   choose('旧会话任务');
   await until('read from old session',()=>textIncludes('旧会话真实结果字段') && textIncludes(priorSessionId));
-  click('会话数据 · 导出与归档');
+  click('会话数据 · 导出、归档与清理');
   await until('unresolved workspace',()=>textIncludes('暂不能归档')&&textIncludes('90 天'));
-  if(textIncludes('确认归档')||archiveAttempts||exportsRequested) throw Error('unexpected archive action');
+  if(textIncludes('删除到期轨迹')||textIncludes('确认归档')||archiveAttempts||exportsRequested) throw Error('unexpected archive action');
   if(!textIncludes('敏感业务数据')) throw Error('missing private data warning');
   click('导出会话数据包');
   await until('cancel archive picker',()=>textIncludes('已取消保存'));
@@ -1187,7 +1193,20 @@ async function taskCenter() {
   await until('archive integrity feedback',()=>textIncludes('早期轨迹已裁剪')&&textIncludes('f'.repeat(64)));
   click('导出会话数据包');
   await until('revoked preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
-  click('任务数据 · 导出与归档');
+  click('任务数据 · 导出、归档与清理');
+  await until('trace consent available',()=>textIncludes('删除到期轨迹…'));
+  click('删除到期轨迹…');
+  await until('irreversible warning',()=>textIncludes('此操作不可撤销'));
+  click('取消删除');
+  await until('cancel trace deletion',()=>!textIncludes('此操作不可撤销'));
+  if(purged) throw Error('deleted without consent');
+  click('删除到期轨迹…');
+  await until('confirm trace count',()=>textIncludes('确认删除 1 条任务的轨迹'));
+  click('确认删除 1 条任务的轨迹');
+  await until('trace receipt',()=>purged&&textIncludes('指令和最终回复已保留'));
+  choose('旧会话任务');
+  await until('reopen task',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
   await until('personal archive confirmation',()=>textIncludes('确认归档 1 条任务'));
   click('确认归档 1 条任务');
   await until('lost receipt',()=>textIncludes('重试原请求'));
@@ -1198,8 +1217,8 @@ async function taskCenter() {
   archiveFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('archived row',()=>textIncludes('旧会话任务')&&!textIncludes('报表任务'));
   choose('旧会话任务');
-  await until('archived details',()=>textIncludes('任务数据 · 导出与归档'));
-  click('任务数据 · 导出与归档');
+  await until('archived details',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
   await until('show restore',()=>textIncludes('恢复 1 条任务'));
   click('恢复 1 条任务');
   await until('restore confirmation',()=>textIncludes('已恢复 1 条任务')&&!textIncludes('旧会话任务'));

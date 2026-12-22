@@ -94,7 +94,7 @@ async function snapshot(db: DB) {
 }
 
 // One physical connection for the entire cycle, no transaction across S3.
-export async function operate(db: DB, store: ObjectStore, apply: boolean) {
+export async function operate(db: DB, store: ObjectStore, apply: boolean, expireTraces=false) {
   return db.connection().execute(async conn=>{
     await conn.transaction().execute(requireAssetOwner);
     const lock=sql`hashtextextended('harniqo-site-maintenance',0)`;
@@ -103,7 +103,10 @@ export async function operate(db: DB, store: ObjectStore, apply: boolean) {
     try {
       const checked=await inspect(conn,store);
       const gc=await sweepSite(conn,store,apply);
-      return {...await snapshot(conn), checked, apply:Number(apply), expired:gc.expiredUploads,
+      const clear=apply&&expireTraces;
+      const {rows}=await sql<{n:number}>`SELECT harniqo.expire_traces(${clear}) AS n`.execute(conn);
+      return {...await snapshot(conn), checked, trace_enabled:Number(clear),
+        trace_candidates:rows[0]!.n, trace_deleted:clear?rows[0]!.n:0, apply:Number(apply), expired:gc.expiredUploads,
         candidates:gc.eligibleObjects, deleted:gc.deletedObjects, failed_deletes:gc.failedDeletes, backlog:Number(gc.hasMore)};
     } finally {
       await sql`SELECT pg_advisory_unlock(${lock})`.execute(conn);

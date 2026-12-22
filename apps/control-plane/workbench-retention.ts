@@ -25,19 +25,29 @@ export async function pruneRunEvents(db: Kysely<unknown>, scope: ProjectPrincipa
       JOIN pg_roles p ON p.rolname = current_user
       WHERE n.nspname = 'harniqo' AND c.relname = 'runs'`.execute(tx);
     if (role.rows[0]?.allowed !== true) throw new Error('retention_owner_required');
+    // Pre-policy standalone installations use migration 008. On a managed
+    // site the operator limit can only extend the effective retention.
+    const managed=(await sql<{ok:boolean}>`SELECT to_regclass('harniqo.retention_history') IS NOT NULL AS ok`.execute(tx)).rows[0]!.ok;
+    if(managed) await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${scope.organizationId}::text,110))`.execute(tx);
     const { rows } = await sql<{ id: string; last_seq: string; events_pruned_through: string; output_text: string | null }>`
       SELECT id, last_seq, events_pruned_through, output_text FROM harniqo.runs
       WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
         AND principal_id = ${scope.principalId} AND ended_at <= statement_timestamp() - ${retentionDays} * interval '1 day'
         AND state IN ('succeeded', 'failed', 'cancelled') AND events_pruned_through < last_seq
         ${after ? sql`AND id > ${after}::uuid` : sql``}
-      ORDER BY id LIMIT ${maxRuns} FOR UPDATE SKIP LOCKED`.execute(tx);
+      ORDER BY id LIMIT ${maxRuns} ${managed ? sql`` : sql`FOR UPDATE SKIP LOCKED`}`.execute(tx);
     const result = { apply, examined: 0, backfilled: 0, prunedRuns: 0, prunedEvents: 0, skipped: 0,
       nextAfter: after ?? null as string | null, hasMore: rows.length === maxRuns };
     const skip = (id: string) => { result.skipped++; result.nextAfter = id; };
     for (const run of rows) {
       if (result.prunedEvents >= maxEvents) { result.hasMore = true; break; }
       result.examined++;
+      if(managed && apply) {
+        const current=await sql<{id:string}>`SELECT id FROM harniqo.runs WHERE id=${run.id} AND
+          pg_try_advisory_xact_lock(hashtextextended(session_id::text,111)) AND
+          events_pruned_through=${run.events_pruned_through} AND last_seq=${run.last_seq}`.execute(tx);
+        if(!current.rows.length) { skip(run.id); continue; }
+      }
       const last = Number(run.last_seq);
       const floor = Number(run.events_pruned_through);
       let output = run.output_text;
@@ -66,7 +76,11 @@ export async function pruneRunEvents(db: Kysely<unknown>, scope: ProjectPrincipa
         if (apply) await sql`UPDATE harniqo.runs SET output_text = ${output} WHERE id = ${run.id}`.execute(tx);
       }
       const through = Math.min(last, floor + maxEvents - result.prunedEvents);
-      if (apply) {
+      if(managed) {
+        const plan=await sql<{ready:boolean}>`SELECT harniqo.trace_plan(${run.id},false,${apply}) IS NOT NULL AS ready`.execute(tx);
+        if(!plan.rows[0]?.ready) { skip(run.id); continue; }
+        if(apply) await sql`SELECT harniqo.remove_trace_ranges(${JSON.stringify([[run.id,floor,through]])}::jsonb)`.execute(tx);
+      } else if (apply) {
         const removed = await sql`DELETE FROM harniqo.run_events
           WHERE organization_id = ${scope.organizationId} AND project_id = ${scope.projectId}
             AND principal_id = ${scope.principalId} AND run_id = ${run.id}

@@ -7264,7 +7264,7 @@
         "operationId": "previewOrChangeRunArchive",
         "responses": {
           "200": {
-            "description": "Run or session impact and current personal task archive state. No physical erasure.",
+            "description": "Run or session impact, archive state and confirmed deletion of expired replay events.",
             "content": {
               "application/json": {
                 "schema": {

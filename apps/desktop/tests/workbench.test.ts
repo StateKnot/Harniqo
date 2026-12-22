@@ -1389,6 +1389,8 @@ test('personal task archive requires the reviewed session and key, retries uncer
     calls++;
     if(revoked) return new Response(null,{status:403});
     if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
+    if(JSON.parse(String(init?.body)).action==='delete_traces')
+      return Response.json({...data,categories:{...data.categories,traces:empty},committed:{action:'delete_traces',changed:1}});
     if(++commits===1) throw Error('lost');
     return Response.json({...data,archived:2,committed:{action:'archive',changed:2}});
   },build);
@@ -1404,6 +1406,18 @@ test('personal task archive requires the reviewed session and key, retries uncer
   assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
   assert.ok((await client.taskDisposition(run,key,archive)).ok);
   assert.equal(commits,2);
+  const trace={scope:'session',action:'delete_traces',confirmation:'d'.repeat(64)};
+  Object.assign(data,{trace_confirmation:trace.confirmation});
+  Object.assign(data.effective.days,{traces:1});
+  data.categories.traces={...empty,total:1};
+  data.unsettled_runs=1;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
+  data.unsettled_runs=0;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...trace,confirmation})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,trace)).ok);
+  assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
   data.session_id=otherSession;
   assert.deepEqual(await client.taskDisposition(run,key,preview),{ok:false,error:'invalid_workbench_response'});
   data.session_id=firstSession;
