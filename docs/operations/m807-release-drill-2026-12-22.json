@@ -1,0 +1,20 @@
+{
+  "task": "M8-07",
+  "source": "c70394c58b5f69c1048457ca63322228d8b89b0d",
+  "phase": "development",
+  "parent_status": "TODO",
+  "delivered": "[发布清单和最终验收模板](../operations/RELEASE-DRILL.md)覆盖灰度、撤回、回退、恢复、事故处置和交接。[回读工具](../../scripts/release/drill.mjs)核对已批准计划摘要、源码、四个桌面目标和三类离线包。",
+  "checks": [
+    "macOS 与 Linux 独立源码还原目录各通过 5 项合成回读测试，含替换身份镜像拒绝路径。",
+    "桌面主进程类型检查和 14 项更新、安装冒烟相关回归通过。"
+  ],
+  "private_report_sha256": {
+    "m807-desktop.log": "f2574e7662739b526c7fb85c8c447614515544726edae40b4ec474b60aaf0bff",
+    "m807-drill.log": "9dc3e6e04a0a60662aa144f04267ae31fbfa27640affc88bd9bfba089929ba39",
+    "m807-source.log": "760577762558f74280bee99b1cdba9b64c991ef64519066c86bdaf76f79ce08c",
+    "m807-src-restore.log": "78e7a6873fef7545838bf2973be85db770e0359d9357fe84c9d0e9232ca6988b"
+  },
+  "remaining": [
+    "M6、M7、M8 必选项通过后使用正式签名包和真实分发渠道演练，核对原生签名、安装、回退、备份恢复和交接，完成最终验收。合成回读不授予发布资格。"
+  ]
+}
