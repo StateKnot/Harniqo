@@ -264,6 +264,17 @@ NODE_EXTRA_CA_CERTS=/etc/harniqo-private/trust.pem \
 
 退出码为零时将 `verifiedFiles.inputs`、`artifacts` 和十进制字节总数 `bytes` 与恢复点清单及已确认的清理范围核对。空清单也须核对。登记不匹配、对象缺失、字节损坏或访问失败均会终止并返回非零。保持隔离，核对备份配对、保留清单、存储端点和权限，修复后完整重跑。此检查不覆盖未发布的上传、存储历史版本或工作区盘。
 
+### 非生产演练：按原任务取回文件
+
+在仓库根目录运行。需要 Node 24、已安装的工作区依赖、Python 3.12、[运行矩阵](../../.github/workflows/runtime-matrix.yml)中的 Harbor 虚拟环境、Docker Compose 和 [bundle.py](bundle.py) 锁定的 PostgreSQL、SeaweedFS 镜像。预留回环端口 10092、10095 及工作台集成用例端口和测试子网 192.0.2.216/29。无需站点配置、真实用户或模型密钥。
+
+```bash
+mkdir -p .state
+HARNIQO_TEST_HARBOR_PYTHON=/absolute/path/to/harbor/bin/python python3.12 -B deploy/private/test_file_recovery.py
+```
+
+演练通过工作台 HTTPS 接口上传文件，在受控执行器返回产物后中断 Worker，恢复并核对单次写入。所有业务写者退出后，采集对象冷卷与 PostgreSQL 物理备份，删除临时源服务和原卷，在两个新卷上校验。成功时输出输入与产物数量、字节数、原快照及尝试归属、跨账号拒绝和内容比对结果。脚本仅清理本次临时项目及新建卷。此用例不涉及独立备份介质、身份切换或真实工作区，仍需执行下文的全站演练。
+
 ## 恢复执行端和成员工作区
 
 1. 在新执行机按[执行节点配置](execution.md)核验相同版本的基础镜像和适配器。控制机重新批准预备目标，使用新 epoch 申请一次性票据。使用新 Runner ID、已启用的 generation、新 Broker 密钥和新数据库凭据重建节点。依次完成 Runner 注册、预备主机登记、网关授权和评分槽登记。禁止复用旧票据、资源标识或 VM 写盘。

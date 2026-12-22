@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
-import { createServer as createS3Fixture } from 'node:http';
+import { createServer as createS3Fixture, request as forward } from 'node:http';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { test } from 'node:test';
@@ -63,8 +63,16 @@ async function removeDisposableRuntime(directory: string): Promise<void> {
   await rm(directory, { force: true, recursive: true });
 }
 
-test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: 120_000 }, async () => {
+const recoveryRoot = process.env.HARNIQO_TEST_STORAGE_POINT;
+test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
+  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: 120_000 }, async () => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
+  if (recoveryRoot) {
+    assert.ok(!liveCredentials && isAbsolute(recoveryRoot));
+    assert.equal(adminUrl.port,'10092');
+    const root = await lstat(recoveryRoot);
+    assert.ok(root.isDirectory() && !(root.mode & 0o077) && root.uid===process.getuid?.());
+  }
   assert.equal(adminUrl.protocol, 'postgresql:');
   assert.equal(adminUrl.hostname, host);
   assert.equal(adminUrl.pathname, '/harniqo_workbench_route_test');
@@ -128,6 +136,8 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
   const workspaceDirectory = join(temp, 'file-workspace');
   const objectData = new Map<string, Buffer>();
   let artifactPuts=0;
+  let inputFileId: string | undefined;
+  let artifactId: string | undefined;
   let artifactWritten: (() => void) | undefined;
   const artifactPutPending = new Promise<void>(resolve => { artifactWritten = resolve; });
   let writerStopped = false;
@@ -253,9 +263,35 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     await assert.rejects(loadWorkbench(discovery, configPath, urlPath), /invalid_workbench_database_options/u);
     await writeFile(urlPath, runtimeUrl.href);
     if (!liveCredentials) {
+      const real = recoveryRoot ? JSON.parse(await readFile(join(recoveryRoot,'assets.json'),'utf8')) : undefined;
+      if (recoveryRoot) {
+        assert.equal(real.endpoint,'http://127.0.0.1:10095');
+        assert.equal(real.bucket,'harniqo-test');
+      }
       storage = createS3Fixture(async (request, response) => {
         if (!request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) { response.writeHead(403).end(); return; }
         const path = new URL(request.url!, 'http://127.0.0.1:10089').pathname;
+        if (real) {
+          // Keep the signed Host and all object bytes intact. Withhold the first
+          // artifact ACK only after the real service has accepted that PUT.
+          const artifactPut = request.method==='PUT' &&
+            request.headers['x-amz-content-sha256']===createHash('sha256').update(outputBytes).digest('hex');
+          const withhold = artifactPut && ++artifactPuts===1;
+          const upstream = forward({host,port:10095,method:request.method,path:request.url,headers:request.headers}, result=>{
+            result.once('error',()=>response.destroy());
+            if (withhold && result.statusCode===200) {
+              result.once('end',()=>artifactWritten!());
+              result.resume();
+              return;
+            }
+            response.writeHead(result.statusCode!,result.headers);
+            result.pipe(response);
+          });
+          upstream.once('error',()=>response.destroy());
+          request.once('aborted',()=>upstream.destroy());
+          request.pipe(upstream);
+          return;
+        }
         if (request.method === 'PUT') {
           if (objectData.has(path)) { response.writeHead(412).end(); return; }
           const chunks: Buffer[] = [];
@@ -277,8 +313,9 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
         else response.writeHead(404, {'content-type':'application/xml'}).end('<Error><Code>NoSuchKey</Code></Error>');
       });
       await new Promise<void>(resolve => storage!.listen(10089,host,resolve));
-      await writeFile(assetsFile, JSON.stringify({endpoint:'http://127.0.0.1:10089',region:'us-east-1',bucket:'harniqo-test',
-        accessKeyId:'fixture-access',secretAccessKey:'fixture-secret-for-local-test-only'}), {mode:0o600});
+      await writeFile(assetsFile, JSON.stringify({region:'us-east-1',bucket:'harniqo-test',
+        accessKeyId:'fixture-access',secretAccessKey:'fixture-secret-for-local-test-only', ...real,
+        endpoint:'http://127.0.0.1:10089'}), {mode:0o600});
       process.env.HARNIQO_ASSETS_FILE=assetsFile;
       await mkdir(workspaceDirectory,{mode:0o700});
     }
@@ -599,6 +636,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       assert.equal((await transfer(bearer,inputBytes)).status,204);
       const ready=await http(complete,bearer,proof);assert.equal(ready.status,200);
       const file=(await ready.json() as {file:{file_object_id:string}}).file;
+      inputFileId=file.file_object_id;
       const snapshotKey=randomUUID();
       const snapshotRequest={upload_ids:[file.file_object_id]};
       const frozen=await http(projectPath+'/input-snapshots',bearer,snapshotRequest,snapshotKey);assert.equal(frozen.status,201);
@@ -1219,6 +1257,7 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
       const artifactsResponse=await http(runPath(receipt.run_id)+'/artifacts',bearer);assert.equal(artifactsResponse.status,200);
       const {artifacts}=await artifactsResponse.json() as {artifacts:{id:string;owner:{kind:string;run_id:string;attempt_id:string};file:{sha256:string}}[]};
       assert.equal(artifacts.length,1);assert.equal(artifacts[0]!.owner.kind,'agent_attempt');
+      artifactId=artifacts[0]!.id;
       assert.equal(artifactPuts,1,'hard exit and publication rollback must reuse the original artifact object');
       assert.equal(artifacts[0]!.owner.attempt_id,recoveredAttemptId);
       assert.equal(authorizeCallsAfterExpiry,0,'recovery must not allocate or renew execution authorization');
@@ -1271,6 +1310,16 @@ test('HTTPS workbench authenticates a JWT and accepts an authorized Run with its
     workerProcess = undefined;
     await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId,runId:receipt.run_id,
       harness:'hermes',state:'succeeded',releaseId:release.id});
+    if (recoveryRoot) {
+      // Stop at the first completed task, before later suites synthesize objects.
+      await writeFile(join(recoveryRoot,'expected.json'),JSON.stringify({
+        owner:ownerUrl.href, control:runtimeUrl.href, scope:{organizationId,projectId,principalId},
+        otherPrincipalId, run:receipt.run_id, attempt:recoveredAttemptId, snapshot:submission.input_snapshot_id,
+        inputFileId, artifactId,
+        input:inputBytes.toString('base64'), output:outputBytes.toString('base64'),
+      }),{mode:0o600,flag:'wx'});
+      return;
+    }
     // A late stop is an audited no-op; stale revisions cannot rewrite a terminal result.
     const lateStopKey = randomUUID();
     const lateStop = { reason: 'user_requested', expected_run_revision: 1 };
