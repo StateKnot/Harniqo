@@ -1,3 +1,4 @@
+import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
 import { VerificationFile } from './verification-file';
@@ -152,7 +153,8 @@ const gradeReasons=new Map([
 function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentManifest['tasks'][number];
   archive:{id:string;projectId:string;denied:()=>void}}) {
   const {run_id,attempt_id,retry,state,issue,verification:v}=item;
-  return <td>{states[state]}
+  return <td tabIndex={-1}>{states[state]}
+    <PendingLink run={run_id} state={state} attempt={attempt_id} label="查看试验待办"/>
     {item.review_count && <div>已人审 {item.review_count} 次</div>}
     {v?<details>
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>

@@ -1,3 +1,4 @@
+import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect, useRef, useState } from 'react';
 import { ComparisonReuse } from './comparison-reuse';
@@ -244,9 +245,10 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
         onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
     </>}
     {progress && progress.items.length>0 && <div className="comparison-grid">
-      {progress.items.map((item,i)=><article key={item.root_id} hidden={!!expanded && expanded!==item.root_id}
+      {progress.items.map((item,i)=><article key={item.root_id} tabIndex={-1} hidden={!!expanded && expanded!==item.root_id}
         className={expanded===item.root_id?'comparison-expanded':''}>
         <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
+        <PendingLink run={item.run_id} state={item.state} attempt={item.attempt_id} label="查看候选待办"/>
         {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
         {analysis?.metrics[i]?.run_id===item.run_id && <Measurements metric={analysis.metrics[i]!}/>}
         {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}

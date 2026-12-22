@@ -1,3 +1,4 @@
+import { PendingLink, PendingInbox } from './pending-navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { HARNESS_LABELS, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
 import { diagnostics, labels as instanceLabels } from './deployment-preparations';
@@ -139,23 +140,12 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
   const [last,setLast] = useState<number>();
   const [marking,setMarking] = useState(false);
   const [refresh,setRefresh] = useState(0);
-  const inbox = useRef<HTMLDivElement>(null);
-  const [waitingId,setWaitingId] = useState('');
-  const pending = page?.items.find(item=>item.id===waitingId && item.state.startsWith('waiting_'));
-  function showPending(task: WorkTask) {
-    const match = Array.from(inbox.current?.querySelectorAll<HTMLElement>('[data-pending-state]') ?? [])
-      .find(node => node.dataset.taskRun === task.id && node.dataset.pendingState === task.state);
-    setWaitingId(match ? '' : task.id);
-    match?.focus({preventScroll:true});
-    (match ?? inbox.current)?.scrollIntoView({block:'start'});
-  }
   const reload = () => setRefresh(n=>n+1);
   const offline = error === 'business_unavailable';
   const current = page?.items.find(item=>item.id===selected);
   useEffect(() => {
     setPage(undefined);
     setSelected('');
-    setWaitingId('');
     setNotice('');
     setLast(undefined);
   },[filter,text,pages.cursor]);
@@ -215,7 +205,7 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
       {!page && !error && <p>正在同步任务…</p>}
       {page?.items.length===0 && <p>当前条件下没有任务。</p>}
       {page && <><ul aria-label="跨会话任务">
-        {page.items.map(task=><li key={task.id}>
+        {page.items.map(task=><li key={task.id} tabIndex={-1}>
           <button type="button" aria-pressed={task.id===selected} onClick={()=>setSelected(task.id===selected?'':task.id)}>
             <strong>{task.sharedBy && '项目共享 · '}{task.unread && '未读 · '}{labels[task.state]} · {HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi></strong>
             <span><bdi>{task.promptPreview}</bdi></span>
@@ -229,14 +219,11 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
             setText(query);
           }}>查看同一会话</button>}
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
-          {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task)}>查看待办</button>}
+          <PendingLink run={task.id} state={task.state}/>
           {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}
-    <div className="task-inbox" ref={inbox}>
-      {pending && <p role="status">任务 {pending.id} 的待办未在当前页显示。请刷新或翻页查找，仅显示当前账号有权处理的请求。</p>}
-      {children}
-    </div>
+    <PendingInbox>{children}</PendingInbox>
   </section>;
 }

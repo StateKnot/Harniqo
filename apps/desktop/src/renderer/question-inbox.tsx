@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkQuestion } from '../shared/interface';
-import { PageButtons, usePages } from './directory-pages';
+import { useInboxPages } from './pending-navigation';
+import { PageButtons } from './directory-pages';
 
 const status = {
   waiting: '等待回答', accepted: '平台已接收，等待执行端确认', received: '执行端已接收回答',
@@ -10,7 +11,7 @@ const status = {
 type Draft = { text: string; selected: string[]; reason: string; key: string; deadline: number };
 
 export function QuestionInbox({ waiting }: { waiting: boolean }) {
-  const pages = usePages();
+  const {pages,search,advance,cursor} = useInboxPages('waiting_input');
   const [items, setItems] = useState<WorkQuestion[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [issue, setIssue] = useState(false);
@@ -25,8 +26,8 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     let active = true;
     let timer: number;
     async function read() {
-      const result = await window.harniqo.listQuestions(pages.cursor ?? undefined).catch(() => undefined);
-      if (!active || busy.current) return;
+      const result = await window.harniqo.listQuestions(cursor ?? undefined).catch(() => undefined);
+      if (!active || busy.current || advance(result)) return;
       setIssue(!result?.ok);
       setItems(result?.ok ? result.items : []);
       setNext(result?.ok ? result.nextCursor : null);
@@ -42,7 +43,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     }
     void read();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [pages.key, waiting, sending]);
+  }, [pages.key, waiting, sending, search]);
 
   useEffect(() => {
     if (!items.some(q => q.delivery === 'waiting')) return;
@@ -76,6 +77,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
   }
 
   if (!items.length && !waiting && !issue && !notice && !pages.cursor) return null;
+  if (search && !sending) return null;
   return <section className="tool-approvals" aria-label="运行提问">
     <div className="workbench-heading"><h3>运行提问</h3>
       <button type="button" disabled={sending} onClick={pages.reload}>刷新问题</button></div>
@@ -91,7 +93,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
         setDrafts(current => ({ ...current, [item.questionId]: updated }));
       };
       const ready = (item.multiple ? draft.selected.length > 0 : !!draft.text.trim()) && (!item.takeover || !!draft.reason.trim());
-      return <article key={item.id} tabIndex={-1} data-task-run={item.runId}
+      return <article key={item.id} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
         data-pending-state={pending && seconds > 0 ? 'waiting_input' : undefined}>
         <strong>{pending ? seconds > 0 ? '等待回答 · 剩余 ' + seconds + ' 秒' : '已过期' : status[item.delivery]}</strong>
         <p><bdi>{item.prompt}</bdi></p>

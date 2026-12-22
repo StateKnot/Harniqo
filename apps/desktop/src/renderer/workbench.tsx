@@ -1,3 +1,4 @@
+import { PendingLink, PendingNavigation } from './pending-navigation';
 import { projectDirectory, projectLabels } from '../shared/workbench-projects';
 import type { ListedDeployment } from '../shared/interface';
 import { DelegatedStop } from './delegated-stop';
@@ -702,6 +703,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       {fileError && !deployment && !hasDraft && <p role="alert">{errorMessage(fileError)}</p>}
       {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
+      <PendingNavigation key={project}>
       {directory.status === 'loaded' && projects.has(project) && <Fragment key={project}>
       <ComparisonHistory errorMessage={errorMessage}/>
       <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
@@ -841,9 +843,10 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <h4>下发指令</h4>
             <p>{run.prompt ?? selection.promptPreview}</p>
           </div>}
-          <div aria-live="polite">
+          <div aria-live="polite" tabIndex={-1}>
             {!run && !detail?.issue && <p>正在读取运行详情…</p>}
             {run && <RunProgress run={run} disconnected={detail?.issue === 'business_unavailable'} label={statusLabels[run.state]} />}
+            {run && <PendingLink run={run.id} state={run.state} attempt={run.identity?.attemptId} label="查看本次待办"/>}
             {run?.message && <p className="workbench-run-message">{run.message}</p>}
             {run?.preview && !isTerminal(run.state) && <div className="workbench-turn">
               <h4>执行中的回复</h4>
@@ -881,6 +884,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </div>}
         </section>}
       </div>}
+      </PendingNavigation>
     </section>
   );
 }

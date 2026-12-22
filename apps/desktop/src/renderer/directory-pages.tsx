@@ -8,6 +8,7 @@ export function usePages() {
     cursor, key: String(cursor) + '/' + refresh, hasPrevious: cursors.length > 1,
     next: (value: string) => setCursors(past => past.at(-1) === value ? past : [...past.slice(-31), value]),
     previous: () => setCursors(past => past.length > 1 ? past.slice(0, -1) : past),
+    locate: (path:(string|null)[]) => setCursors(path),
     first: () => setCursors([null]), reload: () => setRefresh(value => value + 1),
   };
 }

@@ -10,6 +10,9 @@ import {RetentionPanel} from '../../src/renderer/retention-settings';
 import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
+import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
+import { ToolApprovals } from '../../src/renderer/tool-approvals';
+import { QuestionInbox } from '../../src/renderer/question-inbox';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
 import {TeamPanel} from '../../src/renderer/team';
@@ -1115,9 +1118,13 @@ async function approveOutputs() {
       id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:pending.runId,attemptId:pending.attemptId,
       projectId,expiresAt:pending.expiresAt,prompt:'已回答的问题',choices:[],multiple:false,takeover:false,delivery:'received',
     }]}),
-    listApprovals: async () => ({ ok: true, nextCursor: null, items: decisions.length === 0
-      ? [{ ...pending, id:priorSessionId, summary:'上次写入', delivery:'received', decision:'deny' },
-         { ...pending, delivery: 'waiting' }]
+    listApprovals: async cursor => !cursor && !decisions.length
+      ? { ok:true, nextCursor:priorSessionId, items:[
+        { ...pending, runId:sessionId, id:runtimeId, summary:'另一条任务', delivery:'waiting' },
+        { ...pending, id:priorSessionId, summary:'上次写入', delivery:'received', decision:'deny' },
+      ] }
+      : ({ ok: true, nextCursor: null, items: decisions.length === 0
+      ? [{ ...pending, delivery: 'waiting' }]
       : decisions.length === 1 ? [{ ...pending, id: sessionId, delivery: 'waiting' }] : [
         { ...pending, id: sessionId, delivery: 'received', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
         { ...pending, id: priorSessionId, delivery: 'waiting', expiresAt: new Date(Date.now() - 5000).toISOString() },
@@ -1131,10 +1138,12 @@ async function approveOutputs() {
   };
   Object.assign(api, extra);
   tree.render(<Workbench />);
-  await until('approver without deployment', () => textIncludes('测试报告.txt') && textIncludes(pending.runId));
+  await until('approver without deployment', () => textIncludes('另一条任务') && textIncludes(pending.runId));
   click('查看全部会话任务');
   await until('pending beside prior decisions',()=>textIncludes('查看待办') && textIncludes('上次写入') && textIncludes('已回答的问题'));
   click('查看待办');
+  await until('find active approval on next page',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('测试报告.txt'));
   if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes('仅允许本次写入')) {
     throw Error('pending navigation did not focus the current approval');
   }
@@ -1594,6 +1603,9 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let asking=false;
+  let resumeLookup:(()=>void)|undefined;
+  let holdLookup=true;
   let delegate=false,delegatedReason='';
   let canReview=false;
   const reviewKeys:string[]=[];
@@ -1603,7 +1615,15 @@ async function configureComparison() {
   const id=crypto.randomUUID();
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
   let pinned=false;
+  const question={id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:run,attemptId:runtimeId,
+    projectId,expiresAt:new Date(Date.now()+60000).toISOString(),choices:[],multiple:false,takeover:false,delivery:'waiting' as const};
   const extra:Partial<DesktopInterface>={
+    listQuestions:async cursor=>{
+      if(cursor===question.id && holdLookup) await new Promise<void>(resolve=>{resumeLookup=resolve;});
+      return cursor===question.id
+        ? {ok:true,nextCursor:null,items:[{...question,prompt:'当前候选的新问题'}]}
+        : {ok:true,nextCursor:question.id,items:[{...question,id:priorSessionId,questionId:member,attemptId:sessionId,prompt:'上一次尝试的问题'}]};
+    },
     listHarnessArtifacts:async runId=>({ok:true,artifacts:[{
       id:runId,runId,name:'report.txt',attemptId:runtimeId,mediaType:'text/plain',
       sha256:plan.input_sha256,sizeBytes:12,publishedAt:new Date().toISOString(),
@@ -1677,8 +1697,8 @@ async function configureComparison() {
           else throw Error('wrong candidate');
         }
         return {ok:true,progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
-          items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
-            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':'running'})):[]}};
+          items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?null:runtimeId,issue:null,
+            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
       }
       if(action.action==='save') {
         if(!pinned || action.presetId!==runtimeId) throw Error('missing preset');
@@ -1689,9 +1709,10 @@ async function configureComparison() {
     },
   };
   Object.assign(api,extra);
-  const render=(prompt:string)=>tree.render(<ComparisonPanel target={current} targets={[current,other,
+  const render=(prompt:string)=>tree.render(<PendingNavigation><ComparisonPanel target={current} targets={[current,other,
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
-    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>);
+    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>
+    <PendingInbox><QuestionInbox waiting={false}/></PendingInbox></PendingNavigation>);
   render('task');
   await until('comparison entry',()=>textIncludes('单任务对比'));
   root.querySelector('summary')!.click();
@@ -1725,6 +1746,35 @@ async function configureComparison() {
   await until('ready to execute',()=>!!button('开始对比'));
   click('开始对比');
   await until('two independent candidates',()=>textIncludes(run) && textIncludes('等待调度') && textIncludes('执行中'));
+  asking=true;
+  click('刷新执行状态');
+  await until('waiting comparison',()=>!!button('查看候选待办')&&textIncludes('上一次尝试的问题'));
+  const answer=()=>root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')!;
+  fill(answer(),'原有草稿');
+  click('查看候选待办');
+  await until('lookup in progress',()=>!!resumeLookup && !!button('停止查找'));
+  click('停止查找');
+  await until('cancel lookup',()=>!!button('查看候选待办') && document.activeElement===button('查看候选待办')
+    && answer()?.value==='原有草稿');
+  holdLookup=false;
+  resumeLookup!();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(textIncludes('当前候选的新问题') || answer()?.value!=='原有草稿') throw Error('late page took over after cancellation');
+  click('查看候选待办');
+  await until('question for matching attempt only',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('当前候选的新问题') && !answer().value);
+  click('返回原任务');
+  await until('focus same candidate',()=>document.activeElement===button('查看候选待办'));
+  root.querySelector<HTMLButtonElement>('.task-inbox .workbench-history-pages button')!.click();
+  await until('draft survived lookup',()=>answer()?.value==='原有草稿');
+  click('查看候选待办');
+  await until('reopened current request',()=>textIncludes('当前候选的新问题') && !!button('返回原任务'));
+  asking=false;
+  click('刷新执行状态');
+  await until('candidate resumed',()=>!button('查看候选待办'));
+  click('返回原任务');
+  await until('resume in same candidate row',()=>document.activeElement?.matches('.comparison-grid article')===true
+    && document.activeElement.textContent.includes(run));
   click('取消此候选');
   await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
   click('刷新执行状态');
@@ -1847,7 +1897,15 @@ async function configureDatasets() {
   Object.assign(injected.draft,{experiment_id:fault,purpose:'reliability',injections:{runner_pre_dispatch:[1],run_cancel:[2]}});
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
+  const runForApproval=crypto.randomUUID();
   const extra:Partial<DesktopInterface>={
+    listApprovals:async()=>{
+      const trial=execution.items.find(t=>t.run_id===runForApproval);
+      return {ok:true,nextCursor:null,items:trial?.retry?[{
+        id:member,runId:runForApproval,attemptId:trial.retry.attempt_id,projectId,runtimeId,digest,
+        summary:'重试后待写入的报告',delivery:'waiting',expiresAt:new Date(Date.now()+60000).toISOString(),
+      }]:[]};
+    },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
       if(action.action==='read'&&action.id===fault) return {ok:true,experiment:{...experiment,manifest:injected}};
@@ -1907,7 +1965,7 @@ async function configureDatasets() {
         if(c.action==='start') {
           const item=execution.items.find(t=>t.ordinal>3 && t.state==='pending')!;
           const next=crypto.randomUUID();
-          Object.assign(item,{run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),state:'queued',attempt_id:next,
+          Object.assign(item,{run_id:runForApproval,session_id:crypto.randomUUID(),state:'waiting_approval',attempt_id:next,
             retry:{first_attempt_id:crypto.randomUUID(),attempt_id:next,reason:'not_dispatched',first_environment_ms:382}});
           execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
           execution.items[1]!.issue='PROVIDER_CONCURRENCY';
@@ -1967,7 +2025,8 @@ async function configureDatasets() {
     },
   };
   Object.assign(api,extra);
-  tree.render(<Datasets errorMessage={code=>code} targets={targets}/>);
+  tree.render(<PendingNavigation><Datasets errorMessage={code=>code} targets={targets}/>
+    <PendingInbox><ToolApprovals waiting={false}/></PendingInbox></PendingNavigation>);
   await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
@@ -2075,6 +2134,11 @@ async function configureDatasets() {
   await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1
     && textIncludes('已重试 1 项') && textIncludes('已确认未下发') && textIncludes('环境占用 382 毫秒')
     && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
+  click('查看试验待办');
+  await until('trial approval on retry attempt',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('重试后待写入的报告'));
+  click('返回原任务');
+  await until('return to filtered experiment',()=>document.activeElement?.textContent==='查看试验待办' && waitFilter.value==='retry');
   waitFilter.value='waiting';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
