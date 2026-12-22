@@ -70,6 +70,8 @@ def package(root, repo, bundle, info, revision, email):
     version = f"{info['version']}-{revision}"
     target = root/'opt'/NAME
     shutil.copytree(bundle,target,symlinks=True)
+    for filename, field in [('NOTICE.txt', 'noticeSha256'), ('sbom.cdx.json', 'sbomSha256')]:
+        check(sha(target/'resources'/filename) == info[field], 'unexpected distribution document')
     for file in target.rglob('*'):
         check(not file.is_symlink() and (file.is_file() or file.is_dir()), 'unexpected bundle entry')
         file.chmod(0o755 if file.is_dir() or file.stat().st_mode & 0o111 else 0o644)
@@ -162,7 +164,7 @@ if __name__=='__main__':
         result = dict(package=deb.name,sha256=sha(deb),commit=info['sourceCommit'],
                       fingerprint=args.key,inReleaseSha256=sha(repo/'InRelease'))
         result.update({field: info[field] for field in (
-            'appId', 'appName', 'version', 'sourceCommit', 'sourceDirty', 'sourceInputHash', 'platform', 'arch')})
+            'appId', 'appName', 'version', 'sourceCommit', 'sourceDirty', 'sourceInputHash', 'platform', 'arch', 'sbomSha256', 'noticeSha256')})
         result.update(packageFormat='deb', asarSha256=sha(bundle/'resources/app.asar'))
         repo.rename(out)
         print(json.dumps(result))

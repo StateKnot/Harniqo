@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { documents, verifyInventory } from './distribution.mjs';
 import format from '../src/main/update-format.js';
 
 async function digest(file) {
@@ -25,6 +26,10 @@ export function releaseIdentity(receipt, platform, arch) {
   assert.match(platform === 'darwin' ? receipt.asarHash : receipt.asarSha256, /^[a-f0-9]{64}$/);
   format.versionNumber(version);
   const identity = {appId, appName, sourceDirty, sourceCommit, sourceInputHash, version, packageFormat, platform, arch};
+  for (const key of Object.values(documents)) {
+    assert.match(receipt[key],/^[a-f0-9]{64}$/);
+    identity[key] = receipt[key];
+  }
   if (platform === 'linux') {
     assert.equal(arch, 'x64');
     assert.equal(packageFormat, 'deb');
@@ -65,6 +70,7 @@ export async function installedBuild(receiptPath, installer, executable) {
     }
     archive = path.join(path.dirname(app), 'resources', 'app.asar');
   }
+  await verifyInventory(path.dirname(archive), receipt);
   return {expected, app, evidence:await verifyFiles(receipt, installer, archive)};
 }
 

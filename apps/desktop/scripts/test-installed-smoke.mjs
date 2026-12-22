@@ -8,6 +8,7 @@ import { releaseIdentity, verifyFiles } from './installed-smoke.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const common = {appId:'org.harniqo.desktop', appName:'Harniqo', version:'1.0.0', sourceDirty:false,
+  sbomSha256:hash('components'), noticeSha256:hash('licenses'),
   sourceCommit:'a'.repeat(40), sourceInputHash:hash('inputs'), sha256:hash('package')};
 const updatePolicy = {origin:'https://example.invalid',channel:'preview',
   publicKey:generateKeyPairSync('ed25519').publicKey.export({format:'der',type:'spki'}).toString('base64')};
@@ -37,6 +38,7 @@ for (const receipt of [mac('arm64'),mac('x64'),windows,ubuntu]) {
   });
 }
 test('internal, incomplete and mismatched native receipts are denied', () => {
+  assert.throws(()=>releaseIdentity({...ubuntu,sbomSha256:undefined},'linux','x64'));
   assert.throws(()=>releaseIdentity({...windows,checkOnly:true},'win32','x64'));
   assert.throws(()=>releaseIdentity({...windows,timestampVerified:false},'win32','x64'));
   assert.throws(()=>releaseIdentity({...mac('x64'),installerSubmission:undefined},'darwin','x64'));

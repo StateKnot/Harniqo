@@ -33,6 +33,12 @@ M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两�
 | [Harbor 0.30.0](https://pypi.org/project/harbor/0.30.0/) | [Linux 执行器锁](../../apps/runner/evaluation/requirements.lock) | 2c51370f76dd17659e6a27e064362cc584e86b93111109845e6951486635e617 |
 | [AgentCompass 1.1.3](https://pypi.org/project/agentcompass/1.1.3/) | [仅开发对照](../../scripts/qualification/evaluation/candidates.lock) | e570421e2863a3f6fa01ec9ba626e700a481177bd54c6705ab8ed244b7d7a6d0 |
 
+## M8-04 桌面发行材料
+
+[生成器](../../apps/desktop/scripts/distribution.mjs)读取主进程、渲染器与预览器三个实际构建结果。按组件名和版本匹配 pnpm 锁定的 npm 归档 SHA-512，汇入包内许可与适用 NOTICE。界面构建包含 Vite 的模块预加载代码，计入 Vite 8.3.5 并保留 LICENSE.md。Electron 按目标平台和架构记录官方归档 SHA-256，原生分发另存 Electron 及 Chromium 原始声明。对应文件见[桌面说明](../../apps/desktop/README.md#distribution-materials)。
+
+清单使用 [CycloneDX 1.6](https://cyclonedx.org/schema/bom-1.6.schema.json)，归档摘要指上游压缩包。实际应用内容另由构建回执中的 app.asar、清单、声明与最终安装包摘要绑定。清单列出打包的 JS 组件和 Electron 原生发行单元。Chromium、Node 及原生随附库内部清单、源码提供义务、逐架构通知与原生签名仍须按最终发行物复核。新增许可、未匹配锁定版本或缺少许可正文会中止构建。
+
 ## 1. 当前自有交付与第三方材料
 
 | 内容 | 当前来源与处理 | 后续准入要求 |
@@ -256,7 +262,7 @@ pip/npm 包、宿主工具安装或二进制归档。未复制这些项目的实
 | pnpm | 11.5.2；[官方 registry](https://registry.npmjs.org/pnpm/11.5.2) | MIT；复用受 Node24 支持的固定工具，不随 latest 改版本 |
 | Electron | 45.2.1；[官方发行](https://github.com/electron/electron/releases/tag/v45.2.1) | MIT，Chromium/其他所带组件另有条款；使用包内 checksums 验证原生归档，保留 Electron/Chromium 上游许可 |
 | React / react-dom | 19.3.1；[React](https://registry.npmjs.org/react/19.3.1)、[react-dom](https://registry.npmjs.org/react-dom/19.3.1) | MIT；bundled React/react-dom/scheduler 的实际 LICENSE 一起进入内测包 |
-| Vite | 8.3.5；[官方 registry](https://registry.npmjs.org/vite/8.3.5) | MIT；仅构建工具，renderer 使用本地产物 |
+| Vite | 8.3.5；[官方 registry](https://registry.npmjs.org/vite/8.3.5) | MIT；构建工具及渲染端模块预加载代码，保留随包许可 |
 | TypeScript | 6.0.3；[官方 registry](https://registry.npmjs.org/typescript/6.0.3) | Apache-2.0；沿用已有两个 Node 模块版本 |
 | @electron/packager | 20.3.0；[官方 registry](https://registry.npmjs.org/@electron%2fpackager/20.3.0) | BSD-2-Clause；仅用于当前原生 OS/架构的工程打包 |
 | @types/node、@types/react、@types/react-dom | 24.19.2、19.3.0、19.3.0；锁中固定 SRI | MIT；类型/开发依赖，不作为应用授权声明 |

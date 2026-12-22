@@ -1,8 +1,9 @@
+import { verifyInventory } from './distribution.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -134,7 +135,7 @@ if [ "$(/usr/sbin/sysctl -in hw.optional.arm64)" = 1 ] || [ "$(/usr/sbin/sysctl 
   return pkg;
 }
 
-async function verifyPayload(stage, pkg, cpu, version, signing, asarHash) {
+async function verifyPayload(stage, pkg, cpu, version, signing, asarHash, build) {
   const unpacked = path.join(stage, 'expanded');
   if (signing) {
     const result = run('/usr/sbin/pkgutil', ['--check-signature', pkg]);
@@ -155,6 +156,7 @@ async function verifyPayload(stage, pkg, cpu, version, signing, asarHash) {
   const app = path.join(component, 'Payload/Harniqo.app');
   verifyApp(app, cpu, version, signing);
   if (signing) assess(app, 'execute');
+  await verifyInventory(path.join(app,'Contents/Resources'), build);
   assert.equal(await digest(path.join(app, 'Contents/Resources/app.asar')), asarHash);
 }
 
@@ -187,9 +189,6 @@ async function build(stage, signing, cpu) {
   const { extractFile } = await import(pathToFileURL(packager.resolve('@electron/asar')).href);
   assert.deepEqual(JSON.parse(extractFile(archive, 'dist/build-info.json')), info);
   const asarHash = await digest(archive);
-  for (const notice of ['LICENSE', 'LICENSES.chromium.html']) {
-    await copyFile(path.join(bundle, notice), path.join(resources, 'Electron-' + notice));
-  }
   const { sign } = await import(pathToFileURL(packager.resolve('@electron/osx-sign')).href);
   const entitlements = path.join(stage, 'jit.plist');
   await writeFile(entitlements, `<?xml version="1.0" encoding="UTF-8"?>
@@ -208,7 +207,7 @@ async function build(stage, signing, cpu) {
   }
   const pkg = await installer(stage, cpu, info.version, signing);
   if (signing) installerSubmission = notarize(pkg, pkg, signing.profile);
-  await verifyPayload(stage, pkg, cpu, info.version, signing, asarHash);
+  await verifyPayload(stage, pkg, cpu, info.version, signing, asarHash, info);
   if (!signing) return { checkOnly: true, notarized: false, cpu, asarHash, ...info };
   clean();
   assert.equal(run('/usr/bin/git', ['rev-parse', 'HEAD']), commit);

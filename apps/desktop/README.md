@@ -235,3 +235,9 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 打开已保存的对比后，创建人点击「开始对比」，控制面会按已保存的并发数为每个候选准备独立工作区。需要项目提交权限。每个候选单独预留项目和组织预算。没有独立实例、配置已改变或预算不足时，该候选显示原因。其他候选继续调度。
 
 点击候选卡片内的「取消此候选」只针对这一项。尚未入队的任务可直接取消。已经入队的任务需要等运行端确认，显示「正在停止」时仍可能产生费用。关闭客户端后调度继续。重新打开「查看项目对比」并选择原记录，可以查看进度和运行 ID。
+
+## Distribution materials
+
+The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.
+
+For each released architecture, collect both files from the installed application. Compare their SHA-256 values against `sbomSha256` and `noticeSha256` in the trusted release receipt using the [installed checks](../../docs/operations/DESKTOP-E2E.md). Review the native notices and the actual installer contents before approving distribution.

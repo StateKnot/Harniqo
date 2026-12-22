@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { writeInventory } from './distribution.mjs';
 import { buildPreview } from './build-preview.mjs';
 import { buildPaths } from './build-paths.mjs';
 
@@ -61,7 +62,7 @@ if (process.env.HARNIQO_RELEASE_STAGE) {
   await rm(output, { recursive: true, force: true });
 }
 execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', 'tsconfig.main.json', '--outDir', output], { cwd: appDirectory, stdio: 'inherit' });
-await build({
+const main = await build({
   configFile: false,
   root: appDirectory,
   build: {
@@ -71,13 +72,14 @@ await build({
     rolldownOptions: { external: ['electron', /^node:/], platform: 'node' },
   },
 });
-await build({
+const renderer = await build({
   configFile: false,
   root: path.join(appDirectory, 'src/renderer'),
   base: './',
   build: { outDir: path.join(output, 'renderer'), emptyOutDir: true, sourcemap: false, target: 'es2023' },
 });
-await buildPreview(appDirectory, output);
+const preview = await buildPreview(appDirectory, output);
+Object.assign(info, await writeInventory(output, {main,renderer,preview}, info, pkg.devDependencies.electron));
 const manifest = {};
 for (const filename of await files(path.join(output, 'renderer'))) {
   const content = await readFile(filename);

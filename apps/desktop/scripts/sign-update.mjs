@@ -16,6 +16,8 @@ async function publish(receiptPath, sequence, output) {
   assert.equal(appId, 'org.harniqo.desktop');
   assert.equal(receipt.sourceDirty, false);
   assert.match(sourceCommit, /^[0-9a-f]{40}$/);
+  assert.match(receipt.sbomSha256, /^[0-9a-f]{64}$/);
+  assert.match(receipt.noticeSha256, /^[0-9a-f]{64}$/);
   assert.match(sha256, /^[0-9a-f]{64}$/);
   assert.equal(file, format.installerName(platform, arch, version));
   if (platform === 'darwin') {

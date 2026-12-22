@@ -151,7 +151,7 @@ for (const platform of ['darwin','win32']) test('release CLI to desktop for ' + 
   const config = path.join(root,'config.json'), key = path.join(root,'key.pem');
   const receiptPath = path.join(root,'receipt.json'), output = path.join(root,'out');
   const team = 'ABCDEFGHIJ', cert = 'A'.repeat(64);
-  const receipt = {...host.runtime, updatePolicy:policy, ...release, file:filename, team, appSubmission:randomUUID(),
+  const receipt = {...host.runtime, sbomSha256:'d'.repeat(64), noticeSha256:'e'.repeat(64), updatePolicy:policy, ...release, file:filename, team, appSubmission:randomUUID(),
     installerSubmission:randomUUID(), packageName:'StateKnot.Harniqo', packageVersion:release.version+'.0',
     checkOnly:false, timestampVerified:true, signerSha256:cert};
   await writeFile(config,JSON.stringify(policy));
@@ -160,6 +160,8 @@ for (const platform of ['darwin','win32']) test('release CLI to desktop for ' + 
   const publish = () => spawnSync(process.execPath,['scripts/sign-update.mjs',receiptPath,'7',output],
     {env:{...process.env,HARNIQO_UPDATE_CONFIG:config,HARNIQO_UPDATE_KEY:key,HARNIQO_UPDATE_SIGNER:platform==='darwin'?team:cert}});
   await writeFile(receiptPath,JSON.stringify({...receipt, team:'0000000000', checkOnly:true}));
+  assert.equal(publish().status,1);
+  await writeFile(receiptPath,JSON.stringify({...receipt,sbomSha256:undefined}));
   assert.equal(publish().status,1);
   await writeFile(receiptPath,JSON.stringify(receipt));
   const result = publish();

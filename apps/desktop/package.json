@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json && tsc -p tsconfig.test.json --noEmit",
     "test:preview": "node scripts/test-preview.mjs",
     "test:configuration-editor": "node scripts/test-configuration-editor.mjs",
-    "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/*.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/*.test.js scripts/test-distribution.mjs scripts/test-installed-smoke.mjs",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
     "release:windows": "node scripts/windows-release.mjs",
