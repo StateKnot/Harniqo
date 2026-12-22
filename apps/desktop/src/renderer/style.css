@@ -165,6 +165,7 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .question-answer button { justify-self: start; }
 .tool-approvals h3 { margin: 0; font-size: 16px; }
 .tool-approvals article { border-top: 1px solid #d4e2dc; margin-top: 12px; padding-top: 12px; line-height: 1.55; }
+.tool-approvals article[data-pending-state]:focus { outline: 2px solid #246e62; outline-offset: 3px; }
 .tool-approvals article > div, .tool-approvals details { color: #495f5b; font-size: 13px; }
 .tool-approvals article p { margin: 6px 0; white-space: pre-wrap; }
 .tool-approvals summary { cursor: pointer; margin-top: 6px; }
@@ -324,7 +325,7 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workbench-context label { margin: 0; }
 .workbench-context select { width: 100%; }
 .workbench-context small, .workbench-context [role="alert"] { grid-column: 1 / -1; }
-.workbench :focus-visible { scroll-margin-top: 10rem; }
+.workbench :focus-visible, .workbench [data-pending-state], .workbench .task-inbox { scroll-margin-top: 10rem; }
 @media (max-width: 760px), (max-height: 560px) {
   .workbench-context { position: static; grid-template-columns: minmax(0, 1fr); }
 }

@@ -142,10 +142,11 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
   const inbox = useRef<HTMLDivElement>(null);
   const [waitingId,setWaitingId] = useState('');
   const pending = page?.items.find(item=>item.id===waitingId && item.state.startsWith('waiting_'));
-  function showPending(id:string) {
-    const match = Array.from(inbox.current?.querySelectorAll<HTMLElement>('[data-task-run]') ?? [])
-      .find(node=>node.dataset.taskRun===id);
-    setWaitingId(match ? '' : id);
+  function showPending(task: WorkTask) {
+    const match = Array.from(inbox.current?.querySelectorAll<HTMLElement>('[data-pending-state]') ?? [])
+      .find(node => node.dataset.taskRun === task.id && node.dataset.pendingState === task.state);
+    setWaitingId(match ? '' : task.id);
+    match?.focus({preventScroll:true});
     (match ?? inbox.current)?.scrollIntoView({block:'start'});
   }
   const reload = () => setRefresh(n=>n+1);
@@ -228,12 +229,12 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
             setText(query);
           }}>查看同一会话</button>}
           {task.unread && <button type="button" disabled={marking || offline} onClick={()=>void mark(task)}>标为已读</button>}
-          {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task.id)}>查看待办</button>}
+          {task.state.startsWith('waiting_') && <button type="button" onClick={()=>showPending(task)}>查看待办</button>}
           {current?.id===task.id && <TaskDetail archiveChanged={(n,action)=>{setNotice(n);setSelected("");reload();if(action.startsWith("delete_")) removed?.(action);}} stopControls={stopControls} refreshHistory={()=>{reload();refreshHistory();}} key={[task.id,archiveVersion,task.promptPreview==='〔运行历史已清理〕'].join('/')} task={task} labels={labels} message={message} changed={changed} offline={offline}/>}
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}
-    <div ref={inbox}>
+    <div className="task-inbox" ref={inbox}>
       {pending && <p role="status">任务 {pending.id} 的待办未在当前页显示。请刷新或翻页查找，仅显示当前账号有权处理的请求。</p>}
       {children}
     </div>

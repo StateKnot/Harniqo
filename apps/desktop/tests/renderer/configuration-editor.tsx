@@ -1107,8 +1107,17 @@ async function approveOutputs() {
   const decisions: string[] = [];
   const extra: Partial<DesktopInterface> = {
     listHarnessDeployments: async () => ({ ok: true, deployments: [] }),
+    listTasks: async () => ({ok:true, nextCursor:null, notificationsAvailable:false, unreadCount:1, items:[{
+      id:pending.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:2,
+      state:'waiting_approval', promptPreview:'发布报告', acceptedAt:new Date().toISOString(), unread:true,
+    }]}),
+    listQuestions: async () => ({ok:true,nextCursor:null,items:[{
+      id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:pending.runId,attemptId:pending.attemptId,
+      projectId,expiresAt:pending.expiresAt,prompt:'已回答的问题',choices:[],multiple:false,takeover:false,delivery:'received',
+    }]}),
     listApprovals: async () => ({ ok: true, nextCursor: null, items: decisions.length === 0
-      ? [{ ...pending, delivery: 'waiting' }]
+      ? [{ ...pending, id:priorSessionId, summary:'上次写入', delivery:'received', decision:'deny' },
+         { ...pending, delivery: 'waiting' }]
       : decisions.length === 1 ? [{ ...pending, id: sessionId, delivery: 'waiting' }] : [
         { ...pending, id: sessionId, delivery: 'received', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
         { ...pending, id: priorSessionId, delivery: 'waiting', expiresAt: new Date(Date.now() - 5000).toISOString() },
@@ -1123,11 +1132,19 @@ async function approveOutputs() {
   Object.assign(api, extra);
   tree.render(<Workbench />);
   await until('approver without deployment', () => textIncludes('测试报告.txt') && textIncludes(pending.runId));
+  click('查看全部会话任务');
+  await until('pending beside prior decisions',()=>textIncludes('查看待办') && textIncludes('上次写入') && textIncludes('已回答的问题'));
+  click('查看待办');
+  if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes('仅允许本次写入')) {
+    throw Error('pending navigation did not focus the current approval');
+  }
   click('拒绝');
   await until('stale response refreshed', () => textIncludes('已过期或已被处理') && textIncludes('仅允许本次写入'));
   click('仅允许本次写入');
   await until('native receipt and expiry', () => textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
   if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
+  click('查看待办');
+  await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
   tree.unmount();
   return true;
 }
@@ -1141,6 +1158,10 @@ async function answerInputs() {
     prompt: '请选择格式', choices: ['文本','PDF'], multiple: true, takeover: true };
   const keys: string[] = [];
   const extra: Partial<DesktopInterface> = {
+    listTasks:async()=>({ok:true,nextCursor:null,notificationsAvailable:false,unreadCount:1,items:[{
+      id:first.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:1,
+      state:'waiting_input', promptPreview:'生成报告', acceptedAt:new Date().toISOString(), unread:true,
+    }]}),
     listQuestions: async () => ({ ok: true, nextCursor: null, items: keys.length < 2 ? [first] :
       keys.length === 2 ? [second] : [{ ...second, delivery: 'received', respondedBy: member },
         { ...first, expiresAt: new Date(Date.now() - 1000).toISOString() }] }),
@@ -1163,6 +1184,12 @@ async function answerInputs() {
     input.dispatchEvent(new Event('input',{bubbles:true}));
   };
   await until('question shown', () => textIncludes(first.prompt) && textIncludes(first.runId));
+  click('查看全部会话任务');
+  await until('question task visible',()=>textIncludes('查看待办'));
+  click('查看待办');
+  if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes(first.prompt)) {
+    throw Error('pending navigation did not focus the current question');
+  }
   if (enabled('提交回答')) throw Error('empty response allowed');
   fill('回答内容','分析结果');
   await until('answer enabled', () => enabled('提交回答'));
