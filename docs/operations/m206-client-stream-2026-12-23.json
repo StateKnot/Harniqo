@@ -1,0 +1,59 @@
+{
+  "task": "M2-06",
+  "related": [
+    "M3-07",
+    "M3-03",
+    "M3-04"
+  ],
+  "source": "867e3c5e8b8b41c97a0b38ec676c5ba8d0654bc8",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "AC-06 桌面事件恢复",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, DesktopWorkbench.follow, loopback HTTPS/SSE",
+  "reproduced": [
+    "旧实现把结尾被截断的 UTF-8 字符判为响应无效，界面停止自动重连。",
+    "修复一次历史缺口后再次遇到独立缺口时，旧实现拒绝恢复。",
+    "服务端返回旧快照时仍接受相同游标，可能反复请求同一段记录。",
+    "仅含状态的历史补齐后，旧实现未及时返回等待审批或输入的状态。"
+  ],
+  "checks": [
+    "桌面主进程及测试 TypeScript 编译通过。run-follow、workbench、submission-recovery 合计 72 项通过，无跳过。首次沙箱内 MCP 回调测试失败，允许本机回环后复验通过。",
+    "恢复只采用覆盖已观察事件或超出过期游标的快照。两次独立缺口均按序补齐，旧快照、跨项目、完整帧非法 UTF-8、非法序号及过大帧仍拒绝。",
+    "独立 TLS 夹具通过 Node fetch 连接桌面主进程业务模块。故意遗漏事件后，审批状态在下一条消息到达前返回。中断中文及表情所在的事件两次，重连从相同游标继续，重叠事件只显示一次。"
+  ],
+  "tls_trace": {
+    "verifiedTLS": true,
+    "waitingBeforeNextEvent": true,
+    "cursors": [
+      0,
+      0,
+      5,
+      5
+    ],
+    "partialUtf8Disconnects": 2,
+    "reply": "回复继续🙂",
+    "state": "succeeded",
+    "submissionRequests": 0,
+    "requests": 9
+  },
+  "logs_sha256": {
+    "utf-red": "90630194fe06d65f3faf0a0e70ed4d32d13b3d7762774bf05b2d84e25e992a30",
+    "utf-green": "cc5738e1d19be25873ee4b84feac25b54c6d7e0100699a7eb8b8b7fa9d728e90",
+    "gap-red": "562844eebe8555e8e424624f5d440bc8beb084a3f3078c3e28b0c673e007cb1b",
+    "gap-green": "536c4b903c8375cafe059aa4b8c6beeaf0eb97564ff56f829b0d78a0e16b1979",
+    "stale-red": "d4ad2144e3c393ede7fc88025bc6ba795d8ab9789b28a1cfc6aa90ae97e4297e",
+    "stale-green": "337504d784bcb22b8bc1eb1fab05ba3c04856593a2ed182d1159eae294d2453f",
+    "wait-red": "1819964b6e70574182849bdb29be7684564941b6765e33adc34d2afe0ffe6a19",
+    "wait-green": "68a779f7247785e4d542a4d467f8edf4457fd9ce9b5a03996f2fb5271afd52e2",
+    "tls": "e82fbc4b4ce27ce65fd3686902a81eefd7524c490fad78634ae4fc82cf20f1b1",
+    "combined": "2372a8d3ce5816a6d628de1963ac8022e0bf8be46d475a76675da2af393a195b",
+    "verified": "aea36cc3a5f44c7efc562af0a1bb9972a78dfcc0f0ff7c28052b17323ed14062",
+    "final": "a39c98e7915d5a236671459f6f1065ac21e01e057fb94f55fb318e0e6e537f85"
+  },
+  "limits": [
+    "使用合成身份、快照和事件，未调用付费模型，未安装或操作桌面应用。",
+    "仍需指定环境安装版退出重开、重新登录、真实任务与审批、三端断网恢复。"
+  ]
+}
