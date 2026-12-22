@@ -20,3 +20,40 @@
 - 本版运行进程在每个物理连接上持有共享锁并校验完整迁移清单。使用直连或会话级连接池。遇到 `SCHEMA_UPGRADE_ACTIVE` 时等迁移结束，遇到 `SCHEMA_RELEASE_MISMATCH` 时用匹配的发行包重新检查。
 
 清单只覆盖已登记的迁移。手工修改数据库对象、文件或 Harness 原生状态需要单独核查。此检查不执行灰度切换或回退。迁移后不要直接启动旧二进制，恢复时使用匹配的发行包和整套备份。
+
+## 暂停全站接单和核对在途任务
+
+迁移 106 引入数据库级接单开关，覆盖同一控制库的所有 API 副本和组织。仅限持有迁移账号配置的站点运维人员使用。从**当前运行版本**根目录执行，私有安装示例如下。每一步先查看返回值，再把最新的 `revision` 填入下一步。不要把这些命令串成无人核对的脚本。
+
+```sh
+./node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private intake status
+./node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private intake drain "$REVISION"
+```
+
+进入 `draining` 后，新的指令、重跑、比较和批测执行、新实例准备、模型检查会被拒绝。重复读取原回执、查看任务、回答问题、审批和取消仍可继续。已经受理的比较或批测会继续生成对应工作区和 Run。各项目原先设定的暂停策略保持不变。
+
+保持控制面、调度器和执行节点运行，反复用 `intake status` 查看 `workload`。各计数可能重叠，不要相加。等待输入和审批的 Run、暂停且尚有候选的实验也会阻止排空。请由原授权成员处理或恢复它们。不要删除队列、提前释放预留，也不要把租约超时当作执行结束。
+
+| 字段 | 核对范围 |
+| --- | --- |
+| runs、comparisons、trials | 未结束的 Run 和尚未转为 Run 的候选 |
+| attempts、assignments | 未释放的执行和没有终态回执的 Runner 分配 |
+| ungraded、grading_leases | 未产生评分结果的验证任务和没有停止证明的评分租约 |
+| queue、reservations | 仍可运行或正运行的工作台队列任务、未结算的并发预留 |
+| preparations、model_checks | 实例准备、清理和有效期内的未完成模型检查 |
+
+仅在 `mode=draining` 且 `idle=true` 后执行下列命令。命令会在锁内重新检查，仍有工作则返回 `PLATFORM_NOT_DRAINED`，保留暂停状态。
+
+```sh
+./node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private intake seal "$REVISION"
+```
+
+`sealed` 还会阻止继续派生执行、评分和清理。这个开关仅管理任务接单。迁移前仍需停止外部写入、协调备份、停服、核对旧实例及连接。106 之前的版本需要手动停接并排空，首次应用 106 会核对遗留工作并在有积压时回滚。从 106 开始，后续有待执行迁移时还要求旧库已经进入 `sealed` 且没有在途工作。
+
+取消升级或完成切换后，使用与当前数据库匹配的版本检查实例、运行状态与恢复代次。确认可接单后，通过最新修订解除 `draining` 或 `sealed`。
+
+```sh
+./node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private intake resume "$REVISION"
+```
+
+遇到 `INTAKE_REVISION_CONFLICT` 或操作返回不明时，重新查询状态并核对已有运维变更。每次成功切换都会在 `harniqo_deploy.intake_history` 记录前后修订、目标模式、数据库登录角色与时间。恢复接单不会切换发行包或回退数据。

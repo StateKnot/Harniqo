@@ -193,6 +193,7 @@ const problems = {
   REVISION_CONFLICT: [409, 'The resource revision has changed.'],
   MODEL_CHECK_REQUIRED: [409, 'The saved draft requires a current successful model check.'],
   CONFIGURATION_UNAVAILABLE: [409, 'The selected runtime configuration is unavailable.'],
+  PLATFORM_DRAINING: [409, 'The platform is draining and cannot accept new work.'],
   DEPLOYMENT_DRAINING: [409, 'This deployment is draining and cannot accept new Runs.'],
   BUDGET_EXCEEDED: [409, 'The project has no remaining execution budget.'],
   QUOTA_EXCEEDED: [429, 'The organization, project or session has reached a request or execution limit.'],
@@ -215,6 +216,7 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  if (error instanceof Error && 'code' in error && error.code==='HQ106') return 'PLATFORM_DRAINING';
   if (error instanceof Error && 'code' in error && error.code==='HQ064') return 'MODEL_CHECK_REQUIRED';
   if (error instanceof Error && 'code' in error && error.code==='HQ062') return 'REVISION_CONFLICT';
   if (error instanceof Error && 'code' in error && error.code==='HQ051') return 'CAPABILITY_UNSUPPORTED';

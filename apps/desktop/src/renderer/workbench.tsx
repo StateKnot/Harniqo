@@ -49,6 +49,7 @@ const errors: Record<string, string> = {
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
   handoff_changed: '交接状态已变化，本次未下发。请刷新分支状态或部署列表，核对历史后再发送。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
+  platform_draining: '平台升级期间暂停接收新任务。已接收的任务可继续查看和取消，请在恢复接单后再提交。',
   deployment_draining: '此部署正在排空，无法接收新指令。输入内容已保留。',
   version_incompatible: '客户端与平台版本不兼容。请使用管理员指定的客户端版本后重新登录。',
   platform_changed: '平台或恢复代次已变更。请重新登录，核对原任务状态后再操作。',

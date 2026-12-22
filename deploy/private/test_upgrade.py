@@ -38,7 +38,7 @@ try {
       await c.query('ROLLBACK');
       await c.query('BEGIN');
       const names=await ensureSchema(c,()=>assert.fail('unexpected DDL on repeated up'));
-      assert.ok(names.length>=106);
+      assert.ok(names.includes('106-platform-drain.sql'));
       await c.query('ROLLBACK');
       await assert.rejects(control.query("DELETE FROM harniqo_deploy.schema_migrations WHERE false"),{code:'42501'});
       for(const name of ['worker','runner_api','runner_operator','model_gateway','provisioner']) {
@@ -85,6 +85,20 @@ def check(parent):
         bootstrap(error='APPLIED_MIGRATION_CHANGED')
         sql(f"DELETE FROM {table} WHERE name='{last}'")
         require(bootstrap()['pending']==[last],'wrong planned migration')
+        if last=='106-platform-drain.sql':
+            # Reconstruct 105 in this disposable empty database only. A queued
+            # job without a connected worker is still an upgrade blocker.
+            sql("""DROP FUNCTION harniqo_deploy.check_intake() CASCADE;
+                  DROP FUNCTION harniqo_deploy.workload();
+                  DROP TABLE harniqo_deploy.intake,harniqo_deploy.intake_history;
+                  INSERT INTO harniqo_queue.job(name,data) VALUES('harniqo-workbench-run','{}');""")
+            bootstrap(config/'seed.json','PLATFORM_NOT_DRAINED')
+            require(sql("SELECT to_regclass('harniqo_deploy.intake') IS NULL")=='t','partial migration escaped')
+            require(bootstrap()['pending']==[last],'failed migration changed history')
+            sql("DELETE FROM harniqo_queue.job WHERE name='harniqo-workbench-run'")
+            bootstrap(config/'seed.json')
+            require(not bootstrap()['pending'],'clean legacy upgrade failed')
+            print('105 to 106 refused offline backlog, rolled back and retried successfully')
         sql(f"DELETE FROM {table} WHERE name='001-first-run.sql'")
         bootstrap(error='UNKNOWN_OR_MISSING_MIGRATION')
         print('future database refused on preflight/bootstrap/runtime/queue, digest drift and gaps rejected, missing tail reported')

@@ -7157,6 +7157,7 @@
           "INTERNAL_ERROR",
           "REVISION_CONFLICT",
           "DEPLOYMENT_DRAINING",
+          "PLATFORM_DRAINING",
           "CONFIGURATION_UNAVAILABLE",
           "MODEL_CHECK_REQUIRED"
         ]

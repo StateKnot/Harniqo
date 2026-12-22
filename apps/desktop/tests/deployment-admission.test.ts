@@ -98,6 +98,18 @@ test('conflict is explicit, drain blocks fresh submit and resume respects effect
   client.close();
 });
 
+test('platform drain reports a definite refusal without retrying a new instruction', async () => {
+  let received = 0;
+  const client = await fixture((url, init) => {
+    assert.equal(url.pathname, scoped + '/sessions/' + session + '/runs');
+    if (init.method !== 'POST') return Response.json({ runs: [], next_cursor: null });
+    received++;
+    return Response.json({ code: 'PLATFORM_DRAINING' }, { status: 409 });
+  });
+  assert.deepEqual(await client.start(deployment, '新指令', randomUUID()), { ok:false, error:'platform_draining' });
+  assert.equal(received, 1);
+});
+
 test('older servers and revoked access keep the normal workbench usable, and mismatched write receipts fail closed', async () => {
   let response = () => new Response('route unavailable', { status: 404 });
   const client = await fixture((url, init) => {

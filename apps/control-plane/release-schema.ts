@@ -20,7 +20,7 @@ async function release() {
     }
   }
   migrations.sort((a,b)=>a.name.localeCompare(b.name,'en'));
-  if (migrations.length < 106 || migrations.some(({name},i)=>Number(name.slice(0,3))!==i)) {
+  if (migrations.length < 107 || migrations.some(({name},i)=>Number(name.slice(0,3))!==i)) {
     throw Error('INVALID_RELEASE_MIGRATION_SEQUENCE');
   }
   const steps = migrations.map(m=>({...m,sha256:hash(m.sql)}));
@@ -97,13 +97,51 @@ export async function applySchema(client:ClientBase, progress:(name:string)=>voi
   const plan = await schemaPlan(client);
   if (existing.present && !plan.applied) throw Error('EXISTING_SCHEMA_HAS_NO_DEPLOY_LEDGER');
   if (plan.active.length) throw Error('RUNTIME_CONNECTIONS_ACTIVE');
+  // An older installation has no intake gate until migration 106.
+  if (plan.applied >= 107 && plan.pending.length) {
+    const status = await platformIntake(client,'status');
+    if (status.mode !== 'sealed' || !status.idle) throw Error('PLATFORM_NOT_DRAINED');
+  }
   const {steps} = await installed();
   for (const step of steps.slice(plan.applied)) {
     progress(step.name);
     await client.query(step.sql);
+    // The first transition from a release without this gate requires operators
+    // to drain on the old version. Roll back the entire migration if work remains.
+    if (step.name==='106-platform-drain.sql' && plan.applied>0) {
+      const status = await platformIntake(client,'status');
+      if (!status.idle) throw Error('PLATFORM_NOT_DRAINED');
+    }
     await client.query('INSERT INTO harniqo_deploy.schema_migrations(name,sha256) VALUES ($1,$2)',[step.name,step.sha256]);
   }
   await client.query(`GRANT USAGE ON SCHEMA harniqo_deploy TO ${roles.join(',')};
     GRANT SELECT(name,sha256) ON harniqo_deploy.schema_migrations TO ${roles.join(',')}`);
   return steps.map(m=>m.name);
+}
+
+type Gate = {mode:'accepting'|'draining'|'sealed'; revision:string; changed_at:Date};
+
+// Caller owns a READ COMMITTED transaction. Read the workload in a second
+// statement after all writers ahead of this transition have committed.
+export async function platformIntake(client:ClientBase, action:string, revision?:string) {
+  const read = action === 'status';
+  if (!read && !['drain','seal','resume'].includes(action)) throw Error('EXPECTED_INTAKE_ACTION');
+  const gate = (await client.query<Gate>('SELECT mode,revision,changed_at FROM harniqo_deploy.intake WHERE singleton'
+    + (read ? ' FOR SHARE' : ' FOR UPDATE'))).rows[0];
+  if (!gate) throw Error('MISSING_INTAKE_GATE');
+  if (!read && gate.revision !== revision) throw Error('INTAKE_REVISION_CONFLICT');
+  const workload = (await client.query<{counts:Record<string,number>}>(
+    'SELECT harniqo_deploy.workload() AS counts')).rows[0]!.counts;
+  const idle = Object.values(workload).every(count=>count===0);
+  if (read) return {...gate,workload,idle};
+  if ((action==='drain' && gate.mode!=='accepting') || (action==='seal' && gate.mode!=='draining')
+    || (action==='resume' && gate.mode==='accepting')) throw Error('INVALID_INTAKE_TRANSITION');
+  if (action==='seal' && !idle) throw Error('PLATFORM_NOT_DRAINED');
+  const mode = action==='drain' ? 'draining' : action==='seal' ? 'sealed' : 'accepting';
+  const updated = (await client.query<Gate>(`UPDATE harniqo_deploy.intake
+    SET mode=$1,revision=gen_random_uuid(),changed_at=clock_timestamp() WHERE singleton
+    RETURNING mode,revision,changed_at`,[mode])).rows[0]!;
+  await client.query(`INSERT INTO harniqo_deploy.intake_history(revision,previous,mode,changed_at)
+    SELECT revision,$1,mode,changed_at FROM harniqo_deploy.intake WHERE singleton`,[gate.revision]);
+  return {...updated,workload,idle};
 }

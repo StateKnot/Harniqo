@@ -33,10 +33,13 @@ ENROLL = """
  FROM harniqo.hermes_execution_bindings LIMIT 1;
 """
 
-SEED = """
+SCOPE = """
  SELECT set_config('app.organization_id',organization_id::text,true),
         set_config('app.project_id',project_id::text,true),
         set_config('app.principal_id',principal_id::text,true) FROM harniqo.run_targets;
+"""
+
+CATALOG = """
  WITH entries AS (SELECT gen_random_uuid() AS rid,harness_release_id FROM harniqo.hermes_execution_bindings)
  INSERT INTO harniqo.runtime_releases(id,manifest)
  SELECT rid,jsonb_build_object('id',rid,'harness','hermes','profile','dedicated','integration_mode','managed_native',
@@ -46,6 +49,9 @@ SEED = """
  SELECT t.session_id,t.deployment_revision_id,r.id FROM harniqo.run_targets t CROSS JOIN harniqo.runtime_releases r;
  INSERT INTO harniqo.input_snapshots(organization_id,project_id,principal_id,id)
  SELECT organization_id,project_id,principal_id,input_snapshot_id FROM harniqo.run_targets ON CONFLICT DO NOTHING;
+"""
+
+ADMISSION = """
  INSERT INTO harniqo.runs(organization_id,project_id,principal_id,id,session_id,workspace_id,deployment_revision_id,
     configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,required_capabilities,prompt,state,
     revision,last_seq,accepted_at)
@@ -67,6 +73,8 @@ SEED = """
  INSERT INTO harniqo_queue.job(name,data) VALUES('harniqo-workbench-run','{}');
 """
 
+
+SEED = SCOPE + CATALOG + ADMISSION
 
 STARTED = """
  INSERT INTO harniqo.hermes_attempts

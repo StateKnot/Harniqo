@@ -1002,6 +1002,7 @@ export class DesktopWorkbench {
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
       if (response.status === 409 && path.endsWith('/admission') && problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('admission_revision_changed');
+      if (response.status === 409 && problem.code === 'PLATFORM_DRAINING') throw new WorkbenchError('platform_draining');
       if (response.status === 409 && problem.code === 'DEPLOYMENT_DRAINING') throw new WorkbenchError('deployment_draining');
       if (path.endsWith('/branches') && problem.code === 'CAPABILITY_UNSUPPORTED') throw new WorkbenchError('branch_unsupported');
       if (problem.code==='CAPABILITY_UNSUPPORTED') throw new WorkbenchError('capability_unsupported');
@@ -2983,7 +2984,7 @@ export class DesktopWorkbench {
       } catch (error) {
         if (error instanceof WorkbenchError && [
           'handoff_changed', 'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
-          'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',
+          'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'platform_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',
           'files_unavailable', 'file_read_failed', 'file_selection_changed',
         ].includes(error.message)) {
           this.submissions.delete(key);

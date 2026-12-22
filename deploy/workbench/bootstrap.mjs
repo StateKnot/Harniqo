@@ -1,4 +1,4 @@
-import { ensureSchema, schemaPlan, guardConnection } from '../../apps/control-plane/release-schema.ts';
+import { platformIntake, ensureSchema, schemaPlan, guardConnection } from '../../apps/control-plane/release-schema.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { bindConfiguration } from './configuration-binding.mjs';
 import { installSkill, manageConfigurationOption } from './configuration-option.mjs';
@@ -259,6 +259,12 @@ export async function changeDeploymentPermission(client, args, approval = false)
 async function main() {
   const [directory, seedPath, ...args] = process.argv.slice(2);
   if (!directory || !seedPath || await realpath(directory) !== directory) throw new Error('PRIVATE_DIRECTORY_REQUIRED');
+  if (seedPath === 'intake') {
+    stage = 'intake';
+    const [action, revision] = args;
+    if (!action || args.length !== (action === 'status' ? 1 : 2)) throw Error('EXPECTED_INTAKE_ACTION');
+    return withMigrator(directory, client => platformIntake(client, action, revision));
+  }
   if (seedPath === 'schema-plan') {
     if (args.length) throw Error('UNEXPECTED_ARGUMENTS');
     stage = 'schema-plan';
