@@ -113,6 +113,25 @@ its embedded identity must still equal the current build. Each run uses and
 removes a caller-created private temporary profile, leaving ordinary app data
 alone. A GUI session is required; use an actual native desktop or Xvfb on Linux.
 
+### Installed release smoke
+
+Run from the matching checkout on each native target (macOS arm64 and x64,
+Windows 11 x64, Ubuntu x64). Keep the trusted native job receipt and original
+installer separate from the installed app. Choose a new private result path.
+Use the installed executable inside /Applications/Harniqo.app on macOS, the
+registered MSIX installation on Windows or /opt/harniqo-desktop on Ubuntu.
+
+```sh
+node apps/desktop/scripts/smoke.mjs --app "$EXECUTABLE" --release-receipt "$NATIVE_RECEIPT" --installer "$INSTALLER" --receipt "$RESULT"
+```
+
+The check verifies the installer, installed archive and distribution inventory
+against the native receipt before launch. Keep the result alongside the OS
+build and the original native job identity. The workflow checks the shared
+workspace inputs before dependency installation and again against the package
+trace. Update both workflow path filters when adding shared inputs to
+`scripts/build-paths.mjs`.
+
 The preload exposes `getRuntimeInfo()`, `probePlatform(origin)`,
 `signIn(origin, confirmation)`, `onLoginChanged(listener)` and `signOut()`. Main checks
 the exact window, top frame and document URL on every call. The probe requires

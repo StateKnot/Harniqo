@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { writeInventory } from './distribution.mjs';
 import { buildPreview } from './build-preview.mjs';
-import { buildPaths } from './build-paths.mjs';
+import { buildPaths, workspaceBuildInputs } from './build-paths.mjs';
 
 const require = createRequire(import.meta.url);
 const appDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,14 +32,7 @@ async function files(directory, excluded = new Set()) {
   return result;
 }
 const inputs = await files(appDirectory, new Set(['dist', 'node_modules', 'artifacts', '.test-build', '.DS_Store']));
-for (const name of ['packages/client/package.json', 'packages/client/discovery.ts', 'packages/client/runtime.ts', 'packages/contracts/package.json',
-  'packages/contracts/discovery.ts', 'packages/contracts/validation.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/schemas/contract.schema.json']) {
-  inputs.push(path.join(repository, name));
-}
-for (const filename of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE']) {
-  const target = path.join(repository, filename);
-  try { await readFile(target); inputs.push(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-}
+for (const name of workspaceBuildInputs) inputs.push(path.join(repository, name));
 const sourceFiles = {};
 for (const input of inputs.sort()) sourceFiles[path.relative(repository, input).split(path.sep).join('/')] = createHash('sha256').update(await readFile(input)).digest('hex');
 const sourceInputHash = createHash('sha256').update(JSON.stringify(sourceFiles)).digest('hex');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -14,3 +15,13 @@ export async function buildPaths(stage = process.env.HARNIQO_RELEASE_STAGE) {
   assert.equal(await realpath(root), root, 'Refusing redirected release stage');
   return { dist: path.join(root, 'dist'), artifacts: path.join(root, 'artifacts') };
 }
+
+// Files outside the desktop tree are shared by the build and the native CI
+// baseline. Keep the workflow path filters in sync when adding a dependency.
+export const workspaceBuildInputs = [
+  'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'LICENSE',
+  'packages/client/package.json', 'packages/client/discovery.ts', 'packages/client/runtime.ts',
+  'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/validation.ts',
+  'packages/contracts/compatibility.ts', 'packages/contracts/schemas/contract.schema.json',
+  ...['.nvmrc', 'tsconfig.base.json'].filter(name => existsSync(path.resolve(desktop, '../..', name))),
+];
