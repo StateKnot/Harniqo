@@ -174,6 +174,7 @@ export interface DesktopInterface {
   readonly createSessionBranch: (input: BranchRequest, key: string) => Promise<WorkspaceResult<{ sessionId: string }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
   readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean, requirements?:RequiredCapability[], handoffSource?:string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
+  readonly recoverHarnessSubmission: (deploymentId: string, ticket: string, discard: boolean) => Promise<WorkspaceResult<SubmissionRecovery>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
@@ -345,7 +346,11 @@ export interface SessionBranch extends BranchRef {
   files: BranchFile[];
 }
 
+export type SubmissionRecovery = { item: HarnessRunHistoryItem } | { missing: true } | { dismissed: true };
+
 export interface HarnessDeployment {
+  pendingTicket?: string;
+  recoveryUnavailable?: true;
   handoffMode?: 'managed'|'fresh'|'reserved'|'unavailable';
   sessionId: string;
   projectId: string;
@@ -624,6 +629,7 @@ export const RERUN_HARNESS_RUN_CHANNEL = 'harniqo:rerun-harness-run';
 export const STOP_HARNESS_RUN_CHANNEL = 'harniqo:stop-harness-run';
 
 /** Opaque native-dialog selection; renderer never sees a filesystem path. */
+export const RECOVER_HARNESS_SUBMISSION_CHANNEL = 'harniqo:recover-harness-submission';
 export const READ_HARNESS_UPLOAD_CHANNEL = 'harniqo:read-harness-upload';
 export const EDIT_HARNESS_UPLOAD_CHANNEL = 'harniqo:edit-harness-upload';
 export interface HarnessUploadProgress {

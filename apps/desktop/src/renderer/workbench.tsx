@@ -49,6 +49,9 @@ const errors: Record<string, string> = {
   download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
+  submission_pending: '上次提交尚未确认，请查询原指令。',
+  submission_changed: '提交记录已变化，请刷新部署。',
+  submission_storage_unavailable: '无法读写本机提交记录。请检查磁盘空间和应用数据目录权限，再刷新部署。',
   sign_in_required: '请重新登录后继续。',
   access_denied: '当前账号无权执行此操作。请联系项目管理员。',
   idempotency_conflict: '本次提交编号与服务器记录冲突。',
@@ -204,13 +207,14 @@ export function Workbench({subject}:{subject?:string} = {}) {
   const sending = useRef(false);
   const [baseline, setBaseline] = useState<Baseline>();
   const [branch, setBranch] = useState<SessionBranch>();
+  const [recovery, setRecovery] = useState<{ ticket: string; missing?: boolean; error?: string }>();
   const [switching, setSwitching] = useState(false);
   const [transfer, setTransfer] = useState(false);
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   const admission = useDeploymentAdmission(deployment?.id, fresh => {
     setCatalog(current => current.status === 'loaded'
-      ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? fresh : item) } : current);
+      ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? { ...item, ...fresh } : item) } : current);
   });
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
   const active = useRunDetail(trackedRun);
@@ -224,7 +228,9 @@ export function Workbench({subject}:{subject?:string} = {}) {
   const changedSession = hasDraft && draftSession !== deployment?.sessionId;
   const checks=useCapabilities(deployment,files.length>0 || transfer);
   const pendingHandoff = !branch && root?.handoffMode === 'reserved';
-  const canSubmit = !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const pending = root?.pendingTicket;
+  const recoveryResult = recovery?.ticket === pending ? recovery : undefined;
+  const canSubmit = !pending && !root?.recoveryUnavailable && !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
 
 
   useEffect(() => {
@@ -388,6 +394,40 @@ export function Workbench({subject}:{subject?:string} = {}) {
     setCatalogAttempt(attempt => attempt + 1);
   }
 
+  function clearTicket(ticket: string) {
+    setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item => {
+      if (item.pendingTicket !== ticket) return item;
+      const { pendingTicket, ...rest } = item;
+      return rest;
+    }) });
+  }
+
+  async function recover(discard: boolean) {
+    if (!pending || switching || submitting || fileBusy) return;
+    setSwitching(true);
+    try {
+      const result = await window.harniqo.recoverHarnessSubmission(deploymentId, pending, discard)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!result.ok) {
+        setRecovery({ ticket: pending, error: result.error });
+        if (result.error === 'submission_changed') setCatalogAttempt(n => n + 1);
+      } else if ('missing' in result) {
+        setRecovery({ ticket: pending, missing: true });
+      } else {
+        clearTicket(pending);
+        setRecovery(undefined);
+        setExecution({ status: 'idle' });
+        if ('item' in result) {
+          setSelection(result.item);
+          setTrackedRun(result.item);
+          refreshHistory();
+        }
+      }
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   async function send(command: Command, confirming = false) {
     if (sending.current) return;
     sending.current = true;
@@ -408,6 +448,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
         setCatalog(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
           item.sessionId === submitted.sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
             ? { ...item, handoffMode: 'unavailable' as const } : item) });
+        if (pending) clearTicket(pending);
         setSelection(submitted);
         setTrackedRun(submitted);
         setExecution({ status: 'idle' });
@@ -422,6 +463,7 @@ export function Workbench({subject}:{subject?:string} = {}) {
         }
       } else {
         setExecution({ status: 'rejected', error: result.error });
+        if (result.error === 'submission_pending' || result.error === 'submission_changed') setCatalogAttempt(n => n + 1);
         if (result.error === 'deployment_draining') admission.refresh();
         if (result.error === 'capability_unsupported') checks.refresh();
       }
@@ -551,8 +593,18 @@ export function Workbench({subject}:{subject?:string} = {}) {
         <label htmlFor="harness-deployment">Harness 部署</label>
         <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
-          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {HARNESS_LABELS[item.harness]}</option>)}
+          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {HARNESS_LABELS[item.harness]}{item.pendingTicket && ' · 待核对'}</option>)}
         </select>
+        {root?.recoveryUnavailable && <p role="alert">{errors.submission_storage_unavailable}</p>}
+        {pending && !submitting && <section aria-label="核对上次提交">
+          <p role="status">{recoveryResult?.error ? errorMessage(recoveryResult.error) : recoveryResult?.missing
+            ? '平台暂未查到回执，可稍后再查。移除本机记录不会取消云端任务。'
+            : '上次提交的结果尚未确认。查询原指令不会再次下发。'}</p>
+          <button type="button" disabled={switching || fileBusy} onClick={() => void recover(false)}>
+            {recoveryResult ? '再次查询' : '查询上次提交'}
+          </button>
+          {recoveryResult?.missing && <button type="button" disabled={switching || fileBusy} onClick={() => void recover(true)}>移除本机记录</button>}
+        </section>}
         {hasDraft && deployment && <small>切换部署前请先提交或清空草稿和附件。</small>}
         {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
         {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}

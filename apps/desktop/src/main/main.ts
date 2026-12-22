@@ -16,7 +16,7 @@ import {
   LIST_CONFIGURATION_HISTORY_CHANNEL, REQUEST_MODEL_CHECK_CHANNEL, RETIRE_CONFIGURATION_OPTION_CHANNEL, MODEL_SECRET_CHANNEL,
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, MCP_SECRET_CHANNEL, LIST_MCP_INSTALLATIONS_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, DEPLOYMENT_ROLLOUT_CHANNEL, READ_DEPLOYMENT_LIFECYCLE_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_RUNTIME_RELEASES_CHANNEL, READ_SESSION_CAPABILITIES_CHANNEL, CHANGE_MCP_AUTHORIZATION_CHANNEL, LIST_TASKS_CHANNEL, MARK_TASK_READ_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
-  READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
+  RECOVER_HARNESS_SUBMISSION_CHANNEL, READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
   LIST_HARNESS_INPUTS_CHANNEL, LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
@@ -257,7 +257,10 @@ async function configureAssets(): Promise<void> {
           notice.show();
         },
         close() { notice?.close(); notice = undefined; },
-      }, current);
+      }, current, {
+        dir: app.getPath('userData'), origin: verified.origin, issuer: metadata.issuer,
+        clientId: metadata.client_id, subject: signedIn.account.subject,
+      });
       activeLogin = current;
       current.watch(account => {
         if (activeLogin !== current) return;
@@ -482,6 +485,17 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 8);
     if (typeof args[4] !== 'string' || typeof args[5] !== 'boolean') throw new Error('DESKTOP_REQUEST_DENIED');
     return workbench?.start(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) ?? { ok: false, error: 'sign_in_required' };
+  });
+  ipcMain.handle(RECOVER_HARNESS_SUBMISSION_CHANNEL, (event, ...args: unknown[]) => {
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    const owner = window;
+    assertDesktopRequest(event, args, owner.webContents, owner.webContents.mainFrame, 3);
+    return workbench?.recoverSubmission(args[0], args[1], args[2], async () =>
+      (await dialog.showMessageBox(owner, {
+        type: 'warning', message: '移除本机的提交记录？',
+        detail: '平台暂未查到回执。移除记录不会取消云端任务，重新提交可能重复执行。',
+        buttons: ['保留记录', '移除本机记录'], defaultId: 0, cancelId: 0, noLink: true,
+      })).response === 1) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_UPLOAD_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

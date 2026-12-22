@@ -1,3 +1,4 @@
+import { submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
 import { validComparisonReport,validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
 import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
@@ -6,7 +7,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
-import type { DiagnosticPreview, DiagnosticResult } from '../shared/interface';
+import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -55,6 +56,7 @@ type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
 };
 
 type RunLocation = {
+  receiptKey?: string;
   historyRemoved?: true;
   target: Target;
   deploymentRevisionId: string;
@@ -907,6 +909,7 @@ export class DesktopWorkbench {
     private readonly build: { sourceCommit: string; appVersion: string },
     private readonly notifications?: {available(): boolean; show(body: string): void; close(): void},
     private readonly login?: import('./login-session').DesktopLogin,
+    private readonly cursorOwner?: CursorOwner,
   ) {
     this.origin = httpsApiOrigin(origin);
   }
@@ -957,7 +960,8 @@ export class DesktopWorkbench {
     this.expiry = session.expiresAt;
   }
 
-  private async response(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal, timeout = 8000): Promise<Response> {
+  private async response(path: string, expectedStatus: number, init?: RequestInit, signal?: AbortSignal, timeout = 8000,
+    beforeSend?: () => void): Promise<Response> {
     if (!this.origin) throw new WorkbenchError('api_origin_required');
     if (this.login) await this.refreshLogin();
     if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
@@ -970,6 +974,7 @@ export class DesktopWorkbench {
       if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     }
     const token = this.accessToken;
+    beforeSend?.();
     const response = await this.transport(new URL(path, this.origin), {
       ...init,
       headers: { accept: 'application/json', ...init?.headers, authorization: `Bearer ${token}` },
@@ -1137,6 +1142,21 @@ export class DesktopWorkbench {
     await this.negotiating;
   }
 
+  private cursor(target: Target) {
+    if (!this.cursorOwner) return;
+    if (!this.origin || !this.site) throw new WorkbenchError('platform_changed');
+    return submissionCursor(this.cursorOwner, this.origin, this.site, target);
+  }
+
+  private recoveryStatus(target: Target) {
+    try {
+      const record = this.cursor(target)?.read();
+      return record ? { pendingTicket: record.ticket } : {};
+    } catch {
+      return { recoveryUnavailable: true as const };
+    }
+  }
+
   list() {
     return this.result(async () => {
       await this.negotiate();
@@ -1158,6 +1178,7 @@ export class DesktopWorkbench {
         if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
       }
       return { deployments: targets.map(({ id, name, harness, handoffMode, canSubmit, canStop, canUpload, session_id, project_id }) => ({
+        ...this.recoveryStatus(indexed.get(id)!),
         id, name, harness, sessionId: session_id, projectId: project_id, ...(handoffMode ? { handoffMode } : {}), ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),
       })) };
@@ -1578,11 +1599,12 @@ export class DesktopWorkbench {
     });
   }
 
-  private rememberRun(id: string, target: Target, deploymentRevisionId: string): void {
+  private rememberRun(id: string, target: Target, deploymentRevisionId: string, receiptKey?: string): void {
     const previous = this.runs.get(id);
     const location = previous && sessionPath(previous.target) === sessionPath(target)
       && previous.target.id === target.id && previous.deploymentRevisionId === deploymentRevisionId
       ? previous : { target, deploymentRevisionId };
+    if (receiptKey) location.receiptKey = receiptKey;
     this.runs.delete(id);
     this.runs.set(id, location);
     if (this.runs.size > maxRuns) {
@@ -3284,7 +3306,7 @@ export class DesktopWorkbench {
         if (receipt.run_id !== accepted.run.id || receipt.initial_state !== 'accepted') throw new WorkbenchError('invalid_workbench_response');
         for (const file of this.files.list()) if (accepted.command.handles.includes(file.handle)) this.files.remove(file.handle);
         this.submissions.delete(key);
-        this.rememberRun(accepted.run.id, accepted.command.target, accepted.command.target.deployment_revision_id);
+        this.rememberRun(accepted.run.id, accepted.command.target, accepted.command.target.deployment_revision_id, key);
         return { run: accepted.run };
       }
       if ([...this.submissions.entries()].some(([otherKey, command]) => otherKey !== key
@@ -3306,6 +3328,10 @@ export class DesktopWorkbench {
       if (!previous && transfer && (!target.canUpload || !snapshotId)) throw new WorkbenchError('files_unavailable');
       const submission: Submission = previous ?? { target, input, transfer, requirements, ...(handoffSource ? { handoffSource } : {}), ...(snapshotId ? { snapshotId } : {}), sending: false, handles: [...handles],
         uploads: handles.map(handle => ({ file: this.files.get(handle, target.id + projectPath(target)), key: randomUUID() })), snapshotKey: randomUUID() };
+      const cursor = this.cursor(target);
+      const pending = cursor?.read();
+      if (pending && (!previous?.attempted || pending.key !== key)) throw new WorkbenchError('submission_pending');
+      const retry = !!previous?.attempted;
       this.submissions.set(key, submission);
       submission.sending = true;
       const path = sessionPath(target);
@@ -3321,8 +3347,7 @@ export class DesktopWorkbench {
         }
         if (!receipt) {
           if (submission.uploads.length && !submission.snapshotId) await this.prepareInputs(submission);
-          submission.attempted = true;
-          receipt = await this.request(`${path}/runs`, 202, {
+          receipt = await jsonResponse(await this.response(`${path}/runs`, 202, {
             method: 'POST',
             headers: { ...headers, 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -3334,7 +3359,12 @@ export class DesktopWorkbench {
               ...(submission.handoffSource ? { handoff_source_run_id: submission.handoffSource } : {}),
               required_capabilities: requirements,
             }),
-          });
+          }, undefined, undefined, () => {
+            // Only after login and version negotiation, immediately before the first possible dispatch.
+            if (!pending) cursor?.reserve(key);
+            else if (cursor?.read()?.ticket !== pending.ticket) throw new WorkbenchError('submission_changed');
+            submission.attempted = true;
+          }));
         }
         if (receipt.initial_state !== 'accepted') throw new WorkbenchError('invalid_workbench_response');
         const id = identifier(receipt.run_id);
@@ -3346,20 +3376,87 @@ export class DesktopWorkbench {
         // Keep the confirmed receipt recoverable even if local cleanup fails.
         for (const handle of submission.handles) this.files.remove(handle);
         this.submissions.delete(key);
-        this.rememberRun(id, target, target.deployment_revision_id);
+        this.rememberRun(id, target, target.deployment_revision_id, key);
         return { run };
       } catch (error) {
         if (error instanceof WorkbenchError && [
           'handoff_changed', 'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
           'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'platform_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',
-          'files_unavailable', 'file_read_failed', 'file_selection_changed',
+          'files_unavailable', 'file_read_failed', 'file_selection_changed', 'submission_pending', 'submission_storage_unavailable',
+          'submission_changed', 'version_incompatible', 'platform_changed',
         ].includes(error.message)) {
           this.submissions.delete(key);
+          // A failed lookup cannot disprove acceptance of an earlier attempt.
+          if (submission.attempted && !retry) cursor?.release(key);
         }
         throw error;
       } finally {
         submission.sending = false;
       }
+    });
+  }
+
+  private acknowledge(location: RunLocation) {
+    if (!location.receiptKey || this.signal.signal.aborted) return;
+    try {
+      this.cursor(location.target)?.release(location.receiptKey);
+      delete location.receiptKey;
+    } catch {
+      // A failed cleanup leaves the same run discoverable. Never obscure a valid reply.
+    }
+  }
+
+  recoverSubmission(deploymentId: unknown, ticket: unknown, discard: unknown, confirm: () => Promise<boolean>):
+    Promise<WorkspaceResult<SubmissionRecovery>> {
+    return this.result(async (): Promise<SubmissionRecovery> => {
+      if (typeof deploymentId !== 'string' || typeof ticket !== 'string' || !uuid.test(ticket)
+        || typeof discard !== 'boolean') throw new WorkbenchError('invalid_workbench_input');
+      const target = this.targets.get(deploymentId);
+      if (!target) throw new WorkbenchError('deployment_changed');
+      const cursor = this.cursor(target);
+      const record = cursor?.read();
+      if (!cursor || !record || record.ticket !== ticket) throw new WorkbenchError('submission_changed');
+      const prior = { ...target, session_id: record.session, deployment_revision_id: record.revision };
+      const check = () => {
+        this.signal.signal.throwIfAborted();
+        const current = this.targets.get(deploymentId);
+        if (!current || projectPath(current) !== projectPath(prior) || cursor.read()?.ticket !== ticket
+          || this.submissions.get(record.key)?.sending) throw new WorkbenchError('submission_changed');
+      };
+      const lookup = async () => {
+        await this.negotiate(true);
+        check();
+        try {
+          return await this.request(sessionPath(prior) + '/run-submissions:lookup', 200,
+            { headers: { 'idempotency-key': record.key } });
+        } catch (error) {
+          if (!(error instanceof WorkbenchError) || error.message !== 'receipt_not_found') throw error;
+          check();
+          return undefined;
+        }
+      };
+      let receipt = await lookup();
+      if (!receipt) {
+        if (!discard || !await confirm()) return { missing: true };
+        // The original command may commit while the native confirmation is open.
+        receipt = await lookup();
+        if (!receipt) {
+          check();
+          cursor.release(record.key);
+          this.submissions.delete(record.key);
+          return { dismissed: true };
+        }
+      }
+      const id = identifier(receipt.run_id);
+      identifier(receipt.command_id);
+      const acceptedAt = usageTime(receipt.accepted_at);
+      if (!acceptedAt || receipt.initial_state !== 'accepted') throw new WorkbenchError('invalid_workbench_response');
+      const snapshot = await this.request(projectPath(prior) + '/runs/' + id + '?include_prompt=true', 200);
+      const run = this.snapshotRun(id, { target: prior, deploymentRevisionId: record.revision }, snapshot);
+      check();
+      this.rememberRun(id, prior, record.revision, record.key);
+      this.submissions.delete(record.key);
+      return { item: { id, sessionId: record.session, state: run.state, acceptedAt, promptPreview: run.prompt?.slice(0, 200) ?? '' } };
     });
   }
 
@@ -3520,6 +3617,7 @@ export class DesktopWorkbench {
         if (reply.text) run.reply = reply.text;
         else run.message = '本次运行已结束，服务器未记录文本回复。';
       }
+      this.acknowledge(location);
       return { run };
     });
   }
@@ -3544,6 +3642,7 @@ export class DesktopWorkbench {
       try {
         const run = await this.nextUpdate(path, location, follow);
         follow.controller.signal.throwIfAborted();
+        this.acknowledge(location);
         if (['succeeded', 'failed', 'cancelled'].includes(run.state)) {
           this.unfollow(key);
           this.terminalReaders.set(key, runId);

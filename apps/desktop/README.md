@@ -11,6 +11,25 @@ send a prompt and continue in its Session. The workbench and task center use
 the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
 OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.
 
+## Recover a submission
+
+If the desktop closes before it can read the Run, sign back in to the same
+environment and account. Select the deployment marked **待核对** and choose
+**查询上次提交**. The desktop checks the original Session even if a new
+deployment revision has since been published. It opens the matching Run and
+follows its progress without sending another command.
+
+A missing receipt may be temporary. Use **再次查询** to check later. Choosing
+**移除本机记录** requires confirmation and a fresh lookup. It leaves any cloud
+work running, so sending the prompt again can still duplicate work.
+
+The main process retains a private lookup cursor in the user's application
+data directory until a matching Run is read or the user dismisses a missing
+receipt. The cursor holds UUIDs and a scope digest. It contains no prompt,
+attachment, access token or account name. The platform rechecks permissions
+on lookup. A local storage failure blocks new submissions to the affected
+deployment.
+
 From the repository root, use the pinned Node.js/pnpm versions and install with
 `pnpm install --frozen-lockfile`, then prepare Electron's native runtime and run:
 
