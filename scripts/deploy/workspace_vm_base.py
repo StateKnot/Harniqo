@@ -216,7 +216,8 @@ def boot(stage, expected, invoke=command, *, via_libvirt=False):
     installer = (ROOT/'deploy/runner/workspace-base-guest.sh').read_text()
     # Schedule outside cloud-final so cleaning cloud-init cannot race with
     # its completion. No network, host directory, agent socket or slot seed.
-    setup = {'users': [], 'ssh_pwauth':False, 'disable_root':True, 'ssh_genkeytypes':[],
+    setup = {'users': [], 'ssh_pwauth':False, 'disable_root':True, 'ssh_keys':{},
+             'allow_public_ssh_keys':False,
              'growpart':{'mode':'auto','devices':['/']}, 'resize_rootfs':True,
              'write_files':[{'path':'/run/harniqo-install','permissions':'0700','content':installer}],
              'runcmd':[['systemd-run','--unit=harniqo-install','--no-block','--property=After=cloud-final.service',
@@ -225,7 +226,9 @@ def boot(stage, expected, invoke=command, *, via_libvirt=False):
     (stage/'user-data').write_text('#cloud-config\n'+json.dumps(setup)+'\n')
     (stage/'meta-data').write_text('instance-id: harniqo-image-builder\n')
     (stage/'result').write_bytes(bytes(65536))
-    invoke(['cloud-localds','seed.iso','user-data','meta-data'],cwd=stage,timeout=60)
+    (stage/'network-config').write_text(json.dumps({'version':2,'ethernets':{}})+'\n')
+    invoke(['cloud-localds','--network-config','network-config','seed.iso','user-data','meta-data'],
+           cwd=stage,timeout=60)
     if via_libvirt:
         libvirt_boot(stage)
         return read_receipt(stage/'result', expected)

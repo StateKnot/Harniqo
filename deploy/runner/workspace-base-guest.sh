@@ -15,6 +15,8 @@ trap 'systemctl --no-block poweroff' EXIT
 trap 'printf "{\"status\":\"failed\",\"line\":%d}" "$LINENO" | dd of=/dev/vdc conv=fsync,notrunc status=none' ERR
 test "$(sha256sum /dev/vdb | cut -d' ' -f1)" = "$payload"
 test "$(ls /sys/class/net)" = lo
+cloud-init schema --config-file /var/lib/cloud/instance/user-data.txt
+test -z "$(find /etc/ssh -name 'ssh_host_*' -print -quit)"
 test ! -e /etc/harniqo-guest
 test ! -e /opt/harniqo
 test ! -e /var/lib/docker
@@ -87,7 +89,7 @@ systemctl stop docker.service
 systemctl is-enabled workspace-guest.service
 systemctl mask ssh.service ssh.socket
 # cloud-init will consume a different, scoped NoCloud seed on each new slot.
-printf 'datasource_list: [ NoCloud ]\nusers: []\nssh_genkeytypes: []\n' >/etc/cloud/cloud.cfg.d/99-harniqo.cfg
+printf 'datasource_list: [ NoCloud ]\nusers: []\nssh_keys: {}\nallow_public_ssh_keys: false\n' >/etc/cloud/cloud.cfg.d/99-harniqo.cfg
 dpkg-query -W -f='${binary:Package}\t${Version}\n' > /opt/harniqo/guest-packages.tsv
 systemctl stop systemd-random-seed.service
 rm -f /etc/ssh/ssh_host_* /var/lib/docker/engine-id /etc/docker/key.json /var/lib/systemd/random-seed

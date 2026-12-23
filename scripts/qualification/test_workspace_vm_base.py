@@ -95,7 +95,11 @@ class WorkspaceBase(unittest.TestCase):
             if argv[0]=='cloud-localds':
                 config = json.loads((cwd/'user-data').read_text().split('\n',1)[1])
                 self.assertEqual(config['users'],[])
-                self.assertEqual(config['ssh_genkeytypes'],[])
+                self.assertEqual(config['ssh_keys'],{})
+                self.assertFalse(config['allow_public_ssh_keys'])
+                self.assertNotIn('ssh_genkeytypes',config)
+                network = cwd/argv[argv.index('--network-config')+1]
+                self.assertEqual(json.loads(network.read_text()),{'version':2,'ethernets':{}})
                 self.assertIn(expected['payload_sha256'],json.dumps(config))
             else:
                 self.assertEqual(argv[0],'qemu-system-x86_64')
