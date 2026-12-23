@@ -9,6 +9,8 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import Mock
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.deploy import workspace_vm_base as base, workspace_vm_slot as slot
@@ -109,6 +111,34 @@ class WorkspaceBase(unittest.TestCase):
         self.assertEqual(len(commands),2)
         script = json.loads((self.root/'user-data').read_text().split('\n',1)[1])['write_files'][0]['content']
         subprocess.run(['bash','-n'],input=script,text=True,check=True)
+
+    def test_libvirt_installer_exposes_only_temporary_build_devices(self):
+        stage = self.root/'stage & test'
+        stage.mkdir(mode=0o700)
+        xml = ET.fromstring(base.builder_xml(stage))
+        self.assertEqual(xml.get('type'), 'kvm')
+        self.assertEqual(xml.find('os/type').get('machine'), 'q35')
+        self.assertEqual(xml.findtext('on_reboot'), 'destroy')
+        self.assertTrue(xml.findtext('name').startswith('harniqo-build-'))
+        self.assertNotEqual(xml.findtext('name'), ET.fromstring(base.builder_xml(stage)).findtext('name'))
+        devices = list(xml.find('devices'))
+        self.assertEqual([d.tag for d in devices], ['disk']*4)
+        self.assertEqual([(d.find('target').get('dev'), d.find('source').get('file'),
+                           d.find('readonly') is not None) for d in devices], [
+            ('vda',str(stage/'workspace.raw'),False), ('vdb',str(stage/'payload.tar'),True),
+            ('vdc',str(stage/'result'),False), ('sda',str(stage/'seed.iso'),True)])
+
+    def test_libvirt_installer_does_not_retain_a_guest_on_timeout(self):
+        api = Mock(libvirtError=RuntimeError, VIR_DOMAIN_START_AUTODESTROY=2, VIR_DOMAIN_START_VALIDATE=16)
+        connection = api.open.return_value
+        domain = connection.createXML.return_value
+        domain.isActive.return_value = True
+        with self.assertRaisesRegex(ValueError, 'builder_timeout'):
+            base.run_transient(self.root, api, timeout=0)
+        api.open.assert_called_once_with('qemu:///system')
+        self.assertEqual(connection.createXML.call_args.args[1],18)
+        domain.destroy.assert_called_once_with()
+        connection.close.assert_called_once_with()
 
     def test_slot_refuses_an_unpinned_base_before_allocating_any_workspace(self):
         folder = base.base_dir(self.images, create=True)

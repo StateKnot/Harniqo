@@ -20,6 +20,8 @@ import sys
 import tarfile
 import tempfile
 import time
+import uuid
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -135,7 +137,82 @@ def command(argv, *, cwd, timeout):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
 
-def boot(stage, expected, invoke=command):
+# Only the four disposable devices are accessible to the build domain.
+# Keep inventory, host credentials and the sealed base directory private.
+DEVICES = (('workspace.raw','vda',False), ('payload.tar','vdb',True),
+           ('result','vdc',False), ('seed.iso','sda',True))
+
+
+def builder_xml(stage):
+    domain = ET.Element('domain', type='kvm')
+    ET.SubElement(domain,'name').text = 'harniqo-build-'+uuid.uuid4().hex
+    ET.SubElement(domain,'memory',unit='MiB').text = '4096'
+    ET.SubElement(domain,'vcpu').text = '2'
+    system = ET.SubElement(domain,'os')
+    ET.SubElement(system,'type',arch='x86_64',machine='q35').text = 'hvm'
+    ET.SubElement(system,'boot',dev='hd')
+    ET.SubElement(ET.SubElement(domain,'features'),'acpi')
+    ET.SubElement(domain,'cpu', mode='host-passthrough')
+    for event in ('on_poweroff','on_reboot','on_crash'):
+        ET.SubElement(domain,event).text = 'destroy'
+    devices = ET.SubElement(domain,'devices')
+    for name, target, readonly in DEVICES:
+        cd = target=='sda'
+        disk = ET.SubElement(devices,'disk',type='file',device='cdrom' if cd else 'disk')
+        ET.SubElement(disk,'driver',name='qemu',type='raw')
+        source = ET.SubElement(disk,'source',file=str(stage/name))
+        # The operator owns these files throughout. Supply narrow ACLs below
+        # instead of changing ownership. Keep the host's AppArmor confinement.
+        ET.SubElement(source,'seclabel',model='dac',relabel='no')
+        ET.SubElement(disk,'target',dev=target,bus='sata' if cd else 'virtio')
+        if readonly:
+            ET.SubElement(disk,'readonly')
+    return ET.tostring(domain,encoding='unicode')
+
+
+def run_transient(stage, api, timeout=1200):
+    with contextlib.closing(api.open('qemu:///system')) as conn:
+        vm = conn.createXML(builder_xml(stage), api.VIR_DOMAIN_START_AUTODESTROY | api.VIR_DOMAIN_START_VALIDATE)
+        deadline = time.monotonic()+timeout
+        try:
+            while vm.isActive():
+                if time.monotonic() >= deadline:
+                    vm.destroy()
+                    raise ValueError('builder_timeout')
+                time.sleep(1)
+        except api.libvirtError as error:
+            # Transient domains vanish on poweroff. Every other failure
+            # (including a lost management connection) prevents publication.
+            if error.get_error_code()!=api.VIR_ERR_NO_DOMAIN:
+                raise
+
+
+def libvirt_boot(stage):
+    try:
+        import libvirt
+    except ImportError:
+        raise ValueError('missing_python_libvirt') from None
+    uid = pwd.getpwnam('libvirt-qemu').pw_uid
+    if uid in (0, os.geteuid()):
+        raise ValueError('separate_qemu_identity_required')
+    # This is a fresh 0700 staging directory under images/vm. No ancestor
+    # or previously published image is ever granted new access.
+    def acl(*args):
+        command(['/usr/bin/setfacl',*args],cwd=stage,timeout=10)
+    for name,_,readonly in DEVICES:
+        acl('-m',f'u:{uid}:'+('r--' if readonly else 'rw-'),name)
+    acl('-m',f'u:{uid}:--x','.')
+    try:
+        run_transient(stage,libvirt)
+    except libvirt.libvirtError as error:
+        raise ValueError('builder_libvirt_error_'+str(error.get_error_code())) from None
+    finally:
+        acl('-b','.')
+        acl('-b',*(name for name,_,_ in DEVICES))
+    broker._directory(stage)
+
+
+def boot(stage, expected, invoke=command, *, via_libvirt=False):
     installer = (ROOT/'deploy/runner/workspace-base-guest.sh').read_text()
     # Schedule outside cloud-final so cleaning cloud-init cannot race with
     # its completion. No network, host directory, agent socket or slot seed.
@@ -149,6 +226,9 @@ def boot(stage, expected, invoke=command):
     (stage/'meta-data').write_text('instance-id: harniqo-image-builder\n')
     (stage/'result').write_bytes(bytes(65536))
     invoke(['cloud-localds','seed.iso','user-data','meta-data'],cwd=stage,timeout=60)
+    if via_libvirt:
+        libvirt_boot(stage)
+        return read_receipt(stage/'result', expected)
     invoke(['qemu-system-x86_64','-no-user-config','-machine','q35,accel=kvm','-cpu','host','-smp','2','-m','4096',
             '-nic','none','-display','none','-monitor','none','-serial','none','-no-reboot',
             '-drive','file=workspace.raw,format=raw,if=virtio,index=0',
@@ -369,15 +449,19 @@ def build(args):
         with source(path,maximum) as (_,size):
             required += size
     toolchain = engine_record(images, engine_file, engine, pins['docker_sha256'])
+    scratch = images/'vm' if args.libvirt else directory
+    if scratch.stat().st_dev!=directory.stat().st_dev:
+        raise ValueError('cross_device_build')
     if shutil.disk_usage(directory).free < required:
         raise ValueError('insufficient_build_capacity')
-    with tempfile.TemporaryDirectory(prefix='.build-', dir=directory) as name:
+    with tempfile.TemporaryDirectory(prefix='.build-', dir=scratch) as name:
         stage = Path(name)
         runtime = release(stage/'release.tar')
         prepare_disk(images,stage,pins['ubuntu_sha256'])
         pack_hash = payload(stage/'payload.tar', {'release.tar':(stage/'release.tar',runtime['sha256'],16*1024**2),
                                                  **allowances})
-        observed = boot(stage,{'payload_sha256':pack_hash,'image_id':runtime_id,'docker_version':engine})
+        observed = boot(stage,{'payload_sha256':pack_hash,'image_id':runtime_id,'docker_version':engine},
+                        via_libvirt=args.libvirt)
         if digest(ROOT/'deploy/runner/workspace-base-guest.sh')!=pins['installer_sha256']:
             raise ValueError('installer_changed')
         return publish(images,stage/'workspace.raw',runtime,observed,pins,toolchain)
@@ -391,6 +475,7 @@ def main():
     for mode in (create,inspect):
         mode.add_argument('--images-root',type=Path,required=True)
         mode.add_argument('--image-id',required=True)
+    create.add_argument('--libvirt',action='store_true',help='use a transient domain on qemu:///system')
     create.add_argument('--ubuntu-sha256',default=NOBLE_SHA)
     create.add_argument('--docker-version',required=True)
     create.add_argument('--docker-sha256',required=True)
