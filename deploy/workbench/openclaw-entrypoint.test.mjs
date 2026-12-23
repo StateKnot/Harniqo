@@ -10,6 +10,7 @@ test('dedicated Gateway pins one model, limits tools and leaves credentials out 
   for (const credential of [key,token]) assert.ok(!JSON.stringify(config).includes(credential));
   assert.equal(env.HARNIQO_MODEL_API_KEY,key);
   assert.equal(env.HARNIQO_GATEWAY_TOKEN,token);
+  assert.deepEqual(config.commands,{text:false,native:false,nativeSkills:false});
   assert.equal(env.NODE_OPTIONS,undefined);
   assert.equal(env.HARNIQO_AUDIT_FILE,undefined);
   assert.deepEqual(config.agents.defaults.model,{primary:'harniqo/model-one',fallbacks:[]});
@@ -32,6 +33,9 @@ test('protected profile only writes the exact payload after a single native gran
   assert.deepEqual(config.plugins.allow,['harniqo-output']);
   assert.deepEqual(config.tools.allow,['read','harniqo_write_output']);
   assert.ok(config.tools.deny.includes('write'));
+  assert.equal(config.tools.toolSearch,false);
+  const manifest=JSON.parse(await readFile(new URL('./openclaw-output/openclaw.plugin.json',import.meta.url),'utf8'));
+  assert.deepEqual(manifest.contracts.tools,['harniqo_write_output']);
   const workspace=await realpath(await mkdtemp(join(tmpdir(),'harniqo-output-')));
   t.after(()=>rm(workspace,{recursive:true,force:true}));
   let tool,hook;

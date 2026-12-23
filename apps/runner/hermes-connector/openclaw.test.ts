@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { readNativeEventPage } from './events.ts';
@@ -332,6 +333,67 @@ test('lost start acknowledgement requires the original device, session, intent a
     await assert.rejects(next.start({...command,text:'not the original'}));
     assert.equal(g.calls.filter(m=>m==='chat.send').length,1);
   }
+});
+
+test('a lost immediate start needs both native turn tags when the pending-input list is empty',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const command={...input(),text:'/stop'};
+  const client=open();
+  await client.attach(session);
+  g.lose=true;
+  await assert.rejects(client.start(command));
+  client.close();
+  const next=open();
+  const recover=()=>next.recoverStart(session,command.idempotencyKey,AbortSignal.timeout(1000));
+  const proof=g.inputs[0]!;
+  g.inputs=[];
+  g.finish('已收到',27);
+  const [user,answer]=g.messages;
+  assert.deepEqual(user!.content,[{type:'text',text:'Harniqo task\n/stop'}]);
+  assert.equal(await recover(),undefined);
+  answer!.__openclaw={runId:g.runId};
+  const tag=user!.__openclaw;
+  delete user!.__openclaw;
+  assert.equal(await recover(),undefined);
+  user!.__openclaw=tag;
+  const original=user!.content;
+  user!.content=command.text; // The exact envelope must also match.
+  assert.equal(await recover(),undefined);
+  user!.content=original;
+  g.active=true;
+  assert.equal(await recover(),undefined);
+  g.active=false;
+  for (const invalid of [{...proof,cancelled:true},{...proof,sessionId:randomUUID()},{...proof,runId:'other'}]) {
+    g.inputs=[invalid];
+    assert.equal(await recover(),undefined);
+    await assert.rejects(next.inspect(g.runId,session),/unknown_gateway_turn/u);
+  }
+  g.inputs=[];
+  answer!.model='wrong';
+  assert.equal(await recover(),undefined);
+  answer!.model=model;
+  assert.equal(await recover(),g.runId);
+  const result=await next.inspect(g.runId,session);
+  assert.ok(result.status==='completed');
+  assert.equal(result.output,'已收到');
+  assert.deepEqual(result.tokens,{total:27});
+  assert.equal(g.calls.filter(c=>c==='chat.send').length,1);
+});
+
+test('stored pre-upgrade prompts still reconcile without a second send',async t=>{
+  const {open,gateway:g,options}=fixture(t);
+  const client=open(),command=input();
+  await client.attach(session);
+  await client.start(command);
+  g.messages[0]!.content=command.text;
+  client.close();
+  const old=new DatabaseSync(join(options.stateDirectory,'openclaw.sqlite'));
+  try { old.exec('ALTER TABLE turns DROP COLUMN wire_sha'); } finally { old.close(); }
+  g.finish('历史回复');
+  const next=open();
+  assert.equal((await next.inspect(g.runId,session)).status,'completed');
+  assert.equal((await next.start(command)).replayed,true);
+  assert.equal(g.calls.filter(c=>c==='chat.send').length,1);
 });
 
 test('disconnected final reconciles exactly once after restart, retaining partial events and native usage',async t=>{

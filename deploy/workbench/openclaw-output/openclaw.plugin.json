@@ -2,5 +2,6 @@
   "id": "harniqo-output",
   "name": "Harniqo output approval",
   "description": "Publish one explicitly approved workspace file.",
+  "contracts": { "tools": ["harniqo_write_output"] },
   "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
 }

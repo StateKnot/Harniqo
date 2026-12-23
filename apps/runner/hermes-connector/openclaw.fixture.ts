@@ -75,6 +75,7 @@ export class Transcript extends EventTarget {
         assert.ok(verify(null,Buffer.from(fields.join('|')),pub,Buffer.from(d.signature,'base64url')));
         assert.equal(p.auth.token,this.expectedToken);
         assert.deepEqual(p.scopes,scopes);
+        assert.deepEqual(p.caps,this.approveOutputs?['tool-events','plugin-approvals']:['tool-events']);
         if (this.device) assert.equal(d.id,this.device);
         this.device=d.id;
         response({type:'hello-ok',protocol:4,server:{version:this.version},auth:{scopes:this.scopes},
@@ -118,7 +119,8 @@ export class Transcript extends EventTarget {
       case 'chat.send':
         assert.equal(p.sessionKey,key);
         assert.equal(p.sessionId,this.sessionId);
-        assert.equal(p.suppressCommandInterpretation,true);
+        assert.ok(!('suppressCommandInterpretation' in p));
+        assert.ok(p.message.startsWith('Harniqo task\n'));
         assert.equal(p.deliver,false);
         this.runId=p.idempotencyKey;
         this.active=true;

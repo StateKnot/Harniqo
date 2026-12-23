@@ -82,7 +82,7 @@ export class Gateway {
       const challenge=await rpc.#challenge.promise;
       const hello=await rpc.request('connect',{
         minProtocol:4,maxProtocol:4,client:{id:'cli',displayName:'Harniqo',version:'0.1.0',platform:'linux',mode:'cli'},
-        role:'operator',scopes,caps:outputApproval?['tool-events','exec-approvals']:['tool-events'],auth:{token},device:proof(key,token,challenge,scopes),
+        role:'operator',scopes,caps:outputApproval?['tool-events','plugin-approvals']:['tool-events'],auth:{token},device:proof(key,token,challenge,scopes),
       },timeout);
       const granted=object(hello.auth).scopes;
       const advertised=object(hello.features).methods;

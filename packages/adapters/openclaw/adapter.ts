@@ -52,6 +52,11 @@ function state(options:Options) {
     }
     const row=db.prepare('SELECT owner,key FROM device WHERE singleton=1').get();
     if (row?.owner!==owner || typeof row.key!=='string') throw Error('gateway_binding_mismatch');
+    // Older ledgers submitted plain text. Keep replay keyed by the caller's
+    // prompt and verify history against the exact bytes sent for this turn.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('turns') WHERE name='wire_sha'").get()) {
+      db.exec('ALTER TABLE turns ADD COLUMN wire_sha TEXT');
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS tool_events(
       turn TEXT NOT NULL, seq INTEGER NOT NULL, call TEXT NOT NULL, name TEXT NOT NULL,
       phase TEXT NOT NULL, ts INTEGER NOT NULL, upstream INTEGER NOT NULL, error INTEGER, elapsed INTEGER,
@@ -138,12 +143,21 @@ function consumed(receipt:History['receipt']) {
     && !!receipt.consumedByEventId && !receipt.cancelled;
 }
 
+// A completed immediate turn can leave no pending-input receipt. Only use
+// the exact user event AND a final assistant event tagged with the same Run.
+// A present but invalid, cancelled or pending receipt never takes this path.
+function recordedFinal(history:History,match:ReturnType<typeof matchingTurn>,id:string,model:string) {
+  const answer=match?.turn.at(-1);
+  return history.receipt===undefined && idle(history.info) && match?.linked && !match.conflict
+    && match.answerMeta.runId===id && answer?.role==='assistant' && answer.stopReason==='stop'
+    && answer.provider==='harniqo' && answer.model===model;
+}
+
 // An input receipt proves admission only. Require independent evidence of the
 // terminal outcome and identify this turn even when prompts are repeated.
 function reconcile(history:History,wait:Json|undefined,id:string,model:string,prompt:string) {
-  if (!consumed(history.receipt)) return;
   const match=matchingTurn(history,id,prompt);
-  if (!match || match.conflict) return;
+  if (!match || match.conflict || (!consumed(history.receipt) && !recordedFinal(history,match,id,model))) return;
   const {turn,linked,answerMeta}=match;
   const answer=turn.at(-1)!;
   if (wait && (wait.runId!==id || !matchesSession(wait,history.key,history.id) || wait.yielded || wait.pendingError || wait.providerStarted===false
@@ -268,13 +282,16 @@ export class OpenClawAdapter {
       return {nativeRunId:id,replayed:true};
     }
     const rpc=await this.#connect(signal);
+    // Gateway command suppression requires administrator scope. Keep a
+    // bare /stop or /new in the user message instead of executing a command.
+    const wire='Harniqo task\n'+message;
     // Commit before sending. A lost acknowledgement can never trigger a second chat.send.
     signal.throwIfAborted();
-    this.#db.prepare('INSERT INTO turns(id,prompt_sha) VALUES(?,?)').run(id,digest(message));
+    this.#db.prepare('INSERT INTO turns(id,prompt_sha,wire_sha) VALUES(?,?,?)').run(id,digest(message),digest(wire));
     this.#sendingSocket=rpc;
     this.#probeAt=performance.now()+5000;
-    const receipt=await rpc.request('chat.send',{sessionKey:key,sessionId:device.upstream,message,idempotencyKey:id,
-      thinking:'off',deliver:false,suppressCommandInterpretation:true,timeoutMs:this.#options.timeoutMs},signal);
+    const receipt=await rpc.request('chat.send',{sessionKey:key,sessionId:device.upstream,message:wire,idempotencyKey:id,
+      thinking:'off',deliver:false,timeoutMs:this.#options.timeoutMs},signal);
     if (receipt.runId!==id || !matchesSession(receipt,key,device.upstream)) {
       // A contradictory receipt must never be treated as a lost one.
       this.#db.prepare('UPDATE turns SET acknowledged=-1 WHERE id=?').run(id);
@@ -287,11 +304,13 @@ export class OpenClawAdapter {
   async recoverStart(session:string,attempt:string,signal:AbortSignal) {
     if (!uuid.test(attempt) || this.#device().session!==session) return;
     const id='run_'+attempt.replaceAll('-','');
-    const row=this.#db.prepare('SELECT acknowledged FROM turns WHERE id=?').get(id);
+    const row=this.#db.prepare('SELECT acknowledged,coalesce(wire_sha,prompt_sha) AS expected FROM turns WHERE id=?').get(id);
     if (row?.acknowledged===1) return id;
     if (row?.acknowledged!==0) return;
-    const {receipt,info}=await this.#history(session,signal,id);
-    if (!consumed(receipt) && !(receipt?.state==='pending' && !receipt.cancelled
+    const history=await this.#history(session,signal,id);
+    const {receipt,info}=history;
+    if (!consumed(receipt) && !recordedFinal(history,matchingTurn(history,id,String(row.expected)),id,this.model)
+      && !(receipt?.state==='pending' && !receipt.cancelled
       && Array.isArray(info.activeRunIds) && info.activeRunIds.includes(id))) return;
     signal.throwIfAborted();
     if (this.#db.prepare('UPDATE turns SET acknowledged=1,truncated=1 WHERE id=? AND acknowledged=0').run(id).changes===1) return id;
@@ -402,11 +421,12 @@ export class OpenClawAdapter {
       if (connected) this.#probeAt=performance.now()+5000;
       return {...identity,status:current.terminal || (Array.isArray(active) && active.includes(nativeRunId))?'running':'unknown'};
     }
-    const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,String(current.prompt_sha));
+    const expected=String(current.wire_sha??current.prompt_sha);
+    const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,expected);
     if (!terminal) return {...identity,status:'unknown'};
     let result:HermesRun;
     if (terminal==='final') {
-      const reply=completed(history,this.model,String(current.prompt_sha),nativeRunId,current.terminal==='final');
+      const reply=completed(history,this.model,expected,nativeRunId,current.terminal==='final');
       if (!reply) return {...identity,status:'unknown'};
       result={...identity,status:'completed',...reply};
     } else result={...identity,status:terminal==='aborted'?'cancelled':'failed'};

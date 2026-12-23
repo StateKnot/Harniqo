@@ -15,7 +15,9 @@ export function runtime(model,key,token,expectedModel,approval=false) {
     || model?.model!==expectedModel || typeof key!=='string' || !/^[!-~]{1,8192}$/u.test(key)
     || typeof token!=='string' || !/^[A-Za-z0-9_-]{32,128}$/u.test(token)) throw Error('invalid_gateway_inputs');
   const config=nativeConfiguration(model);
+  config.commands={text:false,native:false,nativeSkills:false};
   if (approval) {
+    config.tools.toolSearch=false;
     config.tools.allow=['read','harniqo_write_output'];
     config.tools.deny.push('write');
     config.plugins={enabled:true,allow:['harniqo-output'],load:{paths:['/opt/harniqo/harniqo-output']},
