@@ -33,6 +33,11 @@ node scripts/qualification/runtime_runs.mjs "$origin" "$plan" > "$private/run-ch
 
 The tool only issues GET requests. It verifies project, release, session, output, history and contiguous events under the same assertions as the four [CI fixture integrations](../../.github/workflows/runtime-matrix.yml). A failed target does not skip the remaining targets. A nonzero exit requires investigation. A successful read cannot prove model identity, absence of duplicate external effects or physical stop. Retain independent evidence for those cases. Review the complete evidence before producing the [release matrix](../../deploy/workbench/runtime-catalog.md#multi-harness-release-matrix).
 
+## Offline OpenClaw adapter regression (M4-02)
+
+On the Linux amd64 qualification host, follow [the dedicated Gateway check](../../deploy/workbench/openclaw.md#offline-native-regression).
+Run `bash scripts/qualification/openclaw_native.sh` from a checkout that matches the adapter pin. The native Gateway and file approval plugin run against a scripted provider with external networking disabled. Keep this result separate from the model-bound release evidence.
+
 ## Offline OpenCode adapter regression (M4-03)
 
 Run on a Docker host with Linux amd64 support, Python 3.11+ and the offline

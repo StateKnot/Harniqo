@@ -1,0 +1,92 @@
+{
+  "task": "M4-07",
+  "related": [
+    "M4-02"
+  ],
+  "criteria": [
+    "AC-03",
+    "AC-05",
+    "AC-10",
+    "AC-15"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-23",
+  "source": "4e2dd70345d4814d38f16db0a8653296237e1045",
+  "parent_status": "IMPLEMENTED",
+  "scope": "OpenClaw 受保护的原生工具、普通权限下发、重连与停止。受控模型，未计入正式准入。",
+  "result": "PASS",
+  "environment": "指定 Linux amd64 主机，OpenClaw 2026.10.8、Node 24.22.1、只读容器、无外部网络、合成 HTTPS 模型，本轮新建临时设备和工作区。受控工作台另在 macOS arm64、PostgreSQL 17.11、HTTPS/JWT 和 mTLS 运行。",
+  "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+  "adapter_sha256": "5ed9393a36c52532e693933f48880babacbdd4abe5d8acc2eb06a3a80d8b776d",
+  "command": "bash scripts/qualification/openclaw_native.sh",
+  "failures_before_fix": [
+    "插件未声明工具，设备无法完成目录核对。",
+    "普通操作员发送要求管理员权限的命令抑制字段，首条指令被拒绝。",
+    "默认工具搜索使受保护工具名从模型请求消失，使用进程审批通知时插件审批被网关提前结束。",
+    "网关已执行并持久化用户事件和回复，但即时发送的输入回执为空。丢失启动响应后无法关联原任务。"
+  ],
+  "checks": [
+    "保留最小操作员权限，关闭命令解释并对指令加固定文本头。两轮 /stop 均作为原文送达，第二轮带有首轮历史。跨适配器重开，同一命令重放没有增加模型请求。",
+    "受控模型只收到 read 和 harniqo_write_output。拒绝时无文件，允许一次后精确回读对应内容，两种决策重放均失败。最后一个运行中请求可取消。",
+    "截断一次成功启动响应并重开适配器，核对同一会话的原始请求、传输正文、用户事件与回复运行标识，取回原回复，无重复下发。旧账本、回执冲突、错误模型和失效设备另有回归。",
+    "类型、版本摘要和发布说明、39 项适配器与部署、兼容矩阵回归通过。受控 HTTPS 工作台的两组 OpenClaw 会话通过，详情如下。其后两次本机全套回归均触发 120 秒超时，未计全套通过。"
+  ],
+  "native_observation": {
+    "gateway": "2026.10.8",
+    "provider": "scripted",
+    "restart": "adapter",
+    "continued": true,
+    "replay": true,
+    "recovered": true,
+    "deny": true,
+    "allow": true,
+    "stopped": true,
+    "requests": 8
+  },
+  "controlled_sessions": [
+    {
+      "scope": "M4-02 session",
+      "approval": false,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "lost_receipts",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    },
+    {
+      "scope": "M4-02 session",
+      "approval": true,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "delayed_history",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    }
+  ],
+  "limitations": [
+    "此记录不作为 harniqo.native.v1 支持证明。未在在线服务部署。没有调用真实模型，也未覆盖安装版、桥接入网、真实租户故障隔离、跨网关进程恢复、过期与撤销审批或完整正式准入。",
+    "初始本机回归受回环端口权限、旧版镜像标签缺失及摘要更新影响，最终使用许可的回环地址和 CI 固定镜像。"
+  ],
+  "private_server_logs_sha256": {
+    "first.log": "848d54dadb7f304ae898e373f9f39ead70fb50fbc41f6eb50bf1cfcc2614eff9",
+    "contracts.log": "3de748fa4e4e29ee668967deff4214f62c7c2ff7c0455744c84ebb553ea7e4a9",
+    "direct.log": "300053ccd54e657dd95f3b0f0693bad8cb0f9335ac18a81a8c1d67e87b58894d",
+    "lost.log": "f43e35d585229cfee604bccc6b16edaf59ecc40af6c3239ae3113df63f40f854",
+    "pinned.log": "1c6d2dfb691cfc80a9400d61eca2ab3c2b5067055fee5295c6ad62cf14aedc56"
+  },
+  "local_logs_sha256": {
+    "m407-pinned.log": "0440ebe1d7c4957b698aa73302c0da3620dab6ccce965453ea6ecc3baaef07e2",
+    "m407-routes-pinned.log": "05b67a2ffb7d1387b2c6cd005061965daa20aeeefcea8a13ba0ec5eaf9bcc080",
+    "m407-routes-repeat.log": "0e6a958905c54dfe7cf874cdd7ff1233181b31e792c27a0993b8bf6aaa8be929",
+    "m407-types-pinned.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m407-notes.log": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701"
+  }
+}
