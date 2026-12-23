@@ -502,6 +502,47 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       await verifyVmDispatch({onReady:async()=>{
         const state=(await client(jobs)).job;
         assert.equal(state.ready_members,state.members,JSON.stringify(state));
+        // Heartbeats alone must not complete a rollout after a required
+        // dependency is withdrawn. Roll back each fault before the next case.
+        const withdrawn=[];
+        for (const fault of ['installation','release']) {
+          const tx=await owner.connect();
+          try {
+            await tx.query('BEGIN');
+            await tx.query("SELECT set_config('app.organization_id',$1,true),set_config('app.principal_id',$2,true)",
+              [org,scope.principalId]);
+            const removed=fault==='installation'
+              ? await tx.query('UPDATE harniqo.mcp_installations SET revoked_at=now(),revoked_by=current_user WHERE installation_id=$1',[installation_id])
+              : await tx.query(`UPDATE harniqo.runtime_releases SET retired_at=now() WHERE retired_at IS NULL
+                  AND manifest->>'profile'='workspace_vm' AND manifest->>'harness_release_id'=$1
+                  AND manifest->>'adapter_release_id'=$2 AND manifest->>'image_digest'=$3`,
+                [vm.option.harness_release_id,vm.option.adapter_release_id,vm.option.image_digest]);
+            assert.equal(removed.rowCount,1);
+            const params=[proj,dep,scope.platformEpoch];
+            const {rows:[stats]}=await tx.query(`SELECT harniqo.rollout_status($1,$2,$3)->'job' AS job,
+              harniqo.deployment_lifecycle($1,$2,$3) AS lifecycle`,params);
+            assert.equal(stats.job.dependency_blocked,true);
+            const {rows:[attempt]}=await tx.query('SELECT harniqo.change_rollout($1,$2,$4,$5,$3) AS result',
+              [...params,randomUUID(),finish]);
+            // Zero members must not hide a missing dependency or strand the admin.
+            await tx.query('UPDATE harniqo.run_targets SET enabled=false WHERE project_id=$1 AND deployment_id=$2',[proj,dep]);
+            const {rows:[empty]}=await tx.query("SELECT harniqo.rollout_status($1,$2,$3)->'job' AS job",params);
+            assert.partialDeepStrictEqual(empty.job,{members:0,ready_members:0,dependency_blocked:true});
+            await tx.query('SAVEPOINT before_finish');
+            await assert.rejects(tx.query('SELECT harniqo.change_rollout($1,$2,$4,$5,$3)',
+              [...params,randomUUID(),finish]),{code:'HQ062',message:'ROLLOUT_CONFLICT'});
+            await tx.query('ROLLBACK TO before_finish');
+            const {rows:[recovery]}=await tx.query('SELECT harniqo.change_rollout($1,$2,$4,$5,$3) AS result',
+              [...params,randomUUID(),{...finish,action:'recover',source_revision_id:state.source_revision_id,
+                target_revision_id:state.target_revision_id}]);
+            assert.equal(recovery.result.job?.recovery_of,state.id,JSON.stringify(recovery.result));
+            assert.equal(recovery.result.job.rollback_revision_id,state.source_revision_id);
+            withdrawn.push({fault,targets:stats.lifecycle.ready_targets,members:stats.job.ready_members,
+              result:attempt.result.error??attempt.result.job.state,emptyBlocked:true,recovery:recovery.result.job.state});
+          } finally {await tx.query('ROLLBACK');tx.release();}
+        }
+        console.log(JSON.stringify({scope:'M4-06 before completion',withdrawn}));
+        assert.deepEqual(withdrawn,['installation','release'].map(fault=>({fault,targets:0,members:0,result:'REVISION_CONFLICT',emptyBlocked:true,recovery:'draining'})));
         assert.equal((await client(jobs,finish)).job.state,'completed');
         const admission=env.projectUrl+'/deployments/'+dep+'/admission';
         const current=await client(admission);

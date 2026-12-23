@@ -9387,6 +9387,51 @@
       }
     },
     {
+      "id": "rollout-blocked-without-members",
+      "schema": "RolloutStatus",
+      "valid": true,
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "state": "preparing",
+          "source_revision_id": "00000000-0000-4000-8000-000000000001",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": null,
+          "target_revision_id": "00000000-0000-4000-8000-000000000002",
+          "members": 0,
+          "dependency_blocked": true,
+          "ready_members": 0,
+          "requires_data_check": false,
+          "data_checked": false
+        }
+      }
+    },
+    {
+      "id": "rollout-blocked-with-ready-members",
+      "schema": "RolloutStatus",
+      "valid": false,
+      "expected_keyword": "oneOf",
+      "instance": {
+        "deployment_id": "00000000-0000-4000-8000-000000000001",
+        "job": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "state": "preparing",
+          "source_revision_id": "00000000-0000-4000-8000-000000000001",
+          "option_id": "00000000-0000-4000-8000-000000000001",
+          "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rollback_revision_id": null,
+          "target_revision_id": "00000000-0000-4000-8000-000000000002",
+          "members": 1,
+          "dependency_blocked": true,
+          "ready_members": 1,
+          "requires_data_check": false,
+          "data_checked": false
+        }
+      }
+    },
+    {
       "id": "untrusted-RolloutStatus",
       "schema": "RolloutStatus",
       "valid": false,

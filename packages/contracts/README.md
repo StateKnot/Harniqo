@@ -68,7 +68,9 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 - 等待核验期间，`data_checked` 按当前发行登记重新计算。即使版本号相同，撤销后换新登记也会使旧记录失效。[运维核验](../../deploy/workbench/runtime-catalog.md#check-a-managed-version-change)支持同格式双向兼容核验，专用主机和受管虚拟机上的 Hermes 还支持[同类部署间绑定备份的迁移与回退](../../deploy/workbench/runtime-catalog.md#qualify-a-managed-hermes-transfer)。迁移时重新核对源工作区清单。客户端不能上传核验结果。只有准备主机验证归档、恢复成员工作区并返回对应回执后，控制面才接受实例绑定。
 - 发布时复核模型验证、权限与配置。每次发布生成新修订，按当前获准的非分支成员创建实例准备记录。进入 `preparing` 后，必须核对新修订的所有适用成员均就绪，才能完成作业。取消或完成后保持暂停接单，由管理员单独恢复。
 
-实例未全部就绪时，可向同一作业接口提交 `action=recover`、`job_id`、`expected_state=preparing`、`source_revision_id` 与 `target_revision_id`。服务端从原始修订恢复草稿，返回关联原作业的 `recovery_of`。原作业不再接受新命令，迟到的准备租约不能绑定已放弃的版本。恢复作业发布前若取消，取消回执仍描述被取消的作业，重新读取可获得带 `resumed_from` 的新准备作业。两种操作均保持暂停接单，原会话归属不变。
+准备期间若固定的运行版本、配置选项或 MCP 安装不可用，作业返回 `dependency_blocked=true`，就绪成员数归零。即使成员总数为零，完成切换也会被拒绝。
+
+实例未全部就绪或依赖不可用时，可向同一作业接口提交 `action=recover`、`job_id`、`expected_state=preparing`、`source_revision_id` 与 `target_revision_id`。服务端从原始修订恢复草稿，返回关联原作业的 `recovery_of`。原作业不再接受新命令，迟到的准备租约不能绑定已放弃的版本。恢复作业发布前若取消，取消回执仍描述被取消的作业，重新读取可获得带 `resumed_from` 的新准备作业。两种操作均保持暂停接单，原会话归属不变。
 
 管理员通过 `POST /configuration/checks` 提交已保存草稿的 `option_id`、`expected_revision` 和请求头 `Idempotency-Key`，明确授权一次可能计费的固定模型请求。回执不明确时按原键重试。以 `GET /configuration` 中最新的 `model_check` 为准，`pending` 时只读轮询。检查限时 45 秒，每项目每分钟最多 10 次，已领取的请求不自动重发。草稿、平台代次和执行授权均匹配且最新检查在 10 分钟有效期内通过时才允许发布。验证缺失、失效或失败时，发布接口返回 `409 MODEL_CHECK_REQUIRED`。运行包能力和执行绑定仍独立核对。
 

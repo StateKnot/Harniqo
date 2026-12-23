@@ -16448,6 +16448,9 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "dependency_blocked": {
+                    "const": true
+                  },
                   "ready_members": {
                     "type": "integer",
                     "minimum": 0,
@@ -16480,6 +16483,18 @@
                   "data_checked"
                 ],
                 "additionalProperties": false,
+                "dependentSchemas": {
+                  "dependency_blocked": {
+                    "properties": {
+                      "state": {
+                        "const": "preparing"
+                      },
+                      "ready_members": {
+                        "const": 0
+                      }
+                    }
+                  }
+                },
                 "if": {
                   "required": [
                     "recovery_of"

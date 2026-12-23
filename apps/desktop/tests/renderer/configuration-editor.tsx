@@ -302,6 +302,7 @@ async function run() {
         if (cmd.source_revision_id!==job.source_revision_id || cmd.target_revision_id!==job.target_revision_id)
           throw Error('incorrect rollback revisions');
         head={...head,draft:option,revision:6};
+        delete job.dependency_blocked;
         job={...job,id:crypto.randomUUID(),recovery_of:cmd.job_id,state:'draining',option_id:option.option_id,
           source_revision_id:cmd.target_revision_id,rollback_revision_id:cmd.source_revision_id,target_revision_id:null};
       } else job={...job,state:cmd.action==='advance'?'awaiting_data':'cancelled'};
@@ -326,6 +327,12 @@ async function run() {
   head={...head,draft:null,revision:5,published:{...initial.published!,option:next,deployment_revision_id:failedVersion}};
   click('刷新配置与绑定状态');
   await until('partial upgrade',()=>textIncludes('成员就绪 1 / 2') && textIncludes('回退到切换前版本'));
+  if (enabled('核对并完成切换')) throw Error('partial switch allowed');
+  job={...job,members:0,ready_members:0,dependency_blocked:true};
+  click('刷新配置与绑定状态');
+  await until('withdrawn dependency',()=>textIncludes('成员就绪 0 / 0')
+    && textIncludes('请核对配置选项、固定的运行版本和 MCP 安装') && enabled('回退到切换前版本'));
+  if (enabled('核对并完成切换')) throw Error('withdrawn dependency allowed completion');
   click('回退到切换前版本');
   await until('confirm recovery',()=>textIncludes('确认创建回退作业'));
   click('继续等待实例');

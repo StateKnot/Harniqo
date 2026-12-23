@@ -26,7 +26,7 @@ export type RolloutCommand={action:'start';option_id:string;expected_revision:nu
 export type RolloutStatus={deployment_id:string;job:null|{
   id:string;state:RolloutPhase|'completed'|'cancelled';source_revision_id:string;option_id:string;configuration_sha256:string;
   recovery_of?:string;resumed_from?:string;
-  rollback_revision_id:string|null;target_revision_id:string|null;members:number;ready_members:number;
+  rollback_revision_id:string|null;target_revision_id:string|null;members:number;ready_members:number;dependency_blocked?:true;
   requires_data_check:boolean;data_checked:boolean;
 }};
 export const validRolloutCommand=contractValidator<RolloutCommand>('RolloutCommand');

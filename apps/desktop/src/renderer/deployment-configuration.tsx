@@ -169,6 +169,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const [confirmRecovery, setConfirmRecovery] = useState<string>();
   const [rollout, setRollout] = useState<RolloutStatus>();
   const job = rollout?.job;
+  const preparationBlocked = job?.state === 'preparing' && (job.dependency_blocked || job.ready_members < job.members);
   const openJob = job && job.state !== 'completed' && job.state !== 'cancelled';
   const [busy, setBusy] = useState(false);
   const ticket = useRef(0);
@@ -347,17 +348,18 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
         {job.target_revision_id && <p>新版本 <code>{job.target_revision_id}</code></p>}
         <p role="status">{job.state === 'draining' ? '已暂停接单。等待活动任务与执行资源排空。'
           : job.state === 'awaiting_data' ? job.data_checked ? '运维已核对数据兼容性。' : '等待运维核对数据兼容性和匹配的迁移或恢复记录。'
-          : job.state === 'preparing' ? '已发布新修订。请在托管实例中处理未就绪的成员。'
+          : job.dependency_blocked ? '切换已暂停。请核对配置选项、固定的运行版本和 MCP 安装，恢复依赖后刷新，或回退到切换前版本。'
+          : job.state === 'preparing' ? preparationBlocked ? '请在托管实例中处理未就绪的成员。' : '已发布新修订，可以核对并完成切换。'
           : job.state === 'completed' ? '切换已完成。请核对运行状态，按需恢复接单。' : '作业已取消。请按需恢复接单。'}</p>
         {job.state === 'preparing' && <p>成员就绪 {job.ready_members} / {job.members}</p>}
         {openJob && <>
           <button type="button" disabled={busy || !!pending ||
-            (job.state === 'preparing' ? job.members !== job.ready_members
+            (job.state === 'preparing' ? preparationBlocked
               : job.state === 'awaiting_data' ? !job.data_checked || status !== 'passed'
               : !job.requires_data_check && status !== 'passed')}
             onClick={() => changeVersion('advance')}>{job.state === 'preparing' ? '核对并完成切换'
               : job.state === 'draining' && job.requires_data_check ? '排空后检查数据' : '排空后发布并准备实例'}</button>
-          {job.state === 'preparing' && job.ready_members < job.members && job.target_revision_id &&
+          {preparationBlocked && job.target_revision_id &&
             job.target_revision_id === published?.deployment_revision_id && (confirmRecovery === job.id ? <>
               <p role="alert">将停止准备此版本，按切换前版本 {job.source_revision_id} 建立回退草稿。旧会话保留，重新验证并发布前将保持暂停接单。</p>
               <button type="button" disabled={busy || !!pending} onClick={() => {
