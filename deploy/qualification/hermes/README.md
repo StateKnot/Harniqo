@@ -100,6 +100,8 @@ requirements是 `pip sync` 的位置参数，不能照搬 `pip install -r`。`pi
 
 这些结论仅构成离线依赖与构建前置证据。独立import实验尚使用Python base的SQLite3.46.1；最终配方的固定SQLite3.53.4、完整镜像构建、归档、原生会话/工具/流式/取消/恢复，以及KVM执行边界仍由对应真实用例验收，不从74包同步成功推导Harness通过。原始失败与成功报告保存在私有 `.private/qualification/hermes-offline-inputs/<closure-sha256>/`，公开文档不写实际宿主路径或凭据名。
 
+本机构建标签在上游版本后追加构建配方摘要的前 16 位，区分同一上游版本下的不同启动器与工具实现。部署时仍使用完整镜像 ID，封盘时核对容器内的启动器和工具模块与当前受控源码一致。
+
 输出为 `images/containers/hermes/git-a382af23f4c0/sha256-<docker-image-store-id>.docker.tar` 及 `.docker.tar.provenance.json`。格式明确为 Docker archive；`image_id` 保留Docker构建返回的可运行引用，兼容字段 `image_digest` 采用同值，`digest_kind=docker-image-store-id`。不同image store的ID含义可能不同；不能一概认定为config或已发布registry manifest的摘要。归档文件SHA-256另行记录，不与该ID混用。按provenance的精确 `image_id` 启动，不依赖可变本地tag。
 
 provenance只从现有inspect结果复制经过形态/长度校验的 `inspect_image_id`、`image_descriptor`（mediaType、digest、size及可选platform）和 `repo_digests`，不复制Config/Env、annotations或其余字段。`image_config_digest` 与 `registry_manifest_digest` 均留null，直到有独立的manifest/config字节或registry核验；RepoDigests存在本身也不证明本地组合已发布到registry。[Docker containerd image store](https://docs.docker.com/engine/storage/containerd/)支持manifest/index目标，[官方构建元数据](https://docs.docker.com/reference/cli/docker/buildx/build/#write-build-result-metadata-to-a-file---metadata-file)也将config digest与descriptor digest分开。provenance继续记录原始源码、base index/platform digest、lock SHA、recipe/tool SHA、实际Python/SQLite/分发依赖版本；构建成功仍 `qualification_passed:false`。

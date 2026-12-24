@@ -19,6 +19,8 @@ python3 -B scripts/deploy/workspace_vm_base.py build \
   --image-id "$IMAGE_ID" > "$PRIVATE_BUILD_RECEIPT"
 ```
 
+Build the Hermes archive with the [recipe from the same checkout](../qualification/hermes/README.md). The upstream Hermes commit alone does not identify the Harniqo tool protocol. During sealing the installer creates a stopped, networkless container and compares both the launcher and the registered tool module with the committed `deploy/qualification/hermes/entrypoint.py`. A mismatch stops the build. Keep the old deployment running on its pinned release until the replacement has passed qualification. A disk without the launcher in its release inventory fails admission with `guest_release_mismatch`. Build a new disk from a matching archive.
+
 If the image owner already manages `qemu:///system` and has no direct access to `/dev/kvm`, append `--libvirt` to the build command. This requires the system Python libvirt bindings, setfacl and a separate libvirt-qemu user. The existing parents through images/vm must allow that user to traverse, and the build and catalog must share a filesystem. Only the fresh temporary directory and its four build devices receive temporary named ACLs. The libvirt domain has no network interface, runs with auto-destroy on disconnect and is never defined persistently. Neither backend changes the execution service identities. A timeout, management failure or missing Guest seal prevents publication.
 
 The builder copies only committed runtime modules, starts a temporary q35 VM without a network adapter and runs the [guest installer](workspace-base-guest.sh). The disk has no backing chain. The 16 GiB system disk includes an 8 GiB preallocated ext4 filesystem for HOME and workspace data. A dedicated non-login guest user runs [workspace-guest.service](workspace-guest.service). The guest loads the pinned image and records its identity, kernel, package inventory digest and payload digest before shutdown. Slot identities, signing keys and provider credentials stay outside this build.
@@ -46,6 +48,8 @@ python3 -IB scripts/qualification/workspace_pair.py \
 ```
 
 The check hashes both working copies, uses the production seed and connector on the workspace VM and puts the controller and scripted HTTPS provider on the other VM. The peer must reject a mismatched workspace, obtain a reply containing a random marker from the input file, recover the same native run ID and verify writer exit. Both domains must be released before a successful result is printed. After any interruption check the exact printed domain identities and staging paths before another run. Keep this evidence separate from the signed Broker stop, live gateway, actual provider and desktop acceptance.
+
+The peer verifies the temporary certificates with strict OpenSSL checks before boot. During the run it returns 403 for the pinned Hermes metadata probes, including the model-name lookup. The report counts these as `deniedDiscovery`. No metadata request is forwarded. Unexpected requests, excessive probes, a failed tool step or any count other than two inference calls and one tool step fail the check.
 
 ## Bind and provision
 

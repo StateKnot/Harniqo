@@ -27,6 +27,8 @@ Octop Harness实际image ID为`sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7
 - 交互工作区写入层：M2-02 的 [workspace-raw16g-q35-v1](../deploy/runner/workspace-vm.md) 使用 `vm/instances/<workspace-id>/active.raw`，按 SHA-256 验证源盘后完整复制，预分配 16 GiB，不引用可变 backing 文件。只读启动盘和作用域清单分别为同目录 `seed.iso` 和 `manifest.json`。其他使用 qcow2 的配置按实际格式登记为 `active.qcow2`，绑定稳定工作区身份，同一获准工作区的连续 Run 可保留状态且仅允许单写者。批量试验写入层：`vm/instances/<trial-id>/<attempt-id>.qcow2`，每个 Trial 独立；Attempt 记录复用、快照或分叉关系，旧执行确认终止后才可继续写。不得跨组织、未授权工作区、不同 Trial 或并行候选复用。清单记录 backing image digest、所属资源和生命周期。
 - 移动或导入前验证 SHA-256，加载后另查实际容器 image ID 及可用的 manifest descriptor。Docker image ID 的含义随镜像存储后端而异，不能直接当作 config digest 或已发布 registry digest。归档校验值、镜像存储身份和 registry 内容摘要分别记录，不互相替代。
 
+2026-12-24 的 [Hermes 工作区候选](../docs/operations/m202-hermes-pair-2026-12-24.json)使用同一上游提交重新构建，归档 SHA-256 为 `7fed9a9acefee172bd185c3c78a4df6590591a594876ce572d19d325178b1c97`，只读工作区盘 SHA-256 为 `1d967fe1866a9c04b4513e2e58c352c72ea65f7b37872f2a9ae45d2999be3bd2`。旧镜像缺少工作区文件工具协议，保留原始记录。选择新盘时用独立回执核对盘和容器，不按上游版本推定兼容性。
+
 ## 存储与权限
 
 镜像二进制、工作区状态和真实清单由 `.gitignore` 排除；源码、Dockerfile、镜像构建脚本和脱敏清单应进入 Git。Docker daemon 的内部数据目录遵循服务配置，本目录保存可归档/重新加载的镜像文件；不擅自迁移系统 Docker 数据。
