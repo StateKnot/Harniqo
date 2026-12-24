@@ -6,6 +6,7 @@ const rowHeight = 88;
 const overscan = 3;
 const pageLimit = 3;
 type Direction = 'older' | 'newer';
+type Navigation = 'scroll' | 'button' | 'keyboard';
 type Page = HarnessRunHistoryPage & { cursor: string | null };
 type Props = {
   deploymentId: string;
@@ -28,7 +29,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
   const list = useRef<HTMLUListElement>(null);
   const [viewport, setViewport] = useState({top:0, height:416});
   const [busy, setBusy] = useState(false);
-  const [issue, setIssue] = useState<{direction:Direction; error:string}>();
+  const [issue, setIssue] = useState<{direction:Direction; navigation:Navigation; error:string}>();
   const loading = useRef(false);
   const reposition = useRef<number | undefined>(undefined);
   const keyboard = useRef<string | undefined>(undefined);
@@ -60,7 +61,9 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     }
   });
 
-  async function load(direction: Direction, jump = false, focus = false) {
+  async function load(direction: Direction, navigation: Navigation = 'scroll') {
+    const jump = navigation !== 'scroll';
+    const focus = navigation === 'keyboard';
     const node = list.current;
     const older = direction === 'older';
     if (!node || loading.current || (older ? !next : !previous.current.length)) return;
@@ -75,7 +78,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     setBusy(false);
     if (!result.ok) {
       if (['sign_in_required','deployment_changed','access_denied','history_not_found'].includes(result.error)) onDenied(result.error);
-      else setIssue({direction, error:result.error});
+      else setIssue({direction, navigation, error:result.error});
       return;
     }
     // Scrolling away while a slow request was pending must not displace the
@@ -86,7 +89,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     if (!page.runs.length || page.runs.some(item => ids.has(item.id))
       || (!older && page.nextCursor !== pages[0]!.cursor)
       || (older && page.nextCursor && (pages.some(p => p.cursor === page.nextCursor) || previous.current.includes(page.nextCursor)))) {
-      setIssue({direction,error:'cursor_expired'});
+      setIssue({direction, navigation, error:'cursor_expired'});
       return;
     }
     const updated = older ? [...pages, page] : [page, ...pages];
@@ -113,7 +116,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     const node = list.current!;
     const item = runs[index];
     if (!item) {
-      if (!issue) void load(index < 0 ? 'newer' : 'older', true, true);
+      if (!issue) void load(index < 0 ? 'newer' : 'older', 'keyboard');
       return;
     }
     keyboard.current = item.id;
@@ -155,10 +158,10 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     {issue && <p className="probe-error" role="alert">{errorMessage(issue.error)}</p>}
     <div className="workbench-history-pages">
       {issue && issue.error !== 'cursor_expired' &&
-        <button type="button" onClick={() => void load(issue.direction)}>重试加载</button>}
+        <button type="button" onClick={() => void load(issue.direction, issue.navigation)}>重试加载</button>}
       {!issue && previous.current.length > 0 &&
-        <button type="button" disabled={busy} onClick={() => void load('newer',true)}>较新记录</button>}
-      {!issue && next && <button type="button" disabled={busy} onClick={() => void load('older',true)}>较早记录</button>}
+        <button type="button" disabled={busy} onClick={() => void load('newer', 'button')}>较新记录</button>}
+      {!issue && next && <button type="button" disabled={busy} onClick={() => void load('older', 'button')}>较早记录</button>}
       {(issue || viewport.top > 0 || previous.current.length > 0) && <button type="button" onClick={onReset}>回到最新</button>}
     </div>
   </>;

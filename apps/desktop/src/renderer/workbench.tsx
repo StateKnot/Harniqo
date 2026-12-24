@@ -366,6 +366,15 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     };
   }, [deploymentId, deployment?.sessionId, historyAttempt]);
 
+  // A history refresh can observe completion before a stalled event reader.
+  // Reopen that run once, keeping submission locked until its detail arrives.
+  useEffect(() => {
+    if (history.status !== 'loaded' || !trackedRun || !activeRun || isTerminal(trackedRun.state)) return;
+    const ended = history.runs.find(item => item.id === trackedRun.id
+      && item.sessionId === trackedRun.sessionId && isTerminal(item.state));
+    if (ended) setTrackedRun(ended);
+  }, [history, trackedRun, activeRun]);
+
   async function changeDeployment(id: string, nextProject = project) {
     if ((id === deploymentId && nextProject === project) || fileBusy || switching || submitting) return;
     if (nextProject !== project && (hasDraft || !projects.has(nextProject))) return;

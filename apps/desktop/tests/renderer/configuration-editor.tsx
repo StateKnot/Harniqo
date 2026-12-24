@@ -803,7 +803,12 @@ async function longHistory() {
     state: index ? 'succeeded' as const : 'running' as const, promptPreview: '历史指令-' + index,
   }));
   const reads: number[] = [];
-  let live = 0, revoked = false, lost = false;
+  let live = 0, revoked = false, lost = false, failPage = -1;
+  let recoveredReads = 0, submissions = 0;
+  let liveReader: string | undefined;
+  const closedReaders = new Set<string>();
+  let finishRead: (() => void) | undefined;
+  const stalled = new Promise<void>(resolve => { finishRead = resolve; });
   const extra: Partial<DesktopInterface> = {
     readProjectRunBudget: async () => denied,
     listHarnessRuns: async (id, cursor) => {
@@ -811,18 +816,30 @@ async function longHistory() {
       const start = Number(cursor ?? 0);
       reads.push(start);
       if (revoked) return denied;
+      if (start === failPage) {
+        failPage = -1;
+        return {ok:false,error:'business_unavailable'};
+      }
       if (start === 40 && !lost) {
         lost = true;
         return { ok: false, error: 'business_unavailable' };
       }
       return { ok: true, runs: runs.slice(start, start + 20), nextCursor: start + 20 < runs.length ? String(start + 20) : null };
     },
-    followHarnessRun: async id => {
+    startHarnessRun: async () => { submissions++; return denied; },
+    followHarnessRun: async (id, reader) => {
       const item = runs.find(run => run.id === id)!;
-      if (item.state === 'running' && live++) return new Promise(() => {});
+      if (item.state === 'running' && live++) {
+        liveReader = reader;
+        return new Promise(() => {});
+      }
+      if (item === runs[0] && item.state === 'succeeded') {
+        recoveredReads++;
+        await stalled;
+      }
       return {ok:true,run:{...item, deploymentId, prompt:item.promptPreview, ...(item.state==='succeeded' && {reply:'历史回复'})}};
     },
-    unfollowHarnessRun: async () => {},
+    unfollowHarnessRun: async reader => { closedReaders.add(reader); },
     listHarnessArtifacts: async () => ({ok:true, artifacts:[]}),
   };
   Object.assign(api, extra);
@@ -859,10 +876,47 @@ async function longHistory() {
   row(119)!.focus();
   row(119)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',bubbles:true}));
   await until('keyboard moves back to retained page', () => document.activeElement === row(120));
+  failPage = 80;
+  click('较新记录');
+  await until('manual reverse failed away from the edge', () => textIncludes('重试加载') && list().scrollTop > 0);
+  click('重试加载');
+  await until('reverse retry jumps to the requested page', () => !!row(80) && list().scrollTop === 0);
+  failPage = 60;
+  row(80)!.focus();
+  row(80)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowUp',bubbles:true}));
+  await until('keyboard continuation failed', () => textIncludes('重试加载'));
+  click('重试加载');
+  await until('keyboard retry restores focus on the preceding row', () => !!row(79) && document.activeElement === row(79));
+  if (reads.slice(-4).join() !== '80,80,60,60') throw Error('retry changed cursors ' + reads.join());
   click('回到最新');
   await until('latest restored with selection preserved', () => !!row(0) && textIncludes('历史回复'));
   click('查看当前运行');
   await until('live detail restored', () => row(0)?.getAttribute('aria-pressed') === 'true' && !textIncludes('历史回复'));
+  failPage = 20;
+  click('较早记录');
+  await until('manual continuation failed away from the edge',()=>textIncludes('重试加载') && list().scrollTop===0);
+  click('重试加载');
+  await until('retry jumps to the manually requested page',()=>!!row(20) && !row(0) && !textIncludes('重试加载'));
+  if (reads.slice(-2).join()!=='20,20' || live!==2) throw Error('manual retry restarted the active reader');
+  click('回到最新');
+  await until('first page after manual retry',()=>!!row(0) && !textIncludes('回到最新'));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  const draft = '断线时准备的下一条指令';
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,draft);
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft waits for current run', () => input.value === draft && !enabled('下发指令'));
+  runs[0] = {...runs[0]!, state:'succeeded'};
+  click('刷新历史');
+  await until('terminal history replaces stalled reader', () => recoveredReads === 1 && !!liveReader && closedReaders.has(liveReader));
+  if (enabled('下发指令')) throw Error('history preview unlocked submission before detail arrived');
+  finishRead!();
+  await until('terminal detail restores draft and submission', () =>
+    root.querySelector('.workbench-run')?.getAttribute('data-run-state') === 'succeeded' && textIncludes('历史回复')
+    && row(0)?.getAttribute('aria-pressed') === 'true' && input.value === draft && enabled('下发指令'));
+  const previousList = list();
+  click('刷新历史');
+  await until('refresh after successful recovery', () => list() !== previousList && !!row(0) && enabled('下发指令'));
+  if (recoveredReads !== 1 || live !== 2 || submissions) throw Error('unexpected reader restart or submission');
   revoked = true;
   last();
   await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));
