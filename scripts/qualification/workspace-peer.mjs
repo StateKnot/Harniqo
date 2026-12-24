@@ -75,7 +75,14 @@ const server=createServer({key:file('gateway.key'),cert:file('gateway.pem')},asy
       completion(res,body.stream,{role:'assistant',content:marker},'stop');
     }
   } catch (err) {
-    report.providerFailure=err.stack?.match(/peer\.mjs:\d+/u)?.[0]??'request';
+    // Preserve the first error. A later inference retry cannot explain why
+    // a request was rejected before the first chat completion.
+    report.rejected??={};
+    const route = req.url===spec.modelPath+'/chat/completions' ? 'chat'
+      : req.url==='/harniqo/v1/tool-steps' ? 'step' : req.url===spec.modelPath+'/models' ? 'models' : 'other';
+    const key=(req.method==='GET'?'get':req.method==='POST'?'post':'other')+'_'+route;
+    report.rejected[key]=(report.rejected[key]??0)+1;
+    report.providerFailure??=err.stack?.match(/peer\.mjs:\d+/u)?.[0]??'request';
     res.writeHead(400).end();
   }
 });

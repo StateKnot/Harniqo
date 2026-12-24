@@ -52,15 +52,20 @@ console.log(configurationDigest(p.configurationProfile,p.binding,p.imageId,model
     (folder/'guest.json').write_text(json.dumps(spec))
     (folder/'model.key').write_bytes(os.urandom(32))
     run(folder,'openssl','req','-x509','-nodes','-newkey','rsa:2048','-days','1','-subj','/CN=pair-ca',
-        '-addext','basicConstraints=critical,CA:TRUE','-keyout','ca.key','-out','controller-ca.pem')
+        '-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign',
+        '-keyout','ca.key','-out','controller-ca.pem')
     shutil.copyfile(folder/'controller-ca.pem',folder/'gateway-ca.pem')
     for name, address in [('controller',None),('gateway',PEER),('guest',GUEST)]:
         run(folder,'openssl','req','-nodes','-newkey','rsa:2048','-subj','/CN='+name,
             '-keyout',name+'.key','-out',name+'.csr')
-        (folder/'ext').write_text('basicConstraints=critical,CA:FALSE\n'+
+        (folder/'ext').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n'+
             ('subjectAltName=IP:'+address+'\nextendedKeyUsage=serverAuth\n' if address else 'extendedKeyUsage=clientAuth\n'))
         run(folder,'openssl','x509','-req','-in',name+'.csr','-CA','controller-ca.pem','-CAkey','ca.key',
             '-CAcreateserial','-days','1','-extfile','ext','-out',name+'.pem')
+        # The tool meter uses Python's strict TLS defaults, even when model
+        # discovery and the connector accept a less constrained chain.
+        usage = ['-purpose','sslserver','-verify_ip',address] if address else ['-purpose','sslclient']
+        run(folder,'openssl','verify','-x509_strict','-CAfile','controller-ca.pem',*usage,name+'.pem')
     run(ROOT,'node','deploy/runner/workspace-seed.mjs',str(folder))
     suffix = hashlib.sha256(uuid.UUID(spec['resourceId']).bytes).hexdigest()[:10]
     return '52:'+':'.join(suffix[i:i+2] for i in range(0,10,2))
