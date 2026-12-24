@@ -1,0 +1,57 @@
+{
+  "task": "M3-04",
+  "related_tasks": [
+    "M3-03"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-10"
+  ],
+  "date": "2026-12-24",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "423aac194b1b6354d6ab184cef40e73b2ddabf81",
+  "environment": "macOS 26.6.2 arm64, Electron 45.2.1, Node 24.22.1, TypeScript 6.0.3",
+  "scope": "Desktop refresh within the same signed-in project. Hidden Electron window using controlled IPC and main-process tests using controlled transport.",
+  "reproductions": [
+    {
+      "case": "A directory outage after an unconfirmed answer discarded the draft during refresh.",
+      "log_sha256": "7bfb9155fe69dade1afe98b9e8af904a4767d379f8fd25eb583021e15223047e"
+    },
+    {
+      "case": "Refreshing deployments discarded the pending approval state before the decision receipt arrived.",
+      "log_sha256": "112050854200d02d3835593cedccaa49785ab8aaa766c612593cbb8f5367856a"
+    }
+  ],
+  "checks": [
+    {
+      "command": "node scripts/test-configuration-editor.mjs",
+      "cwd": "apps/desktop",
+      "result": "PASS",
+      "log_sha256": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+      "observations": [
+        "A pending answer stays locked across a refresh. A lost response and failed directory refresh do not replay it. Manual retry after recovery uses the original key.",
+        "Another execution attempt receives an empty answer. Multiple choices and takeover reason survive normal refresh and clear after project access denial followed by a fresh grant.",
+        "The approval stays pending through refresh. The UI waits for acknowledgment, shows the platform and executor receipts, and submits one decision per request. Expired requests stay unavailable."
+      ]
+    },
+    {
+      "command": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json && tsc -p tsconfig.test.json --noEmit",
+      "cwd": "apps/desktop",
+      "result": "PASS",
+      "log_sha256": "b89f49d104c5bf4d382b90d3f3b0af08e512e7d935cf90f33d20eee486b04c4d"
+    },
+    {
+      "command": "tsc -p tsconfig.test.json && node --test --test-name-pattern='late (approval|question) poll|approval IPC|question answers|project selection scopes' .test-build/tests/workbench.test.js",
+      "cwd": "apps/desktop",
+      "passed": 7,
+      "failed": 0,
+      "log_sha256": "ee9a93c36ceb59fc0e425cfc875825c7e7b8bdf4416d0828268e7010f1503057"
+    }
+  ],
+  "limits": [
+    "Drafts remain in memory for the current project. No answer or approval is persisted to disk or automatically submitted.",
+    "Installed-client restart, real authorization changes, API and worker restarts, actual Harness action and audit outcomes remain open."
+  ]
+}

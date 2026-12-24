@@ -646,3 +646,4 @@
 | 2026-12-23 | M0-05 / M2-02 | `ff7d24ec` [Hermes 断网 KVM 基础盘](../operations/m005-sealed-base-2026-12-23.json)。构建、封存和全盘复核通过。错误 Adapter 和旧安装脚本被拒，域清单复原。 | IN_PROGRESS / IMPLEMENTED | 未部署，真实工作区网络、故障、文件隔离、配额和停止待验。 |
 | 2026-12-24 | M2-02 / M0-05 | `5c833e39` [修复工作区启动顺序](../operations/m202-guest-boot-2026-12-24.json)。原 KVM 冷启动止于就绪检查，Ubuntu 24.04 systemd 复现启动任务被删除，修复后无循环。13 项基础盘与验收回归、2 项 Guest 回归通过。 | IMPLEMENTED / IN_PROGRESS | 现场 SSH 未通，须重新封盘、双虚机下发并验收真实执行与回收。 |
 | 2026-12-24 | M2-06 / AC-06 | `4f2375ff` [工作台历史与断线恢复](../operations/m206-history-refresh-2026-12-24.json)。macOS arm64 Electron 受控接口复现并修复翻页重试和滞留订阅。补读详情一次，保留草稿，无重复下发。23 项主进程回归和桌面类型检查通过。 | IMPLEMENTED | 安装版与真实服务断网、重启重登、游标过期、权限和大事件仍待验收。 |
+| 2026-12-24 | M3-03 / M3-04 · AC-06、AC-10 | `423aac19` [刷新部署时保留审批进度和澄清草稿](../operations/m304-inbox-refresh-2026-12-24.json)。macOS arm64 Electron 受控接口复现并修复两处状态丢失。验证无自动重发、原键重试、跨执行隔离及项目撤权清空。7 项主进程回归及桌面类型通过。 | IMPLEMENTED | 草稿仅限当前项目内存。安装版、真实权限与执行端、服务重启和审计待验。 |
