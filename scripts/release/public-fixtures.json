@@ -23,5 +23,6 @@
   "scripts/qualification/test_qualify_kvm_network.py": "178869591ab4b476ebbb0023f2ee59959e2ab318f0f5f6e92d329e4f2eb23105",
   "scripts/qualification/test_workspace_pool.py": "7b91b0ae6d537248059f3b1420cd5c0ab7ea773236dc8949efe444fe9860f970",
   "scripts/qualification/test_workspace_vm.py": "f5effb7e759edf6db1616364a6b451890e18522db61368df3f93f53f6c7af7a2",
-  "scripts/qualification/test_workspace_vm_transfer.py": "7b91b0ae6d537248059f3b1420cd5c0ab7ea773236dc8949efe444fe9860f970"
+  "scripts/qualification/test_workspace_vm_transfer.py": "7b91b0ae6d537248059f3b1420cd5c0ab7ea773236dc8949efe444fe9860f970",
+  "scripts/qualification/workspace_pair.py": "5c649415ca9a8db09239dafc67cada0307b35f5978674af9317fff5e56aaeb12"
 }
