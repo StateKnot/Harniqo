@@ -124,8 +124,9 @@ def validate_result(report):
     required = ('finished','passed','toolRead','foreignDenied','receiptRecovered','replyMatched','writerExited')
     if (not isinstance(report,dict) or any(report.get(key) is not True for key in required)
             or report.get('phase')!='done' or report.get('status')!='completed'
-            or report.get('requests')!=2 or type(report.get('steps')) is not int or report['steps']!=1
-            or 'providerFailure' in report or 'failure' in report):
+            or type(report.get('requests')) is not int or report['requests']!=2 or type(report.get('steps')) is not int or report['steps']!=1
+            or 'providerFailure' in report or 'failure' in report or 'rejected' in report
+            or type(report.get('deniedDiscovery',0)) is not int or not 0<=report.get('deniedDiscovery',0)<=11):
         raise ValueError('workspace_check_failed')
 
 

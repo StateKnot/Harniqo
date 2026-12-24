@@ -45,12 +45,32 @@ function completion(res,stream,message,reason) {
   }
   res.end('data: [DONE]\n\n');
 }
+// The pinned Hermes build probes local model metadata before inference.
+// Refuse each known probe locally. Unexpected paths, credentials, bodies
+// and retries still fail the run. Never return metadata or relay requests.
+const probes = new Map([
+  ['/api/v1/models',1],['/api/tags',1],['/v1/props',1],['/props',1],['/version',1],
+  ['/v1/models',3],['/models',1],['/api/show',2],
+].map(([path,limit])=>['/compatible-mode'+path,limit]));
 const server=createServer({key:file('gateway.key'),cert:file('gateway.pem')},async(req,res)=>{
   try {
-    assert.equal(req.method,'POST');
-    assert.ok(req.headers.authorization==='Bearer '+credential);
     let raw='';
     for await (const chunk of req) {raw+=chunk;assert.ok(raw.length<1024*1024);}
+    if (probes.has(req.url)) {
+      const show=req.url==='/compatible-mode/api/show';
+      const authenticated=show || req.url===spec.modelPath+'/models' || req.url==='/compatible-mode/models';
+      assert.equal(req.method,show?'POST':'GET');
+      assert.ok(req.headers.authorization===(authenticated?'Bearer '+credential:undefined));
+      assert.equal(raw,show?JSON.stringify({name:model}):'');
+      const remaining=probes.get(req.url);
+      assert.ok(remaining>0);
+      probes.set(req.url,remaining-1);
+      report.deniedDiscovery=(report.deniedDiscovery??0)+1;
+      res.writeHead(403).end();
+      return;
+    }
+    assert.equal(req.method,'POST');
+    assert.ok(req.headers.authorization==='Bearer '+credential);
     const body=JSON.parse(raw);
     if (req.url==='/harniqo/v1/tool-steps') {
       assert.equal(typeof body.step_id,'string');

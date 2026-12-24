@@ -37,10 +37,13 @@ class WorkspacePair(unittest.TestCase):
         expected = dict(finished=True,passed=True,toolRead=True,foreignDenied=True,receiptRecovered=True,
                         replyMatched=True,writerExited=True,phase='done',status='completed',requests=2,steps=1)
         validate_result(expected)
+        validate_result(dict(expected,deniedDiscovery=11))
         for key in expected:
             with self.subTest(missing=key), self.assertRaises(ValueError):
                 validate_result({k:v for k,v in expected.items() if k!=key})
-        for change in [dict(steps=True),dict(requests=3),dict(status='failed'),dict(providerFailure='request')]:
+        for change in [dict(steps=True),dict(requests=3),dict(requests=2.0),dict(status='failed'),
+                       dict(providerFailure='request'),dict(rejected={'post_other':1}),
+                       dict(deniedDiscovery=12),dict(deniedDiscovery=-1),dict(deniedDiscovery=True)]:
             with self.assertRaises(ValueError):
                 validate_result(dict(expected,**change))
 
