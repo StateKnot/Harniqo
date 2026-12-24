@@ -1,0 +1,82 @@
+{
+  "task": "M1-06",
+  "related_tasks": [
+    "M1-02",
+    "M1-04",
+    "M2-06"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "cases": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-04"
+  ],
+  "source": "2ccdccdf98e26762dc7822551d80f14865544d07",
+  "storage_suite_source": "b5bf29dbb076c8bf84e90df501e4aeff8b545327",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, TypeScript 6.0.3, PostgreSQL 17.11 disposable clusters, HTTPS with fixture JWT issuer, synthetic inputs, local S3 fixture and controlled execution",
+  "checks": [
+    "第一个进程使用编译后的桌面业务模块，协商版本，上传并冻结附件，提交指令。控制面在事务提交后断开 HTTPS 响应。进程退出。测试端用同键重放核对幂等，工作端核对附件并执行一次。",
+    "第二个进程在用户只剩读取权限、执行端离线且事件已裁剪时启动。仅通过原有本地记录查找指令键。修复前收到 access_denied，修复后取得原会话、任务、指令摘要及持久化完整回复，读取后清除本机待核对标记。",
+    "只读成员重发 POST 返回 403。同项目另一位只读成员无法查询提交人的回执，返回 404。跨组织与跨项目拒绝。撤掉读取权限后本人查询返回 403。错误会话查询返回 NOT_FOUND。",
+    "桌面回执测试 9 项、存储集成 6 项及 HTTPS 工作台集成通过。新建数据库按发布顺序执行队列初始化及 129 项迁移，在早期阶段加入旧记录。复验目录兼容、并发发布、禁止直接替换版本、模型检查租约、排空后切换、恢复旧登记和重复命令。模型检查结果由受控测试提供。",
+    "原存储用例缺团队表和待审批产物函数。补齐迁移后发现旧测试缺运行版本证据、模型检查和排空步骤。沿用当前准入规则重建夹具，生产 SQL 未修改。",
+    "草稿 PR #10 的 Linux 运行矩阵已核对临时合并提交和测试日志。与本机相同，两个桌面业务进程、只读恢复、事件清理、一次受控启动、一次预算预留。存储迁移套件 6 项在本机单独运行。"
+  ],
+  "observed": [
+    {
+      "scope": "AC-04",
+      "lostReply": true,
+      "lookupBeforeRetry": true,
+      "conflict": 409,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "scope": "desktop receipt recovery",
+      "processes": 2,
+      "readOnly": true,
+      "pruned": true,
+      "starts": 1
+    }
+  ],
+  "remaining": [
+    "未在指定服务器同步或部署。局域网 SSH 超时，转发入口关闭连接。未实测安装版窗口、真实账号登录、真实模型、原生 Harness、API 重启与独立备份介质恢复。",
+    "受控运行只证明该场景。三端实装、真实租户和隔离、实际计费及生产发行仍待验收。"
+  ],
+  "private_report_sha256": {
+    "m106-process-compile.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m106-process-pg-final.log": "d77b25144e73ddde116d5063900c9424ce162f5c6e7d30ee102a29a67f561e05",
+    "m106-process-pg-fixtures.log": "c815c9d11e1c90a17e57c5d8c78f22752a9fa2caaefbd8f8b1eb0390e03b3485",
+    "m106-process-pg-model.log": "a26562b49582577114c62be74f13710395d1d1fd6d48e1eba92c7de5f4fd4ecf",
+    "m106-process-pg-roles.log": "128330974b94bbd802ddf560efce11e57ee4d19b3ddf508a463baac2dae24fa4",
+    "m106-process-pg-rollout.log": "a3d15c47f365e427ce27f8124d849bb08301d1d85278f8974e625cc65fdc2cd2",
+    "m106-process-pg-sequence.log": "b8b0c5fcaa7d089b0a827fde9d81c004ab75fbed29e5113c506c880c4bbfb545",
+    "m106-process-pg.log": "8c6d3933d80c1755048fd2dfea0d10344fc4593a677238ac4497207d52597ed3",
+    "m106-process-readonly.log": "06c9789871c3f893becf7894b91ed5f044740420116f2f42be756d150c3caa0d",
+    "m106-process-recheck.log": "791567eb19ef427ce4eb258684637d2c5675adbd969dcbcc8ceb03aac2a982a0",
+    "m106-process-red.log": "99fe6eabb6227083215da9d2da78aa400435247531b3b5cfdab5221bb17d23a0",
+    "m106-process-source.log": "ba52c493546eaee0d3244d2fd643cfeb95f33dbc0fddeb58526c9c202fbdee76",
+    "m106-receipt-controls.log": "030f498cbbc246b98c2f3005c989b3b094ba492aa573d8732a0ddfb8991b257d",
+    "m106-control-final-ts.log": "27274c8dbb7814af7cf0811d0dacabe7f3ce0e29b1900884926bb148f6f454ce",
+    "m106-process-linux.txt": "65f8f8f7a4fefc6ce27d5525bfd9619cd58fbb7112b8ccbce41e7e0cdb346aec"
+  },
+  "linux_ci": {
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/51094303555/job/157772241757",
+    "pr": 10,
+    "source": "b5bf29dbb076c8bf84e90df501e4aeff8b545327",
+    "test_merge": "c551f0ec63fb0cf0be8856c124e61ab314ac995d",
+    "runner": "ubuntu-24.04",
+    "conclusion": "success",
+    "passed": {
+      "release_checks": 5,
+      "adapters_and_faults": 88,
+      "monitor_and_workbench": 2
+    },
+    "skipped": 0
+  }
+}

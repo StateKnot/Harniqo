@@ -1,0 +1,27 @@
+{
+  "task": "M4-05",
+  "source": "6ee1837d99eb1c2e16a6466e0323c0a8a4ebb34b",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "管理员可选择固定一至四份 MCP 安装清单的配置组合，桌面在发布和下发前展示服务、工具和授权范围。受管 Hermes VM 通过宿主网关查询和调用已授权工具，网关按 Run 和 Attempt 校验凭据、租约、撤销、工具定义和预算，授权记录保留安装 ID、动作与工具名。旧修订不自动授权。",
+  "checks": [
+    "macOS arm64、Node 24.22.1，本机 PostgreSQL 17.11、HTTPS/JWT、mTLS 受控回归通过。验证发布新修订、旧 Run 仍引用原配置、执行端重算摘要、授权记录、重复计步拒绝、越权及撤销拒绝。",
+    "网关和合成 HTTPS MCP 服务完成 describe 与 tools/call。拒绝旧代次、异常工具、服务发现后撤销、定义变更。模拟上游收件后断线，返回结果未确认且没有自动重试。22 项出口测试、7 项 VM 配置及准备组件回归通过。",
+    "首次 Hermes 回归发现 MCP 未沿用统一拒绝入口，改为共用策略检查并由网关原子计步。23 项 Python 组件、10 项桌面管理、Electron 隔离界面、控制面/出口/桌面类型检查、384 个契约样例通过。网络、数据库、原生工具分段验证，模型调用 0 次。"
+  ],
+  "private_report_sha256": {
+    "m405-bindings-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m405-bindings-desktop.log": "e80351730a3972cb7cdab1c3ec7cec042b45a58eb71e38dc7325c9f0c9ce6bd1",
+    "m405-bindings-contract.json": "afb3f605b5e7873d12314fecd6e1c3162bf5f0b654a0551908f0071ff3787890",
+    "m201-supervisor-http/route-m405-bindings-audit.json": "45bf83d1e2a221edbad5fa6e54a03ea451622999c9def3ca0cd2d77031dea568",
+    "m405-bindings-egress.log": "786db4755ffd73de7c0c351f74037b7698c148912feb49fb836d7f6e5d11e8e8",
+    "m405-bindings-vm.log": "daf040b4ac01b24eaaabdb13ca4d5ceb28f8986277f0689242ca51346d82ba38",
+    "m405-bindings-native-first.log": "af0fe91eb71e535efddb986860d00f348750386c718590d1debaa1d172fb205b",
+    "m405-bindings-native.log": "daf969ee88176f7b04b4c072337b9ef70747e68f1b7788980d0bf9738d9c4d53",
+    "m405-bindings-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177"
+  },
+  "remaining": [
+    "现有路径使用项目级预授权的版本化 bearer 凭据，仅限受管 Hermes VM。工具按整份已审核安装清单直接授权，个人 OAuth 授权范围、令牌续期及撤销仍须开发。需逐次审批的业务工具暂不纳入直接授权。",
+    "集中验收时应用 068/069，配置网关 mcpDirectory、凭据投射与新发布证据，重建 Hermes 镜像和 VM 基础盘，验证真实模型调用、跨租户、轮换、撤权、旧 Run 续接和三端安装包。本轮未部署安装包、镜像或常驻服务。"
+  ]
+}

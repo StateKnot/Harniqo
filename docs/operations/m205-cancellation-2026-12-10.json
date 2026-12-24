@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-10",
+  "task_ids": [
+    "M2-05",
+    "M2-06"
+  ],
+  "status": "IMPLEMENTED",
+  "parent_status": "IN_PROGRESS",
+  "implementation_commit": "cad5e08bf47e61e3dd3fcd78a6790c3556b607d8",
+  "scope": "Authorized desktop stop intake through persistent commands, coordinator and mTLS execution authority",
+  "delivered": [
+    "Desktop cancellation from restored runs; original key and body retry after ambiguous response; refresh on revision conflict.",
+    "can_stop permission is independent of runtime readiness; scoped JWT authorization precedes every command replay.",
+    "Stop command, stopping status and event are atomic; only user_requested is allowed through the user API.",
+    "Unstarted dispatch is fenced under the start-authorization lock; no native start is issued.",
+    "Started runs retain the writer and budget hold until exact host stop evidence or natural completion is confirmed.",
+    "Worker restart resumes stopping runs; late native start receipt preserves stopping state.",
+    "Connector persists stop intent across restart; exact existing resource may be stopped after execution grant expiry without renewing execution.",
+    "Natural completion is preserved; unavailable reply evidence remains reconciling rather than fabricated success/cancellation."
+  ],
+  "development_checks": [
+    {
+      "scope": "Control plane TypeScript",
+      "result": "passed",
+      "private_log": "control-typecheck.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    },
+    {
+      "scope": "Desktop main, renderer and tests TypeScript",
+      "result": "passed",
+      "private_log": "desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    },
+    {
+      "scope": "Nine existing desktop public-boundary regressions, including two stop behaviours",
+      "result": "passed",
+      "private_log": "desktop-tests.log",
+      "sha256": "1c9a0727104c60cc6e298294aad14d91d7477ef2ee71b26158d39e78441a8bf5"
+    },
+    {
+      "scope": "Three loopback mTLS suites with persisted stop intent and controlled host authority",
+      "result": "passed",
+      "private_log": "connector-tests.log",
+      "sha256": "feaa2cc7744d239585851cfdb18fd2effef4d838815f2098643e972427265ef4"
+    },
+    {
+      "scope": "PostgreSQL 17.11 coordinator: dispatch fencing, stop proof, start/cancel/completion races",
+      "result": "passed",
+      "private_log": "execution-green.log",
+      "sha256": "b940ac9434da6569e4761c7a56510440cfaeaf5d08dd2db2cbbc47ec373ac651"
+    },
+    {
+      "scope": "PostgreSQL 17.11 worker: persisted stop recovered after restart without another native start",
+      "result": "passed",
+      "private_log": "worker-green.log",
+      "sha256": "14312115c9c19444177df279d6bd97627dcefdace33bb5f2e48fd03879518cf0"
+    },
+    {
+      "scope": "PostgreSQL 17.11, HTTPS and JWT: stop idempotency, transaction rollback, revision and authorization",
+      "result": "passed",
+      "private_log": "route-verified.log",
+      "sha256": "a8e5dde626146013fbebc5ceca1a668f1e066cb27fc94cb8f82a23b7c1fbb725"
+    },
+    {
+      "scope": "Canonical JSON Schema/OpenAPI, 138 fixtures and 15 lifecycle cases",
+      "result": "passed",
+      "private_log": "contracts.json",
+      "sha256": "34ee501f853981e84bbc7ac44c9ede8d1b0e6ba5a357bba818a3bd319ca9caab"
+    }
+  ],
+  "model_calls": 0,
+  "installed_client_changed": false,
+  "deployed_service_changed": false,
+  "deferred_acceptance": [
+    "Installed desktop cancellation against the designated server and actual Hermes writer.",
+    "Linux persistent.integration.ts against the actual dedicated container, including old assignment stop rejection.",
+    "Existing server database migration and connector journal upgrade/rollback operational validation.",
+    "Shared untrusted VM isolation, full fault recovery, cross-platform installation and release gates."
+  ],
+  "remaining_development": [
+    "Recover a durably recorded native start receipt after its response is lost; unidentifiable execution must keep reconciling and its writer claim.",
+    "Complete remaining M2-06 event retention-window recovery and other original M2 deliverables."
+  ],
+  "failed_runs_retained": [
+    {
+      "log": "route-red.log",
+      "cause": "Expected can_stop response missing before implementation",
+      "resolved": true
+    },
+    {
+      "log": "execution-first.log",
+      "cause": "Cancellation result needed the canonical aborted source outcome",
+      "resolved": true
+    },
+    {
+      "log": "route-green.log",
+      "cause": "Regression compared a newly generated snapshot timestamp",
+      "resolved": true
+    }
+  ],
+  "resources": {
+    "large_builds": false,
+    "new_dependencies": false,
+    "postgres": "cached image and memory-backed temporary databases, stopped after each suite",
+    "retained_cache": "Existing toolchains, dependencies and previously staged native package retained; no unrelated cleanup"
+  },
+  "next_task": "M2-05 lost-start-receipt recovery, then remaining M2-06 recovery capabilities"
+}

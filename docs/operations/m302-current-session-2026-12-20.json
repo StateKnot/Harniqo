@@ -1,0 +1,21 @@
+{
+  "task": "M3-02",
+  "source": "acba16290c84fa94074cee31d504ab67e2251b88",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "输入区显示当前项目与会话，历史会话只读并可返回当前会话。部署刷新改变会话时锁定草稿与附件，显式转移后才能下发。发送前由主进程校验会话，确认未决提交仍使用原会话和原幂等键。",
+  "checks": [
+    "macOS arm64，Node 24.22.1，桌面 38 项回归、主进程与预加载及渲染类型检查、隐藏 Electron 会话切换与草稿转移检查通过。",
+    "刷新部署后旧会话指令被拒绝，旧键无法被新会话复用，原会话能查询已接受的回执。首次测试编译缺少测试用随机标识符引用，改用 Node 全局 crypto 后通过。"
+  ],
+  "private_report_sha256": {
+    "m302-session-main.log": "9db535f2b5726fc4461d9ea4198e4de1cce283cd0227cf0b0eee4274c22afacc",
+    "m302-session-main2.log": "ee9640581c7a478a654e895bc5670506f7683eff459ddb2945bf9a2dcd5fcea0",
+    "m302-session-final-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m302-session-refresh.log": "87e9feafc775474ba92cd5dc7d5a6d2c7a2adced87247cf2c7d7f02faf5cfb1c"
+  },
+  "remaining": [
+    "显式分支需要新的目标会话、工作区与原生身份。还需保存来源并实现任务、摘要和文件选择及 Harness 切换。",
+    "集中验收实际原生续接、缺失原生状态的拒绝和三端跨会话行为。"
+  ]
+}

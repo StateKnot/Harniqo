@@ -1,0 +1,27 @@
+{
+  "task": "M7-07",
+  "source": "cf4f9fa7594e740e97d3f59de2dd1fe7ad46f605",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[工作台与任务中心](../../apps/desktop/README.md#任务归档与删除影响)可查看本次任务或整个会话涉及的六类数据、已知关联引用、工作区活动与保留期限。个人任务可确认归档，在已归档筛选中搜索和恢复。操作绑定当前账号、范围、策略和预览时的任务集合，回执丢失可重试。会话历史与文件保留。",
+  "checks": [
+    "契约、控制面和桌面类型、临时 PostgreSQL 17 与 Fastify、5 项桌面定向回归和隐藏 Electron 交互检查通过。",
+    "macOS arm64、Node 24.22.1，临时库迁移至 111。合成任务覆盖活动和未确认工作区、个人权限、跨项目、归档筛选与搜索、过期预览、策略变化和撤权后重放。多轮会话覆盖预览后新增任务、并发同键确认、部分恢复和整组恢复。扩展用例首次遗漏新增任务的组织汇总，修正期望为三条后通过。",
+    "桌面主进程模拟控制面验证范围、确认摘要、状态待确认、回执丢失与拒绝访问。隐藏 Electron 中用模拟接口实测归档、筛选与恢复，首次检查因归档数量提示空格不一致失败，统一显示后通过。Vite 提示部分分块超过 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-archive-contract.log": "5ed2dc7e2069a697b51548dc7c1c6319432d44dad0f80ea50a852b6cd7cb44bd",
+    "m707-archive-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-archive-db.log": "1ee3a6a506f30e09f8a4085c97b68b5e9a37b87c1aa23b3dca5691421d12d4ee",
+    "m707-archive-batch.log.1797910385": "d21f62d8cac1735fbd689b7fbc7b85170fe591acfac9548ef2927bac29fb46aa",
+    "m707-archive-batch.log": "1ee3a6a506f30e09f8a4085c97b68b5e9a37b87c1aa23b3dca5691421d12d4ee",
+    "m707-archive-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-archive-desktop.log": "22f677ab7d2333210015fe1212dd5bd95d86f28c068c7f04679ac4f8a4b2d8df",
+    "m707-archive-electron.log.1797910295": "85cc5044fb5e35aad6b8327de71b167e00d7d0c95e39903cf88adfe399379046",
+    "m707-archive-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26"
+  },
+  "remaining": [
+    "归档仅调整本人列表。删除影响为已知引用和保留时间的快照，当前无物理删除操作。执行前仍需重新核对全量引用、写入、审批与结算、对象存储及恢复边界。",
+    "继续完成归档之外的数据导出、删除与自动保留作业。指定环境真实身份、三端实装、对象传输和订阅撤权、并发与恢复留待集中验收。未更新安装版或常驻服务。"
+  ]
+}

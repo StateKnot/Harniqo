@@ -1,0 +1,23 @@
+{
+  "task": "M4-06",
+  "source": "9526dde2e1638aead3c159c2731baba5c63e441f",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "受管 Hermes VM 可在排空后核对成员、槽位和停机回执，离线导出 HOME 和工作区。升级和回退仅写新基础盘克隆，逐文件回读并按作业核对恢复回执，保留旧盘。",
+  "checks": [
+    "本机控制面类型、PostgreSQL 17.11 绑定、Node 主机与 SQLite 恢复、Python 文件复制和离线导出回归通过。",
+    "macOS arm64 开发环境，PostgreSQL 经临时容器和受控 HTTPS 工作台验证缺失、错误与重复恢复回执。Node 首次 Unix socket 受沙箱限制，单独复验通过。Python 3.12 使用本地文件模拟 appliance，首次修正测试目录权限后 11 项通过。未调用模型或启动 VM。"
+  ],
+  "private_report_sha256": {
+    "m406-vm-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m406-vm-host.log": "1b4fc5436d7f1a75af530383f07ec7dd3d7a5a0e57a44038b8b2d17f5b9a8c6e",
+    "m406-vm-ipc.log": "baadc8fa2c08e759450674c5bac0c8da44998f2e9e3329f9759f68942e0ad772",
+    "m406-vm-disk.log": "25efaf54013b22b2c00d366e8b7714834da16c1fde6c9e42a074d1f2e75f09c6",
+    "m406-vm-disk-2.log": "86eceaf2da0fc38e3f464c8359d01c3ce89fa328b16badff9a62a726cfbabceb",
+    "m201-supervisor-http/route-m406-vm.json": "9cf0a7b8c2936ea56fccaf3bc3d7f47225a7f05f707120018a73aed989787070"
+  },
+  "remaining": [
+    "指定服务器分支同步待网络恢复。集中核验发行依赖、真实 libguestfs、KVM 停机和磁盘恢复、专用及 VM 多成员升级与故障回退、历史归属与外部部署权限。",
+    "只处理同类部署间已核验的布局与备份。文件系统一致性不能代替隔离恢复、原生启动和历史数据验收。"
+  ]
+}

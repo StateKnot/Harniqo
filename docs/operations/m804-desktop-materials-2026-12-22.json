@@ -1,0 +1,22 @@
+{
+  "task": "M8-04",
+  "source": "1f664eb5aefe113c2c507ed98bf624c8ed1cfb7e",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[桌面发行材料](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)由主进程、界面与隔离预览实际打包结果生成。核对 pnpm 锁、Electron 归档来源和原始声明。发行回执绑定 SBOM 与 NOTICE，安装版检查核对两个文件的摘要。",
+  "checks": [
+    "macOS arm64 下 Node 24.22.1、Electron 45.2.1 的 24 项相关开发回归通过。实际生成 11 个 JS 组件与 Electron 发行单元，CycloneDX 1.6 官方 schema 校验通过。",
+    "第一轮临时应用确认 app.asar 与 Resources 内容一致。补入内部应用的 Electron 原始声明后，临时 ad hoc pkg 解包检查通过。两轮源码工作区含本次修改，前一轮 schema 核对与后一轮 pkg 的源码输入摘要不同。未正式签名、公证、安装或发布。Vite 提示部分分块大于 500 kB。",
+    "在指定服务器已有离线归档上只读初筛，部分包只提供内嵌许可或标识，需单独提取与复核。"
+  ],
+  "private_report_sha256": {
+    "m804-desktop-pack.log": "a37260cd0f6b4d23f9d7a610f2979452f2adc1b7dfb0cf2e253013608a69fef6",
+    "m804-desktop-schema.log": "9dfce63ea40bdcdeec8ede0a03234724f2a39c871fc819e324be77c35f715576",
+    "m804-desktop-regression.log": "6ef97e2c31aadda76d0d9e640cc8c538f4d6a9dbb6d8d16f22e63fc4621c4b76",
+    "m804-desktop-pkg.log": "b610ee901cda9175d4037a7b5a3bd3b2bdc727be7e9a3f5db25f8d5a13fea7b4"
+  },
+  "remaining": [
+    "Windows、Linux、Intel Mac 和正式签名版实际分发材料均待集中验收。原生 Electron 内部组件需结合 Chromium、Node 等原始声明复核。",
+    "离线包与镜像、权限隔离、工作区与出网边界和公开发行核查未完成。"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "task": "M8-01",
+  "source": "ac2a611506635e9d85d7c5336abbb0a0b19b4c70",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[Windows 桌面发行](../operations/DESKTOP-WINDOWS.md)固定 MSIX 包名和启动入口，核对 x64 可执行文件、内嵌构建版本、应用与安装包签名身份，解包对照清单和文件。正式路径要求受信证书和时间戳。开发路径独立使用临时身份。",
+  "checks": [
+    "[Windows Server 2025 x64 原生开发检查](https://github.com/StateKnot/Harniqo/actions/runs/50977573863/job/157377658721)通过，使用临时身份签名应用与 MSIX，解包复核发布者、架构和 77 个输入文件，未安装或发布。",
+    "Node 24.22.1、Electron 45.2.1、Windows SDK 10.0.26100.0。包版本 0.1.0.0。解包按字段复核清单，其余文件逐一核对 SHA-256。控制分支为 checkOnly，未启用生产证书与时间戳，临时密钥及安装包随构建目录清理。Vite 提示部分分块大于 500 kB。",
+    "本机三个 TypeScript 配置和两项发行回归通过。首轮 CI 发现 Git Bash 拆分盘符，已改为直接调用锁定的 pnpm。第二轮定位到 SDK 及图标目录缺分隔符，已改为按目录构建路径并检查工具存在。"
+  ],
+  "private_report_sha256": {
+    "m801-windows-types.log": "d62e8e60fcccdb23c1e4e1b252b4af5ef8fe96eedfcb6198315f8fa4e800eadb",
+    "m801-windows-157376274620.log": "fb27db68beaef54163e0266edf1cb5b8e9e3853c89591c2890ca61f6a320fd0b",
+    "m801-windows-157376910858.log": "64b0cf100e152bbc71520b061c1f01c547b9e3950ff6e53b66f64b1f6b191d68",
+    "m801-windows-157377658721.log": "c40e4c11d970a2fa9823bcb44e0ffb7d7089c360d3996d90f74725f9b5207654"
+  },
+  "remaining": [
+    "Windows Server 开发检查不能证明 Windows 11 25H2 桌面可用。正式证书、批准的时间戳服务、系统信任、安装和卸载、登录与凭据、通知、原生业务流程及升级恢复均待集中验收。",
+    "未发布测试产物。桌面受信更新与失败恢复仍需实现。"
+  ]
+}

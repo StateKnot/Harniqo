@@ -1,0 +1,29 @@
+{
+  "task": "M1-05",
+  "source": "f0d9889ffd96d9ab4dd3d8526d80a32c99f70c91",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[MCP 凭据版本](../../deploy/workbench/README.md#rotate-one-project-mcp-credential-version)支持按安装查看全项目影响范围、撤销确认和原编号重试。旧版本安装、组合、模板和成员授权同时失效，未确认的授权被取消，成员令牌清理进入队列。检查旧版本、安装新工具与实际调用均受撤销限制。",
+  "checks": [
+    "11 隔离 PostgreSQL 17 与 Fastify 覆盖项目和版本隔离、过期确认、重复提交、授权清理和旧版本重新安装被拒。Mac 桌面 67 项、MCP 回环 TLS 两项、隐藏 Electron 界面、预加载权限、类型检查及 620 个契约样例通过。",
+    "Electron 首轮未显示影响范围，诊断定位为测试误点外层目录。改为定位安装详情并断言可见文本，确认取消、回执丢失后原编号重试和撤销后状态均通过。",
+    "11 隔离副本在哈希及占用核对后回收，实际可用空间增加 21835776 字节。Mac 使用 Node 24.22.1。"
+  ],
+  "private_report_sha256": {
+    "m105-mcp-api.log": "6a17db37b7f4fbfe17053a08cff1892fce13fb7305353eb6f3f5dc09103fa35e",
+    "m105-mcp-cleanup.log": "1c537b2f36e52f760cd18f6ee00e260c3cec26ceb7957d0068165b213a94f594",
+    "m105-mcp-contracts.log": "f8930b9a97661a3ce06eeb4835f1c4ed649cc6b332de621eaa14a7266454f104",
+    "m105-mcp-desktop.log": "de932f59966ba3b107c8d9de95e4443b83bada97350271430b02beb634e61960",
+    "m105-mcp-preload.log": "637586d531d0995c53185327ce066ff4398547ab12358f8fc31390f2feac92c4",
+    "m105-mcp-renderer.log": "ade79930735cf8d9fd91d21493c5ca34e1176a958e04a1a600f4e0a600a08aa8",
+    "m105-mcp-renderer-diagnose.log": "b1995aa2df3103934bee6b63eff1aa73abc430c2e74d8ec82837e2c11f760a94",
+    "m105-mcp-renderer-fixed.log": "496339754b76990599a342bdf0771d8055b0ab6729f310780b54ef6905555b25",
+    "m105-mcp-transport.log": "b265b7ea3ca9c90acc10f7fc0e6afdbf6d7e3e846357428c0f90a465d9d78d56",
+    "m105-mcp-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m105-mcp-workbench.log": "87bf4e6d4079cda7adf009e05a4ed24cba3b4bee7bfa3c0fc5c4ae483605f41e"
+  },
+  "remaining": [
+    "服务型 MCP 凭据当前仍使用私有文件，继续接入 OpenBao 临时授权。项目内撤销不自动作废供应商密钥，已提交外部请求无法撤回。",
+    "集中验收覆盖安装版、真实 MCP 与 OpenBao、成员令牌清理、工具调用撤权、轮换期间的在途请求及日志、错误和导出泄漏检查。"
+  ]
+}

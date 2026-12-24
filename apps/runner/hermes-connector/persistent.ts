@@ -1,3 +1,4 @@
+import { NativeFault } from '../../../packages/adapters/hermes/adapter.ts';
 import { execFile } from 'node:child_process';
 import { closeSync, lstatSync, openSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ import { HermesConnectorError, parseAssignmentIdentity, sameAssignment } from '.
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import type { ConnectorAuthority, ConnectorBinding } from './index.ts';
 import { createDockerHermesAuthority } from './docker-authority.ts';
+import { installModelCredential, workspaceModelCredential } from './workspace-credential.ts';
 import { readDeadline } from './deadline.ts';
 
 const execute = promisify(execFile);
@@ -18,13 +20,20 @@ type Grant = { assignment: AssignmentIdentity; expiresAt: number; phase: 'prepar
 type DockerAuthority = ReturnType<typeof createDockerHermesAuthority>;
 
 export type PersistentDockerOptions = {
+  octop?: import('../../../packages/adapters/octop/adapter.ts').OctopAdapter;
+  opencode?: import('../../../packages/adapters/opencode/adapter.ts').OpenCodeAdapter;
+  openclaw?: import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter;
   binding: ConnectorBinding;
+  configurationProfile?: import('./configuration.ts').MaterializedConfiguration;
   runDeadlineMs: number;
   containerId: string;
   imageId: string;
   nativeOrigin: string;
   nativeToken: string;
+  nativeTokenFile?: string;
   stateDirectory: string;
+  workspaceDirectory?: string;
+  workspaceModelKey?: Buffer;
 };
 
 function stateDirectory(input: string): string {
@@ -58,21 +67,57 @@ export function initializePersistentDockerState(directory: string): void {
   } finally { db.close(); }
 }
 
+async function hasStoppedReceipt(directory: string, options: Pick<PersistentDockerOptions, 'containerId' | 'imageId'>, grant: Grant): Promise<boolean> {
+  try {
+    const raw = await readFile(join(directory, 'grant-' + grant.assignment.attemptId, 'deadline-' + options.containerId + '.json.receipt.json'), 'utf8');
+    const receipt = JSON.parse(raw) as Record<string, unknown>;
+    return receipt.containerId === options.containerId && receipt.imageId === options.imageId
+      && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false;
+  } catch { return false; }
+}
+
+// Do not grant another assignment while the maintenance process reads HOME.
+export async function lockIdleRuntime(options: Pick<PersistentDockerOptions, 'containerId' | 'imageId' | 'stateDirectory' | 'binding'>): Promise<() => void> {
+  const db = openLedger(options.stateDirectory);
+  try {
+    db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;');
+    if (db.prepare('PRAGMA application_id').get()?.application_id !== applicationId
+      || db.prepare('PRAGMA user_version').get()?.user_version !== 1
+      || db.prepare("SELECT 1 FROM grants WHERE phase <> 'terminal' LIMIT 1").get()) {
+      throw new HermesConnectorError('unavailable');
+    }
+    const row = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+    if (row) {
+      const assignment = parseAssignmentIdentity(JSON.parse(String(row.assignment)));
+      if (assignment.attemptId !== row.attempt_id || Object.entries(options.binding).some(([key,value]) =>
+        key !== 'inputSnapshotId' && assignment[key as keyof AssignmentIdentity] !== value)
+        || !await hasStoppedReceipt(options.stateDirectory, options, { assignment, expiresAt: Number(row.expires_at), phase: 'terminal' })) {
+        throw new HermesConnectorError('unavailable');
+      }
+    }
+    return () => db.close();
+  } catch (error) { db.close(); throw error; }
+}
+
 export function createPersistentDockerAuthority(options: PersistentDockerOptions): ConnectorAuthority & {
   ready(signal: AbortSignal): Promise<boolean>;
   close(): void;
 } {
   const directory = stateDirectory(options.stateDirectory);
+  if (options.workspaceModelKey && (options.workspaceModelKey.length !== 32 || !options.configurationProfile || !options.workspaceDirectory)) {
+    throw new HermesConnectorError('invalid_configuration');
+  }
   if (!Number.isInteger(options.runDeadlineMs) || options.runDeadlineMs < 1000 || options.runDeadlineMs > 120_000) {
     throw new HermesConnectorError('invalid_configuration');
   }
   const binding = Object.freeze({ ...options.binding });
   const seed = parseAssignmentIdentity({ ...binding,
+    inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004',
     runId: '00000000-0000-4000-8000-000000000001', commandId: '00000000-0000-4000-8000-000000000002',
     attemptId: '00000000-0000-4000-8000-000000000003', leaseGeneration: 1, nativeSessionId: 'configuration-validation',
   });
   const inspector = createDockerHermesAuthority({
-    ...options, assignment: seed, expiresAt: Date.now() + options.runDeadlineMs, deadlineDirectory: directory,
+    ...options, workspaceGateway:!!options.workspaceModelKey, assignment: seed, expiresAt: Date.now() + options.runDeadlineMs, deadlineDirectory: directory,
   });
   const db = openLedger(directory);
   try {
@@ -81,11 +126,11 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT;');
     if (db.prepare('PRAGMA synchronous').get()?.synchronous !== 2) throw new HermesConnectorError('invalid_configuration');
   } catch (error) { db.close(); throw error; }
-  const authorities = new Map<string, Promise<DockerAuthority>>();
+  let loadingAuthority: { assignment: AssignmentIdentity; promise: Promise<DockerAuthority> } | undefined;
   let closed = false;
 
   function bound(identity: AssignmentIdentity): boolean {
-    return Object.keys(binding).every(key => identity[key as keyof AssignmentIdentity] === binding[key as keyof ConnectorBinding]);
+    return Object.keys(binding).every(key => key === 'inputSnapshotId' || identity[key as keyof AssignmentIdentity] === binding[key as keyof ConnectorBinding]);
   }
 
   function parseGrant(row: Record<string, unknown>): Grant {
@@ -110,28 +155,29 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     return join(directory, 'grant-' + identity.attemptId);
   }
 
-  async function stoppedReceipt(grant: Grant): Promise<boolean> {
-    try {
-      const raw = await readFile(join(grantDirectory(grant.assignment), 'deadline-' + options.containerId + '.json.receipt.json'), 'utf8');
-      const receipt = JSON.parse(raw) as Record<string, unknown>;
-      return receipt.containerId === options.containerId && receipt.imageId === options.imageId
-        && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false;
-    } catch { return false; }
-  }
+  const stoppedReceipt = (grant: Grant) => hasStoppedReceipt(directory, options, grant);
 
   async function healthy(signal: AbortSignal): Promise<boolean> {
     try {
+      if (options.octop) return await options.octop.healthy(signal);
+      if (options.opencode) return await options.opencode.healthy(signal);
+      if (options.openclaw) return await options.openclaw.ready(signal);
       const response = await fetch(new URL('/health', options.nativeOrigin), {
         signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]), redirect: 'error', credentials: 'omit',
       });
       await response.body?.cancel();
       return response.status === 200;
-    } catch { return false; }
+    } catch (error) {
+      if (error instanceof NativeFault) throw error;
+      return false;
+    }
   }
 
   async function authority(identity: AssignmentIdentity): Promise<DockerAuthority> {
-    const found = authorities.get(identity.attemptId);
-    if (found) return found;
+    if (loadingAuthority) {
+      if (!sameAssignment(loadingAuthority.assignment, identity)) throw new HermesConnectorError('access_denied');
+      return loadingAuthority.promise;
+    }
     const loading = (async () => {
       let grant = existing(identity);
       let created = false;
@@ -144,9 +190,6 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
             throw new HermesConnectorError('access_denied');
           }
         }
-        if (Number(db.prepare('SELECT count(*) AS count FROM grants').get()?.count) >= 128) {
-          throw new HermesConnectorError('unavailable');
-        }
         grant = { assignment: identity, expiresAt: Date.now() + options.runDeadlineMs, phase: 'prepared' };
         db.prepare("INSERT INTO grants VALUES (?, ?, ?, 'prepared')")
           .run(identity.attemptId, JSON.stringify(identity), grant.expiresAt);
@@ -155,7 +198,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       if (grant.phase === 'terminal' || grant.expiresAt <= Date.now()) throw new HermesConnectorError('access_denied');
       const privateDirectory = grantDirectory(identity);
       if (created) await mkdir(privateDirectory, { mode: 0o700 });
-      const current = createDockerHermesAuthority({ ...options, assignment: identity,
+      const current = createDockerHermesAuthority({ ...options, workspaceGateway:!!options.workspaceModelKey, assignment: identity,
         expiresAt: grant.expiresAt, deadlineDirectory: privateDirectory, awaitStart: true });
       const operation = AbortSignal.timeout(12_000);
       const state = await current.inspectRuntime(operation);
@@ -166,6 +209,11 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
         if (!sameAssignment(armed.assignment, identity) || armed.expiresAt !== grant.expiresAt || armed.awaitStart !== true) {
           throw new HermesConnectorError('access_denied');
         }
+      }
+      if (created && options.workspaceModelKey && options.configurationProfile) {
+        const profile = options.configurationProfile;
+        await installModelCredential(join(profile.referenceDirectory, 'secrets', profile.secretRef),
+          workspaceModelCredential(options.workspaceModelKey, identity));
       }
       const guard = await current.prepareDeadline();
       if (created) {
@@ -179,49 +227,107 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       db.prepare("UPDATE grants SET phase = 'running' WHERE attempt_id = ?").run(identity.attemptId);
       return current;
     })();
-    authorities.set(identity.attemptId, loading);
+    loadingAuthority = { assignment: identity, promise: loading };
     try { return await loading; }
-    catch (error) { authorities.delete(identity.attemptId); throw error; }
+    catch (error) { if (loadingAuthority?.promise === loading) loadingAuthority = undefined; throw error; }
+  }
+
+  function stopAuthority(identity: AssignmentIdentity): DockerAuthority | undefined {
+    if (closed || !bound(identity)) return;
+    const grant = existing(identity);
+    const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+    // Never stop a reused container on behalf of an older assignment, including
+    // terminal replay after the next writer has acquired it.
+    if (!grant || !latest || !sameAssignment(parseGrant(latest).assignment, identity)) return;
+    return createDockerHermesAuthority({ ...options, assignment: identity, expiresAt: grant.expiresAt,
+      deadlineDirectory: grantDirectory(identity), stopOnly: true });
+  }
+
+  async function settle(grant: Grant, signal: AbortSignal): Promise<boolean> {
+    const deadline = Date.now() + 2500;
+    while (!await stoppedReceipt(grant)) {
+      if (Date.now() >= deadline) return false;
+      await sleep(100, undefined, { signal });
+    }
+    // A workspace VM is powered off by the host after terminal acknowledgement.
+    // HOME and workspace share the same mounted data filesystem.
+    if (options.workspaceModelKey && options.workspaceDirectory) {
+      await execute('/usr/bin/sync', ['-f', '--', options.workspaceDirectory], { signal, timeout: 5000 });
+    }
+    if (closed) return false;
+    db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(grant.assignment.attemptId);
+    if (loadingAuthority?.assignment.attemptId === grant.assignment.attemptId) loadingAuthority = undefined;
+    return true;
   }
 
   return {
+    async authorizeInteraction(actual, signal) {
+      if (closed || existing(actual)?.phase !== 'running') return null;
+      return this.authorize(actual, signal);
+    },
+    async authorizeStop(actual, signal) {
+      const current = stopAuthority(actual);
+      return current ? current.authorizeStop(actual, signal) : null;
+    },
+    async requestStop(actual, nativeRunId, signal) {
+      const current = stopAuthority(actual);
+      if (!current) return null;
+      const proof = await current.requestStop(actual, nativeRunId, signal);
+      return proof && await settle(existing(actual)!, signal) ? proof : null;
+    },
     async authorize(actual, signal) {
-      if (closed || !bound(actual)) return null;
+      if (actual.configurationSha256 !== options.configurationProfile?.configurationSha256 || closed || !bound(actual)) return null;
       try {
         const current = await authority(actual);
         const grant = await current.authorize(actual, signal);
         if (!grant) return null;
         return await healthy(signal) ? grant : null;
-      } catch { return null; }
+      } catch (error) {
+        if (error instanceof NativeFault) throw error;
+        return null;
+      }
+    },
+    async retireUnstarted(actual, signal) {
+      const current = stopAuthority(actual);
+      if (!current) return false;
+      const grant = existing(actual)!;
+      if (grant.phase === 'terminal') return stoppedReceipt(grant);
+      return !!await current.retireUnstarted?.(actual, signal) && await settle(grant, signal);
     },
     async hasNativeSession(actual, signal) {
-      if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) return false;
+      if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) throw new HermesConnectorError('unavailable');
       return (await authority(actual)).hasNativeSession(actual, signal);
     },
     async confirmTerminal(actual, nativeRunId, signal) {
       if (closed || !bound(actual) || active()?.assignment.attemptId !== actual.attemptId) return null;
       const proof = await (await authority(actual)).confirmTerminal(actual, nativeRunId, signal);
       if (!proof) return null;
-      const grant = existing(actual)!;
-      const deadline = Date.now() + 2500;
-      while (!await stoppedReceipt(grant)) {
-        if (Date.now() >= deadline) return null;
-        await sleep(100, undefined, { signal });
-      }
-      db.prepare("UPDATE grants SET phase = 'terminal' WHERE attempt_id = ?").run(actual.attemptId);
-      return proof;
+      return await settle(existing(actual)!, signal) ? proof : null;
+    },
+    async configurationDigest(signal) {
+      return options.configurationProfile ? (await inspector.inspectRuntime(signal)).configurationSha256 : undefined;
     },
     async ready(signal) {
       if (closed) return false;
       try {
         const state = await inspector.inspectRuntime(signal);
         const grant = active();
-        if (!grant) return !state.running && state.pid === 0
-          && Number(db.prepare('SELECT count(*) AS count FROM grants').get()?.count) < 128;
+        if (!grant) {
+          if (state.running || state.pid !== 0) return false;
+          const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
+          return !latest || await stoppedReceipt(parseGrant(latest));
+        }
         if (grant.expiresAt <= Date.now()) return false;
         return state.running && await healthy(signal);
       } catch { return false; }
     },
-    close() { if (!closed) { closed = true; db.close(); } },
+    close() {
+      if (closed) return;
+      closed=true;
+      options.octop?.close();
+      options.opencode?.close();
+      options.openclaw?.close();
+      db.close();
+    },
   };
 }

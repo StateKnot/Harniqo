@@ -1,5 +1,7 @@
 # Harniqo 镜像目录
 
+M6-05 离线浏览器评分专用基础镜像保存在 `images/vm/base/browser/ubuntu/noble/amd64/<sha256>.qcow2`。按[评分部署](../deploy/runner/grading.md)登记派生镜像与原始镜像的来源和摘要。两类镜像分目录保留。
+
 镜像根目录为工作区根目录下的 `images/`。指定服务器的绝对路径记录在 `.private/development-environment.md`。
 
 ```text
@@ -22,8 +24,10 @@ Octop Harness实际image ID为`sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7
 - 容器归档：`containers/<component>/<version>/<image-digest>.oci.tar`，登记 registry 引用、不可变 digest、平台、源码提交与归档 SHA-256。使用 Docker archive 时显式标明格式。
 - 工具链归档：`toolchains/<component>/<version>/<upstream-filename>`，登记原始HTTPS来源、平台、精确版本、归档大小/SHA、官方manifest来源及实际核验方式；不是VM或容器镜像。发布签名未验证时明确记为`false`，不得以同站点checksum代替签名声明。解包运行目录属于项目`.state/`，不覆盖系统运行时。
 - VM 基础镜像：`vm/base/<distribution>/<version>/<architecture>/<sha256>.qcow2`，登记原始发行来源、系统/内核/依赖、构建脚本版本、磁盘格式和校验值。使用 raw 等格式时按真实格式命名。
-- 交互工作区写入层：`vm/instances/<workspace-id>/active.qcow2`，绑定稳定工作区身份，同一获准工作区的连续 Run 可保留状态且仅允许单写者。批量试验写入层：`vm/instances/<trial-id>/<attempt-id>.qcow2`，每个 Trial 独立；Attempt 记录复用、快照或分叉关系，旧执行确认终止后才可继续写。不得跨组织、未授权工作区、不同 Trial 或并行候选复用。清单记录 backing image digest、所属资源和生命周期。
+- 交互工作区写入层：M2-02 的 [workspace-raw16g-q35-v1](../deploy/runner/workspace-vm.md) 使用 `vm/instances/<workspace-id>/active.raw`，按 SHA-256 验证源盘后完整复制，预分配 16 GiB，不引用可变 backing 文件。只读启动盘和作用域清单分别为同目录 `seed.iso` 和 `manifest.json`。其他使用 qcow2 的配置按实际格式登记为 `active.qcow2`，绑定稳定工作区身份，同一获准工作区的连续 Run 可保留状态且仅允许单写者。批量试验写入层：`vm/instances/<trial-id>/<attempt-id>.qcow2`，每个 Trial 独立；Attempt 记录复用、快照或分叉关系，旧执行确认终止后才可继续写。不得跨组织、未授权工作区、不同 Trial 或并行候选复用。清单记录 backing image digest、所属资源和生命周期。
 - 移动或导入前验证 SHA-256，加载后另查实际容器 image ID 及可用的 manifest descriptor。Docker image ID 的含义随镜像存储后端而异，不能直接当作 config digest 或已发布 registry digest。归档校验值、镜像存储身份和 registry 内容摘要分别记录，不互相替代。
+
+2026-12-24 的 [Hermes 工作区候选](../docs/operations/m202-hermes-pair-2026-12-24.json)使用同一上游提交重新构建，归档 SHA-256 为 `7fed9a9acefee172bd185c3c78a4df6590591a594876ce572d19d325178b1c97`，只读工作区盘 SHA-256 为 `1d967fe1866a9c04b4513e2e58c352c72ea65f7b37872f2a9ae45d2999be3bd2`。旧镜像缺少工作区文件工具协议，保留原始记录。选择新盘时用独立回执核对盘和容器，不按上游版本推定兼容性。
 
 ## 存储与权限
 
@@ -79,3 +83,17 @@ images/idq-<本轮标识>，raw是8GiB稀疏、不可启动的资格文件，保
 12项manifest不变。私有key/state与恢复审计按服务身份策略存储，不进入Git或镜像归档。
 [实际身份上下文证据](../docs/operations/broker-identities-native-2026-11-02.json)与此前真实VM
 资格分别计量，旧96GiB诊断层未纳入本轮清理。
+
+## M2-02 工作区基础盘
+
+[构建与校验](../deploy/runner/workspace-vm.md)使用 `toolchains/docker/29.9.0/docker-29.9.0.tgz`。本次从已授权的 Ubuntu Noble 软件包导出 8 个程序，95,766,077 字节，SHA-256 为 `5138b7e357af35feee3b0eefe898fc3d5ef42700def31f40449e1aa1c17bed99`。软件包版本、逐文件摘要和来源保存在同目录的 `.tgz.provenance.json`。此归档仅供内部构建使用。
+
+成功封盘后才将工具链与基础盘加入私有总清单，保留旧条目。只读盘位于 `vm/base/harniqo/noble/amd64/<sha256>.raw`，同名 `.provenance.json` 保存输入、构建脚本、实际模块、内核、包清单及安装回执的版本或摘要。独立保管构建回执，创建工作区时核对盘、清单、镜像与适配器。真实启动和隔离结果单独登记。
+
+M7-01 的[基础镜像资源包](../deploy/private/README.md#离线传递执行和评分基础镜像)在 `images/private/` 下单独保存。仅允许选择封存的工作区 raw 和来源清单、已签名的普通评分基础镜像，以及指定的浏览器评分基础镜像和来源记录。活动盘和凭据不参与传递。
+
+M7-01 的站点离线包存入 `images/private/<commit>-<mode>/`。上游镜像清单和 Linux amd64 配置摘要固定在[构建器](../deploy/private/bundle.py)，生成的 release.json 逐项记录实际归档摘要。站点凭据、数据库和 VM 写入层单独保管。详见[安装流程](../deploy/private/README.md)。
+
+## M8-04 离线镜像清点
+
+仅用于生成分发清单，不进入产品。Linux amd64 使用 [Syft 1.58.0](https://github.com/anchore/syft/releases/tag/v1.58.0) 的 [tar.gz](https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz)，按[上游摘要](https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_checksums.txt)核对归档 SHA-256 `8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8`，仅取 `syft`，程序 SHA-256 `13015b73402eaea5fb8eb3d681b8f7e687a1eb430d9a29e98cdb53c5d47affbc`。缓存留在私有构建目录。上游签名和工具准入仍需发行复核。[操作说明](../deploy/private/README.md#离线交付材料)

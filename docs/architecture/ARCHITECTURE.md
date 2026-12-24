@@ -62,7 +62,7 @@ flowchart TB
 - **控制面**拥有租户、命令、状态、审批、配额和实验；不启动用户 shell、加载不可信插件或挂载 Agent 可写磁盘。
 - **Supervisor**主动领取任务、维护资源映射、缓冲事件和对账；不需要直接访问数据库，也不向 guest 提供通用宿主命令接口。
 - **Resource Broker**通过 libvirt 管 VM，只接受固定镜像模板、已授权实例 ID 和受限资源参数；拒绝用户提供的 XML、QEMU 参数及宿主路径。用本地 ACL/polkit 缩小权限，不把完整管理 socket 交给 guest。[libvirt ACL](https://libvirt.org/acl.html)
-- **Execution Agent**在 VM 内运行 Adapter，连接该 VM 内的 stdio/HTTP/WS Harness。平台控制消息通过专用 virtio-serial；消息有长度限制和 Schema，不提供“执行任意宿主命令”。Guest 的状态报告是待核对事实，不能证明宿主已停机。
+- **Execution Agent**在 VM 内运行 Adapter，连接该 VM 内的 stdio/HTTP/WS Harness。资格验证模板保留专用 virtio-serial。[M2-02 工作区 VM](../../deploy/runner/workspace-vm.md) 使用独占 /30 和固定双向端口策略，复用已有 mTLS Connector 的身份、回执和恢复协议，避免另建一套串口执行协议。宿主连接 Guest 的 Connector，Guest 仅可向宿主模型网关发起 HTTPS 请求。Broker 仍在宿主上独立执行租约和停机核对。Guest 的状态报告是待核对事实，不能证明宿主已停机。
 - **外部服务连接**的 Adapter 在独立、无虚拟机管理权限的 Connector 执行身份中运行，限定组织、项目、目标地址和 Secret。外部服务是否可共享，依据实际信任域和上游授权验证。
 
 Linux 上的 [Supervisor 本地 IPC Module](../../apps/runner/resource_broker/IPC.md) 已实现四操作 `ensure/renew/observe/revoke`，用连接及逐 packet 内核凭据核对 PID/UID/GID，并在进入原 Broker 前检查资源 UUID、组织、工作区与操作策略。固定 SEQPACKET 帧、剩余预算、有限 backlog、独立 listener 锁及精确 socket 身份负责本地传输；不传宿主路径、XML、密钥或原始限额诊断。断线与进入 Broker 后的错误保持结果未知，不自动重放。指定 Linux 的 14 项真实 IPC 进程门槛及 116 项回归已分别记录，原生进程资格使用持久后端夹具；后续[严格服务入口](../../apps/runner/resource_broker/SERVICE.md)、独立watch及开发UID下真实VM经IPC的生命周期已通过限定验收，见[E66/E67](../planning/M0-RESULTS.md)。[离线部署包](../../deploy/runner/README.md)仍保持BLOCKED；专用稳定账号与实际跨UID服务上下文另已通过[E69/E70](../planning/M0-RESULTS.md)，[身份工具](../../deploy/runner/IDENTITIES.md)不激活libvirt；专用UID真实VM/有效最小委派、生产Supervisor集成及完整控制面准入继续单独验收。
@@ -193,6 +193,8 @@ sequenceDiagram
 
 job 只触发对持久状态的协调，不直接等于“再运行一次 Agent”。消费者在事务里核对 Run、预算和工作区，建立唯一指派；重复 job 观察同一指派并返回。队列 ACK 表示这段协调已持久完成，不能一直拿 job 锁来代表数小时 Agent 的执行权。
 
+已持久原生 ID 的 Attempt 恢复仍核对当前绑定、代次和预算预留，但不要求部署重新健康，也不续期原执行授权。连接器可重放已持久的自然终态/已核验回复，使用精确资源的停止权限取得实际 writer 退出证明，再冻结和发布产物。终态事务与文件发布均保留原 Run/Attempt；Worker 强制退出后的产物认领通过独立短期限恢复，不能用对象 GC 保护期代表发布者存活。缺原生结果、回复或停止证明时仍保留未知状态，不据授权过期推断成功或取消。[当前执行实现](../../apps/control-plane/workbench-execution/README.md)
+
 启动前固定 VM UUID。libvirt 调用超时先查询这个 UUID，禁止另造 UUID 再启动。工作区租约代次递增，写状态/接受交互必须核对最新代次；旧代次的真实费用仍进入审计与结算。执行租约不替代资源事实。
 
 Resource Broker 独立于 Supervisor 持久保存并检查权威截止时间，约束时钟偏差，不使用 guest 时钟。无有效续约时撤销出口并停止 VM；Broker 重启先核对已有资源，禁止没有有效 Assignment/Grant 的 VM 自动启动。宿主故障导致无法确认停止时，平台不能只凭截止时间就启动第二写者。
@@ -277,6 +279,8 @@ ACP 只是部分 Adapter 的底层协议；MCP 提供工具/资源，A2A 提供�
 
 对象状态为 uploading → 校验 → ready，失败进入 quarantined 或待回收。对象存储和 PostgreSQL 无共同事务：先验证对象实际存在及 hash，再在事务中发布 Artifact；失败通过对账回收孤儿对象。输入是内容冻结快照，不指向会随本机文件修改而变化的路径。
 
+当前 [Assets 实现](../../apps/control-plane/workbench-assets/README.md)在 PUT 前持久登记精确对象 key、归属与内容摘要，重试读回同一对象；发布引用与日志在同一数据库事务中提交。维护使用独立 schema owner，按明确 scope、时间和批次回收未引用内容，保留过期与删除墓碑；上传到期与快照发布共用行锁。执行端仅在控制面确认产物已发布、同一 Assignment 的 writer 停止证明已持久化后回收私有文件缓存，保留命令与停止记录。此 ACK 是文件连接协议 v2 的必需能力，旧文件连接不能继续声明兼容。生产 VM 文件交付及正式保留/备份政策仍按 M2/M7 实现，不由可信专用容器链路代替。
+
 下载走授权代理，每个新请求与 Range 续传重新检查；活动传输按撤权传播时限终止。内部签名 URL 不暴露给用户，避免绕过撤权。已经下载到用户磁盘的内容无法撤回，不作相反承诺。
 
 ### Secret 与出口
@@ -295,6 +299,8 @@ Secret 长期值留在 OpenBao，数据库存引用/版本。Runner 管理凭据
 
 预算硬上限只在可完整拦截并可靠约束请求的范围内声明，预留考虑单次最大输出、并发、在途调用和延迟结算。其他渠道显示具体限制及误差，未知费用不算零。
 
+M2-08 当前实现由[项目金额策略](../../deploy/workbench/README.md#project-spending-and-reconciliation)在既有预留事务内冻结每次运行的固定金额。每个项目只用一种结算币种。无执行记录的终态任务释放预留，其余任务保留至运维对账。对账按 Attempt 区分模型与环境金额，后续更正追加完整账单，按差额更新项目累计额。项目成员仅见本项目汇总，当前仍有读取权的运行所有者另可见本次账单汇总。估算和网关调用限制独立呈现。该金额规则控制新任务准入，实际账单可能高于预留。
+
 ## 13. 对比与批量评测
 
 单任务对比和批量实验共用 ConfigurationSnapshot、Run、Attempt、Assets、Usage 与资源调度。不同的是实验先创建确定 Trial 集合，再逐项准入/执行；不会因一个候选失败阻塞其他结果。
@@ -305,7 +311,21 @@ Verifier 使用另一台隔离 VM，只得到冻结评分材料和只读候选�
 
 评分指派复用 Runner 的资源/租约机制，以类型化 owner reference 区分 Agent Attempt 和 Verification Attempt；凭证、预算、产物写入口绑定相应 owner，不复用候选的执行身份。Verification Attempt 是独立评分记录，不再创建一套与 Run 竞争同一工作区的 Agent 调度状态机。
 
-主执行器在 Harbor/AgentCompass 中用相同真实小任务验证后择一，作为平台下面的执行集成；平台持有 Trial 身份和预算，防止外部执行器隐式重试绕过 Attempt 账本。
+[同题开发对照](../../apps/runner/evaluation/README.md)后选用 Harbor 0.30.0。平台持有 Trial、Attempt、预算和启动权，每次 Attempt 只运行一个 Harbor Trial，禁用 Job 调度与内置评分。原生工具、审批和文件仍由 Adapter 处理，ATIF 摘要引用平台事件流。[批测调度](../../apps/control-plane/workbench-execution/trial-dispatch.ts)用数据库原子授权统一控制受管 Runner 和专用 Worker 接单。原生系统负责恢复未结束的执行，签发后丢失的回执只可在终态按原 Attempt 重建。
+
+M6-05 已接入[内置评分协议](../../apps/runner/evaluation/README.md#独立评分)。新实验固定评分程序与题目规则的两份摘要。成功的 Harbor 回执在确认事务中创建独立评分记录。专用 Runner 通过 mTLS 领取一次性资源，使用验证身份读取材料。服务端核对 Broker 停机证明和结果绑定后，在同一事务持久化结果和关闭租约。评分失败不改写原 Run。[独立评分 Supervisor](../../deploy/runner/grading.md) 使用无网卡模板和专用 virtio 串口，按资源密钥认证后流式交付只读材料。已持久化启动意图的请求在恢复时只执行撤销和结算。[文档结构评分](../../apps/runner/evaluation/README.md#文档结构评分)使用独立的程序版本和 VM 资源。实验进度以最终确认的 Harbor 回执关联评分身份和逐项布尔结果。运行结束后即使活动 Attempt 已清空，仍可追溯实际评分对象。[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)在专用 VM 内为每组输入启动单独受限的 Python 进程，评分父进程独占预期输出和评分通道。项目侧只接收枚举结果。[浏览器评分](../../apps/runner/evaluation/README.md#浏览器目标状态评分)在专用离线 VM 的空白 Chromium 配置中载入冻结输入，仅重放白名单动作。独立环境读取页面状态，评分程序在浏览器外比对隐藏预期。真实 KVM 和模型调用待集中验收。
+
+独立评分与原生执行按各自身份[预留和对账](../../deploy/workbench/README.md#verification-billing)。组织与项目仍按逻辑 Run 限制次数和并发。试验受理事务在所属组织的项目账户内冻结执行和评分金额，同时核对实验上限。每个 Run 最多预留一次客观评分与一次模型评审，确认未派发的原生重试沿用原额度。只有最终确认的成功回执创建评分尝试。确认不再评分或有未派发停机证明时释放相应预留。其余评分在停机确认后仍等待实际账单。按评分身份追加更正，只更新当期差额。历史数据保留原始定价状态，不按现价补扣。
+
+每次独立评分以 Verification Attempt 为键，在停机确认和评分结算的同一事务中生成一份[评分证据归档](../../packages/contracts/README.md#评分证据归档)。平台从冻结清单、评分版本、结果和租约中按字段白名单生成只读文件，保留 UTF-8 原文和 SHA-256。评分 VM 回传的 `evidence_file_ids` 仍为空。客观评分与模型评审各自归档，读取时核对当前项目权限和实验归属。
+
+抽样人审使用独立的 [Trial Review 记录](../../packages/contracts/README.md#试验抽样人审)。当前由可维护任务集的项目成员复核，以便读取保密样本和模型评审标准。读写均核对当前权限。服务端从最终确认的候选执行、冻结任务和独立评分构建证据，核对候选输出摘要，按试验序号串行追加有版本的意见。人审和评分分别保留，原始判定不因复核而改变。实验进度对读取成员展示人审次数。
+
+[实验报告](../../packages/contracts/README.md#实验报告)以冻结清单的每个 Trial 为一行，控制面在同一数据库快照读取执行、评分、人审和费用，随后按需核验产物。桌面主进程根据已打开的清单复查行次序、候选、首次与最终状态和汇总分母。逐项查询继续使用原运行与证据的授权边界。
+
+[固定版本重跑](../../packages/contracts/README.md#固定版本重跑)使用原作者的不可变清单作为来源。新草稿仅改变身份与直接来源，预检和确认分别重算版本与实时可用额度。原清单或运行条件发生变化时拒绝重跑。历史对比按部署 ID 配对，同一任务的重复、失败与未评分样本保留各自分母。
+
+[实验交换与轨迹](../../packages/contracts/README.md#实验交换与轨迹)由桌面主进程从已校验的报告快照和终态事件生成，渲染层只能指定已打开的实验及受控的试验身份。原始文本和原生标识不进入交换文件。历史快照与费用明细使用原有授权接口，平台不接受外部交换文件作为执行指令。
 
 验收基线为 20 任务 × 3 候选 × 3 次重复 = 180 个计划 Trial。自然效果基线与故障注入实验分开；失败、取消、不兼容和未知均保留。报告同时列有效评分成功率、全部计划成功交付率、评分覆盖率、首次/最终结果、波动、人工干预与累计成本，口径沿用 [ACCEPTANCE](../planning/ACCEPTANCE.md)。
 
@@ -402,3 +422,11 @@ Broker仍独立持久记录物理停止与代次，不接纳Guest自报OOM作为
 
 
 `apps/model-egress` 已实现可信宿主内部的受限 HTTPS 上游传输 Module，配置冻结后只接受 routeId 与精确方法/路径；内部承担 DNS 答案集策略、单地址固定拨号、原 Host/SNI/TLS、Secret 注入、背压/边界/期限/取消和脱敏收据。它没有面向 Guest 的监听入口，调用方仍须在发起每个操作前完成权威执行授权、撤销/代次核对及预算预留；不得直接把该 Module 暴露为 Guest 任意代理。不可取消的 DNS/Secret/异步响应头依赖在超时返回后仍占用内部许可直至真正结束；取消或断流不能证明供应商停止计费。[接口与证据](../../apps/model-egress/README.md)、[真实结果和来源](../../research/m0-egress-transport.md)仅确认此内部子项，完整 Model Egress 与 M0-05 未验收。
+
+### M6-08 可靠性实验边界
+
+操作者在隔离验收环境施加故障。Manifest 只冻结用途、位置和样本，不赋予运行干预权限。控制面按原作者和项目读取同一快照的运行、重试、评分和状态事件，按原序号派生观察结果。桌面将可靠性报告与自然运行分开。终态对账导出沿用原作者的分页用量接口，快照变化时拒绝混合不同汇总。离线按原清单、执行和评分标识逐项核对，保留账单修订和未知值。[规模验收流程](../../scripts/qualification/evaluation/README.md)另行核实注入因果、真实停止和原始凭证。
+
+### M7-01 小型私有节点
+
+[安装入口](../../deploy/private/README.md)分离控制节点和执行节点的离线包。控制机使用回环 PostgreSQL、独立应用角色、只读服务凭据和客户 S3。可选独立身份栈，与外部 OIDC 使用同一授权模型。HTTP 发现服务仅持有发现文档。HTTPS API 独占控制面角色，Runner API 独占执行接入角色和客户端证书签发能力。执行包不导入控制机数据库和身份镜像。每个 Supervisor 在注册前可独立校验角色、目标或评分槽位。部署机不在安装期解析公共依赖。

@@ -1,0 +1,23 @@
+{
+  "task": "M8-06",
+  "source": "bc894f0819c692c0b40ceb5fd096a8ba1d65c2a4",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[版本说明](../../RELEASE_NOTES.md)按固定 Harness、Adapter、镜像与模型列出候选、实验、限制和测试入口。[发行检查](../../scripts/release/README.md#版本支持)只合并同一源码提交、发行身份、模型与配置的原生证据，兼容 CI 核对版本与文档。",
+  "checks": [
+    "macOS arm64 和独立 Linux amd64 源码还原目录均通过版本清单检查与 8 项矩阵回归。",
+    "复现并修正不同模型的核心能力与故障证据合并后错误达标。不同配置、未知服务模型、旧提交与镜像变化不计入正式组合。",
+    "Node 24.22.1、pnpm 11.5.2，Linux 离线安装生产依赖。核对历史版本依据与本次源码包 Git 树，未运行真实模型或部署升级。"
+  ],
+  "private_report_sha256": {
+    "m806-split-red.log": "cc1ae8cc5ce101f15b8dcd067eb50f1f5217d09b6c141e6a6efb30721c1be8a9",
+    "m806-aggregate-red.log": "83b4cc056e2fd11218411bc5a30606607bd4e2de5368514fa81db3fd03b24b75",
+    "m806-check.log": "0b217222a8c9b12641e30823fd1f9faf40b9e5d39f0822af03b01f80e122bc63",
+    "m806-source.log": "31a5c892da03b87a842a9f01db6d0ffce6c4a2e310f79f33e07460b2457e4005",
+    "m806-src-restore.log": "c442453207988a05abbcaecce3a7fe5c1e72da73dddf0d8b0b69e4e03eb3cd2f"
+  },
+  "remaining": [
+    "工程清单中的两个模型是复核目标，当前没有据此声明正式支持的组合。AC-15 需至少三个不同集成逐项验收，AC-16 的 Octop 完整服务、SDK 和委派分别核实。",
+    "未触发托管 CI 全流程。须针对实际发行提交复查原生报告、供应商模型身份、升级与回退结果。"
+  ]
+}

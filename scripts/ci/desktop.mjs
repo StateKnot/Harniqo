@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { workspaceBuildInputs } from '../../apps/desktop/scripts/build-paths.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const evidence = path.join(root, 'ci-evidence', 'desktop');
 const ci = process.env.GITHUB_ACTIONS === 'true';
-const configPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'apps/desktop/package.json'];
+const configPaths = [...workspaceBuildInputs, 'apps/desktop/package.json'];
 const outcomes = ['INSTALL', 'TYPECHECK', 'TEST', 'BUILD', 'PACKAGE', 'SMOKE', 'ARCHIVE'];
 mkdirSync(evidence, { recursive: true });
 

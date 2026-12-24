@@ -1,0 +1,21 @@
+{
+  "task": "M6-04",
+  "source": "f20ed00ef5377646a214fc9c5b077b759caf8e29",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "已实现，待集中验收。迁移 090 将 Harbor 单次授权接到受管 Runner 和专用 Worker。平台持有预算与重试权，原生 Attempt 保留原文和事件，终态回执按身份和输出摘要核对，丢失后仅恢复观察。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、CPython 3.12.13、Harbor 0.30.0、临时 PostgreSQL 17.11 下控制面类型检查、8 项进程检查、受控路由集成通过。受管 Runner 输出摘要与原文一致，专用部署模拟观察租约失效后确认取消回执，1 个 Attempt、0 次重发。",
+    "受控矩阵计划 180 项，60 项不兼容、120 项取消，实际准入 1 项。模型调用 0。对照日志包含测试环境未服务作用域的 Worker 提示，未以该日志证明真实 Harness 联调。",
+    "首次数据库回归发现直接插入带 Run 的 Trial 缺少记录，已同时覆盖插入与更新。成功场景误用旧会话被唯一约束拒绝，改用独立工作区后复验通过。"
+  ],
+  "private_report_sha256": {
+    "m604-exchange-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m604-pipe2.log": "e54ce07f336cd6201fe87878fb2dfa9f0400937909451a3578879d070098e5a0",
+    "m604-db4.log": "1cb4604596741f90b32b547824247dd521568d6e554619c1fa387fcea6e4a238"
+  },
+  "remaining": [
+    "按部署文档在指定环境安装 Linux 锁定依赖、迁移并核验独立 API 和 Worker 服务。",
+    "三种正式 Harness 原生指令、工具与轨迹、故障恢复、真实模型和 180 项容量留至集中验收。未更新实装服务或安装包。"
+  ]
+}

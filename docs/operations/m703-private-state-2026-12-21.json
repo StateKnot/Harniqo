@@ -1,0 +1,26 @@
+{
+  "task": "M7-03",
+  "source": "55cbbfb7c3f91d5905b3707b3cf68e207b9b1ff0",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[维护窗口采集与隔离还原](../../deploy/private/recovery.md#采集受管数据)新增 SeaweedFS 冷卷、OpenBao Raft 快照与原份额解封，按数据库清单和执行端停止证据采集工作区，离线提取原生文件。加密回执绑定配置、数据清单和镜像。",
+  "checks": [
+    "macOS arm64 的 Docker 环境分别运行固定 Linux amd64 OpenBao 和 SeaweedFS。移除临时源卷后，新卷经原三份解封材料核对集群和受保护 KV 值，另一个新卷通过原 S3 桶、键与对象字节比对。拒绝复制使用中对象卷。",
+    "首次创建临时网络遇到 Docker 地址池耗尽，仅对隔离测试项目指定子网。实际 PostgreSQL 17.11 应用 105 项迁移，验证空清单及漂移拒绝。restic 本地合成仓库核对 40 个文件，另用两份真实 PostgreSQL 物理归档经加密还原并启动新卷。",
+    "7 项工作区回归使用 4 KiB 合成盘、模拟 Broker、libvirt 与 guestfs，覆盖归属、完整性、停止证据、缺盘、额外盘及用户文件归档。未启动真实 VM。上轮仓库回归日志被中间运行复用，已隔离中间日志，按上轮源码重跑并比对原记录摘要一致。"
+  ],
+  "private_report_sha256": {
+    "m703-images.log": "3dbb459d375c2f040dc4e325ca1895d3599089c9155a9980e085678bc9b66f97",
+    "m703-bao.log.1797859373": "61e3e270ee2bf490d4de5a42b4899332b9b90bdaeafff0fa9f07f2992766561a",
+    "m703-bao.log": "29570f20fa97dbc6eced390fcc71406acabc4bc908faf7f204ecae34585e9a3e",
+    "m703-seaweed.log": "c6fb42ef9aa2d280bfaf4c9ff14d455a6bab4c1c24c16f300545ada0565befd5",
+    "m703-catalog.log": "20bbd88b1043b740ad230a5b4787e373de258f5cb03857f95a2d0773fe3d00bf",
+    "m703-workspaces.log": "82fbab12416de1f91af8eab31e16fd39b2e067fd9408a3fc6547999265233b30",
+    "m703-content.log": "33aa7f2e17dd166fb71248ce42b0cca45dd0522a3305a619f0d5239c374b08bc",
+    "m703-bound-integrated.log": "adbd9e2696025dbe8514f4d22f47d91b80e5cd1495c920ee2a6c9bffb1781161"
+  },
+  "remaining": [
+    "维护窗口依赖运维协调停写。须继续实现旧站隔离、恢复代次与授权切换、旧写者和外部副作用核对、跨节点定时采集、独立恢复演练及报告。单项数据服务使用临时合成数据，未做在线切换。",
+    "11 服务器 LAN 超时，FRP 握手前断开。M7-01 控制包与分支同步待重连。AC-24 待指定环境实测独立故障域、真实工作区与业务恢复、RPO 和 RTO。"
+  ]
+}

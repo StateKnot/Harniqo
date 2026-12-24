@@ -1,0 +1,22 @@
+{
+  "task": "M7-01",
+  "source": "adef9e66ebb13ac30ab6c9b4fbe373afcf5f20d6",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "新增[私有安装入口](../../deploy/private/README.md)，分开组装控制节点和 Runner 安装包，校验来源与归档。控制节点支持客户 S3、独立身份或外部 OIDC、HTTP 发现、HTTPS 工作台和 Runner API 的配置、初始化及停用。执行与评分角色可在注册前检查配置。",
+  "checks": [
+    "Ubuntu 24.04 amd64 已离线组装并安装 Runner 包。两种身份的配置、Compose 和 systemd 单元检查通过。macOS arm64 安装回归及 18 项 Runner、评分回归通过。",
+    "11 服务器用 Node 24.22.1 和 pnpm 11.5.2 从锁文件构建，Linux Runner 包清单 SHA-256 为 81f01143602dc0720d1c8a1e8ca808bacd7bbefec2b52da617c03dfef810f2ed。核对本机 PostgreSQL 17.11、Keycloak 26.8.2 和 Nginx 1.30.4 固定镜像的平台配置摘要。",
+    "安装回归覆盖独立与外部身份配置、无效密钥、端口冲突、文件权限、发行包完整性和不消耗票据的评分角色检查。未启动正式服务。"
+  ],
+  "private_report_sha256": {
+    "m701-install.log": "2a13fc774da0a3357dc63e7dbc33499e5bbd941143f856d8c55343ee7de3bfbe",
+    "m701-supervisor.log": "2f88e2018e7764d3bd8fd99e1a35b7e1b583d0edcd47d49e20ff18ec41d4f4c8",
+    "m701-linux-release.json": "01afb7c38fdfa0e100acaf99b545f204b925c0bfdb51a936a6330d4e96f4b032",
+    "m701-linux-check.log": "2e90eb8e1a9ff710357dfec9e2ad953ee9a97225fdeb82ece5fde1d38da7f47b"
+  },
+  "remaining": [
+    "控制节点 Harbor 依赖仍在准备。须完成控制包离线构建、安装与启动路径检查，接入默认 SeaweedFS、OpenBao 和执行资源的完整交付。",
+    "集中验收按 AC-23、AC-26 在受限联网干净节点实际安装、卸载，验证客户依赖、双身份、真实对话和批量实验，复核外联、镜像、许可和诊断。"
+  ]
+}

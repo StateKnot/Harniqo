@@ -1,0 +1,25 @@
+{
+  "task": "M6-03",
+  "source": "a68b8ba93fef5cf263140bc120cf4fdd27f00653",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "实验在组织、项目和实验之间按最近派发时间轮转。管理员可将多个端点绑定到同一服务商额度，为交互运行保留容量。运行准入在共享预算事务中复核，直到预留终结才释放。客户端按等待原因汇总并筛选受限试验。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 两端类型和部署脚本语法检查、隔离 Electron 控件与 PostgreSQL 17.11 HTTPS 路由回归通过。",
+    "受控数据库夹具检查两个组织、三个项目、四个实验的八次轮转，两个端点共享上限、交互预留、策略冲突、停止与释放、比较准入冲突后重新派发。桌面夹具检查汇总、筛选与原因消失。",
+    "前两次在本机高负载时超过 60 秒，未降低阈值。调整空队列路径和提交后唤醒，最后全套路由测试用例运行 58.3 秒，未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m603-capacity-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m603-pool-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m603-pool-ui.log": "fc5a76c441b2560dc0452e45f3788987f5e3d91216f8468abb9c52e25311b38e",
+    "m201-supervisor-http/route-m603-pool.json": "06f72045db1017a32ac64faa52d0fcf0ac01252f8282564902bcf25014ba9569",
+    "m201-supervisor-http/route-m603-pool-isolated.json": "dce55f2e9624e60a0c8422aeadd4e405b3ef5e9aade52203a0899d7ad8983781",
+    "m201-supervisor-http/route-m603-capacity.json": "7dcf5c2e03f5d7c5b39b3f83c0a3151715dff85858d0fcca258602107cb6b58a"
+  },
+  "remaining": [
+    "服务商限额针对已绑定端点的并发 Run，未绑定的服务沿用原有组织和项目上限。未更新常驻服务、安装包或实际账号策略。",
+    "尚须同 Run 多 Attempt 安全重试与重启核对，以及评分、环境和重试累计用量与费用。",
+    "多副本竞争、真实模型和 VM、故障注入、交互与批测持续负载及完整 180 项基线在集中验收阶段验证。"
+  ]
+}

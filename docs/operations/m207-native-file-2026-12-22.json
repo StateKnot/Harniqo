@@ -1,0 +1,27 @@
+{
+  "task": "M2-07",
+  "source": "0549dda22364dd01d99eb8ac0a6fa79406bb0ef4",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[Hermes 读取工具](../../deploy/qualification/hermes/entrypoint.py)按完整字符分页并控制 JSON 大小。连接器、存储和[桌面产物列表](../../apps/desktop/README.md#运行产物)按 Unicode 码点核对名称。保留原名、Run 和 Attempt，本地不兼容的文件名在保存时建议使用 `download.bin`。结合前期快照上传、审批、Runner 发布和回收完成开发。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、Python 3.9.6 同账号本地文件检查通过。339973 字节分 11 页读取、两块取回，逐字节一致，跨 Attempt 拒绝。",
+    "同一工作区串接真实 ConnectorFiles、Hermes 读写函数、审批摘要解析校验、产物收集和桌面主进程保存函数。使用模拟工具注册、步数许可、审批、HTTP 响应，无模型、原生进程或外部依赖。",
+    "先复现跨页 UTF-8 失败，修正一处测试字节转义后重现。修复后工具 25/25、桌面文件 20/20、存储元数据 1/1 和连接器文件 5/5 通过，控制面与桌面测试编译通过。覆盖过短及非法文本、二进制、长文件名、路径与无效字符、回执重试、摘要和归属。"
+  ],
+  "private_report_sha256": {
+    "m207-native-file-red.log": "6c76b8d39173aeb45e1965d817425fff87fd8808abf181538bb09e6232e17c0f",
+    "m207-native-file-red-corrected.log": "b954201bc085dc744522fb2ffd3bfb3209fef514ab185a2611de193997fee679",
+    "m207-native-file-tools.log": "c223735c4ff4a1891c28f06e97302c8deb33f4b920fae7e5c74a599034a5e887",
+    "m207-native-file-assets-red.log": "405b84050047018e0fdf7357be70dd5316d3f892e7f5943fdce390013c0b7a40",
+    "m207-native-file-desktop-red.log": "bb505980828e6f2fab2dddc38248acbd17efd911f698ed700fb4a8fa29e2245b",
+    "m207-native-file-assets.log": "05933bf9bc3af16e6dd18012774fdbb54a60a9293e92cd329d0caecc2ca03f0e",
+    "m207-native-file-desktop.log": "03e57f448628e2ee563861216b5816b79229024dcd6d344dbd6950e67fd675c4",
+    "m207-native-file-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m207-native-file-cross.log": "a7c563605550d3650c10dd2f8636902e99c7bc8f99053dae0834a57d0399f464"
+  },
+  "remaining": [
+    "Hermes 工具维持 2 MiB 单产物与 16 件限制。新镜像须按入口源码重建并核验来源，现有安装与服务未改。",
+    "指定服务器局域网 SSH 超时，备用入口中断。本轮未执行远程部署。集中验收用真实模型、原生审批、VM 与对象存储、跨项目撤权、超限、故障恢复及三端安装版复验。"
+  ]
+}

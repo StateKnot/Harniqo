@@ -1,0 +1,23 @@
+{
+  "task": "M2-08",
+  "source": "feba1534c776459ac3a1676265941a12a8d8a5d8",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "受管 VM 任务受理时固定请求和输出上限，实际发送前按 Run 并发预留。客户端显示已授权次数、输出预留、未确认响应与最近拒绝原因，模型实耗另列。",
+  "checks": [
+    "PostgreSQL 17.11 受控 VM 指派回归覆盖并发争抢、次数与输出超限、重复确认、旧网关停用及终态查询。本机回环 TLS 检查上游收到的请求和拒绝后无发送。",
+    "控制面、网关及桌面类型、255 个契约样例、8 项桌面用量回归和隐藏 Electron 受控渲染通过。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-gateway-upgrade.json": "ee9085be6fe3cee7c694961f5c3329de80bf66cc5b7380decdb2c4c261197215",
+    "m208-gateway-contracts.json": "c8cbd88fe63c82a23667517d38f9d27ce37f2b587e65774594f6de28851a096d",
+    "m208-gateway-desktop.log": "8bae749e199f7217d85f4bcae63581a81d0440da80d94e8bc2ab2033b8a5a6af",
+    "m208-gateway-renderer.log": "c1c4eb0f4489d65b4bc6a112026fb9153001a05ae7b26da234898b7c5aad8cd1",
+    "m208-gateway-tls.log": "29c1231cce061c3444ccb145460118361769799f7fe0276bdc8169cf5385bfea"
+  },
+  "remaining": [
+    "受管 VM 默认 32 次、每次最多 4096 输出 token、总输出预留 65536。按请求上限预留，短响应或在途不退额度。上线前先排空旧 VM 执行并同步升级网关。",
+    "网关调用与 Harness 步数分别计量。输入 token、直连 BYOK、资金预留、供应商延迟结算和完整步数限制仍待处理。",
+    "真实 KVM、模型端点、长流故障、安装版、跨平台与容量待集中验收。"
+  ]
+}

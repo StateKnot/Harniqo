@@ -29,3 +29,6 @@ images/manifest.local.json
 
 # Project-scoped runtime distribution archives
 images/toolchains/
+
+# Sealed private distribution payloads
+images/private/

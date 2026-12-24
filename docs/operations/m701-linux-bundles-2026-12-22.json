@@ -1,0 +1,26 @@
+{
+  "task": "M7-01",
+  "source": "564d33e8570a920ceb709a6af1638bc763a0e9c8",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[私有安装器](../../deploy/private/README.md)已修正共享镜像目录下的链接误判。在 Linux x86_64 上离线组装同源独立控制包和 Runner 包，完成临时目录的运行时安装检查。",
+  "checks": [
+    "两包清单、锁定来源、运行时导入、离线 Harbor 安装与安装器 7 项检查通过。",
+    "此前下载进程已退出，原 115 个 wheel 满足锁及哈希。首次组包把经共享目录解析的包内依赖误判为越界，改为按物理暂存路径核验。绝对链接及解析后越界的链接仍被拒绝。",
+    "独立控制包含 PostgreSQL、Keycloak、nginx、SeaweedFS 和 OpenBao，验证归档来源和本机镜像身份。源码检查环境缺少 PATH 中的 Node，改在临时解包目录用交付的 Node 运行安装器 7 项检查，覆盖独立及外部身份配置。未导入镜像、启动服务或变更活动部署。",
+    "已补齐 M7-04 首轮所记录的开发分支同步，升级保护仍待集中验证。"
+  ],
+  "private_report_sha256": {
+    "m701-linux-564d33e8/standalone-initial.err": "517c69bba9857286dfed1467ce01b4dead5915f198f018ea4072db68ae828312",
+    "m701-linux-564d33e8/standalone.json": "d748f8965fe04ed4919d92b12580506f284ea3fcfc75a5ca71eae690f6eea535",
+    "m701-linux-564d33e8/runner.json": "d2cfbe2ce8a2dfb5f7fc32128adea109da09f9f413cf6c761cebff097b0b10fb",
+    "m701-linux-564d33e8/unit.log": "dadc6015dad0fc8eebdedb9f7fecfa3353d3cd42196c4d252215b263df648789",
+    "m701-linux-564d33e8/unit-runtime.log": "ab7dabb18a9dba49828ca7fdeb4e4746b84c215900398947afe552ecea3db5d8",
+    "m701-linux-564d33e8/verify.log": "513106bc66a2ab2ad1cd45a20b9eb20d3f41d8101b44c1f69332f61e2e1d6e26",
+    "m701-linux-564d33e8/preflight.log": "991874c242ff5fb7e64bea8beb0ca89c6084bfb329dccbed1ad3beb51e087ccd"
+  },
+  "remaining": [
+    "AC-23、AC-26 集中验收仍需在受限网络干净节点实际导入镜像、配置并启动服务、完成卸载及依赖和许可核查。本轮未单独组装 external 控制包。",
+    "独立及外部身份、客户存储、执行和评分节点、真实安装版对话和实验仍待端到端验收。"
+  ]
+}

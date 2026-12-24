@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 
 export type WorkbenchAccessConfig = Readonly<{
   organizationId: string;
+  admission?: 'saas';
   issuer: string;
   jwksUri: string;
   audience: string;
@@ -13,8 +14,8 @@ export type WorkbenchAccessConfig = Readonly<{
 }>;
 
 export type WorkbenchPrincipal = Readonly<{ organizationId: string; principalId: string }>;
-export type AuthenticateWorkbench = (authorization: string | undefined) => Promise<WorkbenchPrincipal>;
-type AccessErrorCode = 'UNAUTHENTICATED' | 'FORBIDDEN' | 'UPSTREAM_UNAVAILABLE';
+export type AuthenticateWorkbench = (authorization: string | undefined, phase?: 'recheck') => Promise<WorkbenchPrincipal>;
+type AccessErrorCode = 'UNAUTHENTICATED' | 'FORBIDDEN' | 'QUOTA_EXCEEDED' | 'UPSTREAM_UNAVAILABLE';
 
 export class WorkbenchAccessError extends Error {
   readonly code: AccessErrorCode;
@@ -153,20 +154,29 @@ export function createWorkbenchAccess(
   const verify = createAccessTokenVerifier(config, fetchJwks);
   const { issuer } = config;
   const organizationId = config.organizationId.toLowerCase();
-  return async authorization => {
+  return async (authorization, phase) => {
     const subject = await verify(authorization);
     let principalId: string | undefined;
     try {
       principalId = await db.transaction().execute(async tx => {
         await sql`SELECT set_config('app.organization_id', ${organizationId}, true),
+          set_config('app.admission', ${config.admission ?? 'private'}, true),
           set_config('app.oidc_issuer', ${issuer}, true), set_config('app.oidc_subject', ${subject}, true)`.execute(tx);
         const result = await sql<{ principal_id: string }>`
           SELECT principal_id FROM harniqo.external_identities
           WHERE organization_id = ${organizationId}::uuid AND issuer = ${issuer}
             AND subject = ${subject} AND enabled`.execute(tx);
-        return result.rows[0]?.principal_id;
+        const principal=result.rows[0]?.principal_id;
+        if (principal && config.admission==='saas' && phase!=='recheck') {
+          const admission=await sql<{decision:string}>`SELECT harniqo.admit_request() AS decision`.execute(tx);
+          const decision=admission.rows[0]?.decision;
+          if (decision==='limited') throw new WorkbenchAccessError('QUOTA_EXCEEDED');
+          if (decision!=='allowed') throw new WorkbenchAccessError('FORBIDDEN');
+        }
+        return principal;
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkbenchAccessError) throw error;
       throw new WorkbenchAccessError('UPSTREAM_UNAVAILABLE');
     }
     if (!principalId) throw new WorkbenchAccessError('FORBIDDEN');

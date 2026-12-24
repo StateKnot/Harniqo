@@ -29,6 +29,7 @@ from types import MappingProxyType
 import uuid
 
 from . import BrokerError, ResourceBroker, Template, resources
+from .workspace_network import SlotNetwork, WorkspaceNetwork
 from .ipc import BrokerServer, PeerPolicy, ResourceAccess
 
 MAX_CONFIGURATION_BYTES = 64 * 1024
@@ -69,6 +70,7 @@ class ServiceConfig:
     peers: tuple[PeerPolicy, ...]
     sha256: str
     source_path: Path | None = None
+    journal_key_file: Path | None = None
 
 
 def _reject(code='service_configuration_invalid'):
@@ -154,7 +156,8 @@ def parse_configuration(data: bytes) -> ServiceConfig:
                            parse_int=_integer, parse_constant=_constant)
     except (ValueError, UnicodeError, RecursionError, OverflowError):
         _reject()
-    _object(value, _FIELDS)
+    has_journal_key = type(value) is dict and 'journal_key_file' in value
+    _object(value, _FIELDS | {'journal_key_file'} if has_journal_key else _FIELDS)
     if type(value['schema_version']) is not int or value['schema_version'] != 1:
         _reject()
     identity = _object(value['broker_identity'], {'uid', 'gid'})
@@ -168,12 +171,19 @@ def parse_configuration(data: bytes) -> ServiceConfig:
     if (state == ipc or state in ipc.parents or ipc in state.parents
             or key == ipc or ipc in key.parents):
         _reject('service_roots_overlap')
+    journal_key = _path(value['journal_key_file']) if has_journal_key else None
+    if journal_key is not None and (journal_key == key or ipc in journal_key.parents):
+        _reject('service_roots_overlap')
     entries = value['templates']
     if type(entries) is not list or not 1 <= len(entries) <= 64:
         _reject('service_catalog_invalid')
     templates = []; template_ids = set(); resource_ids = set(); names = set(); files = set()
     for entry in entries:
-        _object(entry, _TEMPLATE_FIELDS)
+        workspace = type(entry) is dict and entry.get('resource_profile') == resources.WORKSPACE_PROFILE
+        has_network = type(entry) is dict and 'network' in entry
+        _object(entry, _TEMPLATE_FIELDS if workspace or has_network else _TEMPLATE_FIELDS - {'network'})
+        if (has_network and not workspace and entry['network'] is not None) or (workspace and journal_key is None):
+            _reject('service_catalog_invalid')
         if (not _identifier(entry['template_id']) or not _uuid(entry['resource_id'])
                 or not _identifier(entry['name']) or len(entry['name']) > 80
                 or not _digest(entry['source_base_sha256'])
@@ -185,7 +195,17 @@ def parse_configuration(data: bytes) -> ServiceConfig:
             _reject('service_catalog_invalid')
         template_ids.add(entry['template_id']); resource_ids.add(entry['resource_id']); names.add(entry['name'])
         fields = dict(entry)
-        for role in ('disk', 'seed', 'channel', 'console'):
+        if workspace:
+            network = entry['network']
+            network_type = SlotNetwork if type(network) is dict and 'network_id' in network else WorkspaceNetwork
+            _object(network, frozenset(network_type.__dataclass_fields__))
+            try:
+                fields['network'] = network_type(**network)
+            except (TypeError, ValueError):
+                _reject('service_catalog_invalid')
+            if fields['channel'] is not None or fields['console'] is not None:
+                _reject('service_catalog_invalid')
+        for role in (('disk', 'seed') if workspace else ('disk', 'seed', 'channel', 'console')):
             path = _path(entry[role])
             root = paths['images_root' if role in {'disk', 'seed'} else 'channel_root']
             if root not in path.parents or path in files:
@@ -221,7 +241,7 @@ def parse_configuration(data: bytes) -> ServiceConfig:
             accesses.append(ResourceAccess(access['resource_id'], *scope, frozenset(operations)))
         peers.append(PeerPolicy(entry['uid'], entry['gid'], tuple(accesses)))
     return ServiceConfig(1, ServiceIdentity(**identity), **paths, lease=LeasePolicy(**lease),
-                         templates=tuple(templates), peers=tuple(peers), sha256=hashlib.sha256(data).hexdigest())
+                         templates=tuple(templates), peers=tuple(peers), sha256=hashlib.sha256(data).hexdigest(), journal_key_file=journal_key)
 
 
 def _no_symlinks(path):
@@ -279,9 +299,13 @@ def load_configuration(path: Path, *, expected_sha256: str) -> ServiceConfig:
             _reject('service_identity_mismatch')
         for field in _PATH_FIELDS:
             _no_symlinks(getattr(config, field))
+        if config.journal_key_file is not None:
+            _no_symlinks(config.journal_key_file)
         for template in config.templates:
             for role in ('disk', 'seed', 'channel', 'console'):
-                _no_symlinks(getattr(template, role))
+                path_entry = getattr(template, role)
+                if path_entry is not None:
+                    _no_symlinks(path_entry)
         return replace(config, source_path=path)
     except (OSError, ValueError, TypeError):
         _reject('service_configuration_unavailable')
@@ -331,7 +355,7 @@ def _broker(config, *, initialize_state=False):
         issuer_key_file=config.issuer_key_file, images_root=config.images_root,
         channel_root=config.channel_root, max_lease_seconds=config.lease.max_seconds,
         max_clock_skew_seconds=config.lease.max_clock_skew_seconds,
-        initialize_state=initialize_state)
+        initialize_state=initialize_state, journal_key_file=config.journal_key_file)
 
 
 def initialize(config: ServiceConfig) -> None:
@@ -428,6 +452,8 @@ def _check(config):
                     or info.st_mode & (0o077 if directory == config.issuer_key_file.parent else 0o022)):
                 _reject('service_directory_untrusted')
         _private_file(config.issuer_key_file, config.broker_identity.uid, exact_size=32)
+        if config.journal_key_file is not None:
+            _private_file(config.journal_key_file, config.broker_identity.uid, exact_size=32)
         info = config.ipc_directory.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != config.broker_identity.uid
                 or stat.S_IMODE(info.st_mode) not in {0o700, 0o750}

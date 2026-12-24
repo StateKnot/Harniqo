@@ -1,0 +1,60 @@
+{
+  "date_local": "2026-12-08",
+  "task": "M2-06",
+  "parent_status": "IN_PROGRESS",
+  "subtask_status": "IMPLEMENTED",
+  "scope": "read authorized session history, recover the last or active Run after sign-in, and continue reading persisted reply pages after a transient interruption",
+  "source_commit": "b5ce19c151c15293410b327642b9d5b0a40e8c93",
+  "source_input_sha256": "93ffbdac1be31df32aa41222443c0c8b27eba7e004a55be81b0ad10c3966d432",
+  "checks": {
+    "desktop_typecheck": "passed",
+    "desktop_tests_passed": 9,
+    "postgres_https_jwt_route": {
+      "environment": "macOS arm64 with disposable PostgreSQL 17.11 Docker and controlled execution fixture",
+      "passed": true,
+      "cases": [
+        "empty and paginated history",
+        "identical timestamps and adjacent microseconds",
+        "read-only/offline catalogue",
+        "cross-project and cross-principal exclusion",
+        "revoked access",
+        "full prompt scope and 200-character preview"
+      ]
+    },
+    "contract_verification": {
+      "passed": true,
+      "definitions": 69,
+      "paths": 21,
+      "operations": 22,
+      "fixtures": 136,
+      "lifecycle_cases": 15
+    },
+    "packaged_macos_arm64_startup": {
+      "passed": true,
+      "packaged": true,
+      "renderer_mounted": true,
+      "platform_connected": false
+    },
+    "model_calls": 0
+  },
+  "designated_environment": {
+    "deployed": false,
+    "installed_upgrade": false,
+    "installed_live_relaunch": false,
+    "blocker": "configured public SSH relay refused connection; HTTPS workbench, HTTP discovery and direct SSH on the LAN timed out from the development Mac"
+  },
+  "remaining_acceptance": [
+    "apply index 006 and start the same source on the designated server",
+    "use two installed application processes to submit and exit before completion, then sign in and verify the same Run, original prompt and real reply",
+    "select an earlier Run and verify reconnect without resubmission or duplicate reply",
+    "verify actual unauthorized account against real history and explicit retention-window recovery when retention is configured"
+  ],
+  "evidence_sha256": {
+    "mac-native-smoke.json": "2b839e69f833ee7759970c6471fa6dea56e5956fead9ddedb8df7e7ace41dbf1",
+    "mac-build.log": "75f050120181da2562c888b960d87eed9b0b47765d5c55f8bc91316a250c4516",
+    "mac-package.log": "bf544d43ea1f735143f75c20f7c870a898402dda69aa2143dca2bf51a7e245ef",
+    "postgres-route.json": "ee457bf2203f481fd8752c9421a43af21bede2b87aa5f8c49c97544c722d6660",
+    "postgres-route.log": "641d7e0581924e52b1ce7f270dc61a8041116a80fb5a7d8abd31166d2f3639f8",
+    "contracts.json": "dd97b5b5dace4839ac4dbb1e54a2bb9679438bffc5e72f9305f7eef824a9a76d"
+  }
+}

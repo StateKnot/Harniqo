@@ -1,0 +1,27 @@
+{
+  "task": "M3-04",
+  "source": "86c65eb32e0e6c24d7ddba4a313c48f7dd5885ea",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台展示运行提问，支持文本、单选、多选、倒计时和维护者代答留痕。平台按原问题、执行尝试和租约去重，区分接收与送达。复用指令附件与输入快照，保留发送失败和原部署消失时的草稿。",
+  "checks": [
+    "本机契约、类型、PostgreSQL 临时库、受控 Worker/Runner 与 Electron 行为检查通过。",
+    "契约样例 324 个，Python 运行配置与工具检查 18 项，适配器和连接器 21 项，桌面主进程及运行跟踪 42 项。",
+    "本地 HTTPS 测试覆盖工作进程重启、代答、权限变化、重复回答、选项替换、过期、停止和执行端回执。Electron 覆盖重试、回答隔离和附件恢复。"
+  ],
+  "private_report_sha256": {
+    "m304-question-contract.json": "b63c32ca861bafce568b4abe2c3567243618752b3229363a1315c19733c0baf8",
+    "m304-clarify.log": "f56cc8547d186f57eda612a82d984afd07531897c7e15343cd070f21ed30e2ea",
+    "m304-native.log": "e1e1a535cc5ba954656c9771a26e5d2f9ca1657b029e54f3a74595d060da53da",
+    "m304-native-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m304-final-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-m304-fences.json": "278363355ade6ec8175683b2acaa876646a0b02047980d80190ef642731c743a",
+    "m304-final-main.log": "220bf7be304c1debb67f59ba98ad34ecf716861ac5fb4e3451e5edb4c717b11e",
+    "m304-final-render.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m304-final-ui.log": "9d83b6c603d9f1b3f9f4e52abd04339b2bdceacb8edc5b1f9e082a46005b6f36"
+  },
+  "remaining": [
+    "集中验收时将迁移 048、匹配的新 Hermes 镜像和私有配置部署到真实环境，保留既有工作区和历史。",
+    "以安装包、真实模型和受管执行环境验证提问与多轮续跑，覆盖断连恢复、超时、旧执行回答隔离、附件完整性和跨平台操作。本轮无真实模型调用或实机部署。"
+  ]
+}

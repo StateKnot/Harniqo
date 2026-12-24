@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -8,11 +9,13 @@ const runIdPattern = /^run_[0-9a-f]{32}$/;
 const requestKeyPattern = /^[A-Za-z0-9._:-]{16,128}$/;
 const maxRequestBytes = 64 * 1024;
 const maxResponseBytes = 2 * 1024 * 1024;
+const maxEventFrameBytes = 256 * 1024;
 const historyLimit = 32;
 
 export type HermesAdapterErrorCode = 'invalid_origin' | 'invalid_input' | 'invalid_response'
   | 'identity_mismatch' | 'redirect_rejected' | 'response_too_large' | 'unauthorized'
-  | 'not_found' | 'conflict' | 'upstream_http_error' | 'network_error' | 'timeout' | 'aborted';
+  | 'not_found' | 'conflict' | 'upstream_http_error' | 'network_error' | 'timeout' | 'aborted'
+  | 'event_gap' | 'replay_truncated' | 'unsupported_operation';
 
 export class HermesAdapterError extends Error {
   readonly code: HermesAdapterErrorCode;
@@ -48,13 +51,124 @@ const nonCompletedStatuses = [
 type NonCompletedStatus = typeof nonCompletedStatuses[number];
 const nonCompletedStatusSet: ReadonlySet<unknown> = new Set(nonCompletedStatuses);
 
-type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string }>;
+export type HermesTokens = Readonly<{ input?: number; output?: number; total?: number }>;
+type RunIdentity = Readonly<{ nativeRunId: string; nativeSessionId: string; model?: string; tokens?: HermesTokens }>;
 export type HermesCompletedRun = RunIdentity & Readonly<{ status: 'completed'; output: string }>;
-export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus }>);
+export const nativeDiagnostics=['native_authorization','model_mismatch','file_boundary','model_authorization'] as const;
+export type NativeDiagnostic=typeof nativeDiagnostics[number];
+export function isNativeDiagnostic(value:unknown):value is NativeDiagnostic {
+  return nativeDiagnostics.some(code=>value===code);
+}
+export class NativeFault extends Error {
+  readonly diagnostic:NativeDiagnostic;
+  constructor(diagnostic:NativeDiagnostic,code:string) {
+    super(code);
+    this.diagnostic=diagnostic;
+  }
+}
+
+export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; diagnostic?:NativeDiagnostic; approval?: HermesApproval; question?: HermesQuestion }>);
+
+export type HermesQuestion = Readonly<{
+  promptId: string; generation: number; question: string; choices: string[]; multiple: boolean;
+}>;
+
+function readable(value: unknown, max: number): value is string {
+  return typeof value === 'string' && !!value.trim() && [...value].length <= max
+    && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/[\r\n\t]/gu, ''));
+}
+
+export function validQuestion(value: unknown): value is HermesQuestion {
+  const q = object(value);
+  return !!q && Object.keys(q).length === 5 && typeof q.promptId === 'string' && /^(?:[a-f0-9]{10}|[a-f0-9]{32})$/u.test(q.promptId)
+    && typeof q.generation === 'number' && Number.isSafeInteger(q.generation) && q.generation > 0
+    && readable(q.question, 4096) && typeof q.multiple === 'boolean' && Array.isArray(q.choices)
+    && (q.choices.length === 0 ? !q.multiple : q.choices.length >= 2 && q.choices.length <= 4)
+    && q.choices.every(c => readable(c, 256)) && new Set(q.choices).size === q.choices.length;
+}
+
+export function validAnswer(q: HermesQuestion, answer: unknown): answer is string | string[] {
+  if (!q.choices.length) return readable(answer, 8192);
+  if (!q.multiple) return typeof answer === 'string' && q.choices.includes(answer);
+  return Array.isArray(answer) && answer.length > 0 && answer.length <= q.choices.length
+    && new Set(answer).size === answer.length && answer.every(a => q.choices.includes(a));
+}
+
+function pendingQuestion(body: Record<string, unknown>): HermesQuestion | undefined {
+  const controls = body.pending_controls;
+  const p = Array.isArray(controls) && controls.length === 1 && object(controls[0]);
+  if (!p || p.kind !== 'clarify' || p.execution_generation !== body.execution_generation) return;
+  const question = { promptId: p.prompt_id, generation: p.execution_generation,
+    question: p.question, choices: p.choices, multiple: p.multi_select };
+  if (validQuestion(question)) return question;
+}
+
+export type HermesApproval = Readonly<{
+  promptId: string; generation: number; attemptId: string; filename: string; mediaType: string;
+  byteSize: number; contentSha256: string; parametersSha256: string;
+}>;
+
+export function validOutputApproval(value: unknown): value is HermesApproval {
+  const a = object(value);
+  if (!a || Object.keys(a).length !== 8 || typeof a.promptId !== 'string' || !/^[a-f0-9]{32}$/u.test(a.promptId)
+    || typeof a.generation !== 'number' || !Number.isSafeInteger(a.generation) || a.generation < 1
+    || typeof a.attemptId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(a.attemptId)
+    || typeof a.filename !== 'string' || /\p{Cs}/u.test(a.filename) || !a.filename || [...a.filename].length > 255
+    || /[\p{Cc}\p{Cf}/\\:]|[. ]$|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(a.filename)
+    || typeof a.mediaType !== 'string' || a.mediaType.length > 128
+    || !/^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*$/u.test(a.mediaType)
+    || typeof a.byteSize !== 'number' || !Number.isSafeInteger(a.byteSize) || a.byteSize < 0 || a.byteSize > 2 * 1024 * 1024
+    || typeof a.contentSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(a.contentSha256)) return false;
+  const details = JSON.stringify([a.attemptId, a.filename, a.mediaType, a.byteSize, a.contentSha256]);
+  return createHash('sha256').update(details).digest('hex') === a.parametersSha256;
+}
+
+function pendingOutput(body: Record<string, unknown>): HermesApproval | undefined {
+  const controls = body.pending_controls;
+  const p = Array.isArray(controls) && controls.length === 1 && object(controls[0]);
+  if (!p || p.kind !== 'approval' || p.execution_generation !== body.execution_generation || 'edit' in p
+    || p.command !== '<harniqo_write_output> (plugin approval rule)' || typeof p.description !== 'string'
+    || !Array.isArray(p.choices) || !p.choices.includes('once') || !p.choices.includes('deny')) return;
+  const parts = /^harniqo\.output\.v1 ([0-9a-f]{64}) (.{1,2048})$/su.exec(p.description);
+  if (!parts) return;
+  let details: unknown;
+  try { details = JSON.parse(parts[2]!); } catch { return; }
+  if (!Array.isArray(details) || details.length !== 5 || JSON.stringify(details) !== parts[2]) return;
+  const [attemptId, filename, mediaType, byteSize, contentSha256] = details;
+  const approval = { promptId: p.prompt_id, generation: p.execution_generation, attemptId,
+    filename, mediaType, byteSize, contentSha256, parametersSha256: parts[1] };
+  if (validOutputApproval(approval)) return approval;
+}
+export type HermesNativeEvent = Readonly<Record<string, unknown> & { run_id: string; seq: number; event: string }>;
 
 function object(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
+}
+
+function servedModelId(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(value)
+    && !value.includes('://') ? value : undefined;
+}
+
+// The canonical projection reads the settled admission's own usage. The legacy Run
+// projection at the same URL reads session counters and supplies zeros for missing data.
+function admissionUsage(body: Record<string, unknown>): { tokens?: HermesTokens; model?: string } {
+  if (body.object !== 'hermes.run' || typeof body.status !== 'string' || !['completed', 'failed', 'cancelled', 'interrupted'].includes(body.status)
+    || typeof body.admission_id !== 'string' || body.admission_id.length !== 32 || !/^[0-9a-f]{32}$/u.test(body.admission_id)
+    || !Number.isSafeInteger(body.execution_generation) || Number(body.execution_generation) < 1) return {};
+  const usage = object(body.usage);
+  if (!usage) return {};
+  const model = servedModelId(object(usage.runtime)?.model);
+  const metering: { model?: string; tokens?: HermesTokens } = model ? { model } : {};
+  const { input_tokens: input, output_tokens: output, total_tokens: total } = usage;
+  if (typeof input !== 'number' || typeof output !== 'number' || typeof total !== 'number'
+    || ![input, output, total].every(value => Number.isSafeInteger(value) && value >= 0)
+    || !total || input + output !== total) return metering;
+  // A provider may omit usage fields entirely. Hermes then leaves counters at zero.
+  if (input && output) metering.tokens = { input, output, total };
+  else metering.tokens = input ? { input } : { output };
+  return metering;
 }
 
 function parseOrigin(value: string): URL {
@@ -83,6 +197,7 @@ function httpFailure(status: number): HermesAdapterError {
   if (status === 401 || status === 403) return new HermesAdapterError('unauthorized', status);
   if (status === 404) return new HermesAdapterError('not_found', status);
   if (status === 409) return new HermesAdapterError('conflict', status);
+  if (status === 405 || status === 501) return new HermesAdapterError('unsupported_operation', status);
   return new HermesAdapterError('upstream_http_error', status);
 }
 
@@ -109,6 +224,75 @@ function visibleToolCalls(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   // Some serialized messages carry JSON empty lists in this field.
   return value != null && value !== '' && value !== '[]';
+}
+
+// Pinned Hermes writes LF-delimited SSE with an id and JSON data; intermediaries may use CRLF.
+// Keep one bounded frame in memory and yield before consuming another from the same network chunk.
+async function* readNativeEvents(response: IncomingMessage, runId: string, after: number | null): AsyncGenerator<HermesNativeEvent> {
+  const line = Buffer.allocUnsafe(maxEventFrameBytes);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let used = 0;
+  let frameBytes = 0;
+  let id: string | undefined;
+  let data: string | undefined;
+  let closed = false;
+  let expected = (after ?? -1) + 1;
+  for await (const chunk of response) {
+    const bytes: Buffer = chunk;
+    let offset = 0;
+    while (offset < bytes.length) {
+      const newline = bytes.indexOf(10, offset);
+      const end = newline < 0 ? bytes.length : newline;
+      frameBytes += end - offset + (newline < 0 ? 0 : 1);
+      if (frameBytes > maxEventFrameBytes) throw new HermesAdapterError('response_too_large', 200);
+      used += bytes.copy(line, used, offset, end);
+      if (newline < 0) break;
+      offset = newline + 1;
+      let field: string;
+      try {
+        field = decoder.decode(line.subarray(0, used > 0 && line[used - 1] === 13 ? used - 1 : used));
+      } catch {
+        throw new HermesAdapterError('invalid_response', 200);
+      }
+      used = 0;
+      if (field.startsWith(':')) {
+        if (field === ': stream closed') closed = true;
+      } else if (field === '') {
+        if (closed) {
+          if (id !== undefined || data !== undefined) throw new HermesAdapterError('invalid_response', 200);
+          return;
+        }
+        if (data !== undefined || id !== undefined) {
+          if (data === undefined) throw new HermesAdapterError('invalid_response', 200);
+          const payload = json(Buffer.from(data), 200);
+          if (payload.run_id !== runId) throw new HermesAdapterError('identity_mismatch', 200);
+          if (payload.event === 'replay.truncated' && id === undefined && typeof payload.oldest_retained_seq === 'number'
+            && Number.isSafeInteger(payload.oldest_retained_seq) && payload.oldest_retained_seq > expected) {
+            throw new HermesAdapterError('replay_truncated', 200);
+          }
+          if (id === undefined || !/^(?:0|[1-9][0-9]{0,15})$/.test(id) || !Number.isSafeInteger(payload.seq)
+            || payload.seq !== Number(id) || typeof payload.event !== 'string' || !payload.event) {
+            throw new HermesAdapterError('invalid_response', 200);
+          }
+          if (payload.seq !== expected) throw new HermesAdapterError('event_gap', 200);
+          expected++;
+          yield { ...payload, run_id: runId, seq: payload.seq, event: payload.event };
+        }
+        frameBytes = 0;
+        data = undefined;
+        id = undefined;
+      } else {
+        const colon = field.indexOf(':');
+        const key = colon < 0 ? field : field.slice(0, colon);
+        const value = colon < 0 ? '' : field.slice(colon + (field[colon + 1] === ' ' ? 2 : 1));
+        if (key === 'data') data = data === undefined ? value : data + '\n' + value;
+        else if (key === 'id' && id === undefined) id = value;
+        else if (key !== 'event' && key !== 'retry') throw new HermesAdapterError('invalid_response', 200);
+      }
+    }
+  }
+  // Hermes also ends a slow subscriber's response without a close marker. Resume at the durable cursor.
+  throw new HermesAdapterError('network_error');
 }
 
 export class HermesAdapter {
@@ -163,10 +347,10 @@ export class HermesAdapter {
     if (body.run_id !== nativeRunId || body.session_id !== nativeSessionId) {
       throw new HermesAdapterError('identity_mismatch', 200);
     }
-    const servedModel = object(body.runtime)?.model;
-    const model = typeof servedModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(servedModel)
-      && !servedModel.includes('://') ? servedModel : undefined;
-    const identity = { nativeRunId, nativeSessionId, ...(model ? { model } : {}) };
+    const usage = admissionUsage(body);
+    const retainedModel = servedModelId(object(body.runtime)?.model);
+    const model = retainedModel && usage.model && retainedModel !== usage.model ? undefined : retainedModel ?? usage.model;
+    const identity = { nativeRunId, nativeSessionId, ...(model ? { model } : {}), ...(usage.tokens ? { tokens: usage.tokens } : {}) };
     if (body.status === 'completed') {
       if (typeof body.output !== 'string' || (Object.hasOwn(body, 'completed') && body.completed !== true)
         || (Object.hasOwn(body, 'partial') && body.partial !== false)
@@ -176,7 +360,100 @@ export class HermesAdapter {
       return { ...identity, status: 'completed', output: body.output };
     }
     if (!nonCompletedStatusSet.has(body.status)) throw new HermesAdapterError('invalid_response', 200);
-    return { ...identity, status: body.status as NonCompletedStatus };
+    // Authority keeps the Run "running" during a blocking clarify call.
+    const question = body.status === 'running' ? pendingQuestion(body) : undefined;
+    if (question) return { ...identity, status: 'running', question };
+    const approval = body.status === 'waiting_for_approval' ? pendingOutput(body) : undefined;
+    return { ...identity, status: body.status as NonCompletedStatus, ...(approval ? { approval } : {}) };
+  }
+
+  async answerQuestion(nativeRunId: string, nativeSessionId: string, expected: HermesQuestion,
+    answer: string | string[], expiresAtMs: number, signal?: AbortSignal): Promise<{ resolved: true }> {
+    if (!validQuestion(expected) || !validAnswer(expected, answer) || !Number.isSafeInteger(expiresAtMs)
+      || expiresAtMs <= Date.now() || expiresAtMs > Date.now() + 60_000) throw new HermesAdapterError('invalid_input');
+    const deadline = AbortSignal.timeout(Math.max(1, expiresAtMs - Date.now()));
+    const operation = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+    const run = await this.inspect(nativeRunId, nativeSessionId, operation);
+    const q = run.status === 'running' && run.question;
+    if (!q || q.promptId !== expected.promptId || q.generation !== expected.generation || q.question !== expected.question
+      || q.multiple !== expected.multiple || JSON.stringify(q.choices) !== JSON.stringify(expected.choices)
+      || Date.now() >= expiresAtMs) throw new HermesAdapterError('conflict');
+    const { body } = await this.#json(`/v1/runs/${nativeRunId}/clarify`, [200], operation,
+      { request_id: q.promptId, execution_generation: q.generation, answer: text });
+    if (body.status !== 'resolved' || body.run_id !== nativeRunId || body.prompt_id !== q.promptId) {
+      throw new HermesAdapterError('identity_mismatch', 200);
+    }
+    return { resolved: true };
+  }
+
+  async respondApproval(nativeRunId: string, nativeSessionId: string, expected: HermesApproval,
+    decision: 'allow' | 'deny', expiresAtMs: number, signal?: AbortSignal): Promise<{ resolved: true }> {
+    if (!validOutputApproval(expected) || !['allow', 'deny'].includes(decision)
+      || !Number.isSafeInteger(expiresAtMs) || expiresAtMs <= Date.now() || expiresAtMs > Date.now() + 45_000) {
+      throw new HermesAdapterError('invalid_input');
+    }
+    const deadline = AbortSignal.timeout(Math.max(1, expiresAtMs - Date.now()));
+    const operation = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const run = await this.inspect(nativeRunId, nativeSessionId, operation);
+    const current = run.status === 'waiting_for_approval' && run.approval;
+    if (!current || current.promptId !== expected.promptId || current.generation !== expected.generation
+      || current.parametersSha256 !== expected.parametersSha256 || Date.now() >= expiresAtMs) {
+      throw new HermesAdapterError('conflict');
+    }
+    const { body } = await this.#json(`/v1/runs/${nativeRunId}/approval`, [200], operation, {
+      request_id: current.promptId, execution_generation: current.generation, choice: decision === 'allow' ? 'once' : 'deny',
+    });
+    if (body.status !== 'resolved' || body.run_id !== nativeRunId || body.prompt_id !== current.promptId) {
+      throw new HermesAdapterError('identity_mismatch', 200);
+    }
+    return { resolved: true };
+  }
+
+  /** Subscribe using the last durably recorded native seq. Null starts at the first event (seq 0). */
+  async *followEvents(nativeRunId: string, after: number | null, signal?: AbortSignal,
+    onOpen?: () => void): AsyncGenerator<HermesNativeEvent> {
+    if (!runIdPattern.test(nativeRunId) || (after !== null && (!Number.isSafeInteger(after) || after < 0))) {
+      throw new HermesAdapterError('invalid_input');
+    }
+    if (signal?.aborted) throw new HermesAdapterError('aborted');
+    const timeout = new AbortController();
+    const effectiveSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+    const abortTimeout = () => timeout.abort();
+    const headerTimer = setTimeout(abortTimeout, this.#timeoutMs);
+    let response: IncomingMessage | undefined;
+    try {
+      response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const outgoing = this.#request(new URL(`/v1/runs/${nativeRunId}/events`, this.#origin), {
+          method: 'GET', headers: { accept: 'text/event-stream', authorization: `Bearer ${this.#token}`,
+            ...(after === null ? {} : { 'last-event-id': String(after) }) },
+          signal: effectiveSignal, agent: false, maxHeaderSize: 8192, rejectUnauthorized: true, minVersion: 'TLSv1.2',
+        }, resolve);
+        outgoing.once('error', reject);
+        outgoing.end();
+      });
+      clearTimeout(headerTimer);
+      if (!response.statusCode) throw new HermesAdapterError('invalid_response');
+      if (response.statusCode !== 200) throw httpFailure(response.statusCode);
+      if (!/^text\/event-stream(?:\s*;|$)/i.test(response.headers['content-type'] ?? '')) {
+        throw new HermesAdapterError('invalid_response', 200);
+      }
+      // Native keepalives arrive every 10s, even when model/tools are still running.
+      response.setTimeout(Math.max(30_000, this.#timeoutMs), abortTimeout);
+      onOpen?.();
+      for await (const event of readNativeEvents(response, nativeRunId, after)) {
+        effectiveSignal.throwIfAborted();
+        yield event;
+      }
+      effectiveSignal.throwIfAborted();
+    } catch (error) {
+      if (signal?.aborted) throw new HermesAdapterError('aborted');
+      if (timeout.signal.aborted) throw new HermesAdapterError('timeout');
+      throw error instanceof HermesAdapterError ? error : new HermesAdapterError('network_error');
+    } finally {
+      clearTimeout(headerTimer);
+      response?.destroy();
+    }
   }
 
   async readReply(run: HermesCompletedRun, signal?: AbortSignal): Promise<string | undefined> {

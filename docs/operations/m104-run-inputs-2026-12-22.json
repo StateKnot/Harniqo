@@ -1,0 +1,27 @@
+{
+  "task": "M1-04",
+  "source": "fb6d9cf1633872417e8b886dbb3633220bcb5390",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[查看任务输入附件](../operations/IDENTITY.md#查看任务输入附件)已接入任务中心。项目读取成员可检查本次运行绑定的附件摘要、只读预览和保存。控制面复查权限和对象完整性，限制未提交上传、越权、保密试验与已清理的输入。保留独立的会话分支授权。",
+  "checks": [
+    "11 隔离 PostgreSQL 17 与 Fastify 授权回归、Mac 工作台与文件 51 项测试、隐藏 Electron 界面回归、两端类型检查和 611 个契约样例通过。",
+    "11 的迁移 121 和接口测试使用真实数据库角色、合成身份及内存对象。开始时测试部署未启用文件，提交被 CAPABILITY_UNSUPPORTED 拦截。只启用测试目标的文件能力后，验证同项目读取、HTTP 206 和摘要、未绑定文件、错误运行、跨项目与跨组织拒绝、原提交人被移出后仍可读、撤权阻止清单与下载。读取权限不扩展至原提交人的会话分支。",
+    "Mac 主进程使用受控传输，验证任务、项目、重复文件和快照校验，损坏文件不会预览或落盘。隐藏 Electron 的受控接口验证任务详情的附件列表、预览、保存及撤权后刷新清空。Vite 保留分块大于 500 kB 提示。",
+    "11 本轮临时副本按归属、占用和源码哈希核对后回收，可用空间实增 47546368 字节。本机本轮测试输出已移除，继续复用 .state/toolchains、.state/qualification 和工作区依赖。"
+  ],
+  "private_report_sha256": {
+    "m104-inputs-contracts.log": "622df64a8464a8f055eef7f15ea6588b0b59860bdb58a80e7ed655c79fcd2eea",
+    "m104-inputs-server-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m104-inputs-api.log": "7aaacd1daf6de9351db4cec51f8a3521d6229c02bb482b43731a3f736ebc6c24",
+    "m104-inputs-api-files.log": "6a23ab29f106a580f7cf2989227f4892c893d04656c60b1ba50e1bd812746197",
+    "m104-inputs-workbench.log": "113464b91a44fc1fbc774716413eb0ef98bfe19ce97e45f86d1cbb8b6676426f",
+    "m104-inputs-desktop-types-final.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m104-inputs-renderer.log": "a8756cf054bafaddd362c417b7240827eef7064d11dd938fb22d4a01c7f4d80c",
+    "m104-inputs-cleanup.log": "45390690a53b8aa2525d23d64bc1867c6554821eca15b2d0f1f69ef8051a674d"
+  },
+  "remaining": [
+    "前序 M1-04 实现与开发检查见同目录 m104-team-management、m104-project-runs、m104-execution-stops 记录。父任务尚未验收。",
+    "AC-02/03 集中验收真实双组织多项目、三端安装版、活动订阅与下载中撤权时限、续传、真实对象存储、已清理快照、保密任务集、Secret 和角色全矩阵。未更新安装包或常驻服务，未运行真实模型和跨端联调。"
+  ]
+}

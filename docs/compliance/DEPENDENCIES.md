@@ -6,11 +6,38 @@ Harniqo 自有源码、契约、原创文档和合成测试样本采用根目录
 
 本文是当前来源清点与依赖准入基线，不是尚未构建的发行物 SBOM。M1 解析完整依赖树，M2 构建运行镜像，M8 分发时仍须按实际版本、包内容和交付方式核对。新增或更换依赖必须更新本清单及相应锁文件；不能拿本次主仓许可核验覆盖未知的未来版本或插件。
 
+M8-01 [Windows MSIX](../operations/DESKTOP-WINDOWS.md)使用现有 Electron 45.2.1，`electron-v45.2.1-win32-x64.zip` 按锁定依赖的 `checksums.json` 校验，SHA-256 为 `7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727`。构建机提供 PowerShell 7 与 Windows SDK 10.0.26100.0 x64 的 MakeAppx 和 SignTool，均不随应用重新分发。包内保留 Electron、Chromium 和应用依赖的许可材料。正式发行需独立核对发布者、证书指纹、签名时间戳及最终 MSIX 摘要。
+
+M8-01 [macOS 安装包](../operations/DESKTOP-MACOS.md)使用现有锁定依赖 `@electron/packager`、`@electron/osx-sign` 2.7.2（BSD-2-Clause）及 Apple 构建机预装的签名、公证和打包工具。Electron 45.2.1 的 `checksums.json` 中，darwin-arm64 与 darwin-x64 ZIP 的 SHA-256 分别为 `a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922` 和 `308578d938129666a165f2a3b5c9e0fc866d553e6d53a38ca114bc5209b765f0`。发行构建分别核对下载、最终安装包摘要和签名。应用资源包含 Electron 和 Chromium 许可，Apple 工具不随安装包复制。
+
+M8-01 [Ubuntu 桌面打包](../operations/DESKTOP-UBUNTU.md)使用固定的 Electron 45.2.1 和现有 pnpm 锁文件。Linux x64 的 `electron-v45.2.1-linux-x64.zip` 按锁定 npm 包内 `electron/checksums.json` 校验，SHA-256 为 `616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb`。Ubuntu 24.04 构建机预装 Python 3.12、dpkg、apt-utils、GnuPG、AppArmor 和 desktop-file-utils，工具本身不随 deb 复制。系统运行库和 AppArmor 由 deb 的 Depends 声明，详见[生成脚本](../../apps/desktop/scripts/ubuntu-release.py)。正式分发前留存实际系统包清单、许可、源快照、签名指纹、构建与安装包摘要。
+
+M7-03 的[离线恢复工具](../../deploy/private/recovery.md)调用运维方独立预置的 [restic 0.18.1](https://github.com/restic/restic/releases/tag/v0.18.1)（[BSD-2-Clause](https://github.com/restic/restic/blob/v0.18.1/LICENSE)）。[发行压缩包摘要](../../deploy/private/restic.sha256)来自官方 SHA256SUMS，分别覆盖 Linux amd64 运行端和 macOS arm64 开发端。安装包只包含调用脚本和校验清单。PostgreSQL 自带的物理备份与验证工具复用控制节点固定镜像。
+
 M1-06 身份发现新增 Fastify 5.12.8 和 Ajv 8.20.0，官方 npm 注册表均登记为 MIT。完整解析版本与发行包完整性值记录在 [pnpm 锁文件](../../pnpm-lock.yaml)。[Fastify 发行](https://github.com/fastify/fastify/releases) · [Ajv 发行](https://github.com/ajv-validator/ajv/releases)
 
 M1-03 桌面登录使用 `oauth4webapi` 3.8.8 校验 OIDC 流程。该包采用 MIT 许可，完整性值记录在 pnpm 锁文件，许可随桌面主进程的第三方许可文件分发。[oauth4webapi 固定发行](https://github.com/panva/oauth4webapi/releases/tag/v3.8.8)
 
 M1-03 联调从 Quay 拉取摘要固定的官方 Keycloak 26.8.2 镜像。镜像由联调机直接取得，脚本和用途见 [Keycloak 联调说明](../../deploy/identity/README.md)。
+
+M3-05 桌面隔离预览使用 [pdfjs-dist 6.5.438](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438)（Apache-2.0）和 [fflate 0.8.4](https://www.npmjs.com/package/fflate/v/0.8.4)（MIT）。2026-12-20 已核对下载包的 package.json 和 LICENSE。完整性值见 [pnpm 锁文件](../../pnpm-lock.yaml)。桌面打包脚本将两份许可证和 PDF.js 署名加入 THIRD-PARTY-LICENSES.txt。仅在隔离的 Chromium 解析窗口加载预览代码。发布前按最终包复核依赖树、第三方声明及发行内容。
+
+M6-05 [浏览器评分](../../apps/runner/evaluation/browser_verifier.py) 固定 Chrome for Testing 的 Headless Shell 156.0.8078.4。开发回归使用本机已有 macOS arm64 测试程序，SHA-256 为 `77d8278b1ac9d0687fad4e817ea83023ede09b1deef36e1864b49ba194ac9634`，不用于 Linux。生产由运维提供单独准入的 Ubuntu amd64 浏览器镜像，按[部署说明](../../deploy/runner/grading.md)核实来源、软件授权、第三方声明、操作系统依赖、运行包与镜像摘要。仓库不分发 Chrome 二进制。Linux 运行包、许可证核对及 SBOM 尚未验收。
+
+M6-05 的 [Python 代码评分](../../apps/runner/evaluation/code_verifier.py) 使用受信 Ubuntu 24.04 基础镜像内 CPython 3.12 及系统 `libseccomp2` 提供的 `libseccomp.so.2`。不引入 pip 包，运行时不下载库。按现有基础镜像 SHA-256 锁定来源。发行前须从实际镜像导出包版本与校验值，核对系统包许可证和分发材料，记录到镜像清单和 SBOM。开发回归用的 Linux ARM64 容器不作为发布依赖。
+
+M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两者均为 Apache-2.0，仓库只保存锁文件和自有桥接代码。分发前按实际 Linux 运行包生成 SBOM，复核传递依赖和 LICENSE、NOTICE。
+
+| 组件 | 使用范围 | wheel SHA-256 |
+| --- | --- | --- |
+| [Harbor 0.30.0](https://pypi.org/project/harbor/0.30.0/) | [Linux 执行器锁](../../apps/runner/evaluation/requirements.lock) | 2c51370f76dd17659e6a27e064362cc584e86b93111109845e6951486635e617 |
+| [AgentCompass 1.1.3](https://pypi.org/project/agentcompass/1.1.3/) | [仅开发对照](../../scripts/qualification/evaluation/candidates.lock) | e570421e2863a3f6fa01ec9ba626e700a481177bd54c6705ab8ed244b7d7a6d0 |
+
+## M8-04 桌面发行材料
+
+[生成器](../../apps/desktop/scripts/distribution.mjs)读取主进程、渲染器与预览器三个实际构建结果。按组件名和版本匹配 pnpm 锁定的 npm 归档 SHA-512，汇入包内许可与适用 NOTICE。界面构建包含 Vite 的模块预加载代码，计入 Vite 8.3.5 并保留 LICENSE.md。Electron 按目标平台和架构记录官方归档 SHA-256，原生分发另存 Electron 及 Chromium 原始声明。对应文件见[桌面说明](../../apps/desktop/README.md#distribution-materials)。
+
+清单使用 [CycloneDX 1.6](https://cyclonedx.org/schema/bom-1.6.schema.json)，归档摘要指上游压缩包。实际应用内容另由构建回执中的 app.asar、清单、声明与最终安装包摘要绑定。清单列出打包的 JS 组件和 Electron 原生发行单元。Chromium、Node 及原生随附库内部清单、源码提供义务、逐架构通知与原生签名仍须按最终发行物复核。新增许可、未匹配锁定版本或缺少许可正文会中止构建。
 
 ## 1. 当前自有交付与第三方材料
 
@@ -235,7 +262,7 @@ pip/npm 包、宿主工具安装或二进制归档。未复制这些项目的实
 | pnpm | 11.5.2；[官方 registry](https://registry.npmjs.org/pnpm/11.5.2) | MIT；复用受 Node24 支持的固定工具，不随 latest 改版本 |
 | Electron | 45.2.1；[官方发行](https://github.com/electron/electron/releases/tag/v45.2.1) | MIT，Chromium/其他所带组件另有条款；使用包内 checksums 验证原生归档，保留 Electron/Chromium 上游许可 |
 | React / react-dom | 19.3.1；[React](https://registry.npmjs.org/react/19.3.1)、[react-dom](https://registry.npmjs.org/react-dom/19.3.1) | MIT；bundled React/react-dom/scheduler 的实际 LICENSE 一起进入内测包 |
-| Vite | 8.3.5；[官方 registry](https://registry.npmjs.org/vite/8.3.5) | MIT；仅构建工具，renderer 使用本地产物 |
+| Vite | 8.3.5；[官方 registry](https://registry.npmjs.org/vite/8.3.5) | MIT；构建工具及渲染端模块预加载代码，保留随包许可 |
 | TypeScript | 6.0.3；[官方 registry](https://registry.npmjs.org/typescript/6.0.3) | Apache-2.0；沿用已有两个 Node 模块版本 |
 | @electron/packager | 20.3.0；[官方 registry](https://registry.npmjs.org/@electron%2fpackager/20.3.0) | BSD-2-Clause；仅用于当前原生 OS/架构的工程打包 |
 | @types/node、@types/react、@types/react-dom | 24.19.2、19.3.0、19.3.0；锁中固定 SRI | MIT；类型/开发依赖，不作为应用授权声明 |
@@ -246,3 +273,75 @@ pip/npm 包、宿主工具安装或二进制归档。未复制这些项目的实
 | semver、@types/semver | 7.8.5、7.7.1；[semver](https://registry.npmjs.org/semver/7.8.5)、[类型](https://registry.npmjs.org/@types%2fsemver/7.7.1) | ISC、MIT；以 SemVer 判断握手最低版本 |
 
 workspace 默认严格引擎、peer 与 store 完整性，安装脚本权限限定精确 Electron 版本；Electron45 的原生安装使用官方 `install-electron` 显式入口，不关闭 TLS/校验或沙箱。完整原生归档同时保留 Harniqo 根 MIT 与实际第三方 notices。M8 仍按最终发行包内容完成 SBOM/NOTICE 与分发核验；本记录不把所有传递依赖或未来插件一概改标 MIT。
+
+
+## M2-07 S3 服务端依赖（2026-12-10）
+
+[Control API/Worker 依赖](../../apps/control-plane/package.json) 新增精确运行依赖 `@aws-sdk/client-s3@3.1188.0`，用于已认证、流式的对象 PUT/GET/DELETE；不引入桌面 renderer 的依赖或 SDK 类型。安装复用 Node24.22.1/pnpm11.5.2，使用 `--ignore-scripts`，本次未改变 workspace 的安装脚本许可或新增基础镜像。
+
+本次锁新增 26 个包（直接 SDK 1 个、传递包 25 个），精确版本、依赖关系和全部 SHA-512 SRI 以 [pnpm-lock.yaml](../../pnpm-lock.yaml) 的 `packages`/`snapshots` 为准。包来源为 `.npmrc` 固定的 `https://registry.npmjs.org/`；下表链接指向对应精确版本的官方 registry metadata，分发 tarball 与 SRI 的上游字段为 `dist.tarball`/`dist.integrity`。许可表达式核对自本次实际安装包的 `package.json`，没有把顶层 SDK 的许可套用于全部传递依赖。
+
+直接 SDK 的锁定 tarball SRI 为 `sha512-2apHZPRwVkIP6akXzalCs0aJZ1WvFHrbukEyDw8atFdEQQEiuf5z3Il+bFB3wv3ccOG45xmVowzJk5+yJ6vvaw==`；其余 25 项完整 SRI 保留在同一锁中，不以版本号或网页链接替代完整性锁定。
+
+| 包及固定来源 | 精确版本 | 包元数据声明的许可 |
+| --- | --- | --- |
+| [@aws-sdk/checksums](https://registry.npmjs.org/@aws-sdk/checksums/3.1002.9) | 3.1002.9 | Apache-2.0 |
+| [@aws-sdk/client-s3](https://registry.npmjs.org/@aws-sdk/client-s3/3.1188.0) | 3.1188.0 | Apache-2.0 |
+| [@aws-sdk/core](https://registry.npmjs.org/@aws-sdk/core/3.981.4) | 3.981.4 | Apache-2.0 |
+| [@aws-sdk/credential-provider-env](https://registry.npmjs.org/@aws-sdk/credential-provider-env/3.972.88) | 3.972.88 | Apache-2.0 |
+| [@aws-sdk/credential-provider-http](https://registry.npmjs.org/@aws-sdk/credential-provider-http/3.972.91) | 3.972.91 | Apache-2.0 |
+| [@aws-sdk/credential-provider-ini](https://registry.npmjs.org/@aws-sdk/credential-provider-ini/3.973.35) | 3.973.35 | Apache-2.0 |
+| [@aws-sdk/credential-provider-login](https://registry.npmjs.org/@aws-sdk/credential-provider-login/3.972.96) | 3.972.96 | Apache-2.0 |
+| [@aws-sdk/credential-provider-node](https://registry.npmjs.org/@aws-sdk/credential-provider-node/3.972.102) | 3.972.102 | Apache-2.0 |
+| [@aws-sdk/credential-provider-process](https://registry.npmjs.org/@aws-sdk/credential-provider-process/3.972.88) | 3.972.88 | Apache-2.0 |
+| [@aws-sdk/credential-provider-sso](https://registry.npmjs.org/@aws-sdk/credential-provider-sso/3.973.32) | 3.973.32 | Apache-2.0 |
+| [@aws-sdk/credential-provider-web-identity](https://registry.npmjs.org/@aws-sdk/credential-provider-web-identity/3.972.94) | 3.972.94 | Apache-2.0 |
+| [@aws-sdk/middleware-sdk-s3](https://registry.npmjs.org/@aws-sdk/middleware-sdk-s3/3.972.94) | 3.972.94 | Apache-2.0 |
+| [@aws-sdk/nested-clients](https://registry.npmjs.org/@aws-sdk/nested-clients/3.998.7) | 3.998.7 | Apache-2.0 |
+| [@aws-sdk/signature-v4-multi-region](https://registry.npmjs.org/@aws-sdk/signature-v4-multi-region/3.996.53) | 3.996.53 | Apache-2.0 |
+| [@aws-sdk/token-providers](https://registry.npmjs.org/@aws-sdk/token-providers/3.1188.0) | 3.1188.0 | Apache-2.0 |
+| [@aws-sdk/types](https://registry.npmjs.org/@aws-sdk/types/3.975.2) | 3.975.2 | Apache-2.0 |
+| [@aws-sdk/xml-builder](https://registry.npmjs.org/@aws-sdk/xml-builder/3.972.45) | 3.972.45 | Apache-2.0 |
+| [@aws/lambda-invoke-store](https://registry.npmjs.org/@aws/lambda-invoke-store/0.3.0) | 0.3.0 | Apache-2.0 |
+| [@smithy/core](https://registry.npmjs.org/@smithy/core/3.42.0) | 3.42.0 | Apache-2.0 |
+| [@smithy/credential-provider-imds](https://registry.npmjs.org/@smithy/credential-provider-imds/4.6.0) | 4.6.0 | Apache-2.0 |
+| [@smithy/fetch-http-handler](https://registry.npmjs.org/@smithy/fetch-http-handler/5.8.1) | 5.8.1 | Apache-2.0 |
+| [@smithy/node-http-handler](https://registry.npmjs.org/@smithy/node-http-handler/4.14.2) | 4.14.2 | Apache-2.0 |
+| [@smithy/signature-v4](https://registry.npmjs.org/@smithy/signature-v4/5.7.6) | 5.7.6 | Apache-2.0 |
+| [@smithy/types](https://registry.npmjs.org/@smithy/types/4.21.0) | 4.21.0 | Apache-2.0 |
+| [bowser](https://registry.npmjs.org/bowser/2.15.1) | 2.15.1 | MIT |
+| [tslib](https://registry.npmjs.org/tslib/2.9.1) | 2.9.1 | 0BSD |
+
+合计 24 个 AWS/Smithy 包声明 Apache-2.0、`bowser` 声明 MIT、`tslib` 声明 0BSD。SDK 携带 credential-provider 等传递包，不代表平台启用了环境变量、共享 profile、实例元数据或默认凭据链；生产实现只接受部署私有配置中的显式凭据。此登记不代表逐文件 NOTICE、实际发行 SBOM、供应链发布签名或 SeaweedFS/S3 生产兼容验收已通过。M8 仍须按实际发行内容收集完整第三方许可和适用 NOTICE；存储部署、协议子集和当前限制见 [对象存储说明](../../apps/control-plane/workbench-assets/OBJECT-STORAGE.md)。
+
+### M2-02 离线工作区运行时
+
+在 Ubuntu 24.04 amd64 上使用 docker-ce 与 docker-ce-cli `5:29.9.0-1~ubuntu.24.04~noble`、containerd.io `2.4.1-2~ubuntu.24.04~noble`。本地导出程序按[固定清单](../../scripts/deploy/workspace_engine.py)逐个校验版本与文件摘要，包含 Docker、containerd、runc、docker-init 等可执行文件。[工具链归档](../../images/README.md#m2-02-工作区基础盘)限内部构建，未验证上游发行签名。基础盘使用已核对 Canonical 签名的 Noble 输入和固定 Node v24.22.1 归档。对外分发前须核对完整的系统包、动态库、容器内容和第三方许可，补齐发行签名、通知、源码提供义务与 SBOM。
+
+## Managed VM offline transfer
+
+M4-06 的受管 VM 离线迁移使用 Linux 宿主的 [Ubuntu Noble python3-guestfs](https://packages.ubuntu.com/en/noble/python3-guestfs) 和配套 libguestfs。参考包版本为 `1:1.52.0-5ubuntu3`，按 [Python 绑定](https://libguestfs.org/guestfs-python.3.html)和[离线磁盘 API](https://libguestfs.org/guestfs.3.html#guestfs_mount_loop) 接入。只在执行离线导出或恢复时加载，不打入客户端或工作区基础盘。集中验收前须核对目标宿主签名包索引、实际版本、包摘要、appliance 内核、许可及 SBOM，记录可用的安全更新与差异。未做目标机实装核验。
+
+## M7-01 私有安装包
+
+[离线构建器](../../deploy/private/bundle.py) 只打包固定 Git 提交的服务源码、Node 24.22.1 Linux x64 及其 LICENSE、pnpm 11.5.2 按完整性锁安装的生产依赖。控制包另含 [Harbor 0.30.0 的 CPython 3.12 wheel 锁](../../apps/runner/evaluation/requirements.lock)、PostgreSQL 17.11、[SeaweedFS 4.58](https://github.com/seaweedfs/seaweedfs/releases/tag/4.58)（Docker Hub chrislusf/seaweedfs）与 [OpenBao 2.7.4](https://github.com/openbao/openbao/releases/tag/v2.7.4)（Docker Hub openbao/openbao）。独立身份包另含 Keycloak 26.8.2 与 Nginx 1.30.4。其余三个镜像来自 Docker Hub 的官方 postgres、nginx 仓库与 quay.io/keycloak/keycloak。源 digest 和 linux/amd64 config 摘要均在构建器固定。每个归档的实际文件摘要随 release.json 私有交付。客户自用包不发布至公共 GitHub。公开分发前仍需核查操作系统层、Java、具体 wheel 与 npm 组件许可、NOTICE、SBOM 及签名。
+
+## M8-04 离线交付材料
+
+用[离线清单工具](../../deploy/private/README.md#离线交付材料)处理实际交付目录。2026-12-22 开发检查复用 `564d33e8` 已留存的两份 Linux 包及对应的独立清单摘要。两份报告均包含 99 个 npm 名称与版本组合和 Node。独立控制包另含 115 个 wheel 和 5 个容器归档。Runner 与控制包的共有组件不累加。清单按交付归档计数，容器层、原生扩展内部和外置虚机基础盘需另行清点。
+
+| 类别 | 既有输入的复核结果 |
+| --- | --- |
+| npm | pg-types 和 pgpass 从 README 提取许可段。缺正文的有 @aws-sdk/credential-provider-http 3.972.91、@aws-sdk/credential-provider-login 3.972.96、@aws-sdk/nested-clients 3.998.7、abstract-logging 2.0.1 |
+| wheel | fastmcp-slim 4.2.10 和 tokenizers 0.23.3 缺正文。exceptiongroup、fastuuid、harbor-framework-client、jinja2、markdown-it-py、mdurl、pathspec、tiktoken、tokenizers 的许可元数据须人工核实。两类问题有重叠 |
+| 容器 | PostgreSQL、SeaweedFS、OpenBao、Keycloak、Nginx 的来源、平台配置摘要和实际归档哈希已关联。每个镜像仍需按实际系统包、Java 或原生组件核实许可、NOTICE 及适用源码材料 |
+
+上述事实仅针对该历史版本。正式构建必须用对应提交、实际安装包、离线归档和经审批来源重新生成。仅有 SPDX 标识、复用另一发行版声明或 JSON 格式验证成功均不足以关闭未决项。
+
+### 同版材料补录与镜像分层
+
+[补录索引](../../deploy/private/notices/index.json)仅匹配明确的 purl、版本和 npm 锁中 SHA-512 或实际 wheel SHA-256。npm 完整性指上游包，包内安装文件另受交付归档摘要约束。索引记录原始声明地址与正文 SHA-256。更新时对照注册表归档、标签中各子包版本、wheel 原文和元数据，逐个重新核对。发生声明冲突或正文变更时停止生成。未匹配的依赖沿用自身材料及缺项判定。
+
+上述 6 个正文缺项分别从 AWS SDK v3.1188.0 仓库根许可、abstract-logging 对应提交的 Readme 所链接的作者许可页、FastMCP v4.2.10 根许可和 PyPI tokenizers 0.23.3 源码包中的 tokenizers/LICENSE 补录。作者页面按访问年份显示，保留 2026 年快照，发行前应复核历史归属。其余元数据按对应版本的分类、原始声明和附带文本记录，复合或附加声明仍随 NOTICE 保留。
+
+[镜像清点](../../deploy/private/image_materials.py)对该历史控制包识别 45 层、1,399 条包记录，其中 792 条缺少可收录许可名。需逐镜像对照发行方源包、构建输入、原生库和通知，复核再分发条件。运行包的缺项减少不构成发行批准。

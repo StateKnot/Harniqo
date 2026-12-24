@@ -1,0 +1,10 @@
+[Unit]
+Description=Alert when Harniqo has no current recovery point
+
+[Timer]
+OnCalendar=*-*-* *:*:30 UTC
+Unit=harniqo-backup@health.service
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

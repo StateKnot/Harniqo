@@ -1,0 +1,31 @@
+{
+  "task": "M7-04",
+  "source": "500ca395bb2375c1a950b0e9db908dc336d5f76f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[版本兼容与迁移前检](../../deploy/workbench/upgrade.md)覆盖平台、桌面与 Runner。写入前复核版本和平台代次，数据库连接与迁移相互保护，重复启动可复用匹配版本。",
+  "checks": [
+    "桌面受影响用例、控制面与渲染层类型检查、Fastify 握手注入、临时 PostgreSQL 17 迁移与双向 TLS Runner 检查通过。",
+    "桌面 94 项中 93 项直接通过，MCP 回环用例在允许本地监听后单独通过。最初的 TypeScript 路径导入错误已修正，控制面握手脚本改用同结构的独立平台数据后 6 个边界通过。",
+    "迁移 000 至 105，六类运行角色、队列、双向锁、相同版本重复初始化路径、未知及缺失迁移与摘要漂移。Runner 被拒后心跳受阻，兼容握手可恢复。"
+  ],
+  "private_report_sha256": {
+    "m704-desktop.log": "ba35f488c3980f9dca74125dfbde57068c719c66bcef32935e7158fdcfd8972f",
+    "m704-loopback.log": "c15128506c122b430c17fc5d0bcd0d2feaa507aadf7d85b678b62f54667a7030",
+    "m704-typecheck.log": "f125f8019e382eee1ec96879c22c516dd9d6e31c8a25c2bdc3c39e5174318634",
+    "m704-schema.log": "313abfc4378e1534e0956acc60a358e7680f00ef8b0aa8bb9dbb5b9b5916103b",
+    "m704-runner.log": "01ce8818a4e7b5ee29458417e44944be458e3b1a1d5beaebe758e74d93e607e4",
+    "m704-handshake.log": "828521f60bbd3dbba4d4e66b6906418989b804e0010228435136099c815d798a",
+    "m704-desktop.log.1797865255": "f62055b057a3e2cf06126b4ec77d300841ec080abe177e63d4035c2748cc5cae",
+    "m704-typecheck.log.1797865263": "24f380aa69757c90119854bd2b8a131a76e02b9d648176ede209494b05e8d315",
+    "m704-typecheck.log.1797865430": "f125f8019e382eee1ec96879c22c516dd9d6e31c8a25c2bdc3c39e5174318634",
+    "m704-typecheck.log.1797865699": "f125f8019e382eee1ec96879c22c516dd9d6e31c8a25c2bdc3c39e5174318634",
+    "m704-schema.log.1797865698": "62ba5b5645adecd9540811d7aeb4bae3dce4839383d30630e1c8329afdc388c3",
+    "m704-handshake.log.1797865722": "3cd33cb03650d35198c5071d8c8e774e77151acc1c8e7d6cfb5ff408e3b2fd18"
+  },
+  "remaining": [
+    "尚需实现全站排空、升级灰度、回退前检及失败处理。",
+    "集中验收须覆盖真实安装版与受支持旧服务、完整路由、跨版本升级、失败与配套恢复。",
+    "11 服务器 LAN SSH 超时，FRP 握手前断开，尚未同步和部署。"
+  ]
+}

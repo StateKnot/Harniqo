@@ -1,0 +1,21 @@
+{
+  "name": "Harniqo 客服回复评审",
+  "license": "MIT",
+  "confidential": false,
+  "tasks": [
+    {
+      "id": "delivery",
+      "prompt": "包裹预计周五送达。请只回复「预计周五送达，感谢您的耐心等待。」（不含引号）。",
+      "success_condition": "准确说明预计到达时间，语气礼貌。",
+      "require_approval": false,
+      "files": [],
+      "verifier": {"kind": "exact_text", "expected": "预计周五送达，感谢您的耐心等待。"},
+      "judge": {
+        "kind": "judge",
+        "profile_id": "6ac6680c-b6c5-4ec4-9c15-c93f63d145db",
+        "model": "qwen3.8-flash",
+        "rubric": ["说明预计周五送达，没有承诺必达", "对客户的等待表示感谢"]
+      }
+    }
+  ]
+}

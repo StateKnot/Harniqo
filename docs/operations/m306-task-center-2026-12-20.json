@@ -1,0 +1,24 @@
+{
+  "task": "M3-06",
+  "source": "33c76bb162455f8b9b94e854d00e9829d3b9518d",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台跨会话检索本人任务、按状态筛选、阅读结果和产物、定位授权待办、按版本标记已读。支持应用内更新、后台系统通知、断网保留最后状态和按实例确认清理。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、受控 Hermes 与 Electron 开发检查通过，覆盖权限、父子实例归属、通知降级与重连。",
+    "332 个契约用例、控制面与桌面类型检查、43 个桌面主进程及接口用例通过。",
+    "受控测试无真实模型调用。"
+  ],
+  "private_report_sha256": {
+    "m306-contract.json": "621d2e00b2c8660e5f4f701da9b7ea28f54f454fdfc376def576615f9ac72998",
+    "m306-final-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-m306-final.json": "6eb2aefc0b23244ab4de07c890ae3360c18f014bf22ca23d3efa5b125f173e7c",
+    "m306-task-ipc.log": "d9c0842a3edceac2647f667d58dc8c217a6797e0b6954f872d8d8168784400c8",
+    "m306-final-interface.log": "5037d4606ebb3729f382971a439f598339a7ff144da5f3e658de00fcb0f8215a",
+    "m306-final-ui.log": "8618a57d104664ac44441b39ecb23ecb20b0f779580cd687c090dc9a58e74f36"
+  },
+  "remaining": [
+    "三端安装版对指定环境的真实跨会话执行、授权处理待办、读取产物与清理实例。",
+    "原生系统通知权限及隐私、真实网络故障恢复、权限撤销与跨组织隔离、容量集中验收。"
+  ]
+}

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import time
 import uuid
+from octop_acp_usage import attribute, reconcile
 from probe_hermes import no_links,private_directory,read_file
 
 
@@ -20,7 +21,7 @@ def token_usage(message):
  return {k:v for k,v in fields.items() if type(v) is int and v>=0}
 
 
-def summarize(source):
+def summarize(source,charges=None):
  files={n:read_file(source/n,64*1024**2) for n in ['report.json','operator-report.json','outer-input.json','outer-tool-actions.json','outer-history.json','inner-history.json','acp-observed.json','outer-http.json','inner-audit-summary.json']}
  data={n:json.loads(v) for n,v in files.items()};private_directory(source/'workspace');challenge=no_links(source/'workspace/input.txt')
  if challenge.stat().st_uid!=os.geteuid():raise ValueError('challenge owner mismatch')
@@ -36,7 +37,16 @@ def summarize(source):
  chains={'outer_input_matches_native_user':user==data['outer-input.json']['prompt'],'outer_user_contains_delegate_arg':args in user,'args_acp_inner_user_exact':args==acp_text==inner_input,'inner_and_acp_receipt_exact':inner_final==chunks==receipt,'native_tool_contains_receipt':receipt in tool_text,'outer_receipt_exact':final==receipt}
  calls=data['outer-http.json']['calls'];inner_audit=data['inner-audit-summary.json'];sends=[r for r in inner_audit if r['kind']=='request_started'];responses=[r for r in inner_audit if r['kind']=='response']
  request_ids=[r['request_id'] for r in sends];response_ids=[r['request_id'] for r in responses]
- return {'scope':'retained-native-acp-offline-supplement','new_model_calls':0,'source_scope':native['scope'],'original_native_qualified':native['qualified'],'original_operator_qualified':operator['qualified'],
+ native_hash=digest(files['report.json'])
+ try:
+  layers=attribute(data,native_hash)
+ except (KeyError,TypeError,ValueError,IndexError):
+  # Older traces may predate the paired request receipts. Keep the original diagnostics.
+  layers=None
+ if charges is not None:
+  if not layers:raise ValueError('cannot reconcile unbound evidence')
+  layers=reconcile(layers,native_hash,charges)
+ return {'usage_layers':layers,'scope':'retained-native-acp-offline-supplement','new_model_calls':0,'source_scope':native['scope'],'original_native_qualified':native['qualified'],'original_operator_qualified':operator['qualified'],
   'source_sha256':{n:digest(v) for n,v in files.items()},'receipt_sha256_matches':digest(receipt.encode())==native['receipt_sha256'],'measurements':{k:measured(v,receipt) for k,v in values.items()},
   'chain_checks':chains,'notification_types':dict(Counter(u['sessionUpdate'] for u in updates)),'outer_terminal_reason':safe_reason,'outer_usage':[token_usage(m) for m in outer_ai],
   'outer_visible_receipt_prefix_truncated':terminal=='length' and bool(final) and final!=receipt and receipt.startswith(final),
@@ -46,10 +56,15 @@ def summarize(source):
 
 
 def main():
- os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--source-attempt',type=Path,required=True);a=p.parse_args();root=no_links(a.root)
+ os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--source-attempt',type=Path,required=True);p.add_argument('--charges',type=Path);a=p.parse_args();root=no_links(a.root)
  parent=private_directory(root/'.private/qualification/octop-acp');source=private_directory(a.source_attempt);source.relative_to(parent)
- report=summarize(source);stamp=time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+uuid.uuid4().hex[:8];attempt=parent/('analysis-'+stamp);attempt.mkdir(mode=0o700)
+ charges=read_file(a.charges,16384) if a.charges else None
+ report=summarize(source,json.loads(charges) if charges is not None else None)
+ if charges is not None:report['charges_sha256']=digest(charges)
+ stamp=time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+uuid.uuid4().hex[:8];attempt=parent/('analysis-'+stamp);attempt.mkdir(mode=0o700)
  script=Path(__file__).read_bytes();(attempt/'summarize.py').write_bytes(script);report['script_sha256']=digest(script);report['source_attempt']=source.name
+ helper=Path(__file__).with_name('octop_acp_usage.py').read_bytes()
+ (attempt/'octop_acp_usage.py').write_bytes(helper);report['usage_script_sha256']=digest(helper)
  report['original_reports_unchanged']=all(digest(read_file(source/n,64*1024**2))==h for n,h in report['source_sha256'].items())
  (attempt/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps({'report':str(attempt.relative_to(root)/'report.json'),'report_sha256':digest((attempt/'report.json').read_bytes()),'original_reports_unchanged':report['original_reports_unchanged'],'chain_checks':report['chain_checks'],'outer_terminal_reason':report['outer_terminal_reason'],'outer_visible_receipt_prefix_truncated':report['outer_visible_receipt_prefix_truncated']}))
 

@@ -1,0 +1,93 @@
+[
+  {
+    "harness": "hermes",
+    "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image_digest": "sha256:75bb26db4828c79a92565bcf00b61ea40d4da35d807007f50a9f91fe7ffb7e52",
+    "models": [
+      "qwen3.8-flash",
+      "deepseek-v4.1-flash"
+    ],
+    "test": "packages/adapters/hermes/adapter.test.ts",
+    "guide": "docs/operations/m206-installed-hermes-2026-11-25.json",
+    "limitations": "安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。",
+    "adapter_sha256": "dbc281d78abb5e0fda723a3aff3ab7936f10c377f7995d6e3d314b2a38b54378",
+    "adapter_version": "0.1.0"
+  },
+  {
+    "harness": "opencode",
+    "harness_version": "1.19.5",
+    "image_digest": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+    "models": [
+      "qwen3.8-flash",
+      "deepseek-v4.1-flash"
+    ],
+    "test": "apps/runner/hermes-connector/opencode.test.ts",
+    "guide": "deploy/workbench/opencode.md",
+    "limitations": "专用服务。文件输出需另行审批，分支与强停止未开放。",
+    "adapter_sha256": "8bd941aa89599f71303cfe5910d00a57ee0501261001a7eb017addfec924c552",
+    "adapter_version": "0.1.0"
+  },
+  {
+    "harness": "openclaw",
+    "harness_version": "2026.10.8",
+    "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+    "models": [
+      "qwen3.8-flash",
+      "deepseek-v4.1-flash"
+    ],
+    "test": "apps/runner/hermes-connector/openclaw.test.ts",
+    "guide": "deploy/workbench/openclaw.md",
+    "limitations": "固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。",
+    "adapter_sha256": "5ed9393a36c52532e693933f48880babacbdd4abe5d8acc2eb06a3a80d8b776d",
+    "adapter_version": "0.1.0"
+  },
+  {
+    "harness": "octop",
+    "harness_version": "1.0.3b1",
+    "image_digest": "sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7",
+    "models": [
+      "qwen3.8-flash"
+    ],
+    "test": "apps/runner/hermes-connector/octop.test.ts",
+    "guide": "deploy/workbench/octop.md",
+    "limitations": "完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。",
+    "adapter_sha256": "a4dacc35218a5f20616373ff88bc5fcb9cc112ae446a2fae219552af9214e913",
+    "adapter_version": "0.1.0"
+  },
+  {
+    "harness": "octop-harness",
+    "harness_version": "1.0.5",
+    "image_digest": "sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7523b62a409831e912a73d5",
+    "models": [
+      "qwen3.8-flash"
+    ],
+    "test": "scripts/qualification/test_octop_native_components.py",
+    "guide": "research/octop-native-qualification.md",
+    "limitations": "独立 SDK 与 SQLite 历史实验。无完整服务授权结论。",
+    "experiment": "SDK"
+  },
+  {
+    "harness": "octop-acp",
+    "harness_version": "1.0.5",
+    "image_digest": "sha256:2da776a4603d6cc979bb6fcd99dd5f07eec641c0c5810ba515299f0387f55eb0",
+    "models": [
+      "qwen3.8-flash"
+    ],
+    "test": "scripts/qualification/test_octop_acp.py",
+    "guide": "research/octop-acp-qualification.md",
+    "limitations": "外层 Octop Harness 512，内层 OpenCode 1.19.5。分别记录调用、转换、用量和费用。",
+    "experiment": "ACP"
+  },
+  {
+    "harness": "dsh",
+    "harness_version": "0.2.2-alpha.2",
+    "image_digest": "sha256:664991f530811b5390640625ea9fc585e2e279350170eb0101447aa56946c997",
+    "models": [
+      "qwen3.8-flash"
+    ],
+    "test": "scripts/qualification/test_dsh_operator.py",
+    "guide": "deploy/qualification/dsh/qualification-results.json",
+    "limitations": "仅限预览 SDK 组合，缺细粒度取消。",
+    "experiment": "SDK"
+  }
+]

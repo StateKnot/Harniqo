@@ -536,12 +536,15 @@ def run_build(args, root, recipe, attempt):
             print(json.dumps({"prepared": True, "built": False, "base_digest": base["platform_digest"],
                               "source_archive_sha256": SOURCE_SHA256}))
             return
+        # Multiple Harniqo protocol revisions can use the same upstream commit.
+        # Keep their local tags separate. Deployment still pins the immutable ID.
+        recipe_id = hashlib.sha256(json.dumps(inputs["recipe_sha256"], sort_keys=True).encode()).hexdigest()[:16]
         iid_file = context / "image-id"
         attempt.update("building")
         try:
             command(["docker", "build", "--platform", "linux/amd64", "--build-arg", "PYTHON_BASE=" + base["reference"],
                      "--build-arg", "HARNIQO_DEPENDENCY_MODE=" + ("offline" if args.wheelhouse else "online"),
-                     "--iidfile", str(iid_file), "--tag", "harniqo/hermes-qualification:" + VERSION,
+                     "--iidfile", str(iid_file), "--tag", "harniqo/hermes-qualification:" + VERSION + "-" + recipe_id,
                      str(context)], timeout=1800, attempt=attempt)
         finally:
             # Preserve an image ID even if a later command/build teardown fails.

@@ -1,6 +1,11 @@
-import type { BrowserWindow } from 'electron';
-import type { MainRuntimeInfo, RuntimeInfo } from '../shared/interface';
-import { APP_URL } from './policy';
+import type { BrowserWindow, Session } from 'electron';
+import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
+import { APP_URL, SmokeFailure } from './policy';
+
+let smokeSession: Session | undefined;
+export function bindSmokeSession(active: Session) { smokeSession = active; }
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 /** Native smoke runs in the real mounted renderer, through the same preload used by the UI. */
 export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRuntimeInfo, expectPackaged: boolean): Promise<object> {
@@ -16,12 +21,15 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
       url: location.href,
       runtime: await window.harniqo.getRuntimeInfo(),
       apiKeys: Object.keys(window.harniqo),
+      updateGate: await window.harniqo.checkForUpdates(),
+      environmentGate: await window.harniqo.environments({action:'leave'}),
+      diagnosticGate: await window.harniqo.runDiagnostic({action:'preview',runId:'invalid'}),
       requireType: typeof window.require,
       processType: typeof window.process,
       connection: document.querySelector('[data-platform-state]').getAttribute('data-platform-state')
     };
   })()`) as {
-    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[];
+    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[]; updateGate:string; environmentGate:{ok:boolean;error?:string}; diagnosticGate:{ok:boolean;error?:string};
     requireType: string; processType: string; connection: string;
   };
   const security = {
@@ -38,13 +46,16 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
       webSecurity: 'BrowserWindow configured true',
     },
   };
-  if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new Error('RENDERER_IDENTITY_MISMATCH');
-  if (renderer.apiKeys.sort().join(',') !== 'getRuntimeInfo,listHarnessDeployments,probePlatform,readHarnessRun,signIn,signOut,startHarnessRun') {
-    throw new Error('PRELOAD_SURFACE_MISMATCH');
+  if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new SmokeFailure('RENDERER_IDENTITY_MISMATCH');
+  if (renderer.updateGate !== 'user_action_required') throw new SmokeFailure('UPDATE_GESTURE_REQUIRED');
+  if (renderer.environmentGate.ok || renderer.environmentGate.error!=='user_action_required') throw new SmokeFailure('ENVIRONMENT_GESTURE_REQUIRED');
+  if (renderer.diagnosticGate.ok || renderer.diagnosticGate.error!=='user_action_required') throw new SmokeFailure('DIAGNOSTIC_GESTURE_REQUIRED');
+  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,changeMcpAuthorization,changeTeam,checkForUpdates,clearHarnessFiles,comparison,createProjectDeployment,createSessionBranch,dataset,deploymentRollout,editHarnessUpload,environments,experiment,exportTaskData,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessInputs,listHarnessRuns,listManagementProjects,listMcpInstallations,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,listWorkbenchProjects,markTaskRead,mcpSecret,modelSecret,onLoginChanged,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readAudit,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentLifecycle,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,readTeam,recoverHarnessSubmission,removeHarnessFile,requestModelCheck,rerunHarnessRun,respondApproval,retentionSettings,retireConfigurationOption,runDiagnostic,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,selectWorkbenchProject,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,taskDisposition,unfollowHarnessRun,usageLimits') {
+    throw new SmokeFailure('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
-  if (JSON.stringify(reportedMain) !== JSON.stringify(runtime) || runtime.appVersion !== runtime.version || runtime.isPackaged !== expectPackaged) throw new Error('RUNTIME_IDENTITY_MISMATCH');
-  if (!security.sandbox || !security.contextIsolation || security.nodeIntegration || !security.webSecurity || !security.requireUnavailable || !security.processUnavailable) throw new Error('RENDERER_SECURITY_MISMATCH');
+  if (JSON.stringify(reportedMain) !== JSON.stringify(runtime) || runtime.appVersion !== runtime.version || runtime.isPackaged !== expectPackaged) throw new SmokeFailure('RUNTIME_IDENTITY_MISMATCH');
+  if (!security.sandbox || !security.contextIsolation || security.nodeIntegration || !security.webSecurity || !security.requireUnavailable || !security.processUnavailable) throw new SmokeFailure('RENDERER_SECURITY_MISMATCH');
   const probe = await inspectPlatformProbe(window);
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
 }
@@ -56,24 +67,58 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
+    || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
+    || process.env['HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT'] === '1'
     || process.env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'] === '1';
-  if (harnessRequested && !loginOrigin) throw new Error('HARNESS_SMOKE_LOGIN_REQUIRED');
+  if (harnessRequested && !loginOrigin) throw new SmokeFailure('HARNESS_SMOKE_LOGIN_REQUIRED');
   const denied = await window.webContents.executeJavaScript(
     `window.harniqo.probePlatform(${JSON.stringify(origin ?? httpOrigin ?? 'https://localhost:10050')})`,
   ) as { error?: string };
-  if (denied.error !== 'user_action_required') throw new Error('PROBE_ACTIVATION_MISMATCH');
+  if (denied.error !== 'user_action_required') throw new SmokeFailure('PROBE_ACTIVATION_MISMATCH');
   const deniedLogin = await window.webContents.executeJavaScript(
     `window.harniqo.signIn(${JSON.stringify(loginOrigin ?? 'https://localhost:10050')})`,
   ) as { error?: string };
-  if (deniedLogin.error !== 'user_action_required') throw new Error('LOGIN_ACTIVATION_MISMATCH');
+  if (deniedLogin.error !== 'user_action_required') throw new SmokeFailure('LOGIN_ACTIVATION_MISMATCH');
   const deniedRun = await window.webContents.executeJavaScript(
     "window.harniqo.startHarnessRun('deployment', 'hello', 'key')",
   ) as { error?: string };
-  if (deniedRun.error !== 'user_action_required') throw new Error('RUN_ACTIVATION_MISMATCH');
-  const anonymous = await window.webContents.executeJavaScript('window.harniqo.listHarnessDeployments()') as { error?: string };
-  if (anonymous.error !== 'sign_in_required') throw new Error('WORKBENCH_SIGN_IN_REQUIRED');
-  if (Boolean(origin) !== Boolean(badCertificate)) throw new Error('PROBE_SMOKE_ORIGINS_REQUIRED');
-  if (httpOrigin && !httpOrigin.startsWith('http://')) throw new Error('PROBE_SMOKE_HTTP_ORIGIN_REQUIRED');
+  if (deniedRun.error !== 'user_action_required') throw new SmokeFailure('RUN_ACTIVATION_MISMATCH');
+  for (const read of ['window.harniqo.listHarnessDeployments()', 'window.harniqo.listWorkbenchProjects()', 'window.harniqo.readAudit({project_id:null})',
+    "window.harniqo.selectWorkbenchProject('foreign')"]) {
+    const anonymous = await window.webContents.executeJavaScript(read) as { error?: string };
+    if (anonymous.error !== 'sign_in_required') throw new SmokeFailure('WORKBENCH_SIGN_IN_REQUIRED');
+  }
+  for (const write of [
+    "window.harniqo.markTaskRead('run',1)",
+    "window.harniqo.previewHarnessArtifact('run','artifact','digest',1)",
+    "window.harniqo.editHarnessUpload(crypto.randomUUID())",
+    "window.harniqo.startDeploymentPreparation('project', 'deployment', 'member', 'revision', crypto.randomUUID())",
+    "window.harniqo.changeDeploymentPreparation('project', 'deployment', 'operation', 'cleanup', 1, crypto.randomUUID())",
+    "window.harniqo.saveDeploymentDraft('project', 'deployment', 'option', 0, crypto.randomUUID())",
+    "window.harniqo.requestModelCheck('project', 'deployment', 'option', 1, crypto.randomUUID())",
+    "window.harniqo.mcpSecret('project', {}, {key:crypto.randomUUID(),revision:'b'.repeat(64)})",
+    "window.harniqo.modelSecret('project', 'deployment', 'secret', {key:crypto.randomUUID(),revision:'a'.repeat(64)})",
+    "window.harniqo.retireConfigurationOption('project', 'deployment', 'option', 1, crypto.randomUUID())",
+    "window.harniqo.publishDeploymentRevision('project', 'deployment', 1, crypto.randomUUID())",
+    "window.harniqo.setDeploymentAdmission('deployment', 'draining', 1, crypto.randomUUID())",
+  ]) {
+    const denied = await window.webContents.executeJavaScript(write) as { error?: string };
+    if (denied.error !== 'user_action_required') throw new SmokeFailure('DEPLOYMENT_MANAGEMENT_ACTIVATION_MISMATCH');
+  }
+  const anonymousAdmission = await window.webContents.executeJavaScript("window.harniqo.readDeploymentAdmission('deployment')") as { error?: string };
+  if (anonymousAdmission.error !== 'sign_in_required') throw new SmokeFailure('ADMISSION_SIGN_IN_REQUIRED');
+  const anonymousBudget = await window.webContents.executeJavaScript("window.harniqo.readProjectRunBudget('deployment')") as { error?: string };
+  if (anonymousBudget.error !== 'sign_in_required') throw new SmokeFailure('BUDGET_SIGN_IN_REQUIRED');
+  const anonymousHistory = await window.webContents.executeJavaScript("window.harniqo.listHarnessRuns('deployment')") as { error?: string };
+  if (anonymousHistory.error !== 'sign_in_required') throw new SmokeFailure('WORKBENCH_HISTORY_SIGN_IN_REQUIRED');
+  const profiles = await window.webContents.executeJavaScript(
+    "window.harniqo.environments({action:'list'})") as {ok:boolean;environments?:unknown[]};
+  const anonymousSave = await window.webContents.executeJavaScript(
+    "window.harniqo.environments({action:'save',name:'smoke'})", true) as {ok:boolean;error?:string};
+  if (!profiles.ok || profiles.environments?.length !== 0 || anonymousSave.ok || anonymousSave.error !== 'invalid_environment')
+    throw new SmokeFailure('ENVIRONMENT_SIGN_IN_REQUIRED');
+  if (Boolean(origin) !== Boolean(badCertificate)) throw new SmokeFailure('PROBE_SMOKE_ORIGINS_REQUIRED');
+  if (httpOrigin && !httpOrigin.startsWith('http://')) throw new SmokeFailure('PROBE_SMOKE_HTTP_ORIGIN_REQUIRED');
 
   const submit = async (address: string, expected: string) => window.webContents.executeJavaScript(`(async () => {
     const input = document.querySelector('#platform-address');
@@ -91,45 +136,44 @@ async function inspectPlatformProbe(window: BrowserWindow) {
     return false;
   })()`, true) as Promise<boolean>;
   if (origin && badCertificate) {
-    if (!await submit(origin, 'discovered')) throw new Error('PLATFORM_DISCOVERY_SMOKE_FAILED');
-    if (!await submit(badCertificate, 'certificate_rejected')) throw new Error('PLATFORM_CERTIFICATE_SMOKE_FAILED');
+    if (!await submit(origin, 'discovered')) throw new SmokeFailure('PLATFORM_DISCOVERY_SMOKE_FAILED');
+    if (!await submit(badCertificate, 'certificate_rejected')) throw new SmokeFailure('PLATFORM_CERTIFICATE_SMOKE_FAILED');
   }
-  if (httpOrigin && !await submit(httpOrigin, 'discovered')) throw new Error('PLATFORM_HTTP_DISCOVERY_SMOKE_FAILED');
+  if (httpOrigin && !await submit(httpOrigin, 'discovered')) throw new SmokeFailure('PLATFORM_HTTP_DISCOVERY_SMOKE_FAILED');
   if (unconfiguredOrigin && !await submit(unconfiguredOrigin, 'identity_not_configured')) {
-    throw new Error('PLATFORM_UNCONFIGURED_DISCOVERY_SMOKE_FAILED');
+    throw new SmokeFailure('PLATFORM_UNCONFIGURED_DISCOVERY_SMOKE_FAILED');
   }
-  let workbench: object | undefined;
+  let login: Awaited<ReturnType<typeof inspectBrowserSignIn>> | undefined;
   if (loginOrigin) {
-    if (!await submit(loginOrigin, 'discovered')) throw new Error('LOGIN_DISCOVERY_SMOKE_FAILED');
-    workbench = await inspectBrowserSignIn(window, loginOrigin);
+    if (!await submit(loginOrigin, 'discovered')) throw new SmokeFailure('LOGIN_DISCOVERY_SMOKE_FAILED');
+    login = await inspectBrowserSignIn(window, loginOrigin);
   }
   return {
     userActionRequired: true,
     ...(origin ? { discovered: true, certificateRejected: true } : {}),
     ...(httpOrigin ? { httpDiscovered: true } : {}),
     ...(unconfiguredOrigin ? { identityPending: true } : {}),
-    ...(loginOrigin ? { browserLogin: true, signedOutLocally: true } : {}),
-    ...(workbench ? { workbench } : {}),
+    ...(login ? { browserLogin: true, ...login } : {}),
   };
 }
 
-async function inspectBrowserSignIn(window: BrowserWindow, origin: string): Promise<object | undefined> {
+async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
   const http = origin.startsWith('http://');
   const issuer = process.env['HARNIQO_SMOKE_LOGIN_ISSUER'];
   const clientId = process.env['HARNIQO_SMOKE_LOGIN_CLIENT_ID'];
   const apiOrigin = process.env['HARNIQO_SMOKE_API_ORIGIN'];
   if (apiOrigin && (!/^https:\/\/[^/@?#\\\s]+\/?$/u.test(apiOrigin) || !URL.parse(apiOrigin)?.hostname)) {
-    throw new Error('HARNESS_SMOKE_API_ORIGIN_INVALID');
+    throw new SmokeFailure('HARNESS_SMOKE_API_ORIGIN_INVALID');
   }
   if (http) {
-    if (!issuer || !clientId) throw new Error('LOGIN_SMOKE_CONFIRMATION_REQUIRED');
+    if (!issuer || !clientId) throw new SmokeFailure('LOGIN_SMOKE_CONFIRMATION_REQUIRED');
     const wrongConfirmations = [undefined, { issuer, clientId: clientId + '-wrong' },
       { issuer: 'https://wrong.example.invalid', clientId }];
     for (const confirmation of wrongConfirmations) {
       const mismatch = await window.webContents.executeJavaScript(
         `window.harniqo.signIn(${JSON.stringify(origin)}, ${JSON.stringify(confirmation)})`, true,
       ) as { error?: string };
-      if (mismatch.error !== 'identity_mismatch') throw new Error('LOGIN_CONFIRMATION_BYPASSED');
+      if (mismatch.error !== 'identity_mismatch') throw new SmokeFailure('LOGIN_CONFIRMATION_BYPASSED');
     }
   }
   const state = await window.webContents.executeJavaScript(`(async () => {
@@ -153,8 +197,9 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string): Prom
     }
     return 'timeout';
   })()`, true);
-  if (state !== 'signed_in') throw new Error(`LOGIN_SMOKE_FAILED: ${state}`);
+  if (state !== 'signed_in') throw new SmokeFailure('LOGIN_SMOKE_FAILED');
   const workbench = await inspectHarnessWorkbench(window);
+  if (workbench && 'exitAfterAccept' in workbench) return { workbench, signedOutLocally: false };
   const signedOut = await window.webContents.executeJavaScript(`(async () => {
     document.querySelector('#platform-sign-out').click();
     const deadline = performance.now() + 2000;
@@ -164,28 +209,36 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string): Prom
     }
     return false;
   })()`, true);
-  if (!signedOut) throw new Error('LOCAL_SIGN_OUT_SMOKE_FAILED');
-  return workbench;
+  if (!signedOut) throw new SmokeFailure('LOCAL_SIGN_OUT_SMOKE_FAILED');
+  return { ...(workbench ? { workbench } : {}), signedOutLocally: true };
 }
 
-async function inspectHarnessWorkbench(window: BrowserWindow): Promise<object | undefined> {
+async function inspectHarnessWorkbench(window: BrowserWindow) {
   const prompt = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
   const expected = process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
   const followupPrompt = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'];
   const followupExpected = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_EXPECT_REPLY'];
   const deploymentId = process.env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const expectDenied = process.env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'] === '1';
-  if (prompt === undefined && !expectDenied) {
-    if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined) {
-      throw new Error('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  const exitAfterAccept = process.env['HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT'] === '1';
+  const restoredId = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'];
+  const olderId = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_OLDER_RUN_ID'];
+  const olderExpected = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_OLDER_EXPECT_REPLY'];
+  const exerciseReconnect = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RECONNECT'] === '1';
+  if (prompt === undefined && restoredId === undefined && !expectDenied) {
+    if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined
+      || exitAfterAccept || olderId !== undefined || olderExpected !== undefined || exerciseReconnect) {
+      throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
     }
     return;
   }
-  if (expectDenied && (prompt !== undefined || expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined)) {
-    throw new Error('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  if (expectDenied && (prompt !== undefined || expected !== undefined || followupPrompt !== undefined
+    || followupExpected !== undefined || exitAfterAccept || restoredId !== undefined
+    || olderId !== undefined || olderExpected !== undefined || exerciseReconnect)) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  if (deploymentId && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(deploymentId)) {
-    throw new Error('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  if (deploymentId && !uuid.test(deploymentId)) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
   const catalog = await window.webContents.executeJavaScript(`(async () => {
     const deadline = performance.now() + 15000;
@@ -193,6 +246,18 @@ async function inspectHarnessWorkbench(window: BrowserWindow): Promise<object | 
       const workspace = document.querySelector('[data-catalog-state]');
       if (workspace?.dataset.catalogState === 'error') return { status: 'error' };
       if (workspace?.dataset.catalogState === 'loaded') {
+        const projects = document.querySelector('#workbench-project');
+        if (projects && !projects.value) {
+          if (${JSON.stringify(expectDenied)}) return {status:'loaded', deployments:[], formPresent:true};
+          const listing = await window.harniqo.listHarnessDeployments();
+          const target = listing.ok && listing.deployments.find(t => t.id === ${JSON.stringify(deploymentId ?? null)});
+          if (!target) return {status:'loaded', deployments:[], formPresent:false};
+          projects.value = target.organizationId + '/' + target.projectId;
+          if (!projects.value) return {status:'error'};
+          projects.dispatchEvent(new Event('change', {bubbles:true}));
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
         const select = document.querySelector('#harness-deployment');
         return {
           status: 'loaded',
@@ -204,30 +269,50 @@ async function inspectHarnessWorkbench(window: BrowserWindow): Promise<object | 
     }
     return { status: 'timeout' };
   })()`) as { status: string; deployments?: string[]; formPresent?: boolean };
-  if (catalog.status !== 'loaded' || !catalog.deployments) throw new Error('HARNESS_CATALOG_SMOKE_FAILED');
+  if (catalog.status !== 'loaded' || !catalog.deployments) throw new SmokeFailure('HARNESS_CATALOG_SMOKE_FAILED');
   if (expectDenied) {
-    if (catalog.deployments.length !== 0 || catalog.formPresent) throw new Error('HARNESS_UNAUTHORIZED_CATALOG_VISIBLE');
+    if (catalog.deployments.length !== 0 || catalog.formPresent) throw new SmokeFailure('HARNESS_UNAUTHORIZED_CATALOG_VISIBLE');
     return { accessDenied: true, deploymentsVisible: 0 };
   }
   const selected = deploymentId ?? (catalog.deployments.length === 1 ? catalog.deployments[0] : undefined);
   if (!selected || !catalog.deployments.includes(selected) || !catalog.formPresent) {
-    throw new Error('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
+    throw new SmokeFailure('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
   }
+  if (restoredId !== undefined) {
+    if (prompt !== undefined || exitAfterAccept || followupPrompt !== undefined || followupExpected !== undefined
+      || !uuid.test(restoredId) || !expected || expected.length > 256 * 1024
+      || (olderId === undefined) !== (olderExpected === undefined)
+      || (exerciseReconnect && !olderId)
+      || (olderId !== undefined && (!uuid.test(olderId) || olderId === restoredId || !olderExpected || olderExpected.length > 256 * 1024))) {
+      throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+    }
+    await openHistory(window, selected);
+    const restoredRuns = [await readHistoryRun(window, restoredId, expected, false)];
+    if (olderId && olderExpected) {
+      if (exerciseReconnect) await interruptHistoryRead(window, olderId);
+      restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
+    }
+    return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: 0,
+      ...(exerciseReconnect ? { reconnected: true } : {}) };
+  }
+  if (olderId !== undefined || olderExpected !== undefined || exerciseReconnect || (exitAfterAccept && (expected !== undefined
+    || followupPrompt !== undefined || followupExpected !== undefined))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   const turns = [[prompt, expected]];
   if (followupPrompt !== undefined || followupExpected !== undefined) turns.push([followupPrompt, followupExpected]);
-  if (turns.some(([input, reply]) => !input?.trim() || input.length > 16384 || !reply || reply.length > 256 * 1024)) {
-    throw new Error('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  if (turns.some(([input, reply]) => !input?.trim() || input.length > 16384 || (!exitAfterAccept && (!reply || reply.length > 256 * 1024)))) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
+  await openHistory(window, selected);
   const runs: { runId: string; state: 'succeeded'; replyMatched: true }[] = [];
   for (const [input, reply] of turns) {
     const previousRunId = runs.at(-1)?.runId;
     const result = await window.webContents.executeJavaScript(`(async () => {
-      const select = document.querySelector('#harness-deployment');
       const text = document.querySelector('#harness-input');
       const button = document.querySelector('#harness-submit');
-      if (!select || !text || !button || select.disabled || text.disabled) return { status: 'form_unavailable' };
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(selected)});
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!text || !button || text.disabled) return { status: 'form_unavailable' };
+      const knownRuns = new Set(Array.from(document.querySelectorAll('[data-history-run-id]'), item => item.dataset.historyRunId));
+      knownRuns.add(document.querySelector('[data-run-id]')?.dataset.runId);
+      knownRuns.add(${JSON.stringify(previousRunId)});
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(text, ${JSON.stringify(input)});
       text.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -239,15 +324,17 @@ async function inspectHarnessWorkbench(window: BrowserWindow): Promise<object | 
       while (performance.now() < deadline) {
         const section = document.querySelector('[data-run-state]');
         const runId = section?.dataset.runId;
-        if (runId && runId !== ${JSON.stringify(previousRunId)}) {
+        if (runId && !knownRuns.has(runId)) {
           const state = section.dataset.runState;
           observedRunId = runId;
           observedRunState = state;
+          if (${exitAfterAccept} && ['accepted', 'queued', 'provisioning', 'running'].includes(state)) {
+            return { status: 'accepted_in_flight', runId, runState: state };
+          }
           if (state === 'succeeded') {
             return { status: state, runId, runState: state, replyMatched: section.querySelector('.workbench-reply p')?.textContent === ${JSON.stringify(reply)} };
           }
           if (state === 'failed' || state === 'cancelled') return { status: state, runId, runState: state };
-          if (section.querySelector('.workbench-notice')) return { status: 'status_unavailable', runId, runState: state };
         }
         if (document.querySelector('.workbench > .probe-error') || document.querySelector('.workbench > .workbench-notice')) {
           return { status: 'submission_unconfirmed', runId: observedRunId, runState: observedRunState };
@@ -256,19 +343,96 @@ async function inspectHarnessWorkbench(window: BrowserWindow): Promise<object | 
       }
       return { status: 'timeout', runId: observedRunId, runState: observedRunState };
     })()`, true) as { status: string; runId?: string; runState?: string; replyMatched?: boolean };
-    if (result.status !== 'succeeded' || !result.runId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(result.runId)
-      || !result.replyMatched) {
-      const status = ['form_unavailable', 'succeeded', 'failed', 'cancelled', 'status_unavailable',
-        'submission_unconfirmed', 'timeout'].includes(result.status) ? result.status : 'invalid_response';
-      const runId = result.runId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(result.runId)
-        ? result.runId : 'unavailable';
-      const runState = result.runState && ['accepted', 'queued', 'provisioning', 'running', 'waiting_approval',
-        'waiting_input', 'stopping', 'reconciling', 'succeeded', 'failed', 'cancelled'].includes(result.runState)
-        ? result.runState : 'unavailable';
-      const replyMatched = typeof result.replyMatched === 'boolean' ? String(result.replyMatched) : 'unavailable';
-      throw new Error(`HARNESS_DIALOGUE_SMOKE_FAILED: status=${status}; runId=${runId}; runState=${runState}; replyMatched=${replyMatched}`);
+    if (result.runId && uuid.test(result.runId)) {
+      if (exitAfterAccept && result.status === 'accepted_in_flight') {
+        return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
+      }
+      if (!exitAfterAccept && result.status === 'succeeded' && result.replyMatched) {
+        runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true });
+        continue;
+      }
     }
-    runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true });
+    throw dialogueError(result);
   }
   return { deploymentId: selected, runs };
+}
+
+type DialogueResult = { status: string; runId?: string; runState?: string; replyMatched?: boolean };
+
+function dialogueError(result: DialogueResult): Error {
+  const status = ['form_unavailable', 'succeeded', 'failed', 'cancelled', 'status_unavailable',
+    'submission_unconfirmed', 'history_item_missing', 'timeout'].includes(result.status) ? result.status : 'invalid_response';
+  const runId = result.runId && uuid.test(result.runId) ? result.runId : 'unavailable';
+  const runState = HARNESS_RUN_STATES.find(state => state === result.runState) ?? 'unavailable';
+  const replyMatched = typeof result.replyMatched === 'boolean' ? String(result.replyMatched) : 'unavailable';
+  return new SmokeFailure(`HARNESS_DIALOGUE_SMOKE_FAILED: status=${status}; runId=${runId}; runState=${runState}; replyMatched=${replyMatched}`);
+}
+
+async function openHistory(window: BrowserWindow, deploymentId: string): Promise<void> {
+  const loaded = await window.webContents.executeJavaScript(`(async () => {
+    const select = document.querySelector('#harness-deployment');
+    const deployment = ${JSON.stringify(deploymentId)};
+    if (select.value !== deployment) {
+      if (select.disabled) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, deployment);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const deadline = performance.now() + 10000;
+    while (performance.now() < deadline) {
+      if (select.value === deployment && document.querySelector('[data-history-state="loaded"]')) return true;
+      if (document.querySelector('[data-history-state="error"]')) return false;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  })()`, true);
+  if (!loaded) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
+}
+
+async function interruptHistoryRead(window: BrowserWindow, runId: string): Promise<void> {
+  const api = smokeSession;
+  if (!api) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
+  api.enableNetworkEmulation({ offline: true });
+  try {
+    // Keep the actual API partition offline until the detail UI reports a failed read.
+    // The renderer and identity partition remain reachable.
+    const observed = await window.webContents.executeJavaScript(`(async () => {
+      const row = document.querySelector('button[data-history-run-id="${runId}"]');
+      if (!row || row.disabled) return false;
+      row.click();
+      const deadline = performance.now() + 12000;
+      while (performance.now() < deadline) {
+        if (document.querySelector('[data-run-read-state="reconnecting"]')) return true;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      return false;
+    })()`, true);
+    if (!observed) throw new SmokeFailure('HARNESS_HISTORY_OFFLINE_STATE_NOT_OBSERVED');
+  } finally {
+    api.disableNetworkEmulation();
+  }
+}
+
+async function readHistoryRun(window: BrowserWindow, runId: string, expected: string, select = true) {
+  const result = await window.webContents.executeJavaScript(`(async () => {
+    const row = document.querySelector('button[data-history-run-id="${runId}"]');
+    if (!row) return { status: 'history_item_missing' };
+    if (${select}) row.click();
+    const deadline = performance.now() + 95000;
+    let runState;
+    while (performance.now() < deadline) {
+      const detail = document.querySelector('[data-run-state][data-run-id="${runId}"]');
+      if (detail) {
+        runState = detail.dataset.runState;
+        if (runState === 'succeeded') {
+          return { status: runState, runState, replyMatched: detail.querySelector('.workbench-reply p')?.textContent === ${JSON.stringify(expected)} };
+        }
+        if (runState === 'failed' || runState === 'cancelled') return { status: runState, runState };
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return { status: 'timeout', runState };
+  })()`, true) as DialogueResult;
+  if (result.status !== 'succeeded' || !result.replyMatched) throw dialogueError({ ...result, runId });
+  return { runId, state: 'succeeded', replyMatched: true };
 }

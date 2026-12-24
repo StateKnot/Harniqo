@@ -1,0 +1,53 @@
+{
+  "task": "M1-02",
+  "related": [
+    "M2-07",
+    "M7-03"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-23",
+  "source": "bf5e54748351e2520315c37b7b954b08b27ea951",
+  "parent_status": "IMPLEMENTED",
+  "case": "按原任务恢复输入和产物",
+  "result": "PASS",
+  "environment": "本机 macOS arm64、Docker Linux amd64、Node 24.22.1、Python 3.12。独立临时项目，回环 HTTP 对象服务与 HTTPS 工作台，合成用户和文件，受控 Hermes 执行器。无真实模型调用。",
+  "images": {
+    "postgres": {
+      "manifest": "sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+      "config": "sha256:7296f210ae81031ec955dbad9a67a84fe958572a2153b8d0826a647522904dc1"
+    },
+    "seaweed": {
+      "manifest": "sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485",
+      "config": "sha256:b39b5647985c72a7186fdefacffd024f7f2f5b3d94bcbff6a49cd0895fab3886"
+    }
+  },
+  "origin": "Docker 直接拉取未完成。通过公共缓存按 bundle.py 锁定摘要逐层校验 OCI，导入后按本机仓库名和相同平台清单摘要运行。PostgreSQL 平台清单由锁定的多架构索引选出。",
+  "procedure": "deploy/private/test_file_recovery.py · deploy/private/recovery.md",
+  "checks": [
+    "工作台上传、冻结、下发，真实对象服务接收产物后扣留回执。强制中断 Worker 并注入发布事务回滚，恢复后同一尝试成功，产物 PUT 请求仅一次。原账号可下载，撤销共享后其他账号不可读。",
+    "业务进程退出后冷备 SeaweedFS 卷，使用 pg_basebackup 和 pg_verifybackup 采集 PostgreSQL，删除临时源服务与源卷。新卷分别恢复数据库与对象，沿用同一批临时配置。",
+    "维护角色逐条核对发布引用，普通角色不能全量扫描。通过控制面数据访问层检查原任务、文件 ID、产物 ID、输入快照和执行尝试，按权限读回对象并比对 SHA256、长度和原始内容，另一账号读取两者均为 NOT_FOUND。"
+  ],
+  "restored": {
+    "scope": "restored file task",
+    "scan": {
+      "inputs": 1,
+      "artifacts": 1,
+      "bytes": "68"
+    },
+    "snapshot": true,
+    "attempt": true,
+    "otherPrincipalDenied": true,
+    "maintenanceRoleRequired": true,
+    "bytesMatched": true
+  },
+  "private_report_sha256": {
+    "m102-paired-1.log": "76fdf1551fa8530d9a6217cde20d9f6d1e83b42f1d71a4210e971d248c30dcc8",
+    "m102-paired-types-final.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m102-oci-resume.log": "0bffb35927f03b6b9497b8c7b4f0127fa680468cb39eb9d1872f8f17a9ee4ee7"
+  },
+  "remaining": [
+    "指定服务器与安装版的真实 Harness 工作区和 VM 隔离。恢复后未通过安装版界面下载。",
+    "独立备份介质、站点身份与密钥恢复、全站切换、实际 RPO/RTO 及 AC-24。"
+  ]
+}

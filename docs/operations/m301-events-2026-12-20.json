@@ -1,0 +1,23 @@
+{
+  "task": "M3-01",
+  "source": "f2bc656c145604032c840b5a034e57910095d81b",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "打开运行详情中的「执行时间线与事件日志」可定位最新或最早留存页，查看状态、工具结果、耗时和事件字段。每页至多四条，正文只显示字符数，授权信息和工具参数不传入日志视图。历史过期和撤权分别提示。",
+  "checks": [
+    "macOS arm64 开发检查通过。PostgreSQL 17 工作台 API 验证保留边界，主进程 35 项回归覆盖缺号、重复、越权和过滤。",
+    "283 个契约样例、15 个状态转换及控制面、桌面、预加载类型检查通过。隐藏 Electron 验证分页、过期及撤权。未连接真实模型。"
+  ],
+  "private_report_sha256": {
+    "m301-events-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m301-events-main.log": "4363422289325ec658e98cb64a2733a5911488596c324ec4363c6f74d60d6587",
+    "m301-events-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m301-events-renderer.log": "166d9aece2c8a1daaa90a1eb36e15ad34ee405a2a6c3fbab72b87c4e87a09d27",
+    "m301-events-contracts.json": "0b110a3b89be1488a5c4ed7a06e2f1bce5d337603a82fff48995ab3b24f10958",
+    "m201-supervisor-http/route-m301-events.json": "18936e684117095d1993e2af875430b66423761b1841e542a9ac787b5602971d"
+  },
+  "remaining": [
+    "当前展示平台持久化事件的筛选字段。Hermes 原生工具开始、执行中状态、子任务及获准的原始记录入口待接通。",
+    "三端安装版、真实长日志、乱序与断线恢复仍待集中验收。"
+  ]
+}

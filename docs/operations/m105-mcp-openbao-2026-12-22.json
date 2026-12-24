@@ -1,0 +1,29 @@
+{
+  "task": "M1-05",
+  "source": "c1663825588343e9afa962790c894d7dd63b1eea",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[服务型 MCP 凭据](../../deploy/private/README.md#服务型-mcp-凭据)可按版本导入、绑定与解绑。安装检查与任务执行通过各自证书获取单次 OpenBao 授权，旧明文配置必须迁移。宿主拦截响应中的凭据原文，模型连接检查在读取凭据前复核权限。",
+  "checks": [
+    "11 隔离 OpenBao 通过服务凭据导入、证书与版本隔离、路由变更拒绝、旧版解绑和成员权限隔离。Mac 传输 24 项、模型凭据 2 项通过。",
+    "11 的隔离 Docker 使用合成凭据及源码树 59616a307cc6940a62a395ce3cdd8ad83b5819d0。Mac Node 24.22.1 控制面和出口类型检查通过。先复现响应回显再用本机 TLS 夹具验证头、跨块错误正文被拦截且正常流式输出保留。后续的模型连接检查先复现拒绝授权后仍读文件，再确认撤权和取消时均不读凭据。",
+    "11 回收测试容器、网络、卷及两个空闲源码副本。源码副本清理前后可用字节增加 52613120。Mac 保留复用的 .state/qualification 与 .state/toolchains，未清理共享缓存。"
+  ],
+  "private_report_sha256": {
+    "m105-bao-control-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m105-bao-egress-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m105-bao-transport.log": "9a67951d2893ec4fc1c0ca74aea12b80ada3d2038a902c7f564ce7ac7cd85ea8",
+    "m105-bao-gateway.log": "1b810e58a921e1812f105624fef9504a609bd0b092732fa2753cf48060f51f19",
+    "m105-bao-gateway-final.log": "226be188eb0fd4ab64e8a1350bb34f9a807c72dbfa702338eb7289762291ac6f",
+    "m105-bao-reflection-before.log": "ee4307ea93c0aa5b95bd6e1ab0d0e3f090d47ad87fc4902e9735a7410a23e27c",
+    "m105-bao-types.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m105-bao-transport-shield.log": "2e6c81109b1ec5916391a5fedf8d33ab8b0ea910aef9aff3149f8fdbe9e2bd79",
+    "m105-bao-cleanup.log": "10a56867da9e11a28d4119bf5392b13a3b56edba6eff03f9e1cd79ee10256216",
+    "m105-bao-check-before.log": "e8cde6d271efa947e78ae59ec6fcbc88b977cdf0588cc14d540bdd5b2a3ce79d",
+    "m105-bao-check-final.log": "f706cfe878d33150ba0692aaf72f2adda8ac7a56579b8599311ed156b16af6b7"
+  },
+  "remaining": [
+    "原文字节拦截不覆盖上游变换后的凭据。继续专用 Harness 直接凭据模式的输出和导出处理。",
+    "待集中执行安装版、真实 MCP/模型、线上凭据轮换撤销与全链路日志和导出检查。未迁移运行中环境。OpenBao 解绑后仍需在上游作废旧令牌。"
+  ]
+}

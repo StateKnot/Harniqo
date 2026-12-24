@@ -1,5 +1,13 @@
+import { platformBuild } from './platform-fixture';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import type { RuntimeRelease } from '../src/shared/interface';
+import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -12,6 +20,206 @@ const run = '4cc7534d-9121-4765-9ce7-c080e4e77112';
 const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
+
+test('comparison saves only a matching same-project preview and verifies the returned snapshot',async()=>{
+  const draft={mode:'configuration' as const,prompt:'test',session_ids:[firstSession,otherSession],
+    input_snapshot_id:null,concurrency:1,require_approval:false};
+  const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
+  const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
+  const preset=comparisonPreset(plan,run,revision);
+  const report:import('@harniqo/client/runtime').ComparisonReport={
+    format:'harniqo.comparison.v1',report_id:revision,created_at:saved.created_at,organization_id:org,project_id:project,
+    comparison_id:run,snapshot_sha256:plan.snapshot_sha256,input_sha256:plan.input_sha256,origin:null,
+    items:plan.candidates.map((c,i)=>({root_id:c.session_id,deployment_id:c.deployment_id,
+      deployment_revision_id:c.deployment_revision_id,configuration_sha256:c.configuration_sha256,release_id:c.release_id,
+      harness:c.harness,integration_mode:c.integration_mode,state:i?'pending':'running',run_id:i?null:key,attempt_id:null,
+      output_sha256:null,artifact_count:0,artifacts_sha256:null,choices:0,notes:0,metrics:null})),
+  };
+  const posted:unknown[]=[];
+  let delegated=false;
+  let canReadFiles=true;
+  let reports=0;
+  let corrupt=false;
+  const transport:typeof fetch=async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/deployments') return Response.json({deployments:plan.candidates.map(c=>({
+      id:c.deployment_id,name:c.name,harness:c.harness,organization_id:org,project_id:project,session_id:c.session_id,
+      configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+    }))});
+    if(p==='/v1/workbench/comparisons') return Response.json({items:[{
+      organization_id:org,project_id:project,id:run,created_at:saved.created_at,prompt_preview:draft.prompt,candidates:2,
+    }],next_cursor:null});
+    if(p===path+'/'+run+'/report') {
+      reports++;
+      return Response.json(corrupt?{...report,prompt:'must not be written'}:report);
+    }
+    if(p===path.replace('/comparisons','/comparison-presets')) return Response.json(init?.method==='POST'?preset:
+      {items:[preset],next_cursor:null,can_publish:true,can_submit:true});
+    if(p===path+'/'+run+'/reviews') {
+      if(init?.method==='POST'){
+        const review=JSON.parse(String(init.body));
+        return Response.json({id:revision,created_at:saved.created_at,author_id:org,comparison_id:run,
+          review:corrupt?{...review,reason:'different'}:review});
+      }
+      return Response.json(comparisonAnalysis(plan,run,corrupt?revision:key,null));
+    }
+    if(p===path.replace('/comparisons','/runs/'+key+'/artifacts')) {
+      if(!canReadFiles) return new Response(null,{status:403});
+      return Response.json({artifacts:[{id:key,scope:{organization_id:org,project_id:project},state:'ready',
+        owner:{kind:'agent_attempt',run_id:key,attempt_id:revision},display_name:'report.txt',published_at:saved.created_at,
+        file:{file_object_id:revision,sha256:plan.input_sha256,size_bytes:12,media_type:'text/plain'}}]});
+    }
+    if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
+    if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
+    if(p===path+'/'+run+'/execution') {
+      if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
+      return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:!delegated,
+        ...(delegated?{can_delegate_stop:true}:{}),
+        items:draft.session_ids.map((root_id,i)=>({root_id,issue:null,session_id:i?(corrupt?revision:null):revision,
+          attempt_id:null,run_id:i?null:key,state:i?'pending':'running'}))});
+    }
+    if(p===path+'/'+run) return Response.json(saved);
+    assert.equal(p,path);
+    const submission=JSON.parse(String(init?.body));
+    posted.push(submission);
+    if(submission.origin) return Response.json({...saved,id:key,origin:corrupt?null:submission.origin});
+    return Response.json(corrupt?{...saved,plan:{...plan,initial_memory:'inherited'}}:saved);
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.list()).ok,true);
+  const preview={action:'preview',draft,handles:[]};
+  const save={action:'save',digest:plan.snapshot_sha256,key};
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal((await client.comparison(deployment,{...save,digest:'f'.repeat(64)})).ok,false);
+  assert.equal((await client.comparison(run,save)).ok,false);
+  assert.deepEqual(await client.comparison(deployment,save),{ok:true,comparison:saved});
+  assert.deepEqual(posted,[{draft,snapshot_sha256:plan.snapshot_sha256}]);
+  assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:true,comparison:saved});
+  const command={action:'command',id:run,key,body:{action:'start',snapshot_sha256:plan.snapshot_sha256}};
+  assert.equal((await client.comparison(deployment,{...command,id:org})).ok,false);
+  assert.equal((await client.comparison(deployment,{...command,body:{...command.body,action:'cancel',root_id:org}})).ok,false);
+  assert.equal((await client.comparison(deployment,command)).ok,true);
+  assert.deepEqual(posted.slice(1),[command.body]);
+  assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
+  const detail={action:'result',id:run,runId:key,before:null};
+  const analysis={action:'analysis',id:run,cursor:null};
+  const body={root_id:firstSession,run_id:key,snapshot_sha256:plan.snapshot_sha256,
+    task_scope:'period report',reason:'accurate',kind:'note'};
+  const note={action:'review',id:run,key,body};
+  assert.equal((await client.comparison(deployment,note)).ok,false);
+  assert.equal((await client.comparison(deployment,analysis)).ok,true);
+  assert.equal((await client.comparison(deployment,{...note,body:{...body,kind:'choice'}})).ok,false);
+  assert.equal((await client.comparison(deployment,{...note,body:{...body,root_id:otherSession}})).ok,false);
+  assert.equal((await client.comparison(deployment,note)).ok,true);
+  assert.equal((await client.comparison(deployment,detail)).ok,true);
+  assert.equal((await client.comparison(deployment,{...detail,runId:revision})).ok,false);
+  assert.equal((await client.comparison(deployment,{...detail,before:3})).ok,false);
+  const viewer=new DesktopWorkbench(origin,'fixture-reader',Date.now()+60_000,transport,build);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,false);
+  assert.equal((await viewer.comparison('',{action:'directory',cursor:null})).ok,true);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,true);
+  assert.equal((await viewer.comparison('',detail)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
+  assert.equal((await viewer.artifacts(key)).ok,false);
+  assert.equal((await viewer.comparison('',detail)).ok,true);
+  const files=await viewer.artifacts(key);
+  assert.ok(files.ok && files.artifacts[0]?.name==='report.txt' && files.artifacts[0].runId===key);
+  canReadFiles=false;
+  assert.deepEqual(await viewer.artifacts(key),{ok:false,error:'access_denied'});
+  delegated=true;
+  const shared=await viewer.comparison('',{action:'progress',id:run});
+  assert.ok(shared.ok && 'progress' in shared && shared.progress.can_delegate_stop && !shared.progress.can_control);
+  const cancel={action:'cancel',snapshot_sha256:plan.snapshot_sha256,root_id:otherSession,administrator_reason:'maintenance'};
+  assert.equal((await viewer.comparison('',{...command,body:{...command.body,administrator_reason:'maintenance'}})).ok,false);
+  assert.equal((await viewer.comparison('',{...command,body:cancel})).ok,true);
+  assert.deepEqual(posted.at(-1),cancel);
+  delegated=false;
+  await viewer.comparison('',{action:'progress',id:run});
+  assert.equal((await viewer.comparison('',preview)).ok,false);
+  const publish={action:'publish',id:run,key,rootId:otherSession,name:preset.source.name,previousId:null};
+  assert.equal((await viewer.comparison('',publish)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'presets',id:run,cursor:null})).ok,true);
+  assert.deepEqual(await viewer.comparison('',publish),{ok:true,published:preset});
+  const download={action:'export',id:run};
+  assert.deepEqual(await viewer.comparison('',download,async()=>undefined),{ok:true,exported:false});
+  assert.equal(reports,0);
+  const tmp=mkdtempSync(resolve(tmpdir(),'harniqo-report-'));
+  try {
+    const output=resolve(tmp,'report.json');
+    assert.deepEqual(await viewer.comparison('',download,async()=>output),{ok:true,exported:true});
+    assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),report);
+    corrupt=true;
+    assert.equal((await viewer.comparison('',download,async()=>resolve(tmp,'unsafe.json'))).ok,false);
+    assert.throws(()=>readFileSync(resolve(tmp,'unsafe.json')),{code:'ENOENT'});
+    corrupt=false;
+  } finally {rmSync(tmp,{recursive:true,force:true});}
+  const derive={action:'derive',kind:'copy',id:run,key,digest:plan.snapshot_sha256};
+  assert.equal((await viewer.comparison('',derive)).ok,false);
+  assert.equal((await viewer.comparison('',{action:'copyPreview',id:run,prompt:draft.prompt,concurrency:1})).ok,true);
+  corrupt=true;
+  assert.equal((await viewer.comparison('',derive)).ok,false);
+  corrupt=false;
+  const source={comparison_id:run,snapshot_sha256:plan.snapshot_sha256};
+  assert.deepEqual(await viewer.comparison('',derive),{ok:true,comparison:{...saved,id:key,origin:{...source,kind:'copy'}}});
+  assert.equal((await viewer.comparison('',{...derive,kind:'rerun'})).ok,false);
+  assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,true);
+  assert.equal((await viewer.comparison('',{action:'progress',id:run})).ok,true);
+  assert.deepEqual(await viewer.comparison('',{...derive,kind:'rerun'}),
+    {ok:true,comparison:{...saved,id:key,origin:{...source,kind:'rerun'}}});
+  const pinned={...preview,presetId:revision};
+  assert.equal((await viewer.list()).ok,true);
+  assert.equal((await viewer.comparison(deployment,pinned)).ok,false);
+  assert.equal((await viewer.comparison(deployment,{action:'presets',cursor:null})).ok,true);
+  assert.equal((await viewer.comparison(deployment,pinned)).ok,true);
+  assert.equal((await viewer.comparison(deployment,save)).ok,false);
+  assert.deepEqual(await viewer.comparison(deployment,{...save,presetId:revision}),
+    {ok:true,comparison:{...saved,id:key,origin:{...source,kind:'preset',preset_id:revision}}});
+  corrupt=true;
+  assert.equal((await client.comparison(deployment,note)).ok,false);
+  assert.equal((await client.comparison(deployment,analysis)).ok,false);
+  assert.equal((await client.comparison(deployment,detail)).ok,false);
+  assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,false);
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  assert.equal((await client.comparison(deployment,preview)).ok,false);
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+});
+
+test('runtime catalog binds capabilities to evidence, target revision and the submitted command',async()=>{
+  const cases=JSON.parse(readFileSync(resolve(__dirname,'../../../../packages/contracts/fixtures/cases.json'),'utf8')).cases;
+  const release:RuntimeRelease=cases.find((c:{id:string})=>c.id==='valid-RuntimeRelease').instance;
+  const details={deployment_revision_id:revision,required_capabilities:['new_session'],missing:[],release};
+  let posts=0;
+  const transport:typeof fetch=async(input,init)=>{
+    const path=new URL(String(input)).pathname;
+    if (path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
+    if (path==='/v1/workbench/harness-releases') return Response.json({releases:[release],next_cursor:null,configuration_schema_json:'{}'});
+    const session='/v1/organizations/'+org+'/projects/'+project+'/sessions/'+firstSession;
+    if (path===session+'/capabilities') return Response.json(details);
+    assert.equal(path,session+'/runs');
+    assert.deepEqual(JSON.parse(String(init?.body)).required_capabilities,['new_session','tool_approval']);
+    posts++;
+    return Response.json({run_id:run,initial_state:'accepted'},{status:202});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.list()).ok,true);
+  assert.deepEqual(await client.runtimeReleases(undefined),{ok:true,releases:[release],schema:'{}',nextCursor:null});
+  assert.deepEqual(await client.sessionCapabilities(deployment,firstSession),{ok:true,capabilities:details});
+  details.deployment_revision_id=otherSession;
+  assert.deepEqual(await client.sessionCapabilities(deployment,firstSession),{ok:false,error:'invalid_workbench_response'});
+  release.features.new_session.evidence_ids=[otherSession];
+  assert.deepEqual(await client.runtimeReleases(undefined),{ok:false,error:'invalid_workbench_response'});
+  assert.equal((await client.start(deployment,'test',key,[],firstSession,false,['tool_approval','new_session'])).ok,true);
+  assert.deepEqual(await client.start(deployment,'test',key,[],firstSession,false,['new_session']),{ok:false,error:'idempotency_conflict'});
+  assert.equal(posts,1);
+});
 
 test('an ambiguous submit looks up its original receipt after refresh and reads the persisted reply', async () => {
   let session = firstSession;
@@ -30,7 +238,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
       case '/v1/handshakes':
         assert.equal(init?.method, 'POST');
         return Response.json({ platform_id: org, platform_epoch: revision,
-          selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+          ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
       case '/v1/workbench/deployments':
         return Response.json({ deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes',
           organization_id: org, project_id: project, session_id: session, configuration_revision_id: revision,
@@ -46,7 +254,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
         assert.equal(new Headers(init?.headers).get('idempotency-key'), key);
         return Response.json({ run_id: run, initial_state: 'accepted' });
       case runPath:
-        return Response.json({ last_seq: 3, run: { id: run, state: 'succeeded', session_id: firstSession,
+        return Response.json({ last_seq: 3, run: { id: run, revision: 6, state: 'succeeded', session_id: firstSession,
           scope: { organization_id: org, project_id: project }, deployment_revision_id: revision } });
       case runPath + '/events':
         assert.equal(target.searchParams.get('after'), '0');
@@ -59,15 +267,19 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
     }
   };
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes' }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project }] });
   assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), { ok: false, error: 'business_unavailable' });
   session = otherSession;
   assert.equal((await workspace.list()).ok, true);
-  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), {
+  assert.deepEqual(await workspace.start(deployment, 'stale', crypto.randomUUID(), [], firstSession),
+    {ok:false,error:'deployment_changed'});
+  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key, [], otherSession),
+    {ok:false,error:'idempotency_conflict'});
+  assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key, [], firstSession), {
     ok: true, run: { id: run, deploymentId: deployment, state: 'accepted' },
   });
   assert.deepEqual(await workspace.read(run), {
-    ok: true, run: { id: run, deploymentId: deployment, state: 'succeeded', reply: 'Hermes reply' },
+    ok: true, run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', reply: 'Hermes reply' },
   });
   assert.equal(posts, 1);
   assert.equal(lookups, 1);
@@ -80,4 +292,1598 @@ test('business access tokens are never used on an HTTP origin or after sign-out'
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
   workspace.close();
   assert.deepEqual(await workspace.list(), { ok: false, error: 'sign_in_required' });
+});
+
+test('a fresh desktop reads authorized history and resumes a reply from its last validated page', async () => {
+  const projectPath = `/v1/organizations/${org}/projects/${project}`;
+  const sessionPath = `${projectPath}/sessions/${firstSession}`;
+  const historicRevision = 'cc59f53d-1d9e-4f8a-ad26-26e7e19ac30a';
+  const offsets: string[] = [];
+  let drop = true;
+  const transport: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    assert.equal(init?.method, undefined, 'history must not submit a command');
+    switch (url.pathname) {
+      case '/v1/workbench/deployments':
+        assert.equal(url.searchParams.get('include_history'), 'true');
+        return Response.json({ deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes',
+          organization_id: org, project_id: project, session_id: firstSession, configuration_revision_id: revision,
+          deployment_revision_id: revision, input_snapshot_id: revision, budget_policy_id: revision, can_submit: false, has_previous_sessions: true }] });
+      case `${sessionPath}/runs`:
+        assert.equal(url.searchParams.get('include_deployment_history'), 'true');
+        return Response.json({ runs: [{ id: run, state: 'succeeded', accepted_at: '2026-11-25T08:39:33.643Z',
+          session_id: otherSession, deployment_revision_id: historicRevision, prompt_preview: 'Original instruction' }], next_cursor: null });
+      case `${projectPath}/runs/${run}`:
+        assert.equal(url.searchParams.get('include_prompt'), 'true');
+        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: otherSession, configuration_revision_id: key, configuration_sha256: 'c'.repeat(64),
+          scope: { organization_id: org, project_id: project }, deployment_revision_id: historicRevision } });
+      case `${projectPath}/runs/${run}/events`: {
+        const after = url.searchParams.get('after')!;
+        offsets.push(after);
+        if (after === '4' && drop) { drop = false; throw new TypeError('connection lost before next page'); }
+        const events = after === '0' ? [{ seq: 1 }, { seq: 2 }, { seq: 3 },
+          { seq: 4, source: { run_id: run, type: 'text.delta', payload: { text: 'original ' } } }] :
+          [{ seq: 5, source: { run_id: run, type: 'text.delta', payload: { text: 'reply' } } }];
+        return Response.json({ run_id: run, next_after: events.at(-1)!.seq, has_more: after === '0',
+          events: events.map(event => ({ ...event, run_id: run })) });
+      }
+      default: assert.fail('unexpected business route');
+    }
+  };
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
+  assert.deepEqual(await workspace.read(run), { ok: false, error: 'invalid_workbench_input' });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project, canSubmit: false }] });
+  assert.deepEqual(await workspace.history(deployment, undefined), { ok: true,
+    runs: [{ id: run, sessionId:otherSession, state: 'succeeded', acceptedAt: '2026-11-25T08:39:33.643Z', promptPreview: 'Original instruction' }], nextCursor: null });
+  assert.deepEqual(await workspace.start(deployment, 'unexpected', key), { ok: false, error: 'deployment_changed' });
+  assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
+  assert.deepEqual(await workspace.read(run), { ok: true,
+    run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply',
+      configuration: {revisionId: key, deploymentRevisionId: historicRevision, sha256: 'c'.repeat(64)} } });
+  assert.deepEqual(offsets, ['0', '4', '4']);
+});
+
+function completedSnapshot(last = 5, runRevision = 6) {
+  return { prompt: 'Original instruction', last_seq: last, run: { id: run, revision: runRevision,
+    state: 'succeeded', session_id: firstSession, scope: { organization_id: org, project_id: project },
+    deployment_revision_id: revision } };
+}
+
+async function replyRecoveryFixture(options: {
+  last?: number;
+  expiredAfter?: number;
+  removed?: () => boolean;
+  singleEventPages?: boolean;
+  expiredResponse?: () => Response;
+  outputResponse?: () => Response;
+}) {
+  const last = options.last ?? 5;
+  const calls = { output: 0, events: [] as number[] };
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
+    assert.ok(init?.signal);
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    assert.equal(init?.method, undefined, 'recovery is read-only');
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_submit: false,
+    }] });
+    if (url.pathname.endsWith(`/sessions/${firstSession}/runs`)) return Response.json({ runs: [{
+      id: run, state: 'succeeded', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revision,
+      prompt_preview: 'Original instruction',
+    }], next_cursor: null });
+    if (url.pathname.endsWith(`/runs/${run}`)) {
+      assert.equal(url.searchParams.get('include_prompt'), 'true');
+      if(options.removed?.()) return Response.json({...completedSnapshot(last,7),history_removed:true,
+        prompt:'〔运行历史已清理〕',events_pruned_through:last});
+      if (url.searchParams.get('include_output') !== 'true') return Response.json(completedSnapshot(last));
+      calls.output++;
+      assert.equal(calls.output, 1, 'one read must never loop through output snapshots');
+      return options.outputResponse?.() ?? Response.json({ ...completedSnapshot(last, 7),
+        output: { text: 'original complete reply', through_seq: last } });
+    }
+    assert.ok(url.pathname.endsWith(`/runs/${run}/events`));
+    const after = Number(url.searchParams.get('after'));
+    calls.events.push(after);
+    if (after === (options.expiredAfter ?? 0)) return options.expiredResponse?.()
+      ?? Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'after_reconciliation' }, { status: 410 });
+    const count = options.singleEventPages ? 1 : Math.min(4, last - after);
+    const next = after + count;
+    return Response.json({ run_id: run, next_after: next, has_more: next < last,
+      events: Array.from({ length: count }, (_, i) => ({ run_id: run, seq: after + i + 1,
+        ...(i === count - 1 ? { source: { run_id: run, type: 'text.delta', payload: { text: 'original ' } } } : {}),
+      })) });
+  }, build);
+  assert.equal((await workspace.list()).ok, true);
+  assert.equal((await workspace.history(deployment, undefined)).ok, true);
+  return { workspace, calls };
+}
+
+test('history removal discards cached replies and ignores late stale snapshots',async()=>{
+  let removed=false;
+  const {workspace,calls}=await replyRecoveryFixture({removed:()=>removed});
+  const before=await workspace.read(run);
+  assert.ok(before.ok&&before.run.reply==='original complete reply');
+  for(const flag of [true,false]) {
+    removed=flag;
+    const after=await workspace.read(run);
+    assert.ok(after.ok&&after.run.historyRemoved&&!after.run.reply&&!after.run.recovery);
+    assert.equal(after.run.prompt,'〔运行历史已清理〕');
+    if(removed) assert.deepEqual(await workspace.follow(run,crypto.randomUUID()),after);
+  }
+  assert.deepEqual(calls,{output:1,events:[0]});
+  workspace.close();
+});
+
+test('expired history replaces partial text with one complete snapshot and caches the recovered cursor', async () => {
+  for (const expiredAfter of [0, 4]) {
+    const { workspace, calls } = await replyRecoveryFixture({ expiredAfter });
+    const expected = { ok: true, run: { id: run, deploymentId: deployment, revision: 7, state: 'succeeded',
+      prompt: 'Original instruction', reply: 'original complete reply' } };
+    assert.deepEqual(await workspace.read(run), expected);
+    assert.deepEqual(await workspace.read(run), expected, 'repeated reads must not append cached text again');
+    assert.deepEqual(calls, { output: 1, events: expiredAfter === 0 ? [0] : [0, 4] });
+    workspace.close();
+  }
+});
+
+test('recovery rejects missing projections and mismatched snapshot identity, revision or cursor without retrying', async t => {
+  const good = () => ({ ...completedSnapshot(), output: { text: 'reply', through_seq: 5 } });
+  const invalid: [string, () => unknown][] = [
+    ['missing output', () => completedSnapshot()],
+    ['wrong organization', () => { const value = good(); value.run.scope.organization_id = project; return value; }],
+    ['wrong project', () => { const value = good(); value.run.scope.project_id = org; return value; }],
+    ['wrong session', () => { const value = good(); value.run.session_id = otherSession; return value; }],
+    ['wrong deployment revision', () => { const value = good(); value.run.deployment_revision_id = key; return value; }],
+    ['wrong Run', () => { const value = good(); value.run.id = key; return value; }],
+    ['nonterminal Run', () => { const value = good(); value.run.state = 'running'; return value; }],
+    ['revision regression', () => { const value = good(); value.run.revision = 5; return value; }],
+    ['cursor regression', () => { const value = good(); value.last_seq = value.output.through_seq = 4; return value; }],
+    ['unsafe cursor', () => { const value = good(); value.last_seq = value.output.through_seq = Number.MAX_SAFE_INTEGER + 1; return value; }],
+    ['output cursor mismatch', () => { const value = good(); value.output.through_seq = 4; return value; }],
+    ['oversize output', () => { const value = good(); value.output.text = 'a'.repeat(256 * 1024 + 1); return value; }],
+  ];
+  for (const [name, value] of invalid) await t.test(name, async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ outputResponse: () => Response.json(value()) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'invalid_workbench_response' });
+    assert.deepEqual(calls, { output: 1, events: [0] });
+    workspace.close();
+  });
+  await t.test('read authorization revoked', async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ outputResponse: () => new Response(null, { status: 403 }) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'access_denied' });
+    assert.deepEqual(calls, { output: 1, events: [0] });
+    workspace.close();
+  });
+  await t.test('an unrelated 410 does not trigger reconciliation', async () => {
+    const { workspace, calls } = await replyRecoveryFixture({ expiredResponse: () =>
+      Response.json({ code: 'CURSOR_EXPIRED', retry_class: 'automatic' }, { status: 410 }) });
+    assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
+    assert.deepEqual(calls, { output: 0, events: [0] });
+    workspace.close();
+  });
+});
+
+test('large history and short event pages use a bounded snapshot recovery', async () => {
+  const large = await replyRecoveryFixture({ last: 1_000_000 });
+  const result = await large.workspace.read(run);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.run.reply, 'original complete reply');
+  assert.deepEqual(large.calls, { output: 1, events: [] });
+  assert.deepEqual(await large.workspace.read(run), result);
+  large.workspace.close();
+
+  const paged = await replyRecoveryFixture({ last: 300, expiredAfter: -1, singleEventPages: true });
+  const pagedResult = await paged.workspace.read(run);
+  assert.equal(pagedResult.ok, true);
+  if (pagedResult.ok) assert.equal(pagedResult.run.reply, 'original complete reply');
+  assert.equal(paged.calls.events.length, 256);
+  assert.equal(paged.calls.output, 1);
+  paged.workspace.close();
+});
+
+
+test('stopping a restored run retries the original command after a lost receipt without submitting a new run', async () => {
+  const projectPath = `/v1/organizations/${org}/projects/${project}`;
+  const runPath = `${projectPath}/runs/${run}`;
+  const sent: { key: string | null; body: unknown }[] = [];
+  let canStop = true;
+  let drop = true;
+  let runRevision = 4;
+  let receiptState = 'stopping';
+  let confirmed = false;
+  const transport: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, origin);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-token');
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_submit: false, can_stop: canStop,
+    }] });
+    if (url.pathname === `${projectPath}/sessions/${firstSession}/runs`) {
+      assert.notEqual(init?.method, 'POST', 'recovering a stop never submits a new Run');
+      return Response.json({ runs: [{ id: run, state: 'running', accepted_at: '2026-12-10T00:00:00Z',
+        deployment_revision_id: revision, prompt_preview: 'already running' }], next_cursor: null });
+    }
+    if (url.pathname === runPath) return Response.json({ run: { id: run, revision: runRevision,
+      state: 'running', session_id: firstSession, scope: { organization_id: org, project_id: project },
+      deployment_revision_id: revision } });
+    if (url.pathname === `${runPath}/stop`) {
+      assert.equal(init?.method, 'POST');
+      sent.push({ key: new Headers(init?.headers).get('idempotency-key'), body: JSON.parse(String(init?.body)) });
+      if (drop) { drop = false; throw new TypeError('receipt lost after acceptance'); }
+      return Response.json({ run_id: run, command_id: key, state: receiptState, stop_confirmed: confirmed }, { status: 202 });
+    }
+    assert.fail('unexpected business route');
+  };
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
+  assert.equal((await workspace.list()).ok, true);
+  assert.equal((await workspace.history(deployment, undefined)).ok, true);
+  assert.equal((await workspace.read(run)).ok, true);
+  assert.deepEqual(await workspace.stop(run, 4, key), { ok: false, error: 'business_unavailable' });
+  runRevision = 5;
+  assert.equal((await workspace.read(run)).ok, true);
+  assert.deepEqual(await workspace.stop(run, 5, key), { ok: false, error: 'idempotency_conflict' });
+  assert.deepEqual(await workspace.stop(run, 4, key), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'stopping', stopConfirmed: false } });
+  assert.deepEqual(sent, [1, 2].map(() => ({ key, body: { reason: 'user_requested', expected_run_revision: 4 } })));
+  const nextKey = 'another-stop-command-0001';
+  receiptState = 'cancelled';
+  assert.deepEqual(await workspace.stop(run, 5, nextKey), { ok: false, error: 'invalid_workbench_response' },
+    'a cancelled response requires actual stop confirmation');
+  confirmed = true;
+  assert.deepEqual(await workspace.stop(run, 5, nextKey), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'cancelled', stopConfirmed: true } });
+  canStop = false;
+  assert.equal((await workspace.list()).ok, true);
+  const attempts = sent.length;
+  assert.deepEqual(await workspace.stop(run, 5, 'denied-stop-command-0001'), { ok: false, error: 'access_denied' });
+  assert.equal(sent.length, attempts, 'read-only users do not send stop commands');
+  workspace.close();
+  assert.deepEqual(await workspace.stop(run, 5, key), { ok: false, error: 'sign_in_required' });
+});
+
+test('a stale stop revision requires a refreshed snapshot and a new explicit command', async () => {
+  const projectPath = `/v1/organizations/${org}/projects/${project}`;
+  const runPath = `${projectPath}/runs/${run}`;
+  let currentRevision = 8;
+  let rejectsRevision = true;
+  const requests: unknown[] = [];
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({ deployments: [{
+      id: deployment, name: 'Hermes', harness: 'hermes', organization_id: org, project_id: project,
+      session_id: firstSession, configuration_revision_id: revision, deployment_revision_id: revision,
+      input_snapshot_id: revision, budget_policy_id: revision, can_stop: true,
+    }] });
+    if (url.pathname.endsWith(`/sessions/${firstSession}/runs`)) return Response.json({ runs: [{
+      id: run, state: 'running', accepted_at: '2026-12-10T00:00:00Z', deployment_revision_id: revision,
+      prompt_preview: 'running',
+    }], next_cursor: null });
+    if (url.pathname === runPath) return Response.json({ run: { id: run, revision: currentRevision,
+      state: 'running', session_id: firstSession, scope: { organization_id: org, project_id: project },
+      deployment_revision_id: revision } });
+    assert.equal(url.pathname, `${runPath}/stop`);
+    requests.push(JSON.parse(String(init?.body)));
+    if (rejectsRevision) return Response.json({ code: 'VALIDATION_FAILED' }, { status: 400 });
+    return Response.json({ run_id: run, command_id: key, state: 'reconciling', stop_confirmed: false }, { status: 202 });
+  }, build);
+  await workspace.list();
+  await workspace.history(deployment, undefined);
+  await workspace.read(run);
+  assert.deepEqual(await workspace.stop(run, 8, key), { ok: false, error: 'stop_revision_changed' });
+  currentRevision = 9;
+  rejectsRevision = false;
+  await workspace.read(run);
+  assert.deepEqual(await workspace.stop(run, 9, 'new-stop-command-0002'), { ok: true,
+    receipt: { runId: run, commandId: key, state: 'reconciling', stopConfirmed: false } });
+  assert.deepEqual(requests, [{ reason: 'user_requested', expected_run_revision: 8 },
+    { reason: 'user_requested', expected_run_revision: 9 }]);
+});
+
+test('a branch keeps its own session across catalog refresh and only submits the selected snapshot explicitly', async () => {
+  const scope = '/v1/organizations/'+org+'/projects/'+project;
+  const root = { id:deployment, name:'Hermes', harness:'hermes', organization_id:org, project_id:project,
+    session_id:firstSession, configuration_revision_id:revision, deployment_revision_id:revision,
+    input_snapshot_id:revision, budget_policy_id:revision, can_submit:true, can_upload:true, can_stop:true };
+  const second = crypto.randomUUID(), transferId = crypto.randomUUID(), emptyId = crypto.randomUUID();
+  const file = {file_object_id:crypto.randomUUID(),filename:'source.txt',size_bytes:1};
+  const reference = {session_id:otherSession,source_session_id:firstSession,source_run_id:run,
+    source_deployment_id:deployment,created_at:'2026-12-20T01:02:03Z',
+    preparation:{state:'ready',diagnostic_code:null,revision:1,preparation_id:second,principal_id:org,
+      runtime_instance_id:transferId,deployment_revision_id:revision}};
+  const chosen:string[]=[];
+  let creates=0, wrongScope=true;
+  const transport:typeof fetch = async (input,init)=>{
+    const url = new URL(String(input));
+    switch (url.pathname) {
+      case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
+        ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      case '/v1/workbench/deployments': return Response.json({deployments:[root,{...root,id:second,project_id:second}]});
+      case scope+'/sessions/'+firstSession+'/runs':
+        assert.notEqual(init?.method,'POST');
+        return Response.json({runs:[{id:run,state:'succeeded',deployment_revision_id:revision,
+          prompt_preview:'source',accepted_at:reference.created_at}],next_cursor:null});
+      case scope+'/runs/'+run+'/branch-inputs': return Response.json({id:revision,files:[file]});
+      case scope+'/sessions/'+firstSession+'/branches':
+        assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+        assert.deepEqual(JSON.parse(String(init?.body)),{source_run_id:run,include_prompt:false,summary:'hand off',file_ids:[file.file_object_id]});
+        creates++;
+        return Response.json({session_id:otherSession});
+      case scope+'/deployments/'+deployment+'/branches':
+        return Response.json({branches:[reference],next_cursor:null});
+      case scope+'/sessions/'+otherSession+'/branch':
+        return Response.json({branch:reference,workspace_id:second,target:{...root,session_id:otherSession,
+          project_id:wrongScope?second:project,input_snapshot_id:emptyId},summary:'hand off',source_prompt:null,
+          transfer:{id:transferId,files:[file]},has_runs:false});
+      case scope+'/sessions/'+otherSession+'/runs':
+        if (init?.method!=='POST') {
+          assert.equal(url.searchParams.has('include_deployment_history'),false);
+          return Response.json({runs:[],next_cursor:null});
+        }
+        chosen.push(JSON.parse(String(init.body)).input_snapshot_id);
+        return Response.json({run_id:crypto.randomUUID(),initial_state:'accepted'},{status:202});
+      default: assert.fail('unexpected branch endpoint');
+    }
+  };
+  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.ok((await workspace.list()).ok);
+  assert.ok((await workspace.history(deployment,undefined,firstSession)).ok);
+  assert.deepEqual(await workspace.branchInputs(run),{ok:true,files:[{name:file.filename,id:file.file_object_id,sizeBytes:1}]});
+  const command={deploymentId:deployment,rootSessionId:firstSession,runId:run,includePrompt:false,summary:'hand off',fileIds:[file.file_object_id]};
+  assert.deepEqual(await workspace.createBranch({...command,deploymentId:second},key),{ok:false,error:'deployment_changed'});
+  assert.deepEqual(await workspace.createBranch(command,key),{ok:true,sessionId:otherSession});
+  assert.equal(creates,1);
+  assert.ok((await workspace.listBranches(deployment,undefined)).ok);
+  assert.deepEqual(await workspace.readBranch(deployment,otherSession),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await workspace.start(deployment,'wrong',key,[],otherSession),{ok:false,error:'deployment_changed'});
+  wrongScope=false;
+  assert.ok((await workspace.readBranch(deployment,otherSession)).ok);
+  assert.ok((await workspace.list()).ok);
+  assert.deepEqual(await workspace.history(deployment,undefined,otherSession),{ok:true,runs:[],nextCursor:null});
+  assert.deepEqual(chosen,[]);
+  assert.ok((await workspace.start(deployment,'hand off',key,[],otherSession,true)).ok);
+  assert.deepEqual(await workspace.start(deployment,'hand off',key,[],otherSession,false),{ok:false,error:'idempotency_conflict'});
+  assert.ok((await workspace.start(deployment,'continue',crypto.randomUUID(),[],otherSession)).ok);
+  assert.deepEqual(chosen,[transferId,emptyId]);
+  workspace.close();
+});
+
+// A poll taken before submission may return its waiting page after the receipt.
+for (const kind of ['approval', 'question'] as const) {
+  for (const arrival of ['during','after']) test(`late ${kind} poll ${arrival} submission cannot restore a waiting action`, async () => {
+    const digest = 'f'.repeat(64);
+    let releasePage!: () => void, pollStarted!: () => void, releasePost!: () => void, postStarted!: () => void;
+    const poll = new Promise<void>(resolve => { pollStarted = resolve; });
+    const page = new Promise<void>(resolve => { releasePage = resolve; });
+    const post = new Promise<void>(resolve => { postStarted = resolve; });
+    const sent = new Promise<void>(resolve => { releasePost = resolve; });
+    let posts = 0, reads = 0;
+    const transport: typeof fetch = async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+        ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+      if (init?.method === 'POST') {
+        posts++;
+        postStarted();
+        if (posts === 1) await sent;
+        return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+          accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+      }
+      if (++reads === 2) { pollStarted(); await page; }
+      return Response.json({items:[{delivery:'waiting',takeover:false,request:{
+        id:key, run_id:run, scope:{organization_id:org,project_id:project}, attempt_id:firstSession,
+        binding:{platform_epoch:revision,lease_generation:7}, revision:1, runtime_instance_id:deployment,
+        expires_at:new Date(Date.now()+20_000).toISOString(), state:'pending',
+        ...(kind==='approval' ? {tool_name:'harniqo_write_output',action_summary:'发布文件',parameters_sha256:digest}
+          : {questions:[{id:otherSession,kind:'select',choices:['A','B'],prompt:'格式'}]}),
+      }}]});
+    };
+    const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build);
+    const list = () => kind === 'approval' ? client.listApprovals(undefined) : client.listQuestions(undefined);
+    const send = () => kind === 'approval' ? client.respondApproval(key,digest,'deny')
+      : client.answerQuestion(key,otherSession,'A','',deployment);
+    const expired = {ok:false,error:kind === 'approval' ? 'approval_expired' : 'input_expired'};
+    assert.ok((await list()).ok);
+    const late = list();
+    await poll;
+    const receipt = send();
+    await post;
+    const duplicate = await send();
+    if (arrival === 'after') {
+      releasePost();
+      assert.ok((await receipt).ok);
+    }
+    releasePage();
+    const stale = await late;
+    const repeated = await send();
+    if (arrival === 'during') {
+      releasePost();
+      assert.ok((await receipt).ok);
+    }
+    assert.deepEqual(duplicate,expired);
+    assert.deepEqual(stale,expired);
+    assert.deepEqual(repeated,expired);
+    assert.equal(posts,1);
+    client.close();
+  });
+}
+
+test('approval IPC only responds to a read, unexpired item and binds the exact decision to its lease and digest', async () => {
+  const digest = 'f'.repeat(64);
+  const binding = { platform_epoch: revision, lease_generation: 7 };
+  let posts = 0;
+  const transport: typeof fetch = async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (pathname === '/v1/workbench/approvals') return Response.json({ items: [{ delivery: 'waiting', request: {
+      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+      revision: 1, runtime_instance_id: deployment, expires_at: new Date(Date.now() + 20_000).toISOString(),
+      tool_name: 'harniqo_write_output', action_summary: '发布 result.txt', parameters_sha256: digest, state: 'pending',
+    } }] });
+    posts++;
+    assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/approvals/' + key + '/responses');
+    assert.equal(init?.method, 'POST');
+    assert.ok(new Headers(init?.headers).get('idempotency-key'));
+    assert.deepEqual(JSON.parse(String(init?.body)), { binding, attempt_id: firstSession, expected_request_revision: 1,
+      parameters_sha256: digest, decision: 'allow' });
+    if (posts === 2) return Response.json({ code: 'INTERACTION_EXPIRED' }, { status: 410 });
+    return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+      accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+  };
+  const client = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, transport, build);
+  const expired = { ok: false, error: 'approval_expired' };
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  const page = await client.listApprovals(undefined);
+  assert.ok(page.ok && page.items[0]?.runId === run);
+  assert.deepEqual(await client.respondApproval(key, '0'.repeat(64), 'allow'), expired);
+  assert.deepEqual(await client.respondApproval(key, digest, 'always'), expired);
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), { ok: true, commandId: otherSession });
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  await client.listApprovals(undefined);
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
+  assert.equal(posts, 2);
+  client.close();
+});
+
+test('question answers stay bound to the selected prompt and reuse the receipt key on transport failure', async () => {
+  const binding = { platform_epoch: revision, lease_generation: 7 };
+  let posts = 0;
+  let live = true;
+  const transport: typeof fetch = async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
+      ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
+    if (pathname === '/v1/workbench/input-requests') return Response.json({ items: [{ delivery: 'waiting', takeover: true, request: {
+      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+      revision: 2, runtime_instance_id: deployment, expires_at: new Date(Date.now() + (live ? 20_000 : -10)).toISOString(),
+      questions: [{id: otherSession, kind: 'select', choices: ['A','B'], prompt: '格式'}], state: 'pending',
+    } }] });
+    posts++;
+    assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/input-requests/' + key + '/responses');
+    assert.equal(init?.method, 'POST');
+    assert.equal(new Headers(init?.headers).get('idempotency-key'), deployment);
+    assert.deepEqual(JSON.parse(String(init?.body)), { binding, attempt_id: firstSession, expected_request_revision: 2,
+      answers: [{question_id: otherSession, value: 'A'}], takeover_reason: '交接' });
+    if (posts === 1) throw Error('lost response');
+    return Response.json({ interaction_id: key, command_id: otherSession, run_id: run,
+      accepted_at: new Date().toISOString(), decision_status: 'accepted' }, { status: 202 });
+  };
+  const client = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, transport, build);
+  const send = (answer = 'A', reason = '交接', id = otherSession) => client.answerQuestion(key,id,answer,reason,deployment);
+  const expired = { ok: false, error: 'input_expired' };
+  assert.deepEqual(await send(),expired);
+  assert.equal((await client.listQuestions(undefined)).ok,true);
+  assert.deepEqual(await send('A','交接',firstSession),expired);
+  assert.equal((await send('X')).ok,false);
+  assert.equal((await send('B',' ')).ok,false);
+  assert.equal(posts,0);
+  assert.equal((await send()).ok,false);
+  assert.deepEqual(await send(),{ok:true,commandId:otherSession});
+  assert.deepEqual(await send(),expired);
+  live=false;
+  assert.equal((await client.listQuestions(undefined)).ok,true);
+  assert.deepEqual(await send(),expired);
+  assert.equal(posts,2);
+  client.close();
+});
+
+test('project selection scopes every workbench directory and fences late task notifications', async () => {
+  const ids = [project, revision].sort();
+  const notices: string[] = [];
+  const requests: string[] = [];
+  let signalStart!: () => void, signalFinish!: () => void;
+  const started = new Promise<void>(resolve => { signalStart = resolve; });
+  const finish = new Promise<void>(resolve => { signalFinish = resolve; });
+  let foreign = false;
+  const transport: typeof fetch = async input => {
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname === '/v1/handshakes') return Response.json({platform_id:org, platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0', supported_contract_versions:['0.1.0']});
+    const scope = searchParams.get('project_id');
+    const query = pathname.slice('/v1/workbench/'.length);
+    const row = (id:string) => ({organization_id:org, project_id:id, can_publish:false, can_submit:false});
+    if (query === 'evaluation-projects' && !scope) return Response.json({items:ids.map(row), next_cursor:null});
+    requests.push(query + '/' + scope);
+    if (query === 'evaluation-projects') return Response.json({items:[row(foreign ? revision : project)], next_cursor:null});
+    if (query === 'deployments') return Response.json({deployments:[]});
+    if (query === 'deployment-projects') return Response.json({projects:[], next_cursor:null});
+    if (query.startsWith('tasks')) {
+      if (searchParams.get('filter') === 'active') {
+        signalStart();
+        await finish;
+      }
+      return Response.json({items:[], unread_count:0, alerts:foreign || searchParams.get('filter') === 'active'
+        ? [{project_id:foreign ? revision : project, event_id:key, run_id:run, state:'failed', revision:1}] : []});
+    }
+    return Response.json({items:[], next_cursor:null});
+  };
+  const first = new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build,
+    {available:()=>true, show:text=>notices.push(text), close:()=>{}});
+  const selected = org+'/'+project;
+  assert.equal(first.switchProject(selected), undefined);
+  assert.deepEqual(await first.listWorkbenchProjects(undefined),
+    {ok:true,projects:ids.map(id=>org+'/'+id),nextCursor:null});
+  assert.equal(first.switchProject(key+'/'+project), undefined);
+  const current = first.switchProject(selected)!;
+  assert.equal(current.switchProject(selected),current);
+  assert.equal(first.switchProject(selected),undefined);
+  for (const response of [
+    await current.list(), await current.managementProjects(undefined),
+    await current.listTasks('all',''), await current.listTasks('attention','query'),
+    await current.listQuestions(undefined), await current.listApprovals(undefined),
+    await current.dataset({action:'projects',cursor:null}), await current.comparison('',{action:'directory',cursor:null}),
+  ]) assert.deepEqual(response.ok,true,JSON.stringify(response));
+  assert.deepEqual(requests,['deployments','deployment-projects','tasks','tasks/search','input-requests',
+    'approvals','evaluation-projects','comparisons'].map(path=>path+'/'+project));
+  foreign = true;
+  assert.equal((await current.listTasks('all','')).ok,false);
+  assert.equal((await current.dataset({action:'projects',cursor:null})).ok,false);
+  foreign = false;
+  const pending = current.listTasks('active','');
+  await started;
+  const next = current.switchProject(org+'/'+revision)!;
+  signalFinish();
+  assert.equal((await pending).ok,false);
+  assert.deepEqual(notices,[]);
+  assert.ok((await next.list()).ok);
+  assert.equal(requests.at(-1),'deployments/'+revision);
+  next.close();
+});
+
+test('task page revalidates the authorized snapshot, scopes cleanup and emits only one metadata notification', async () => {
+  const path = '/v1/organizations/'+org+'/projects/'+project;
+  const tag = '"'+ 'b'.repeat(64) + '"';
+  const notices: string[] = [];
+  let available = true, closed = false, polls = 0, reads = 0, cleanups = 0;
+  const item = {id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11.100100Z',prompt_preview:'private body',
+    preparation_id:key,unread:true,target:{id:deployment,name:'private name',harness:'openclaw',can_submit:false,
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}};
+  const page = {items:[item],unread_count:1,alerts:[{event_id:run,revision:3,state:'failed',run_id:run,project_id:project}]};
+  const transport: typeof fetch = async (input,init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin,origin);
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') {
+      polls++;
+      if (polls===2) {
+        assert.equal(new Headers(init?.headers).get('if-none-match'),tag);
+        return new Response(null,{status:304,headers:{etag:tag}});
+      }
+      if (polls===3) return Response.json({code:'FORBIDDEN'},{status:403});
+      return Response.json(page,{headers:{etag:tag}});
+    }
+    if (url.pathname==='/v1/workbench/tasks/search') {
+      assert.equal(url.search,'');
+      assert.equal(init?.method,'POST');
+      assert.deepEqual(JSON.parse(String(init.body)),{filter:'attention',limit:20,text:'private body'});
+      return Response.json(page);
+    }
+    if (url.pathname===path+'/runs/'+run+'/read') {
+      reads++;
+      assert.deepEqual(JSON.parse(String(init?.body)),{revision:3});
+      return Response.json({run_id:run,revision:3});
+    }
+    if (url.pathname===path+'/runs/'+run) {
+      return Response.json({run:{id:run,state:'failed',revision:3,session_id:firstSession,
+        scope:{organization_id:org,project_id:project},deployment_revision_id:revision},prompt:'private body'});
+    }
+    const prep = path+'/deployments/'+deployment+'/preparations/'+key;
+    if (url.pathname===prep || url.pathname===prep+'/cleanup') {
+      if (url.pathname.endsWith('/cleanup')) cleanups++;
+      return Response.json({preparation_id:key,principal_id:revision,deployment_revision_id:revision,
+        runtime_instance_id:firstSession,revision:1,state:'ready',diagnostic_code:null});
+    }
+    assert.fail('unexpected task route');
+  };
+  const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build,
+    {available:()=>available,show:value=>notices.push(value),close:()=>{closed=true;}});
+  assert.equal((await client.markTaskRead(run,3)).ok,false);
+  assert.equal((await client.listTasks('bogus','')).ok,false);
+  const tasks = await client.listTasks('all','');
+  assert.ok(tasks.ok);
+  assert.equal(tasks.items[0]?.sessionId,firstSession);
+  assert.equal(tasks.items[0]?.harness,'openclaw');
+  assert.equal(tasks.unreadCount,1);
+  assert.deepEqual(await client.listTasks('all',''),tasks);
+  assert.deepEqual(notices,['项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · 执行失败']);
+  assert.equal((await client.read(run)).ok,true);
+  assert.equal((await client.readPreparation(project,deployment,key)).ok,true);
+  assert.equal((await client.readPreparation(project,deployment,revision)).ok,false);
+  assert.equal((await client.changePreparation(project,deployment,key,'retry',1,revision)).ok,false);
+  assert.equal((await client.changePreparation(project,deployment,key,'cleanup',1,revision)).ok,true);
+  assert.equal(cleanups,1);
+  assert.equal((await client.markTaskRead(run,4)).ok,false);
+  assert.deepEqual(await client.markTaskRead(run,3),{ok:true,revision:3});
+  assert.equal(reads,1);
+  available=false;
+  const searched=await client.listTasks('attention','private body');
+  assert.ok(searched.ok && !searched.notificationsAvailable);
+  closed=false;
+  assert.deepEqual(await client.listTasks('all',''),{ok:false,error:'access_denied'});
+  assert.equal((await client.readPreparation(project,deployment,key)).ok,false);
+  assert.equal((await client.markTaskRead(run,3)).ok,false);
+  assert.equal(notices.length,1);
+  assert.ok(closed,'permission loss must dismiss an outstanding system notification');
+  client.close();
+});
+
+test('task denial discards stale polls, read actions and notices while transport outages preserve the last page', async () => {
+  const item = {id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11Z',prompt_preview:'private',
+    unread:true,target:{id:deployment,name:'hidden',harness:'hermes',can_submit:false,organization_id:org,
+      project_id:project,session_id:firstSession,configuration_revision_id:revision,deployment_revision_id:revision,
+      input_snapshot_id:revision,budget_policy_id:revision}};
+  const alerts=[{event_id:key,revision:1,state:'waiting_approval',run_id:run,project_id:project}];
+  let shown='', reads=0;
+  let mode:'active'|'pending'|'offline'|'empty'='active';
+  let signalStart!:()=>void, signalFinish!:()=>void;
+  const started=new Promise<void>(resolve=>{signalStart=resolve;});
+  const release=new Promise<void>(resolve=>{signalFinish=resolve;});
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async input=>{
+    const path=new URL(String(input)).pathname;
+    if (path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,...platformBuild,
+      selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (path==='/v1/workbench/tasks') {
+      if(mode==='offline') throw new TypeError('offline');
+      const snapshot=mode==='empty'?{items:[],unread_count:0,alerts:[]}:{items:[item],unread_count:1,alerts};
+      if (mode==='pending') { signalStart(); await release; }
+      return Response.json(snapshot);
+    }
+    if(path.endsWith('/read')) {
+      reads++;
+      return Response.json({code:'NOT_FOUND'},{status:404});
+    }
+    assert.ok(path.endsWith('/runs/'+run));
+    return Response.json({code:'FORBIDDEN'},{status:403});
+  },build,{available:()=>true,show:body=>{shown=body;},close:()=>{shown='';}});
+  try {
+    assert.ok((await client.listTasks('all','')).ok);
+    assert.ok(shown && !shown.includes('private') && !shown.includes('hidden'));
+    mode='offline';
+    assert.deepEqual(await client.listTasks('all',''),{ok:false,error:'business_unavailable'});
+    assert.ok(shown);
+    mode='pending';
+    const late=client.listTasks('all','');
+    await started;
+    assert.deepEqual(await client.read(run),{ok:false,error:'access_denied'});
+    signalFinish();
+    assert.deepEqual(await late,{ok:false,error:'task_changed'});
+    assert.equal(shown,'');
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+    assert.equal(reads,0);
+    mode='active';
+    alerts[0]!.revision++;
+    assert.ok((await client.listTasks('all','')).ok && shown);
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'history_not_found'});
+    assert.equal(shown,'');
+    assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+    assert.equal(reads,1);
+    alerts[0]!.revision++;
+    assert.ok((await client.listTasks('all','')).ok && shown);
+    mode='empty';
+    assert.ok((await client.listTasks('all','')).ok);
+    assert.equal(shown,'','a successful empty snapshot must dismiss a resolved alert');
+  } finally { signalFinish(); client.close(); }
+});
+
+test('a failure requires an authorized recovery snapshot and retries bind only the source revision', async () => {
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run;
+  const acceptedAt='2026-12-19T22:11:11.100100Z';
+  const commands:string[]=[];
+  let category='uncertain', state='reconciling', canRerun=false;
+  let started!:()=>void, finish!:()=>void;
+  const inFlight=new Promise<void>(resolve=>{started=resolve;});
+  const lost=new Promise<void>(resolve=>{finish=resolve;});
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') return Response.json({items:[{id:run,revision:3,state,accepted_at:acceptedAt,
+      prompt_preview:'private',unread:true,target:{id:deployment,name:'Hermes',harness:'hermes',can_submit:false,
+        organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+        deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}}],unread_count:1,alerts:[]});
+    if (url.pathname===path) return Response.json({run:{id:run,state,revision:3,session_id:firstSession,
+      scope:{organization_id:org,project_id:project},deployment_revision_id:revision},
+      recovery:{category,can_rerun:canRerun,last_event_at:acceptedAt}});
+    assert.equal(url.pathname,path+'/rerun');
+    assert.equal(init?.method,'POST');
+    assert.deepEqual(JSON.parse(String(init.body)),{expected_run_revision:3,acknowledge_side_effects:true});
+    commands.push(new Headers(init.headers).get('idempotency-key')!);
+    if (commands.length===1) { started(); await lost; throw Error('lost receipt'); }
+    return Response.json({initial_state:'accepted',accepted_at:acceptedAt,run_id:otherSession,command_id:revision},{status:202});
+  },build);
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.ok((await client.read(run)).ok);
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  canRerun=true;
+  assert.deepEqual(await client.read(run),{ok:false,error:'invalid_workbench_response'});
+  state='failed';
+  for (category of ['native_authorization','model_mismatch','file_boundary','model_authorization']) {
+    const failed=await client.read(run);
+    assert.ok(failed.ok && failed.run.recovery?.category===category);
+  }
+  assert.equal((await client.rerun(run,2,key)).ok,false);
+  assert.deepEqual(commands,[]);
+  const first=client.rerun(run,3,key);
+  await inFlight;
+  try {
+    assert.equal((await client.rerun(run,3,key)).ok,false);
+    assert.equal((await client.rerun(run,3,otherSession)).ok,false);
+    assert.deepEqual(commands,[key]);
+  } finally { finish(); }
+  assert.deepEqual(await first,{ok:false,error:'business_unavailable'});
+  // The lost receipt must be reconciled against an authorized source read before another POST.
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  const restored=await client.read(run);
+  assert.ok(restored.ok && restored.run.recovery?.canRerun && restored.run.recovery.rerunUnconfirmed);
+  assert.equal((await client.rerun(run,3,otherSession)).ok,false);
+  assert.deepEqual(commands,[key]);
+  assert.deepEqual(await client.rerun(run,3,key),{ok:true,runId:otherSession,acceptedAt});
+  // A same-revision snapshot without the child can arrive after its receipt.
+  const stale=await client.read(run);
+  assert.ok(stale.ok && stale.run.recovery?.nextRunId===otherSession && !stale.run.recovery.canRerun);
+  assert.equal((await client.rerun(run,3,key)).ok,false);
+  assert.deepEqual(commands,[key,key]);
+  client.close();
+});
+
+test('cross-Harness handoff survives sign-in, sends the chosen files once and binds only the first turn', async () => {
+  const scope = '/v1/organizations/'+org+'/projects/'+project;
+  const source = {id:deployment, name:'Octop', harness:'octop', organization_id:org, project_id:project,
+    session_id:firstSession, configuration_revision_id:revision, deployment_revision_id:revision,
+    input_snapshot_id:revision, budget_policy_id:revision, can_submit:true, can_upload:true, can_stop:true};
+  const dest = {...source,id:crypto.randomUUID(),session_id:otherSession,name:'OpenCode',harness:'opencode'};
+  const ref = {session_id:otherSession,source_session_id:firstSession,source_run_id:run,source_deployment_id:deployment,
+    source_harness:'octop',target_harness:'opencode',reserved_fresh:true,preparation:null,created_at:'2026-12-20T01:02:03Z'};
+  const file = {file_object_id:crypto.randomUUID(),filename:'source.txt',size_bytes:1};
+  const transfer = {id:crypto.randomUUID(),files:[file]};
+  const sent:Record<string,unknown>[]=[];
+  let reserved = false, wrong = true;
+  const transport:typeof fetch = async (input,init) => {
+    switch (new URL(String(input)).pathname) {
+      case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
+        ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      case '/v1/workbench/deployments': return Response.json({deployments:[source,{...dest,handoff_mode:reserved?'reserved':'fresh'}]});
+      case scope+'/sessions/'+firstSession+'/runs':
+        return Response.json({runs:[{id:run,state:'succeeded',deployment_revision_id:revision,
+          prompt_preview:'source',accepted_at:ref.created_at}],next_cursor:null});
+      case scope+'/sessions/'+otherSession+'/branches':
+        assert.deepEqual(JSON.parse(String(init?.body)),{source_run_id:run,include_prompt:true,summary:'检查',
+          file_ids:[file.file_object_id],reserve_fresh:true});
+        reserved=true;
+        return Response.json({session_id:otherSession,reserved_fresh:true});
+      case scope+'/sessions/'+otherSession+'/branch':
+        return Response.json({branch:wrong?{...ref,target_harness:'hermes'}:ref,workspace_id:org,target:dest,
+          summary:'检查',source_prompt:'source',transfer,has_runs:false});
+      case scope+'/sessions/'+otherSession+'/runs':
+        assert.equal(init?.method,'POST');
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({run_id:crypto.randomUUID(),initial_state:'accepted'},{status:202});
+      default: assert.fail('unexpected handoff request');
+    }
+  };
+  const original=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  const list=await original.list();
+  assert.ok(list.ok && list.deployments[1]?.handoffMode==='fresh');
+  assert.ok((await original.history(deployment,undefined,firstSession)).ok);
+  const command={deploymentId:dest.id,rootSessionId:otherSession,runId:run,includePrompt:true,summary:'检查',fileIds:[file.file_object_id]};
+  assert.deepEqual(await original.createBranch(command,key),{ok:false,error:'handoff_changed'});
+  assert.deepEqual(await original.createBranch({...command,reserveFresh:true},key),{ok:true,sessionId:otherSession});
+  original.close();
+  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  const restored=await workspace.list();
+  assert.ok(restored.ok && restored.deployments[1]?.handoffMode==='reserved');
+  assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
+  wrong=false;
+  const opened=await workspace.readBranch(dest.id,otherSession);
+  assert.ok(opened.ok && opened.branch.reservedFresh && opened.branch.sourcePrompt==='source' && !opened.branch.hasRuns);
+  assert.deepEqual(await workspace.start(dest.id,'stale',key,[],otherSession),{ok:false,error:'handoff_changed'});
+  assert.equal(sent.length,0);
+  assert.ok((await workspace.start(dest.id,'检查',key,[],otherSession,true,[],run)).ok);
+  assert.deepEqual(await workspace.start(dest.id,'检查',key,[],otherSession,true),{ok:false,error:'idempotency_conflict'});
+  assert.ok((await workspace.start(dest.id,'继续',crypto.randomUUID(),[],otherSession)).ok);
+  assert.deepEqual(sent.map(body=>[body.input_snapshot_id,body.handoff_source_run_id]),[[transfer.id,run],[revision,undefined]]);
+  workspace.close();
+});
+
+test('personal MCP consent binds the loopback state, S256 challenge, installation and current session without exposing credentials',async()=>{
+  const {createHash}=await import('node:crypto');
+  const cases=JSON.parse(readFileSync(resolve(__dirname,'../../../../packages/contracts/fixtures/cases.json'),'utf8')).cases;
+  const release:RuntimeRelease=cases.find((c:{id:string})=>c.id==='valid-RuntimeRelease').instance;
+  release.profile='workspace_vm';
+  release.features.mcp_tools=release.features.new_session;
+  release.evidence[0]!.passed.push('mcp_tools');
+  const pin={name:'reports',version:'1.0',installation_id:key,tools:['lookup'],manifest_sha256:'b'.repeat(64)};
+  const scopes=['reports.read'];
+  let grant:string|null=null, challenge='', badScope=false, completes=0, blocked=false, prepares=0;
+  const transport:typeof fetch=async(input,init)=>{
+    const url=new URL(String(input));
+    assert.equal(url.origin,origin);
+    const path=url.pathname;
+    if(path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
+    const session='/v1/organizations/'+org+'/projects/'+project+'/sessions/'+firstSession;
+    if(path===session+'/capabilities') return Response.json({release,deployment_revision_id:revision,mcp:[pin],
+      mcp_authorizations:[{installation_id:key,scopes,grant_id:grant}],
+      required_capabilities:['new_session','mcp_tools'],missing:grant && !blocked?[]:['mcp_tools'],
+      ...(blocked?{disabled_by_policy:['mcp_tools']}:{})});
+    assert.equal(path,session+'/mcp-authorizations');
+    const cmd=JSON.parse(String(init?.body));
+    assert.equal(cmd.installation_id,key);
+    assert.equal(cmd.manifest_sha256,pin.manifest_sha256);
+    assert.equal(cmd.deployment_revision_id,revision);
+    if(cmd.action==='prepare') {
+      prepares++;
+      challenge=cmd.challenge;
+      return Response.json({ticket:run,status:'prepared',client_id:'client',scopes:badScope?['admin']:scopes,
+        authorization_endpoint:'https://auth.invalid/auth',resource:'https://resource.invalid/mcp'});
+    }
+    if(cmd.action==='complete') {
+      assert.equal(cmd.code,'fixture-response');
+      assert.equal(cmd.ticket,run);
+      assert.equal(createHash('sha256').update(cmd.verifier).digest('base64url'),challenge);
+      assert.ok(cmd.port>=10078 && cmd.port<=10082);
+      completes++;
+      grant=run;
+      return Response.json({status:'authorized',grant_id:run});
+    }
+    assert.equal(cmd.action,'revoke');
+    assert.equal(cmd.grant_id,grant);
+    grant=null;
+    return Response.json({status:'cleanup_pending',grant_id:run});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,transport,build);
+  assert.ok((await client.list()).ok);
+  let opened=0;
+  const browse=async(href:string)=>{
+    opened++;
+    const auth=new URL(href);
+    assert.equal(auth.origin,'https://auth.invalid');
+    assert.equal(auth.searchParams.get('code_challenge'),challenge);
+    assert.equal(auth.searchParams.get('code_challenge_method'),'S256');
+    assert.equal(auth.searchParams.get('scope'),scopes[0]);
+    assert.equal(auth.searchParams.get('resource'),'https://resource.invalid/mcp');
+    assert.equal(href.includes('fixture-token'),false);
+    const redirect=new URL(auth.searchParams.get('redirect_uri')!);
+    assert.equal(redirect.hostname,'127.0.0.1');
+    assert.equal(redirect.pathname,'/oauth/mcp/'+key);
+    redirect.searchParams.set('code','fixture-response');
+    redirect.searchParams.set('state','wrong');
+    assert.equal((await fetch(redirect)).status,400);
+    redirect.searchParams.set('state',auth.searchParams.get('state')!);
+    assert.equal((await fetch(redirect)).status,200);
+  };
+  const change=(value:string|null)=>client.changeMcpAuthorization(deployment,firstSession,key,value,browse);
+  badScope=true;
+  assert.deepEqual(await change(null),{ok:false,error:'invalid_workbench_response'});
+  badScope=false;
+  assert.deepEqual(await client.changeMcpAuthorization(deployment,firstSession,key,null,async()=>{throw Error('cancel');}),
+    {ok:false,error:'mcp_consent_cancelled'});
+  assert.deepEqual(await change(null),{ok:true,status:'authorized'});
+  assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  blocked=true;
+  assert.deepEqual(await change(run),{ok:true,status:'cleanup_pending'});
+  const before=prepares;
+  assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  blocked=false;
+  delete release.features.mcp_tools;
+  release.evidence[0]!.passed.pop();
+  assert.deepEqual(await change(null),{ok:false,error:'deployment_changed'});
+  assert.equal(prepares,before);
+  assert.equal(opened,1);
+  assert.equal(completes,1);
+  client.close();
+});
+test('dataset preview binds scope, content and retry key before publishing',async()=>{
+  const task={id:'arithmetic',prompt:'2+3',require_approval:false,files:[],success_condition:'Only the sum'};
+  const dataset={name:'Sums',license:'MIT',confidential:true,tasks:[{...task,verifier:{kind:'exact_text',expected:'5'}}]};
+  const summary={name:dataset.name,license:dataset.license,confidential:true,organization_id:org,project_id:project,
+    version:1,previous_id:null,task_count:1,sha256:'f'.repeat(64)};
+  const v={...summary,id:revision,author_id:key,created_at:'2026-12-21T00:00:00.000Z'};
+  const taskSummary={...task,verifier:'exact_text',input_sha256:summary.sha256,verifier_sha256:summary.sha256};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/datasets';
+  const keys:string[]=[];
+  const bodies:unknown[]=[];
+  let allowed=true,corrupt=false;
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:true,can_publish:allowed}],next_cursor:null});
+    if(p===path+'/preview') return Response.json({...summary,existing_id:null,
+      tasks:[corrupt?{...taskSummary,prompt:'different'}:taskSummary]});
+    if(p===path+'/'+revision) return Response.json({version:v,tasks:allowed||corrupt?[taskSummary]:null});
+    assert.equal(p,path);
+    if(init?.method!=='POST') return Response.json({items:[corrupt?{...v,project_id:revision}:v],next_cursor:null});
+    keys.push(new Headers(init.headers).get('idempotency-key')!);
+    bodies.push(JSON.parse(String(init.body)));
+    if(keys.length===1) throw Error('lost receipt');
+    return Response.json(v);
+  },build);
+  const directory={action:'projects',cursor:null};
+  const list={action:'list',projectId:project,cursor:null};
+  const read={action:'read',projectId:project,id:revision};
+  const preview={action:'preview',projectId:project,json:JSON.stringify(dataset)};
+  const publish={action:'publish',projectId:project,digest:summary.sha256};
+  assert.equal((await client.dataset(preview)).ok,false);
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.dataset(list)).ok,true);
+  assert.equal((await client.dataset({...preview,json:'{}'})).ok,false);
+  assert.equal((await client.dataset({...preview,json:' '.repeat(1048577)})).ok,false);
+  assert.equal((await client.dataset(publish)).ok,false);
+  corrupt=true;
+  assert.equal((await client.dataset(list)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,false);
+  corrupt=false;
+  assert.equal((await client.dataset(preview)).ok,true);
+  assert.equal((await client.dataset({...publish,projectId:revision})).ok,false);
+  assert.equal((await client.dataset({...publish,digest:'0'.repeat(64)})).ok,false);
+  assert.equal(keys.length,0);
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.deepEqual(await client.dataset(publish),{ok:true,published:v});
+  assert.equal(keys.length,2);
+  assert.ok(keys[0] && keys[0]===keys[1]);
+  assert.deepEqual(bodies,Array(2).fill({dataset,sha256:summary.sha256,previous_id:null}));
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,true);
+  allowed=false;
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.dataset(publish)).ok,false);
+  assert.equal((await client.dataset(preview)).ok,false);
+  assert.deepEqual(await client.dataset(read),{ok:true,detail:{version:v,tasks:null}});
+  corrupt=true;
+  assert.equal((await client.dataset(read)).ok,false);
+});
+test('experiment creation requires an intact reviewed matrix and retries the original confirmation',async()=>{
+  const roots=[firstSession,otherSession,revision];
+  const ids=[deployment,key,org];
+  const experiment=experimentFixture(org,project,revision,run,roots,ids);
+  const {manifest}=experiment;
+  let tracing=false;
+  let replay:typeof manifest|undefined;
+  const earlierId='fbefa23d-c8b0-49f1-90d2-5f14692db819';
+  const earlier=()=>({...manifest,sha256:'b'.repeat(64),draft:{...manifest.draft,experiment_id:earlierId}});
+  manifest.dataset.name='private-dataset';
+  manifest.candidates[0]!.pin!.model='private-model';
+  manifest.draft.retry_undispatched=true;
+  manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
+  let wrongGrade='',retryProgress:ReturnType<typeof executionFixture>|undefined;
+  const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+  let evidenceDigest='';
+  manifest.tasks[0]!.version_id=otherSession;
+  manifest.tasks[0]!.version_sha256=hash('program');
+  let download:Record<string,unknown>={};
+  let refuse=false;
+  const sampleScore={id:revision,reason:'matched',state:'passed' as const};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
+  const keys:string[]=[];
+  const bodies:unknown[]=[];
+  let broken=false,allowed=true;
+  const commandKeys:string[]=[];
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:allowed,can_publish:allowed}],next_cursor:null});
+    if(p==='/v1/workbench/deployments') return Response.json({deployments:roots.map((session_id,i)=>({
+      id:ids[i],session_id,organization_id:org,project_id:project,harness:i?'octop':'hermes',name:'Test '+i,
+      configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+    }))});
+    if(p===path+'/preview') {
+      const proposal=JSON.parse(String(init?.body));
+      if(proposal.rerun_of) {
+        replay=structuredClone(manifest);
+        replay.draft=proposal;
+        replay.sha256='f'.repeat(64);
+        if(wrongGrade==='drift'||wrongGrade==='blocked') replay.candidates[0]!.pin!.model='changed';
+        if(wrongGrade==='blocked') replay.blockers=['source_candidates'];
+        return Response.json(replay);
+      }
+      manifest.draft=proposal;
+      return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
+    }
+    if(p===path+'/'+earlierId) {
+      const peer=earlier();
+      if(wrongGrade==='fault') peer.draft.purpose='reliability';
+      return Response.json({...experiment,manifest:peer});
+    }
+    if(p===path+'/'+earlierId+'/report') {
+      if(refuse) return Response.json({},{status:404});
+      return Response.json(reportFixture(wrongGrade==='different'?manifest:earlier()));
+    }
+    if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    const resultPath=path.slice(0,-'/experiments'.length)+'/runs/'+manifest.draft.experiment_id;
+    if(p===path+'/'+manifest.draft.experiment_id+'/report') {
+      const data=reportFixture(manifest);
+      if(wrongGrade==='denominator') data.summary.final.planned=120;
+      if(wrongGrade==='order') data.items[0]!.repetition=3;
+      if(wrongGrade==='first') data.items[0]!.first='passed';
+      if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
+      if(wrongGrade==='billAttempt') data.usage.items[0]!.attempts[1]!.attempt_id=org;
+      if(wrongGrade==='billGrade') data.usage.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='billMissing') data.usage.grading.items=[];
+      if(wrongGrade==='billAmounts') data.usage.items[0]!.attempts[1]!.environment='0.13';
+      if(wrongGrade==='ledgerTotal') data.usage.usage.environment_ms='902';
+      return Response.json(data);
+    }
+    if(p===resultPath) return Response.json({prompt:'original request',last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
+      id:manifest.draft.experiment_id,scope:{organization_id:org,project_id:project},session_id:otherSession,
+      revision:3,deployment_revision_id:revision,configuration_revision_id:revision,input_snapshot_id:key,
+      configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,state:'succeeded'}});
+    if(tracing && p===resultPath+'/events') {
+      const query=new URL(String(url)).searchParams;
+      const after=Number(query.get('after')),limit=Number(query.get('limit'));
+      const run_id=manifest.draft.experiment_id;
+      const events=Array.from({length:limit},(_,i)=>{
+        const seq=after+i+1;
+        const type=seq===3?'tool.started':seq===19?'tool.completed':seq===4?'private.event':'text.delta';
+        return {event_id:'a0000000-0000-4000-8000-'+String(seq).padStart(12,'0'),run_id,seq,
+          persisted_at:'2026-12-21T00:00:00.000Z',source:{type,scope:{organization_id:org,project_id:project},run_id,
+            attempt_id:wrongGrade==='foreignAttempt'?org:manifest.candidates[0]!.session_id,
+            stream_id:revision,runtime_instance_id:otherSession,source_seq:seq,
+            payload:{tool_call_id:'private-call',tool_name:'private-tool',text:'private-response',outcome:'succeeded',elapsed_ms:50}}};
+      });
+      return Response.json({run_id,events,next_after:after+limit,has_more:wrongGrade==='truncated'?false:after+limit<19});
+    }
+    if(p===resultPath+'/events') return Response.json({run_id:manifest.draft.experiment_id,events:[
+      {run_id:manifest.draft.experiment_id,seq:1,source:{run_id:manifest.draft.experiment_id,type:'text.delta',payload:{text:'original reply'}}}],
+      next_after:1,has_more:false});
+    if(p===path+'/'+manifest.draft.experiment_id+'/evidence/'+revision) {
+      if(refuse) return Response.json({},{status:403});
+      const document=JSON.stringify(download);
+      return Response.json({document,sha256:broken?'0'.repeat(64):hash(document)});
+    }
+    if(p===path+'/'+manifest.draft.experiment_id+'/reviews') {
+      if(init?.method==='POST') {
+        assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+        const data=JSON.parse(String(init.body));
+        return Response.json({...data,id:org,author_id:project,revision:broken?3:1,created_at:'2026-12-21T00:00:00.000Z'});
+      }
+      const ordinal=Number(new URL(String(url)).searchParams.get('ordinal'));
+      const evidence={agent_attempt_id:broken?revision:key,artifact_sha256:null,experiment_id:manifest.draft.experiment_id,
+        ordinal,output:'answer',output_sha256:hash('answer'),prompt:'question',run_id:run,sha256:manifest.sha256,
+        success_condition:'correct',trial_id:firstSession,verification:sampleScore};
+      evidenceDigest=hash(JSON.stringify(evidence));
+      return Response.json({evidence,evidence_sha256:evidenceDigest,records:[],revision:0,next_before:null});
+    }
+    if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
+      if(refuse) return Response.json({},{status:403});
+      const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
+      if(wrongGrade==='ledgerTotal') report.usage.environment_ms='902';
+      if(wrongGrade==='liveAttempt') report.items[0]!.attempts[1]!.attempt_id=org;
+      if(wrongGrade==='liveGrade') report.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
+      if(broken) report.items[0]!.attempts.reverse();
+      if(wrongGrade==='sum') report.grading.combined_amount='0.14';
+      if(wrongGrade==='trial') report.grading.items[0]!.ordinal=2;
+      if(wrongGrade==='removed') Object.assign(report,{report_removed:true});
+      if(wrongGrade==='judge') report.grading.items[0]!.judge=true;
+      return Response.json(report);
+    }
+    if(p===path+'/'+manifest.draft.experiment_id+'/execution') {
+      if(init?.method!=='POST') return Response.json(retryProgress??executionFixture(manifest,'planned',0));
+      commandKeys.push(new Headers(init.headers).get('idempotency-key')!);
+      if(retryProgress?.can_delegate_stop) {
+        assert.deepEqual(JSON.parse(String(init.body)),{action:'cancel',revision:1,sha256:manifest.sha256,administrator_reason:'maintenance'});
+        return Response.json({...retryProgress,state:'cancelling',revision:2});
+      }
+      assert.deepEqual(JSON.parse(String(init.body)),{action:'start',revision:0,sha256:manifest.sha256});
+      const progress=executionFixture(manifest,'running',1);
+      if(commandKeys.length===1) throw Error('lost receipt');
+      if(broken) progress.items.pop();
+      return Response.json(progress);
+    }
+    assert.equal(p,path);
+    keys.push(new Headers(init!.headers).get('idempotency-key')!);
+    bodies.push(JSON.parse(String(init!.body)));
+    if(keys.length===1||keys.length===3) throw Error('lost');
+    return Response.json(replay?{...experiment,manifest:replay}:experiment);
+  },build);
+  const directory={action:'projects',cursor:null};
+  const {experiment_id:_,...draft}=manifest.draft;
+  const preview={action:'preview',projectId:project,draft};
+  const confirm={action:'confirm',projectId:project,sha256:manifest.sha256};
+  assert.equal((await client.list()).ok,true);
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.equal((await client.dataset(directory)).ok,true);
+  assert.equal((await client.experiment({...preview,draft:{...draft,session_ids:[key]}})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.equal((await client.experiment(confirm)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+  assert.equal((await client.experiment({...confirm,sha256:'0'.repeat(64)})).ok,false);
+  assert.equal(keys.length,0);
+  assert.equal((await client.experiment(confirm)).ok,false);
+  assert.deepEqual(await client.experiment(confirm),{ok:true,experiment});
+  assert.ok(keys[0] && keys[0]===keys[1]);
+  assert.deepEqual(bodies,Array(2).fill({draft:manifest.draft,sha256:manifest.sha256}));
+  assert.equal((await client.experiment(confirm)).ok,false);
+  const read={action:'progress',projectId:project,id:manifest.draft.experiment_id};
+  const control={...read,action:'control',command:{action:'start',revision:0,sha256:manifest.sha256}};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:executionFixture(manifest,'planned',0)});
+  assert.equal((await client.experiment({...control,id:revision})).ok,false);
+  assert.equal((await client.experiment({...control,command:{...control.command,sha256:'0'.repeat(64)}})).ok,false);
+  assert.deepEqual([...commandKeys],[]);
+  assert.equal((await client.experiment(control)).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(control)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(control),{ok:true,progress:executionFixture(manifest,'running',1)});
+  assert.ok(commandKeys[0] && commandKeys.length===3 && new Set(commandKeys).size===1);
+  retryProgress={...executionFixture(manifest,'paused',1),can_control:false,can_delegate_stop:true};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:retryProgress});
+  const stop={action:'cancel',revision:1,sha256:manifest.sha256,administrator_reason:'maintenance'};
+  assert.equal((await client.experiment({...control,command:{...stop,action:'resume'}})).ok,false);
+  assert.deepEqual(await client.experiment({...control,command:stop}),{ok:true,progress:{...retryProgress,state:'cancelling',revision:2}});
+  retryProgress=executionFixture(manifest,'running',1);
+  const trial=retryProgress.items.find(t=>t.state==='pending')!;
+  Object.assign(trial,{state:'queued',session_id:firstSession,run_id:run,attempt_id:key});
+  trial.retry={attempt_id:key,first_attempt_id:revision,reason:'never_authorized',first_environment_ms:120};
+  assert.deepEqual(await client.experiment(read),{ok:true,progress:retryProgress});
+  trial.retry.first_attempt_id=key;
+  assert.equal((await client.experiment(read)).ok,false);
+  trial.retry.first_attempt_id=revision;
+  trial.attempt_id=org;
+  assert.equal((await client.experiment(read)).ok,false);
+  const sample={...read,action:'reviews',ordinal:trial.ordinal,before:null};
+  assert.equal((await client.experiment(sample)).ok,false);
+  Object.assign(trial,{attempt_id:key,state:'succeeded',verification:sampleScore});
+  retryProgress.can_review=true;
+  assert.equal((await client.experiment(read)).ok,true);
+  broken=true;
+  assert.equal((await client.experiment(sample)).ok,false);
+  broken=false;
+  assert.equal((await client.experiment(sample)).ok,true);
+  const body={ordinal:trial.ordinal,evidence_sha256:evidenceDigest,revision:0,reason:'evidence mismatch',decision:'fail'};
+  const review={...read,action:'review',key,body};
+  assert.equal((await client.experiment({...review,body:{...body,ordinal:0}})).ok,false);
+  assert.equal((await client.experiment({...review,body:{...body,evidence_sha256:'a'.repeat(64)}})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(review)).ok,false);
+  broken=false;
+  assert.equal((await client.experiment(review)).ok,true);
+  retryProgress.can_review=false;
+  assert.equal((await client.experiment(read)).ok,true);
+  assert.equal((await client.experiment(review)).ok,false);
+  const evidenceAction={...read,action:'evidence',ordinal:trial.ordinal,verificationId:revision};
+  const evidence=archiveFixture(manifest,trial);
+  const sha256=hash(JSON.stringify(evidence));
+  for(const altered of [{run_id:revision},{ordinal:2},{agent_attempt_id:firstSession},{verifier_revision_id:org},
+    {input_sha256:hash('bad')},{program_sha256:hash('bad')},{score:0},{expected:'hidden'},{verification:{...sampleScore,id:firstSession}}]) {
+    download={...evidence,...altered};
+    assert.equal((await client.experiment(evidenceAction)).ok,false);
+  }
+  download=evidence;
+  broken=true;
+  assert.equal((await client.experiment(evidenceAction)).ok,false);
+  broken=false;
+  assert.deepEqual(await client.experiment(evidenceAction),{ok:true,evidence,sha256});
+  const saveFile={...evidenceAction,action:'exportEvidence',sha256};
+  assert.deepEqual(await client.experiment(saveFile,async()=>undefined),{ok:true,exported:false});
+  const tmp=mkdtempSync(resolve(tmpdir(),'harniqo-verification-'));
+  try {
+    const output=resolve(tmp,'score.json');
+    const picker=async()=>output;
+    assert.equal((await client.experiment({...saveFile,sha256:'0'.repeat(64)},picker)).ok,false);
+    assert.equal((await client.experiment(saveFile,async()=>{refuse=true;return output;})).ok,false);
+    assert.throws(()=>readFileSync(output),{code:'ENOENT'});
+    refuse=false;
+    assert.deepEqual(await client.experiment(saveFile,picker),{ok:true,exported:true});
+    assert.equal(hash(readFileSync(output,'utf8')),sha256);
+  } finally {rmSync(tmp,{recursive:true,force:true});}
+  retryProgress=undefined;
+  const reportAction={...read,action:'report'};
+  assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
+  const cost={...read,action:'usage',after:0,reportAsOf:reportFixture(manifest).usage.as_of};
+  assert.deepEqual(await client.experiment(cost),{ok:true,usage:usageFixture(manifest,0)});
+  for(wrongGrade of ['liveAttempt','liveGrade']) {
+    assert.equal((await client.experiment(cost)).ok,false,wrongGrade);
+  }
+  wrongGrade='';
+  assert.equal((await client.experiment({...cost,reportAsOf:'2026-12-20T00:00:00.000Z'})).ok,false);
+  const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id};
+  const opened=await client.experiment(drill);
+  assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
+  const reference={action:'reference',projectId:project,id:earlierId,sha256:earlier().sha256,currentId:read.id};
+  assert.equal((await client.experiment({...reference,currentId:earlierId})).ok,false);
+  assert.equal((await client.experiment({...reference,sha256:manifest.sha256})).ok,false);
+  for(wrongGrade of ['fault','different']) assert.equal((await client.experiment(reference)).ok,false);
+  wrongGrade='';
+  refuse=true;
+  assert.equal((await client.experiment(reference)).ok,false);
+  refuse=false;
+  assert.deepEqual(await client.experiment(reference),{ok:true,reference:{manifest:earlier(),report:reportFixture(earlier())}});
+  const exchange={...read,action:'exportExperiment',sha256:manifest.sha256,asOf:reportFixture(manifest).usage.as_of};
+  const trace={...exchange,action:'exportTrace',ordinal:1,runId:drill.runId};
+  const files=mkdtempSync(resolve(tmpdir(),'harniqo-exchange-'));
+  try {
+    const file=resolve(files,'report.json'),timeline=resolve(files,'trace.json');
+    const save=async()=>file;
+    assert.deepEqual(await client.experiment(exchange,async()=>undefined),{ok:true,exported:false});
+    assert.equal((await client.experiment({...exchange,asOf:'stale'},save)).ok,false);
+    assert.equal((await client.experiment({...exchange,sha256:'0'.repeat(64)},save)).ok,false);
+    assert.equal((await client.experiment(exchange,async()=>file+'.txt')).ok,false);
+    assert.equal((await client.experiment(exchange,async()=>{refuse=true;return file;})).ok,false);
+    refuse=false;
+    assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    wrongGrade='removed';
+    assert.deepEqual(await client.experiment(exchange,save),{ok:false,error:'history_not_found'});
+    wrongGrade='';
+    assert.equal((await client.experiment(exchange,save)).ok,false);
+    assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    assert.ok((await client.experiment(reportAction)).ok);
+    assert.deepEqual(await client.experiment(exchange,save),{ok:true,exported:true});
+    const bytes=readFileSync(file,'utf8');
+    assert.doesNotMatch(bytes,/private-|Service A|model-a|endpoint_ref|price_version|settlement_id|author_id|task-1|fixture-token/);
+    const exported=JSON.parse(bytes);
+    assert.equal(exported.manifest_sha256,manifest.sha256);
+    assert.equal(exported.manifest.trials.length,180);
+    assert.equal(exported.manifest.candidates[0].pin.model_sha256,hash(manifest.candidates[0]!.pin!.model));
+    assert.equal(exported.report.items.length,180);
+    assert.equal(exported.report.execution[0].retry.reason,'not_dispatched');
+    assert.equal(exported.report.totals.grading.combined_amount,'0.17');
+    assert.equal(exported.report.summary.first.passed,0);
+    assert.equal(exported.report.summary.final.passed,1);
+    assert.equal(exported.report.ledger,undefined);
+    const audit=resolve(files,'audit.json');
+    // All six pages agree with the report, but their attempts add up to 901 ms.
+    wrongGrade='ledgerTotal';
+    assert.ok((await client.experiment(reportAction)).ok);
+    assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
+    assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
+    wrongGrade='';
+    assert.ok((await client.experiment(reportAction)).ok);
+    wrongGrade='pageDrift';
+    assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
+    assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
+    wrongGrade='';
+    assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>audit),{ok:true,exported:true});
+    const ledger=JSON.parse(readFileSync(audit,'utf8')).report.ledger;
+    assert.equal(ledger.length,6);
+    assert.deepEqual(ledger[5],usageFixture(manifest,150));
+    tracing=true;
+    const saveTrace=async()=>timeline;
+    assert.equal((await client.experiment({...trace,ordinal:2},saveTrace)).ok,false);
+    assert.equal((await client.experiment({...trace,runId:org},saveTrace)).ok,false);
+    for(wrongGrade of ['foreignAttempt','truncated','pin']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
+    wrongGrade='';
+    assert.equal((await client.experiment(trace,async()=>{refuse=true;return timeline;})).ok,false);
+    refuse=false;
+    assert.throws(()=>readFileSync(timeline),{code:'ENOENT'});
+    assert.deepEqual(await client.experiment(trace,saveTrace),{ok:true,exported:true});
+    const log=readFileSync(timeline,'utf8');
+    assert.doesNotMatch(log,/private|payload|original reply|fixture-token/);
+    const data=JSON.parse(log);
+    assert.equal(data.trial_id,exported.report.items[0].trial_id);
+    assert.equal(data.pruned_through,2);
+    assert.equal(data.last_seq,19);
+    assert.equal(data.events.length,17);
+    assert.equal(data.events[0].seq,3);
+    assert.equal(data.events[1].type,'other');
+    assert.equal(data.events[2].characters,16);
+    assert.equal(data.events[0].link,1);
+    assert.equal(data.events.at(-1).link,1);
+    assert.equal(data.events.at(-1).elapsed_ms,50);
+    assert.equal(data.events.at(-1).outcome,'succeeded');
+    const reader=resolve(require.resolve('@harniqo/client/runtime'),'../../../scripts/contracts/read-exchange.mjs');
+    const offline=JSON.parse(execFileSync(process.execPath,[reader,file,timeline],{encoding:'utf8'}));
+    assert.deepEqual(offline.final,exported.report.summary.final);
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
+    assert.equal(offline.events,17);
+    tracing=false;
+  } finally {rmSync(files,{recursive:true,force:true});}
+  assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
+  wrongGrade='pin';
+  assert.equal((await client.experiment(drill)).ok,false);
+  for(wrongGrade of ['denominator','order','first','attempt','billAttempt','billGrade','billMissing','billAmounts']) {
+    assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
+  }
+  wrongGrade='';
+  const usage={...read,action:'usage',after:0};
+  assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
+  assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});
+  for(wrongGrade of ['sum','trial','judge']) assert.equal((await client.experiment(usage)).ok,false);
+  wrongGrade='';
+  assert.equal((await client.experiment({...usage,after:180})).ok,false);
+  assert.equal((await client.experiment({...usage,id:revision})).ok,false);
+  broken=true;
+  assert.equal((await client.experiment(usage)).ok,false);
+  broken=false;
+  const rerun={...read,action:'rerunPreview',sha256:manifest.sha256};
+  const rerunConfirm={...confirm,sha256:'f'.repeat(64)};
+  assert.equal((await client.experiment({...rerun,sha256:'0'.repeat(64)})).ok,false);
+  assert.equal((await client.experiment({...preview,draft:{...draft,rerun_of:{experiment_id:read.id,sha256:manifest.sha256}}})).ok,false);
+  wrongGrade='drift';
+  assert.equal((await client.experiment(rerun)).ok,false);
+  wrongGrade='blocked';
+  const drift=await client.experiment(rerun);
+  assert.ok(drift.ok&&'manifest' in drift&&drift.manifest.blockers.includes('source_candidates'));
+  assert.equal((await client.experiment(rerunConfirm)).ok,false);
+  wrongGrade='';
+  const next=await client.experiment(rerun);
+  assert.ok(next.ok&&'manifest' in next);
+  assert.notEqual(next.manifest.draft.experiment_id,read.id);
+  assert.deepEqual(next.manifest.draft.rerun_of,{experiment_id:read.id,sha256:manifest.sha256});
+  assert.equal((await client.experiment(rerunConfirm)).ok,false);
+  assert.deepEqual(await client.experiment(rerunConfirm),{ok:true,experiment:{...experiment,manifest:next.manifest}});
+  assert.equal(keys.length,4);
+  assert.ok(keys[2]&&keys[2]===keys[3]&&keys[2]!==keys[0]);
+  assert.deepEqual(bodies[2],bodies[3]);
+  assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
+  allowed=false;
+  await client.dataset(directory);
+  assert.equal((await client.experiment(rerun)).ok,false);
+  assert.equal((await client.experiment(preview)).ok,false);
+  assert.deepEqual(await client.experiment({action:'read',projectId:project,id:manifest.draft.experiment_id}),{ok:true,experiment});
+});
+
+test('personal task archive requires the reviewed session and key, retries uncertain receipts and rejects scope changes',async()=>{
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run+'/disposition';
+  const item={id:run,state:'failed',revision:3,accepted_at:'2026-12-19T22:11:11.100100Z',prompt_preview:'example',
+    unread:true,target:{id:deployment,name:'unit',harness:'openclaw',can_submit:false,organization_id:org,
+    project_id:project,session_id:firstSession,configuration_revision_id:revision,deployment_revision_id:revision,
+    input_snapshot_id:revision,budget_policy_id:revision}};
+  const empty={total:0,linked:0,within_retention:0,retain_until:null};
+  const confirmation='a'.repeat(64);
+  const data={organization_id:org,project_id:project,run_id:run,session_id:firstSession,scope:'session',confirmation,
+    committed:null,runs:2,archived:0,active_runs:0,uncertain_runs:0,pending_writers:0,unsettled_runs:0,managed_instances:0,
+    branches:0,effective:{hold:false,days:{inputs:null,history:7,traces:null,artifacts:null,reports:null,audit:null}},
+    categories:{history:{...empty,total:2},traces:empty,artifacts:empty,inputs:empty,reports:empty,audit:empty}};
+  let calls=0,commits=0,revoked=false;
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(url.pathname==='/v1/workbench/tasks') {
+      assert.equal(url.searchParams.get('filter'),'archived');
+      return Response.json({items:[item],unread_count:0,alerts:[]});
+    }
+    assert.equal(url.pathname,path);
+    assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+    calls++;
+    if(revoked) return new Response(null,{status:403});
+    if(JSON.parse(String(init?.body)).action==='preview') return Response.json(data);
+    const {action}=JSON.parse(String(init?.body));
+    if(action==='delete_history'||action==='delete_audit'||action==='delete_reports')
+      return Response.json({...data,categories:{...data.categories,[action.slice(7)]:empty,traces:empty},
+        committed:{action,changed:action==='delete_history'?2:1}});
+    if(JSON.parse(String(init?.body)).action==='delete_inputs')
+      return Response.json({...data,categories:{...data.categories,inputs:empty},file_removals:{pending:1,deleted:0},
+        committed:{action:'delete_inputs',changed:1}});
+    if(JSON.parse(String(init?.body)).action==='delete_traces')
+      return Response.json({...data,categories:{...data.categories,traces:empty},committed:{action:'delete_traces',changed:1}});
+    if(++commits===1) throw Error('lost');
+    return Response.json({...data,archived:2,committed:{action:'archive',changed:2}});
+  },build);
+  const preview={scope:'session',action:'preview',confirmation:null};
+  const archive={scope:'session',action:'archive',confirmation};
+  assert.ok((await client.listTasks('archived','')).ok);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...archive,scope:'run'})).ok,false);
+  assert.equal((await client.taskDisposition(run,revision,archive)).ok,false);
+  assert.equal((await client.taskDisposition(run,key,{...archive,action:'delete'})).ok,false);
+  assert.equal(calls,1);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,archive)).ok);
+  assert.equal(commits,2);
+  const file={scope:'session',action:'delete_inputs',confirmation:'b'.repeat(64)};
+  Object.assign(data,{inputs_confirmation:file.confirmation,artifacts_confirmation:'f'.repeat(64)});
+  Object.assign(data.effective.days,{inputs:7,artifacts:7});
+  Object.assign(data.categories,{inputs:{...empty,total:1,linked:1},artifacts:{...empty,total:1}});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,file)).ok,false);
+  Object.assign(data.categories,{inputs:{...empty,total:1}});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...file,action:'delete_artifacts'})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,file)).ok);
+  const trace={scope:'session',action:'delete_traces',confirmation:'d'.repeat(64)};
+  Object.assign(data,{trace_confirmation:trace.confirmation});
+  Object.assign(data.effective.days,{traces:1});
+  data.categories.traces={...empty,total:1};
+  data.unsettled_runs=1;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
+  data.unsettled_runs=0;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...trace,confirmation})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,trace)).ok);
+  assert.equal((await client.taskDisposition(run,key,trace)).ok,false);
+  const reports={scope:'session',action:'delete_reports',confirmation:'0'.repeat(64)};
+  Object.assign(data,{reports_confirmation:reports.confirmation});
+  Object.assign(data.effective.days,{reports:7});
+  data.categories.reports={...empty,total:1};
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,reports)).ok,false);
+  Object.assign(data,{report_selection:[{kind:'comparison',id:revision,runs:2,reviews:4}]});
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.ok((await client.taskDisposition(run,key,reports)).ok);
+  data.categories.reports=empty;
+  const history={scope:'session',action:'delete_history',confirmation:'e'.repeat(64)};
+  const audit={scope:'session',action:'delete_audit',confirmation:'c'.repeat(64)};
+  Object.assign(data,{history_confirmation:history.confirmation,audit_confirmation:audit.confirmation});
+  Object.assign(data.effective.days,{audit:1});
+  data.categories.audit={...empty,total:1};
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,{...history,confirmation:audit.confirmation})).ok,false);
+  assert.ok((await client.taskDisposition(run,key,history)).ok);
+  assert.equal((await client.taskDisposition(run,key,audit)).ok,false);
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.ok((await client.taskDisposition(run,key,audit)).ok);
+  data.session_id=otherSession;
+  assert.deepEqual(await client.taskDisposition(run,key,preview),{ok:false,error:'invalid_workbench_response'});
+  data.session_id=firstSession;
+  data.uncertain_runs=1;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  assert.equal((await client.taskDisposition(run,key,archive)).ok,false);
+  data.uncertain_runs=0;
+  assert.ok((await client.taskDisposition(run,key,preview)).ok);
+  revoked=true;
+  assert.deepEqual(await client.taskDisposition(run,key,archive),{ok:false,error:'access_denied'});
+  revoked=false;
+  assert.deepEqual(await client.taskDisposition(run,key,archive),{ok:false,error:'disposition_changed'});
+  client.close();
+});
+
+test('team mutation requires a current directory, explicit confirmation and exact subject binding', async () => {
+  let writes=0;
+  const workspace=new DesktopWorkbench(origin,'test-token',Date.now()+60000,async(url,init)=>{
+    const u=new URL(String(url));
+    if(u.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    assert.equal(u.pathname,'/v1/workbench/team');
+    if(init?.method==='POST') {
+      writes++;
+      assert(new Headers(init.headers).has('idempotency-key'));
+      assert.equal(JSON.parse(String(init.body)).target_id,key);
+      return Response.json({revision:4,project_id:project,invitation_id:run});
+    }
+    if (u.searchParams.get('section')==='projects') return Response.json({
+      name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
+      section:'projects',project_id:null,next:null,items:[{id:project,name:'Design',manage:true,roles:['maintainer']}],
+    });
+    assert.equal(u.searchParams.get('project_id'),project);
+    return Response.json({name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
+      section:'members',project_id:project,next:null,items:[{id:key,authority:'member',roles:[]}]});
+  },build);
+  const command={action:'invite_project',revision:3,organization_id:org,principal_id:firstSession,
+    project_id:project,target_id:key,roles:['operator','approver']};
+  assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
+  assert.equal((await workspace.readTeam({section:'members',project_id:project})).ok,true);
+  assert.equal((await workspace.readTeam({section:'navigation'})).ok,true);
+  assert.equal((await workspace.readTeam({section:'navigation',project_id:project})).ok,false);
+  for(const change of [{organization_id:run},{target_id:run},{roles:['owner']},{principal_id:run},{revision:2}])
+    assert.equal((await workspace.changeTeam({...command,...change},async()=>true)).ok,false);
+  assert.deepEqual(await workspace.changeTeam(command,async()=>false),{ok:false,error:'cancelled'});
+  assert.equal(writes,0);
+  assert.equal((await workspace.changeTeam(command,async detail=>detail.includes(key)&&detail.includes(project))).ok,true);
+  assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
+  assert.equal(writes,1);
+  workspace.close();
+});
+
+test('delegated stop requires a current shared task grant and preserves the same reason on retry', async () => {
+  const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run;
+  let allowed=false;
+  const bodies:unknown[]=[];
+  const client=new DesktopWorkbench(origin,'fixture',Date.now()+60000,async(input,init)=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/tasks') return Response.json({items:[{
+      id:run,shared_by:otherSession,revision:3,state:'running',accepted_at:'2026-12-19T22:11:11.100100Z',
+      prompt_preview:'shared',unread:true,target:{id:deployment,name:'Hermes',harness:'hermes',can_submit:false,can_stop:allowed,
+        organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+        deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}}],unread_count:1,alerts:[]});
+    if (url.pathname===path) return Response.json({run:{id:run,state:'running',revision:3,session_id:firstSession,
+      scope:{organization_id:org,project_id:project},deployment_revision_id:revision}});
+    assert.equal(url.pathname,path+'/stop');
+    assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+    bodies.push(JSON.parse(String(init?.body)));
+    if (bodies.length===1) throw Error('lost receipt');
+    return Response.json({run_id:run,command_id:revision,state:'stopping',stop_confirmed:false},{status:202});
+  },build);
+  const reason='工作区需要维护';
+  const tasks=await client.listTasks('all','');
+  assert.ok(tasks.ok && tasks.items[0]?.sharedBy===otherSession && tasks.items[0].mayStop===false);
+  assert.ok((await client.read(run)).ok);
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'access_denied'});
+  allowed=true;
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.deepEqual(await client.stop(run,3,key),{ok:false,error:'access_denied'});
+  assert.deepEqual(await client.stop(run,3,key,' '),{ok:false,error:'invalid_workbench_input'});
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'business_unavailable'});
+  assert.deepEqual(await client.stop(run,3,key,'修改理由'),{ok:false,error:'idempotency_conflict'});
+  allowed=false;
+  assert.ok((await client.listTasks('all','')).ok);
+  assert.deepEqual(await client.stop(run,3,key,reason),{ok:false,error:'access_denied'});
+  allowed=true;
+  assert.ok((await client.listTasks('all','')).ok);
+  const retry=await client.stop(run,3,key,reason);
+  assert.ok(retry.ok && !retry.receipt.stopConfirmed);
+  assert.deepEqual(bodies,Array(2).fill({reason:'administrator_requested',administrator_reason:reason,expected_run_revision:3}));
+});
+
+test('audit is read only, binds the authenticated scope and rejects extra data', async () => {
+  const requests:string[]=[];
+  const log={id:run,actor_id:key,source:'member',kind:'project_access',target_id:key,
+    recorded_at:'2026-12-22T10:00:00.000Z',before:{can_submit:false},after:{can_submit:true}};
+  let content:object={};
+  const transport:typeof fetch=async input=>{
+    const url=new URL(String(input));
+    if (url.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (url.pathname==='/v1/workbench/team') return Response.json({
+      name:'Test',authority:'admin',organization_id:org,principal_id:key,revision:1,
+      section:'projects',project_id:null,next:null,items:[],
+    });
+    if (url.pathname==='/v1/workbench/evaluation-projects') return Response.json({items:[
+      {organization_id:org,project_id:project,can_submit:true,can_publish:true}],next_cursor:null});
+    if (url.pathname==='/v1/workbench/deployment-projects') return Response.json({
+      projects:[{organization_id:org,project_id:project,can_manage:true}],next_cursor:null});
+    assert.equal(url.pathname,'/v1/workbench/audit');
+    requests.push(url.search);
+    return Response.json({organization_id:org,principal_id:key,project_id:url.searchParams.get('project_id'),
+      next:null,items:[],...content});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  assert.equal((await client.readAudit({project_id:null})).ok,false);
+  assert.ok((await client.readTeam({section:'projects'})).ok);
+  assert.ok((await client.readAudit({project_id:null})).ok);
+  assert.ok((await client.listWorkbenchProjects(undefined)).ok);
+  const selected=client.switchProject(org+'/'+project)!;
+  assert.equal((await selected.readAudit({project_id:project})).ok,false);
+  assert.ok((await selected.managementProjects(undefined)).ok);
+  for (const query of [{project_id:key},{project_id:project,after:'wrong'},{project_id:project,organization_id:org}])
+    assert.equal((await selected.readAudit(query)).ok,false);
+  content={items:[log]};
+  assert.ok((await selected.readAudit({project_id:project,after:deployment})).ok);
+  assert.deepEqual(requests,['','?project_id='+project+'&after='+deployment]);
+  for (content of [{organization_id:key},{project_id:key},{next:run},{items:[log,log]},
+    {items:[{...log,after:{subject:'must never leave server'}}]},{items:[{...log,actor_id:null}]}]) {
+    assert.deepEqual(await selected.readAudit({project_id:project}),{ok:false,error:'invalid_workbench_response'});
+  }
+  selected.close();
 });

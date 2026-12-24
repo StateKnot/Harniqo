@@ -1,0 +1,24 @@
+{
+  "task": "M6-01",
+  "source": "a448f7b7482c24ddfde38198ae7cb27649f635b4",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "客户端「批量评测 · 任务集」已接入项目目录、JSON 导入、样本切换、许可与保密确认、版本发布和历史回读。内置 20 个项目原创 MIT 任务，含 5 个带附件任务。相同内容复用旧版，同名变更新增版本，保密样本仅维护者可见。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 两端类型检查、446 个契约样例、45 项桌面工作台及附件测试、隔离 Electron 控件、本机 PostgreSQL 17.11 HTTPS 回归通过。",
+    "覆盖跨组织及项目拒绝、操作员与只读权限、保密样本、输入哈希、重复 ID、并发导入、陈旧版本、历史回读和回执重试。隔离界面使用受控接口，未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m601-contract.json": "eebe0e4ce2693eeb2a2a2e6b8a1fe16117bf56ffb8ad3833d64944edfeadb70f",
+    "m601-datasets-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m601-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m601-unit.log": "1dca8376840b031eb76220f86031d0d7c7fe412c729fbe59cf2d0b0f6e066925",
+    "m601-ui.log": "fc5a76c441b2560dc0452e45f3788987f5e3d91216f8468abb9c52e25311b38e",
+    "m201-supervisor-http/route-m601-datasets.json": "e575bff54670a890aa37e500148325191f7b060279bd2729029a7bc396729fba"
+  },
+  "remaining": [
+    "11 服务器两条 SSH 连接超时，未更新运行环境。集中验收时应用至 084，并在三端安装版以不同角色验证实际导入发布和目录可见性。",
+    "当前客户端导入为 1 MiB 以内 UTF-8 JSON，附件使用内联 Base64。引用型评分规则只做格式检查，M6-02、M6-05 需核验实际评分版本、权限和内容，隔离执行。",
+    "20 个任务仍需和三个正式候选、三次重复在 M6-08 集中验收。"
+  ]
+}

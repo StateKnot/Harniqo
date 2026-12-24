@@ -1,0 +1,27 @@
+{
+  "task": "M7-07",
+  "source": "9d40947315605b425c11530c02b079d360a86759",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[工作台和任务中心](../../apps/desktop/README.md#清理到期执行轨迹)支持有保留管理权限的任务本人复核并删除单任务或整个会话的到期回放事件与其中的原生日志。按预览范围、序号、权限、工作区状态和保留要求复核，保留指令及最终回复。旧运维命令接入相同策略，[定时作业](../../deploy/operations/README.md#到期轨迹清理)需单独启用，默认预览。",
+  "checks": [
+    "契约、控制面和桌面类型检查、临时 PostgreSQL 17 与 Fastify、站点维护、任务导出、5 项桌面回归和隐藏 Electron 交互检查通过。",
+    "macOS arm64、Node 24.22.1，临时库迁移至 113。首次数据构造使用了不一致的整数类型，明确指定 bigint 后复跑通过。合成数据覆盖独立确认、撤权、保留暂停、缺序拒绝、按任务及多任务会话清理、旧命令局部裁剪使先前确认失效、并发重试、预览和到期执行、最终回复保留。",
+    "隐藏窗口使用模拟接口检查取消、不可撤销警告、确认和回执。站点作业使用临时数据库与模拟对象服务，导出产物经桌面验证器复核。Vite 提示部分分块大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-purge-contract.log": "1c749ce47bae98203dd32d68b5f1323c500c8fe6725852ec0ba329c7d3e4bd02",
+    "m707-purge-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-purge-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-purge-desktop.log": "dfefc345c2932602d8d659d6a0f50cf07ed5cd3655017c07fff3215849949e54",
+    "m707-purge-db.log": "e376c698a62a3f93928387e5bddeecb5839096726ac0e3170ed968678ee05627",
+    "m707-purge-operations.log": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935",
+    "m707-purge-export.log": "bbef52cff1b88dc7227f97d29cf29acafda8a13f434a71500cc4891c38d636bb",
+    "m707-purge-ui.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-purge-feedback.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26"
+  },
+  "remaining": [
+    "未部署或执行真实数据清理。真实授权、三端安装版、在线大批量清理与故障恢复待集中验收。关联报告、事件不完整或缺独立输出的任务暂不清理。已有备份、导出副本和工作区文件未受影响。",
+    "输入、历史、产物、报告、审批审计及恢复后处理仍待开发。"
+  ]
+}

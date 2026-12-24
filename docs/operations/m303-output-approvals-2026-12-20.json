@@ -1,0 +1,27 @@
+{
+  "task": "M3-03",
+  "source": "ca84ad2f8d1fe6f8a8eb0b231da49169a8c58403",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台列出有权处理的文件发布请求、目标、参数与内容摘要、剩余时间和处理结果。审批员可拒绝或仅允许本次写入。控制面持久保存决定和审计，专用 Worker 与 Runner 按当次执行和租约下发，原生工具获准后才打开输出目录。",
+  "checks": [
+    "开发回归通过。Worker 重启可恢复待处理项，并发响应只接受一次，改参、过期、停止和撤权后重新授权均阻止旧决定。",
+    "本机 macOS、Node 24、Python 工具临时文件、受控 Hermes 接口、PostgreSQL 17、回环 HTTPS/JWT/mTLS、S3 测试服务与隐藏 Electron 窗口。没有调用真实模型或更新部署。",
+    "通过控制面及桌面类型检查、316 个契约样例、文件工具与适配器回归、桌面交互及两条受控执行路径。原生写文件工具的审批接口在 Python 组件测试中以受控决定替代，未宣称真实镜像已验收。"
+  ],
+  "private_report_sha256": {
+    "m303-gate.log": "e76f22eaebd12b7dd71787f9ae3f8639f5e20f30a8edb1b3891570125fd8fbd7",
+    "m303-connector.log": "ced71e1acf6ed7603d6a3caec34710dae17df092690e76d7283399d24762da3c",
+    "m303-fences-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m303-runner-contract.json": "ce7f927718943b825faaba9d5eb6cab0eb6ccf472212ab0824644889555520f6",
+    "m201-supervisor-http/route-m303-fences.json": "338cba86ea11d5baae1dc3c634ce3cfb677714a051223be57b39dfe0f72dd80f",
+    "m303-inbox-main.log": "109320ac0d295215faf48db6a9228d420ea3b24a8db43f8a06a7822f161592a0",
+    "m303-inbox-render.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m303-inbox-ui.log": "740b7a5ded3cdbea611e6ba564b683313af14ceecba4a5b173837cb3d153f765"
+  },
+  "remaining": [
+    "集中验收时在指定服务器应用迁移 046、047 并升级 API、Worker、Runner、连接器和 Hermes 镜像。旧镜像不发起审批。",
+    "使用三端安装包、真实模型、真实容器和隔离 VM 验收允许、拒绝、超时、改参、权限撤销、断线和跨作用域重放，核对实际写入、下载和审计。",
+    "本项仅覆盖当前 Hermes 文件工具。M4-01 按版本证据阻止缺审批能力的工作流，其他适配器按各自原任务接入。"
+  ]
+}

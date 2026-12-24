@@ -1,0 +1,56 @@
+{
+  "name": "Harniqo 浏览器预约",
+  "license": "MIT",
+  "confidential": false,
+  "tasks": [
+    {
+      "id": "book-room",
+      "prompt": "查看所附 page.html，用主题“周会”预约南厅，勾选需要视频，最后确认预约。仅返回按执行顺序排列的 JSON 数组。可用动作有 {\"op\":\"fill\",\"id\":\"控件ID\",\"value\":\"文本\"}、{\"op\":\"select\",\"id\":\"控件ID\",\"value\":\"选项值\"}、{\"op\":\"click\",\"id\":\"控件ID\"}。不使用代码围栏或额外说明。",
+      "success_condition": "在浏览器重放操作后，核对提交状态、表单与预约回执。",
+      "require_approval": false,
+      "files": [
+        {
+          "filename": "page.html",
+          "size_bytes": 731,
+          "sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+          "base64": "PHRpdGxlPuS8muiuruWupOmihOe6pjwvdGl0bGU+CjxsYWJlbD7kuLvpopg8aW5wdXQgaWQ9InRvcGljIiBtYXhsZW5ndGg9IjQwIj48L2xhYmVsPgo8bGFiZWw+5oi/6Ze0PHNlbGVjdCBpZD0icm9vbSI+PG9wdGlvbiB2YWx1ZT0ibm9ydGgiPuWMl+WOhTwvb3B0aW9uPjxvcHRpb24gdmFsdWU9InNvdXRoIj7ljZfljoU8L29wdGlvbj48L3NlbGVjdD48L2xhYmVsPgo8bGFiZWw+PGlucHV0IGlkPSJyZW1vdGUiIHR5cGU9ImNoZWNrYm94Ij7pnIDopoHop4bpopE8L2xhYmVsPgo8YnV0dG9uIGlkPSJyZXNlcnZlIj7noa7orqTpooTnuqY8L2J1dHRvbj4KPHAgaWQ9InJlY2VpcHQiIGhpZGRlbj48L3A+CjxzY3JpcHQ+CmRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdyZXNlcnZlJykuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT57CiAgY29uc3QgdG9waWM9ZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3RvcGljJykudmFsdWUudHJpbSgpOwogIGlmICghdG9waWMpIHJldHVybjsKICBjb25zdCByb29tPWRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdyb29tJykuc2VsZWN0ZWRPcHRpb25zWzBdLnRleHQ7CiAgY29uc3QgcmVjZWlwdD1kb2N1bWVudC5nZXRFbGVtZW50QnlJZCgncmVjZWlwdCcpOwogIHJlY2VpcHQudGV4dENvbnRlbnQ9cm9vbSsnIMK3ICcrdG9waWM7CiAgcmVjZWlwdC5oaWRkZW49ZmFsc2U7CiAgZG9jdW1lbnQudGl0bGU9J+W3sumihOe6pic7Cn0pOwo8L3NjcmlwdD4="
+        }
+      ],
+      "verifier": {
+        "kind": "browser",
+        "page_sha256": "acb8f4ccea3ad05b65e96aa710fded1d6fcd4ab8337b5d660e4cdfa6c5d75b9c",
+        "checks": [
+          {
+            "op": "title",
+            "expected": "已预约"
+          },
+          {
+            "op": "value",
+            "id": "topic",
+            "expected": "周会"
+          },
+          {
+            "op": "value",
+            "id": "room",
+            "expected": "south"
+          },
+          {
+            "op": "checked",
+            "id": "remote",
+            "expected": true
+          },
+          {
+            "op": "visible",
+            "id": "receipt",
+            "expected": true
+          },
+          {
+            "op": "text",
+            "id": "receipt",
+            "expected": "南厅 · 周会"
+          }
+        ]
+      }
+    }
+  ]
+}

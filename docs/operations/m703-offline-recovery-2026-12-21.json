@@ -1,0 +1,21 @@
+{
+  "task": "M7-03",
+  "source": "64b2b6f6b3825f5adbc70a3a47868f43a1065085",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[离线恢复工具](../../deploy/private/recovery.md)为业务库和可选自有身份库生成物理备份，按恢复点核对站点、配置、对象、镜像、工作区与密钥依赖，支持加密仓库、按站点保留和隔离新卷重建。",
+  "checks": [
+    "macOS arm64、Python 3.9、Docker PostgreSQL 17.11、restic 0.18.1 本机开发回归通过。删除两个临时源库及明文暂存后，从本地加密仓库还原两个新卷，查回合成数据和原有读写权限。",
+    "首次容器异步退出导致卷清理失败，核对标签和占用后回收并修复等待逻辑，复跑成功。单独合成恢复点核对 38 个文件与保留预览，拒绝错误密钥、错误代次、同尺寸修改、缺失对象和 Raft、损坏归档与目标覆盖。"
+  ],
+  "private_report_sha256": {
+    "m703-pg-cleanup-failed.log": "11a2da64c371f0b3137171f1894061275705a042587e4879cf06944c127e018b",
+    "m703-pg.log": "5e296182f9190ecbb9c823087e2c4a8ad4b2064049ab12855c2d7f874d1272c8",
+    "m703-integrated.log": "adbd9e2696025dbe8514f4d22f47d91b80e5cd1495c920ee2a6c9bffb1781161",
+    "m703-vault.log": "7a5feccf101cd531bf1441afa7b6f7b2ba9f38a4b9d7312d5bcd88b13ac8c9ca"
+  },
+  "remaining": [
+    "尚需接通一致性采集、密钥和对象服务及工作区实际恢复、旧写者核对、授权切换、未知消耗对账与周期任务。当前非数据库服务仅使用合成文件，未操作业务数据或真实异地仓库。",
+    "11 服务器 LAN SSH 超时，备用入口在握手前断开，M7-01 控制包与服务器同步待重连。AC-24 集中验收须在独立故障域完整恢复，实测 RPO、RTO 和业务可用性。"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "task": "M6-03",
+  "source": "48ec58143f75fea76be5933364341b56a47706fb",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "批测清单可选择远程 Runner 在确认未下发时重试一次，默认关闭。受理后的同一 Run 保留预算与网关计数，旧分配关闭后原子创建新 Attempt。桌面可筛选已重试项，查看首次原因、占用时间及两次标识。",
+  "checks": [
+    "macOS arm64、Node 24.22.1，契约 465 个样例、控制面与桌面类型检查、46 项工作台测试和 Electron 模拟界面回归通过。",
+    "临时 PostgreSQL 17.11、HTTPS 与受控 Runner。非 VM 未授权过期与模拟 Broker 签名未派发分别验证同 Run 两次尝试、旧请求失效、重复核对或回执、预算终态释放及不追加第三次尝试。VM 路径另核对两条环境记录和模型、工具已获授权时拒绝重试。",
+    "初次回归暴露 SQL 别名冲突，修复后通过。加入网关锁后一次触及 60 秒超时，同源同限复跑约 52 秒通过。180 项矩阵为独立受控计划与取消用例，重试使用单项绑定夹具。无真实模型或 VM。"
+  ],
+  "private_report_sha256": {
+    "m603-retry-contract.json": "692db9b02982b9608fc6e5c4ecaa0f3aba094da1e10930b70156853b1e401307",
+    "m603-retry-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m603-retry-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m603-retry-ui.log": "fc5a76c441b2560dc0452e45f3788987f5e3d91216f8468abb9c52e25311b38e",
+    "m603-retry-unit.log": "c44c883819dda0b314ddbe497168cf2ee0be1598c98a37849ba4628b6dad0f35",
+    "m201-supervisor-http/route-m603-retry.json": "aa2f74293453c90b29863a9cd95ccb2d1ef1d8fb859bbcfcb48676ecf81ae757",
+    "m201-supervisor-http/route-m603-retry-b.json": "42edaaad076460b9c586a747ec4169a726be4902a14ddde60d51d7bca21839a8",
+    "m201-supervisor-http/route-m603-retry-c.json": "4ac2c9e9f26890bf0306b9ba84aef79d106cca9a10f29d70fc9b18cba5c1ee28",
+    "m201-supervisor-http/route-m603-retry-d.json": "b2d83d6c4fe38814222825409aa78983267b69f735dc350e2f55fa73041c9680"
+  },
+  "remaining": [
+    "实验用量与金额汇总、校正及独立评分费用联动。",
+    "集中验收需验证原生客户端、真实 Runner 与 Broker、中断及重启、完整 180 项计划保持分母和实际费用对账。"
+  ]
+}

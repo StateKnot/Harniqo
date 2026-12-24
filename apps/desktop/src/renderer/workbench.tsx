@@ -1,23 +1,84 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { HarnessDeployment, HarnessRun } from '../shared/interface';
+import { PendingLink, PendingNavigation } from './pending-navigation';
+import { projectDirectory, projectLabels } from '../shared/workbench-projects';
+import type { ListedDeployment } from '../shared/interface';
+import { DelegatedStop } from './delegated-stop';
+import { TeamPanel } from './team';
+import {RetentionPanel} from './retention-settings';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Datasets } from './datasets';
+import { ComparisonPanel, ComparisonHistory } from './comparisons';
+import {TaskDisposition} from './task-disposition';
+import { RunDiagnostic } from './run-diagnostic';
+import { RunRecoveryPanel } from './run-recovery';
+import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
+import type { WorkTask } from '../shared/interface';
+import { TaskCenter } from './task-center';
+import { ProjectInteractions } from './project-interactions';
+import { QuestionInbox } from './question-inbox';
+import { ToolApprovals } from './tool-approvals';
+import { SessionBranches } from './session-branches';
+import { HARNESS_LABELS } from '../shared/interface';
+import type { RequiredCapability, BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
+
+import { ProjectDeploymentManagement } from './project-deployments';
+import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
+import { RunUsage } from './run-usage';
+import { ProjectBudget } from './project-budget';
+import { ArtifactList, type Baseline } from './artifact-list';
+import { RunHistory } from './run-history';
+import { ExecutionIdentity } from './run-identity';
+import { RunActivity, RunProgress, RunTimeline } from './run-activity';
 
 const maxInputLength = 16_384;
-const pollInterval = 1_000;
-const pollWindow = 120_000;
+const initialReconnectInterval = 1_000;
+const maxReconnectInterval = 10_000;
 
 const errors: Record<string, string> = {
+  comparison_unconfigured: '缺少可用的发布配置。请刷新部署，或请管理员为预绑定服务登记模型与环境。',
+  comparison_changed: '候选、预算或输入已变化，请重新预览。',
+  capability_unsupported: '所选部署未通过任务所需的能力检查。请刷新能力或更换部署，指令已保留。',
+  branch_unsupported: '此目标不能准备独立工作区或不支持所选文件，请选择支持该能力的受管部署。',
+  files_unavailable: '此部署尚未启用文件传输。请联系管理员。',
+  file_limit_exceeded: '最多选择 16 个文件，单个不超过 64 MiB，总计不超过 256 MiB。',
+  file_type_rejected: '只支持普通文件，不能选择文件夹或符号链接。',
+  invalid_file_name: '文件名包含不支持的字符，请重命名后重新选择。',
+  file_changed: '文件在读取过程中发生变化，请重新选择。',
+  file_read_failed: '无法读取所选文件，请检查访问权限后重新选择。',
+  file_selection_changed: '所选文件已失效，请重新选择。',
+  file_selection_busy: '正在处理本次文件，请完成或确认提交后再修改。',
+  upload_expired: '上传已过期，请移除并重新选择文件。',
+  upload_integrity_failed: '上传内容校验失败，请重新选择文件。',
+  preview_unsupported: '该文件无法安全预览，可能是格式不符、内容损坏、加密或超过限制。可保存原文件。打开前请确认来源。',
+  diagnostic_expired: '运行记录已更新或预览已失效，请重新预览诊断包。',
+  download_integrity_failed: '下载内容校验失败，未保存该文件。请重试。',
+  download_unavailable: '未能完整读取文件。请刷新文件列表，确认仍有访问权限后重试。',
   api_origin_required: '请退出此客户端，重新登录时填写管理员提供的 HTTPS 业务接口地址。',
   business_unavailable: '暂时无法访问业务接口。请检查平台服务及网络连接。',
+  submission_pending: '上次提交尚未确认，请查询原指令。',
+  submission_changed: '提交记录已变化，请刷新部署。',
+  submission_storage_unavailable: '无法读写本机提交记录。请检查磁盘空间和应用数据目录权限，再刷新部署。',
   sign_in_required: '请重新登录后继续。',
   access_denied: '当前账号无权执行此操作。请联系项目管理员。',
   idempotency_conflict: '本次提交编号与服务器记录冲突。',
   invalid_workbench_response: '业务接口返回的数据无法读取。请重试。',
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
+  handoff_changed: '交接状态已变化，本次未下发。请刷新分支状态或部署列表，核对历史后再发送。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
-  version_incompatible: '客户端和平台的接口版本不兼容。请联系管理员。',
-  quota_exceeded: '当前会话已有任务，或项目已达到运行配额。指令已保留。',
-  budget_exceeded: '项目运行预算不足。指令已保留。',
+  platform_draining: '平台升级期间暂停接收新任务。已接收的任务可继续查看和取消，请在恢复接单后再提交。',
+  deployment_draining: '此部署正在排空，无法接收新指令。输入内容已保留。',
+  version_incompatible: '客户端与平台版本不兼容。请使用管理员指定的客户端版本后重新登录。',
+  platform_changed: '平台或恢复代次已变更。请重新登录，核对原任务状态后再操作。',
+  cursor_expired: '此历史位置已失效。请回到最新记录。',
+  history_not_found: '此记录已不可用。请刷新历史。',
+  upload_quota_exceeded: '上传空间或待处理文件数已达上限。可返回编辑移除附件，或等额度恢复后继续上传。',
+  quota_exceeded: '当前会话已有任务，或项目、组织的并发额度已用完。指令已保留。',
+  budget_exceeded: '项目或组织的运行预算不足。指令已保留。',
+  stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
+  task_changed: '任务状态已变化，请刷新详情后查看最新记录。',
+  user_action_required: '请在客户端手动确认操作。',
+  run_already_terminal: '此运行已结束，正在读取最终结果。',
 };
+
 
 const statusLabels: Record<HarnessRun['state'], string> = {
   accepted: '已受理',
@@ -33,15 +94,28 @@ const statusLabels: Record<HarnessRun['state'], string> = {
   cancelled: '已取消',
 };
 
-type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: HarnessDeployment[] }
+type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: ListedDeployment[] }
   | { status: 'error'; error: string };
 
-type Command = { key: string; deployment: HarnessDeployment; input: string };
+type Command = { handoffSource?: string; requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
+type StopCommand = { administratorReason?: string; key: string; runId: string; revision: number };
+type StopOperation = { command: StopCommand } & (
+  { status: 'sending' }
+  | { status: 'unconfirmed' | 'rejected'; error: string }
+  | { status: 'accepted'; receipt: HarnessStopReceipt }
+);
 
-type Execution = { status: 'idle' | 'sending' }
+type Execution = { status: 'idle' }
+  | { status: 'sending'; command: Command }
+  | { status: 'interrupted'; command: Command; error: string; progress: HarnessUploadProgress }
   | { status: 'rejected'; error: string }
-  | { status: 'unconfirmed'; command: Command; error: string }
-  | { status: 'received'; command: Command; run: HarnessRun };
+  | { status: 'unconfirmed'; command: Command; error: string };
+
+type HistoryPage = { status: 'loading' } | { status: 'loaded'; runs: HarnessRunHistoryItem[]; nextCursor: string | null }
+  | { status: 'error'; error: string };
+
+type RunSelection = HarnessRunHistoryItem & { submitted?: HarnessRun };
+type RunDetail = { selection: RunSelection; run: HarnessRun | undefined; issue?: string };
 
 function isTerminal(state: HarnessRun['state']): boolean {
   return state === 'succeeded' || state === 'failed' || state === 'cancelled';
@@ -51,33 +125,183 @@ function errorMessage(error: string): string {
   return (Object.hasOwn(errors, error) && errors[error]) || '操作未完成，请重试。';
 }
 
-export function Workbench() {
-  const [catalog, setCatalog] = useState<Catalog>({ status: 'loading' });
+function useRunDetail(selection: RunSelection | undefined) {
+  const [detail, setDetail] = useState<RunDetail>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!selection) return;
+    const selected = selection;
+    const reader = window.crypto.randomUUID();
+    let current = true;
+    let interval = initialReconnectInterval;
+    let timer = window.setTimeout(() => void read(), 0);
+
+    async function read() {
+      const result = await window.harniqo.followHarnessRun(selected.id, reader)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!current) return;
+      if (!result.ok) {
+        const retrying = result.error === 'business_unavailable';
+        setDetail(last => ({
+          selection: selected,
+          run: retrying && last?.selection === selected ? last.run : undefined,
+          issue: result.error,
+        }));
+        if (retrying) {
+          timer = window.setTimeout(() => void read(), interval);
+          interval = Math.min(interval * 2, maxReconnectInterval);
+        }
+        return;
+      }
+      setDetail({ selection: selected, run: result.run });
+      interval = initialReconnectInterval;
+      if (!isTerminal(result.run.state)) void read();
+    }
+
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      void window.harniqo.unfollowHarnessRun(reader).catch(() => {});
+    };
+  }, [selection, attempt]);
+
+  return { detail: detail?.selection === selection ? detail : undefined, retry: () => setAttempt(value => value + 1) };
+}
+
+function UploadStatus({ command, files }: { command: Command; files: SelectedFile[] }) {
+  const [progress, setProgress] = useState<HarnessUploadProgress>();
+  useEffect(() => {
+    if (!command.handles.length) return;
+    let current = true;
+    let timer: number | undefined;
+    async function refresh() {
+      const result = await window.harniqo.readHarnessUpload(command.key).catch(() => null);
+      if (!current) return;
+      if (result?.ok) setProgress(result.progress);
+      if (!result?.ok || result.progress.stage !== 'submit') timer = window.setTimeout(refresh, 500);
+    }
+    void refresh();
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [command]);
+  if (!progress) return <p role="status">{files.length ? '正在处理附件…' : '正在提交指令…'}</p>;
+  const prompts = { prepare: '正在准备上传', transfer: '正在上传', verify: '正在校验', snapshot: '正在确认输入快照', submit: '正在确认指令提交' };
+  const file = files[progress.verified];
+  return <p role="status">已校验 {progress.verified}/{progress.total} 个附件。{prompts[progress.stage]}
+    {file && <> <bdi>{file.name}</bdi></>}…</p>;
+}
+
+const unavailable = () => ({ ok:false, error:'business_unavailable' }) as const;
+
+export function Workbench({subject, platform}:{subject?:string; platform?:string} = {}) {
+  const [directory, setDirectory] = useState<Catalog>({ status: 'loading' });
+  const [project, setProject] = useState('');
+  const [labels, setLabels] = useState<Awaited<ReturnType<typeof projectLabels>>>();
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [more, setMore] = useState<string | null>(null);
+  const [paging, setPaging] = useState(false);
+  const selectionRequest = useRef('');
+  const projectSelect = useRef<HTMLSelectElement>(null);
+  const restoreFocus = useRef(false);
+  const [pageError, setPageError] = useState<string>();
+  const projects = useMemo(() => {
+    const groups = projectDirectory(directory.status === 'loaded' ? directory.deployments : []);
+    return new Map(scopes.map(scope => [scope, groups.get(scope) ?? []]));
+  }, [directory, scopes]);
+  const catalog = useMemo<Catalog>(() => directory.status !== 'loaded' ? directory :
+    { status: 'loaded', deployments: projects.get(project) ?? [] }, [directory, project, projects]);
+  const [archiveVersion,setArchiveVersion]=useState(0);
+  const [historyNotice,setHistoryNotice]=useState<{id:string;notice:string}>();
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
+  const [draftSession, setDraftSession] = useState<string>();
+  const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileError, setFileError] = useState<string>();
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [pollIssue, setPollIssue] = useState<string>();
+  const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [selection, setSelection] = useState<RunSelection>();
+  const [trackedRun, setTrackedRun] = useState<RunSelection>();
+  const [stops, setStops] = useState<Record<string, StopOperation>>({});
+  const stopping = useRef(new Set<string>());
   const sending = useRef(false);
-  const deployment = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
-  const run = execution.status === 'received' ? execution.run : undefined;
-  const activeRunId = run && !isTerminal(run.state) ? run.id : undefined;
-  const busy = execution.status === 'sending' || execution.status === 'unconfirmed' || !!activeRunId;
+  const [baseline, setBaseline] = useState<Baseline>();
+  const [branch, setBranch] = useState<SessionBranch>();
+  const [recovery, setRecovery] = useState<{ ticket: string; missing?: boolean; error?: string }>();
+  const [switching, setSwitching] = useState(false);
+  const [transfer, setTransfer] = useState(false);
+  const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
+  const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
+  const admission = useDeploymentAdmission(deployment?.id, fresh => {
+    setDirectory(current => current.status === 'loaded'
+      ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? { ...item, ...fresh } : item) } : current);
+  });
+  const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
+  const active = useRunDetail(trackedRun);
+  const historical = useRunDetail(selectedIsTracked ? undefined : selection);
+  const { detail, retry } = selectedIsTracked ? active : historical;
+  const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
+  const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
+  const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
+  const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
+  const hasDraft = !!(draft || files.length);
+  const changedSession = hasDraft && draftSession !== deployment?.sessionId;
+  const checks=useCapabilities(deployment,files.length>0 || transfer);
+  const pendingHandoff = !branch && root?.handoffMode === 'reserved';
+  const pending = root?.pendingTicket;
+  const recoveryResult = recovery?.ticket === pending ? recovery : undefined;
+  const canSubmit = !pending && !root?.recoveryUnavailable && !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+
+
+  useEffect(() => {
+    const terminalIds = [run, active.detail?.run].filter(item => item && isTerminal(item.state)).map(item => item!.id);
+    if (!terminalIds.length) return;
+    setStops(previous => {
+      if (!terminalIds.some(id => Object.hasOwn(previous, id))) return previous;
+      const remaining = { ...previous };
+      for (const id of terminalIds) delete remaining[id];
+      return remaining;
+    });
+  }, [run?.id, run?.state, active.detail?.run?.id, active.detail?.run?.state]);
 
   useEffect(() => {
     let current = true;
     const timer = window.setTimeout(async () => {
-      const result = await window.harniqo.listHarnessDeployments().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-      if (!current) return;
-      if (!result.ok) {
-        setCatalog({ status: 'error', error: result.error });
+      const requested = selectionRequest.current;
+      selectionRequest.current = '';
+      if (requested) {
+        const result = await window.harniqo.selectWorkbenchProject(requested).catch(unavailable);
+        if (current) setDirectory(result.ok ? {status:'loaded',deployments:result.deployments} : {status:'error',error:result.error});
         return;
       }
-      const { deployments } = result;
-      setCatalog({ status: 'loaded', deployments });
-      setDeploymentId(selected => deployments.some(item => item.id === selected) ? selected
-        : deployments.length === 1 ? deployments[0]?.id ?? '' : '');
+      const available: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await window.harniqo.listWorkbenchProjects(cursor).catch(unavailable);
+        if (!current) return;
+        if (!page.ok) {
+          setDirectory({status:'error', error:page.error});
+          return;
+        }
+        available.push(...page.projects);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && project && !available.includes(project));
+      setScopes(available);
+      setMore(cursor ?? null);
+      setPageError(undefined);
+      const chosen = project || (!cursor && available.length === 1 ? available[0]! : '');
+      setProject(chosen);
+      if (!available.includes(chosen)) {
+        setDirectory({ status: 'loaded', deployments: [] });
+        setSelection(undefined);
+        setTrackedRun(undefined);
+        setBranch(undefined);
+        return;
+      }
+      const result = await window.harniqo.selectWorkbenchProject(chosen).catch(unavailable);
+      if (current) setDirectory(result.ok ? { status:'loaded', deployments:result.deployments } : {status:'error',error:result.error});
     }, 0);
     return () => {
       current = false;
@@ -86,117 +310,595 @@ export function Workbench() {
   }, [catalogAttempt]);
 
   useEffect(() => {
-    if (!activeRunId) return;
-    const runId = activeRunId;
-    const deadline = Date.now() + pollWindow;
     let current = true;
-    let timer = window.setTimeout(() => void poll(), pollInterval);
+    setLabels(undefined);
+    const targets = scopes.map(scope => {
+      const [organizationId, projectId] = scope.split('/');
+      return { organizationId:organizationId!, projectId:projectId! };
+    });
+    void projectLabels(targets, () => current, window.harniqo.readTeam)
+      .then(next => { if (current) setLabels(next); }).catch(() => {});
+    return () => { current = false; };
+  }, [scopes]);
 
-    async function poll() {
-      const result = await window.harniqo.readHarnessRun(runId).catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+  useEffect(() => {
+    if (!restoreFocus.current || directory.status === 'loading' || paging || fileBusy) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body) projectSelect.current?.focus();
+  }, [directory.status, paging, fileBusy]);
+
+  async function moreProjects() {
+    if (!more || paging) return;
+    restoreFocus.current = true;
+    setPaging(true);
+    const page = await window.harniqo.listWorkbenchProjects(more).catch(unavailable);
+    setPaging(false);
+    if (!page.ok) { setPageError(page.error); return; }
+    setPageError(undefined);
+    setScopes(current => current === scopes ? [...current, ...page.projects] : current);
+    setMore(page.nextCursor);
+  }
+
+  useEffect(() => {
+    if (catalog.status !== 'loaded' || hasDraft || submitting || root || switching || fileBusy) return;
+    const selected = catalog.deployments.length === 1 ? catalog.deployments[0]!.id : '';
+    if (selected !== deploymentId) void changeDeployment(selected);
+  }, [catalog]);
+
+  useEffect(() => {
+    if (!deploymentId || !deployment) return;
+    let current = true;
+    const timer = window.setTimeout(async () => {
+      const page = await window.harniqo.listHarnessRuns(deploymentId, undefined, deployment.sessionId)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
-      if (!result.ok) {
-        setPollIssue(errorMessage(result.error));
+      if (!page.ok) {
+        historyError(page.error);
         return;
       }
-      setExecution(state => state.status === 'received' && state.run.id === runId ? { ...state, run: result.run } : state);
-      if (isTerminal(result.run.state)) return;
-      if (Date.now() >= deadline) {
-        setPollIssue('暂未收到最终状态。可继续查看此运行的状态。');
-      } else {
-        timer = window.setTimeout(() => void poll(), pollInterval);
-      }
-    }
-
+      setHistory({ status: 'loaded', runs: page.runs, nextCursor: page.nextCursor });
+      const outstanding = page.runs.find(item => !isTerminal(item.state));
+      if (outstanding) setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
+      setSelection(previous => previous ?? outstanding ?? page.runs.find(item => item.sessionId === deployment?.sessionId));
+    }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [activeRunId, pollAttempt]);
+  }, [deploymentId, deployment?.sessionId, historyAttempt]);
+
+  // A history refresh can observe completion before a stalled event reader.
+  // Reopen that run once, keeping submission locked until its detail arrives.
+  useEffect(() => {
+    if (history.status !== 'loaded' || !trackedRun || !activeRun || isTerminal(trackedRun.state)) return;
+    const ended = history.runs.find(item => item.id === trackedRun.id
+      && item.sessionId === trackedRun.sessionId && isTerminal(item.state));
+    if (ended) setTrackedRun(ended);
+  }, [history, trackedRun, activeRun]);
+
+  async function changeDeployment(id: string, nextProject = project) {
+    if ((id === deploymentId && nextProject === project) || fileBusy || switching || submitting) return;
+    if (nextProject !== project && (hasDraft || !projects.has(nextProject))) return;
+    if (id && !projects.get(nextProject)?.some(item => item.id === id)) return;
+    setFileBusy(true);
+    const cleared = await window.harniqo.clearHarnessFiles().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+    setFileBusy(false);
+    if (!cleared.ok) { setFileError(cleared.error); return; }
+    setFiles([]);
+    setFileError(undefined);
+    if (nextProject !== project) {
+      setDirectory({status:'loading'});
+      restoreFocus.current = true;
+      selectionRequest.current = nextProject;
+      setProject(nextProject);
+      setCatalogAttempt(n => n + 1);
+      setBaseline(undefined);
+      setHistoryNotice(undefined);
+      setRecovery(undefined);
+      setDraftSession(undefined);
+    }
+    setDeploymentId(id);
+    setBranch(undefined);
+    setTransfer(false);
+    setExecution({ status: 'idle' });
+    setDraft('');
+    setSelection(undefined);
+    setTrackedRun(undefined);
+    refreshHistory();
+  }
+
+  async function selectSession(id: string, sessionId?: string, input?: BranchRequest, key?: string) {
+    if (!projects.get(project)?.some(target => target.id === id)) return 'deployment_changed';
+    const refresh = sessionId !== undefined && branch?.sessionId === sessionId;
+    if (switching || submitting || fileBusy || (!refresh && (draft || files.length))) return 'file_selection_busy';
+    setSwitching(true);
+    try {
+      if (input && key) {
+        const receipt = await window.harniqo.createSessionBranch(input, key);
+        if (!receipt.ok) return receipt.error;
+        sessionId = receipt.sessionId;
+      }
+      let next: SessionBranch | undefined;
+      if (sessionId) {
+        const result = await window.harniqo.readSessionBranch(id, sessionId);
+        if (!result.ok) {
+          if (refresh && branch) setBranch({ ...branch, target: { ...branch.target, canSubmit: false } });
+          return result.error;
+        }
+        next = result.branch;
+        if (input && next.sourceRunId !== input.runId) return 'invalid_workbench_response';
+      }
+      setBranch(next);
+      if (next?.reservedFresh) {
+        const mode = next.hasRuns ? 'unavailable' as const : 'reserved' as const;
+        setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments:
+          current.deployments.map(item => item.sessionId === sessionId ? { ...item, handoffMode: mode } : item) });
+      }
+      if (refresh) {
+        refreshHistory();
+        return;
+      }
+      setDeploymentId(id);
+      setExecution({ status: 'idle' });
+      setFileError(undefined);
+      setSelection(undefined);
+      setTrackedRun(undefined);
+      setDraftSession(sessionId);
+      setDraft(next && !next.hasRuns ? [next.summary, next.sourcePrompt].filter(Boolean).join('\n\n') : '');
+      setTransfer(!!next && !next.hasRuns && next.files.length > 0);
+      refreshHistory();
+    } catch {
+      return 'business_unavailable';
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  function historyError(error: string) {
+    setHistory({ status: 'error', error });
+    if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(error)) {
+      setSelection(undefined);
+      setTrackedRun(undefined);
+    }
+  }
+
+  function dispositionChanged(action:string) {
+    setArchiveVersion(n=>n+1);
+    if(action.startsWith('delete_')) {
+      if(action==='delete_artifacts') setBaseline(undefined);
+      if(action==='delete_history') {
+        refreshHistory();
+        const reload=(prev:RunSelection|undefined)=>{
+          if(!prev) return prev;
+          const current=prev.id===run?.id?run:active.detail?.run;
+          if(!isTerminal(prev.state)&&!(current&&current.id===prev.id&&isTerminal(current.state))) return prev;
+          const {submitted:_,...item}=prev;
+          return {...item,promptPreview:'正在刷新历史…'};
+        };
+        setSelection(reload);
+        setTrackedRun(reload);
+      }
+      if(run&&isTerminal(run.state)) retry();
+    }
+  }
+
+  function refreshHistory() {
+    setHistory({ status: 'loading' });
+    setHistoryAttempt(attempt => attempt + 1);
+  }
 
   function refreshCatalog() {
-    if (busy || catalog.status === 'loading') return;
+    if (submitting || catalog.status === 'loading') return;
     if (execution.status === 'rejected') setExecution({ status: 'idle' });
-    setCatalog({ status: 'loading' });
+    setDirectory({ status: 'loading' });
     setCatalogAttempt(attempt => attempt + 1);
+  }
+
+  function clearTicket(ticket: string) {
+    setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item => {
+      if (item.pendingTicket !== ticket) return item;
+      const { pendingTicket, ...rest } = item;
+      return rest;
+    }) });
+  }
+
+  async function recover(discard: boolean) {
+    if (!pending || switching || submitting || fileBusy) return;
+    setSwitching(true);
+    try {
+      const result = await window.harniqo.recoverHarnessSubmission(deploymentId, pending, discard)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!result.ok) {
+        setRecovery({ ticket: pending, error: result.error });
+        if (result.error === 'submission_changed') setCatalogAttempt(n => n + 1);
+      } else if ('missing' in result) {
+        setRecovery({ ticket: pending, missing: true });
+      } else {
+        // A receipt proves a run exists, not that its session can still be opened.
+        // Preserve an explicit branch choice or draft. Never replay handoff inputs.
+        if ('item' in result && !branch && !hasDraft && root && result.item.sessionId !== root.sessionId) {
+          const original = await window.harniqo.readSessionBranch(deploymentId, result.item.sessionId).catch(unavailable);
+          if (original.ok && original.branch.hasRuns) {
+            setBranch(original.branch);
+            setTransfer(false);
+          }
+        }
+        clearTicket(pending);
+        setRecovery(undefined);
+        setExecution({ status: 'idle' });
+        if ('item' in result) {
+          setSelection(result.item);
+          setTrackedRun(result.item);
+          refreshHistory();
+        }
+      }
+    } finally {
+      setSwitching(false);
+    }
   }
 
   async function send(command: Command, confirming = false) {
     if (sending.current) return;
     sending.current = true;
-    setExecution({ status: 'sending' });
-    setPollIssue(undefined);
+    setExecution({ status: 'sending', command });
     try {
-      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key)
+      const result = await window.harniqo.startHarnessRun(command.deployment.id, command.input, command.key, command.handles, command.deployment.sessionId, command.transfer, command.requirements, command.handoffSource)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (result.ok) {
+        const submitted: RunSelection = {
+          id: result.run.id, state: result.run.state, acceptedAt: new Date().toISOString(),
+          promptPreview: command.input, submitted: result.run, sessionId: command.deployment.sessionId,
+        };
         setDraft('');
-        setExecution({ status: 'received', command, run: result.run });
+        setTransfer(false);
+        setFiles([]);
+        setFileError(undefined);
+        setBranch(current => current?.sessionId === submitted.sessionId ? { ...current, hasRuns: true } : current);
+        setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
+          item.sessionId === submitted.sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
+            ? { ...item, handoffMode: 'unavailable' as const } : item) });
+        if (pending) clearTicket(pending);
+        setSelection(submitted);
+        setTrackedRun(submitted);
+        setExecution({ status: 'idle' });
+        refreshHistory();
       } else if (result.error === 'business_unavailable' || result.error === 'invalid_workbench_response'
-        || (confirming && result.error === 'sign_in_required')) {
-        setExecution({ status: 'unconfirmed', command, error: result.error });
+        || result.error === 'upload_quota_exceeded' || (confirming && result.error === 'sign_in_required')) {
+        const status = command.handles.length ? await window.harniqo.readHarnessUpload(command.key).catch(() => null) : null;
+        if (status?.ok && status.progress.canEdit) {
+          setExecution({ status: 'interrupted', command, error: result.error, progress: status.progress });
+        } else {
+          setExecution({ status: 'unconfirmed', command, error: result.error });
+        }
       } else {
         setExecution({ status: 'rejected', error: result.error });
+        // A rejected lookup can leave the first submission unresolved. Reload its
+        // ticket before allowing another command, keeping the original draft intact.
+        if (confirming || result.error === 'submission_pending' || result.error === 'submission_changed') {
+          setDirectory({ status: 'loading' });
+          setCatalogAttempt(n => n + 1);
+        }
+        if (result.error === 'deployment_draining') admission.refresh();
+        if (result.error === 'capability_unsupported') checks.refresh();
       }
     } finally {
       sending.current = false;
     }
   }
 
+  async function editInterrupted(command: Command) {
+    if (sending.current || fileBusy) return;
+    sending.current = true;
+    setFileBusy(true);
+    try {
+      const result = await window.harniqo.editHarnessUpload(command.key)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      if (!result.ok) { setFileError(result.error); return; }
+      setFiles(result.files);
+      setFileError(undefined);
+      setExecution({ status: 'idle' });
+    } finally {
+      setFileBusy(false);
+      sending.current = false;
+    }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || sending.current || !deployment || !draft.trim()) return;
-    void send({ key: window.crypto.randomUUID(), deployment, input: draft });
+    if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim() || draft.length > maxInputLength) return;
+    void send({ ...(branch?.reservedFresh && !branch.hasRuns ? { handoffSource: branch.sourceRunId } : {}),
+      requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
+  }
+
+  async function chooseFiles() {
+    if (fileBusy || submitting || !deployment?.canUpload) return;
+    setFileBusy(true);
+    setFileError(undefined);
+    const result = await window.harniqo.selectHarnessFiles(deployment.id)
+      .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
+    if (result.ok) {
+      setDraftSession(deployment.sessionId);
+      setFiles(result.files);
+    } else setFileError(result.error);
+    setFileBusy(false);
+  }
+
+  async function removeFile(handle: string) {
+    if (fileBusy || submitting) return;
+    setFileBusy(true);
+    const result = await window.harniqo.removeHarnessFile(handle)
+      .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
+    if (result.ok) { setFiles(result.files); setFileError(undefined); } else setFileError(result.error);
+    setFileBusy(false);
+  }
+
+  function stopControls(run:HarnessRun,inTask:boolean,task?:WorkTask) {
+    const target = inTask && directory.status==='loaded' ? directory.deployments.find(item=>item.id===run.deploymentId) : deployment;
+    const allowed = task?.sharedBy ? task.mayStop : task?.mayStop ?? (target?.canStop && target.id===run.deploymentId);
+    if (!allowed || isTerminal(run.state)) return null;
+    const stop = stops[run.id];
+    const canStop = !!run.revision
+      && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
+      && stop?.status !== 'accepted'
+      && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
+    return <div className="workbench-notice">
+      {canStop && task?.sharedBy && <DelegatedStop key={run.id} label="代停运行" disabled={false}
+        submit={reason=>void requestStop({key:window.crypto.randomUUID(),runId:run.id,revision:run.revision!,administratorReason:reason})}/>}
+      {canStop && !task?.sharedBy && <button id={inTask ? 'task-stop' : 'harness-stop'} type="button" onClick={() => void requestStop({
+        key: window.crypto.randomUUID(), runId: run.id, revision: run.revision!,
+      })}>取消运行</button>}
+      {stop?.status === 'sending' && <p role="status">正在请求取消…</p>}
+      {stop?.status === 'accepted' && <p role="status">取消请求已受理，正在读取实际执行结果。执行端确认前，任务仍可能继续运行。</p>}
+      {stop?.status === 'unconfirmed' && <>
+        <p role="alert">尚未确认服务器是否受理取消。任务可能继续运行。{errorMessage(stop.error)}</p>
+        <button type="button" onClick={() => void requestStop(stop.command)}>重新确认取消</button>
+      </>}
+      {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
+      {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
+    </div>;
+  }
+
+  async function requestStop(command: StopCommand) {
+    if (stopping.current.has(command.runId)) return;
+    stopping.current.add(command.runId);
+    setStops(previous => ({ ...previous, [command.runId]: { command, status: 'sending' } }));
+    try {
+      const result = await window.harniqo.stopHarnessRun(command.runId, command.revision, command.key, command.administratorReason)
+        .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
+      const operation: StopOperation = result.ok ? { command, status: 'accepted', receipt: result.receipt }
+        : { command, status: ['business_unavailable', 'invalid_workbench_response', 'sign_in_required'].includes(result.error)
+          ? 'unconfirmed' : 'rejected', error: result.error };
+      setStops(previous => ({ ...previous, [command.runId]: operation }));
+      // A receipt acknowledges the request. Only the persisted Run snapshot drives the terminal UI.
+      active.retry();
+      historical.retry();
+      if (result.ok) refreshHistory();
+    } finally {
+      stopping.current.delete(command.runId);
+    }
   }
 
   return (
     <section className="workbench" aria-labelledby="workbench-title" data-catalog-state={catalog.status}>
       <div className="workbench-heading">
-        <h2 id="workbench-title">Harness 工作台</h2>
-        <button type="button" disabled={busy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <h2 id="workbench-title" tabIndex={-1}>Harness 工作台</h2>
+        <button type="button" disabled={paging || switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
       </div>
+      <nav className="workbench-context" aria-label="工作台环境与项目">
+        <div>
+          <strong><bdi>{platform}</bdi></strong>
+          <span role="status">{directory.status === 'loaded' ? '已连接' : directory.status === 'loading' ? '正在读取部署' : '部署读取失败'}</span>
+        </div>
+        {directory.status === 'loaded' && scopes[0] && <>
+          <div>组织 <bdi>{labels?.organization ?? scopes[0].split('/')[0]}</bdi></div>
+          <label htmlFor="workbench-project">工作台项目</label>
+          <select ref={projectSelect} id="workbench-project" value={projects.has(project) ? project : ''}
+            disabled={paging || switching || fileBusy || submitting || hasDraft}
+            onChange={event => {
+              const scope = event.currentTarget.value;
+              const options = projects.get(scope);
+              void changeDeployment(options?.length === 1 ? options[0]!.id : '', scope);
+            }}>
+            <option disabled value="">请选择项目</option>
+            {[...projects].map(([scope, targets]) => {
+              const id = scope.split('/')[1]!;
+              return <option key={scope} value={scope}>{labels?.names.get(id) ?? '项目'} · {id}{scope === project && ' · '+targets.length+' 个部署'}{targets.some(t => t.pendingTicket) && ' · 待核对'}</option>;
+            })}
+          </select>
+          {more && <button type="button" disabled={paging} onClick={() => void moreProjects()}>加载更多项目</button>}
+          {pageError && <span role="alert">{errorMessage(pageError)}</span>}
+          {project && !projects.has(project) && <span role="alert">原项目已不可见，请重新选择。</span>}
+          {hasDraft && projects.size > 1 && <small>切换项目前请先提交或清空草稿和附件。</small>}
+        </>}
+      </nav>
+      {fileError && !deployment && !hasDraft && <p role="alert">{errorMessage(fileError)}</p>}
+      {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
+      <RuntimeCatalog message={errorMessage}/>
+      <PendingNavigation key={project}>
+      {projects.has(project) && (directory.status !== 'error' || directory.error === 'business_unavailable') &&
+        <ProjectInteractions>
+          {directory.status === 'loaded' && <>
+            <ComparisonHistory errorMessage={errorMessage}/>
+            <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
+            <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+              <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
+              <ToolApprovals waiting={run?.state === 'waiting_approval'} />
+            </TaskCenter>
+            <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!} onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
+          </>}
+        </ProjectInteractions>}
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
-      {catalog.status === 'loaded' && catalog.deployments.length === 0 && <p>当前账号没有可用的 Hermes 部署。请联系项目管理员。</p>}
-      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <form className="workbench-form" onSubmit={submit}>
+      {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {directory.status === 'loaded' && projects.size > 0 && !project && <p role="status">选择工作台项目后可查看任务、审批、比较、评测和部署。</p>}
+      {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
+        <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
+        <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
+        {files.map(file => <bdi key={file.handle}>{file.name}</bdi>)}
+        {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+        <button type="button" disabled={fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
+      </div>}
+      {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form" key={project}>
         <label htmlFor="harness-deployment">Harness 部署</label>
-        <select id="harness-deployment" value={deploymentId} disabled={busy} required onChange={event => setDeploymentId(event.currentTarget.value)}>
+        <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
           <option value="" disabled>选择部署</option>
-          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {HARNESS_LABELS[item.harness]}{item.pendingTicket && ' · 待核对'}</option>)}
         </select>
+        {root?.recoveryUnavailable && <p role="alert">{errors.submission_storage_unavailable}</p>}
+        {pending && !submitting && <section aria-label="核对上次提交">
+          <p role="status">{recoveryResult?.error ? errorMessage(recoveryResult.error) : recoveryResult?.missing
+            ? '平台暂未查到回执，可稍后再查。移除本机记录不会取消云端任务。'
+            : '上次提交的结果尚未确认。查询原指令不会再次下发。'}</p>
+          <button type="button" disabled={switching || fileBusy} onClick={() => void recover(false)}>
+            {recoveryResult ? '再次查询' : '查询上次提交'}
+          </button>
+          {recoveryResult?.missing && <button type="button" disabled={switching || fileBusy} onClick={() => void recover(true)}>移除本机记录</button>}
+        </section>}
+        {hasDraft && deployment && <small>切换部署前请先提交或清空草稿和附件。</small>}
+        {deployment && <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />}
+        {deployment && <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
+          rejected={execution.status === 'rejected'} />}
+        {deployment && <RetentionPanel key={deployment.projectId} projectId={deployment.projectId} />}
+        {deployment && <div className="workbench-notice">
+          <p>当前会话 <bdi>{deployment.sessionId}</bdi></p>
+          <p>项目 <bdi>{deployment.projectId}</bdi> · 项目内有读取权限的成员可以查看指令、附件和执行结果。发送前请确认项目。</p>
+          {reviewing ? <>
+            <p role="status">历史会话只读。返回当前会话后才能下发指令。</p>
+            <button type="button" disabled={submitting || fileBusy} onClick={() => setSelection(
+              trackedRun?.sessionId === deployment.sessionId ? trackedRun : history.status === 'loaded'
+                ? history.runs.find(item => item.sessionId === deployment.sessionId) : undefined
+            )}>返回当前会话</button>
+          </> : changedSession ? <>
+            <p role="alert">当前会话已变更。草稿和附件仍属于上次选择的会话，尚未下发。</p>
+            <button type="button" disabled={submitting || fileBusy} onClick={() => setDraftSession(deployment.sessionId)}>
+              将草稿和附件用于当前会话
+            </button>
+          </> : deployment.canSubmit === false
+            ? <p role="status">当前会话暂不可下发指令，仍可查看已获授权的历史记录。</p>
+            : <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
+        </div>}
+        {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
+          {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
+          disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
+        {deployment && <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>}
+        <form onSubmit={submit}>
         <label htmlFor="harness-input">文本指令</label>
-        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={busy}
-          onChange={event => setDraft(event.currentTarget.value)} />
-        <button id="harness-submit" type="submit" disabled={busy || !deployment || !draft.trim()}>下发指令</button>
-      </form>}
-      {execution.status === 'sending' && <p role="status">正在提交指令…</p>}
+        <textarea id="harness-input" rows={4} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!draft && (pendingHandoff || deployment.canSubmit === false))}
+          onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
+        {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
+        {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}
+          disabled={switching || submitting || fileBusy || !!files.length || reviewing}
+          onChange={e => setTransfer(e.currentTarget.checked)}/> 本次附上带入的文件 · {branch.files.map(f => f.name).join('、')}</label>}
+        <div className="workbench-files">
+          <button type="button" onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
+          <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>
+          {deployment && !deployment.canUpload && <p>此部署暂不支持文件输入。</p>}
+          {fileBusy && <p role="status">正在准备文件…</p>}
+          {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+          {files.length > 0 && <ul>{files.map(file => <li key={file.handle}>
+            <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节{' '}
+            <button type="button" disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle)}>移除</button>
+          </li>)}</ul>}
+        </div>
+        <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
+        </form>
+        {deployment && !branch && <ComparisonPanel key={'comparison-'+deployment.sessionId} target={deployment} targets={catalog.deployments}
+          prompt={draft} files={files} errorMessage={errorMessage}
+          disabled={switching || submitting || fileBusy || reviewing || changedSession || pendingHandoff || draft.length>maxInputLength}/>}
+      </div>}
+      {execution.status === 'sending' && <UploadStatus command={execution.command} files={files} />}
+      {execution.status === 'interrupted' && <div className="workbench-notice">
+        <p role="alert">附件处理已中断，指令尚未下发。{errorMessage(execution.error)}</p>
+        <p>已校验 {execution.progress.verified}/{execution.progress.total} 个附件。
+          {execution.progress.stage === 'snapshot' ? '待确认输入快照。' : <>待处理 <bdi>{files[execution.progress.verified]?.name}</bdi>。</>}
+          继续将使用选取时的文件内容。</p>
+        <button type="button" disabled={fileBusy} onClick={() => void send(execution.command, true)}>继续上传并下发</button>
+        <button type="button" disabled={fileBusy} onClick={() => void editInterrupted(execution.command)}>返回编辑</button>
+      </div>}
       {execution.status === 'rejected' && <p className="probe-error" role="alert">{errorMessage(execution.error)}</p>}
       {execution.status === 'unconfirmed' && <div className="workbench-notice">
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
         <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>
       </div>}
-      {execution.status === 'received' && <section className="workbench-run" aria-labelledby="run-title"
-        data-run-state={execution.run.state} data-run-id={execution.run.id}>
-        <h3 id="run-title">{execution.command.deployment.name}</h3>
-        <p className="workbench-run-id">运行编号 <bdi>{execution.run.id}</bdi></p>
-        <div className="workbench-turn">
-          <h4>下发指令</h4>
-          <p>{execution.command.input}</p>
-        </div>
-        <div aria-live="polite">
-          <p className="workbench-run-status">{statusLabels[execution.run.state]}</p>
-          {execution.run.message && <p className="workbench-run-message">{execution.run.message}</p>}
-          {execution.run.reply && <div className="workbench-turn workbench-reply">
-            <h4>Hermes 回复</h4>
-            <p>{execution.run.reply}</p>
+      {activeRun && !selectedIsTracked && <div className="workbench-notice">
+        <p>此会话有未结束的运行。</p>
+        <button type="button" onClick={() => setSelection(trackedRun)}>查看当前运行</button>
+      </div>}
+      {deployment && <div className="workbench-session">
+        <section className="workbench-history" aria-labelledby="history-title" data-history-state={history.status}>
+          <div className="workbench-heading">
+            <h3 id="history-title">运行历史</h3>
+            <button type="button" disabled={history.status === 'loading'} onClick={refreshHistory}>刷新历史</button>
+          </div>
+          {history.status === 'loading' && <p role="status">正在读取运行历史…</p>}
+          {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
+          {history.status === 'loaded' && (history.runs.length > 0 ?
+            <RunHistory sessionId={deployment.sessionId} key={deployment.sessionId + '/' + historyAttempt} deploymentId={deployment.id} first={history}
+              selected={selection?.id} active={active.detail?.run} labels={statusLabels} onSelect={setSelection}
+              onReset={refreshHistory} onDenied={historyError} errorMessage={errorMessage} />
+            : <p>此页没有运行记录。</p>)}
+        </section>
+        {selection && <section className="workbench-run" aria-labelledby="run-title"
+          data-run-state={run?.state} data-run-id={selection.id}
+          data-run-read-state={detail?.issue === 'business_unavailable' ? 'reconnecting' : detail?.issue ? 'error'
+            : detail?.run ? 'loaded' : 'loading'}>
+          <h3 id="run-title">{deployment.name}</h3>
+          <p className="workbench-run-id">运行编号 <bdi>{selection.id}</bdi></p>
+          {run && <ExecutionIdentity key={run.id} run={run} />}
+          {run?.configuration && <details className="workbench-run-id">
+            <summary>本次运行的配置</summary>
+            <dl>
+              <dt>配置修订</dt><dd><code>{run.configuration.revisionId}</code></dd>
+              <dt>部署修订</dt><dd><code>{run.configuration.deploymentRevisionId}</code></dd>
+              <dt>配置摘要（SHA-256）</dt><dd><code>{run.configuration.sha256}</code></dd>
+            </dl>
+          </details>}
+          {run && <div className="workbench-turn">
+            <h4>下发指令</h4>
+            <p>{run.prompt ?? selection.promptPreview}</p>
           </div>}
-          {execution.run.state === 'succeeded' && !execution.run.reply && !execution.run.message && <p>服务器未返回文本回复。</p>}
-        </div>
-        {pollIssue && <div className="workbench-notice">
-          <p className="probe-error" role="alert">{pollIssue}</p>
-          <button type="button" onClick={() => { setPollIssue(undefined); setPollAttempt(attempt => attempt + 1); }}>继续查看状态</button>
-        </div>}
-      </section>}
+          <div aria-live="polite" tabIndex={-1}>
+            {!run && !detail?.issue && <p>正在读取运行详情…</p>}
+            {run && <RunProgress run={run} disconnected={detail?.issue === 'business_unavailable'} label={statusLabels[run.state]} />}
+            {run && <PendingLink run={run.id} state={run.state} attempt={run.identity?.attemptId} label="查看本次待办"/>}
+            {run?.message && <p className="workbench-run-message">{run.message}</p>}
+            {run?.preview && !isTerminal(run.state) && <div className="workbench-turn">
+              <h4>执行中的回复</h4>
+              <p>{run.preview}</p>
+            </div>}
+            {run && <RunActivity run={run} />}
+            {run?.reply && <div className="workbench-turn workbench-reply">
+              <h4>{deployment?HARNESS_LABELS[deployment.harness]:'Harness'} 回复</h4>
+              <p>{run.reply}</p>
+            </div>}
+          </div>
+          {run && stopControls(run,false)}
+          {run && <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={!!detail?.issue} message={errorMessage}
+            accepted={(id,acceptedAt)=>{
+              const next:RunSelection={id,acceptedAt,state:'accepted',sessionId:selection.sessionId,promptPreview:run.prompt ?? selection.promptPreview};
+              setSelection(next);
+              setTrackedRun(next);
+              refreshHistory();
+            }}/>}
+          {historyNotice?.id===selection.id&&<p role="status">{historyNotice.notice}</p>}
+          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={(notice,action)=>{
+            setHistoryNotice(action==='delete_history'?{id:run.id,notice}:undefined);
+            dispositionChanged(action);
+          }}/>}
+          {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
+          {run && <RunTimeline key={'timeline-' + run.id + archiveVersion} run={run} labels={statusLabels} />}
+          {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
+          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state + archiveVersion} runId={run.id} projectId={deployment.projectId}
+            pin={setBaseline} baseline={baseline?.projectId === deployment.projectId ? baseline : undefined} message={errorMessage} />}
+          {detail?.issue && <div className="workbench-notice">
+            <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
+              {detail.issue === 'business_unavailable' ? '事件流暂时中断，正在重新读取运行状态。云端任务可能仍在执行。' : errorMessage(detail.issue)}
+            </p>
+            <button type="button" onClick={retry}>立即查看状态</button>
+          </div>}
+        </section>}
+      </div>}
+      </PendingNavigation>
     </section>
   );
 }

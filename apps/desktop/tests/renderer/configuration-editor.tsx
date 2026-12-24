@@ -1,0 +1,2797 @@
+import '../../src/renderer/style.css';
+import { App } from '../../src/renderer/app';
+import { ArtifactList, type Baseline } from '../../src/renderer/artifact-list';
+import { createRoot } from 'react-dom/client';
+import type { RuntimeRelease, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DesktopInterface } from '../../src/shared/interface';
+import { ExecutionIdentity } from '../../src/renderer/run-identity';
+import { RunRecoveryPanel } from '../../src/renderer/run-recovery';
+import { RunActivity, RunProgress, RunTimeline } from '../../src/renderer/run-activity';
+import {forgetReports} from '../../src/renderer/report-removal';
+import {RetentionPanel} from '../../src/renderer/retention-settings';
+import { ProjectBudget } from '../../src/renderer/project-budget';
+import { RunUsage } from '../../src/renderer/run-usage';
+import { Datasets } from '../../src/renderer/datasets';
+import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
+import { ToolApprovals } from '../../src/renderer/tool-approvals';
+import { ProjectInteractions } from '../../src/renderer/project-interactions';
+import { QuestionInbox } from '../../src/renderer/question-inbox';
+import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
+import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
+import {TeamPanel} from '../../src/renderer/team';
+import { Workbench } from '../../src/renderer/workbench';
+import { ProjectDeploymentManagement } from '../../src/renderer/project-deployments';
+import { DeploymentConfigurationPanel } from '../../src/renderer/deployment-configuration';
+
+const organizationId = crypto.randomUUID();
+const projectId = crypto.randomUUID();
+const sessionId = crypto.randomUUID();
+const priorSessionId = crypto.randomUUID();
+const deploymentId = crypto.randomUUID();
+const option: DeploymentConfigurationOption = {
+  mcp:[{name:'reports',version:'1.0.0',installation_id:crypto.randomUUID(),manifest_sha256:'f'.repeat(64),tools:['lookup']}],
+  memory_policy:'workspace',
+  skills:[{name:'outline',version:'1.2.0',sha256:'c'.repeat(64)}],
+  tool_policy:{ read_inputs:true, write_output:'approval', clarify:false },
+  option_id: crypto.randomUUID(), execution_target_id: crypto.randomUUID(), harness_release_id: crypto.randomUUID(),
+  adapter_release_id: crypto.randomUUID(), model: 'fixture-model', endpoint_ref: crypto.randomUUID(), secret_ref: crypto.randomUUID(),
+  image_digest: 'sha256:' + 'b'.repeat(64), budget_policy_id: crypto.randomUUID(),
+  limits: { vcpus: 2, memory_mib: 2048, disk_mib: 8192, wall_time_seconds: 600, max_output_bytes: 10000 },
+};
+let head: DeploymentConfiguration = { deployment_id: deploymentId, revision: 0, draft: null, published: null, binding_status: 'unpublished' };
+let approved = true;
+let authorized = true;
+let catalogRefreshes = 0;
+let publishedKey = '';
+let publishCalls = 0;
+const denied = { ok: false, error: 'access_denied' } as const;
+const writes: string[] = [];
+const root = document.getElementById('root')!;
+const member = crypto.randomUUID();
+const runtimeId = crypto.randomUUID();
+const preparationId = crypto.randomUUID();
+let preparation: DeploymentPreparation | undefined;
+let startKey = '';
+let starts = 0;
+let readyOnRead = false;
+let cleanupCalls = 0;
+const proofId=crypto.randomUUID();
+const yes:RuntimeRelease['features']['files']={status:'supported',evidence_ids:[proofId],limitations:[]};
+const unknown:RuntimeRelease['features']['files']={status:'unknown',evidence_ids:[],limitations:[]};
+const fixtureRelease:RuntimeRelease={
+  id:crypto.randomUUID(),harness:'hermes',harness_version:'fixture-h1',harness_release_id:option.harness_release_id,
+  adapter_release_id:option.adapter_release_id,adapter_version:'fixture-a1',image_digest:option.image_digest,
+  harness_source:'https://example.invalid/h',adapter_source:'https://example.invalid/a',image_source:'https://example.invalid/i',
+  license:'MIT',stage:'preview',configuration_schema:'ConfigurationOption',profile:'workspace_vm',integration_mode:'managed_native',
+  stop_guarantee:'logical_turn',features:{mcp_tools:yes,workspace_memory:yes,new_session:yes,files:yes,reliable_stop:yes,tool_approval:yes,usage:unknown,
+    event_history:unknown,artifacts:unknown,identity_attribution:unknown,native_resume:unknown,checkpoint_resume:unknown,
+    clarification:unknown,branching:unknown,model_configuration:unknown},
+  evidence:[{id:proofId,suite:'fixture-suite',report_sha256:'f'.repeat(64),tested_at:'2026-10-01T00:00:00Z',
+    passed:['new_session','files','reliable_stop','workspace_memory','mcp_tools','tool_approval']}],
+};
+let approvalDisabled=false;
+let pendingConsent=false;
+let mcpDisabled=false;
+let canRequestConsent=true;
+let personalGrant:string|null=null;
+const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
+  | 'modelSecret' | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
+  | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
+  listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
+  changeMcpAuthorization:async(_deployment,_session,id,grant)=>{
+    if(id!==option.mcp![0]!.installation_id || grant!==personalGrant) throw Error('wrong grant');
+    personalGrant=grant ? null : crypto.randomUUID();
+    pendingConsent=!personalGrant;
+    return {ok:true,status:personalGrant ? 'authorized' : 'revoked'};
+  },
+  readSessionCapabilities:async()=>({ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:deploymentId,
+    mcp:option.mcp!,memory_policy:'workspace',required_capabilities:['new_session','workspace_memory','mcp_tools'],
+    ...(pendingConsent && canRequestConsent || personalGrant ? {mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:personalGrant}]} : {}),
+    missing:pendingConsent || mcpDisabled ? ['mcp_tools'] : [],disabled_by_policy:mcpDisabled?['clarification','mcp_tools']:approvalDisabled?['clarification','tool_approval']:['clarification']}}),
+  listTasks: async () => ({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:true}),
+  listQuestions: async () => ({ ok: true, items: [], nextCursor: null }),
+  listApprovals: async () => ({ ok: true, items: [], nextCursor: null }),
+  listPreparationMembers: async () => ({ ok: true, members: [member], nextCursor: null }),
+  listDeploymentPreparations: async () => ({ ok: true, preparations: [], nextCursor: null }), // Newly allocated UUID is outside this page.
+  readDeploymentPreparation: async (_project, _deployment, id) => {
+    if (!preparation || preparation.preparation_id !== id) throw new Error('unknown preparation');
+    if (readyOnRead && preparation.state === 'preparing') preparation = { ...preparation, state: 'ready', revision: 4 };
+    return { ok: true, preparation: { ...preparation } };
+  },
+  startDeploymentPreparation: async (project, deployment, principal, revision, key) => {
+    if (project !== projectId || deployment !== deploymentId || member !== principal || revision !== head.published?.deployment_revision_id) throw new Error('wrong target');
+    starts++;
+    if (!startKey) {
+      startKey = key;
+      preparation = { preparation_id: preparationId, principal_id: principal, deployment_revision_id: revision,
+        runtime_instance_id: runtimeId, revision: 2, state: 'failed', diagnostic_code: 'capacity_unavailable' };
+      return { ok: false, error: 'business_unavailable' };
+    }
+    if (startKey !== key || !preparation) throw new Error('duplicate preparation');
+    return { ok: true, preparation: { ...preparation, revision: 1, state: 'queued', diagnostic_code: null } };
+  },
+  changeDeploymentPreparation: async (_project, _deployment, id, action, revision) => {
+    if (!preparation || preparation.preparation_id !== id || preparation.revision !== revision) throw new Error('wrong revision');
+    if (action === 'retry') preparation = { ...preparation, revision: 3, state: 'preparing', diagnostic_code: null };
+    else {
+      cleanupCalls++;
+      preparation = { ...preparation, revision: revision + 1, state: cleanupCalls === 1 ? 'cleanup_failed' : 'cleaned',
+        diagnostic_code: cleanupCalls === 1 ? 'active_runs' : null };
+    }
+    return { ok: true, preparation: { ...preparation } };
+  },
+  listDeploymentConfigurationHistory: async () => {
+    const metadata = { published_at:'2026-12-20T08:10:00Z', published_by:projectId };
+    if (!head.published) return denied;
+    return {ok:true,nextCursor:null,revisions:[
+      {...head.published,...metadata,retirement:null},
+      {...head.published,...metadata,option:{...option,secret_ref:oldRef,model:'older/model',memory_policy:'disabled',skills:[{name:'outline',version:'1.0.0',sha256:'d'.repeat(64)}],tool_policy:{read_inputs:true,write_output:'disabled',clarify:false},option_id:oldOption},deployment_revision_id:oldRelease,
+        configuration_revision_id:oldConfig,retirement:retired ? {principal_id:projectId,recorded_at:'2026-12-21T08:10:00Z'} : null},
+    ]};
+  },
+  modelSecret: async (project,deployment,ref,change)=>{
+    if (project!==projectId || deployment!==deploymentId || ref!==oldRef) throw Error('wrong secret');
+    if (change) {
+      if (!change.key || change.revision!=='c'.repeat(64)) throw Error('wrong revision');
+      revoked=true;
+    }
+    return {ok:true,secret:{secret_ref:ref,revoked,deployments:revoked?0:2,options:revoked?0:3,templates:0,revision:'c'.repeat(64)}};
+  },
+  retireConfigurationOption: async (project,deployment,id,revision) => {
+    if (project!==projectId || deployment!==deploymentId || id!==oldOption || revision!==2) throw Error('wrong retirement');
+    retired=true;
+    head={...head,revision:3};
+    return {ok:true,configuration:head};
+  },
+  deploymentRollout: async () => ({ok:true,rollout:{deployment_id:deploymentId,job:null}}),
+  readDeploymentConfiguration: async () => authorized ? { ok: true, configuration: { ...head } } : denied,
+  listDeploymentConfigurationOptions: async () => authorized ? { ok: true, options: approved ? [option] : [], nextCursor: null } : denied,
+  requestModelCheck: async (project,deployment,id,revision) => {
+    if (project!==projectId || deployment!==deploymentId || revision!==head.revision || id!==head.draft?.option_id)
+      throw Error('invalid verification scope');
+    const check = {id:crypto.randomUUID(),option_id:id,revision,started_at:new Date().toISOString(),
+      status:'pending' as const,valid_until:null};
+    head={...head,model_check:check};
+    setTimeout(()=>{
+      if (head.model_check?.id===check.id) head={...head,model_check:{...check,status:'passed',
+        valid_until:new Date(Date.now()+600000).toISOString()}};
+    },100);
+    return {ok:true,check};
+  },
+  saveDeploymentDraft: async (project, deployment, id, revision) => {
+    if (project !== projectId || deployment !== deploymentId || id !== option.option_id || revision !== 0) throw new Error('unexpected draft');
+    writes.push('draft');
+    head = { ...head, draft: option, revision: 1 };
+    return { ok: true, configuration: { ...head } };
+  },
+  publishDeploymentRevision: async (project, deployment, revision, key) => {
+    if (project !== projectId || deployment !== deploymentId || revision !== 1) throw new Error('unexpected publication');
+    publishCalls++;
+    if (publishCalls === 1) {
+      publishedKey = key;
+      writes.push('publish');
+      head = { ...head, revision: 2, binding_status: 'awaiting_binding', published: {
+        option, deployment_revision_id: crypto.randomUUID(), configuration_revision_id: crypto.randomUUID(), configuration_sha256: 'a'.repeat(64),
+      } };
+      return { ok: false, error: 'business_unavailable' }; // The server committed before the reply was lost.
+    }
+    if (key !== publishedKey) throw new Error('idempotency key changed');
+    head = { ...head, binding_status: 'ready' };
+    return { ok: true, configuration: { ...head, binding_status: 'awaiting_binding' } };
+  },
+};
+let retired=false;
+let revoked=false;
+const oldRef=crypto.randomUUID(), oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
+Object.assign(api, {
+  listWorkbenchProjects:async()=>{
+    const result = await window.harniqo.listHarnessDeployments();
+    if (!result.ok) return result;
+    const projects = [...new Set(result.deployments.map(item => item.organizationId+'/'+item.projectId))];
+    return {ok:true, projects:projects.length ? projects : [organizationId+'/'+projectId], nextCursor:null};
+  },
+  selectWorkbenchProject:async(scope:string)=>{
+    const result = await window.harniqo.listHarnessDeployments();
+    return result.ok ? {ok:true, deployments:result.deployments.filter(item=>item.organizationId+'/'+item.projectId===scope)} : result;
+  },
+} satisfies Pick<DesktopInterface,'listWorkbenchProjects'|'selectWorkbenchProject'>);
+Object.defineProperty(window, 'harniqo', { value: api });
+const tree=createRoot(root);
+tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
+  onPublished={() => { catalogRefreshes++; }} onLost={() => { root.dataset.lost = 'true'; }} />);
+
+async function until(description: string, check: () => boolean) {
+  const deadline = performance.now() + 4000;
+  while (!check()) {
+    if (performance.now() >= deadline) throw new Error(description);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+const textIncludes = (text: string) => root.textContent.includes(text);
+const enabled=(label:string)=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent===label && !b.disabled);
+function click(label: string) {
+  const button = Array.from(root.querySelectorAll('button')).find(node => node.textContent === label);
+  if (!button || button.disabled) throw new Error('Missing enabled button: ' + label);
+  button.click();
+}
+async function verifyModel() {
+  const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布已保存草稿');
+  if (!publish()?.disabled) throw Error('unverified publication enabled');
+  click('测试草稿模型连接');
+  await until('model check pending',()=>textIncludes('正在验证模型') && !!publish()?.disabled);
+  await until('checked draft enables publish',()=>textIncludes('模型连接验证通过') && publish()?.disabled===false);
+}
+async function run() {
+  await until('configuration control mounted', () => !!root.querySelector('details > summary'));
+  root.querySelector<HTMLElement>('details > summary')!.click();
+  await until('initial state', () => textIncludes('尚未发布'));
+  const select = root.querySelector('select')!;
+  select.value = option.option_id;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await until('approved option selected', () => textIncludes(option.execution_target_id)
+    && textIncludes('lookup') && textIncludes('发布后，获准执行的成员') && textIncludes('仅当前工作区保留笔记') && textIncludes('outline@1.2.0') && textIncludes('c'.repeat(64))
+    && textIncludes('可读取输入 · 禁止发起澄清 · 写入产物需逐次审批'));
+  click('保存草稿');
+  await until('saved draft', () => textIncludes('草稿保存已确认。'));
+  await verifyModel();
+  click('发布已保存草稿');
+  await until('uncertain publication and live state', () => textIncludes('重试上次操作') && textIncludes('当前版本正在等待执行绑定'));
+  click('重试上次操作');
+  await until('current GET supersedes replay receipt', () => textIncludes('当前版本已绑定执行目标') && !textIncludes('重试上次操作'));
+  if (writes.join(',') !== 'draft,publish' || publishCalls !== 2 || !textIncludes('a'.repeat(64))) throw new Error('unexpected published revision');
+
+  click('查看发布历史');
+  await until('publication differences',()=>textIncludes('与当前版本不同的设置 · 模型、凭据、产物审批、技能版本或顺序、记忆策略') && textIncludes('已关闭工作区笔记') && textIncludes('outline@1.0.0') && textIncludes(oldRelease));
+  if (Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='弃用此组合').length!==1) throw Error('current option exposed');
+  click('弃用此组合');
+  await until('inspect retirement scope',()=>textIncludes('确认弃用组合'));
+  click('取消弃用');
+  await until('cancellation keeps option',()=>!retired && textIncludes('弃用此组合'));
+  click('弃用此组合');
+  await until('confirm retired option',()=>textIncludes('确认弃用组合'));
+  click('确认弃用组合');
+  await until('retained snapshot',()=>retired && textIncludes('配置组合已弃用') && textIncludes('older/model · 已弃用') && textIncludes(oldConfig));
+  click('查看历史凭据');
+  await until('review all affected deployments',()=>textIncludes('关联 2 个部署、3 个可用组合') && textIncludes(oldRef));
+  click('关闭凭据详情');
+  await until('cancel without revoking',()=>!revoked && !textIncludes('确认永久撤销此引用'));
+  click('查看历史凭据');
+  await until('inspect again',()=>textIncludes('确认永久撤销此引用'));
+  click('确认永久撤销此引用');
+  await until('revoke previous model reference',()=>revoked && textIncludes('已撤销项目模型凭据 '+oldRef));
+  click('查看历史凭据');
+  await until('no repeat action',()=>textIncludes('此引用已永久撤销') && !textIncludes('确认永久撤销此引用'));
+  click('关闭凭据详情');
+  click('收起发布历史');
+  Array.from(root.querySelectorAll('summary')).find(node => node.textContent === '托管实例')!.click();
+  await until('member options', () => !!root.querySelector('option[value="' + member + '"]'));
+  const memberSelect = root.querySelector('option[value="' + member + '"]')!.parentElement as HTMLSelectElement;
+  memberSelect.value = member;
+  memberSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  await until('member eligible', () => Array.from(root.querySelectorAll('button')).some(node => node.textContent === '准备当前版本的实例' && !node.disabled));
+  click('准备当前版本的实例');
+  await until('ambiguous operation recoverable', () => textIncludes('重试未确认的请求'));
+  click('重试未确认的请求');
+  await until('directly reads record outside current page', () => textIncludes(preparationId) && textIncludes('执行节点容量不足。'));
+  click('重试准备');
+  await until('fresh retry status', () => textIncludes('正在准备资源'));
+  readyOnRead = true;
+  await until('pending record reaches ready through polling', () => textIncludes('实例准备完成'));
+  click('清理实例');
+  await until('cleanup confirmation', () => textIncludes('确认清理实例'));
+  click('确认清理实例');
+  await until('active runs protected', () => textIncludes('此实例仍有任务'));
+  click('清理实例');
+  await until('cleanup confirmation after runs finish', () => textIncludes('确认清理实例'));
+  click('确认清理实例');
+  await until('managed cleanup finished', () => textIncludes('清理完成'));
+  if (cleanupCalls !== 2 || starts !== 2) throw new Error('unexpected preparation side effects');
+  const initial=head;
+  const originalRollout=api.deploymentRollout;
+  const next={...option,option_id:crypto.randomUUID(),model:'fixture-upgrade'};
+  head={...head,draft:next,revision:4};
+  delete head.model_check;
+  let job:import('@harniqo/client/runtime').RolloutStatus['job']=null;
+  const rolloutFixture:DesktopInterface['deploymentRollout']=async(_p,_d,cmd)=>{
+    if (cmd?.action==='start') {
+      if (cmd.option_id!==next.option_id || cmd.expected_revision!==4) throw Error('wrong rollout draft');
+      job={id:crypto.randomUUID(),state:'draining',source_revision_id:head.published!.deployment_revision_id,
+        option_id:cmd.option_id,configuration_sha256:'a'.repeat(64),rollback_revision_id:null,target_revision_id:null,
+        members:1,ready_members:0,requires_data_check:true,data_checked:false};
+    } else if (cmd && job) {
+      if (cmd.job_id!==job.id || cmd.expected_state!==job.state) throw Error('wrong rollout identity');
+      if (cmd.action==='recover') {
+        if (cmd.source_revision_id!==job.source_revision_id || cmd.target_revision_id!==job.target_revision_id)
+          throw Error('incorrect rollback revisions');
+        head={...head,draft:option,revision:6};
+        delete job.dependency_blocked;
+        job={...job,id:crypto.randomUUID(),recovery_of:cmd.job_id,state:'draining',option_id:option.option_id,
+          source_revision_id:cmd.target_revision_id,rollback_revision_id:cmd.source_revision_id,target_revision_id:null};
+      } else job={...job,state:cmd.action==='advance'?'awaiting_data':'cancelled'};
+    }
+    return {ok:true,rollout:{deployment_id:deploymentId,job}};
+  };
+  Object.assign(api,{deploymentRollout:rolloutFixture});
+  click('刷新配置与绑定状态');
+  await until('saved update',()=>textIncludes(next.model));
+  click('暂停接单并开始切换');
+  await until('draining for upgrade',()=>textIncludes('升级作业') && textIncludes('排空后检查数据'));
+  click('排空后检查数据');
+  await until('safety gate',()=>textIncludes('等待运维核对数据兼容性'));
+  if (Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='排空后发布并准备实例' && !b.disabled))
+    throw Error('missing data check allowed publication');
+  click('取消切换');
+  await until('cancelled rollout',()=>textIncludes('作业已取消'));
+  const stalled=crypto.randomUUID(), failedVersion=crypto.randomUUID();
+  job={id:stalled,state:'preparing',source_revision_id:initial.published!.deployment_revision_id,
+    option_id:next.option_id,configuration_sha256:'a'.repeat(64),rollback_revision_id:null,target_revision_id:failedVersion,
+    members:2,ready_members:1,requires_data_check:false,data_checked:false};
+  head={...head,draft:null,revision:5,published:{...initial.published!,option:next,deployment_revision_id:failedVersion}};
+  click('刷新配置与绑定状态');
+  await until('partial upgrade',()=>textIncludes('成员就绪 1 / 2') && textIncludes('回退到切换前版本'));
+  if (enabled('核对并完成切换')) throw Error('partial switch allowed');
+  job={...job,members:0,ready_members:0,dependency_blocked:true};
+  click('刷新配置与绑定状态');
+  await until('withdrawn dependency',()=>textIncludes('成员就绪 0 / 0')
+    && textIncludes('请核对配置选项、固定的运行版本和 MCP 安装') && enabled('回退到切换前版本'));
+  if (enabled('核对并完成切换')) throw Error('withdrawn dependency allowed completion');
+  click('回退到切换前版本');
+  await until('confirm recovery',()=>textIncludes('确认创建回退作业'));
+  click('继续等待实例');
+  await until('still preparing',()=>!textIncludes('确认创建回退作业') && textIncludes(stalled));
+  click('回退到切换前版本');
+  await until('reopen recovery',()=>textIncludes('确认创建回退作业'));
+  click('确认创建回退作业');
+  await until('recovery draft',()=>textIncludes('正在恢复的作业') && textIncludes(stalled)
+    && textIncludes('取消回退并继续准备原版本') && textIncludes('测试草稿模型连接'));
+  Object.assign(api,{deploymentRollout:originalRollout});
+  head=initial;
+  const beforeWithdrawal = catalogRefreshes;
+  head = { ...head, binding_status: 'awaiting_binding' };
+  approved = false;
+  click('刷新配置与绑定状态');
+  await until('withdrawal refreshes both pickers and personal catalog', () => textIncludes('当前版本正在等待执行绑定')
+    && textIncludes('此页没有可用组合') && catalogRefreshes > beforeWithdrawal);
+  const beforeRevocation = catalogRefreshes;
+  authorized = false;
+  click('刷新配置与绑定状态');
+  await until('revocation refreshes personal catalog and closes management', () => root.dataset.lost === 'true' && catalogRefreshes > beforeRevocation);
+  const previousWrites=[...writes];
+  const firstGrant=await emptyProject();
+  await teamPanel();
+  await limitsPanel();
+  await retentionPanel();
+  const uploadRecovery=await interruptedUpload();
+  const allocation=await environmentUsage();
+  const activity = await retainedActivity();
+  const history = await longHistory();
+  const identity = await executionIdentity();
+  const timeline = await inspectTimeline();
+  const sessionRefresh = await replaceSession();
+  const branch = await branchSession() && await branchSession(true);
+  const approvals = await approveOutputs();
+  const questions = await answerInputs();
+  const artifacts = await compareArtifacts();
+  await recoverLostRerun();
+  const tasks = await taskCenter();
+  const comparisons=await configureComparison();
+  const datasets=await configureDatasets();
+  await projectSwitch();
+  await pagedProjectSwitch();
+  await switchEnvironment();
+  return { switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+}
+Object.defineProperty(window, 'configurationEditorRegression', { value: run });
+
+async function emptyProject() {
+  authorized=true;
+  approved=true;
+  readyOnRead=false;
+  head={deployment_id:deploymentId,revision:0,draft:null,published:null,binding_status:'unpublished'};
+  let createKey='',firstGrants=0;
+  const externalId=crypto.randomUUID(),releaseId=crypto.randomUUID(),pin=crypto.randomUUID();
+  let external=true,unreleased=1;
+  const installation=crypto.randomUUID();
+  let versionRevoked=false,revokeKey='';
+  const extra:Partial<DesktopInterface>={
+    listManagementProjects:async()=>({ok:true,projects:[projectId],nextCursor:null}),
+    readAudit:async query=>{
+      if (query.project_id!==projectId) throw Error('audit project mismatch');
+      return {ok:true,page:{project_id:projectId,organization_id:organizationId,principal_id:member,next:null,
+        items:[{id:installation,source:'member',actor_id:member,kind:'admission',target_id:externalId,
+          recorded_at:'2026-12-19T11:00:00Z',before:{mode:'accepting'},after:{mode:'draining'}}]}};
+    },
+    mcpSecret:async (project,target,change)=>{
+      if (project!==projectId || target.installation_id!==installation || target.secret_ref!==option.secret_ref ||
+        target.secret_version!==7) throw Error('MCP target');
+      if (change) {
+        if (change.revision!=='f'.repeat(64) || !change.key) throw Error('MCP review');
+        if (!revokeKey) { revokeKey=change.key; return {ok:false,error:'business_unavailable'}; }
+        if (revokeKey!==change.key) throw Error('replaced uncertain key');
+        versionRevoked=true;
+      }
+      return {ok:true,secret:{secret_ref:option.secret_ref,secret_version:7,revoked:versionRevoked,
+        installations:versionRevoked?0:2,grants:versionRevoked?0:3,options:0,templates:0,deployments:0,revision:'f'.repeat(64)}};
+    },
+    listMcpInstallations:async()=>({ok:true,nextCursor:null,installations:[{
+      installation_id:installation,name:'fixture-mcp',oauth_scopes:['reports.read'],version:'1.0.0',protocol:'2025-11-25',
+      endpoint_ref:option.endpoint_ref,secret_ref:option.secret_ref,secret_version:7,route_sha256:'b'.repeat(64),
+      manifest_sha256:'a'.repeat(64),tools:[{name:'lookup',sha256:'a'.repeat(64)}],skills:option.skills!,
+      verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
+    }]}),
+    listProjectDeployments:async()=>({ok:true,deployments:external
+      ? [{id:externalId,name:'外部 OpenCode',mode:'draining',revision:1}] : [],nextCursor:null}),
+    readDeploymentAdmission:async id=>({ok:true,admission:{id,mode:id===externalId?'draining':'accepting',revision:1,canManage:true}}),
+    readDeploymentLifecycle:async(_project,id)=>({ok:true,lifecycle:{
+      deployment_id:id,kind:id===externalId?'external':'managed',mode:id===externalId?'draining':'accepting',revision:1,
+      deployment_revision_id:id===externalId?pin:head.published?.deployment_revision_id??null,
+      external_release_id:id===externalId?releaseId:null,active_runs:0,unreleased_attempts:unreleased,
+      enabled_targets:1,ready_targets:1,checked_at:'2026-12-21T08:10:00Z',
+    }}),
+    createProjectDeployment:async(project,name,key)=>{
+      if (project!==projectId || name!=='研发助手') throw Error('wrong creation scope');
+      if (!createKey) {createKey=key;return {ok:false,error:'business_unavailable'};}
+      if (createKey!==key) throw Error('creation key changed');
+      return {ok:true,deployment:{id:deploymentId,name}};
+    },
+    publishDeploymentRevision:async()=>{
+      head={...head,revision:2,binding_status:'awaiting_binding',published:{option,
+        deployment_revision_id:crypto.randomUUID(),configuration_revision_id:crypto.randomUUID(),configuration_sha256:'b'.repeat(64)}};
+      return {ok:true,configuration:head};
+    },
+    listPreparationMembers:async(_p,_d,_c,first)=>({ok:true,members:first?[member]:[],nextCursor:null}),
+    startDeploymentPreparation:async(p,d,m,r,_key,first)=>{
+      if (!first || p!==projectId || d!==deploymentId || m!==member || r!==head.published?.deployment_revision_id)
+        throw Error('wrong first grant');
+      firstGrants++;
+      preparation={principal_id:m,preparation_id:preparationId,deployment_revision_id:r,runtime_instance_id:runtimeId,
+        revision:1,state:'queued',diagnostic_code:null};
+      return {ok:true,preparation};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<ProjectDeploymentManagement onPublished={()=>{}} onChange={()=>{}} />);
+  await until('management entry',()=>textIncludes('项目部署管理'));
+  root.querySelector<HTMLElement>('summary')!.click();
+  async function choose(value:string) {
+    const query='option[value="'+value+'"]';
+    await until('choice '+value,()=>!!root.querySelector(query));
+    const select=root.querySelector(query)!.parentElement as HTMLSelectElement;
+    select.value=value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  await choose(projectId);
+  await until('external deployment',()=>textIncludes('外部 OpenCode'));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
+  await until('project deployment changes',()=>textIncludes('接单 → 排空中')&&textIncludes(installation)&&textIncludes(member));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
+  root.querySelector<HTMLButtonElement>('.project-deployment-list button')!.click();
+  await until('external draining',()=>textIncludes('排空中') && textIncludes(releaseId) && textIncludes('恢复接单'));
+  if (textIncludes('部署运行配置') || textIncludes('已排空')) throw Error('external deployment offered managed controls or premature drain');
+  unreleased=0;
+  click('刷新运行状态');
+  await until('execution released',()=>textIncludes('已排空') && textIncludes('外部服务连接'));
+  external=false;
+  tree.render(<ProjectDeploymentManagement key="empty" onPublished={()=>{}} onChange={()=>{}} />);
+  await until('empty management entry',()=>!textIncludes('外部 OpenCode') && textIncludes('项目部署管理'));
+  root.querySelector<HTMLElement>('summary')!.click();
+  await choose(projectId);
+  await until('MCP directory',()=>textIncludes('MCP 服务与工具'));
+  const directory = [...root.querySelectorAll('summary')].find(s=>s.textContent==='MCP 服务与工具')!;
+  directory.click();
+  await until('revoked MCP',()=>textIncludes('已撤销') && textIncludes('lookup') && textIncludes('单独授权 OAuth · reports.read'));
+  const details=directory.parentElement!.querySelector<HTMLDetailsElement>('article details')!;
+  details.querySelector('summary')!.click();
+  await until('MCP dependencies',()=>details.open && details.innerText.includes('outline@1.2.0') && details.innerText.includes('版本 7'));
+  click('查看凭据版本 7 的影响范围');
+  await until('shared credential preview',()=>directory.parentElement!.innerText.includes('涉及 2 个安装和 3 项成员授权'));
+  click('关闭影响范围');
+  await until('no MCP side effect',()=>!revokeKey && !textIncludes('确认永久撤销 MCP'));
+  click('查看凭据版本 7 的影响范围');
+  await until('review MCP version',()=>textIncludes('确认永久撤销 MCP 凭据版本 7'));
+  click('确认永久撤销 MCP 凭据版本 7');
+  await until('uncertain MCP write',()=>textIncludes('重试撤销版本 7'));
+  click('重试撤销版本 7 · '+option.secret_ref);
+  await until('retry without replacing key',()=>versionRevoked && textIncludes('已撤销 MCP 凭据') && textIncludes('查看凭据版本 7 的影响范围'));
+  click('查看凭据版本 7 的影响范围');
+  await until('withdrawn MCP version',()=>textIncludes('此凭据版本已永久撤销') && !textIncludes('确认永久撤销 MCP'));
+  directory.click();
+  await until('create form',()=>!!root.querySelector('.create-deployment input'));
+  const input=root.querySelector<HTMLInputElement>('.create-deployment input')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'研发助手');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('name accepted',()=>!root.querySelector<HTMLButtonElement>('.create-deployment button')!.disabled);
+  click('创建部署');
+  await until('creation replay',()=>textIncludes('重试创建'));
+  click('重试创建');
+  await choose(option.option_id);
+  await until('option selected',()=>textIncludes(option.execution_target_id));
+  click('保存草稿');
+  await until('new draft saved',()=>textIncludes('草稿保存已确认。'));
+  await verifyModel();
+  click('发布已保存草稿');
+  await choose(member);
+  await until('first grant enabled',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='授权并准备实例' && !b.disabled));
+  click('授权并准备实例');
+  await until('new preparation visible',()=>textIncludes('等待准备') && textIncludes(preparationId));
+  if (firstGrants!==1) throw Error('expected exactly one grant');
+  tree.unmount();
+  return true;
+}
+
+async function retentionPanel() {
+  const org=crypto.randomUUID();
+  const days={inputs:null,history:90,traces:null,artifacts:null,reports:null,audit:null};
+  const policy={hold:false,days,revision:1};
+  const count={total:3,protected:2,due:1};
+  let pendingKey='',attempts=0,admin=true;
+  const retentionSettings:DesktopInterface['retentionSettings']=async(id,command)=>{
+    if(id!==projectId) throw Error('wrong project');
+    const data={ok:true as const,organization_id:org,project_id:id,organization:policy,project:policy,
+      effective:{hold:false,days},can_manage_project:admin,can_manage_organization:false,committed_revision:null,preview:null};
+    if(!command) return data;
+    const {key,body}=command;
+    if(body.days.history!==7||body.reason!=='减少重复数据'||body.scope!=='project') throw Error('wrong proposal');
+    if(!body.confirmation) {
+      pendingKey=key;
+      return {...data,preview:{scope:body.scope,effective:data.effective,confirmation:'b'.repeat(64),impact:{
+        projects:1,active_runs:1,uncertain_runs:1,unsettled_runs:2,
+        categories:{inputs:count,history:count,traces:count,artifacts:count,reports:count,audit:count}}}};
+    }
+    if(key!==pendingKey||body.confirmation!=='b'.repeat(64)) throw Error('unmatched preview');
+    if(++attempts===1) throw Error('lost response');
+    return {...data,project:{...policy,days:body.days,revision:2},committed_revision:2};
+  };
+  Object.assign(api,{retentionSettings});
+  const view=createRoot(root);
+  view.render(<RetentionPanel projectId={projectId}/>);
+  await until('retention entry',()=>textIncludes('数据保留设置'));
+  click('数据保留设置');
+  await until('project retention editor',()=>textIncludes('调整项目策略')&&!textIncludes('调整组织策略'));
+  click('调整项目策略');
+  await until('retention fields',()=>textIncludes('预览影响'));
+  root.querySelector<HTMLInputElement>('[name=history]')!.value='7';
+  root.querySelector<HTMLInputElement>('[name=reason]')!.value='减少重复数据';
+  click('预览影响');
+  await until('protected counts',()=>textIncludes('状态待确认 1')&&textIncludes('预计到期')&&textIncludes('90 天'));
+  if(attempts||!root.querySelector('fieldset:disabled')) throw Error('unconfirmed retention edit');
+  click('确认保存项目策略');
+  await until('ambiguous write',()=>textIncludes('重试同一次保存'));
+  click('重试同一次保存');
+  await until('committed',()=>textIncludes('已保存项目策略')&&textIncludes('7 天')&&textIncludes('90 天')&&!textIncludes('预计到期'));
+  admin=false;
+  click('刷新保留策略');
+  await until('viewer cannot edit',()=>textIncludes('运行历史')&&!textIncludes('调整项目策略'));
+  view.unmount();
+}
+
+async function limitsPanel() {
+  const actor=crypto.randomUUID(), org=crypto.randomUUID(), at='2026-12-22T00:00:00.000Z';
+  let admin=true, saved=false;
+  const usageLimits:DesktopInterface['usageLimits']=async(id,change)=>{
+    if(id!==deploymentId) throw Error('wrong deployment');
+    if(change) {
+      if(change.body.scope!=='project'||change.body.reason!=='测试调整'||change.body.storage_limit!=='2000'||
+         change.body.revision!==0||change.body.money!==null||saved) throw Error('wrong edit');
+      saved=true;
+    }
+    const row={run_limit:50,concurrent_limit:2,admitted_runs:5,active_reservations:1,storage_used:'1000',
+      storage_limit:saved?'2000':'1000',money:null,revision:saved?1:0};
+    const money={currency:'CNY',amount_limit:'20',held:'3',settled:'2.75',available:'14.25',revision_id:actor,
+      per_run_hold:'2',per_verification_hold:'1',awaiting_bills:1,unpriced_runs:'0',unpriced_grades:'0',
+      reserved:'2',pending_hold:'1',billed:'2.75',settled_count:'3',corrected_count:'1',model:'1',environment:'0.5',
+      storage:'0.25',grading:'1',retry_included:'0.05',held_delta:'0',settled_delta:'0',count_delta:'0',alerts:['pending_bills']};
+    return {ok:true,organization_id:org,project_id:projectId,observed_at:at,organization_funds_exhausted:false,
+      organization_storage_exhausted:false,project:{...row,money},organization:admin?{...row,storage_limit:null,currencies:[]}:null,
+      history:admin&&saved?[{scope:'project',revision:1,changed_at:at,reason:'测试调整',actor_id:actor}]:[]};
+  };
+  Object.assign(api,{usageLimits,readProjectRunBudget:async()=>({ok:true,observedAt:at,runLimit:50,admittedRuns:5,
+    concurrentLimit:2,activeReservations:1,organizationConcurrencyExhausted:false,organizationRunExhausted:false})});
+  const view=createRoot(root);
+  view.render(<ProjectBudget deploymentId={deploymentId} activeRun={false} rejected={false}/>);
+  await until('budget visible',()=>textIncludes('项目剩余次数'));
+  click('用量与配额');
+  await until('storage alert',()=>textIncludes('项目文件存储已满')&&textIncludes('调整项目配额'));
+  if(!textIncludes('其中重试 0.05')||!textIncludes('存储0.25')||!textIncludes('合计2.75')) throw Error('missing statement breakdown');
+  click('调整项目配额');
+  await until('quota editor',()=>textIncludes('保存项目配额'));
+  root.querySelector<HTMLInputElement>('.limits-form [name=storage]')!.value='2000';
+  root.querySelector<HTMLInputElement>('.limits-form [name=reason]')!.value='测试调整';
+  click('保存项目配额');
+  await until('saved and audited',()=>saved&&textIncludes(actor)&&textIncludes('已保存项目配额')&&!textIncludes('项目文件存储已满'));
+  admin=false;
+  click('刷新用量');
+  await until('admin history hidden',()=>textIncludes('文件存储')&&!textIncludes('调整项目配额')&&!textIncludes(actor));
+  view.unmount();
+}
+
+async function interruptedUpload() {
+  const handle = crypto.randomUUID();
+  const files = [{handle,name:'sample.txt',sizeBytes:12}];
+  const keys:string[]=[];
+  let budgetReads=0;
+  const extra:Partial<DesktopInterface>={
+    readProjectRunBudget: async id => {
+      if (id!==deploymentId) throw Error('wrong budget scope');
+      budgetReads++;
+      if (budgetReads===3) return denied;
+      return {ok:true,observedAt:'2026-12-12T01:01:01.000Z',admittedRuns:2,runLimit:10,concurrentLimit:1,
+        spend:{currency:'CNY',amountLimit:'20',perRunHold:'5',held:'5',settled:'12',remaining:'3',awaitingBills:1,exhausted:true},
+        activeReservations:budgetReads===1?1:0,organizationRunExhausted:false,organizationConcurrencyExhausted:budgetReads===1};
+    },
+    listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:deploymentId,name:'Hermes',harness:'hermes',sessionId,projectId,canUpload:true}]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    readDeploymentAdmission:async()=>denied,
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    selectHarnessFiles:async()=>({ok:true,files}),
+    startHarnessRun:async(id,text,key,handles,expected,_transfer,required)=>{
+      if (!required?.includes('files') || !required.includes('new_session')) throw Error('file requirements lost');
+      if (expected!==sessionId) throw Error('session not bound');
+      if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
+      keys.push(key);
+      return {ok:false,error:keys.length===1 ? 'upload_quota_exceeded' : 'business_unavailable'};
+    },
+    readHarnessUpload:async key=>{
+      if (key!==keys.at(-1)) throw Error('wrong upload');
+      const posted=keys.length>=3;
+      return {ok:true,progress:{stage:posted?'submit':'transfer',verified:posted?1:0,total:1,canEdit:!posted}};
+    },
+    editHarnessUpload:async key=>key===keys[0]?{ok:true,files}:denied,
+  };
+  Object.assign(api,extra);
+  const workbench = createRoot(root);
+  workbench.render(<Workbench />);
+  await until('target supports attachments',()=>enabled('添加文件'));
+  await until('project budget before submission',()=>textIncludes('项目剩余次数8 / 10') && textIncludes('组织并发已满')
+    && textIncludes('项目并发已满') && textIncludes('可用金额3 CNY') && textIncludes('待结算 1 次') && enabled('刷新额度'));
+  click('刷新额度');
+  await until('released capacity',()=>textIncludes('可用并发位1 / 1') && !textIncludes('组织并发已满'));
+  click('刷新额度');
+  await until('budget revoked',()=>textIncludes('当前账号无权查看项目额度') && !textIncludes('项目剩余次数'));
+  if (keys.at(0)!==undefined) throw Error('reading a budget submitted a command');
+  click('添加文件');
+  await until('selected file',()=>textIncludes('sample.txt'));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'分析附件');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('input ready',()=>enabled('下发指令'));
+  click('查看运行时目录');
+  await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
+  const mcp=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='MCP 工具')?.querySelector('input');
+  if (!mcp?.checked || !mcp.disabled || !textIncludes('按部署授权，可由助手调用')) throw Error('MCP authorization missing');
+  pendingConsent=true;
+  click('刷新能力');
+  await until('personal MCP blocked',()=>textIncludes('需个人授权 OAuth · reports.read') && !enabled('下发指令'));
+  click('授权此工具');
+  await until('personal grant',()=>enabled('下发指令') && textIncludes('已个人授权') && input.value==='分析附件' && textIncludes('sample.txt'));
+  if(keys.length) throw Error('grant sent a command');
+  mcpDisabled=true;
+  click('刷新能力');
+  await until('disabled tools still allow withdrawal',()=>textIncludes('MCP 工具（部署已禁用）') && enabled('撤销个人授权') && !enabled('下发指令'));
+  if (textIncludes('授权已保存，请核对指令后下发')) throw Error('obsolete consent confirmation');
+  click('撤销个人授权');
+  await until('withdrawn installation',()=>textIncludes('个人授权已撤销') && textIncludes('MCP 工具（部署已禁用）'));
+  if (enabled('授权此工具') || textIncludes('请先完成上方工具授权') || textIncludes('需个人授权') ||
+    !textIncludes('请切换到已启用这些能力的部署') || enabled('下发指令') || keys.length) throw Error('disabled MCP solicits consent');
+  mcpDisabled=false;
+  canRequestConsent=false;
+  click('刷新能力');
+  await until('read only MCP',()=>!textIncludes('MCP 工具（部署已禁用）') && textIncludes('核对 MCP 安装和提交权限')
+    && textIncludes('（当前不可用）') && !enabled('授权此工具') && !enabled('下发指令'));
+  canRequestConsent=true;
+  click('刷新能力');
+  await until('personal grant revoked',()=>!enabled('下发指令') && enabled('授权此工具'));
+  click('授权此工具');
+  await until('MCP refreshed',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  const note=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='工作区记忆')?.querySelector('input');
+  if (!note?.checked || !note.disabled || !textIncludes('当前工作区保留笔记')) throw Error('memory policy missing');
+  const blocked=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='澄清提问（部署已禁用）');
+  if (!blocked?.querySelector('input')?.disabled) throw Error('disabled tool advertised for submission');
+  const requirement=(name:string)=>Array.from(root.querySelectorAll('.runtime-checks label'))
+    .find(node=>node.textContent?.startsWith(name))!.querySelector('input')!;
+  requirement('工具审批').click();
+  await until('require supported approval',()=>requirement('工具审批').checked && enabled('下发指令'));
+  approvalDisabled=true;
+  click('刷新能力');
+  await until('deployment overrides version',()=>textIncludes('工具审批（部署已禁用）') && requirement('工具审批').checked
+    && textIncludes('未满足「工具审批」') && textIncludes('请切换到已启用这些能力的部署') && !enabled('下发指令'));
+  requirement('工具审批').click();
+  await until('explicitly remove requirement',()=>requirement('工具审批').disabled && !requirement('工具审批').checked
+    && enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  requirement('用量归属').click();
+  await until('unknown capability blocked',()=>textIncludes('未满足「用量归属」') && !enabled('下发指令'));
+  requirement('用量归属').click();
+  await until('explicitly remove unknown requirement',()=>enabled('下发指令'));
+  const strong=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='强停止')!.querySelector('input')!;
+  strong.click();
+  await until('logical stop insufficient',()=>!enabled('下发指令') && textIncludes('未满足「强停止」'));
+  if (keys.length) throw Error('submitted before capability check');
+  strong.click();
+  await until('draft preserved',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  click('下发指令');
+  await until('quota keeps attachment and draft',()=>textIncludes('指令尚未下发') && textIncludes('上传空间或待处理文件数已达上限')
+    && input.value==='分析附件' && textIncludes('sample.txt') && enabled('返回编辑') && enabled('继续上传并下发'));
+  click('返回编辑');
+  await until('edit keeps draft and attachment',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
+  click('下发指令');
+  await until('upload can resume',()=>enabled('继续上传并下发'));
+  click('继续上传并下发');
+  await until('uncertain submission is locked',()=>enabled('重新确认提交') && !enabled('返回编辑') && input.disabled);
+  if (keys.length!==3 || keys[0]===keys[1] || keys[1]!==keys[2]) throw Error('incorrect submission key reuse');
+  workbench.unmount();
+  return true;
+}
+
+async function environmentUsage() {
+  const runId = crypto.randomUUID();
+  const price = { precision: 'estimated' as const, source: 'operator_rate_card' as const, priceVersion: crypto.randomUUID(),
+    currency: 'CNY', amount: '0.000000000973', environmentPerSecond: '0.000000001' };
+  const claim = { id: crypto.randomUUID(), attemptId: crypto.randomUUID(), source: 'platform_allocation' as const,
+    allocatedAt: '2026-12-12T01:01:01.000Z', cost: 'unknown' as const, limits: option.limits };
+  let reads = 0;
+  const extra: Partial<DesktopInterface> = {
+    readHarnessRunUsage: async id => {
+      if (id !== runId) throw Error('wrong usage scope');
+      reads++;
+      return { ok: true, records: reads===1 ? [] : [{ id:crypto.randomUUID(),attemptId:claim.attemptId,
+        recordedAt:claim.allocatedAt,nativeRunId:'run_'+'a'.repeat(32),cost:'unknown',model:'fixture',
+        measurement:{source:'openclaw_history_usage',tokens:{total:11}} }], nextCursor: null,
+        spend: reads === 1 ? { state:'awaiting_bill',currency:'CNY',originalHold:'5' }
+          : { state:'settled',currency:'CNY',originalHold:'5',totalAmount:'3.5',modelAmount:'3',environmentAmount:'0.5',settledAt:'2026-12-12T01:01:02.000Z' },
+        gateway: {
+        maxRequests: 2, maxRequestTokens: 4, maxOutputTokens: 6, authorizedRequests: 2, reservedOutputTokens: 5,
+        confirmedResponses: reads === 1 ? 1 : 2, lastDenial: reads === 1 ? 'request_limit' : reads === 2 ? 'step_limit' : 'input_limit',
+        execution: { maxInputTokens: 500, reservedInputTokens: 300, maxToolSteps: 3, authorizedToolSteps: 3 },
+      }, environments: [reads === 1 ? claim :
+        { ...claim, releasedAt: '2026-12-12T01:01:01.973Z', durationMs: 973, cost: price }] };
+    },
+  };
+  Object.assign(api, extra);
+  const tree = createRoot(root);
+  tree.render(<RunUsage runId={runId} terminal={false} />);
+  await until('usage entry', () => textIncludes('本次用量'));
+  root.querySelector<HTMLElement>('.run-usage > summary')!.click();
+  await until('allocation before model receipt', () => textIncludes('等待释放') && textIncludes('尚无模型用量记录')
+    && textIncludes('响应未确认1') && textIncludes('已预留输出 tokens5 / 6') && textIncludes('已达调用次数上限')
+    && textIncludes('2 vCPU') && textIncludes('环境费用未知') && textIncludes('待结算，仍预留 5 CNY') && !textIncludes('0 毫秒'));
+  click('刷新用量');
+  await until('released allocation', () => textIncludes('OpenClaw 本轮历史') && textIncludes('973 毫秒') && !textIncludes('等待释放')
+    && textIncludes('响应未确认0') && !textIncludes('未确认的请求可能仍在处理')
+    && textIncludes('已达工具步数上限') && textIncludes('已授权工具步数3 / 3')
+    && textIncludes('已预留输入 tokens（估算）300 / 500') && textIncludes('UTF-8 字节数')
+    && textIncludes('本次已结算 3.5 CNY') && !textIncludes('待结算，仍预留')
+    && textIncludes('估算 0.000000000973 CNY') && textIncludes(price.priceVersion) && textIncludes('每秒占用 0.000000001 CNY'));
+  root.querySelector<HTMLElement>('.run-usage > summary')!.click();
+  await until('usage collapsed', () => !textIncludes('已达工具步数上限'));
+  tree.render(<RunUsage runId={runId} terminal failed />);
+  await until('failed run explains input denial automatically', () => textIncludes('超过剩余输入额度'));
+  tree.unmount();
+  return true;
+}
+
+async function retainedActivity() {
+  const tree = createRoot(root);
+  const run = { id: crypto.randomUUID(), deploymentId, state: 'succeeded' as const, reply: '独立回复' };
+  const live = { id:run.id, deploymentId, state:'running' as const };
+  const executing = { ...live, activeTools:[{callId:'call-1',name:'read_file'}], activeChildren:['sa-0'] };
+  tree.render(<RunProgress run={live} disconnected={false} label="执行中" />);
+  await until('waiting for progress', () => textIncludes('等待下一条进度'));
+  tree.render(<RunProgress run={{...live, generating:true}} disconnected={false} label="执行中" />);
+  await until('generating', () => textIncludes('正在生成回复'));
+  tree.render(<RunProgress run={executing} disconnected={false} label="执行中" />);
+  await until('parallel tool and child', () => textIncludes('正在执行工具') && textIncludes('read_file') && textIncludes('sa-0'));
+  tree.render(<RunProgress run={{...executing,state:'waiting_approval'}} disconnected={false} label="等待审批" />);
+  await until('approval overrides last observation', () => textIncludes('等待审批') && !textIncludes('read_file'));
+  tree.render(<RunProgress run={executing} disconnected label="执行中" />);
+  await until('disconnect suppresses stale activity', () => textIncludes('状态未知') && !textIncludes('read_file') && !textIncludes('sa-0'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'truncated', eventsPruned: true,
+    tools: [{ callId: 'read_attachment', outcome: 'succeeded', elapsedMs: 15 }] }} />);
+  await until('history gap and retained tools', () => textIncludes('记录有缺口') && textIncludes('已过保留期')
+    && textIncludes('read_attachment') && textIncludes('成功') && textIncludes('单独保存的最终回复'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'limited' }} />);
+  await until('capture limit replaces previous tools', () => !textIncludes('read_attachment') && textIncludes('已达到采集上限'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'unavailable' }} />);
+  await until('unknown capture', () => textIncludes('无法确认全部工具调用'));
+  tree.render(<RunActivity run={{ ...run, activityState: 'closed' }} />);
+  await until('no warning for a complete empty record', () => root.textContent === '');
+  tree.unmount();
+  return true;
+}
+
+async function longHistory() {
+  const runs = Array.from({length: 161}, (_, index) => ({
+    sessionId: index ? priorSessionId : sessionId, id: crypto.randomUUID(), acceptedAt: new Date(1700000000000 - index * 1000).toISOString(),
+    state: index ? 'succeeded' as const : 'running' as const, promptPreview: '历史指令-' + index,
+  }));
+  const reads: number[] = [];
+  let live = 0, revoked = false, lost = false, failPage = -1;
+  let recoveredReads = 0, submissions = 0;
+  let liveReader: string | undefined;
+  const closedReaders = new Set<string>();
+  let finishRead: (() => void) | undefined;
+  const stalled = new Promise<void>(resolve => { finishRead = resolve; });
+  const extra: Partial<DesktopInterface> = {
+    readProjectRunBudget: async () => denied,
+    listHarnessRuns: async (id, cursor) => {
+      if (id !== deploymentId) throw Error('wrong history scope');
+      const start = Number(cursor ?? 0);
+      reads.push(start);
+      if (revoked) return denied;
+      if (start === failPage) {
+        failPage = -1;
+        return {ok:false,error:'business_unavailable'};
+      }
+      if (start === 40 && !lost) {
+        lost = true;
+        return { ok: false, error: 'business_unavailable' };
+      }
+      return { ok: true, runs: runs.slice(start, start + 20), nextCursor: start + 20 < runs.length ? String(start + 20) : null };
+    },
+    startHarnessRun: async () => { submissions++; return denied; },
+    followHarnessRun: async (id, reader) => {
+      const item = runs.find(run => run.id === id)!;
+      if (item.state === 'running' && live++) {
+        liveReader = reader;
+        return new Promise(() => {});
+      }
+      if (item === runs[0] && item.state === 'succeeded') {
+        recoveredReads++;
+        await stalled;
+      }
+      return {ok:true,run:{...item, deploymentId, prompt:item.promptPreview, ...(item.state==='succeeded' && {reply:'历史回复'})}};
+    },
+    unfollowHarnessRun: async reader => { closedReaders.add(reader); },
+    listHarnessArtifacts: async () => ({ok:true, artifacts:[]}),
+  };
+  Object.assign(api, extra);
+  const tree = createRoot(root);
+  tree.render(<Workbench />);
+  const row = (i:number) => root.querySelector<HTMLButtonElement>('[data-history-run-id="' + runs[i]!.id + '"]');
+  const list = () => root.querySelector<HTMLElement>('.workbench-history-list')!;
+  const last = () => { list().scrollTop = list().scrollHeight; };
+  await until('live selection on entry', () => !!row(0) && live === 2);
+  row(1)!.click();
+  await until('historical session cannot receive instructions',()=>textIncludes('历史会话只读')
+    && root.querySelector<HTMLTextAreaElement>('#harness-input')!.disabled);
+  click('返回当前会话');
+  await until('current conversation selected',()=>row(0)?.getAttribute('aria-pressed')==='true' && !textIncludes('历史会话只读'));
+  row(1)!.click();
+  await until('historical selection retains current run', () => textIncludes('历史回复') && textIncludes('查看当前运行'));
+  last();
+  await until('scroll loads older records', () => !!row(20));
+  last();
+  await until('failed continuation keeps current selection', () => textIncludes('重试加载') && textIncludes('历史回复'));
+  click('重试加载');
+  await until('retry resumes at exact cursor', () => !!row(40));
+  for (let i=60; i<=160; i+=20) {
+    last();
+    await until('earlier page ' + i, () => !!row(i));
+    if (root.querySelectorAll('[data-history-run-id]').length > 14 || !textIncludes('历史回复')) throw Error('unbounded history or lost selection');
+  }
+  if (reads.join() !== '0,20,40,40,60,80,100,120,140,160' || live !== 2) throw Error('redundant requests ' + reads.join());
+  row(160)!.focus();
+  row(160)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowUp',bubbles:true}));
+  await until('keyboard crosses page boundary', () => document.activeElement === row(159));
+  list().scrollTop = 0;
+  await until('reverse scroll restores evicted page', () => !!row(119));
+  row(119)!.focus();
+  row(119)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',bubbles:true}));
+  await until('keyboard moves back to retained page', () => document.activeElement === row(120));
+  failPage = 80;
+  click('较新记录');
+  await until('manual reverse failed away from the edge', () => textIncludes('重试加载') && list().scrollTop > 0);
+  click('重试加载');
+  await until('reverse retry jumps to the requested page', () => !!row(80) && list().scrollTop === 0);
+  failPage = 60;
+  row(80)!.focus();
+  row(80)!.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowUp',bubbles:true}));
+  await until('keyboard continuation failed', () => textIncludes('重试加载'));
+  click('重试加载');
+  await until('keyboard retry restores focus on the preceding row', () => !!row(79) && document.activeElement === row(79));
+  if (reads.slice(-4).join() !== '80,80,60,60') throw Error('retry changed cursors ' + reads.join());
+  click('回到最新');
+  await until('latest restored with selection preserved', () => !!row(0) && textIncludes('历史回复'));
+  click('查看当前运行');
+  await until('live detail restored', () => row(0)?.getAttribute('aria-pressed') === 'true' && !textIncludes('历史回复'));
+  failPage = 20;
+  click('较早记录');
+  await until('manual continuation failed away from the edge',()=>textIncludes('重试加载') && list().scrollTop===0);
+  click('重试加载');
+  await until('retry jumps to the manually requested page',()=>!!row(20) && !row(0) && !textIncludes('重试加载'));
+  if (reads.slice(-2).join()!=='20,20' || live!==2) throw Error('manual retry restarted the active reader');
+  click('回到最新');
+  await until('first page after manual retry',()=>!!row(0) && !textIncludes('回到最新'));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  const draft = '断线时准备的下一条指令';
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,draft);
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft waits for current run', () => input.value === draft && !enabled('下发指令'));
+  runs[0] = {...runs[0]!, state:'succeeded'};
+  click('刷新历史');
+  await until('terminal history replaces stalled reader', () => recoveredReads === 1 && !!liveReader && closedReaders.has(liveReader));
+  if (enabled('下发指令')) throw Error('history preview unlocked submission before detail arrived');
+  finishRead!();
+  await until('terminal detail restores draft and submission', () =>
+    root.querySelector('.workbench-run')?.getAttribute('data-run-state') === 'succeeded' && textIncludes('历史回复')
+    && row(0)?.getAttribute('aria-pressed') === 'true' && input.value === draft && enabled('下发指令'));
+  const previousList = list();
+  click('刷新历史');
+  await until('refresh after successful recovery', () => list() !== previousList && !!row(0) && enabled('下发指令'));
+  if (recoveredReads !== 1 || live !== 2 || submissions) throw Error('unexpected reader restart or submission');
+  revoked = true;
+  last();
+  await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));
+  tree.unmount();
+  return true;
+}
+
+async function executionIdentity() {
+  const tree = createRoot(root);
+  const identity = {sessionId:crypto.randomUUID(), workspaceId:crypto.randomUUID(), inputSnapshotId:crypto.randomUUID(),
+    attemptId:crypto.randomUUID(), native:{sessionId:'native-session', runtimeInstanceId:crypto.randomUUID(),
+      harnessReleaseId:crypto.randomUUID(),generation:2,recovery:'native_resume' as const}};
+  const run = {id:crypto.randomUUID(),deploymentId,state:'provisioning' as const,revision:1};
+  let calls=0;
+  const extra: Partial<DesktopInterface> = {
+    readHarnessRun:async(id,projection)=>{
+      if (id!==run.id || projection!=='identity') throw Error('unexpected identity scope');
+      calls++;
+      if (calls===3) return denied;
+      return {ok:true,run:{...run,identity:calls===1 ? identity : {...identity,nativeRunId:'native-run'}}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<ExecutionIdentity run={run} />);
+  await until('identity summary',()=>!!root.querySelector('.execution-identity summary'));
+  root.querySelector<HTMLElement>('.execution-identity summary')!.click();
+  await until('assigned session is unconfirmed',()=>textIncludes('已分配的原生会话') && !textIncludes('沿用原生会话'));
+  tree.render(<ExecutionIdentity run={{...run,state:'running',revision:2}} />);
+  await until('ack updates open identity',()=>textIncludes('沿用原生会话') && textIncludes('native-run')
+    && textIncludes(identity.attemptId) && textIncludes(identity.inputSnapshotId));
+  click('刷新运行身份');
+  await until('revoked identity cleared',()=>textIncludes('无法查看运行身份') && !textIncludes('native-run'));
+  tree.render(<ExecutionIdentity run={{...run,state:'succeeded',revision:3,identity:{...identity,nativeRunId:'stored-run',
+    native:{...identity.native,recovery:'new'}}}} />);
+  await until('stored receipt does not require a fresh read',()=>textIncludes('新建原生会话') && textIncludes('stored-run'));
+  if (calls!==3) throw Error('redundant identity request');
+  tree.unmount();
+  return true;
+}
+
+async function replaceSession() {
+  const tree = createRoot(root);
+  let available = deploymentId;
+  let current = sessionId;
+  const pendingTicket = crypto.randomUUID();
+  const keys: string[] = [];
+  const next = crypto.randomUUID();
+  const sent:string[] = [];
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId,
+      ...(keys.length ? {pendingTicket} : {})}]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    startHarnessRun:async(_deployment,input,key,_handles,expected)=>{
+      sent.push(expected + '/' + input);
+      keys.push(key);
+      return keys.length===1 ? {ok:false,error:'business_unavailable'} : denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench />);
+  const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
+  await until('session target shown',()=>textIncludes(sessionId) && textIncludes(projectId) && textIncludes('办公助手 · OpenClaw'));
+  const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'保留草稿');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft bound to session',enabled);
+  available=crypto.randomUUID();
+  click('刷新部署');
+  await until('lost deployment keeps draft',()=>textIncludes('原部署已不可用') &&
+    root.querySelector<HTMLTextAreaElement>('[aria-label="原部署草稿"]')?.value==='保留草稿' && !enabled());
+  available=deploymentId;
+  current=next;
+  click('刷新部署');
+  await until('session replacement blocks stale draft',()=>textIncludes(next) && textIncludes('当前会话已变更') && !enabled());
+  if (sent.length) throw Error('unexpected submission during refresh');
+  click('将草稿和附件用于当前会话');
+  await until('draft explicitly transferred',enabled);
+  click('下发指令');
+  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿' && textIncludes('重新确认提交'));
+  click('重新确认提交');
+  await until('denied lookup restores pending ticket without another send',()=>textIncludes('查询上次提交') && !enabled());
+  if (keys.length!==2 || keys[0]!==keys[1] || root.querySelector<HTMLTextAreaElement>('#harness-input')?.value!=='保留草稿') {
+    throw Error('changed command identity or draft during confirmation');
+  }
+  tree.unmount();
+  return true;
+}
+
+async function inspectTimeline() {
+  const tree=createRoot(root);
+  const run = {id:crypto.randomUUID(),deploymentId,state:'succeeded' as const};
+  const persistedAt = '2026-12-20T01:02:03Z';
+  let reads=0;
+  const extra:Partial<DesktopInterface>={
+    readHarnessRunEvents: async(id,after)=>{
+      if (id!==run.id) throw Error('wrong timeline scope');
+      if (++reads===3) return {ok:false,error:'cursor_expired'};
+      if (reads===4) return denied;
+      if (after===2) return {ok:true,prunedThrough:2,after:2,nextAfter:6,hasMore:true,events:
+        Array.from({length:4},(_,i)=>({id:crypto.randomUUID(),seq:i+3,persistedAt,type:'text.preview_delta',characters:20}))};
+      return {ok:true,prunedThrough:2,after:6,previousAfter:2,nextAfter:8,hasMore:false,events:[
+        {id:crypto.randomUUID(),seq:7,persistedAt,type:'tool.completed',
+          nativeLog:{event:'tool.completed',seq:42,run_id:'run_'+'a'.repeat(32),duration:0.0372,error:false,tool_call_id:'call_file'},
+          tool:{callId:'call_file',outcome:'succeeded',elapsedMs:37}},
+        {id:crypto.randomUUID(),seq:8,persistedAt,type:'run.status_changed',state:'succeeded'}]};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<RunTimeline run={run} labels={{succeeded:'执行结束'}} />);
+  await until('timeline entry',()=>!!root.querySelector('.run-timeline summary'));
+  if (reads!==0) throw Error('unexpected background event loading');
+  root.querySelector<HTMLElement>('.run-timeline summary')!.click();
+  await until('retained timeline tail',()=>textIncludes('call_file') && textIncludes('执行结束') && textIncludes('已过保留期'));
+  root.querySelector<HTMLElement>('.run-native-log summary')!.click();
+  await until('redacted original fields',()=>textIncludes('0.0372') && textIncludes('tool_call_id'));
+  click('较早事件');
+  await until('journal page replaces tail',()=>textIncludes('回复预览') && !textIncludes('call_file') && !textIncludes('0.0372') && textIncludes('本页没有留存'));
+  click('较新事件');
+  await until('expired journal cursor',()=>textIncludes('此页事件已过保留期') && !textIncludes('回复预览'));
+  click('重新读取事件');
+  await until('journal revocation',()=>textIncludes('当前账号无权查看事件') && !root.querySelector('.run-events'));
+  tree.unmount();
+  return true;
+}
+
+async function branchSession(reserve = false) {
+  const tree = createRoot(root);
+  const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
+  const current = { organizationId, id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
+  const destination = { ...current, id:target, sessionId:reserve ? child : crypto.randomUUID(), name:reserve ? 'OpenCode' : 'Hermes B',
+    harness:reserve ? 'opencode' as const : 'hermes' as const, handoffMode:reserve ? 'fresh' as const : 'managed' as const };
+  const sent:string[] = [];
+  let ready = reserve, creations = 0;
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
+    listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
+      ? [{id:source,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
+    followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
+    readBranchInputs:async()=>({ok:true,files:[{id:file,name:'仅带入此文件',sizeBytes:9},{id:crypto.randomUUID(),name:'不带入',sizeBytes:8}]}),
+    createSessionBranch:async input=>{
+      if (!!input.reserveFresh!==reserve || input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
+        || !input.includePrompt || input.fileIds.join()!==file || input.summary!=='交接') throw Error('invalid transfer');
+      creations++;
+      return {ok:true,sessionId:child};
+    },
+    readSessionBranch:async(id,sid)=>{
+      if (id!==target || sid!==child) throw Error('branch scope');
+      return {ok:true,branch:{sessionId:child,reservedFresh:reserve,sourceHarness:current.harness,targetHarness:destination.harness,sourceRunId:source,sourceSessionId:sessionId,sourceDeploymentId:deploymentId,
+        workspaceId:projectId,createdAt:new Date().toISOString(),summary:'交接',sourcePrompt:'原指令',hasRuns:false,
+        files:[{id:file,name:'仅带入此文件',sizeBytes:9}],target:{...destination,sessionId:child,canSubmit:ready},
+        preparation:reserve ? null : {state:ready?'ready':'queued',preparation_id:child,principal_id:projectId,deployment_revision_id:source,
+          runtime_instance_id:file,revision:1,diagnostic_code:null}}};
+    },
+    startHarnessRun:async(id,input,_key,_handles,sid,transfer,_requirements,handoff)=>{
+      if (handoff!==(reserve ? source : undefined)) throw Error('missing source identity');
+      sent.push([id,sid,input,transfer].join('/'));
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench />);
+  const choose = (selector:string, id:string) => {
+    const node=root.querySelector<HTMLSelectElement>(selector)!;
+    node.value=id;
+    node.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('select source project',()=>!!root.querySelector('#workbench-project'));
+  if (root.querySelector('#harness-deployment')) throw Error('project selection bypassed');
+  choose('#workbench-project',organizationId+'/'+projectId);
+  await until('select source',()=>!!root.querySelector('#harness-deployment option[value="'+deploymentId+'"]'));
+  if (textIncludes('Foreign')) throw Error('foreign project target visible');
+  choose('#harness-deployment',deploymentId);
+  await until('branch from terminal run',()=>textIncludes('创建分支或切换 Harness'));
+  click('创建分支或切换 Harness');
+  await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
+  if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
+  choose('.branch-create select',target);
+  const checks = root.querySelectorAll<HTMLInputElement>('.branch-create input');
+  checks[0]!.click();
+  checks[1]!.click();
+  const area = root.querySelector<HTMLTextAreaElement>('.branch-create textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,'交接');
+  area.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('edited summary',()=>area.value==='交接');
+  click(reserve ? '预留并打开交接' : '创建并打开分支');
+  const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
+  if (reserve) await until('fresh session',()=>textIncludes(child) && textIncludes('Hermes → OpenCode') && !textIncludes('返回主会话'));
+  else await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
+  if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation '+JSON.stringify({reserve,sent:sent.length,creations,unexpectedFile:textIncludes('不带入'),source:textIncludes(source),creator:!!root.querySelector('.branch-create')}));
+  if (!reserve) { ready=true; click('刷新分支状态'); }
+  await until('branch ready with editable content',()=>enabled() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
+  if (sent.length) throw Error('unexpected automatic submission');
+  click('下发指令');
+  await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
+  tree.unmount();
+  if (!reserve) {
+    // Reopen the workbench with only the deployment ticket after loss of a branch receipt.
+    const pendingTicket = crypto.randomUUID();
+    const item = { id:crypto.randomUUID(), sessionId:child, state:'succeeded' as const,
+      acceptedAt:new Date().toISOString(), promptPreview:'分支首轮' };
+    for (const mode of ['draft','denied','resume','readOnly']) {
+      const reopened = createRoot(root);
+      const history: (string | undefined)[] = [];
+      const followups: string[] = [];
+      const restored: Partial<DesktopInterface> = {
+        listHarnessDeployments:async()=>({ok:true,deployments:[{...destination,pendingTicket}]}),
+        listHarnessRuns:async(_id,_cursor,sid)=>{
+          history.push(sid);
+          return {ok:true,nextCursor:null,runs:sid===child?[item]:[]};
+        },
+        recoverHarnessSubmission:async(id,ticket,discard)=>
+          id===target && ticket===pendingTicket && !discard ? {ok:true,item} : denied,
+        readSessionBranch:async(id,sid)=>{
+          if (mode==='denied') return denied;
+          const result = await extra.readSessionBranch!(id,sid);
+          if (!result.ok) return result;
+          const branch = result.branch;
+          return {ok:true,branch:{...branch,hasRuns:true,target:{...branch.target,canSubmit:mode!=='readOnly'}}};
+        },
+        followHarnessRun:async id=>id===item.id ? {ok:true,run:{...item,deploymentId:target,reply:'分支首轮回复'}} : denied,
+        startHarnessRun:async(id,input,_key,handles,sid,transfer,_requirements,handoff)=>{
+          followups.push([id,sid,input,handles.length,transfer,handoff].join('/'));
+          return denied;
+        },
+      };
+      Object.assign(api,restored);
+      reopened.render(<Workbench />);
+      const input = () => root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+      const edit = (value:string) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input(),value);
+        input().dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      await until('pending receipt on default session',()=>history[0]===destination.sessionId && textIncludes('查询上次提交'));
+      if (mode==='draft') {
+        edit('主会话草稿');
+        await until('pending draft retained',()=>textIncludes('切换部署前请先提交') && !enabled());
+      }
+      click('查询上次提交');
+      await until('recovered reply',()=>textIncludes('分支首轮回复') && !textIncludes('查询上次提交'));
+      if (mode==='draft' || mode==='denied') {
+        if (!textIncludes('历史会话只读') || history.includes(child) || enabled()) throw Error('unexpected session switch');
+        click('返回当前会话');
+        await until('original target preserved',()=>!input().disabled && input().value===(mode==='draft'?'主会话草稿':''));
+      } else {
+        if (textIncludes('历史会话只读')) throw Error('confirmed branch receipt still points at default session');
+        await until('restored branch history',()=>history.at(-1)===child && textIncludes('目标会话 '+child));
+        if (input().value || enabled() || followups.length) throw Error('replayed first-turn content');
+        if (mode==='resume') {
+          edit('下一条指令');
+          await until('resumed composer ready',enabled);
+          click('下发指令');
+          await until('same branch without previous attachments',()=>followups.join()===[target,child,'下一条指令',0,false,''].join('/'));
+        } else if (!input().disabled || enabled() || !textIncludes('当前会话暂不可下发指令')) throw Error('read-only branch accepts input');
+      }
+      reopened.unmount();
+    }
+  }
+  if (reserve) {
+    const stale = createRoot(root);
+    let pending = false;
+    Object.assign(api, {listHarnessDeployments:async()=>({ok:true,deployments:[{...destination,handoffMode:pending?'reserved':'fresh'}]})});
+    stale.render(<Workbench />);
+    const draft = () => root.querySelector<HTMLTextAreaElement>('#harness-input');
+    const edit = (value:string) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(draft(),value);
+      draft()!.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    await until('fresh destination',()=>draft()?.disabled===false);
+    edit('旧草稿');
+    await until('initial draft',enabled);
+    pending=true;
+    click('刷新部署');
+    await until('stale draft editable but blocked',()=>textIncludes('此会话已预留') && draft()?.value==='旧草稿' && !draft()?.disabled && !enabled());
+    edit('');
+    await until('handoff unlocked',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='打开待发送交接' && !b.disabled));
+    click('打开待发送交接');
+    await until('restored without submitting',()=>draft()?.value==='交接\n\n原指令' && enabled() && sent.length===1);
+    stale.unmount();
+  }
+  return true;
+}
+
+async function approveOutputs() {
+  const tree = createRoot(root);
+  const pending = { id: crypto.randomUUID(), runId: crypto.randomUUID(), attemptId: crypto.randomUUID(), projectId,
+    runtimeId, digest: 'c'.repeat(64), expiresAt: new Date(Date.now() + 35_000).toISOString(), summary: '发布文件 测试报告.txt' };
+  const decisions: string[] = [];
+  let releaseDecision!: () => void;
+  const pendingDecision = new Promise<void>(resolve => { releaseDecision = resolve; });
+  const extra: Partial<DesktopInterface> = {
+    listHarnessDeployments: async () => ({ ok: true, deployments: [] }),
+    listTasks: async () => ({ok:true, nextCursor:null, notificationsAvailable:false, unreadCount:1, items:[{
+      id:pending.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:2,
+      state:'waiting_approval', promptPreview:'发布报告', acceptedAt:new Date().toISOString(), unread:true,
+    }]}),
+    listQuestions: async () => ({ok:true,nextCursor:null,items:[{
+      id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:pending.runId,attemptId:pending.attemptId,
+      projectId,expiresAt:pending.expiresAt,prompt:'已回答的问题',choices:[],multiple:false,takeover:false,delivery:'received',
+    }]}),
+    listApprovals: async cursor => !cursor && !decisions.length
+      ? { ok:true, nextCursor:priorSessionId, items:[
+        { ...pending, runId:sessionId, id:runtimeId, summary:'另一条任务', delivery:'waiting' },
+        { ...pending, id:priorSessionId, summary:'上次写入', delivery:'received', decision:'deny' },
+      ] }
+      : ({ ok: true, nextCursor: null, items: decisions.length === 0
+      ? [{ ...pending, delivery: 'waiting' }]
+      : decisions.length === 1 ? [{ ...pending, id: sessionId, delivery: 'waiting' }] : [
+        { ...pending, id: sessionId, delivery: 'received', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
+        { ...pending, id: priorSessionId, delivery: 'waiting', expiresAt: new Date(Date.now() - 5000).toISOString() },
+      ] }),
+    respondApproval: async (id, digest, decision) => {
+      if (id !== (decisions.length ? sessionId : pending.id) || digest !== pending.digest) throw Error('approval scope');
+      decisions.push(decision);
+      if (decision === 'deny') return { ok: false, error: 'approval_expired' };
+      await pendingDecision;
+      return { ok: true, commandId: crypto.randomUUID() };
+    },
+  };
+  Object.assign(api, extra);
+  tree.render(<Workbench />);
+  await until('approver without deployment', () => textIncludes('另一条任务') && textIncludes(pending.runId));
+  click('查看全部会话任务');
+  await until('pending beside prior decisions',()=>textIncludes('查看待办') && textIncludes('上次写入') && textIncludes('已回答的问题'));
+  click('查看待办');
+  await until('find active approval on next page',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('测试报告.txt'));
+  if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes('仅允许本次写入')) {
+    throw Error('pending navigation did not focus the current approval');
+  }
+  click('拒绝');
+  await until('stale response refreshed', () => textIncludes('已过期或已被处理') && textIncludes('仅允许本次写入'));
+  const previousInbox = root.querySelector('[aria-label="工具审批"]')!;
+  click('仅允许本次写入');
+  await until('approval in flight', () => textIncludes('正在提交决定') && decisions.join() === 'deny,allow');
+  click('刷新部署');
+  await until('deployment refresh retains pending decision', () => !previousInbox.isConnected && textIncludes('正在提交决定')
+    && !enabled('仅允许本次写入') && !textIncludes('执行端已接收决定'));
+  releaseDecision();
+  await until('native receipt and expiry', () => textIncludes('平台已接收决定') && textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
+  if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
+  click('查看全部会话任务');
+  await until('refreshed task list', () => enabled('查看待办'));
+  click('查看待办');
+  await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
+  tree.unmount();
+  return true;
+}
+
+async function answerInputs() {
+  const tree = createRoot(root);
+  const first = { id: crypto.randomUUID(), questionId: crypto.randomUUID(), runId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(), projectId, expiresAt: new Date(Date.now() + 35_000).toISOString(),
+    prompt: '请填写标题', choices: [], multiple: false, takeover: false, delivery: 'waiting' as const };
+  const second = { ...first, id: crypto.randomUUID(), questionId: crypto.randomUUID(),
+    prompt: '请选择格式', choices: ['文本','PDF'], multiple: true, takeover: true };
+  const keys: string[] = [];
+  // A question ID is scoped to its interaction. A retry can ask the same question.
+  const retry = {...first, id:crypto.randomUUID(),attemptId:crypto.randomUUID(),prompt:'重新执行后请填写标题'};
+  let current = first;
+  let directory: 'online' | 'offline' | 'revoked' = 'online';
+  const originalList = window.harniqo.listWorkbenchProjects;
+  let releaseAnswer!: () => void;
+  const pendingAnswer = new Promise<void>(resolve => { releaseAnswer = resolve; });
+  const count = () => keys.length;
+  const extra: Partial<DesktopInterface> = {
+    listWorkbenchProjects: async cursor => directory === 'online' ? originalList(cursor)
+      : {ok:false,error:directory === 'offline' ? 'business_unavailable' : 'access_denied'},
+    listTasks:async()=>({ok:true,nextCursor:null,notificationsAvailable:false,unreadCount:1,items:[{
+      id:first.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:1,
+      state:'waiting_input', promptPreview:'生成报告', acceptedAt:new Date().toISOString(), unread:true,
+    }]}),
+    listQuestions: async () => ({ ok: true, nextCursor: null, items: keys.length < 2 ? [current] :
+      keys.length === 2 ? [second] : [{ ...second, delivery: 'received', respondedBy: member },
+        { ...first, expiresAt: new Date(Date.now() - 1000).toISOString() }] }),
+    answerQuestion: async (id, questionId, value, reason, key) => {
+      if (keys.length < 2) {
+        if (id !== first.id || questionId !== first.questionId || value !== '分析结果' || reason) throw Error('text scope');
+      } else if (id !== second.id || questionId !== second.questionId || JSON.stringify(value) !== '["文本","PDF"]'
+        || reason !== '值班交接') throw Error('takeover');
+      keys.push(key);
+      if (keys.length === 1) {
+        await pendingAnswer;
+        return { ok: false, error: 'business_unavailable' };
+      }
+      return { ok: true, commandId: crypto.randomUUID() };
+    },
+  };
+  Object.assign(api, extra);
+  tree.render(<Workbench />);
+  const fill = (label: string, value: string) => {
+    const input = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="'+label+'"]')!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  await until('question shown', () => textIncludes(first.prompt) && textIncludes(first.runId));
+  click('查看全部会话任务');
+  await until('question task visible',()=>textIncludes('查看待办'));
+  click('查看待办');
+  if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes(first.prompt)) {
+    throw Error('pending navigation did not focus the current question');
+  }
+  if (enabled('提交回答')) throw Error('empty response allowed');
+  fill('回答内容','分析结果');
+  await until('answer enabled', () => enabled('提交回答'));
+  click('提交回答');
+  await until('answer pending', () => count() === 1 && textIncludes('正在提交回答'));
+  const previousInbox = root.querySelector('[aria-label="运行提问"]');
+  click('刷新部署');
+  await until('in-flight submission survives deployment refresh', () => !!previousInbox && !previousInbox.isConnected
+    && textIncludes('正在提交回答') && !enabled('提交回答'));
+  releaseAnswer();
+  await until('answer retained', () => enabled('提交回答') && textIncludes('已保留草稿')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  directory = 'offline';
+  click('刷新部署');
+  await until('refresh during outage hides project controls', () => textIncludes('部署读取失败') && !textIncludes(first.prompt));
+  directory = 'online';
+  click('刷新部署');
+  await until('same question and unsent draft restored after reconnect', () => textIncludes(first.prompt) && enabled('提交回答')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  if (count() !== 1) throw Error('refresh replayed answer');
+  current = retry;
+  click('刷新问题');
+  await until('retry question shown',()=>textIncludes(retry.attemptId));
+  if (enabled('提交回答') || root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value !== '') {
+    throw Error('previous answer leaked into another Attempt');
+  }
+  current = first;
+  click('刷新问题');
+  await until('original draft restored',()=>textIncludes(first.attemptId) && enabled('提交回答')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  click('提交回答');
+  await until('separate takeover', () => textIncludes(second.prompt) && !textIncludes(first.prompt));
+  if (keys[0] !== keys[1]) throw Error('duplicate submission');
+  root.querySelectorAll<HTMLInputElement>('.question-answer input').forEach(input => input.click());
+  if (enabled('接管并回答')) throw Error('reason required');
+  fill('接管理由','撤权前的理由');
+  await until('draft before project revocation', () => enabled('接管并回答'));
+  const priorChoices = root.querySelector('[aria-label="接管理由"]')!;
+  click('刷新部署');
+  await until('takeover choices and reason survive refresh', () => !priorChoices.isConnected && enabled('接管并回答')
+    && root.querySelectorAll('.question-answer input:checked').length === 2
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="接管理由"]')?.value === '撤权前的理由');
+  directory = 'revoked';
+  click('刷新部署');
+  await until('project access revoked', () => textIncludes('部署读取失败') && !textIncludes(second.prompt));
+  directory = 'online';
+  click('刷新部署');
+  await until('question reloaded after new grant', () => textIncludes(second.prompt));
+  if (enabled('接管并回答') || root.querySelector('.question-answer input:checked') ||
+    root.querySelector<HTMLTextAreaElement>('[aria-label="接管理由"]')?.value !== '') throw Error('draft survived revocation');
+  root.querySelectorAll<HTMLInputElement>('.question-answer input').forEach(input => input.click());
+  fill('接管理由','值班交接');
+  await until('takeover enabled', () => enabled('接管并回答'));
+  click('接管并回答');
+  await until('received and expired', () => textIncludes('执行端已接收回答') && textIncludes('已过期'));
+  if (textIncludes('提交回答') || keys.length !== 3 || keys[2] === keys[0]) throw Error('expired or reused');
+  Object.assign(api,{listWorkbenchProjects:originalList});
+  tree.unmount();
+  return true;
+}
+
+async function compareArtifacts() {
+  const tree = createRoot(root);
+  const before = { id:crypto.randomUUID(), runId:crypto.randomUUID(), name:'result.html', mediaType:'text/html',
+    sha256:'a'.repeat(64), sizeBytes:12, publishedAt:new Date().toISOString(), attemptId:crypto.randomUUID() };
+  const after = {...before,id:crypto.randomUUID(),runId:crypto.randomUUID(),sizeBytes:29,sha256:'b'.repeat(64)};
+  const earlier = {...before,id:crypto.randomUUID(),name:'previous.bin'};
+  const active = '<script>alert(1)</script><a href="https://example.invalid/">外链</a>';
+  let revoked = false;
+  let pinned: Baseline | undefined;
+  let saved = false, interrupted = false;
+  let office = false;
+  let release: (()=>void) | undefined;
+  let defer = false;
+  const requests: string[] = [];
+  const extra: Partial<DesktopInterface> = {
+    listHarnessArtifacts: async id => revoked ? {ok:false,error:'access_denied'} :
+      {ok:true,artifacts:id===before.runId ? [before,earlier] : [after]},
+    previewHarnessArtifact:async(runId,id,hash,page)=>{
+      const file = id===before.id ? before : after;
+      if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page < 1 || page > (office ? 2 : 1)) throw Error('artifact identity');
+      if (defer) await new Promise<void>(resolve=>{release=resolve;});
+      if (office) return {ok:true,preview:{kind:'text',pages:2,label:'幻灯片文字',text:page===1?'':'后页数据'}};
+      requests.push(id);
+      return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
+    },
+    saveHarnessArtifact:async(runId,id,ref)=>{
+      if (interrupted) return {ok:false,error:'download_unavailable'};
+      saved = runId===after.runId && id===after.id && 'attemptId' in ref
+        && ref.sha256===after.sha256 && ref.attemptId===after.attemptId && ref.name===after.name;
+      return {ok:true,saved};
+    },
+  };
+  Object.assign(api,extra);
+  function show(runId:string) {
+    tree.render(<ArtifactList key={runId} runId={runId} projectId={projectId} message={e=>e}
+      baseline={pinned} pin={value=>{pinned=value;show(runId);}}/>);
+  }
+  show(before.runId);
+  await until('file source',()=>textIncludes(before.sha256) && textIncludes('仅支持保存'));
+  click('设为基准');
+  await until('base confirmed',()=>textIncludes('比较基准') && !textIncludes('等待校验'));
+  show(after.runId);
+  await until('changed and removed',()=>textIncludes('已更改') && textIncludes(earlier.name) && textIncludes(after.sha256));
+  if (requests.length) throw Error('previewed without click');
+  click('预览');
+  await until('active source rendered as plain text',()=>textIncludes(active));
+  if (root.querySelector('script,iframe,a,object,embed,img')) throw Error('active markup');
+  click('与基准对比');
+  await until('line diff',()=>textIncludes('− 1  旧文本') && textIncludes('+ 1  '+active));
+  if (requests.join()!==[after.id,before.id].join()) throw Error('wrong comparison');
+  click('保存文件');
+  await until('save complete',()=>saved && textIncludes('文件已通过校验并保存'));
+  interrupted=true;
+  click('保存文件');
+  await until('interrupted save clears stale previews and success',()=>textIncludes('download_unavailable')
+    && !textIncludes(active) && !textIncludes('旧文本') && !textIncludes('文件已通过校验并保存') && !textIncludes(after.sha256));
+  interrupted=false;
+  click('刷新产物');
+  await until('refresh reauthorizes both files',()=>textIncludes('已更改') && textIncludes(after.sha256));
+  click('预览');
+  await until('preview restored after verification',()=>textIncludes(active));
+  click('与基准对比');
+  await until('comparison restored after verification',()=>textIncludes('旧文本'));
+  click('关闭预览');
+  await until('closed both previews',()=>!textIncludes(active));
+  office=true;
+  click('预览');
+  await until('cover is not an empty file',()=>textIncludes('本页没有可预览的文字') && !textIncludes('空文件'));
+  click('与基准对比');
+  await until('two covers are not equal by text',()=>textIncludes('缺少可比较的文字') && textIncludes('文件内容不同') && !textIncludes('本页文字相同'));
+  click('下一页');
+  await until('page after cover',()=>textIncludes('后页数据') && textIncludes('2 / 2'));
+  click('关闭预览');
+  await until('closed office preview',()=>!textIncludes('后页数据'));
+  office=false;
+  defer=true;
+  click('预览');
+  await until('preview pending',()=>!!release && textIncludes('正在校验'));
+  // A second card clears the shared baseline while this preview is pending.
+  pinned=undefined;
+  show(after.runId);
+  await until('comparison scope changed',()=>!textIncludes('比较基准') && textIncludes(after.sha256));
+  release!();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  if (textIncludes(active) || textIncludes('关闭预览') || textIncludes('正在校验')) throw Error('late preview leaked across baseline change');
+  defer=false;
+  click('预览');
+  await until('fresh preview without baseline',()=>textIncludes(active));
+  revoked=true;
+  click('刷新产物');
+  await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
+  tree.unmount();
+  return true;
+}
+
+async function recoverLostRerun() {
+  const tree=createRoot(root);
+  const run={id:crypto.randomUUID(),deploymentId,revision:4,state:'failed' as const,recovery:{canRerun:true}};
+  const nextRunId=crypto.randomUUID();
+  const calls:string[]=[];
+  const extra:Partial<DesktopInterface>={
+    rerunHarnessRun:async(id,revision,key)=>{
+      calls.push(key);
+      return {ok:false,error:'business_unavailable'};
+    },
+    readHarnessRun:async id=>{
+      calls.push('read:'+id);
+      return {ok:true,run:{...run,recovery:{canRerun:false,nextRunId}}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<RunRecoveryPanel run={run} offline={false} message={e=>e} accepted={()=>{calls.push('unexpected receipt');}}/>);
+  await until('explicit repeat available',()=>textIncludes('再次执行'));
+  click('再次执行');
+  await until('repeat confirmation',()=>textIncludes('确认再次执行'));
+  const confirm=Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认再次执行')!;
+  confirm.click();
+  confirm.click();
+  await until('lost reply resolves through the source',()=>textIncludes(nextRunId) && textIncludes('已受理新运行'));
+  if (calls.join()!==['rerun:'+run.id+':4','read:'+run.id].join() || textIncludes('再次执行') || textIncludes('重新确认原请求'))
+    throw Error('duplicate rerun or wrong reconciliation');
+  tree.unmount();
+}
+
+async function taskCenter() {
+  const tree = createRoot(root);
+  const first = {id:crypto.randomUUID(),deploymentId,deploymentName:'个人执行器',harness:'openclaw' as const,sessionId,projectId,revision:3,
+    state:'failed' as const,promptPreview:'报表任务',acceptedAt:new Date().toISOString(),unread:true,preparationId};
+  const second = {...first,id:crypto.randomUUID(),sessionId:priorSessionId,promptPreview:'旧会话任务',state:'succeeded' as const};
+  const waiting = {...first,id:crypto.randomUUID(),state:'waiting_input' as const,unread:false,promptPreview:'等待补充'};
+  const shared={...first,id:crypto.randomUUID(),state:'running' as const,sharedBy:member,mayStop:true,unread:false,promptPreview:'协作指令'};
+  const viewer={...shared,id:crypto.randomUUID(),mayStop:false,promptPreview:'只读指令'};
+  const delegated:string[]=[];
+  const submitted={id:crypto.randomUUID(),runId:viewer.id,name:'项目说明.txt',sizeBytes:12,mediaType:'text/plain',
+    snapshotId:crypto.randomUUID(),sha256:'f'.repeat(64)};
+  let canReadInputs=true, denyDetail=false, denyRead=false;
+  let offline = false, revoked = false;
+  const markers: string[] = [];
+  const cleaning: string[] = [];
+  const attempts:string[]=[];
+  let category:'native_authorization'|'model_authorization'|'file_boundary'|'model_mismatch'|'model_rate_limit'='model_rate_limit';
+  const diagnosticCalls:string[]=[];
+  let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
+  const archiveOrg=crypto.randomUUID();
+  const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
+  const reportId=crypto.randomUUID();
+  let reportCleared=false,purged=false,removedInput=false,removedArtifact=false,historyCleared=false,auditCleared=false;
+  const successor=crypto.randomUUID();
+  const prep = {preparation_id:preparationId,principal_id:member,runtime_instance_id:runtimeId,
+    deployment_revision_id:crypto.randomUUID(),revision:4,state:'ready' as const,diagnostic_code:null};
+  const extra: Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[]}),
+    listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
+    listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    exportTaskData:async(id,key)=>{
+      if(id!==second.id||key!==archiveKey) throw Error('unexpected export');
+      exportsRequested++;
+      if(exportsRequested===1) return {ok:true,saved:false};
+      if(exportsRequested===2) return {ok:true,saved:true,prunedRuns:1,sha256:'f'.repeat(64)};
+      return {ok:false,error:'access_denied'};
+    },
+    taskDisposition:async(id,key,body)=>{
+      if(id!==second.id) throw Error('unexpected archive target');
+      const blocked=body.scope==='session';
+      const confirmation='c'.repeat(64);
+      if(body.action==='preview') archiveKey=key;
+      else {
+        const token=body.action==='delete_inputs'?'d'.repeat(64):body.action==='delete_artifacts'?'e'.repeat(64):
+          body.action==='delete_reports'?'0'.repeat(64):body.action==='delete_history'?'a'.repeat(64):body.action==='delete_audit'?'f'.repeat(64):
+          body.action==='delete_traces'?'b'.repeat(64):confirmation;
+        if(key!==archiveKey||body.confirmation!==token||blocked)
+          throw Error('wrong disposition confirmation');
+        if(body.action==='delete_inputs') removedInput=true;
+        else if(body.action==='delete_artifacts') removedArtifact=true;
+        else if(body.action==='delete_traces') purged=true;
+        else if(body.action==='delete_reports') reportCleared=true;
+        else if(body.action==='delete_history') historyCleared=true;
+        else if(body.action==='delete_audit') auditCleared=true;
+        else {
+          archived=body.action==='archive';
+          if(++archiveAttempts===1) throw Error('lost receipt');
+        }
+      }
+      const empty={total:0,linked:0,within_retention:0,retain_until:null};
+      return {ok:true,organization_id:archiveOrg,project_id:projectId,run_id:id,session_id:second.sessionId,
+        ...(!blocked&&!reportCleared?{reports_confirmation:'0'.repeat(64),
+          report_selection:[{kind:'experiment' as const,id:reportId,runs:180,reviews:9}]}:{}),
+        ...(!removedInput&&!blocked?{inputs_confirmation:'d'.repeat(64)}:{}),
+        ...(!removedArtifact&&!blocked?{artifacts_confirmation:'e'.repeat(64)}:{}),
+        ...(removedInput?{file_removals:{pending:1,deleted:removedArtifact?1:0}}:{}),
+        ...(purged&&!blocked&&!historyCleared?{history_confirmation:'a'.repeat(64)}:{}),
+        ...(!blocked&&!auditCleared?{audit_confirmation:'f'.repeat(64)}:{}),
+        ...(!purged&&!blocked&&body.action==='preview'?{trace_confirmation:'b'.repeat(64)}:{}),
+        scope:body.scope,confirmation,committed:body.action==='preview'?null:{action:body.action,changed:1},
+        runs:blocked?2:1,archived:archived?1:0,active_runs:0,uncertain_runs:blocked?1:0,pending_writers:0,
+        unsettled_runs:0,managed_instances:0,branches:1,effective:{hold:false,
+          days:{inputs:7,history:90,traces:1,artifacts:8,reports:7,audit:30}},
+        categories:{inputs:{...empty,total:removedInput?0:1},history:purged&&!blocked?{...empty,total:historyCleared?0:1}:{...empty,total:blocked?2:1,linked:1,within_retention:1,retain_until:'2027-03-01T00:00:00Z'},
+          traces:{...empty,total:purged?0:1},artifacts:{...empty,total:removedArtifact?0:1},reports:{...empty,total:reportCleared?0:1},audit:{...empty,total:auditCleared?0:1}}};
+    },
+    runDiagnostic:async request=>{
+      if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
+      diagnosticCalls.push(request.action);
+      if(request.action==='preview') return {ok:true,preview};
+      return {ok:true,saved:request.action==='save'&&diagnosticCalls.filter(x=>x==='save').length===2};
+    },
+    listTasks:async(filter,text)=>{
+      if (revoked) return {ok:false,error:'access_denied'};
+      if (offline) return {ok:false,error:'business_unavailable'};
+      const items = [first,second,waiting,shared,viewer].filter(t=>((t.id===second.id&&archived)===(filter==='archived'))&&(text.startsWith('session:') ? text==='session:'+t.sessionId : t.promptPreview.includes(text)) && (filter!=='attention'||t.state==='failed'));
+      return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
+    },
+    markTaskRead:async(id,revision)=>{
+      if (denyRead) { offline=true; return {ok:false,error:'history_not_found'}; }
+      if (id!==first.id || revision!==3) throw Error('wrong task');
+      first.unread=false;
+      markers.push(id);
+      return {ok:true,revision};
+    },
+    stopHarnessRun:async(id,revision,key,reason)=>{
+      if(id!==shared.id || revision!==3 || !key || !reason) throw Error('invalid delegated stop');
+      delegated.push(reason);
+      return {ok:true,receipt:{runId:id,commandId:key,state:'stopping',stopConfirmed:false}};
+    },
+    readHarnessRun:async id=>denyDetail && id===viewer.id ? (offline=true,{ok:false,error:'access_denied'}) :
+      id===shared.id || id===viewer.id ? {ok:true,run:{id,deploymentId,state:'running',revision:3}}
+      : id===second.id ? {ok:true,run:{id,deploymentId,state:'succeeded',...(historyCleared?{historyRemoved:true,prompt:'〔运行历史已清理〕'}:{reply:'旧会话真实结果字段'})}}
+      : {ok:true,run:{id,deploymentId,state:'failed',revision:3,message:'任务失败原因',
+        recovery:{canRerun:true,category,...(attempts.length===1 && {rerunUnconfirmed:true})}}},
+    rerunHarnessRun:async (id,revision,key)=>{
+      if (id!==first.id || revision!==3 || key!=='rerun:'+first.id+':3') throw Error('wrong retry');
+      attempts.push(key);
+      if (attempts.length===1) return {ok:false,error:'business_unavailable'};
+      return {ok:true,runId:successor,acceptedAt:new Date().toISOString()};
+    },
+    listHarnessInputs:async id=>canReadInputs?{ok:true,files:id===viewer.id?[submitted]:[]}:{ok:false,error:'access_denied'},
+    previewHarnessArtifact:async(id,file,sha,page,ref)=>{
+      if(id!==viewer.id || file!==submitted.id || sha!==submitted.sha256 || page!==1 ||
+        ref?.snapshotId!==submitted.snapshotId || ref.sha256!==sha) throw Error('input mismatch');
+      return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:'附件只读内容'}};
+    },
+    saveHarnessArtifact:async(id,file,ref)=>({ok:true,saved:id===viewer.id&&file===submitted.id&&'snapshotId' in ref&&ref.snapshotId===submitted.snapshotId}),
+    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
+    readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
+    readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),
+    changeDeploymentPreparation:async(pid,did,id,action,revision,key)=>{
+      if (pid!==projectId || did!==deploymentId || id!==preparationId || action!=='cleanup' || revision!==4) throw Error('cleanup scope');
+      cleaning.push(key);
+      return {ok:true,preparation:{...prep,state:'cleaned',revision:5}};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  await until('unread across sessions',()=>textIncludes('2 条未读'));
+  click('查看全部会话任务');
+  await until('system notifications denied',()=>textIncludes('系统通知不可用') && textIncludes('旧会话任务'));
+  const choose = (name:string) => Array.from(root.querySelectorAll('button')).find(node=>node.textContent?.includes(name))!.click();
+  choose('只读指令');
+  await until('shared task',()=>textIncludes('项目共享 · 提交人') && textIncludes('下发指令'));
+  if(textIncludes('代停运行') || textIncludes('取消运行') || textIncludes('会话数据 · 导出、归档与清理')) throw Error('unexpected shared action');
+  Array.from(root.querySelectorAll('summary')).find(node=>node.textContent==='查看输入附件')!.click();
+  await until('bound input visible',()=>textIncludes(submitted.name) && textIncludes(submitted.snapshotId));
+  if(textIncludes('设为基准')) throw Error('input treated as output');
+  click('预览');
+  await until('read-only input preview',()=>textIncludes('附件只读内容'));
+  click('保存文件');
+  await until('input saved',()=>textIncludes('文件已通过校验并保存'));
+  canReadInputs=false;
+  click('刷新附件');
+  await until('revoked input cleared',()=>!textIncludes('附件只读内容')&&!textIncludes(submitted.name));
+  denyDetail=true;
+  click('刷新详情');
+  await until('denied detail clears cached task summaries before offline refresh',()=>textIncludes('连接中断')
+    && !textIncludes('只读指令') && !textIncludes('项目共享 · 提交人') && !textIncludes('2 条未读'));
+  denyDetail=false;
+  offline=false;
+  click('重新连接任务中心');
+  await until('granted again',()=>textIncludes('只读指令') && !root.querySelector('[aria-label="任务详情"]'));
+  denyRead=true;
+  click('标为已读');
+  await until('denied read receipt discards cached page',()=>textIncludes('连接中断') && !textIncludes('报表任务') && !textIncludes('2 条未读'));
+  denyRead=false;
+  offline=false;
+  click('重新连接任务中心');
+  await until('reloaded current grants',()=>textIncludes('协作指令') && textIncludes('2 条未读'));
+  choose('协作指令');
+  await until('maintainer stop',()=>textIncludes('代停运行'));
+  const reason=root.querySelector<HTMLInputElement>('input[name=reason]')!;
+  reason.value='  ';
+  click('代停运行');
+  if (reason.validity.valid || delegated.length) throw Error('empty reason');
+  reason.value='维护窗口';
+  reason.dispatchEvent(new Event('input',{bubbles:true}));
+  click('代停运行');
+  await until('delegated receipt',()=>delegated.join()==='维护窗口' && textIncludes('执行端确认前'));
+  click('查看同一会话');
+  await until('same session only',()=>textIncludes('协作指令') && !textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('all sessions visible again',()=>textIncludes('旧会话任务'));
+  click('查看待办');
+  await until('unavailable request points to run',()=>textIncludes(waiting.id) && textIncludes('仅显示当前账号有权处理的请求'));
+  choose('旧会话任务');
+  await until('read from old session',()=>textIncludes('旧会话真实结果字段') && textIncludes(priorSessionId));
+  click('会话数据 · 导出、归档与清理');
+  await until('unresolved workspace',()=>textIncludes('暂不能归档')&&textIncludes('90 天'));
+  if(textIncludes('删除到期轨迹')||textIncludes('确认归档')||archiveAttempts||exportsRequested) throw Error('unexpected archive action');
+  if(!textIncludes('敏感业务数据')) throw Error('missing private data warning');
+  click('导出会话数据包');
+  await until('cancel archive picker',()=>textIncludes('已取消保存'));
+  click('导出会话数据包');
+  await until('archive integrity feedback',()=>textIncludes('早期轨迹已裁剪')&&textIncludes('f'.repeat(64)));
+  click('导出会话数据包');
+  await until('revoked preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
+  click('任务数据 · 导出、归档与清理');
+  await until('report action',()=>textIncludes('清理到期报告…'));
+  click('清理到期报告…');
+  await until('report scope',()=>textIncludes(reportId)&&textIncludes('180 条任务，9 条标注')&&textIncludes('所有成员'));
+  click('取消删除');
+  await until('cancel report removal',()=>!textIncludes('确认清理 1 份报告'));
+  if(reportCleared) throw Error('unconfirmed report deletion');
+  click('清理到期报告…');
+  await until('confirm report count',()=>textIncludes('确认清理 1 份报告'));
+  click('确认清理 1 份报告');
+  await until('report receipt',()=>reportCleared&&textIncludes('已清理 1 份报告及其人工标注'));
+  choose('旧会话任务');
+  await until('reopen after report',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('file consent available',()=>textIncludes('清理到期输入文件…'));
+  click('清理到期输入文件…');
+  await until('input loss warning',()=>textIncludes('原输入快照将无法再用于重跑'));
+  click('取消删除');
+  await until('cancel input removal',()=>!textIncludes('原输入快照将无法再用于重跑'));
+  if(removedInput||removedArtifact) throw Error('removed files without consent');
+  click('清理到期输入文件…');
+  await until('confirm input',()=>textIncludes('确认移除 1 个输入文件'));
+  click('确认移除 1 个输入文件');
+  await until('pending ack',()=>removedInput&&!removedArtifact&&textIncludes('当前范围待回收 1 个'));
+  choose('旧会话任务');
+  await until('reopen for artifact',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('read ack',()=>textIncludes('对象存储回执')&&textIncludes('清理到期产物…'));
+  click('清理到期产物…');
+  await until('download warning',()=>textIncludes('立即停止提供预览和下载'));
+  click('确认移除 1 个产物');
+  await until('artifact submitted',()=>removedArtifact&&textIncludes('存储已确认删除 1 个'));
+  choose('旧会话任务');
+  await until('reopen after artifact',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('trace consent available',()=>textIncludes('删除到期轨迹…'));
+  click('删除到期轨迹…');
+  await until('irreversible warning',()=>textIncludes('此操作不可撤销'));
+  click('取消删除');
+  await until('cancel trace deletion',()=>!textIncludes('此操作不可撤销'));
+  if(purged) throw Error('deleted without consent');
+  click('删除到期轨迹…');
+  await until('confirm trace count',()=>textIncludes('确认删除 1 条任务的轨迹'));
+  click('确认删除 1 条任务的轨迹');
+  await until('trace receipt',()=>purged&&textIncludes('指令和最终回复已保留'));
+  choose('旧会话任务');
+  await until('reopen task',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('history available',()=>textIncludes('清理到期运行历史…'));
+  click('清理到期运行历史…');
+  await until('warn about history',()=>textIncludes('清理后不能重跑或创建分支'));
+  click('取消删除');
+  await until('cancel history',()=>!textIncludes('清理后不能重跑或创建分支'));
+  if(historyCleared) throw Error('history removed without confirmation');
+  click('清理到期运行历史…');
+  await until('history confirmation',()=>textIncludes('确认清理 1 条运行历史'));
+  click('确认清理 1 条运行历史');
+  await until('history receipt',()=>historyCleared&&textIncludes('已清理 1 条任务的指令与回复'));
+  choose('旧会话任务');
+  await until('removed history',()=>textIncludes('〔运行历史已清理〕')&&!textIncludes('旧会话真实结果字段'));
+  click('任务数据 · 导出、归档与清理');
+  await until('audit available',()=>textIncludes('清理到期审批与澄清审计…'));
+  click('清理到期审批与澄清审计…');
+  await until('audit confirmation',()=>textIncludes('确认清理 1 条审批与澄清审计'));
+  click('确认清理 1 条审批与澄清审计');
+  await until('audit receipt',()=>auditCleared&&textIncludes('已清理 1 条审批与澄清审计记录'));
+  choose('旧会话任务');
+  await until('reopen after audit',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('personal archive confirmation',()=>textIncludes('确认归档 1 条任务'));
+  click('确认归档 1 条任务');
+  await until('lost receipt',()=>textIncludes('重试原请求'));
+  click('重试原请求');
+  await until('archived row removed',()=>textIncludes('已归档 1 条任务')&&!textIncludes('旧会话任务'));
+  const archiveFilter=root.querySelector<HTMLSelectElement>('[aria-label="任务筛选"]')!;
+  archiveFilter.value='archived';
+  archiveFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('archived row',()=>textIncludes('旧会话任务')&&!textIncludes('报表任务'));
+  choose('旧会话任务');
+  await until('archived details',()=>textIncludes('任务数据 · 导出、归档与清理'));
+  click('任务数据 · 导出、归档与清理');
+  await until('show restore',()=>textIncludes('恢复 1 条任务'));
+  click('恢复 1 条任务');
+  await until('restore confirmation',()=>textIncludes('已恢复 1 条任务')&&!textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('restored list',()=>textIncludes('旧会话任务')&&textIncludes('报表任务'));
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'报表');
+  search.dispatchEvent(new Event('input',{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,20));
+  click('搜索任务');
+  await until('task search',()=>textIncludes('报表任务') && !textIncludes('旧会话任务'));
+  click('重置筛选');
+  await until('tasks reset',()=>textIncludes('旧会话任务'));
+  const select=root.querySelector<HTMLSelectElement>('[aria-label="任务筛选"]')!;
+  select.value='attention';
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('task filter',()=>textIncludes('报表任务') && !textIncludes('旧会话任务'));
+  click('标为已读');
+  await until('mark revision read',()=>textIncludes('1 条未读') && markers.length===1);
+  click('重置筛选');
+  await until('both tasks available for diagnostic scope check',()=>textIncludes('旧会话任务')&&textIncludes('报表任务'));
+  choose('报表任务');
+  await until('inspect failed task',()=>textIncludes('任务失败原因') && textIncludes('清理实例'));
+  click('清理实例');
+  await until('explicit confirmation',()=>textIncludes('确认清理实例'));
+  if (cleaning.length) throw Error('early cleanup');
+  click('确认清理实例');
+  await until('cleanup acknowledged',()=>textIncludes('清理完成') && cleaning.length===1);
+  await until('typed failure',()=>textIncludes('模型请求受到限流'));
+  for (const [reason,notice] of [
+    ['native_authorization','原生服务拒绝了连接器的身份凭据'],
+    ['model_authorization','模型请求未获授权'],
+    ['model_mismatch','原生会话或回复中的模型'],
+    ['file_boundary','文件权限或工作目录与部署配置不符'],
+    ['model_rate_limit','模型请求受到限流'],
+  ] as const) {
+    category=reason;
+    click('刷新诊断');
+    await until(reason,()=>textIncludes(notice) && enabled('刷新诊断'));
+  }
+  if(attempts.length || diagnosticCalls.length) throw Error('diagnostic refresh caused a write');
+  click('预览脱敏诊断包');
+  await until('diagnostic preview',()=>textIncludes(preview.sha256)&&root.querySelector('.run-diagnostic pre')?.textContent===preview.json);
+  if(diagnosticCalls.join()!=='preview') throw Error('unexpected diagnostic save');
+  click('保存诊断包到本机');
+  await until('cancel save retains preview',()=>textIncludes('已取消保存')&&textIncludes(preview.sha256));
+  click('保存诊断包到本机');
+  await until('save clears preview',()=>textIncludes('诊断包已保存到本机')&&!textIncludes(preview.sha256));
+  click('预览脱敏诊断包');
+  await until('review again',()=>textIncludes(preview.sha256));
+  click('关闭预览');
+  await until('discard local diagnostic',()=>!textIncludes(preview.sha256)&&diagnosticCalls.at(-1)==='discard');
+  click('预览脱敏诊断包');
+  await until('preview before changing task',()=>textIncludes(preview.sha256));
+  choose('旧会话任务');
+  await until('switch clears diagnostic',()=>!textIncludes(preview.sha256)&&diagnosticCalls.join()==='preview,save,save,preview,discard,preview,discard');
+  choose('报表任务');
+  await until('task restored',()=>textIncludes('模型请求受到限流'));
+  click('再次执行');
+  await until('warn about external effects',()=>textIncludes('可能重复写入'));
+  if (attempts.length) throw Error('unconfirmed rerun');
+  click('确认再次执行');
+  await until('ambiguous receipt',()=>textIncludes('提交回执未确认') && textIncludes('重新确认原请求'));
+  if (attempts.slice().length!==1) throw Error('automatically repeated');
+  choose('只读指令');
+  await until('unconfirmed action stays with its source',()=>textIncludes('项目共享 · 提交人') && !textIncludes('重新确认原请求'));
+  choose('报表任务');
+  await until('reopen unconfirmed retry without posting it',()=>textIncludes('重新确认原请求') && textIncludes('可能重复写入'));
+  if (attempts.slice().length!==1) throw Error('reopened task posted automatically');
+  click('重新确认原请求');
+  await until('new logical run',()=>textIncludes(successor));
+  if (attempts.slice().length!==2 || attempts[0]!==attempts[1]) throw Error('changed rerun key');
+  offline=true;
+  click('刷新任务');
+  await until('last known state',()=>textIncludes('仅显示上次同步状态') && textIncludes('报表任务'));
+  offline=false;
+  window.dispatchEvent(new Event('online'));
+  await until('online refresh',()=>!textIncludes('连接中断') && textIncludes('报表任务'));
+  revoked=true;
+  click('刷新任务');
+  await until('no revoked data',()=>textIncludes('当前账号无权') && !textIncludes('报表任务') && !textIncludes('任务失败原因'));
+  tree.unmount();
+  return true;
+}
+
+async function configureComparison() {
+  const tree=createRoot(root);
+  const current={sessionId,id:deploymentId,projectId,name:'A',harness:'hermes' as const};
+  const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
+  const fill=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  const keys:string[]=[];
+  let plan:ReturnType<typeof comparisonPlan>;
+  let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let delayPage=false,missingPage=false,pruned=false;
+  let releasePage:(()=>void)|undefined;
+  let asking=false;
+  let resumeLookup:(()=>void)|undefined;
+  let holdLookup=true;
+  let delegate=false,delegatedReason='';
+  let canReview=false;
+  const reviewKeys:string[]=[];
+  let record:import('@harniqo/client/runtime').ComparisonReview|undefined;
+  const peer=crypto.randomUUID();
+  const run=crypto.randomUUID();
+  const id=crypto.randomUUID();
+  const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
+  let pinned=false;
+  const question={id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:run,attemptId:runtimeId,
+    projectId,expiresAt:new Date(Date.now()+60000).toISOString(),choices:[],multiple:false,takeover:false,delivery:'waiting' as const};
+  const extra:Partial<DesktopInterface>={
+    listQuestions:async cursor=>{
+      if(cursor===question.id && holdLookup) await new Promise<void>(resolve=>{resumeLookup=resolve;});
+      return cursor===question.id
+        ? {ok:true,nextCursor:null,items:[{...question,prompt:'当前候选的新问题'}]}
+        : {ok:true,nextCursor:question.id,items:[{...question,id:priorSessionId,questionId:member,attemptId:sessionId,prompt:'上一次尝试的问题'}]};
+    },
+    listHarnessArtifacts:async runId=>({ok:true,artifacts:[{
+      id:runId,runId,name:'report.txt',attemptId:runtimeId,mediaType:'text/plain',
+      sha256:plan.input_sha256,sizeBytes:12,publishedAt:new Date().toISOString(),
+    }]}),
+    saveHarnessArtifact:async(runId,fileId)=>({ok:true,saved:runId===run && fileId===run}),
+    comparison:async(context,action)=>{
+      if(action.action==='presets') return {ok:true,presets:{items:[comparisonPreset(plan,id,runtimeId)],
+        can_publish:!!context,can_submit:!!context,next_cursor:null}};
+      if(action.action==='publish'){
+        if(action.name!=='Example' || action.rootId!==sessionId) throw Error('publish wrong target');
+        const published=comparisonPreset(plan,id,member);
+        published.source.name=action.name;
+        return {ok:true,published};
+      }
+      if(action.action==='export') return {ok:true,exported:true};
+      if(action.action==='copyPreview') return {ok:true,plan};
+      if(action.action==='derive') {
+        if(action.digest!==plan.snapshot_sha256 || action.id!==(action.kind==='copy'?rerunId:id)) throw Error('derive wrong source');
+        return {ok:true,comparison:{plan,id:action.kind==='rerun'?rerunId:copyId,created_at:new Date().toISOString(),
+          origin:{kind:action.kind,comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256}}};
+      }
+      if(action.action==='analysis') {
+        const analysis=comparisonAnalysis(plan,action.id,run,context?null:peer);
+        analysis.can_review=canReview;
+        if(record) analysis.items=[record];
+        return {ok:true,analysis};
+      }
+      if(action.action==='review') {
+        if(!canReview || action.body.root_id!==sessionId || action.body.run_id!==run) throw Error('wrong candidate');
+        reviewKeys.push(action.key);
+        record={id:runtimeId,comparison_id:id,review:action.body,author_id:member,created_at:new Date().toISOString()};
+        if(reviewKeys.length===1) return {ok:false,error:'interrupted'};
+        return {ok:true,receipt:record};
+      }
+      if(action.action==='directory') return {ok:true,directory:{items:[{organization_id:member,project_id:projectId,id,
+        prompt_preview:'saved task',created_at:new Date().toISOString(),candidates:2}],next_cursor:null}};
+      if(action.action==='result') {
+        const i=action.runId===peer?1:0;
+        if(!context && i && missing) return {ok:false,error:'history_not_found'};
+        if(!context && i && offline) return {ok:false,error:'interrupted'};
+        const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
+        if(action.before===3) {
+          if(i && missingPage) return {ok:false,error:'history_not_found'};
+          if(i && delayPage) await new Promise<void>(resolve=>{releasePage=resolve;});
+          detail.events=[{at:detail.accepted_at,seq:1,type:'run.status_changed',state:'accepted',reason:'first-event'}];
+          detail.next_before=null;
+        }
+        if(!i && pruned) {
+          detail.events=[];
+          detail.pruned_through=4;
+          detail.next_before=null;
+        }
+        if(i) detail.input_matches=false;
+        return {ok:true,detail};
+      }
+      if(!context && delegate && action.action==='command') {
+        if(action.body.action!=='cancel' || action.body.root_id!==plan.draft.session_ids[1]) throw Error('invalid candidate');
+        delegatedReason=action.body.administrator_reason??'';
+      }
+      if(!context && (action.action==='progress'||action.action==='command')){
+        if(revoked) return denied;
+        return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:false,
+          ...(delegate?{can_delegate_stop:true as const}:{}),
+          items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
+            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):'succeeded'}))}};
+      }
+      if(action.action==='preview') {
+        pinned=action.presetId===runtimeId;
+        plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
+        return {ok:true,plan};
+      }
+      if(action.action==='progress'||action.action==='command') {
+        if(action.action==='command') {
+          const body=action.body;
+          if(body.snapshot_sha256!==plan.snapshot_sha256 || action.id!==id) throw Error('wrong comparison');
+          if(body.action==='start') started=true;
+          else if(body.root_id===current.sessionId) cancelled=true;
+          else throw Error('wrong candidate');
+        }
+        return {ok:true,progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+          items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?null:runtimeId,issue:null,
+            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
+      }
+      if(action.action==='save') {
+        if(!pinned || action.presetId!==runtimeId) throw Error('missing preset');
+        keys.push(action.key);
+        if(keys.length===1) return {ok:false,error:'interrupted'};
+      }
+      return {ok:true,comparison:{id,created_at:new Date().toISOString(),plan}};
+    },
+  };
+  Object.assign(api,extra);
+  const render=(prompt:string)=>tree.render(<PendingNavigation><ComparisonPanel target={current} targets={[current,other,
+    {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
+    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>
+    <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
+  render('task');
+  await until('comparison entry',()=>textIncludes('单任务对比'));
+  root.querySelector('summary')!.click();
+  if(textIncludes('Wrong project')) throw Error('project leak');
+  root.querySelectorAll<HTMLInputElement>('input')[1]!.click();
+  const button=(label:string)=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent===label);
+  await until('selected candidates',()=>button('预览条件与预算')?.disabled===false);
+  click('预览条件与预算');
+  await until('blocked comparison',()=>textIncludes('受管原生') && textIncludes('委派组合') && !!button('保存对比')?.disabled);
+  const mode=root.querySelector('select')!;
+  mode.value='configuration';
+  mode.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('mode invalidates preview',()=>!button('保存对比'));
+  click('查看项目预设');
+  await until('available presets',()=>textIncludes('My preset'));
+  const selector=root.querySelector<HTMLOptionElement>('option[value="'+runtimeId+'"]')!.closest('select')!;
+  selector.value=runtimeId;
+  selector.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('preset bound',()=>textIncludes('固定预设 My preset'));
+  click('预览条件与预算');
+  await until('combination preview',()=>button('保存对比')?.disabled===false);
+  render('edited');
+  await until('input invalidates preview',()=>!button('保存对比'));
+  click('预览条件与预算');
+  await until('edited preview',()=>textIncludes('edited') && button('保存对比')?.disabled===false);
+  click('保存对比');
+  await until('lost acknowledgement',()=>textIncludes('interrupted'));
+  click('保存对比');
+  await until('recovered save',()=>textIncludes(id) && !button('保存对比'));
+  if(keys.length!==2 || keys[0]!==keys[1]) throw Error('changed retry identity');
+  await until('ready to execute',()=>!!button('开始对比'));
+  click('开始对比');
+  await until('two independent candidates',()=>textIncludes(run) && textIncludes('等待调度') && textIncludes('执行中'));
+  asking=true;
+  click('刷新执行状态');
+  await until('waiting comparison',()=>!!button('查看候选待办')&&textIncludes('上一次尝试的问题'));
+  const answer=()=>root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')!;
+  fill(answer(),'原有草稿');
+  click('查看候选待办');
+  await until('lookup in progress',()=>!!resumeLookup && !!button('停止查找'));
+  click('停止查找');
+  await until('cancel lookup',()=>!!button('查看候选待办') && document.activeElement===button('查看候选待办')
+    && answer()?.value==='原有草稿');
+  holdLookup=false;
+  resumeLookup!();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(textIncludes('当前候选的新问题') || answer()?.value!=='原有草稿') throw Error('late page took over after cancellation');
+  click('查看候选待办');
+  await until('question for matching attempt only',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('当前候选的新问题') && !answer().value);
+  click('返回原任务');
+  await until('focus same candidate',()=>document.activeElement===button('查看候选待办'));
+  root.querySelector<HTMLButtonElement>('.task-inbox .workbench-history-pages button')!.click();
+  await until('draft survived lookup',()=>answer()?.value==='原有草稿');
+  click('查看候选待办');
+  await until('reopened current request',()=>textIncludes('当前候选的新问题') && !!button('返回原任务'));
+  asking=false;
+  click('刷新执行状态');
+  await until('candidate resumed',()=>!button('查看候选待办'));
+  click('返回原任务');
+  await until('resume in same candidate row',()=>document.activeElement?.matches('.comparison-grid article')===true
+    && document.activeElement.textContent.includes(run));
+  click('取消此候选');
+  await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
+  click('刷新执行状态');
+  await until('reload durable state',()=>textIncludes(run) && textIncludes('正在停止'));
+  const showReuse=()=>root.querySelector<HTMLElement>('.comparison-reuse > summary')!.click();
+  showReuse();
+  await until('publish form',()=>!!button('发布预设'));
+  fill(root.querySelector<HTMLInputElement>('.comparison-reuse input:not([type=checkbox])')!,'Example');
+  await until('publish enabled',()=>button('发布预设')?.disabled===false);
+  click('发布预设');
+  await until('version visible',()=>textIncludes('已发布项目预设 Example · v1'));
+  if(!button('新建并重跑')?.disabled) throw Error('rerun without confirmation');
+  root.querySelector<HTMLInputElement>('.comparison-reuse input[type=checkbox]')!.click();
+  await until('confirmed',()=>button('新建并重跑')?.disabled===false);
+  click('新建并重跑');
+  await until('new execution',()=>textIncludes(rerunId) && textIncludes('已提交重跑'));
+  showReuse();
+  await until('copy controls',()=>!!button('预览副本'));
+  click('预览副本');
+  await until('copy preview',()=>button('保存副本')?.disabled===false);
+  click('保存副本');
+  await until('copy linked',()=>textIncludes(copyId) && textIncludes('复制自') && textIncludes(rerunId));
+  tree.render(<ComparisonHistory errorMessage={code=>code}/>);
+  await until('independent comparison history',()=>textIncludes('对比记录'));
+  root.querySelector('summary')!.click();
+  await until('project-visible comparison',()=>textIncludes('saved task'));
+  root.querySelector<HTMLButtonElement>('.comparison-history button')!.click();
+  await until('one candidate offline',()=>textIncludes('answer from A') && !!button('重试读取'));
+  offline=false;
+  window.dispatchEvent(new Event('online'));
+  await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')
+    && textIncludes('model_unavailable')&&textIncludes('与对比快照不一致')&&textIncludes('report.txt')
+    && textIncludes('read_file') && textIncludes('12 ms') && textIncludes('指令和附件一致'));
+  await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
+    textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
+  if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
+  click('查看原始运行');
+  await until('reader artifact controls',()=>!!button('预览') && !!button('保存文件'));
+  click('保存文件');
+  await until('reader saves correct candidate',()=>textIncludes('文件已通过校验并保存'));
+  click('返回并排对比');
+  await until('reader back to results',()=>!button('保存文件'));
+  showReuse();
+  await until('reader export',()=>button('导出结果摘要')?.disabled===false);
+  click('导出结果摘要');
+  await until('saved summary',()=>textIncludes('已保存对比结果摘要'));
+  if(button('预览副本')||button('发布预设')||button('新建并重跑')) throw Error('reader mutation controls');
+  canReview=true;
+  click('刷新指标与最新记录');
+  await until('write access',()=>!!button('选择此候选')?.disabled);
+  const editor=root.querySelector<HTMLDetailsElement>('.comparison-editor')!;
+  editor.open=true;
+  fill(editor.querySelector('textarea')!,'fewer corrections');
+  if(!button('选择此候选')?.disabled) throw Error('missing scope');
+  fill(editor.querySelector('input')!,'contract extraction');
+  await until('review ready',()=>button('选择此候选')?.disabled===false);
+  click('选择此候选');
+  await until('review lost receipt',()=>editor.textContent!.includes('interrupted'));
+  click('选择此候选');
+  await until('scope and decision shown',()=>textIncludes('已保存本次选择') && textIncludes('contract extraction')
+    && textIncludes('fewer corrections') && textIncludes('选择 · Service A'));
+  if(reviewKeys.length!==2 || reviewKeys[0]!==reviewKeys[1]) throw Error('review duplicated');
+  click('查看原始运行');
+  await until('original identity',()=>textIncludes('输入快照')&&textIncludes('工作区')&&!!button('更早事件'));
+  click('更早事件');
+  await until('prior page',()=>textIncludes('first-event'));
+  click('最新事件');
+  await until('back to recent events',()=>!textIncludes('first-event') && !!button('更早事件'));
+  click('更早事件');
+  await until('prior page before retention',()=>textIncludes('first-event'));
+  pruned=true;
+  window.dispatchEvent(new Event('online'));
+  await until('trace retention refresh',()=>textIncludes('截至 #4 的事件已过保留期'));
+  if(textIncludes('first-event') || button('更早事件') || !textIncludes('answer from A')) {
+    throw Error('pruned journal survived a retention refresh or lost final output');
+  }
+  click('返回并排对比');
+  await until('back to both',()=>root.querySelectorAll('.comparison-grid article:not([hidden]) .comparison-reply').length===2);
+  const expandPeer=()=>Array.from(root.querySelectorAll('button')).filter(b=>b.textContent==='查看原始运行')[1]!.click();
+  expandPeer();
+  await until('peer expanded',()=>!!button('更早事件'));
+  delayPage=true;
+  click('更早事件');
+  await until('old event page in flight',()=>!!releasePage);
+  missing=true;
+  window.dispatchEvent(new Event('online'));
+  await until('missing receipt only removes one result',()=>textIncludes('history_not_found') &&
+    !textIncludes('partial result') && textIncludes('answer from A'));
+  if(!button('返回并排对比')) throw Error('lost the only return action when expanded run disappeared');
+  click('返回并排对比');
+  await until('other result is still visible',()=>!!root.querySelector('.comparison-grid article:not([hidden]) .comparison-reply')
+    ?.textContent?.includes('answer from A'));
+  releasePage!();
+  delayPage=missing=false;
+  click('重试读取');
+  await until('candidate reloads',()=>textIncludes('partial result'));
+  expandPeer();
+  await until('no stale events after reload',()=>!!button('更早事件') && !textIncludes('first-event'));
+  missingPage=true;
+  click('更早事件');
+  await until('unavailable older page also clears this candidate',()=>textIncludes('history_not_found') &&
+    !textIncludes('partial result') && !button('保存文件'));
+  click('返回并排对比');
+  delegate=true;
+  click('刷新执行状态');
+  await until('delegate a single candidate',()=>!!button('代停此候选'));
+  if(button('取消此候选') || button('开始对比') || button('新建并重跑')) throw Error('unexpected author rights');
+  fill(root.querySelector<HTMLInputElement>('.comparison-grid input[name=reason]')!,'切换部署');
+  click('代停此候选');
+  await until('await candidate stop',()=>delegatedReason==='切换部署' && !button('代停此候选'));
+  revoked=true;
+  click('刷新执行状态');
+  await until('revoke view',()=>textIncludes('已不可访问')&&!textIncludes('answer from A')&&!textIncludes('saved task'));
+  tree.unmount();
+  return true;
+}
+async function configureDatasets() {
+  const tree=createRoot(root);
+  const other=crypto.randomUUID();
+  const digest='d'.repeat(64);
+  const ident={organization_id:member,project_id:projectId};
+  const v={...ident,name:'Harniqo Starter 20',license:'MIT',confidential:false,previous_id:null,version:1,
+    task_count:20,sha256:digest};
+  const published={...v,id:runtimeId,created_at:'2026-12-21T00:00:00.000Z',author_id:member};
+  let exists=false;
+  let retries=0;
+  const roots=[sessionId,crypto.randomUUID(),crypto.randomUUID()];
+  const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
+  const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
+  const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
+    harness:i?'octop' as const:'hermes' as const}));
+  let confirmed=false;
+  experiment.manifest.draft.retry_undispatched=true;
+  experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
+  let staleBill=false;
+  let execution=executionFixture(experiment.manifest,'planned',0);
+  let stopReason='';
+  const replay=structuredClone(experiment.manifest);
+  replay.sha256='e'.repeat(64);
+  replay.draft.experiment_id=crypto.randomUUID();
+  replay.draft.rerun_of={experiment_id:experiment.manifest.draft.experiment_id,sha256:experiment.manifest.sha256};
+  let incompatible=true;
+  const earlier=structuredClone(experiment.manifest);
+  earlier.draft.experiment_id=crypto.randomUUID();
+  earlier.sha256='b'.repeat(64);
+  earlier.candidates[0]!.pin!.model='earlier-model';
+  earlier.tasks[0]!.verifier_sha256='c'.repeat(64);
+  const fault=crypto.randomUUID();
+  const injected=structuredClone(experiment.manifest);
+  injected.sha256='d'.repeat(64);
+  Object.assign(injected.draft,{experiment_id:fault,purpose:'reliability',injections:{runner_pre_dispatch:[1],run_cancel:[2]}});
+  const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
+  let savedKey='';
+  const runForApproval=crypto.randomUUID();
+  const extra:Partial<DesktopInterface>={
+    listApprovals:async()=>{
+      const trial=execution.items.find(t=>t.run_id===runForApproval);
+      return {ok:true,nextCursor:null,items:trial?.retry?[{
+        id:member,runId:runForApproval,attemptId:trial.retry.attempt_id,projectId,runtimeId,digest,
+        summary:'重试后待写入的报告',delivery:'waiting',expiresAt:new Date(Date.now()+60000).toISOString(),
+      }]:[]};
+    },
+    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
+    experiment:async action=>{
+      if(action.action==='read'&&action.id===fault) return {ok:true,experiment:{...experiment,manifest:injected}};
+      if(action.action==='progress'&&action.id===fault) return {ok:true,progress:reportFixture(injected).progress};
+      if(action.action==='report'&&action.id===fault) return {ok:true,report:{...reportFixture(injected),reliability:[
+        {point:'runner_pre_dispatch',ordinal:1,observation:'observed',reconciliation_seq:null},
+        {point:'run_cancel',ordinal:2,observation:'not_observed',reconciliation_seq:null}]}};
+      if(action.action==='rerunPreview') {
+        if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
+        return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
+      }
+      if(action.action==='confirm'&&action.sha256===replay.sha256) return {ok:true,experiment:{...experiment,manifest:replay}};
+      if(action.action==='progress'&&action.id===replay.draft.experiment_id) return {ok:true,progress:executionFixture(replay,'planned',0)};
+      if(action.action==='reference') {
+        if(action.id!==earlier.draft.experiment_id||action.sha256!==earlier.sha256||
+           action.currentId!==experiment.manifest.draft.experiment_id) throw Error('wrong report identity');
+        return {ok:true,reference:{manifest:earlier,report:reportFixture(earlier)}};
+      }
+      if(action.action==='exportExperiment'||action.action==='exportTrace') {
+        const report=reportFixture(experiment.manifest);
+        return {ok:true,exported:action.id===report.progress.experiment_id && action.sha256===report.progress.sha256 &&
+          action.asOf===report.usage.as_of && (action.action==='exportExperiment'||
+            (action.ordinal===1 && action.runId===report.progress.items[0]!.run_id))};
+      }
+      if(action.action==='report') return {ok:true,report:reportFixture(experiment.manifest)};
+      if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
+      if(action.action==='usage') {
+        if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
+        return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
+      }
+      if(action.action==='progress') return {ok:true,progress:{...execution}};
+      if(action.action==='evidence'||action.action==='exportEvidence') {
+        const item=execution.items[action.ordinal-1]!;
+        if(action.verificationId!==item.judge?.id) throw Error('wrong evidence');
+        if(action.action==='exportEvidence') return {ok:true,exported:action.sha256===digest};
+        return {ok:true,sha256:digest,evidence:archiveFixture(experiment.manifest,item,true)};
+      }
+      if(action.action==='reviews') {
+        const item=execution.items[action.ordinal-1]!;
+        if(!item.verification) throw Error('ungraded');
+        return {ok:true,reviews:{evidence_sha256:digest,revision:assessments.length,next_before:null,records:[...assessments],
+          evidence:{experiment_id:action.id,sha256:execution.sha256,ordinal:item.ordinal,trial_id:runtimeId,run_id:item.run_id!,
+            agent_attempt_id:item.attempt_id!,verification:item.verification,prompt:'核对导出结果',success_condition:'内容完整',
+            output:'合成复核回复 <script>1</script>',output_sha256:digest,artifact_sha256:null}}};
+      }
+      if(action.action==='review') {
+        if(!savedKey) {savedKey=action.key;throw Error('lost receipt');}
+        if(action.key!==savedKey||action.body.decision!=='uncertain'||action.body.reason!=='需要补充材料') throw Error('changed review');
+        const review={...action.body,id:crypto.randomUUID(),revision:1,author_id:member,created_at:'2026-12-21T01:00:00.000Z'};
+        assessments.push(review);
+        execution.items[action.body.ordinal-1]!.review_count=1;
+        return {ok:true,review};
+      }
+      if(action.action==='control') {
+        const c=action.command;
+        if(c.administrator_reason) stopReason=c.administrator_reason;
+        if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
+          throw Error('stale command');
+        execution=executionFixture(experiment.manifest,c.action==='pause'?'paused':c.action==='cancel'?'cancelled':'running',c.revision+1);
+        if(c.action==='start') {
+          const item=execution.items.find(t=>t.ordinal>3 && t.state==='pending')!;
+          const next=crypto.randomUUID();
+          Object.assign(item,{run_id:runForApproval,session_id:crypto.randomUUID(),state:'waiting_approval',attempt_id:next,
+            retry:{first_attempt_id:crypto.randomUUID(),attempt_id:next,reason:'not_dispatched',first_environment_ms:382}});
+          execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
+          execution.items[1]!.issue='PROVIDER_CONCURRENCY';
+          execution.items[2]!.issue='PROVIDER_CONCURRENCY';
+          execution.can_review=true;
+          const graded=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
+          Object.assign(graded,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+            attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'structure_mismatch',checks:[true,false]}});
+          const code=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
+          Object.assign(code,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+            attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'tests_failed',
+              verdicts:['passed','time_limit','runtime_error','wrong_output','output_limit']}});
+          const browser=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
+          const task=experiment.manifest.trials[browser.ordinal-1]!.task;
+          experiment.manifest.tasks[task-1]!.judge={profile_id:crypto.randomUUID(),model:'judge-fixture',
+            criteria:2,verifier_sha256:digest,version_id:crypto.randomUUID(),version_sha256:digest};
+          Object.assign(browser,{judge:{id:crypto.randomUUID(),state:'passed',checks:[true,true],reason:'matched'},state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+            attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'state_mismatch',checks:[false,true,true]}});
+        }
+        return {ok:true,progress:execution};
+      }
+      if(action.action==='preview') {
+        if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
+          ||action.draft.max_runs!==180 || !action.draft.retry_undispatched) throw Error('wrong experiment draft');
+        return {ok:true,manifest:experiment.manifest};
+      }
+      if(action.action==='confirm') {
+        if(action.sha256!==experiment.manifest.sha256) throw Error('wrong manifest digest');
+        confirmed=true;
+        return {ok:true,experiment};
+      }
+      if(action.action==='list') return {ok:true,page:{items:[{id:experiment.manifest.draft.experiment_id,
+        created_at:experiment.created_at,dataset_id:runtimeId,sha256:experiment.manifest.sha256,
+        planned:180,eligible:120,purpose:'exploratory'},
+        {id:fault,created_at:experiment.created_at,dataset_id:runtimeId,sha256:'d'.repeat(64),planned:180,eligible:120,purpose:'reliability'},
+        {id:earlier.draft.experiment_id,created_at:experiment.created_at,dataset_id:runtimeId,sha256:earlier.sha256,
+          planned:180,eligible:120,purpose:'exploratory'}],next_cursor:null}};
+      return {ok:true,experiment};
+    },
+    dataset:async action=>{
+      if(action.action==='projects') return {ok:true,directory:{items:[{...ident,can_publish:true,can_submit:true},
+        {...ident,project_id:other,can_publish:false,can_submit:false}],next_cursor:null}};
+      if(action.action==='list') return {ok:true,page:{items:action.projectId===other?
+        [{...published,name:'Protected',confidential:true,project_id:other}]:[],next_cursor:null}};
+      if(action.action==='read') return {ok:true,detail:{version:{...published,name:'Protected',confidential:true,project_id:other},tasks:null}};
+      if(action.action==='preview') {
+        const data=JSON.parse(action.json) as import('@harniqo/client/runtime').DatasetImport;
+        if(data.tasks.length!==20 || data.tasks.filter(t=>t.files.length).length!==5) throw Error('starter tasks');
+        const tasks=data.tasks.map(({files,verifier,...t})=>({...t,files:files.map(({base64,...f})=>f),
+          verifier:verifier.kind,input_sha256:digest,verifier_sha256:digest}));
+        return {ok:true,preview:{...v,tasks,existing_id:exists?runtimeId:null}};
+      }
+      if(action.projectId!==projectId||action.digest!==digest) throw Error('wrong preview');
+      if(++retries===1) return {ok:false,error:'interrupted'};
+      exists=true;
+      return {ok:true,published};
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<PendingNavigation><Datasets errorMessage={code=>code} targets={targets}/>
+    <PendingInbox><ProjectInteractions><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
+  await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
+  root.querySelector<HTMLElement>('.datasets > summary')!.click();
+  await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
+  const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入模型评审示例');
+  await until('judge example',()=>!!root.querySelector('textarea')?.value.includes('"rubric"'));
+  click('载入浏览器预约示例');
+  await until('browser example',()=>!!root.querySelector('textarea')?.value.includes('page.html'));
+  click('载入 Python 代码测试示例');
+  await until('code examples',()=>!!root.querySelector('textarea')?.value.includes('solution.py'));
+  click('载入 4 项文件与办公文档示例');
+  await until('document examples',()=>!!root.querySelector('textarea')?.value.includes('brief.pptx'));
+  click('载入 20 项示例');
+  await until('starter data',()=>!!root.querySelector('textarea')?.value.includes('Harniqo Starter 20'));
+  click('校验并预览');
+  await until('dataset review',()=>textIncludes('orders.txt') && !!publish()?.disabled);
+  const sample=root.querySelector<HTMLSelectElement>('.datasets article select')!;
+  sample.value='1';
+  sample.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('dataset sample switch',()=>textIncludes('inventory.txt'));
+  root.querySelector<HTMLInputElement>('.datasets input[type=checkbox]')!.click();
+  await until('rights confirmed',()=>publish()?.disabled===false);
+  click('发布任务集 v1');
+  await until('lost publication receipt',()=>textIncludes('interrupted'));
+  click('发布任务集 v1');
+  await until('saved dataset',()=>textIncludes('已发布 Harniqo Starter 20') && !publish() && root.querySelector('textarea')?.value==='');
+  for(const option of [...root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')].slice(0,3)) option.click();
+  await until('planned 180',()=>textIncludes('计划 180 项'));
+  const retry=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[4]!;
+  if(retry.checked) throw Error('retry must be opt-in');
+  retry.click();
+  const purpose=root.querySelector<HTMLSelectElement>('.experiment-editor select')!;
+  purpose.value='reliability';purpose.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('missing samples',()=>textIncludes('请标记至少一项可靠性样本'));
+  const enterFault=(index:number,value:string)=>{
+    const input=root.querySelectorAll<HTMLInputElement>('.experiment-samples input')[index]!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  enterFault(0,'1');enterFault(1,'1');
+  await until('overlap',()=>textIncludes('试验 1 已标记'));
+  enterFault(1,'2');
+  await until('preview sample',()=>textIncludes('#2 · 任务 1 / 候选 1 / 重复 2')&&!textIncludes('试验 1 已标记'));
+  purpose.value='exploratory';purpose.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('markers hidden',()=>!root.querySelector('.experiment-samples'));
+  click('预检实验');
+  await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('含 120 次独立评分，每次 0.25 USD') && textIncludes('确认保存实验'));
+  const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
+    && root.querySelector('.experiment-matrix tbody tr')?.textContent?.includes('执行配置不可用')===true);
+  const all=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[3]!;
+  all.click();
+  await until('invalidate preview',()=>!textIncludes('确认保存实验'));
+  all.click();
+  click('预检实验');
+  await until('ready to confirm',()=>textIncludes('确认保存实验'));
+  click('确认保存实验');
+  await until('experiment receipt',()=>confirmed && textIncludes('已保存实验清单') && !textIncludes('确认保存实验'));
+  await until('start available',()=>textIncludes('启动实验'));
+  click('启动实验');
+  await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
+  click('确认启动实验');
+  await until('started',()=>textIncludes('暂停派发'));
+  await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
+    textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
+  root.querySelector<HTMLElement>('.trial-reviews summary')!.click();
+  click('随机抽取未复核项');
+  await until('review sample',()=>textIncludes('合成复核回复 <script>1</script>')&&!root.querySelector('.trial-reviews script'));
+  const assessment=root.querySelector<HTMLSelectElement>('.trial-reviews article select')!;
+  assessment.value='uncertain';
+  assessment.dispatchEvent(new Event('change',{bubbles:true}));
+  const comment=root.querySelector<HTMLTextAreaElement>('.trial-reviews textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(comment,'需要补充材料');
+  comment.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('review ready',()=>!!root.querySelector('.trial-reviews fieldset button:enabled'));
+  click('保存人审意见');
+  await until('uncertain receipt',()=>textIncludes('保留原意见重试'));
+  click('保存人审意见');
+  await until('review retained',()=>textIncludes('已人审 1 次')&&textIncludes('原评分已保留')&&textIncludes('第 1 条 · 无法判断'));
+  click('刷新人审记录');
+  await until('review read back',()=>textIncludes('需要补充材料')&&!textIncludes('人审意见已保存'));
+  click('返回抽样');
+  await until('remaining samples',()=>textIncludes('未复核 2 项'));
+  const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  waitFilter.value='failedScore';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3
+    && textIncludes('模型评审通过，客观评分仍为未通过。') && textIncludes('附加模型评审 · 通过 · judge-fixture')
+    && root.querySelectorAll('[aria-label="模型评审结果"] li').length===2
+    && textIncludes('浏览器最终状态与目标不符') && textIncludes('评分未通过 · 2/3 项')
+    && textIncludes('评分未通过 · 1/5 个用例') && textIncludes('执行超时') && textIncludes('输出超限')
+    && root.querySelectorAll('[aria-label="代码测试结果"] li').length===5
+    && textIncludes('评分未通过 · 1/2 项') && root.querySelectorAll('[aria-label="评分检查项"] li').length===5);
+  const judgeEvidence=Array.from(root.querySelectorAll('details')).find(node=>
+    node.querySelector(':scope > summary')?.textContent?.includes('附加模型评审 · 通过 · judge-fixture'))!;
+  judgeEvidence.querySelector<HTMLElement>('summary')!.click();
+  judgeEvidence.querySelector<HTMLButtonElement>('.verification-file button')!.click();
+  await until('verified judge file',()=>textIncludes('归档已核对 · 1 分') && textIncludes('输入 43 / 输出 7 tokens')
+    && textIncludes('已强制停止并确认实例不存在'));
+  click('保存评分证据 JSON');
+  await until('verified judge download',()=>textIncludes('文件摘要与归档一致'));
+  waitFilter.value='retry';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1
+    && textIncludes('已重试 1 项') && textIncludes('已确认未下发') && textIncludes('环境占用 382 毫秒')
+    && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
+  click('查看试验待办');
+  await until('trial approval on retry attempt',()=>!!document.activeElement?.matches('article')
+    && document.activeElement.textContent.includes('重试后待写入的报告'));
+  click('返回原任务');
+  await until('return to filtered experiment',()=>document.activeElement?.textContent==='查看试验待办' && waitFilter.value==='retry');
+  waitFilter.value='waiting';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
+  click('暂停派发');
+  await until('paused',()=>textIncludes('恢复派发'));
+  click('恢复派发');
+  await until('resumed',()=>textIncludes('执行中 · 计划 180') && execution.revision===3);
+  await until('capacity cleared',()=>!textIncludes('模型服务商并发已满') && textIncludes('没有匹配项'));
+  click('取消实验');
+  await until('cancel confirmation',()=>textIncludes('确认取消实验'));
+  click('确认取消实验');
+  await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
+  execution={...executionFixture(experiment.manifest,'paused',5),can_control:false,can_delegate_stop:true};
+  click('刷新进度');
+  await until('delegate paused execution',()=>textIncludes('代停实验'));
+  if(textIncludes('恢复派发')||textIncludes('取消实验')) throw Error('author rights leaked');
+  root.querySelector<HTMLInputElement>('.experiment-execution input[name=reason]')!.value='资源维护';
+  click('代停实验');
+  await until('confirm delegated stop',()=>textIncludes('确认代停实验') && textIncludes('代停原因 · 资源维护'));
+  if(stopReason) throw Error('stopped before confirmation');
+  click('确认代停实验');
+  await until('cancelled by maintainer',()=>stopReason==='资源维护' && textIncludes('已取消 120'));
+  click('查看实验用量与费用');
+  await until('adjusted charge',()=>textIncludes('已结算 1 项 · 0.14 USD')&&textIncludes('更正前 0.75 USD')
+    &&textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('客观评分 · 已结算 0.03 USD')&&textIncludes('更正前 0.08 USD')
+    &&textIncludes('环境占用（毫秒） 901')&&textIncludes('模型 0 USD')&&textIncludes('总 token 未知'));
+  click('下一页费用');
+  await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
+    &&textIncludes('评分已结算 1 项 · 0.03 USD')&&!textIncludes('更正前 0.08 USD')&&!textIncludes('更正前 0.75 USD'));
+  click('收起费用');
+  click('查看实验报告');
+  await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
+    && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
+    && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
+  click('对比历史实验');
+  await until('historical results exclude injected faults',()=>textIncludes(earlier.draft.experiment_id)&&!textIncludes(fault));
+  Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
+  await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
+    &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
+  forgetReports([{kind:'experiment',id:earlier.draft.experiment_id,runs:120,reviews:3}]);
+  await until('only historical report retired',()=>textIncludes('已清理历史对比中的实验报告')&&
+    !textIncludes('earlier-model')&&textIncludes('导出对账报告'));
+  click('收起历史对比');
+  click('导出对账报告');
+  await until('audit exported',()=>textIncludes('对账报告已保存。'));
+  click('导出清单与报告');
+  await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
+  click('查看试验 1');
+  await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
+    && textIncludes('首次已确认未下发') && textIncludes('当前费用'));
+  click('导出脱敏轨迹');
+  await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
+  click('收起试验 1');
+  await until('close first trial',()=>!textIncludes('报告样本回复'));
+  staleBill=true;
+  click('查看试验 1');
+  await until('drift hides the bill without hiding the original run',()=>textIncludes('已隐藏费用明细')
+    && textIncludes('报告样本回复') && !root.querySelector('.report-detail table'));
+  staleBill=false;
+  const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  resultFilter.value='incompatible';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
+  click('下一页结果');
+  await until('report page',()=>textIncludes('第 2 页'));
+  click('收起实验报告');
+  click('预检固定版本重跑');
+  await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&
+    !!Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认保存重跑实验')?.disabled);
+  click('取消重跑预检');
+  await until('source preserved',()=>!textIncludes('重跑预检 · 新实验')&&textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id));
+  incompatible=false;
+  click('预检固定版本重跑');
+  await until('frozen rerun preview',()=>textIncludes('重跑来源 · '+experiment.manifest.draft.experiment_id));
+  click('确认保存重跑实验');
+  await until('new run remains planned',()=>textIncludes('已保存实验清单 · '+replay.draft.experiment_id)&&textIncludes('未启动'));
+  click('查看项目实验');
+  await until('listed experiment',()=>textIncludes('可执行 120/180'));
+  root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
+  await until('reopen manifest',()=>root.querySelectorAll('.experiment-matrix').length===2);
+  Array.from(root.querySelectorAll<HTMLButtonElement>('.datasets .comparison-history button')).find(b=>b.textContent.includes(fault))!.click();
+  await until('open marked manifest',()=>textIncludes('已保存实验清单 · '+fault));
+  click('查看实验报告');
+  await until('observations',()=>textIncludes('共标记 2 项')&&!!root.querySelector('table[aria-label="故障样本观察结果"]'));
+  const evidenceFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  evidenceFilter.value='unobserved';evidenceFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('incomplete evidence',()=>textIncludes('共 1 项')&&textIncludes('未观察到'));
+  click('载入 20 项示例');
+  await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
+  click('校验并预览');
+  await until('repeat import',()=>textIncludes('无需重复发布') && !publish());
+  const project=root.querySelector<HTMLSelectElement>('.datasets select')!;
+  project.value=other;
+  project.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('read-only dataset',()=>textIncludes('Protected')&&!textIncludes('Harniqo Starter 20')&&!root.querySelector('textarea'));
+  Array.from(root.querySelectorAll('button')).find(b=>b.textContent.includes('Protected'))!.click();
+  await until('confidential content hidden',()=>textIncludes('该版本保密') && !textIncludes('orders.txt'));
+  if(retries!==2) throw Error('unexpected write');
+  tree.unmount();
+  return true;
+}
+
+async function teamPanel() {
+  const principal_id=crypto.randomUUID(), organization_id=crypto.randomUUID(), target=crypto.randomUUID();
+  let changed=0, accepted=false, member=false;
+  const readTeam:DesktopInterface['readTeam']=async query=>{
+    const base={name:'测试组织',organization_id,principal_id,authority:member?'member' as const:'owner' as const,
+      revision:accepted?2:1,next:null};
+    if(query.section==='members') return {ok:true,page:{...base,section:'members',project_id:query.project_id??null,
+      items:[{id:target,authority:'member',roles:[]}]}};
+    if(query.section==='projects') return {ok:true,page:{...base,section:'projects',project_id:null,
+      items:[{id:projectId,name:'客户端测试',manage:!member,roles:member?['viewer']:['maintainer']}]}};
+    return {ok:true,page:{...base,section:'invitations',project_id:null,items:[]}};
+  };
+  const changeTeam:DesktopInterface['changeTeam']=async body=>{
+    if(body.action!=='invite_project'||body.principal_id!==principal_id||body.organization_id!==organization_id||
+      body.revision!==1||body.project_id!==projectId||body.target_id!==target||
+      body.roles.join(',')!=='operator,approver'||accepted) throw Error('wrong project grant');
+    accepted=true;
+    return {ok:true,receipt:{revision:2,project_id:projectId,invitation_id:crypto.randomUUID()}};
+  };
+  const readAudit:DesktopInterface['readAudit']=async query=>{
+    if (query.project_id!==null || member) throw Error('audit scope mismatch');
+    if (query.after) return {ok:false,error:'access_denied'};
+    return {ok:true,page:{organization_id,principal_id,project_id:null,next:target,
+      items:[{actor_id:principal_id,id:target,recorded_at:'2026-12-22T10:21:13Z',source:'member',
+        target_id:target,kind:'organization_role',before:{authority:'member'},after:{authority:'admin'}}]}};
+  };
+  Object.assign(api,{readTeam,changeTeam,readAudit});
+  const view=createRoot(root);
+  view.render(<TeamPanel subject="oidc-account" changed={()=>changed++}/>);
+  await until('team directory',()=>!!root.querySelector('.team-panel summary'));
+  root.querySelector<HTMLElement>('.team-panel summary')!.click();
+  await until('project membership enabled',()=>textIncludes('项目成员')&&textIncludes('oidc-account'));
+  root.querySelector<HTMLElement>('.audit-trail summary')!.click();
+  await until('administrator change visible',()=>textIncludes('成员 → 管理员')&&textIncludes(target));
+  click('查看更早的记录');
+  await until('permission loss clears audit rows',()=>textIncludes('没有查看此范围')&&!textIncludes(target));
+  click('项目成员');
+  await until('project invite',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
+  if(textIncludes('设为管理员')) throw Error('organization controls in project roster');
+  for(const item of ['operator','approver']) root.querySelector<HTMLInputElement>('input[name="'+item+'"]')!.click();
+  click('邀请加入项目');
+  await until('committed invite refreshes lists',()=>changed===1&&accepted&&textIncludes('暂无待处理邀请'));
+  member=true;
+  click('我的项目');
+  await until('no admin controls for viewer',()=>textIncludes('客户端测试')&&!textIncludes('项目成员')&&!textIncludes('创建项目')&&!textIncludes('组织成员')&&!textIncludes('组织变更审计'));
+  view.unmount();
+}
+
+async function projectSwitch() {
+  const tree = createRoot(root);
+  const pendingTicket = crypto.randomUUID(), runId = crypto.randomUUID();
+  const first = {organizationId,projectId,sessionId,id:deploymentId,name:'Hermes',harness:'hermes' as const,pendingTicket};
+  const second = {organizationId,projectId:crypto.randomUUID(),sessionId:crypto.randomUUID(),
+    id:crypto.randomUUID(),name:'Hermes',harness:'hermes' as const};
+  const sent: string[] = [];
+  let lookups = 0;
+  const extra:Partial<DesktopInterface> = {
+    listHarnessDeployments:async()=>({ok:true,deployments:[first,second]}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    readTeam:async()=>({ok:true,page:{section:'projects',organization_id:organizationId,principal_id:crypto.randomUUID(),
+      name:'设计团队',revision:1,authority:'member',project_id:null,next:null,items:[first,second].map((t,i)=>({
+        id:t.projectId,name:i?'乙项目':'甲项目',manage:false,roles:['operator']}))}}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    recoverHarnessSubmission:async(id,ticket,discard)=>{
+      if (id!==first.id || ticket!==pendingTicket || discard) throw Error('wrong recovery');
+      if (++lookups===1) return {ok:true,missing:true};
+      return {ok:true,item:{id:runId,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'恢复任务'}};
+    },
+    followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'恢复任务',reply:'甲项目的回复'}}),
+    unfollowHarnessRun:async()=>{},
+    startHarnessRun:async(id,text,_key,_files,expected)=>{
+      sent.push([id,text,expected].join('/'));
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench platform="http://workspace.invalid" />);
+  const selector=()=>root.querySelector<HTMLSelectElement>('#workbench-project')!;
+  const change=(id:string)=>{
+    selector().value=organizationId+'/'+id;
+    selector().dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('explicit project choice before sending',()=>textIncludes('甲项目') && textIncludes('乙项目')
+    && textIncludes('设计团队') && !root.querySelector('#harness-deployment'));
+  change(projectId);
+  await until('recover only within first project',()=>textIncludes('查询上次提交'));
+  click('查询上次提交');
+  await until('a temporary miss does not force dismissal',()=>textIncludes('再次查询') && textIncludes('移除本机记录'));
+  click('再次查询');
+  await until('recovered reply in first project',()=>textIncludes('甲项目的回复') && !selector().disabled);
+  if (sent.length || lookups!==2) throw Error('unexpected replay');
+  change(second.projectId);
+  await until('old run removed on project switch',()=>textIncludes(second.sessionId)
+    && !textIncludes('甲项目的回复') && !root.querySelector('.workbench-run') && !textIncludes('查询上次提交'));
+  const input=root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'仅发给乙');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft locks project',()=>selector().disabled && root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false);
+  click('下发指令');
+  await until('only second project receives command',()=>sent.join() === [second.id,'仅发给乙',second.sessionId].join('/'));
+  tree.unmount();
+}
+
+async function pagedProjectSwitch() {
+  const tree = createRoot(root);
+  const original = {...api};
+  const next = crypto.randomUUID();
+  const first = organizationId+'/'+projectId, second = organizationId+'/'+next;
+  let active = '';
+  const extra:Partial<DesktopInterface> = {
+    listWorkbenchProjects:async after=>after===undefined
+      ? {ok:true,projects:[first],nextCursor:projectId}
+      : {ok:true,projects:[second],nextCursor:null},
+    selectWorkbenchProject:async scope=>{
+      active=scope;
+      return {ok:true,deployments:[]};
+    },
+    listTasks:async()=>({ok:true,items:[],nextCursor:null,unreadCount:active===first?42:0,notificationsAvailable:true}),
+    listManagementProjects:async()=>({ok:true,projects:[],nextCursor:null}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  const select = () => root.querySelector<HTMLSelectElement>('#workbench-project')!;
+  const change = (scope:string) => {
+    select().focus();
+    select().value=scope;
+    select().dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('one row with another page is not auto-selected',()=>!!select() && textIncludes('加载更多项目'));
+  if (active || textIncludes('任务中心 42 条未读') || root.querySelector('.task-center')) throw Error('unscoped tasks');
+  change(first);
+  await until('first project unread',()=>textIncludes('42 条未读') && document.activeElement===select());
+  click('加载更多项目');
+  await until('second page is appended',()=>select()?.options.length===3 && !select().disabled);
+  change(second);
+  await until('switch removes stale task count',()=>active===second && textIncludes('0 条未读')
+    && !textIncludes('42 条未读') && !root.querySelector('#harness-input') && document.activeElement===select());
+  root.querySelector<HTMLElement>('.project-deployments summary')!.click();
+  await until('no management of another project',()=>textIncludes('当前项目没有部署管理权限。'));
+  tree.unmount();
+  Object.assign(api,original);
+}
+
+async function switchEnvironment() {
+  const tree=createRoot(root);
+  const first={name:'本地研发',id:'1'.repeat(64),origin:'http://lab.invalid:10050',issuer:'https://id.invalid/lab',
+    clientId:'desktop',apiOrigin:'https://api.invalid'};
+  const second={name:'云端',id:'2'.repeat(64),origin:'https://cloud.invalid',issuer:'https://id.invalid/cloud',
+    clientId:'desktop',apiOrigin:'https://cloud.invalid'};
+  let saved=[second], drift=true, leaves=0, logins=0;
+  let release!:()=>void;
+  const leaving=new Promise<void>(resolve=>{release=resolve;});
+  const actions:Partial<DesktopInterface>={
+    onLoginChanged:()=>()=>{},
+    environments:async request=>{
+      if(request.action==='save') {
+        if(request.name!==first.name) throw Error('wrong name');
+        saved=[first,second];
+      }
+      if(request.action==='leave') {leaves++;await leaving;}
+      if(request.action==='forget') saved=saved.filter(item=>item.id!==request.id);
+      return {ok:true,environments:saved};
+    },
+    probePlatform:async origin=>{
+      const item=origin===first.origin?first:second;
+      return {issuer:item===second&&drift?'https://changed.invalid':item.issuer,
+        clientId:item.clientId,requiresIdentityConfirmation:item===first};
+    },
+    signIn:async (origin,confirmation)=>{
+      const item=origin===first.origin?first:second;
+      if(item.issuer!==confirmation?.issuer || confirmation.clientId!==item.clientId ||
+        (item===first&&confirmation.apiOrigin!==item.apiOrigin) || (item===second&&confirmation.savedId!==item.id))
+        throw Error('mixed identities');
+      logins++;
+      return {account:{issuer:item.issuer,subject:'same-subject',displayName:item.name+'用户',expiresAt:Date.now()+300000}};
+    },
+    signOut:async()=>'revoked',
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
+      name:logins===1?'甲环境部署':'乙环境部署',harness:'hermes'}]}),
+  };
+  Object.assign(api,actions);
+  tree.render(<App />);
+  const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)!;
+  const fill=(id:string,value:string)=>{
+    const node=input(id);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node),'value')!.set!.call(node,value);
+    node.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  const select=(id:string)=>{
+    const node=root.querySelector<HTMLSelectElement>('#saved-environment')!;
+    node.value=id;
+    node.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  await until('load local environment choices',()=>!!input('saved-environment'));
+  fill('platform-address',first.origin);
+  await until('manual address',()=>input('platform-address').value===first.origin);
+  click('测试连接');
+  await until('HTTP identity fields',()=>!!input('identity-issuer'));
+  fill('identity-issuer',first.issuer);
+  fill('identity-client-id',first.clientId);
+  fill('identity-api-origin',first.apiOrigin);
+  click('在浏览器登录');
+  await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
+  root.querySelector<HTMLAnchorElement>('.workbench-link')!.click();
+  if (document.activeElement?.id!=='workbench-title') throw Error('workbench focus');
+  fill('environment-name',first.name);
+  click('保存环境');
+  await until('saved after authentication',()=>textIncludes('已保存连接信息'));
+  fill('harness-input','PRIVATE_DRAFT');
+  click('切换环境');
+  await until('cancel is the safe default',()=>!!root.querySelector('.environment-confirm'));
+  if (document.activeElement?.textContent!=='取消') throw Error('switch default action');
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  await until('cancel retains draft and restores focus',()=>!root.querySelector('.environment-confirm') &&
+    document.activeElement?.textContent==='切换环境' && input('harness-input').value==='PRIVATE_DRAFT');
+  click('切换环境');
+  await until('switch confirmation',()=>textIncludes('确认切换'));
+  click('确认切换');
+  await until('unmount old workbench while disconnecting',()=>leaves===1&&!root.querySelector('.workbench'));
+  release();
+  await until('choose after disconnect',()=>!!input('saved-environment')&&!input('platform-address').value&&!textIncludes('本地研发用户'));
+  select(second.id);
+  await until('select cloud',()=>input('platform-address').value===second.origin);
+  click('测试连接');
+  await until('issuer drift blocks sign in',()=>textIncludes('已停止登录')&&!input('platform-sign-in'));
+  drift=false;
+  click('测试连接');
+  await until('verified cloud',()=>!!input('platform-sign-in')&&!input('identity-issuer'));
+  click('在浏览器登录');
+  await until('new workspace without stale draft',()=>textIncludes('乙环境部署')&&!textIncludes('甲环境部署')
+    &&input('harness-input')?.value===''&&logins===2);
+  click('退出此客户端');
+  await until('cloud signed out',()=>!!input('saved-environment'));
+  select(first.id);
+  await until('select saved HTTP',()=>input('platform-address').value===first.origin);
+  click('测试连接');
+  await until('restore only confirmed public fields',()=>input('identity-issuer')?.value===first.issuer &&
+    input('identity-api-origin').value===first.apiOrigin && input('identity-client-id').readOnly);
+  click('移除环境');
+  await until('removal has confirmation',()=>textIncludes('确认移除'));
+  click('确认移除');
+  await until('only selected entry forgotten',()=>!textIncludes('本地研发') && textIncludes('云端') && !input('identity-issuer'));
+  tree.unmount();
+}

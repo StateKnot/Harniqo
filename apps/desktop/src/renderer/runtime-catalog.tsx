@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react';
+import { canAuthorizeMcp, REQUIREMENTS, type HarnessDeployment, type RequiredCapability, type RuntimeRelease,
+  type SessionCapabilities, type WorkspaceResult } from '../shared/interface';
+import { PageButtons, usePages } from './directory-pages';
+
+const names={
+  new_session:'创建会话',event_history:'事件历史',reliable_stop:'可靠停止',artifacts:'产物',
+  identity_attribution:'执行身份归属',native_resume:'原生续接',checkpoint_resume:'断点恢复',
+  tool_approval:'工具审批',clarification:'澄清提问',files:'文件输入',branching:'会话分支',
+  mcp_tools:'MCP 工具',workspace_memory:'工作区记忆',model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
+};
+const stages={stable:'正式',preview:'预览',incompatible:'不兼容'};
+const modes={managed_native:'平台托管',external_native:'外部服务',delegated_composition:'委派组合'};
+const profiles={dedicated:'专用实例',workspace_vm:'工作区虚拟机',external:'外部执行'};
+const guarantees={none:'无',request_acknowledged:'只确认请求',logical_turn:'停止当前轮次',process_tree:'进程树',workspace_vm:'工作区虚拟机'};
+const states={supported:'已验证',unsupported:'不支持',unknown:'未知'};
+const unavailable=()=>({ok:false,error:'business_unavailable'} as const);
+type Message=(code:string)=>string;
+
+function Release({item}: {item:RuntimeRelease}) {
+  return <details className="runtime-release">
+    <summary><bdi>{item.harness} {item.harness_version}</bdi> · {stages[item.stage]} · {modes[item.integration_mode]} · {profiles[item.profile]}</summary>
+    <dl className="configuration-facts">
+      <dt>Harness</dt><dd>{item.harness_release_id} · {item.license}<br/>{item.harness_source}</dd>
+      <dt>Adapter</dt><dd>{item.adapter_version} · {item.adapter_release_id}<br/>{item.adapter_source}</dd>
+      <dt>镜像</dt><dd>{item.image_digest}<br/>{item.image_source}</dd>
+      <dt>配置 Schema</dt><dd>{item.configuration_schema}</dd>
+      <dt>停止保证</dt><dd>{guarantees[item.stop_guarantee]}</dd>
+    </dl>
+    <table><thead><tr><th>能力</th><th>版本支持状态</th><th>测试证据与限制</th></tr></thead>
+      <tbody>{(Object.keys(item.features) as Array<keyof RuntimeRelease['features']>).map(key=>{
+        const feature=item.features[key]!;
+        return <tr key={key}><th scope="row">{names[key]}</th><td>{states[feature.status]}</td>
+          <td>{feature.evidence_ids.map(id=>{
+            const proof=item.evidence.find(record=>record.id===id)!;
+            return <details key={id}><summary>{proof.suite} · {new Date(proof.tested_at).toLocaleDateString()}</summary>
+              证据编号 {id}<br/>报告 SHA-256 {proof.report_sha256}</details>;
+          })}{feature.limitations.map((text,i)=><div key={i}><bdi>{text}</bdi></div>)}
+          {!feature.limitations.length && !feature.evidence_ids.length && '暂无证据'}</td></tr>;
+      })}</tbody>
+    </table>
+  </details>;
+}
+
+export function RuntimeCatalog({message}:{message:Message}) {
+  const [open,setOpen]=useState(false);
+  const pages=usePages();
+  const [result,setResult]=useState<Awaited<ReturnType<typeof window.harniqo.listRuntimeReleases>>>();
+  useEffect(()=>{
+    if (!open) return;
+    let live=true;
+    setResult(undefined);
+    void window.harniqo.listRuntimeReleases(pages.cursor ?? undefined).catch(unavailable).then(value=>{
+      if (live) setResult(value);
+    });
+    return ()=>{live=false;};
+  },[open,pages.key]);
+  return <section aria-label="运行时目录">
+    <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起运行时目录':'查看运行时目录'}</button>
+    {open && <div className="workbench-notice">
+      <h3>运行时目录</h3>
+      <p>目录列出平台登记的版本。可下发的实例及权限以当前项目的部署为准。</p>
+      <button type="button" onClick={pages.reload}>刷新目录</button>
+      {!result ? <p>正在读取发行包…</p> : !result.ok ? <p role="alert">{message(result.error)}</p> : <>
+        {!result.releases.length && <p>平台尚未登记发行包，请联系管理员导入版本和测试报告。</p>}
+        {result.releases.map(item=><Release key={item.id} item={item}/>)}
+        <PageButtons pages={pages} next={result.nextCursor}/>
+        <details className="runtime-release"><summary>查看配置 Schema · ConfigurationOption</summary>
+          <pre>{result.schema}</pre></details>
+      </>}
+    </div>}
+  </section>;
+}
+
+type Checks=WorkspaceResult<{capabilities:SessionCapabilities}>;
+export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean) {
+  const [result,setResult]=useState<{target:HarnessDeployment;data:Checks}>();
+  const [refresh,setRefresh]=useState(0);
+  const [consent,setConsent]=useState<{target:HarnessDeployment;busy:boolean;text:string}>();
+  const busy=!!consent?.busy;
+  async function changeConsent(installation:string,grant:string|null) {
+    if(!deployment || busy) return;
+    setConsent({target:deployment,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
+    const result=await window.harniqo.changeMcpAuthorization(deployment.id,deployment.sessionId,installation,grant)
+      .catch(()=>({ok:false as const,error:'unavailable'}));
+    const text=result.ok ? result.status==='authorized' ? '授权已保存，请核对指令后下发。'
+      : result.status==='cleanup_pending' ? '已停止此授权的调用，上游凭据正在清理。' : '个人授权已撤销。'
+      : result.error==='mcp_consent_cancelled' ? '未完成授权，可重新发起。'
+      : '未能确认授权变更，已重新查询。请核对当前状态。';
+    setConsent({target:deployment,busy:false,text});
+    setResult(undefined);
+    setRefresh(n=>n+1);
+  }
+  const [chosen,setChosen]=useState<RequiredCapability[]>([]);
+  useEffect(()=>{
+    if (!deployment) return;
+    let live=true;
+    setResult(undefined);
+    void window.harniqo.readSessionCapabilities(deployment.id,deployment.sessionId).catch(unavailable).then(data=>{
+      if (live) setResult({target:deployment,data});
+    });
+    return ()=>{live=false;};
+  },[deployment,refresh]);
+  const data=result && result.target===deployment ? result.data : undefined;
+  const info=data?.ok ? data.capabilities : undefined;
+  const release=info?.release;
+  const mandatory=new Set<RequiredCapability>(['new_session',...(info?.required_capabilities ?? [])]);
+  if (hasFiles) mandatory.add('files');
+  const required=REQUIREMENTS.filter(key=>mandatory.has(key)||chosen.includes(key));
+  const blocked=new Set(info?.disabled_by_policy ?? []);
+  if (!info?.mcp) blocked.add('mcp_tools');
+  if (info?.memory_policy !== 'workspace') blocked.add('workspace_memory');
+  const missing=required.filter(key=>{
+    if (!release || release.stage==='incompatible' || blocked.has(key) || info?.missing.includes(key)) return true;
+    if (key==='strong_stop') return !['process_tree','workspace_vm'].includes(release.stop_guarantee)
+      || release.features.reliable_stop.status!=='supported';
+    return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
+  });
+  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,
+    consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
+    refresh:()=>{setConsent(undefined);setRefresh(n=>n+1);}};
+}
+
+export function CapabilityChecks({checks,disabled,message}:{
+  checks:ReturnType<typeof useCapabilities>;disabled:boolean;message:Message;
+}) {
+  const {data,release,required,missing,mandatory,blocked,setChosen}=checks;
+  const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
+  const canAuthorize=data?.ok && canAuthorizeMcp(data.capabilities);
+  const needsConsent=canAuthorize && grants?.some(a=>!a.grant_id);
+  const guidance=needsConsent ? '请先完成上方工具授权。'
+    : missing.includes('mcp_tools') ? '请切换到已启用这些能力的部署，或联系管理员核对 MCP 安装和提交权限。'
+    : missing.some(key=>blocked.has(key)) ? '请切换到已启用这些能力的部署，或联系管理员核对部署配置。'
+    : '请选择其他部署，或联系管理员核对版本和测试证据。';
+  return <fieldset className="runtime-checks" disabled={disabled||checks.busy}>
+    <legend>本次任务必需能力</legend>
+    {checks.consentMessage && <p role="status">{checks.consentMessage}</p>}
+    {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
+      {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
+      {data.capabilities.mcp?.map(pin => {
+        const grant=grants?.find(a=>a.installation_id===pin.installation_id);
+        return <p key={pin.installation_id}>
+          MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
+          {grant && (grant.grant_id || canAuthorize) ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}{' '}
+            <button type="button" className="secondary" onClick={()=>void checks.changeConsent(pin.installation_id,grant.grant_id)}>
+              {grant.grant_id ? '撤销个人授权' : '授权此工具'}
+            </button></>
+            : !canAuthorize || data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}
+        </p>;
+      })}
+      {data.capabilities.memory_policy==='workspace' && <p>当前工作区保留笔记，可要求助手读取、更新或清空。请勿保存密钥。</p>}
+      <div>{REQUIREMENTS.map(key=><label key={key}>
+        <input type="checkbox" checked={required.includes(key)} disabled={mandatory.has(key) || (blocked.has(key) && !required.includes(key))} onChange={event=>{
+          const checked=event.currentTarget.checked;
+          setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
+        }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
+      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{guidance}</p>}
+    </>}
+    <button type="button" onClick={checks.refresh}>刷新能力</button>
+  </fieldset>;
+}

@@ -1,0 +1,6 @@
+region,status,amount
+East,paid,47
+West,paid,31
+East,refunded,17
+West,paid,29
+East,paid,8

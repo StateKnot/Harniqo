@@ -1,0 +1,23 @@
+{
+  "task": "M4-07",
+  "source": "4e81dc7c9ba26d8b88927f205cc4d9711bd340ff",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "Hermes、OpenClaw、OpenCode、Octop 共用成员视角的任务、原生会话、事件和历史检查。提供只读复查入口、审批与故障回归 CI 和按在册版本核对原生证据的发布矩阵。预览、委派和受控测试不计正式数量。",
+  "checks": [
+    "macOS arm64 Node 24.22.1 类型检查、四种适配器与共享故障回归、受控 HTTPS/PG 17.11 工作台集成、矩阵与复查工具测试通过。",
+    "协议回归首次遇到临时 PG 端口占用，改串行后 78 项通过。新增只读入口后矩阵 4 项通过，包含此前 3 项，不重复累计。统一结果检查在四种受控 Adapter 上通过，首次类型检查发现可选输出需明确判空，已修复并复验。工作流 YAML 已解析。无真实模型调用。"
+  ],
+  "private_report_sha256": {
+    "m407-adapter-contracts.log": "8a31fd91740a6956f162d8294fc17063ea0c1746dfd07ac6211fc8f0a9794cb4",
+    "m407-adapter-contracts-2.log": "7666f5cffb332934fe36d4029f16c163124ff0280c6142b27e68f3eb0ecaec88",
+    "m407-matrix-run.log": "b0d60b21cc9a2bb3f4d1381ada8e11e252edb7d0e3b4579cb5e64adc253af06f",
+    "m407-run-types.log": "ec8f64b1601a0c737668d711fed522968c78e427744bd2724adb8a25523521c9",
+    "m407-run-2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m407-run.json": "0fd106ae8df5b6565c6dc3d3954990cbd8d0a19102fea9f7047a49609c479bcf"
+  },
+  "remaining": [
+    "集中执行 AC-15、AC-16，在指定服务器与安装版核验至少三种正式 Harness、各项可选能力、审批失效、故障隔离、Octop 分层与预览结论。报告摘要不代替原始证据审核。",
+    "GitHub Actions 执行与实际发布矩阵待验。服务器开发分支暂无法同步。"
+  ]
+}

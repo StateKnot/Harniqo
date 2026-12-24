@@ -1,0 +1,27 @@
+{
+  "task": "M1-08",
+  "source": "fb198f94793845a913909a5253df600bf01bc916",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[桌面组织与项目审计](../../apps/desktop/README.md#review-access-and-configuration-changes)按权限分页展示操作人、时间、对象和变更前后值。迁移 126 与原操作同事务，17 类事件仅保留指定字段。结合[请求与后台执行诊断](../operations/m108-command-diagnostics-2026-12-22.json)、监控和日志保留模板完成开发。",
+  "checks": [
+    "指定服务器隔离 PostgreSQL 17 的团队与审计接口回归 3/3，契约、类型和桌面相关回归 101/101 通过。隐藏渲染器与未打包 Electron 受限 IPC 验证通过。",
+    "真实数据库角色与模拟认证入口覆盖跨组织复用项目 ID、权限降级、旧游标拒绝、只读记录、角色邀请、撤销模型和 MCP 权限、回滚及非审计字段不落库。临时 PostgreSQL 初始化曾因缺省套接字不可达退出，保留默认套接字并另挂私有目录后通过。无业务库写入，无真实身份或模型调用。",
+    "macOS arm64、Node 24.22.1 验证桌面拒绝未授权范围、跨项目响应与额外字段。隐藏窗口模拟组织和项目查询及失权清屏。Vite 提示入口大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m108-audit-contract.log": "ee1f164019b6e5464628c4998606881d8872ce6507f0af642b80541a5c87eb8d",
+    "m108-audit-team.log": "14623336852c176c8aad0119fd8d750c1745351634804f4cdfb441214baa1444",
+    "m108-audit-team2.log": "8c915a58339aca5ec827eb76cdb972ca5fcf2d49f5f6ac61412ce687d8263ef0",
+    "m108-audit-team3.log": "8b148a7abd6cdd60efa33050f69cb8047e1ba53b985c3bd21a1a5b8c1a967851",
+    "m108-audit-team4.log": "ff7c33114ef0794f4b64705075bafec442e66883db7d66a8f6acf326fa06d9ef",
+    "m108-audit-scope.log": "ebb20eb3e62b51fe5cb4281e7245a402219c5ce2f6d0ac3265bd837ec87c2022",
+    "m108-audit-control.log": "17fb7408e75ea5e3e9919ad72d8395917cc038a70e05a54a44b70092938024f8",
+    "m108-audit-desktop.log": "b0eca842140a04e1cfabc499c8a79d6ad5e3532ce9c379eb32d7213682369e27",
+    "m108-audit-native.log": "e7f96e631ac0d544509a2ebbfde30e67f9638bab9aaf6cc17bb5b229e55f1d65"
+  },
+  "remaining": [
+    "新目录从迁移 126 起记录，历史未回填。运维和服务操作按数据库登录角色追踪，使用共享运维账号时需关联站点变更日志。",
+    "集中验收覆盖真实双组织和身份撤销、生产节点日志轮转和采集、敏感信息核验及安装版端到端诊断。"
+  ]
+}

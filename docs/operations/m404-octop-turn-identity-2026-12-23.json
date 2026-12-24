@@ -1,0 +1,40 @@
+{
+  "task": "M4-04",
+  "criteria": [
+    "AC-16"
+  ],
+  "date": "2026-12-23",
+  "source": "a472722bce5d664d3c46455613183b6898d8630a",
+  "phase": "集中验收",
+  "scope": "完整服务的用户、专家和模型归属、逐轮计量与 ACP 离线归因的受控子项",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Python 3.12, PostgreSQL 17.11, HTTPS/JWT, Worker, mTLS Connector, SQLite, Octop Adapter，受控 HTTP、SSE 和模拟原生 WebSocket 帧",
+  "reproduced": [
+    "用户或独占专家变化、模型字段冲突、旧消息、工具负载和旧快照在缺少有效证据时仍返回完成。",
+    "同一回执内别名或多份计量冲突时仍记为实测 12 tokens。",
+    "离线分析在七个委派任务、工具或模型不一致的样例中仍然产出分层记录。"
+  ],
+  "checks": [
+    "控制面、连接器、桌面主进程、渲染进程和测试类型通过。34 项受控回归通过，包括重开后不重发、无效证明不发布、相同计量去重和冲突计量保持未知。",
+    "工作台经 HTTPS 覆盖非审批部署和审批部署。首轮 12 tokens，续聊缺少计量时用量未知，第三轮取消，第四轮模型冲突无正文。审批拒绝后无产物，计量冲突时接口返回用量和费用未知。一次允许后读取文件内容一致，其他主体下载返回 403，两次调用合计 46 tokens。",
+    "5 项 ACP 离线测试通过，含外层与内层同名模型和消息、独立账单、错误绑定及重复账单行。",
+    "纠正前一版 GitHub 作业 157914972653 的适配器摘要不一致。复核 OpenClaw、OpenCode 和 Octop 三份源码摘要后，本机清单检查和 5 项发布演练测试通过。未修改准入等级。"
+  ],
+  "limitations": [
+    "未在指定服务器部署。本次未调用真实模型，未更换客户端或执行安装版验收。",
+    "真实 Octop 服务、底层 SDK、委派执行、停止与恢复仍分别待验。此处未以新脚本重算服务器 E43 原始记录，未核销真实账单。审批恢复需要新的模型证据。",
+    "发布演练只覆盖本机检查，未签名或发布。"
+  ],
+  "logs_sha256": {
+    "m404-turn-red.log": "61bfdff83ca8948d4dd0e49394dac9314911e92df55ecc7f4690cb6e1360a750",
+    "m404-turn-red-frame.log": "6dc472883d56ce35867c2c7584e6569ad24bbdaa84f30513449bb6fffd7ae18b",
+    "m404-turn-green-frame.log": "645b33d3579240374936f27bbfd83e7daa920046f8d513bdd22d0df7ea92454f",
+    "m404-turn-acp-red.log": "c7ae9f18e39689d1a27fa5711082a8259eea10735d6a6e94075afc73c40bf2c8",
+    "m404-turn-acp-green.log": "888a0c0ed615e57d32cf72be501b0c355f33b8613c81dfdaa99db33d7959487e",
+    "m404-turn-route.log": "bf1d060d0843848f978170a89a1cfe5bab050b2696c5d779620e8c30312b3979",
+    "m404-turn-types-final.log": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "m404-turn-support.log": "c815ec3217926e50c18131984518fa953556d1465dd51d8c5752096948a8f95b",
+    "m404-turn-support-fixed.log": "2f9c054f107aab43de7cdfef4a3250e3000f1efd1fe37fb6880170f8f53e13fa"
+  }
+}

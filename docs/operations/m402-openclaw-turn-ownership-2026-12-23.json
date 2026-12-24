@@ -1,0 +1,65 @@
+{
+  "task": "M4-02",
+  "criteria": [
+    "AC-03",
+    "AC-05",
+    "AC-07",
+    "AC-15"
+  ],
+  "date": "2026-12-23",
+  "source": "aa18fb34ff4ccb26afcd037c544b9b079c9f6f13",
+  "phase": "集中验收",
+  "scope": "OpenClaw 设备绑定、物理会话隔离、终态与轮次归属的本机子项",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11, HTTPS/JWT, Worker, mTLS Connector, SQLite, OpenClaw Adapter，受控 WebSocket Gateway",
+  "reproduced": [
+    "相同会话键和 Run ID 下，显式指向不同物理会话的错误事件会使当前任务显示失败。",
+    "终态事件先到、旧历史没有轮次标记时，相同指令会导致前一轮的回复被认作当前结果。",
+    "即时启动回执、丢失回执后查询和 agent.wait 的会话冲突未全部拦截。"
+  ],
+  "checks": [
+    "控制面、连接器与 Adapter 类型检查通过。42 项串行回归通过，包含 18 项 OpenClaw 专项测试。设备记录绑定组织、项目、账号、工作区、实例与平台代次。其他身份复用同一目录在握手前被拒绝。拒绝多余权限、错误工具归属和冲突回执。",
+    "丢失回执时不重发，重开后仍按同一设备和物理会话核对。即使指令相同，也要用本轮标记或已消费的输入事件关联回复。已收到但矛盾的回执不能视作省略。",
+    "HTTPS 工作台集成中，标准部署分别注入启动和最终回执丢失，审批部署先拒绝再一次允许，第二次输入与第一次相同。第二轮先观察到协调中且未发布输出，补齐原生证据后只返回本轮结果。两种配置分别只创建一个会话、发送两次，各轮用量为测试值 10 和 20。未在返回的事件页发现注入的其他会话内容。"
+  ],
+  "observations": [
+    {
+      "scope": "M4-02 session",
+      "approval": false,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "lost_receipts",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    },
+    {
+      "scope": "M4-02 session",
+      "approval": true,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "delayed_history",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    }
+  ],
+  "limitations": [
+    "未在指定服务器部署。受控 Gateway 无法证明固定发行版实际提供的字段及时间顺序。需要使用安装版客户端、原生 Gateway、模型及专用宿主验证真实结果、权限隔离、文件审批与终止证明。",
+    "无法建立轮次关联时不确认成功。重建网络连接和从历史核对结果均不构成原生断点恢复。"
+  ],
+  "logs_sha256": {
+    "m402-session-ack-red.log": "5dbce32ecb2b1114ff148fd9c3eadb482b9bf41b0f1e5ee25cd0e4f3cbbfc8c1",
+    "m402-session-full.log": "e680b09f0f9ef3fa5b0c25ba0dcffb326b61583a136fa0c4e605203acf0aa2a3",
+    "m402-session-receipt-red.log": "e2d49d2c477149ab877f5f2b878c4cafdf8aca1ccf0040e49de8e6bacbc1f90a",
+    "m402-session-red.log": "f1ef14d052c7a646a0ffb44005c9a96ff3644c82bbfdbd30fb105ee05908227d",
+    "m402-session-types-verified.log": "e0dcc4a6711c82ce60ed99c8345d73d6d8d7af51f93ead378526163abe64375a"
+  }
+}

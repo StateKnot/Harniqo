@@ -1,0 +1,55 @@
+{
+  "task": "M2-08",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "code_commit": "41b68c8e83aaf4328e746d1dda2a23e13b2d5b38",
+  "checks": [
+    {
+      "scope": "PostgreSQL: confirmed Run outcome and model usage 11 input / 7 output tokens committed together; repeated finalization leaves one effective record.",
+      "private_log": "m208-usage-2026-12-12/execution-usage.log",
+      "sha256": "0c92f16e5f9720c7e137ce82099e128c0630d9b64b90b46ec3f86df5ceb76c92"
+    },
+    {
+      "scope": "PostgreSQL, HTTPS/JWT and mTLS: actual worker records unknown. Later attributed usage supersedes it. Concurrent repeats, conflicts, Run identity FK, authorization and revocation.",
+      "private_log": "m208-run-usage-2026-12-12/route-usage.log",
+      "sha256": "e4a4d1050f23be6401bcc6132d2b0a258723574d1d789898ba1f6d67aa3213f2"
+    },
+    {
+      "scope": "Pinned-format Hermes adapter: only canonical per-admission evidence, missing/legacy counters stay unknown.",
+      "private_log": "m208-usage-2026-12-12/hermes-usage.log",
+      "sha256": "9b988928cc704bb64b80b6fe4ab45262cf21f765e632eec313c84bf786cf5a29"
+    },
+    {
+      "scope": "mTLS connector and SQLite journal: existing client compatibility and stopped/cancelled metering recovery.",
+      "private_log": "m208-usage-2026-12-12/connector-metering-mtls.log",
+      "sha256": "a303bd0c70677c5b3d49707c8ea19f9dc2fe168c4fa87d8c413f7134922ae320"
+    },
+    {
+      "scope": "33 desktop tests including scoped, paged Run usage and nonblocking usage errors.",
+      "private_log": "m208-usage-2026-12-12/desktop-usage.log",
+      "sha256": "4065c099488bdebe03b2e2724bbb737fa1ba08261c6001a238453e448ed97dae"
+    },
+    {
+      "scope": "158 fixtures and 15 lifecycle cases.",
+      "private_log": "m208-run-usage-2026-12-12/contracts.json",
+      "sha256": "6481c28809a0b5bdfb3aacc368c3fb88e2ccc3fd285f5f8e6e7207e77f963aca"
+    },
+    {
+      "scope": "Control-plane TypeScript.",
+      "private_log": "m208-run-usage-2026-12-12/control-latest.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "scope": "Desktop TypeScript.",
+      "private_log": "m208-usage-2026-12-12/desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    }
+  ],
+  "environment": "macOS arm64, Node 24.22.1, PostgreSQL 17.11, loopback protocol peers; controlled native evidence, no model call and no deployment or installed client change.",
+  "user_flow": "Open a Run and expand 本次用量 to view per-Attempt measurements, provenance and unknown pricing. Fetching usage does not block the conversation.",
+  "limits": [
+    "Only settled and attributable native token observations are actual. Legacy/session cumulative data and zero-default native reports without evidence are not charged. The ledger preserves known explicit zero components from trusted per-Attempt measurements.",
+    "No priced model or environment charge, token/step budget enforcement or continuous late-billing reconciliation is claimed. Missing historical records remain absent.",
+    "Real model attribution, supplier bills and installed multi-OS clients remain in consolidated acceptance."
+  ],
+  "next": "M2-04 administrator drain/resume of provisioned deployments while accepted commands continue."
+}

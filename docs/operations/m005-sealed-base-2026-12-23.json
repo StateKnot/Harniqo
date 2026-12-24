@@ -1,0 +1,57 @@
+{
+  "task": "M0-05",
+  "related_tasks": [
+    "M2-02"
+  ],
+  "scope": "封闭构建及完整基础盘校验",
+  "date": "2026-12-23",
+  "source": "ff7d24ec071d1c0f7927ab520e3f653affcac7c7",
+  "parent_status": "IN_PROGRESS",
+  "phase": "consolidated_acceptance",
+  "qualification_passed": false,
+  "environment": "指定 Ubuntu amd64 主机。已有 qemu:///system 管理接口，libvirt 10.0.0、QEMU 8.2.2。使用非 root 镜像构建账号。未改变组、服务身份、网络、防火墙及已有虚机定义。",
+  "changes": [
+    "直接打开 /dev/kvm 返回 errno 13。改用显式 --libvirt 模式构建，无须向构建账号或运行服务授予该设备权限。",
+    "324029bd 首次构建成功，cloud-init 对空 SSH 密钥类型列表发出格式警告。ff7d24ec 使用空密钥映射并在 Guest 内强制检查配置与 SSH 主机密钥缺失。第一版未用于部署。"
+  ],
+  "checks": [
+    "macOS arm64 的 Python 3.12 基础盘测试 11 项通过，含超时销毁、断网设备、镜像和回执核对。",
+    "现场临时 q35 KVM 配置为 2 vCPU、4 GiB、零网卡、零共享目录。vdb 安装包与 sda 启动介质只读。临时域退出后对照原有域 UUID 集合，确认无新增或缺失，暂存目录已回收。",
+    "16 GiB 基础盘落在项目 images/vm/base/harniqo/noble/amd64，按新版本用 verify 全盘复核。目录清单仅追加一条。错误 Adapter 摘要与旧安装脚本对应的盘分别被校验器和私有部署导入前检查拒绝。"
+  ],
+  "result": {
+    "adapter_sha256": "5e96bdc108416a83f244f9eab508b51ee6cbf155b1a453c514169fa2eecfa654",
+    "catalog_append_only": true,
+    "denied_wrong_adapter": true,
+    "domain_restored": true,
+    "domain_xml_hash": "e424318caabdf25b622766ef92119218ebbb19fd1769676c6013c382c7203c4f",
+    "guest": {
+      "data_bytes": 8589934592,
+      "docker_version": "29.9.0",
+      "image_id": "sha256:75bb26db4828c79a92565bcf00b61ea40d4da35d807007f50a9f91fe7ffb7e52",
+      "kernel": "6.8.0-147-generic",
+      "node": "v24.22.1",
+      "packages_sha256": "78d7da6ab1556daa6c0f685bf4e0e3da36395f170e8fad411d7ba032f14d08c2",
+      "payload_sha256": "5bb341cb430160ee17dbce4fac17d3049108979e0624ca900767835b9dfb8aa7",
+      "profile": "workspace-raw16g-q35-v1",
+      "status": "sealed"
+    },
+    "manifest_sha256": "8095f8d275217c1241e58e239fd54d7df901732a45e588cc08939c1707c1b73c",
+    "mode": "0400",
+    "prior_installer_rejected": true,
+    "private_basis_matches": true,
+    "stage_removed": true,
+    "verified": {
+      "profile": "workspace-raw16g-q35-v1",
+      "sha256": "6f05c8cb74262af1ed07c804d4446a62bc6c5038a4c2333326cffa4895f94603",
+      "verified": true
+    }
+  },
+  "limitations": [
+    "断网构建仍有约两分钟的等待联网开销。无控制台的构建虚机提示无法写入 /dev/console，临时域关机销毁后 libvirt 最后一次轮询报告域不存在。封存依据为独立回执盘与全盘核验。未变更服务或分配可运行任务的工作区。未验网关和模型、跨组织读写、配额、撤权、故障、实际停止及工作区升级回退。保留旧部署及独立备份前置。"
+  ],
+  "private_report_sha256": {
+    "m005-virt-seed.log": "51ce7ce58c5ef0663adcaba6070a6e65ee78688aedb27dca64aaac681cb13c33",
+    "verification.json": "ecb0653f63e436d78e52d8df3414f3c9fadc35d1a1933e2b94e41a7f9c39c142"
+  }
+}

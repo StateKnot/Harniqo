@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID as uuid} from 'node:crypto';
+import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
+import {reconcileTrial} from '../../../packages/client/experiment-ledger.mjs';
+import {inspect,read} from '../../contracts/read-exchange.mjs';
+import {checkScale} from './check-scale.mjs';
+
+const cases=(await read(new URL('../../../packages/contracts/fixtures/cases.json',import.meta.url))).cases;
+const example=id=>structuredClone(cases.find(v=>v.id===id).instance);
+
+test('cost correction, charge identity, unknown coverage and decimal sum cannot be changed independently',()=>{
+  const doc=example('redacted-experiment-audit');
+  inspect(doc);
+  for(const change of [
+    p=>p.items[0].previous_amount=null,
+    p=>p.items[0].attempts[0].environment='0.021',
+    p=>p.items[0].attempts[0].input_tokens=0,
+    p=>p.items[0].attempts=[],
+    p=>p.grading.items[0].verification_id=uuid(),
+    p=>p.experiment_id=uuid(),
+  ]) {
+    const altered=structuredClone(doc);
+    change(altered.report.ledger[0]);
+    assert.throws(()=>inspect(altered));
+  }
+});
+
+test('a supplemental Judge bill cannot replace the primary grade, even at the same price',()=>{
+  const {manifest,report}=example('redacted-experiment-audit');
+  const status=report.execution[0],page=report.ledger[0];
+  const primary=page.grading.items[0];
+  const judge={...primary,judge:true,verification_id:uuid(),settlement_id:uuid()};
+  const verify=fees=>reconcileTrial(manifest,report.items[0],status,page.items[0],fees);
+  manifest.tasks[0].judge={profile_id:uuid()};
+  status.judge={id:judge.verification_id,state:'failed'};
+  verify([primary,judge]);
+  assert.throws(()=>verify([primary]));
+  assert.throws(()=>verify([{...primary,verification_id:judge.verification_id},
+    {...judge,verification_id:primary.verification_id}]));
+  manifest.tasks[0].verifier='judge';
+  status.verification=status.judge;
+  status.judge=null;
+  verify([judge]);
+  assert.throws(()=>verify([primary,judge]));
+});
+
+function matrix(kind) {
+  const fault=kind==='reliability';
+  const doc=example('redacted-experiment-audit');
+  const {manifest:m,report:r}=doc;
+  const n=fault?5:180;
+  m.tasks=Array.from({length:fault?5:20},(_,i)=>({...m.tasks[0],position:i+1}));
+  m.candidates=Array.from({length:fault?1:3},()=>({...m.candidates[0],deployment_id:uuid(),
+    pin:{...m.candidates[0].pin,stage:'stable'}}));
+  Object.assign(m.draft,{purpose:kind,max_runs:n,repetitions:fault?1:3,session_ids:m.candidates.map(()=>uuid()),retry_undispatched:true});
+  m.eligible=n;
+  m.budget.spend={revision_id:uuid(),currency:'USD',planned_hold:String(n*2),per_run_hold:'1',per_verification_hold:'1',verification_count:n};
+  if(fault) m.draft.injections={agent_execution:[1],runner_pre_dispatch:[2],runner_after_start:[3],verifier_execution:[4],run_cancel:[5]};
+  return m;
+}
+
+async function generate(dir,name,manifest,parent) {
+  const doc=example('redacted-experiment-audit');
+  const {report:r}=doc;
+  const m=doc.manifest=structuredClone(manifest);
+  const id=m.draft.experiment_id=uuid();
+  if(parent) m.draft.rerun_of={experiment_id:parent.manifest.draft.experiment_id,sha256:parent.manifest_sha256};
+  const sha=doc.manifest_sha256=uuid().replaceAll('-','').repeat(2);
+  const n=m.eligible,fault=!!m.draft.injections;
+  const [page]=r.ledger,[row]=r.items,[execution]=r.execution;
+  r.items=[];r.execution=[];m.trials=[];r.ledger=[];
+  const {billing:b,grading:g,usage:u}=r.totals;
+  r.totals.admitted=n;
+  const settled=fault?3:n;
+  Object.assign(b,{settled:n,corrected:n,amount:String(n*2/100),environment:String(n*2/100)});
+  Object.assign(g,{settled,corrected:settled,released:n-settled,amount:String(settled*3/100),
+    environment:String(settled*3/100),combined_amount:String((settled*3+n*2)/100)});
+  Object.assign(u,{attempts:n+Number(fault),retries:Number(fault),environment_ms:String(23*n+Number(fault)),duration_known:n+Number(fault)});
+  for(let i=0;i<n;i++) {
+    const ordinal=i+1,run_id=uuid(),attempt_id=uuid(),trial_id=uuid();
+    const pos={ordinal,task:fault?ordinal:1+Math.floor(i/9),candidate:fault?1:1+Math.floor(i%9/3),repetition:fault?1:1+i%3};
+    m.trials.push({...pos,issues:[]});
+    if(i%30===0) r.ledger.push({...r.totals,grading:{...g,items:[]},planned:n,experiment_id:id,sha256:sha,as_of:r.as_of,items:[]});
+    const p=r.ledger.at(-1);
+    const final=fault?['execution_error','passed','passed','verifier_error','cancelled'][i]:'passed';
+    const state=final==='execution_error'?'failed':final==='cancelled'?'cancelled':'succeeded';
+    const verification=state==='succeeded'?{id:uuid(),state:final}:null;
+    const retry=fault&&ordinal===2?{first_attempt_id:uuid(),attempt_id,reason:'not_dispatched',first_environment_ms:1}:null;
+    const first_attempt_id=retry?.first_attempt_id??attempt_id;
+    r.execution.push({...execution,ordinal,run_id,attempt_id,state,verification,retry});
+    r.items.push({...row,...pos,trial_id,first_attempt_id,archived:!!verification,delivery:final==='passed'?'verified':'not_passed',
+      first:retry?'infrastructure_error':final,final});
+    const attempts=[{...page.items[0].attempts[0],attempt_id,retry:!!retry}];
+    if(retry) attempts.unshift({...attempts[0],attempt_id:first_attempt_id,environment_ms:1,retry:false,environment:'0'});
+    p.items.push({...page.items[0],ordinal,run_id,settlement_id:uuid(),attempts});
+    p.grading.items.push({...page.grading.items[0],ordinal,...(verification?{settlement_id:uuid(),verification_id:verification.id}:
+      {billing:'released',verification_id:null,settlement_id:null,model:null,environment:null,previous_amount:null,amount:null})});
+    if(fault||[1,4,7].includes(ordinal)) {
+      const trace=example('retained-trial-events');
+      Object.assign(trace,{ordinal,manifest_sha256:sha,experiment_id:id,run_id,trial_id,first_attempt_id,attempt_id,state,pruned_through:0});
+      trace.events=['running',...(fault&&ordinal===3?['reconciling']:[]),state].map((s,j)=>({...trace.events[0],seq:j+1,
+        type:'run.status_changed',attempt_id:null,state:s,characters:null}));
+      trace.last_seq=trace.events.length;
+      await writeFile(join(dir,`harniqo-trace-${id}-${ordinal}.json`),JSON.stringify(trace));
+    }
+  }
+  const progress={items:r.execution};
+  r.summary=experimentSummary(r.items,progress);
+  if(fault) r.reliability=observeFaults(m.draft.injections,r.items,progress,{3:2});
+  assert.ok(validExperimentExchange(doc),JSON.stringify(validExperimentExchange.errors));
+  inspect(doc);
+  await writeFile(join(dir,name),JSON.stringify(doc));
+  return doc;
+}
+
+test('synthetic matrix, isolated rerun and all five fault traces reconcile independently',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-scale-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const m=matrix('baseline');
+  const original=await generate(dir,'baseline.json',m);
+  const replay=await generate(dir,'rerun.json',m,original);
+  const faults=await generate(dir,'reliability-1.json',matrix('reliability'));
+  const result=await checkScale(dir);
+  assert.equal(result.baseline.final.planned,180);
+  assert.equal(result.rerun.final.passed,180);
+  assert.equal(result.reliability[0].retries,1);
+  assert.equal(result.reliability[0].grading.released,2);
+  for(const mutate of [
+    v=>v.report.ledger.splice(1,1),
+    v=>v.report.ledger[1].items[0].run_id=uuid(),
+    v=>v.report.items[0].trial_id=original.report.items[0].trial_id,
+    v=>v.manifest.draft.rerun_of.sha256='0'.repeat(64),
+    v=>v.manifest.candidates[0].pin.model_sha256='0'.repeat(64),
+    v=>v.report.reliability=faults.report.reliability,
+  ]) {
+    const bad=structuredClone(replay);
+    mutate(bad);
+    await writeFile(join(dir,'rerun.json'),JSON.stringify(bad));
+    await assert.rejects(checkScale(dir));
+  }
+  await writeFile(join(dir,'rerun.json'),JSON.stringify(replay));
+  faults.report.reliability[2].reconciliation_seq=1;
+  await writeFile(join(dir,'reliability-1.json'),JSON.stringify(faults));
+  await assert.rejects(checkScale(dir));
+});

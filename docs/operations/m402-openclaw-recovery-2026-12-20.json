@@ -1,0 +1,22 @@
+{
+  "task": "M4-02",
+  "source": "5748d720f77b275bf603fad00a8c5643efc37827",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "连接器用原设备、物理会话、任务 ID 和输入回执核对不确定的下发，用 agent.wait 和原生历史核对最终回复或失败。相同指令按轮次区分，已保存的事件可回读，缺口保留截断标记。无可靠证据时保持协调中，不重发指令、不解除写入互斥。",
+  "checks": [
+    "本机 macOS arm64 类型检查、22 项连接器回归和 PostgreSQL 17.11 工作台集成通过。Gateway 使用受控协议替身，未调用模型。",
+    "三项新增用例改动前失败。覆盖连接器重开、相同提示词、回执冲突、终态与进程退出、工具事件、文件和审批。",
+    "HTTPS/JWT、队列、Worker、mTLS 连接器两轮下发分别注入启动和最终回执丢失。第二轮核对协调中后再提供终态，确认两轮各一次下发、同会话、各自回复和用量。另一路保留审批拒绝和一次允许。"
+  ],
+  "private_report_sha256": {
+    "m402-recovery-red.log": "a634f728023a2111a0962dd3d83486441a22b24aa0d6eef1fddb49a2348b0bab",
+    "m402-recovery-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m402-recovery-connector.log": "ced3e9f896c7984228652a28930ab2fb340b34a02e230b0f4317adbc8665c857",
+    "m201-supervisor-http/route-m402-recovery-b.json": "8c86e2a93299deb5328f2ec6893bc3b58f6de7e127cbfeec0f68ab82f580fc6a"
+  },
+  "remaining": [
+    "仍需完成专用部署与设备授权。",
+    "集中验收时使用安装版客户端、真实 Gateway、模型与宿主机，覆盖丢失回执、重启、会话归属、身份隔离、取消与进程停止证明。无归属证据的结果无法自动恢复。"
+  ]
+}

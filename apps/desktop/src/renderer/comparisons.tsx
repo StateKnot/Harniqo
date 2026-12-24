@@ -1,0 +1,320 @@
+import { PendingLink } from './pending-navigation';
+import { DelegatedStop } from './delegated-stop';
+import { useEffect, useRef, useState } from 'react';
+import { ComparisonReuse } from './comparison-reuse';
+import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
+import { CandidateResult } from './comparison-results';
+import type { Baseline } from './artifact-list';
+import type { ComparisonPresets, ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
+import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
+
+const reasons: Record<string,string> = {
+  budget:'项目预算或并发上限不足。请减少候选或降低并发。',
+  capability:'候选无法满足已发布的能力要求。',
+  files:'有候选无法读取输入文件。',
+  approval:'有候选无法执行所需的工具审批。',
+  conditions:'固定条件不一致。请移除不匹配的候选，或明确改为比较完整配置组合。',
+  delegation:'委派组合只能参与完整配置比较。',
+};
+const labels: Record<string,string> = {
+  model:'模型', endpoint_ref:'模型端点', parameters_sha256:'推理参数', profile:'执行方式',
+  environment_sha256:'环境', network_sha256:'网络', limits:'资源', memory_policy:'记忆',
+  tool_policy:'工具权限', skills:'技能', mcp:'MCP', approval_enabled:'审批',
+  required_capabilities:'必需能力', disabled_by_policy:'策略禁用项', integration_mode:'接入方式',
+  capabilities:'可用能力', stop_guarantee:'停止保证',
+};
+const modes = {managed_native:'受管原生',external_native:'外接原生',delegated_composition:'委派组合'};
+
+function Snapshot({plan}:{plan:ComparisonPlan}) {
+  const {draft, budget, files} = plan;
+  return <section aria-label="对比快照">
+    <h3>{draft.mode==='harness'?'固定条件比较 Harness':'比较完整配置组合'}</h3>
+    <p className="comparison-prompt"><bdi>{draft.prompt}</bdi></p>
+    <p>{files.length ? files.map(f=>f.filename).join('、') : '无附件'} · 初始记忆为空 · {draft.require_approval?'要求工具审批':'沿用部署审批策略'}</p>
+    <p>计划运行 {budget.planned_runs} 次，项目上限 {budget.run_limit} 次 · 并发 {draft.concurrency} / {budget.concurrent_limit}
+      {budget.spend ? ` · 计划预留 ${budget.spend.planned_hold} / ${budget.spend.amount_limit} ${budget.spend.currency}` : ' · 未设置金额预算'}</p>
+    {plan.differences.length>0 && <p>条件差异 · {plan.differences.map(k=>labels[k]??k).join('、')}</p>}
+    {plan.blockers.map(k=><p key={k} role="alert">{reasons[k]??'该配置无法保存。'}</p>)}
+    <div className="comparison-grid">{plan.candidates.map(c=><article key={c.session_id}>
+      <strong><bdi>{c.name}</bdi> · {modes[c.integration_mode]}</strong>
+      <p>{c.harness} {c.harness_version} · {c.stage} · {c.profile}</p>
+      <p>{c.model} · {c.endpoint_ref}</p>
+      <p>{c.limits.vcpus} vCPU · {c.limits.memory_mib} MiB 内存 · {c.limits.wall_time_seconds} 秒</p>
+      <p>{c.memory_policy==='workspace'?'工作区记忆':'记忆关闭'} · {c.approval_enabled?'已启用审批':'未启用审批'}</p>
+      <p>环境 {c.environment_sha256.slice(0,12)} · 参数 {c.parameters_sha256.slice(0,12)}</p>
+      <details><summary>版本、资源与权限</summary><pre>{JSON.stringify(c,null,2)}</pre></details>
+    </article>)}</div>
+    <details><summary>核对输入与预算</summary><pre>{JSON.stringify({
+      input_sha256:plan.input_sha256,files,budget,snapshot_sha256:plan.snapshot_sha256,
+    },null,2)}</pre></details>
+  </section>;
+}
+
+type Props = {
+  target:HarnessDeployment; targets:HarnessDeployment[]; prompt:string; files:SelectedFile[];
+  disabled:boolean; errorMessage:(code:string)=>string;
+};
+
+export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessage}:Props) {
+  const [open,setOpen]=useState(false);
+  const [selected,setSelected]=useState<string[]>([]);
+  const [combination,setCombination]=useState(false);
+  const [approval,setApproval]=useState(false);
+  const [limit,setLimit]=useState(1);
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [preview,setPreview]=useState<{signature:string;plan:ComparisonPlan;key:string}>();
+  const [saved,setSaved]=useState<Comparison>();
+  const [page,setPage]=useState<ComparisonPage>();
+  const [presets,setPresets]=useState<ComparisonPresets>();
+  const [presetId,setPresetId]=useState('');
+  const preset=presets?.items.find(p=>p.id===presetId);
+  const options=targets.filter(t=>t.projectId===target.projectId && t.id!==target.id);
+  const others=selected.filter(id=>options.some(t=>t.sessionId===id));
+  const sessions=[target.sessionId,...others];
+  const concurrency=Math.min(limit,sessions.length);
+  const handles=files.map(f=>f.handle);
+  const signature=JSON.stringify([sessions,combination,approval,concurrency,prompt,handles,presetId]);
+  const current=preview?.signature===signature ? preview : undefined;
+  const blocked=busy || disabled;
+  async function act(action:ComparisonAction) {
+    if (busy) return;
+    setBusy(true);
+    setIssue('');
+    if (action.action==='preview') { setPreview(undefined); setSaved(undefined); }
+    try {
+      const result=await window.harniqo.comparison(target.id,action);
+      if (!result.ok) {
+        setIssue(errorMessage(result.error));
+        if(result.error==='comparison_changed') setPreview(undefined);
+      } else if ('presets' in result) {
+        setPresets(result.presets);setPresetId('');
+      } else if ('page' in result) setPage(result.page);
+      else if ('comparison' in result) {
+        setSaved(result.comparison);
+        setPreview(undefined);
+        if (action.action==='save') setPage(undefined);
+      } else if ('plan' in result) setPreview({plan:result.plan,signature,key:crypto.randomUUID()});
+    } catch { setIssue('未收到回复，请重试。'); }
+    finally { setBusy(false); }
+  }
+
+  return <details className="comparison" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>单任务对比</summary>
+    <p>使用上方指令和附件。预览会上传附件，保存后项目成员可查看。此步骤不会执行任务。</p>
+    <fieldset disabled={blocked || target.canSubmit===false}>
+      <legend>选择同项目的 2 至 16 个部署</legend>
+      <button type="button" onClick={()=>void act({action:'presets',cursor:null})}>查看项目预设</button>
+      {presets && <>
+        {!presets.items.length && <p>暂无项目预设。</p>}
+        <label>复用已发布候选<select value={presetId} onChange={e=>{
+          const id=e.currentTarget.value;
+          setPresetId(id);
+          const pin=presets.items.find(p=>p.id===id);
+          const candidate=options.find(t=>t.id===pin?.deployment_id);
+          if(candidate && !others.includes(candidate.sessionId)) setSelected([...others,candidate.sessionId]);
+        }}>
+          <option value="">不使用预设</option>
+          {presets.items.map(p=>{
+            const t=targets.find(t=>t.projectId===target.projectId && t.id===p.deployment_id);
+            return <option key={p.id} value={p.id} disabled={!t||t.canSubmit===false||t.handoffMode==='reserved'
+              ||(t.id!==target.id && others.length>=15 && !others.includes(t.sessionId))}>
+              {p.source.name} · v{p.version} · {t?.name??'缺少个人部署'} · {p.configuration_sha256.slice(0,12)}</option>;
+          })}
+        </select></label>
+        {presets.next_cursor && <button type="button" onClick={()=>void act({action:'presets',cursor:presets.next_cursor})}>下一页预设</button>}
+        {preset && <p>固定预设 {preset.source.name} · v{preset.version}，发布版本变化时将阻止保存。</p>}
+      </>}
+      <label><input type="checkbox" checked disabled/> {target.name} · {HARNESS_LABELS[target.harness]}（当前）</label>
+      {options.map(t=><label key={t.sessionId}><input type="checkbox" checked={others.includes(t.sessionId)}
+        disabled={t.id===preset?.deployment_id || t.canSubmit===false || t.handoffMode==='reserved' || (others.length>=15 && !others.includes(t.sessionId))}
+        onChange={e=>setSelected(e.currentTarget.checked?[...others,t.sessionId]:others.filter(id=>id!==t.sessionId))}/>
+        {' '}{t.name} · {HARNESS_LABELS[t.harness]}</label>)}
+      {!options.length && <p>此项目还需要一个已发布的部署。</p>}
+      <label>比较方式 <select value={combination?'configuration':'harness'} onChange={e=>setCombination(e.currentTarget.value==='configuration')}>
+        <option value="harness">固定条件比较 Harness</option><option value="configuration">比较完整配置组合</option>
+      </select></label>
+      <label>最大并发 <select value={concurrency} onChange={e=>setLimit(Number(e.currentTarget.value))}>
+        {sessions.map((id,i)=><option key={id} value={i+1}>{i+1}</option>)}
+      </select></label>
+      <label><input type="checkbox" checked={approval} onChange={e=>setApproval(e.currentTarget.checked)}/> 要求所有候选支持工具审批</label>
+      <button type="button" disabled={!others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
+        draft:{mode:combination?'configuration':'harness',prompt,session_ids:sessions,concurrency,require_approval:approval,input_snapshot_id:null}})}>
+        预览条件与预算</button>
+    </fieldset>
+    {busy && <p role="status">正在处理对比…</p>}
+    {issue && <p role="alert">{issue}</p>}
+    {current && <>
+      <Snapshot plan={current.plan}/>
+      <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
+        onClick={()=>void act({action:'save',...(presetId?{presetId}:{}),digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
+    </>}
+    {open && saved && <SavedComparison key={saved.id} deploymentId={target.id} saved={saved} open={next=>{setPage(undefined);setSaved(next);}} errorMessage={errorMessage}
+      denied={()=>{setSaved(undefined);setPage(undefined);setIssue('该对比已不可访问。');}}/>}
+    <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:null})}>查看项目对比</button>
+    {page && <div className="comparison-history">
+      {!page.items.length && <p>暂无对比记录。</p>}
+      {page.items.map(item=><button type="button" key={item.id} disabled={busy} onClick={()=>void act({action:'read',id:item.id})}>
+        {new Date(item.created_at).toLocaleString()} · {item.candidates} 个候选 · <bdi>{item.prompt_preview}</bdi></button>)}
+      {page.next_cursor && <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:page.next_cursor})}>下一页</button>}
+    </div>}
+  </details>;
+}
+const stateNames:Record<ComparisonProgress['items'][number]['state'],string>={
+  pending:'等待调度',preparing:'准备独立工作区',accepted:'已受理',queued:'排队中',provisioning:'正在准备执行环境',
+  running:'执行中',waiting_approval:'等待审批',waiting_input:'等待补充输入',stopping:'正在停止',
+  reconciling:'执行状态核对中',succeeded:'执行结束',failed:'执行失败',cancelled:'已取消',
+};
+const failures:Record<string,string>={
+  FORBIDDEN:'提交权限已撤销',REVISION_CONFLICT:'环境、预算或发布版本已变化，请重新预览',
+  CONFIGURATION_UNAVAILABLE:'独立工作区准备失败',CAPABILITY_UNSUPPORTED:'候选缺少必需能力',
+  ISOLATED_WORKSPACE_UNAVAILABLE:'没有可用的独立实例',BUDGET_EXCEEDED:'预算不足',
+  DEPLOYMENT_DRAINING:'部署已暂停接收任务',ADMISSION_FAILED:'运行未能入队',UPSTREAM_UNAVAILABLE:'执行端暂不可用',
+};
+type SavedProps={open:(next:Comparison)=>void;deploymentId:string;saved:Comparison;errorMessage:Props['errorMessage'];denied:()=>void};
+function SavedComparison(props:SavedProps) {
+  return <>
+    <p role="status">已保存的对比 · {props.saved.id}</p>
+    {props.saved.origin && <p>来源 · {props.saved.origin.kind==='preset'?'预设 '+props.saved.origin.preset_id
+      :props.saved.origin.kind==='rerun'?'已提交重跑':'复制自'} · 对比 {props.saved.origin.comparison_id} · 原快照 {props.saved.origin.snapshot_sha256}</p>}
+    <details><summary>查看任务、附件与候选配置</summary><Snapshot plan={props.saved.plan}/></details>
+    <Execution {...props}/>
+  </>;
+}
+
+function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
+  const [expanded,setExpanded]=useState<string>();
+  const [baseline,pin]=useState<Baseline>();
+  const [progress,setProgress]=useState<ComparisonProgress>();
+  const context={deploymentId,saved,errorMessage,denied};
+  const {analysis,history,savedReview}=useComparisonAnalysis(context,progress);
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  const keys=useRef(new Map<string,string>());
+  const sequence=useRef(0);
+  const {id,plan}=saved;
+  const done=(state:string)=>['succeeded','failed','cancelled'].includes(state);
+
+  async function request(command?:ComparisonCommand) {
+    const n=++sequence.current;
+    let action:ComparisonAction={action:'progress',id};
+    if(command) {
+      setBusy(true);
+      const token=command.action==='start'?'start':command.root_id;
+      const key=keys.current.get(token)??crypto.randomUUID();
+      keys.current.set(token,key);
+      action={action:'command',id,body:command,key};
+    }
+    try {
+      const result=await window.harniqo.comparison(deploymentId,action);
+      if(n!==sequence.current) return;
+      if(!result.ok) {
+        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) {denied();return;}
+        setIssue(errorMessage(result.error));
+      } else if('progress' in result) {
+        setProgress(result.progress);
+        setIssue('');
+      }
+    } catch {
+      if(n===sequence.current) setIssue('连接已中断，请刷新执行状态。');
+    } finally {
+      if(n===sequence.current) {
+        setBusy(false);
+        setRefresh(v=>v+1);
+      }
+    }
+  }
+  useEffect(()=>{
+    if(busy) return;
+    const active=progress?.items.some(item=>!done(item.state));
+    if(refresh && !active && !issue) return;
+    const reconnect=()=>void request();
+    const timer=window.setTimeout(reconnect,refresh?(issue?5000:1800):0);
+    window.addEventListener('online',reconnect);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener('online',reconnect);};
+  },[progress,busy,refresh,issue]);
+
+  return <section aria-label="候选执行" className="comparison-execution">
+    <ComparisonReuse {...context} progress={progress} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
+    <h3>候选执行</h3>
+    {expanded && <button type="button" onClick={()=>setExpanded(undefined)}>返回并排对比</button>}
+    {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
+    {progress && !progress.items.length && <>
+      <p>尚未执行。每个候选使用独立工作区，最多同时运行 {plan.draft.concurrency} 个。</p>
+      {progress.can_control && <button type="button" disabled={busy}
+        onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
+    </>}
+    {progress && progress.items.length>0 && <div className="comparison-grid">
+      {progress.items.map((item,i)=><article key={item.root_id} tabIndex={-1} hidden={!!expanded && expanded!==item.root_id}
+        className={expanded===item.root_id?'comparison-expanded':''}>
+        <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
+        <PendingLink run={item.run_id} state={item.state} attempt={item.attempt_id} label="查看候选待办"/>
+        {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
+        {analysis?.metrics[i]?.run_id===item.run_id && <Measurements metric={analysis.metrics[i]!}/>}
+        {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}
+        {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
+          expanded={expanded===item.root_id} expand={()=>setExpanded(item.root_id)}
+          names={stateNames} denied={denied} message={errorMessage} baseline={baseline} pin={pin}/>}
+        {progress.can_delegate_stop && !issue && !done(item.state) && item.state!=='stopping' &&
+          <DelegatedStop label="代停此候选" disabled={busy} submit={reason=>void request({
+            action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,administrator_reason:reason,
+          })}/>}
+        {progress.can_control && !done(item.state) && item.state!=='stopping' &&
+          <button type="button" disabled={busy} onClick={()=>void request({
+            action:'cancel',root_id:item.root_id,snapshot_sha256:plan.snapshot_sha256,
+          })}>取消此候选</button>}
+      </article>)}
+    </div>}
+    <button type="button" disabled={busy} onClick={()=>void request()}>刷新执行状态</button>
+    {busy && <span role="status"> 正在提交…</span>}
+    {history}
+  </section>;
+}
+export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {
+  const [page,setPage]=useState<ComparisonDirectory>();
+  const [saved,setSaved]=useState<Comparison>();
+  const [busy,setBusy]=useState(false);
+  const [issue,setIssue]=useState('');
+  const [open,setOpen]=useState(false);
+  const denied=()=>{
+    setPage(undefined);
+    setSaved(undefined);
+    setIssue('该对比已不可访问。');
+  };
+  async function load(action:Extract<ComparisonAction,{action:'directory'|'read'}>) {
+    if(busy) return;
+    setBusy(true);
+    setIssue('');
+    try {
+      const result=await window.harniqo.comparison('',action);
+      if(!result.ok) {
+        if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) denied();
+        else setIssue(errorMessage(result.error));
+      } else if('directory' in result) setPage(result.directory);
+      else if('comparison' in result) setSaved(result.comparison);
+    } catch {setIssue('连接中断，请重试。');}
+    finally {setBusy(false);}
+  }
+  const first=()=>void load({action:'directory',cursor:null});
+  return <details className="comparison" onToggle={event=>{
+    const show=event.currentTarget.open;
+    setOpen(show);
+    if(show&&!saved) first();
+  }}>
+    <summary>对比记录</summary>
+    {busy && <p role="status">读取对比中…</p>}
+    {issue && <p role="alert">{issue}</p>}
+    {saved ? <>
+      <button type="button" onClick={()=>{setSaved(undefined);first();}}>返回对比记录</button>
+      {open && <SavedComparison key={saved.id} saved={saved} open={setSaved} deploymentId="" errorMessage={errorMessage} denied={denied}/>}
+    </> : <div className="comparison-history">
+      {page && !page.items.length && <p>暂无可查看的对比。</p>}
+      {page?.items.map(item=><button type="button" key={item.id} disabled={busy} onClick={()=>void load({action:'read',id:item.id})}>
+        {new Date(item.created_at).toLocaleString()} · 项目 {item.project_id} · {item.candidates} 个候选 · <bdi>{item.prompt_preview}</bdi>
+      </button>)}
+      {page?.next_cursor && <button type="button" disabled={busy} onClick={()=>void load({action:'directory',cursor:page.next_cursor})}>下一页</button>}
+      <button type="button" disabled={busy} onClick={first}>刷新对比记录</button>
+    </div>}
+  </details>;
+}

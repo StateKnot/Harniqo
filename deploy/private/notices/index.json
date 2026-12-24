@@ -1,0 +1,102 @@
+{
+  "pkg:npm/%40aws-sdk/credential-provider-http@3.972.91": {
+    "digest": "697e323cd499c5c7f597dea17ffd49b38f7c11df6fea81dfed2e62273e3272236011e9e870e800c65b6df26b0981541cbf0fa51b44d74d95842b896a28da0e41",
+    "license": "Apache-2.0",
+    "notice": {
+      "file": "aws-sdk.LICENSE",
+      "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d",
+      "url": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/LICENSE"
+    },
+    "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/packages-internal/credential-provider-http/package.json"
+  },
+  "pkg:npm/%40aws-sdk/credential-provider-login@3.972.96": {
+    "digest": "7a1e85c125f218e4fd980d8cf17327026297cd8b45b6ab6327677d9879b79497bfea5294a61576798502443526d6e30f8ae349606a3efb513bcda2416e8de4f5",
+    "license": "Apache-2.0",
+    "notice": {
+      "file": "aws-sdk.LICENSE",
+      "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d",
+      "url": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/LICENSE"
+    },
+    "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/packages-internal/credential-provider-login/package.json"
+  },
+  "pkg:npm/%40aws-sdk/nested-clients@3.998.7": {
+    "digest": "d5800d571273bb639968735fe53fc1b51d1d6a2686a68253980d9dd1d52ce94f1d7a20d0cad502fc8959353f2ecdbcbd3d9e1079263b067bfb93c5a83bc6d4fa",
+    "license": "Apache-2.0",
+    "notice": {
+      "file": "aws-sdk.LICENSE",
+      "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d",
+      "url": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/LICENSE"
+    },
+    "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/v3.1188.0/packages-internal/nested-clients/package.json"
+  },
+  "pkg:npm/abstract-logging@2.0.1": {
+    "digest": "d818d14d9c533ef85e3af19b06c94549839492bf928cfb4e9eb2cfdf77fe54858bcdecd0a5972a560ee36b72f87415e6cf38304fe6b4dbd8d1c793c28b726e88",
+    "license": "MIT",
+    "notice": {
+      "file": "abstract-logging.LICENSE",
+      "sha256": "af15a41ce02371f77476b7a201e036c0ae6c5d6d2a233b4e5f0fd5fca123457e",
+      "url": "https://jsumners.mit-license.org/license.txt"
+    },
+    "source": "https://github.com/jsumners/abstract-logging/blob/80dfaef91ee87008f4ed2b6e78921d383bccd406/Readme.md"
+  },
+  "pkg:pypi/exceptiongroup@1.3.2": {
+    "digest": "41c6a70dfec22050d3d8b43386b059a4dc0bca3f3d40a40971cb206fff1785af",
+    "license": "MIT",
+    "source": "https://pypi.org/pypi/exceptiongroup/1.3.2/json"
+  },
+  "pkg:pypi/fastmcp-slim@4.2.10": {
+    "digest": "9f766c00705f6922cd005a5d177439dc7957538ef4870457b9ca7b85b918b2d5",
+    "license": "Apache-2.0",
+    "notice": {
+      "file": "fastmcp.LICENSE",
+      "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
+      "url": "https://raw.githubusercontent.com/PrefectHQ/fastmcp/v4.2.10/LICENSE"
+    },
+    "source": "https://pypi.org/pypi/fastmcp-slim/4.2.10/json"
+  },
+  "pkg:pypi/fastuuid@0.14.0": {
+    "digest": "808527f2407f58a76c916d6aa15d58692a4a019fdf8d4c32ac7ff303b7d7af09",
+    "license": "BSD-3-Clause",
+    "source": "https://pypi.org/pypi/fastuuid/0.14.0/json"
+  },
+  "pkg:pypi/harbor-framework-client@0.11.0": {
+    "digest": "8689bab1fd3b334dae3e37989bdd19a4c9bd2549c7770baed991099b88e95d08",
+    "license": "Apache-2.0",
+    "source": "https://pypi.org/pypi/harbor-framework-client/0.11.0/json"
+  },
+  "pkg:pypi/jinja2@3.1.6": {
+    "digest": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+    "license": "BSD-3-Clause",
+    "source": "https://pypi.org/pypi/jinja2/3.1.6/json"
+  },
+  "pkg:pypi/markdown-it-py@4.4.0": {
+    "digest": "54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad",
+    "license": "MIT",
+    "source": "https://pypi.org/pypi/markdown-it-py/4.4.0/json"
+  },
+  "pkg:pypi/mdurl@0.1.2": {
+    "digest": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+    "license": "MIT",
+    "source": "https://pypi.org/pypi/mdurl/0.1.2/json"
+  },
+  "pkg:pypi/pathspec@1.1.1": {
+    "digest": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+    "license": "MPL-2.0",
+    "source": "https://pypi.org/pypi/pathspec/1.1.1/json"
+  },
+  "pkg:pypi/tiktoken@0.14.0": {
+    "digest": "7896eea257fe497a2b7134474d909156c6744ce8da35bce88011a960e008aa0d",
+    "license": "MIT",
+    "source": "https://pypi.org/pypi/tiktoken/0.14.0/json"
+  },
+  "pkg:pypi/tokenizers@0.23.3": {
+    "digest": "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87",
+    "license": "Apache-2.0",
+    "notice": {
+      "file": "tokenizers.LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "url": "https://files.pythonhosted.org/packages/e0/7c/2cabb2174e772636683008f2c5621949b645da7d303c596589e84516a184/tokenizers-0.23.3.tar.gz#tokenizers-0.23.3/tokenizers/LICENSE"
+    },
+    "source": "https://pypi.org/pypi/tokenizers/0.23.3/json"
+  }
+}

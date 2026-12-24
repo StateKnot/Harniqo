@@ -55,3 +55,5 @@ ready 和 systemd `Type=exec` 都不能证明 VM 或业务健康。SIGTERM/SIGIN
 [离线部署包](../../../deploy/runner/README.md)生成。生成不安装或激活权限；必须先
 实际验收 libvirt daemon 的细粒度 ACL、两个服务身份及 Supervisor 权限隔离。
 当前宿主尚未完成这些门槛，部署包保持 `BLOCKED`。
+
+托管工作区沿用同一服务。每个分配使用独立的 journal_key_file、固定单项模板和 Supervisor 授权。模板的 network 可包含运维预留的 network_id，网桥和网卡身份绑定该网络，资源、磁盘、工作区、执行租约仍按每次分配独立绑定。[宿主配置及回收流程](../../../deploy/workbench/managed-host.md#configure-the-linux-host)

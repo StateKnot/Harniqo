@@ -1,0 +1,27 @@
+{
+  "task": "M3-01",
+  "source": "f8cd4f53f5578740e807db54f96992deddb99aca",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "运行详情可按页展开「执行时间线与原始日志」。与平台事件分开保留 Hermes 消息、工具和子任务的脱敏原始字段，含原生运行、序号、事件名及实际返回的耗时或状态。默认事件页与实时流不携带日志。长历史、运行身份、生成与工具状态、步骤和子任务均已接入。",
+  "checks": [
+    "开发检查通过，含 PostgreSQL 17 两条受控执行路径、授权与跨账号拒绝、连接器和 Supervisor 11 项、桌面 38 项、隐藏 Electron 窗口及 302 项契约样例。",
+    "macOS arm64，Node 24.22.1。控制面、主进程、预加载与渲染类型检查通过。日志保留原始秒数和原始 error 状态，拒绝错误关联。首轮翻页空状态隐藏，移出折叠区后复验通过。",
+    "采集超过 32767 的原生序号只传位置以记录上限。旧记录不回填，未保留的正文、推理、参数及文件内容不会出现在日志。"
+  ],
+  "private_report_sha256": {
+    "m301-native-final-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m301-native-contracts.json": "6d6f56c47670dec740951b92bf0ea18b555dde23677d59282a6cdd9f06366cc3",
+    "m201-supervisor-http/route-m301-native.json": "36a4ac3ede59ef4b4604a659a7183dbae18f333f2f88994586c8e4e533568f51",
+    "m301-native-connector.log": "9e80fcc3fe6315a7bdda1b6bbf1b0d2eaabf0fb4441aed915f83f61bb04df2c3",
+    "m301-native-main.log": "68c1a127f91e9e2aa5bdbcd8edecc06789cb5ccd0157bfdc705c8fa893d9fc8e",
+    "m301-native-render-final-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m301-native-renderer.log": "b100861b41d35f1d9c9f352faa41b4d2e04db2b0fb243f5afc5c020fd9221e4e",
+    "m301-native-renderer-final.log": "166d9aece2c8a1daaa90a1eb36e15ad34ee405a2a6c3fbab72b87c4e87a09d27",
+    "m301-native-boundary.log": "a1ee5557884dfea0fe78ec3c548711c354300b17019549f100b6105ff0064e61"
+  },
+  "remaining": [
+    "集中验收使用迁移 039、040 和事件协议 v3 同版两端，实际运行三平台安装版与真实 Hermes，验证并发、重复乱序、长日志性能、重连和权限回收。",
+    "原始日志入口面向脱敏的原生进度记录；所有原始字节的持久归档与对象校验不由此证明。M2-03 原生能力及 M2-06 轨迹验收仍须分别核对。"
+  ]
+}

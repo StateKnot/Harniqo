@@ -1,0 +1,55 @@
+{
+  "task": "M4-05",
+  "criteria": [
+    "PR-01",
+    "AC-03",
+    "AC-05",
+    "AC-10"
+  ],
+  "date": "2026-12-23",
+  "source": "edfd2fc2ce40f6f168f28df91a7f543988672f0c",
+  "phase": "集中验收",
+  "scope": "部署变更后的历史任务、成员授权和 MCP 工具可用性，受控子项",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS arm64, Node 24.22.1, Electron, PostgreSQL 17.11, HTTPS/JWT, Runner API, controlled OAuth and KV services, synthetic VM receipts",
+  "reproduced": [
+    "禁用 MCP 的能力响应仍含个人待授权记录时，原界面继续请求授权。原主进程在受控端点仍会发起并完成已禁用工具的授权流程。此结果不代表真实网关允许调用已撤销的安装。"
+  ],
+  "checks": [
+    "迁移 131 区分部署能力缺失与个人未授权。成员只读时不再提示授权，恢复提交权后需要重新同意。撤销安装后新授权和新指令被拒，旧任务不继承新授权，网关拒绝后续工具步骤。",
+    "新部署修订切换受控模型并绑定 MCP。用新凭据请求旧模型被拒。比对旧 Run 的配置修订、摘要、完整数据库快照和 API 回复，在发布后与撤销后均一致。技能、记忆版本、预检、回退和弃用由同一工作台套件覆盖。",
+    "控制面、主进程、渲染进程及测试类型通过。主进程回环和隔离 Electron 覆盖已禁用时不再发起授权、保留撤销入口、恢复后重新授权、刷新不丢指令附件且不代发。"
+  ],
+  "observations": [
+    {
+      "scope": "M4-05 MCP withdrawal",
+      "newRuns": 0,
+      "readOnlyConsent": 409,
+      "consent": 409,
+      "submission": 422,
+      "oldGrantRestored": false
+    },
+    {
+      "scope": "M4-05 prior configuration",
+      "snapshotUnchanged": true,
+      "replyUnchanged": true,
+      "changedMcp": true,
+      "previousModelDenied": true
+    }
+  ],
+  "limitations": [
+    "未在指定服务器应用迁移或升级安装包。未验证外部 OAuth、OpenBao、实际模型、物理 VM、三端安装版及故障隔离。",
+    "Vite 仍提示存在超过 500 kB 的分块。已发给上游的调用不能由本次撤销撤回。"
+  ],
+  "logs_sha256": {
+    "m405-auth-main-red.log": "e671d4fbbf9a19b6d9cee2ef883cebbbbf3d47bd83845b736119c0d02626ebd2",
+    "m405-auth-renderer-red.log": "b791d00a59a9beb8a51c23dae07f00595612c35e168228cfb15804b315154965",
+    "m405-auth-main-green.log": "9d4ece9ba3edede7f24f61259ec7c1f453013c6b32b029155768828209915603",
+    "m405-auth-renderer-final.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m405-auth-route-final.log": "78c3a5e13f14fba833fa175930fb937cbc560fb263cbab6aefda39e2c612ed79",
+    "m405-auth-types-all.log": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "m405-auth-types-ui.log": "ead2ffa99ca50ffd0788c0dd2e4e055a562206206a4df561868da25ad6627d54",
+    "m405-auth-types-final.log": "e07c2104e7024f0a6e0cd037da0467c2ae96a944fa85232d9af3c70d19aa3a5d"
+  }
+}

@@ -12,7 +12,10 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 120_000;
 const READER_TIMEOUT_MS = 10_000;
 const FORWARDED_HEADERS = new Set(['accept', 'content-type', 'anthropic-version', 'anthropic-beta', 'openai-beta']);
-const LOCAL_HEADERS = new Set(['host', 'authorization', 'connection', 'content-length', 'transfer-encoding', 'user-agent', 'accept-encoding']);
+// SDK metadata terminates at this hop. Never relay it or use it as identity.
+const LOCAL_HEADERS = new Set(['x-stainless-lang','x-stainless-package-version','x-stainless-os','x-stainless-arch',
+  'x-stainless-runtime','x-stainless-runtime-version','x-stainless-async','x-stainless-retry-count','x-stainless-read-timeout',
+  'host', 'authorization', 'connection', 'content-length', 'transfer-encoding', 'user-agent', 'accept-encoding']);
 
 export type GuestInvocation = Readonly<{
   credential: string;
@@ -27,6 +30,9 @@ export type ExecutionPermit = Readonly<{
   routeId: string;
   expiresAtMs: number;
   revoked: AbortSignal;
+  /** Chat completions only. The listener may only add or tighten this ceiling. */
+  completionTokens?: number;
+  responseReceived?: (status: number | null) => Promise<void>;
   /** Checks the same decision against current authority before sending bytes. */
   confirmCurrent: (signal: AbortSignal) => Promise<boolean>;
 }>;
@@ -37,9 +43,32 @@ export type GuestIngressOptions = Readonly<{
   key: Buffer;
   cert: Buffer;
   transport: UpstreamTransport;
+  normalizeJson?: boolean;
+  /** Local-only workspace control. Never forwarded, including when disabled. */
+  invokeMcp?: (invocation: GuestInvocation, signal: AbortSignal) => Promise<Buffer | null>;
+  reserveToolStep?: (invocation: GuestInvocation, signal: AbortSignal) => Promise<boolean>;
   /** Returns a fresh decision for this exact invocation or null if it is denied. */
   authorize: (invocation: GuestInvocation, signal: AbortSignal) => Promise<ExecutionPermit | null>;
 }>;
+
+export function completionCeiling(payload: Record<string, unknown>, ceiling: number): number | null {
+  if (!Number.isSafeInteger(ceiling) || ceiling < 1 || (payload.n !== undefined && payload.n !== 1)
+    || payload.best_of !== undefined || (payload.max_tokens !== undefined && payload.max_completion_tokens !== undefined)) return null;
+  const requested = payload.max_tokens !== undefined ? payload.max_tokens : payload.max_completion_tokens;
+  if (requested === undefined || requested === null) return ceiling;
+  return typeof requested === 'number' && Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, ceiling) : null;
+}
+
+function cappedCompletion(body: Buffer, ceiling: number) {
+  const payload = JSON.parse(body.toString('utf8'));
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || completionCeiling(payload, ceiling) !== ceiling) {
+    throw new RequestError(400);
+  }
+  payload[payload.max_completion_tokens !== undefined ? 'max_completion_tokens' : 'max_tokens'] = ceiling;
+  const bounded = Buffer.from(JSON.stringify(payload));
+  if (bounded.length > MAX_BODY_BYTES) throw new RequestError(413);
+  return bounded;
+}
 
 class RequestError extends Error {
   readonly status: number;
@@ -161,12 +190,41 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       const peerAddress = request.socket.remoteAddress;
       if (!peerAddress || !isIPv4(peerAddress)) throw new RequestError(400);
       const { credential, forwarded } = readHeaders(request);
-      const body = await readBody(request);
+      let body = await readBody(request);
+      if (options.normalizeJson) {
+        // Use one JSON interpretation for authorization and upstream delivery, including duplicate keys.
+        try {
+          const parsed: unknown = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(body));
+          body = Buffer.from(JSON.stringify(parsed));
+          if (body.length > MAX_BODY_BYTES) throw new RequestError(413);
+        } catch (error) {
+          if (error instanceof RequestError) throw error;
+          throw new RequestError(400);
+        }
+      }
       abort.signal.throwIfAborted();
       phase = 'authority';
-      // A trusted authority can inspect bytes but cannot change what goes upstream.
-      const permit = await authorize({ credential, peerAddress, method, path,
-        headers: Object.freeze(forwarded), body: Buffer.from(body) }, abort.signal);
+      // The authority sees a copy. Only the bounded chat completion cap can change.
+      const invocation: GuestInvocation = { credential, peerAddress, method, path,
+        headers: Object.freeze(forwarded), body: Buffer.from(body) };
+      if (path === '/harniqo/v1/mcp') {
+        if (method !== 'POST' || !options.normalizeJson || body.length > 24576 || !options.invokeMcp) throw new RequestError(403);
+        const result = await options.invokeMcp(invocation, abort.signal);
+        if (!result || result.length > 65536) throw new RequestError(403);
+        abort.signal.throwIfAborted();
+        response.writeHead(200, { 'content-type':'application/json', connection:'close', 'cache-control':'no-store' });
+        response.end(result);
+        return;
+      }
+      if (path === '/harniqo/v1/tool-steps') {
+        if (method !== 'POST' || !options.normalizeJson || body.length > 128 ||
+            await options.reserveToolStep?.(invocation, abort.signal) !== true) throw new RequestError(403);
+        abort.signal.throwIfAborted();
+        response.writeHead(204, { connection: 'close', 'cache-control': 'no-store' });
+        response.end();
+        return;
+      }
+      const permit = await authorize(invocation, abort.signal);
       abort.signal.throwIfAborted();
       if (permit === null) throw new RequestError(403);
       const { routeId, expiresAtMs, revoked: signal, confirmCurrent } = permit;
@@ -180,10 +238,14 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       revoked = signal;
       revoked.addEventListener('abort', deny, { once: true });
       expires = setTimeout(deny, Math.min(remaining, REQUEST_TIMEOUT_MS));
+      if (permit.completionTokens !== undefined) {
+        if (!options.normalizeJson) throw new RequestError(503);
+        body = cappedCompletion(body, permit.completionTokens);
+      }
       phase = 'upstream';
       downstream = new PassThrough();
       const sink = downstream;
-      await transport.exchange({ routeId, method, path, headers: forwarded, body }, {
+      const receipt = await transport.exchange({ routeId, method, path, headers: forwarded, body }, {
         body: sink,
         onHeaders(status, headers) {
           response.writeHead(status, { ...headers, connection: 'close', 'cache-control': 'no-store' });
@@ -196,6 +258,12 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
         return confirmed === true && !abort.signal.aborted && Date.now() < expiresAtMs;
       });
       await delivery;
+      if (permit.responseReceived) {
+        // A failed receipt write leaves the request unresolved. The HTTP
+        // response has already been delivered and must not be replayed.
+        try { await permit.responseReceived(receipt.upstreamStatus); }
+        catch { console.error('Model response receipt unavailable'); }
+      }
     } catch (error) {
       if (!abort.signal.aborted) {
         let status = phase === 'authority' ? 503 : phase === 'request' ? 400 : 502;
@@ -208,6 +276,7 @@ export async function listenGuestEgress(options: GuestIngressOptions): Promise<{
       clearTimeout(timedOut);
       clearTimeout(expires);
       revoked?.removeEventListener('abort', deny);
+      abort.abort();
       downstream?.destroy();
       active--;
     }

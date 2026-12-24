@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react';
+import { HARNESS_LABELS } from '../shared/interface';
+import type { BranchFile, BranchRef, BranchRequest, HarnessDeployment, SessionBranch } from '../shared/interface';
+import { PageButtons, usePages } from './directory-pages';
+import { labels, diagnostics } from './deployment-preparations';
+
+type Props = {
+  root: HarnessDeployment; targets: HarnessDeployment[]; branch?: SessionBranch;
+  runId?: string; disabled: boolean; dirty: boolean;
+  select: (id: string, sessionId?: string, request?: BranchRequest, key?: string) => Promise<string | undefined>;
+  message: (code: string) => string;
+};
+const unavailable = () => ({ ok: false, error: 'business_unavailable' }) as const;
+
+function route(item: BranchRef) {
+  return item.sourceHarness && item.targetHarness
+    ? HARNESS_LABELS[item.sourceHarness] + ' → ' + HARNESS_LABELS[item.targetHarness] : '会话分支';
+}
+
+function Directory({ root, branch, select, disabled, message }: Props) {
+  const pages = usePages();
+  const [result, setResult] = useState<Awaited<ReturnType<typeof window.harniqo.listSessionBranches>>>();
+  const [issue, setIssue] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    setResult(undefined);
+    void window.harniqo.listSessionBranches(root.id, pages.cursor ?? undefined).catch(unavailable)
+      .then(value => { if (active) setResult(value); });
+    return () => { active = false; };
+  }, [root.id, pages.key]);
+  async function open(item: BranchRef) {
+    setIssue(await select(root.id, item.sessionId));
+  }
+  return <div>
+    <button type="button" onClick={pages.reload}>刷新分支列表</button>
+    {!result && <p role="status">正在读取分支…</p>}
+    {result && !result.ok && <p role="alert">{message(result.error)}</p>}
+    {issue && <p role="alert">{message(issue)}</p>}
+    {result?.ok && <>
+      {!result.branches.length && <p>此部署暂无分支。</p>}
+      {result.branches.map(item => <div className="branch-row" key={item.sessionId}>
+        <span>{new Date(item.createdAt).toLocaleString()} · {route(item)} · {item.preparation ? labels[item.preparation.state] : '独立会话'}<br/>
+          会话 <bdi>{item.sessionId}</bdi> · 来源运行 <bdi>{item.sourceRunId}</bdi></span>
+        <button type="button" disabled={disabled || branch?.sessionId === item.sessionId}
+          onClick={() => void open(item)}>{branch?.sessionId === item.sessionId ? '当前会话' : item.reservedFresh ? '打开交接' : '打开分支'}</button>
+      </div>)}
+      <PageButtons pages={pages} next={result.nextCursor} />
+    </>}
+  </div>;
+}
+
+function Creator({ root, targets, runId, select, disabled, message }: Props & {runId: string}) {
+  const candidates = targets.filter(item => item.projectId === root.projectId);
+  function reason(item: HarnessDeployment) {
+    if (item.canSubmit === false) return '暂不可下发';
+    if (item.handoffMode === 'reserved') return '已有待发交接';
+    if (item.handoffMode === 'unavailable') return '无可用新会话';
+    if (item.handoffMode === 'fresh' && item.harness === root.harness) return '仅接收其他 Harness';
+  }
+  const [destination, setDestination] = useState(() => reason(root) ? candidates.find(item => !reason(item))?.id ?? '' : root.id);
+  const [includePrompt, setIncludePrompt] = useState(false);
+  const [summary, setSummary] = useState('');
+  const [files, setFiles] = useState<BranchFile[]>();
+  const [checked, setChecked] = useState<string[]>([]);
+  const [issue, setIssue] = useState<string>();
+  const last = useRef<{ body: string; key: string } | undefined>(undefined);
+  const target = candidates.find(item => item.id === destination);
+  const reserve = target?.handoffMode === 'fresh';
+  useEffect(() => {
+    let active = true;
+    void window.harniqo.readBranchInputs(runId).catch(unavailable).then(result => {
+      if (!active) return;
+      if (result.ok) setFiles(result.files);
+      else setIssue(result.error);
+    });
+    return () => { active = false; };
+  }, [runId]);
+  async function create() {
+    if (!target || reason(target) || !files) return;
+    const input = { deploymentId: target.id, rootSessionId: target.sessionId, runId, includePrompt, summary, fileIds: checked, ...(reserve ? { reserveFresh: true as const } : {}) };
+    const body = JSON.stringify(input);
+    if (last.current?.body !== body) last.current = { body, key: window.crypto.randomUUID() };
+    setIssue(await select(target.id, undefined, input, last.current.key));
+  }
+  return <div className="branch-create">
+    <p>来源运行 <bdi>{runId}</bdi></p>
+    <p>仅带入选中的内容。原会话记忆、工具状态和其他文件不会转移。打开后需确认下发。</p>
+    <label>目标部署
+      <select value={destination} disabled={disabled} onChange={e => { setDestination(e.currentTarget.value); setChecked([]); }}>
+        {!target && <option value="" disabled>选择可用部署</option>}
+        {candidates.map(item =>
+          <option key={item.id} value={item.id} disabled={!!reason(item)}>{item.name} · {HARNESS_LABELS[item.harness]}{reason(item) && ' · ' + reason(item)}</option>)}
+      </select>
+    </label>
+    {!candidates.some(item => !reason(item)) && <p>本项目暂无可用目标。请选择允许新建分支的部署，或准备其他 Harness 的独立新会话。</p>}
+    {target && !reason(target) && <p>{HARNESS_LABELS[root.harness]} → {HARNESS_LABELS[target.harness]} · {reserve
+      ? '将预留该部署从未执行过的独立会话。预留后只能用于本次交接。' : '将新建独立工作区和会话。'}</p>}
+    <label><input type="checkbox" checked={includePrompt} disabled={disabled}
+      onChange={e => setIncludePrompt(e.currentTarget.checked)}/> 带入来源指令</label>
+    <label>交接摘要（可选）
+      <textarea rows={3} maxLength={8192} value={summary} disabled={disabled} onChange={e => setSummary(e.currentTarget.value)}/>
+    </label>
+    {files?.map(file => <label key={file.id}>
+      <input type="checkbox" disabled={disabled || !target?.canUpload} checked={checked.includes(file.id)}
+        onChange={e => setChecked(e.currentTarget.checked ? [...checked, file.id] : checked.filter(id => id !== file.id))}/>
+      <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节
+    </label>)}
+    {!!files?.length && !target?.canUpload && <p>该目标不支持传递文件。</p>}
+    {issue && <p role="alert">{message(issue)}{last.current && ' 若回执未确认，可原样重试或查看目标部署的分支列表。'}</p>}
+    <button type="button" onClick={() => void create()} disabled={disabled || !target || !!reason(target) || !files
+      || (!!checked.length && !target.canUpload)}>{reserve ? '预留并打开交接' : '创建并打开分支'}</button>
+  </div>;
+}
+
+export function SessionBranches(props: Props) {
+  const { root, branch, runId, disabled, dirty, select, message } = props;
+  const [panel, setPanel] = useState<'list'|'create'>();
+  const [issue, setIssue] = useState<string>();
+  const prep = branch?.preparation;
+  return <section aria-label="会话分支" className="session-branches">
+    {!branch && root.handoffMode === 'reserved' && <button type="button" disabled={disabled || dirty}
+      onClick={async () => setIssue(await select(root.id, root.sessionId))}>打开待发送交接</button>}
+    {branch && <>
+      <p role="status">{route(branch)} · {prep ? labels[prep.state] : branch.hasRuns ? '已下发' : '请核对内容后下发'}
+        {prep?.diagnostic_code && diagnostics[prep.diagnostic_code]}</p>
+      <p>目标会话 <bdi>{branch.sessionId}</bdi></p>
+      <p>来源部署 <bdi>{branch.sourceDeploymentId}</bdi> · 会话 <bdi>{branch.sourceSessionId}</bdi><br/>
+        来源运行 <bdi>{branch.sourceRunId}</bdi> · 独立工作区 <bdi>{branch.workspaceId}</bdi></p>
+      <details><summary>查看带入内容</summary>
+        <p>来源指令 · {branch.sourcePrompt ?? '未选择'}</p><p>交接摘要 · {branch.summary || '未填写'}</p>
+        {branch.files.map(f => <p key={f.id}><bdi>{f.name}</bdi> · {f.sizeBytes.toLocaleString()} 字节</p>)}
+      </details>
+      <button type="button" disabled={disabled} onClick={async () => setIssue(await select(root.id, branch.sessionId))}>刷新分支状态</button>
+      {!branch.reservedFresh && <button type="button" disabled={disabled || dirty} onClick={async () => setIssue(await select(root.id))}>返回主会话</button>}
+    </>}
+    <button type="button" aria-expanded={panel === 'list'} onClick={() => setPanel(panel === 'list' ? undefined : 'list')}>会话分支</button>
+    {runId && <button type="button" aria-expanded={panel === 'create'} onClick={() => setPanel(panel === 'create' ? undefined : 'create')}>创建分支或切换 Harness</button>}
+    {issue && <p role="alert">{message(issue)}</p>}
+    {dirty && !branch && root.handoffMode === 'reserved'
+      ? <p role="alert">此会话已预留。请先复制并清空原草稿，移除本地附件，再打开交接。</p>
+      : dirty && (panel || branch) && <p>请先发送或清空草稿并移除本地附件，再切换会话。</p>}
+    {panel === 'list' && <Directory {...props} disabled={disabled || dirty}/>}
+    {panel === 'create' && runId && <Creator key={runId} {...props} runId={runId} disabled={disabled || dirty}/>}
+  </section>;
+}

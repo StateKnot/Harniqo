@@ -1,0 +1,51 @@
+groups:
+  - name: harniqo-execution
+    rules:
+      - alert: HarniqoOperationsStale
+        expr: |
+          (time() - harniqo_ops_last_success_seconds > 300)
+          or (up{job="harniqo-operations"} unless on(job,instance) harniqo_ops_last_success_seconds)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Harniqo 巡检中断，检查定时器、数据库及报告目录"
+      - alert: HarniqoExecutionUnconfirmed
+        expr: |
+          (harniqo_ops_reconciling > 0) or (harniqo_ops_lost_assignments > 0)
+          or (harniqo_ops_unmatched_writers > 0) or (harniqo_ops_vm_stop_pending > 0)
+          or (harniqo_ops_grading_stop_pending > 0)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "执行或停止未确认，核对原宿主和 Broker，保留写入占用"
+      - alert: HarniqoSpendReview
+        expr: (harniqo_ops_model_pending > 0) or (harniqo_ops_released_after_attempt > 0)
+        labels:
+          severity: critical
+        annotations:
+          summary: "在途请求超过五分钟或金额预留异常，核对供应商回执"
+      - alert: HarniqoCapacityWait
+        expr: (harniqo_ops_queue_seconds >= 300) or (harniqo_ops_capacity_wait > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "检查 Runner、项目和模型并发容量及批测交互预留"
+      - alert: HarniqoAssetIntegrity
+        expr: (harniqo_ops_missing > 0) or (harniqo_ops_corrupt > 0)
+        labels:
+          severity: critical
+        annotations:
+          summary: "已发布对象缺失或内容不符，暂停回收并检查恢复点"
+      - alert: HarniqoAssetBacklog
+        expr: |
+          (harniqo_ops_unavailable > 0) or (harniqo_ops_overdue > 0)
+          or (harniqo_ops_deletion_pending > 0) or (harniqo_ops_failed_deletes > 0)
+          or (harniqo_ops_backlog > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "对象服务不可用或回收积压，检查读删权限和作业耗时"

@@ -1,10 +1,71 @@
 # Desktop engineering entry — M1-01
 
+[Windows x64 MSIX](../../docs/operations/DESKTOP-WINDOWS.md), [native macOS packages and notarization](../../docs/operations/DESKTOP-MACOS.md) and [Ubuntu deb packaging and signed APT updates](../../docs/operations/DESKTOP-UBUNTU.md) are under development for M8-01.
+
 The Electron/React desktop displays its build identity and lets the user test a
 platform HTTP or HTTPS origin. A configured platform lets the user sign in in
 the system browser and view the verified account in the current desktop session.
 For HTTP, enter the HTTPS issuer and public client ID supplied separately by the
-platform administrator. Harness sessions follow M2.
+platform administrator. After sign-in, choose a deployment in the workbench,
+send a prompt and continue in its Session. The workbench and task center use
+the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
+OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.
+
+## Switch platform environments
+
+After signing in, enter a name in **本机环境名称** and choose **保存环境**.
+The desktop saves the confirmed public connection fields under the current
+OS user. Saving an environment does not enable remembered login. The optional
+remembered login uses a separate encrypted record bound to the control plane,
+business API, issuer, client ID and scopes.
+
+Choose **切换环境** to close the current workbench. Escape cancels the
+confirmation. Confirming discards unsent drafts and local file selections,
+stops local subscribers and leaves accepted cloud work running. A remembered
+login remains available after confirmation. **退出此客户端** clears that login.
+
+Choose a saved entry or **连接新环境**, test the connection and sign in.
+Saved HTTP environments reuse the previously confirmed HTTPS identity and API
+fields. A changed issuer, client ID or scope binding requires fresh setup.
+Use **移除环境** while disconnected to forget the selected entry and its local
+login record. This does not revoke the remote session or delete cloud data.
+
+## Select the command target
+
+Each [organization has its own platform address](../../deploy/saas/README.md#多组织入口).
+Use **切换环境** to change organizations. Team administration stays at the
+organization level.
+
+Choose **工作台项目** before selecting a deployment. The workbench selects
+a single available project automatically. Use **加载更多项目** to extend the
+list and check the project ID when names are missing or identical. A project
+with no deployments still appears. Managers can open **项目部署管理** there.
+
+The selected project determines chat targets, handoffs, task search, unread
+counts and alerts, approvals, clarification requests, comparisons, evaluations
+and deployment management. Finish or clear the command draft and attachments
+before switching. Switching closes the old local subscriptions and leaves
+accepted cloud runs running. To check a pending receipt, return to its project
+and choose the deployment marked **待核对**.
+
+## Recover a submission
+
+If the desktop closes before it can read the Run, sign back in to the same
+environment and account. Select the deployment marked **待核对** and choose
+**查询上次提交**. The desktop checks the original Session even if a new
+deployment revision has since been published. It opens the matching Run and
+follows its progress without sending another command.
+
+A missing receipt may be temporary. Use **再次查询** to check later. Choosing
+**移除本机记录** requires confirmation and a fresh lookup. It leaves any cloud
+work running, so sending the prompt again can still duplicate work.
+
+The main process retains a private lookup cursor in the user's application
+data directory until a matching Run is read or the user dismisses a missing
+receipt. The cursor holds UUIDs and a scope digest. It contains no prompt,
+attachment, access token or account name. The platform rechecks permissions
+on lookup. A local storage failure blocks new submissions to the affected
+deployment.
 
 From the repository root, use the pinned Node.js/pnpm versions and install with
 `pnpm install --frozen-lockfile`, then prepare Electron's native runtime and run:
@@ -52,8 +113,27 @@ its embedded identity must still equal the current build. Each run uses and
 removes a caller-created private temporary profile, leaving ordinary app data
 alone. A GUI session is required; use an actual native desktop or Xvfb on Linux.
 
+### Installed release smoke
+
+Run from the matching checkout on each native target (macOS arm64 and x64,
+Windows 11 x64, Ubuntu x64). Keep the trusted native job receipt and original
+installer separate from the installed app. Choose a new private result path.
+Use the installed executable inside /Applications/Harniqo.app on macOS, the
+registered MSIX installation on Windows or /opt/harniqo-desktop on Ubuntu.
+
+```sh
+node apps/desktop/scripts/smoke.mjs --app "$EXECUTABLE" --release-receipt "$NATIVE_RECEIPT" --installer "$INSTALLER" --receipt "$RESULT"
+```
+
+The check verifies the installer, installed archive and distribution inventory
+against the native receipt before launch. Keep the result alongside the OS
+build and the original native job identity. The workflow checks the shared
+workspace inputs before dependency installation and again against the package
+trace. Update both workflow path filters when adding shared inputs to
+`scripts/build-paths.mjs`.
+
 The preload exposes `getRuntimeInfo()`, `probePlatform(origin)`,
-`signIn(origin, confirmation)` and `signOut()`. Main checks
+`signIn(origin, confirmation)`, `onLoginChanged(listener)` and `signOut()`. Main checks
 the exact window, top frame and document URL on every call. The probe requires
 transient user activation and performs one bounded discovery request at a time.
 The renderer receives the issuer or a typed error. Main bundles the shared
@@ -62,7 +142,11 @@ discovery client and canonical schema, with dependency notices in
 
 Sign-in uses authorization code with PKCE S256, a temporary loopback callback,
 and verification of the signed ID token. The renderer receives account details.
-The account is available for this desktop session and expires with the ID token.
+Main refreshes the access token before expiry when the issuer supplies a refresh token.
+The native consent dialog can remember this login with OS-backed encryption. Reuse
+requires the same platform, API, issuer, client and scopes, a confirmation and a fresh
+grant. Without a supported secure backend the session stays in memory. Sign-out closes
+the workbench, removes its saved credential and reports the issuer revocation result.
 See the [identity deployment guide](../../docs/operations/IDENTITY.md) for
 provider setup and the real Keycloak integration command.
 
@@ -75,3 +159,187 @@ provided, it submits the actual form against a live HTTPS endpoint and verifies
 successful discovery and certificate rejection.
 Set `HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN` to exercise the same form against a
 live HTTP discovery endpoint.
+
+### 运行产物
+
+在工作台选中一次运行，展开「运行产物」即可查看发布时间、文件类型、大小、运行和执行尝试 ID 及 SHA-256。点击「预览」后，客户端重新读取同一运行的授权目录并核验文件摘要。点击「设为基准」后，可以在同一项目选择另一次运行，查看文件增删和同名文件的摘要差异。预览要比较的文件并点击「与基准对比」，可并排阅读、独立翻页，查看当前页的文字或像素变化。行号分别来自基准和当前文本。长文本超出计算上限时仅提供并排阅读。关闭工作台后清除基准。
+
+- UTF-8 文本最多 1 MiB。HTML、脚本、SVG 和 Markdown 按源码展示。
+- PNG、JPEG、PDF、DOCX、XLSX 和 PPTX 最多 12 MiB。图片上限 1600 万像素，单边最多 16384 像素。PDF 和图片只返回最长边 1800 像素的预览，禁用 PDF 批注、表单及外部资源。部分特殊字体或图片可能无法还原。
+- Office 仅提供正文、幻灯片文本或可见工作表原始值，不执行公式、宏和嵌入对象。无缓存结果的公式会标注为「公式无缓存值」。多页幻灯片或工作表即使当前页没有可提取的文字，仍能翻页。仅读取本地 XML 部件，限制 2048 个归档条目、单个 XML 4 MiB、选中部件解压总量 16 MiB。显示内容可能省略布局、图表和批注。
+- 每页使用无登录凭据、无 preload 的独立沙箱窗口，限时 12 秒。预览失败、不支持的格式及超限文件可在权限允许时通过「保存文件」选择本机路径。脚本、快捷方式等文件默认建议保存为 download.bin。另存运行产物时重新核对执行尝试、文件名与 SHA-256，输入附件则核对快照与 SHA-256。发生变化时中止保存，请刷新列表后重新选择。下载时再次核验原始字节，不会自动打开文件。
+
+开发检查使用 `pnpm --filter @harniqo/desktop test:preview` 与 `pnpm --filter @harniqo/desktop test:configuration-editor`。跨平台安装版、真实产物、撤权与下载一致性仍按 AC-11 和 AC-31 集中验收。
+
+登录后展开「项目部署管理」可分页查看当前账号获准管理的项目。选择项目后，
+从项目目录选择真实部署即可排空或恢复接单。此入口可独立于个人会话使用。
+项目和部署归属来自控制面授权目录，管理列表不会成为可执行目标。切换页面会
+丢弃上一页的授权缓存；平台返回权限变化时客户端重新读取目录。
+
+选择部署后，工作台显示接单策略和当前账号的实际下发可用性。具备管理权限的
+成员可以排空或恢复新接单。每次写入携带原修订和幂等键；发生并发修改时，
+客户端重读当前策略和部署目录。已受理的运行仍可跟随、访问历史或按权限取消。
+较旧平台未提供该策略接口时，工作台仍按原目录能力处理指令。
+
+Opening a Run reads its authorized snapshot with `include_prompt=true&include_output=true`.
+For an active Run the main process follows its authenticated SSE stream from the
+projection’s exact sequence, or replays from zero while the projection is absent.
+A dropped connection resumes at the last validated event. Expired cursors and
+sequence gaps trigger a fresh authorized projection, which replaces the cached
+reply and sequence together. A missing or inconsistent recovery projection
+displays an error. Completed Runs with older storage can recover their reply
+from retained event pages.
+
+The workbench displays up to 64 Ki UTF-16 code units of running assistant preview
+and the last 12 completed tool call identifiers, outcomes and elapsed times. Final
+reply deltas replace the preview. Switching history entries closes the previous
+entry’s reader. A submitted Run keeps its own reader while you inspect history.
+Signing out closes both. All credentials, event envelopes and cursors stay in the
+main process.
+
+展开运行详情中的「本次用量」可按执行尝试查看原生模型、上报来源、输入、
+输出和总 token 数。每页最多 20 条。单项未上报时显示未知，原生上报的 0
+保持为 0。费用在取得可归属的价格记录前显示未知。正在执行的 Run 进入终态时，
+已打开的用量页会重新读取，也可以手动刷新。
+
+### M2-07 文件输入与产物（已实现，待集中验收）
+
+实际执行目标声明 `can_upload: true` 后，工作台可用原生文件选择器添加文件。
+主进程固定该窗口和顶层 IPC 来源，不接受 renderer 提供的本地路径。选择时将普通文件以
+64 KiB 分块复制、计算 SHA-256，并比较读取前后的文件身份、大小、mtime/ctime；拒绝符号链接、
+变化中的文件和跨平台不安全文件名。上限为 16 个、单个 64 MiB、总计 256 MiB。
+本机临时目录为 0700、文件为 0600；移除、提交成功、退出账号或正常关闭时回收。
+强制结束进程或操作系统崩溃不保证立即回收 OS 临时目录，集中验收包括其生命周期检查。
+
+renderer 只持有不透明 handle、文件名和大小。主进程经已登录的同源 HTTPS 接口创建上传、
+流式传输固定字节、完成内容校验、创建不可变快照，再把快照 ID 交给原提交命令。
+处理期间显示正在准备、上传、校验、确认快照或确认指令，以及已校验的文件数。
+在当前登录窗口内，文件中断且还未尝试提交 Run 时，可“继续上传并下发”或“返回编辑”。
+继续会复用已确认的上传、同一快照和提交编号。当前未确认的文件可能重新传输全部字节。
+返回编辑保留本次选择的冻结文件和文本，再次下发会创建新的提交编号。
+一旦尝试提交 Run，主进程拒绝解锁编辑。丢失回执时用“重新确认提交”按原编号查询。
+此处的中断恢复依赖仍在运行的桌面主进程。退出账号或进程重启后的草稿恢复归 M3-04。
+旧服务器或不支持文件的执行目标保持文本输入，文件入口给出明确不可用状态。
+元数据请求限时 8 秒，内容传输限时 120 秒；不接受服务器指定的外站上传地址或重定向。
+
+历史 Run 可读取产物的名称、大小、SHA-256 和执行尝试。远端名称最多 255 个 Unicode 码点。
+超出本地文件名 255 字节限制或包含 Windows 禁用字符的名称保留在列表里，保存时建议使用
+`download.bin`。路径分隔符、控制字符和无效 Unicode 仍被拒绝。
+保存使用同一窗口的原生保存对话框，
+重新核验项目/Run/Attempt 后请求鉴权下载，将响应流写入私有暂存文件，验证大小及摘要后原子发布
+到用户选定的位置；校验失败不覆盖既有文件，且不自动打开 HTML、脚本或其他主动内容。
+
+必要开发检查覆盖真实本地文件冻结、路径/大小/身份边界、上传五个阶段的回执丢失、
+同源凭据约束、产物归属、损坏内容与原子保存。三端原生文件对话框、安装版到实际
+API/对象存储/隔离执行环境的文件与产物流程、大文件和中断恢复纳入集中验收；本次不更新安装包。
+
+### 任务中心
+
+登录后在工作台展开「查看全部会话任务」。可按状态筛选，或输入指令片段、部署名、项目、会话或任务编号搜索。点击任务可查看执行进展、结果、用量和产物。点击「查看待办」定位当前页的审批或提问。未显示的请求可在下方待办区翻页查找，审批权与指令读取权分开判断。
+
+「标为已读」只确认屏幕上的版本。任务更新后会重新计入未读。连接中断时保留上次同步状态，恢复联网后重新读取。如果任务详情或已读请求明确返回无权访问或记录已不可用，客户端清空旧列表、详情与未读数，按当前权限重新加载。客户端在后台运行时可发送系统通知，仅包含截短的项目和任务编号、状态及汇总数量。当提醒不再出现在最新授权列表中时，客户端请求关闭原通知。系统通知被拒时仍可在应用内查看更新。
+
+有部署管理权限的用户可以从已结束任务的详情中确认清理对应会话的托管实例。清理会影响此会话的后续使用，运行历史保留。若清理请求未收到回执，使用「重试清理请求」复用原请求。
+
+### 运行诊断与再次执行
+
+在会话或任务中心打开失败记录查看「运行诊断」。先核对时间线、工具结果、用量及外部系统是否已有写入。若当前会话的最新失败任务可重跑，点击「再次执行」，阅读风险后选择「确认再次执行」。新运行复用指令、配置和输入文件，可能重复外部操作并产生额外费用。原会话工作区不会回滚。
+
+同一失败任务的同一版本只使用一个重跑请求编号。回执丢失后，客户端先查询原任务，已有后继时显示其编号。切换任务再回来仍可查看未确认状态。未查到后继且仍有权限时，点击「重新确认原请求」可沿用原编号提交。切换项目或重启会清除本地未确认提示，重新读取原任务后再次确认仍使用相同编号。断网或状态不明时请勿另行下发。
+
+消息流断开时客户端恢复读取进度。执行状态仍在核对时，可刷新详情或在有权限时请求取消。平台收到取消请求后仍需等待执行端确认。原生会话无法续接时，可查看历史或使用已支持的分支能力。未取得明确的模型错误证据时只显示执行失败。
+
+### 任务归档与删除影响
+
+在会话或任务中心打开一条任务，选择「任务数据 · 导出、归档与清理」或「会话数据 · 导出、归档与清理」。预览列出输入文件、运行历史、保留了事件的任务、产物、比较与实验报告及审批审计的数量、已知关联、保留期限和工作区阻止原因。关联数量只计有引用的记录。工作区的活动、状态待确认、执行或评分未释放、费用和模型请求待确认可能重叠。期限从可用记录的完成或发布时间计算，暂停清理和长期保留独立生效。到期时间不能用作删除许可。
+
+点击「确认归档」整理本人的任务列表。归档只影响本次确认的任务，保留会话历史、已读标记、执行资源及全部文件。默认列表和未读汇总排除已归档任务。新一轮任务照常出现。若任务或策略在确认前变化，请重新预览。回执丢失可重试原请求。工作区还有未结束或状态待确认的任务、未释放的执行或评分时，暂不能归档。
+
+在任务中心筛选「已归档」或从原会话打开任务，预览后点「恢复」。恢复整个会话时只更改其中已归档的任务。备份仍按独立周期保留。
+
+### 清理到期输入和产物
+
+在任务中心或工作台打开「任务数据 · 导出、归档与清理」。要一次处理当前会话中的多条任务，选择「会话数据 · 导出、归档与清理」。任务本人还需要项目或组织的保留管理权限。输入文件和产物分别确认。先核对数量、关联引用和最晚到期时间，再选择「清理到期输入文件…」或「清理到期产物…」。确认前可取消。
+
+每次只处理所选范围内的一整类文件。任何文件仍在保留期内、有写入保护、被其他快照、任务、报告或评分引用，或工作区执行及结算未结束时，对应的清理操作不可用。同一会话的多条任务共用输入时，可以按整个会话预览。仍被其他会话使用的输入继续保留。
+
+确认后无法撤销。原输入快照不能再用于重跑，已移除的产物不能再预览和下载。任务指令、最终回复、工作区副本、已下载文件和独立备份保持原状。回执不明时点「重试原请求」。重新打开预览可查看本范围累计的「待回收」和「已确认删除」对象数。存储确认前继续占用配额。
+
+### 清理到期报告
+
+从比较候选或实验试验对应的任务打开「任务数据 · 导出、归档与清理」，也可从会话预览。报告作者本人需要项目或组织保留管理权限。选择「清理到期报告…」，按报告类型和编号核对涉及的任务数量与人工标注数量。点击「取消删除」可退出。确认后不可撤销，回执不明时重试原请求。
+
+**即使从单条任务进入，确认也会影响整份报告的所有读者。** 清理会移除比较笔记、选择理由或试验人工复核，停止生成、读取和导出这份报告。执行计划、任务状态、自动评分证据、账单和导出登记分别保留。原始任务仍按其自身保留策略处置。旧下载、外部副本和备份不会随之删除。
+
+只要还有候选或试验在执行、等待回执、评分或结算，报告就受保护。新增标注也会推迟清理。保留中的报告会保护所引用的运行历史、回放事件、产物和审批审计。报告清理后需重新预览这些数据。其他客户端需重新读取才会看到变化。没有关联运行的已结束报告由[站点作业](../../deploy/operations/README.md#到期报告清理)处理。
+
+### 清理运行历史和审批审计
+
+在会话或任务中心打开「任务数据 · 导出、归档与清理」或「会话数据 · 导出、归档与清理」。任务本人还需项目或组织保留管理权限。核对期限、关联和数量，分别选择清理类别。确认前可取消，提交后无法撤销，回执丢失可用原请求重试。
+
+- 「清理到期运行历史…」会移除原指令、回复、控制面保存的 Runner 回复副本和对应回放事件。仍有保留要求的事件、分支或报告引用会阻止清理。重跑与原任务相互引用时按整个会话预览。清理后显示「〔运行历史已清理〕」，无法从该任务重跑或创建分支。
+- 「清理到期审批与澄清审计…」会移除审批摘要、澄清问题、答复和对应操作记录。待处理请求、仍在保留期的记录会阻止清理。历史和审计各自确认，内容相同时也需要分别处理。
+
+保留任务编号、执行状态、用量和清理回执。文件和独立保存的审计或轨迹各按对应政策处理。已经打开的其他客户端需重新读取任务才能看到变化。已导出的数据、原生 Harness 会话和工作区、外部日志与备份不在本次清理范围内。
+
+### 清理到期执行轨迹
+
+在「任务数据 · 导出、归档与清理」或「会话数据 · 导出、归档与清理」中检查保留要求。有项目或组织保留权限的任务本人可以选择「删除到期轨迹…」。核对任务数量，点击「确认删除」才会从数据库移除对应的回放事件及其中的原生日志。无法撤销。回执丢失可重试原请求。
+
+没有清理按钮时，先检查权限、暂停状态和项目轨迹天数。长期保留、事件未全部到期、工作区仍有活动或未决任务、执行或结算未完成、关联报告、最终回复未独立保存或事件序列不完整都会阻止清理。整个会话尚不满足条件时，可单独查看某条已到期的任务。
+
+清理会保留指令、最终回复、文件、审批与结算记录。清理范围不含已导出的副本、运行环境内的文件、外部日志或独立备份。
+
+### 导出任务与会话数据
+
+在会话详情或任务中心选择「任务数据 · 导出、归档与清理」或「会话数据 · 导出、归档与清理」。核对范围和文件数量后，点「导出任务数据包」或「导出会话数据包」，在系统保存对话框中选择可信位置，保留 .tar 扩展名。数据包可能含敏感业务内容。已保存到本机或同步盘的副本无法远程撤回。向维护者反馈问题时，请使用下方可预览的脱敏诊断包。
+
+TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存历史、文件映射、关联报告编号和审批及澄清操作记录。events 文件按事件起始序号分批保留平台与原生事件。已裁剪部分由 events_pruned_through 标记，界面提示受影响的任务数。文件按编号存为 .bin，原名称、类型、大小和 SHA-256 在记录中，共用输入只写一次。reports 中包含获准读取的关联比较或实验报告。最后的 receipt.json 记录归档内容摘要，客户端显示整个 TAR 文件的 SHA-256。请先确认来源和类型再打开文件。
+
+保存前客户端会重新检查权限与预览范围。数据变化时重新预览。传输中断、校验失败或失去权限时不发布临时文件。重新导出需要从头下载，已裁剪的内容不会被还原。
+
+### 脱敏诊断包与遥测
+
+在会话中打开一次运行，或在「任务中心」选择任务。点「预览脱敏诊断包」查看完整 JSON 和 SHA-256。核对内容后点「保存诊断包到本机」，用系统对话框选择 JSON 文件。取消保存会保留预览，关闭预览、切换任务、退出登录或运行修订变化后需要重新生成。文件保存在自行选定的位置，若选择同步盘，后续同步由该服务管理。
+
+诊断包包含桌面版本、提交、系统类型、契约版本、Harness 类别、状态、最近事件时间、恢复类别及最近可见工具的结果和最长耗时。活动信息缺失时标为 null，历史裁剪或有更早工具记录时单独标明。预览复用当前账号已有的运行详情读取权限。主进程只投影固定字段，排除账号、项目和运行标识、地址、文件名、输入、输出、原生日志、参数、凭据及任意错误文本。打开保存对话框前和选定路径后都重新核对授权，写入始终使用预览的原始字节。预览有效期五分钟。
+
+桌面端默认关闭产品使用统计与崩溃报告上传。诊断包没有自动发送路径。身份登录、平台业务请求及自有服务器的运维指标独立运行。提交公开问题前请自行检查时间和版本等元数据，勿附上业务材料或密钥。
+
+## 运行时目录与指令要求
+
+登录后在 Harness 工作台打开「查看运行时目录」，展开版本可看来源、镜像摘要、测试套件、报告摘要和限制。「查看配置 Schema」显示当前平台的配置字段。选择个人部署后，「本次任务必需能力」显示当前会话绑定的版本和策略。可以为本次指令增加工具审批、强停止等要求。添加附件时自动要求文件输入。缺项会禁用下发，草稿和附件保留。管理员[补齐版本证据](../../deploy/workbench/runtime-catalog.md)后点击「刷新能力」。
+
+## 单任务对比配置（M5-01）
+
+在主会话填写指令，按需添加附件。展开输入框下的「单任务对比」，再选至少一个同项目部署，点击「预览条件与预算」。预览会上传附件。固定条件模式会阻止条件不一致的候选和委派组合。若要比较完整配置组合，切换方式后重新预览，核对差异并点击「保存对比」。项目读者可通过「查看项目对比」打开已保存的快照。保存不会下发指令或预留预算。
+
+### 开始执行与取消（M5-02）
+
+打开已保存的对比后，创建人点击「开始对比」，控制面会按已保存的并发数为每个候选准备独立工作区。需要项目提交权限。每个候选单独预留项目和组织预算。没有独立实例、配置已改变或预算不足时，该候选显示原因。其他候选继续调度。
+
+点击候选卡片内的「取消此候选」只针对这一项。尚未入队的任务可直接取消。已经入队的任务需要等运行端确认，显示「正在停止」时仍可能产生费用。关闭客户端后调度继续。重新打开「查看项目对比」并选择原记录，可以查看进度和运行 ID。
+
+### 从对比记录读取候选产物（M5-03）
+
+在「对比记录」打开一项对比，选择候选的「查看原始运行」。在「运行产物」中可预览、比较或保存文件。已启用团队共享的项目允许有读取权限的成员使用此入口。每次读取由服务端重新核对权限。仅能看到对比摘要时，文件仍可能因共享未启用、权限撤销或过期而无法下载。
+
+## Distribution materials
+
+The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.
+
+For each released architecture, collect both files from the installed application. Compare their SHA-256 values against `sbomSha256` and `noticeSha256` in the trusted release receipt using the [installed checks](../../docs/operations/DESKTOP-E2E.md). Review the native notices and the actual installer contents before approving distribution.
+
+## Review access and configuration changes
+
+Organization owners and administrators open **组织、项目与邀请 → 组织变更审计**.
+For a project, select **工作台项目 → 项目部署管理 → 项目变更审计**.
+Project history requires Maintainer access. Operators and approvers can
+continue their regular work without gaining access to this history.
+
+Each record shows the time in the local time zone, actor, affected object,
+and recorded changes. Use **查看更早的记录** to page back and **查看最新记录**
+to start again. If a refresh is denied the previous page disappears.
+Use the record ID to investigate a service or deployment operator change.
+The desktop does not expose database login names, identity provider subjects
+or credential values in this view. The directory starts at migration 126.

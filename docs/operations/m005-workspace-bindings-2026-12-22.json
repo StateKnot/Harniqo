@@ -1,0 +1,23 @@
+{
+  "task": "M0-05",
+  "source": "73b0f2bdb725b0c116d75cb1241239f89a84740c",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[Hermes 连接器](../../apps/runner/hermes-connector/configuration.ts)与[配置预检](../../deploy/workbench/managed-materialization.mjs)核对工作区、记忆目录和原生令牌的来源，拒绝重复挂载。[实机检查步骤](../../deploy/runner/workspace-vm.md#check-workspace-isolation-before-admission)串联网络、模型授权、文件、限额及回收。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 和 Python 3.12.13。控制面与连接器类型检查、5 项工作区回归、Guest 发行文件脱离源码树加载均通过。",
+    "先用临时目录复现配置核验未拒绝另一记忆目录。修复后分别覆盖错误记忆目录、工作目录、令牌文件、遗漏或重复挂载。",
+    "核对网络过滤、模型授权及续期、文件系统容量、宿主 cgroup 与原生停止回执的实现入口，未运行实机验收。"
+  ],
+  "private_report_sha256": {
+    "m005-mount-red.log": "acc5af1c3af0f253a76183333c06b36ea8f1804429a2eafce7f82865b2d99889",
+    "m005-mount.log": "a22526defdd4f9c805adbb627f29a4a2cf21e821caac33f7e86ee95d3c4899ce",
+    "m005-bind-guest.log": "ed7046ceaf5b522eebad2c0044c27ccdab7b71a01a408d5c2e8ba93762b18a87",
+    "m005-bind-types.log": "44f4220a45c555c79bd50fbe3efd4d044ef2e745a71f853a654ef99ca6715b8c",
+    "m005-guest-tar.log": "5824fbb23179f4c3a7133a1426b7f1994801a59077a512559c9de147148fdb53"
+  },
+  "remaining": [
+    "需要从修订后源码构建 Guest 并登记新镜像和模板。既有磁盘不会自动获得挂载修订。",
+    "AC-12、AC-13、AC-30 的真实 VM、授权撤销、跨工作区隔离、资源耗尽及回收仍需集中验收。"
+  ]
+}

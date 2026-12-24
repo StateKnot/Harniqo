@@ -1,0 +1,21 @@
+{
+  "task": "M2-07",
+  "source": "139a61ca995da2a4bd15010ee96fb7f956499cf8",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台显示已校验附件数和处理阶段。提交前可继续或回到冻结草稿，尝试提交后只按原编号确认。产物显示来源、类型、时间和哈希。",
+  "checks": [
+    "主进程、预加载、渲染和测试类型检查及 18 个文件回归通过。",
+    "本机隐藏 Electron 窗口配合受控 IPC 验证中断、编辑、重新下发、同键继续和提交不明时的锁定。",
+    "修复了新测试夹具未识别带历史参数的目录请求。"
+  ],
+  "private_report_sha256": {
+    "m207-upload-progress-final.log": "af1cd85b28e75ccd15e5c9b282ac57fed52089aaf8b53eba2d82a559b7063dff",
+    "m207-upload-renderer.log": "9800686575ef1d0640d90e421779ff10d1b3896bad8d63f09cd2b4020610bd20"
+  },
+  "remaining": [
+    "上传进度恢复限当前登录窗口。跨进程草稿恢复归 M3-04。",
+    "Hermes 写产物工具当前单文件 2 MiB，支持 UTF-8 和 Base64。",
+    "真实安装版、真实模型、Linux VM、大文件、故障与跨项目授权集中验收。"
+  ]
+}

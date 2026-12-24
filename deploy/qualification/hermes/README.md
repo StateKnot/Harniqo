@@ -1,5 +1,11 @@
 # Hermes 原生接口准入组合
 
+[工作区记忆](../../workbench/README.md#choose-workspace-memory-for-hermes)使用受管工具 `harniqo_memory`，保持安全模式。显式策略关闭 Hermes 内置记忆和用户画像。仅 `workspace` 模式允许按需读取、整份更新和清空笔记。私有 HOME 中的 `harniqo-note.json` 绑定组织、项目、成员、工作区及部署修订，恢复时核对范围和权限。清空笔记不会删除历史对话或模型已处理的数据。
+
+启用[受管技能](../../workbench/README.md#install-and-pin-hermes-instruction-skills)时，启动器校验只读模型文件中的技能正文，固定预加载顺序。镜像构建时检查锁定版本的 Runs 入口，在每轮原生 `ephemeral_system_prompt` 中加入技能说明，保留原请求指令。仅处理审核过的单文件 Markdown，工具权限独立生效。升级后须使用新镜像摘要重新准入。
+
+受管部署可在只读 `/run/config/model.json` 中固定[工具策略](../../workbench/README.md#limit-tools-on-a-managed-hermes-deployment)。显式策略关闭所有资格测试工具，按组合授权输入、澄清和逐次审批写入。工具发现与直接调用分别检查权限。运行原有资格测试时使用未指定策略的独立测试配置。启用新策略前须重建镜像并登记对应版本及能力证据。
+
 这是 M0-03 的 **可信原生接口准入容器组合**，身份固定为源码 `a382af23f4c067d23463b5781958684c2cda82bc` 加 Harniqo 受控工具 profile；不是上游完整产品镜像，也不是 SaaS 隔离通过的证据。生产时相同运行包仍须进入已授权 KVM，另验身份、网络、文件、资源、取消和恢复边界。
 
 本目录仅提供构建与启动材料。写入材料、静态检查、合成工具自测、成功构建、健康接口、真实模型工具回执是不同证据；不能用前几项替代真实 Harness 准入。未运行前不填 passed。
@@ -93,6 +99,8 @@ requirements是 `pip sync` 的位置参数，不能照搬 `pip install -r`。`pi
 冻结导出默认header会记录命令及output-file路径。同一requirements内容换输出路径后，原始文件SHA可能变化；追踪原文件时保存其SHA，比较依赖选择时另核规范化的requirement、marker与hash集合及实际目标wheel，不用header路径差异推断版本改变。清单必须保存原锁SHA、target markers/tags、选择、每文件来源与hash、实际安装版本和失败记录，不能只保存一个目录名。
 
 这些结论仅构成离线依赖与构建前置证据。独立import实验尚使用Python base的SQLite3.46.1；最终配方的固定SQLite3.53.4、完整镜像构建、归档、原生会话/工具/流式/取消/恢复，以及KVM执行边界仍由对应真实用例验收，不从74包同步成功推导Harness通过。原始失败与成功报告保存在私有 `.private/qualification/hermes-offline-inputs/<closure-sha256>/`，公开文档不写实际宿主路径或凭据名。
+
+本机构建标签在上游版本后追加构建配方摘要的前 16 位，区分同一上游版本下的不同启动器与工具实现。部署时仍使用完整镜像 ID，封盘时核对容器内的启动器和工具模块与当前受控源码一致。
 
 输出为 `images/containers/hermes/git-a382af23f4c0/sha256-<docker-image-store-id>.docker.tar` 及 `.docker.tar.provenance.json`。格式明确为 Docker archive；`image_id` 保留Docker构建返回的可运行引用，兼容字段 `image_digest` 采用同值，`digest_kind=docker-image-store-id`。不同image store的ID含义可能不同；不能一概认定为config或已发布registry manifest的摘要。归档文件SHA-256另行记录，不与该ID混用。按provenance的精确 `image_id` 启动，不依赖可变本地tag。
 

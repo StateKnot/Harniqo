@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+import { useProjectInteractions } from './project-interactions';
+import type { ToolApproval } from '../shared/interface';
+import { useInboxPages } from './pending-navigation';
+import { PageButtons } from './directory-pages';
+
+const status = {
+  waiting: '等待决定', accepted: '平台已接收，等待执行端确认', received: '执行端已接收决定',
+  unconfirmed: '已发出，执行端接收情况未确认', invalidated: '请求已失效',
+};
+
+export function ToolApprovals({ waiting }: { waiting: boolean }) {
+  const {pages,search,advance,cursor} = useInboxPages('waiting_approval');
+  const [items, setItems] = useState<ToolApproval[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const [issue, setIssue] = useState(false);
+  const { notice, setNotice, sending, setSending, busy } = useProjectInteractions().approval;
+
+  useEffect(() => {
+    if (sending) return;
+    let active = true;
+    let timer: number;
+    async function read() {
+      const result = await window.harniqo.listApprovals(cursor ?? undefined).catch(() => undefined);
+      if (!active || busy.current || advance(result)) return;
+      setIssue(!result?.ok);
+      setItems(result?.ok ? result.items : []);
+      setNext(result?.ok ? result.nextCursor : null);
+      setNow(Date.now());
+      const live = result?.ok && result.items.some(a => ['waiting', 'accepted', 'unconfirmed'].includes(a.delivery));
+      timer = window.setTimeout(read, waiting || live ? 1500 : 6000);
+    }
+    void read();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [pages.key, waiting, sending, search]);
+
+  useEffect(() => {
+    if (!items.some(a => a.delivery === 'waiting')) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [items]);
+
+  async function decide(item: ToolApproval, decision: 'allow' | 'deny') {
+    if (busy.current || Date.parse(item.expiresAt) <= Date.now()) return;
+    busy.current = true;
+    setSending(true);
+    setNotice('正在提交决定…');
+    const response = await window.harniqo.respondApproval(item.id, item.digest, decision).catch(() => undefined);
+    setNotice(response?.ok ? '平台已接收决定。文件发布结果请查看运行产物。'
+      : response?.error === 'access_denied' ? '当前账号无权审批，已刷新权限。'
+      : response?.error === 'approval_expired' ? '请求已过期或已被处理，正在刷新。'
+      : '未能确认提交结果，正在重新读取审批状态。');
+    setItems(previous => previous.filter(a => a.id !== item.id));
+    busy.current = false;
+    setSending(false);
+  }
+
+  if (!issue && !items.length && !notice && !waiting && !pages.cursor) return null;
+  if (search && !sending) return null;
+  return <section className="tool-approvals" aria-label="工具审批">
+    <div className="workbench-heading"><h3>工具审批</h3>
+      <button type="button" disabled={sending} onClick={pages.reload}>刷新审批</button></div>
+    {issue && <p role="alert">暂时无法读取工具审批，将自动重试。</p>}
+    {notice && <p role="status">{notice}</p>}
+    {!issue && !items.length && waiting && <p>任务正在等待审批。此账号暂无可处理的请求，请由项目审批员或维护者处理。</p>}
+    {items.map(item => {
+      const seconds = Math.ceil((Date.parse(item.expiresAt) - now) / 1000);
+      const pending = item.delivery === 'waiting';
+      return <article key={item.id} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
+        data-pending-state={pending && seconds > 0 ? 'waiting_approval' : undefined}>
+        <strong>{pending ? seconds > 0 ? '待审批 · 剩余 ' + seconds + ' 秒' : '已过期'
+          : (item.decision === 'allow' ? '允许一次 · ' : item.decision === 'deny' ? '已拒绝 · ' : '') + status[item.delivery]}</strong>
+        <p><bdi>{item.summary}</bdi></p>
+        <div>运行 <bdi>{item.runId}</bdi> · 项目 <bdi>{item.projectId}</bdi></div>
+        <details><summary>查看执行身份和参数摘要</summary>
+          <p>工具 harniqo_write_output · 实例 {item.runtimeId}</p>
+          <p>执行尝试 {item.attemptId} · 参数 SHA-256 {item.digest}</p>
+          <p>截止时间 {new Date(item.expiresAt).toLocaleString()}</p>
+        </details>
+        {item.decidedBy && item.decidedAt && <p>审批人 {item.decidedBy} · {new Date(item.decidedAt).toLocaleString()}</p>}
+        {pending && seconds > 0 && <div className="workbench-history-pages">
+          <button type="button" disabled={sending} onClick={() => void decide(item, 'deny')}>拒绝</button>
+          <button type="button" disabled={sending} onClick={() => void decide(item, 'allow')}>仅允许本次写入</button>
+        </div>}
+      </article>;
+    })}
+    {!sending && <PageButtons pages={pages} next={next} />}
+  </section>;
+}

@@ -1,0 +1,104 @@
+{
+  "task": "M0-02",
+  "source": "3debaaf105e029b030ba3509b5cbff286789a8da",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "checks": [
+    "首次复现未提供执行代理信息仍调用 input。修复后 Runner 对已启动及冷启动目标检查执行代理和 Adapter，控制面在指令及文件读取前复核。直连 Worker 在健康续期和新执行前复核。已有启动回执可在丢失握手信息后恢复，不重复启动。",
+    "macOS 26.6.2 arm64、Node 24.22.1、PostgreSQL 17.11 临时实例。mTLS API 拒绝仅带租约、低于执行代理最低版本或 Adapter 契约不符的输入请求。HTTPS 工作台受控联测验证直连撤下、恢复、下发、文件、回执和停止。原生上游使用测试夹具。",
+    "类型、连接器 13 项、Supervisor/VM 状态 11 项、桌面 164 项、Guest 归档独立加载通过。Python 3.12.13 与 Node Ajv 对 244 个定义及 624 个样例结果一致。首轮不通过的反例缺预期关键词，已补充 const 与 required 判据。",
+    "首次增加直连 Worker 联测时影响了未启用文件的前置条件。已在原拒绝断言后通过实际握手启用，移除手工改库。M4-06 回退演练曾返回 ROLLOUT_CHECK_CONFLICT，测试按数据库实际变更时间生成回执，增加过期拒绝断言。生产校验未改，完整流程复验通过。",
+    "Ubuntu 24.04、Windows Server 2025、macOS 15 CI 的报告与本机一致，仅统一 Windows 文件路径分隔符并检查键名冲突。已核对每份源码摘要和锁文件哈希，保留原始报告摘要。"
+  ],
+  "remaining": [
+    "需同步指定执行机，协调升级连接器、Guest、Runner 和 API，配置直连 Worker 同源平台元数据。旧版无法凭租约直接读取新输入。",
+    "真实 VM 隔离、模型调用、停止和新旧部署切换仍需按 M0-05、M4-06 实测，M0-02 暂不冻结。"
+  ],
+  "private_report_sha256": {
+    "m002-agent-red.log": "9a23a280aef8bbaef7b63bc5ddaa652cfd7e9d663c53152c536cf8fd1c97cdf1",
+    "m002-agent-schema.log": "b8279dc66b9647fe1f5f915ab41ab3ae0ecf1aa2a60ce65ae54e41b3de71fdd8",
+    "m002-agent-schema-fixed.log": "5f5b16390dd50422a31f83819f7bc3ac24f175d246d2aa689b1ea28f96516089",
+    "m002-agent-contract.json": "5f5b16390dd50422a31f83819f7bc3ac24f175d246d2aa689b1ea28f96516089",
+    "m002-agent-current-ajv.log": "4d7a5f5e095ed73882b1e3e2f0d47aa6a4992f783dd3245149d0c0017aac2d73",
+    "m002-agent-connectors.log": "ea4e34f25a6d0f9e202bc7cbea7fe35c19bb14e48f80af7e3ddba7afb556eb48",
+    "m002-agent-guest.log": "d96257ed6821376616fadf046b97478b72003663af5c88e997ec9365d77ad60c",
+    "m002-agent-api.log": "ebb7fc7a69dddff1824e7a9f03a26f362b849da92d05f8e81258e11dad72bd34",
+    "m002-agent-desktop.log": "6e2e0eebcaffb4679b8c57d65d54091a27de154c89a3f4c2e3cb69fb2a5ba0f0",
+    "m002-agent-recovery.log": "c6139c39b84f4d97a4b122c09f5b1657e98b24f6ad8170fbae7df272b0b8e817",
+    "m002-agent-route.log": "08c24861a06687116a582ee4cf8499e63d96443ca938c8e488d1c3ab75ea19dc",
+    "m002-worker-route.log": "0bfd208aa2ad70a33198d763765f4e9dac964223554ceb1d0e394364eb5b51fe",
+    "m002-worker-ready.log": "82626f4a5f31d07b182d782ff10a070bb3d7a7d59d75b1cb6bcce358f62fc95f",
+    "m002-worker-rollout.log": "c76357d836048aae0fe8720cc09eb3445b73aa3b8ba8c9ab58fb1b944f42bd5e",
+    "m002-worker-checked-ts.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "ci-51087071538/verified.json": "a148fc4b6d4c6c78cc338dbfaffad9d84adc8ce390b28651365678098ccef555"
+  },
+  "local_result": {
+    "status": "passed",
+    "contract_version": "0.1.0",
+    "live_harness_verified": false,
+    "live_vm_verified": false,
+    "validators": {
+      "jsonschema": "4.26.0",
+      "openapi-spec-validator": "0.9.0"
+    },
+    "definitions": 244,
+    "paths": 105,
+    "operations": 125,
+    "schema_refs": 1105,
+    "openapi_refs": 1662,
+    "fixture_count": 624,
+    "positive_fixtures": 290,
+    "negative_fixtures": 334,
+    "lifecycle_states": 11,
+    "transition_cases": 15,
+    "unsafe_ref_cases_rejected": 5,
+    "source_sha256": {
+      "packages/contracts/fixtures/cases.json": "82f4b0da3eb76449b05f669f2a6598c11b622afe682d60515a2fbe9e09a061a4",
+      "packages/contracts/manifest.json": "8f5a12d1b5f46bc4d09c298b4094471eedd20c320f7a35baafea445079c75638",
+      "packages/contracts/openapi.json": "25f0b3ab358847f17fa6e14cf1bd3762df388a5ab2235db53b8756822f22be2b",
+      "packages/contracts/openapi.routes.json": "b159131c90c9e72890354106b714e900183ef0ff3dd9cd5eb7e6ccc47fb7c947",
+      "packages/contracts/package.json": "5aebaa290c99bb51ca2d9b851fbc5fe6603e52a73bdb09a6c600d4b9821cf597",
+      "packages/contracts/run-lifecycle.json": "49a6788efe3c3d1e38b84a4c8e31d65a832358afb8979d74ef63db68fc77ae31",
+      "packages/contracts/schemas/contract.schema.json": "f87a88b34e15e3e8c61af4de52f6f143a8efff8415fb4fae170d6ba304fae3bc",
+      "packages/contracts/tsconfig.json": "7a3f8cd19c5b6190583e5c2d6213ef76ab276525f4a44ad389276bc820b981ed"
+    }
+  },
+  "ci": {
+    "source": "3debaaf105e029b030ba3509b5cbff286789a8da",
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/51087071538",
+    "reports": {
+      "contracts-macos-15": {
+        "python": "3.12.10",
+        "system": "Darwin",
+        "machine": "arm64",
+        "sha256": {
+          "contracts.json": "5f5b16390dd50422a31f83819f7bc3ac24f175d246d2aa689b1ea28f96516089",
+          "packages.txt": "e7897c1f0c53cc48a2879cdedc48ca15833fad349d9bfee6e20cb1ee7ed59c28",
+          "environment.json": "0dc2413fca017115514305bb1a72021a6e393260328be0c82c4179981e31a367"
+        }
+      },
+      "contracts-ubuntu-24.04": {
+        "python": "3.12.16",
+        "system": "Linux",
+        "machine": "x86_64",
+        "sha256": {
+          "contracts.json": "5f5b16390dd50422a31f83819f7bc3ac24f175d246d2aa689b1ea28f96516089",
+          "packages.txt": "e7897c1f0c53cc48a2879cdedc48ca15833fad349d9bfee6e20cb1ee7ed59c28",
+          "environment.json": "84d66a5d99351ba9da5750214c14746e05e15778a969ddad520c64b5583d9a9b"
+        }
+      },
+      "contracts-windows-2025": {
+        "python": "3.12.10",
+        "system": "Windows",
+        "machine": "AMD64",
+        "sha256": {
+          "contracts.json": "f27ab089383ed3a2a1cf598546fbedc71a551c271e104414561abf4da1aa8307",
+          "packages.txt": "d15f2a907ab8228f79d294a9ee4870da00d1c0b3afdd7a9899ae1827e4410141",
+          "environment.json": "96df8bdb728e8351e34bae8de0f0e0be243b794e1fa6dfb46012826753868e4a"
+        }
+      }
+    }
+  },
+  "release_accepted": false,
+  "real_model_calls": 0
+}

@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { registerFixture } from './runtime-catalog.integration.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { releaseMigrations } from '../release-schema.ts';
 import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { RunStoreError, acceptRun, listRunTargets, lookupRunSubmission, readRunEvents, readRunSnapshot } from './index.ts';
 import type { ProjectPrincipal } from './index.ts';
+import { verifyDeploymentAdmission } from './deployment-admission.integration.ts';
+import { verifyDeploymentConfiguration } from './deployment-configuration.integration.ts';
+import { verifyManagedPreparations } from './managed-preparations.integration.ts';
+import { verifyDeploymentDirectory } from './deployment-directory.integration.ts';
 
 function database(connectionString: string): Kysely<unknown> {
   return new Kysely({ dialect: new PostgresDialect({
@@ -41,14 +46,24 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       SELECT current_setting('server_version_num')::integer AS version`.execute(admin);
     const version = rows[0]!.version;
     assert.ok(version >= 170000 && version < 180000);
-    const migration = await readFile(new URL('./001-first-run.sql', import.meta.url), 'utf8');
+    const { steps } = await releaseMigrations();
+    const ownerUrl = new URL(url);
+    ownerUrl.username = 'harniqo_migrator';
+    ownerUrl.password = randomBytes(32).toString('hex');
     const runtimePassword = randomBytes(32).toString('hex');
     await admin.transaction().execute(async (tx) => {
-      await sql`CREATE ROLE harniqo_migrator NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
+      await sql`CREATE ROLE harniqo_migrator LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(ownerUrl.password)}`.execute(tx);
       await sql`CREATE ROLE harniqo_control LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(runtimePassword)}`.execute(tx);
+      await sql`CREATE ROLE harniqo_provisioner LOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
+      await sql`CREATE ROLE harniqo_worker NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
+      for (const role of ['harniqo_runner_api','harniqo_runner_operator','harniqo_model_gateway']) {
+        await sql`CREATE ROLE ${sql.id(role)} NOLOGIN NOSUPERUSER NOBYPASSRLS`.execute(tx);
+      }
       await sql`GRANT CREATE ON DATABASE harniqo_workbench_test TO harniqo_migrator`.execute(tx);
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
-      await sql.raw(migration).execute(tx);
+      await sql`CREATE SCHEMA harniqo_deploy`.execute(tx);
+      // Retain the pre-directory seed and migration checks on the release sequence.
+      for (const step of steps.slice(0,14)) await sql.raw(step.sql).execute(tx);
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true),
         (${other.organizationId}, ${other.projectId}, ${other.principalId}, true, true)`.execute(tx);
@@ -66,10 +81,36 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       await sql`CREATE TABLE harniqo.transaction_probe (run_id uuid PRIMARY KEY)`.execute(tx);
       await sql`GRANT INSERT ON harniqo.transaction_probe TO harniqo_control`.execute(tx);
     });
+    await admin.transaction().execute(async tx => {
+      await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+      await sql.raw(steps[14]!.sql).execute(tx);
+    });
 
     url.username = 'harniqo_control';
     url.password = runtimePassword;
     runtime = database(url.href);
+    await t.test('management directory migrates legacy target names and pages current project permissions', async () =>
+      verifyDeploymentDirectory(admin, runtime!, steps[15]!.sql));
+    await admin.transaction().execute(async tx => {
+      await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+      // verifyDeploymentDirectory applied 015 with legacy data present.
+      for (const step of steps.slice(16)) await sql.raw(step.sql).execute(tx);
+    });
+    const legacy = await registerFixture(ownerUrl, {harness_release_id:randomUUID(),adapter_release_id:randomUUID(),
+      image_digest:'sha256:'+'a'.repeat(64)}, 'dedicated');
+    await sql`INSERT INTO harniqo.hermes_execution_bindings
+      (organization_id,project_id,principal_id,execution_target_id,deployment_revision_id,workspace_id,
+        runtime_instance_id,harness_release_id,platform_epoch,instance_generation)
+      SELECT organization_id,project_id,principal_id,execution_target_id,deployment_revision_id,workspace_id,
+        gen_random_uuid(),${legacy.harness_release_id},gen_random_uuid(),1 FROM harniqo.run_targets
+      WHERE session_id IN (${session},${secondSession})`.execute(admin);
+    await sql`INSERT INTO harniqo.legacy_runtime_links(session_id,deployment_revision_id,release_id)
+      VALUES (${session},${request.deployment_revision_id},${legacy.id}),
+             (${secondSession},${request.deployment_revision_id},${legacy.id})`.execute(admin);
+    await t.test('managers publish operator-approved revisions and bootstrap preserves bound successor Sessions', async () =>
+      verifyDeploymentConfiguration(admin, runtime!, ownerUrl));
+    await t.test('managed preparation binds and drains the exact member runtime across retries', async () =>
+      verifyManagedPreparations(admin,runtime!,ownerUrl));
     const expected = {
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: scope.organizationId,
       project_id: scope.projectId, session_id: session, deployment_revision_id: request.deployment_revision_id,
@@ -94,7 +135,15 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
     const receipt = receipts[0];
     assert.deepEqual(receipts[1], receipt);
     assert.equal(reservations, 1);
+    const admissionClient = runtime;
+    await t.test('project manager drains fresh submissions, preserves accepted work and resumes at a new revision', async () => {
+      await verifyDeploymentAdmission(admin, admissionClient, scope, other, deployment,
+        () => acceptRun(admissionClient, scope, session, randomUUID(), request, reserveAndEnqueue),
+        async () => assert.deepEqual(await acceptRun(admissionClient, scope, session, key, request, reserveAndEnqueue), receipt));
+      assert.equal(reservations, 1);
+    });
     assert.deepEqual(await lookupRunSubmission(runtime, scope, session, key), receipt);
+    await assert.rejects(lookupRunSubmission(runtime, scope, secondSession, key), { code: 'NOT_FOUND' });
     await assert.rejects(acceptRun(runtime, scope, session, key, { ...request, prompt: '改用了其他输入' }, reserveAndEnqueue),
       { code: 'IDEMPOTENCY_CONFLICT' });
     await assert.rejects(acceptRun(runtime, scope, session, randomUUID(), {
@@ -107,6 +156,10 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       run: { id: receipt.run_id, state: 'accepted', revision: 1, native_session: null, active_attempt_id: null },
       last_seq: 1,
     });
+    const unprojected = await readRunSnapshot(runtime, scope, receipt.run_id, true, true);
+    assert.partialDeepStrictEqual(unprojected, { prompt: request.prompt, last_seq: 1 });
+    assert.equal(Object.hasOwn(unprojected, 'output'), false, 'an absent projection is not an empty reply');
+    await assert.rejects(readRunSnapshot(runtime, other, receipt.run_id, true, true), { code: 'NOT_FOUND' });
     assert.partialDeepStrictEqual(await readRunEvents(runtime, scope, receipt.run_id, 0, 1), {
       run_id: receipt.run_id,
       events: [{ seq: 1, platform: { type: 'run.status_changed', payload: { state: 'accepted', run_revision: 1 } } }],
@@ -160,6 +213,7 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
           AND principal_id = ${scope.principalId}`.execute(tx);
     });
     await assert.rejects(acceptRun(runtime, scope, session, key, request, reserveAndEnqueue), { code: 'FORBIDDEN' });
+    await assert.rejects(lookupRunSubmission(runtime, scope, session, key), { code: 'FORBIDDEN' });
     await assert.rejects(readRunSnapshot(runtime, scope, receipt.run_id), { code: 'FORBIDDEN' });
   } finally {
     await runtime?.destroy();

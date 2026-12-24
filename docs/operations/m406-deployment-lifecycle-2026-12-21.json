@@ -1,0 +1,23 @@
+{
+  "task": "M4-06",
+  "source": "0c794a602cb6cf56548ec7c09d11e21021ee0df1",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运维可将已授权的单成员专用连接固定到外部发行版本。桌面「项目部署管理」区分外部连接与托管部署，展示就绪目标、活动任务和未释放执行，暂停接单后两项均归零才显示已排空。外部连接只管理平台接单，配置与实例准备在服务端拒绝。",
+  "checks": [
+    "macOS arm64 上契约 401 例、三包类型、桌面 11 例、隔离 Electron 及 PostgreSQL 17.11 + HTTPS 回归通过。",
+    "Node 24.22.1，受控 OpenCode 服务与 mTLS 连接器覆盖固定版本、防止重绑、管理权限、活动中暂停、完成后拒接新任务及恢复原生会话第二轮。无真实模型或实际供应商接入。",
+    "隔离窗口使用模拟 IPC 验证执行未释放时保持排空中、刷新后显示已排空、外部配置入口隐藏、空项目创建与托管发布仍正常。"
+  ],
+  "private_report_sha256": {
+    "m406-pin-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m406-pin-desktop.log": "1ffacd5de3823d9ad04b54b16fc5a54decdf0543273c0fd6c7db566528aa876f",
+    "m406-lifecycle-contract.json": "c4aee5c20aedb86ae93f5ba1370452ff4157bfa985a84f41bdf66cb9ef087f5d",
+    "m201-supervisor-http/route-m406-pin.json": "fb1bcb11f6a2705c4392387be57aa46ee9971547fc4325f2ac9603300eb8efaf",
+    "m406-pin-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177"
+  },
+  "remaining": [
+    "托管部署升级与回退作业、迁移和备份约束、会话归属、失败恢复及桌面操作。",
+    "集中验收真实外部与托管实例、多成员并发排空、权限边界、版本切换和三端恢复。"
+  ]
+}
