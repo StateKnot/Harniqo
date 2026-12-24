@@ -61,6 +61,7 @@ class WorkspaceBase(unittest.TestCase):
             self.assertTrue(all(item.isfile() for item in archive))
             self.assertFalse(any('/.private/' in name or 'node_modules' in name or '.test.' in name for name in names))
             self.assertIn('apps/runner/hermes-connector/deadline-main.ts', names)
+            self.assertIn('deploy/qualification/hermes/entrypoint.py', names)
             archive.extractall(self.root, filter='data')
         self.assertRegex(receipt['source_commit'], '^[a-f0-9]{40}$')
         self.assertEqual(receipt['sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
@@ -240,9 +241,13 @@ class WorkspaceBase(unittest.TestCase):
             return base.resolve(self.images,entry['sha256'],hashlib.sha256(data).hexdigest(),
                                 image_id,release['adapter_sha256'])
         self.assertEqual(resolve_repin(),sealed)  # unrelated commits are compatible
-        connector = 'apps/runner/hermes-connector/index.ts'
-        record['release']['files'][connector] = 'a'*64
-        with self.assertRaisesRegex(ValueError,'guest_runtime_mismatch'):
+        for module in ['apps/runner/hermes-connector/index.ts','deploy/qualification/hermes/entrypoint.py']:
+            record['release']['files'][module] = 'a'*64
+            with self.subTest(module=module), self.assertRaisesRegex(ValueError,'guest_runtime_mismatch'):
+                resolve_repin()
+            record = json.loads(previous)
+        del record['release']['files']['deploy/qualification/hermes/entrypoint.py']
+        with self.assertRaisesRegex(ValueError,'guest_release_mismatch'):
             resolve_repin()
         record = json.loads(previous)
         self.assertEqual(resolve_repin(),sealed)

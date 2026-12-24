@@ -84,6 +84,13 @@ systemctl start docker.service
 test "$(docker version --format '{{.Server.Version}}')" = "$engine"
 member hermes.tar | docker image load --quiet
 test "$(runuser -u harniqo-guest -- docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" = "$image linux/amd64"
+# A previous launcher with the same upstream Hermes revision can reject the
+# managed configuration or omit file tools. Check both copies without executing it.
+probe=$(docker container create --network none --pull never "$image")
+for path in /opt/harniqo/entrypoint.py /opt/hermes/tools/harniqo_qualification.py; do
+    docker cp "$probe:$path" - | tar -xOf - | cmp - /opt/harniqo/deploy/qualification/hermes/entrypoint.py
+done
+docker container rm -v "$probe" >/dev/null
 test -z "$(docker container ls -aq)"
 systemctl stop docker.service
 systemctl is-enabled workspace-guest.service
