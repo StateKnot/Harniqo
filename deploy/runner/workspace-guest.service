@@ -26,4 +26,6 @@ RestartSec=2
 KillMode=process
 
 [Install]
-WantedBy=multi-user.target
+# Noble orders cloud-final after multi-user. Pulling in this service
+# from multi-user would put the service on both sides of cloud-final.
+WantedBy=cloud-init.target
