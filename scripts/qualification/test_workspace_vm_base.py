@@ -16,6 +16,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.deploy import workspace_vm_base as base, workspace_vm_slot as slot
 
 
+class WorkspacePair(unittest.TestCase):
+    def test_disposable_pair_is_connected_only_to_its_peer(self):
+        from scripts.qualification import workspace_pair as pair
+        for role, ports in [('guest',pair.PORTS),('peer',pair.PORTS[::-1])]:
+            root = ET.fromstring(pair.xml(Path('/fixture'),role,'52:54:00:00:11:22'))
+            devices = root.find('devices')
+            self.assertEqual(set(d.tag for d in devices),{'interface','disk'})
+            [nic] = devices.findall('interface')
+            self.assertEqual(nic.get('type'),'udp')
+            for path, port in zip(['source/local','source'],ports):
+                self.assertEqual(nic.find(path).attrib,dict(address='127.0.0.1',port=str(port)))
+            mounts = {d.find('target').get('dev'):(Path(d.find('source').get('file')).name,
+                      d.find('readonly') is not None) for d in devices.findall('disk')}
+            self.assertEqual(mounts,{'vda':('workspace.raw',False),'sda':('seed.iso',True)}
+                             if role=='guest' else {'vda':('peer.raw',False),'sda':('peer.iso',True),'vdb':('report',False)})
+
+    def test_qualification_rejects_a_reply_without_the_expected_execution_and_stop(self):
+        from scripts.qualification.workspace_pair import validate_result
+        expected = dict(finished=True,passed=True,toolRead=True,foreignDenied=True,receiptRecovered=True,
+                        replyMatched=True,writerExited=True,phase='done',status='completed',requests=2,steps=1)
+        validate_result(expected)
+        for key in expected:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate_result({k:v for k,v in expected.items() if k!=key})
+        for change in [dict(steps=True),dict(requests=3),dict(status='failed'),dict(providerFailure='request')]:
+            with self.assertRaises(ValueError):
+                validate_result(dict(expected,**change))
+
+
 class WorkspaceBase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

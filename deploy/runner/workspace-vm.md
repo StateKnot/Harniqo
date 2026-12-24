@@ -33,6 +33,20 @@ python3 -B scripts/deploy/workspace_vm_base.py verify \
 
 The outer VM has two vCPUs, 4096 MiB RAM and a 5120 MiB host memory ceiling without swap. The Hermes container uses one vCPU and 1024 MiB. No host Docker socket, controller key, platform database, provider credential or Broker authority may be mounted into the VM.
 
+## Check the cold boot before provisioning a slot
+
+On Ubuntu 24.04, `cloud-final.service` starts after `multi-user.target`. A workspace service waiting for cloud-final must not also be pulled in by multi-user. Enable it under `cloud-init.target`, which NoCloud activates. Run `python3 -IB scripts/qualification/verify_workspace_boot.py` on Linux to verify the dependency graph. Rebuild the base after a Guest unit change. The old disk cannot pick up a host-side unit edit.
+
+To verify a newly sealed disk on the KVM qualification host, use a trusted build receipt and the same release checkout. Reserve at least 90 GiB free under images/vm and capacity for two disposable 4 GiB VMs. The image owner needs the same libvirt and ACL prerequisites as the transient builder, OpenSSL and the pinned Node on PATH. Check that loopback UDP 10081 and 10082 are available and reserved for this run. No host bridge, external route or model credential is required.
+
+```sh
+df -h "$IMAGES"
+python3 -IB scripts/qualification/workspace_pair.py \
+  --images-root "$IMAGES" --receipt "$PRIVATE_BUILD_RECEIPT"
+```
+
+The check hashes both working copies, uses the production seed and connector on the workspace VM and puts the controller and scripted HTTPS provider on the other VM. The peer must reject a mismatched workspace, obtain a reply containing a random marker from the input file, recover the same native run ID and verify writer exit. Both domains must be released before a successful result is printed. After any interruption check the exact printed domain identities and staging paths before another run. Keep this evidence separate from the signed Broker stop, live gateway, actual provider and desktop acceptance.
+
 ## Bind and provision
 
 For workspaces requested from the desktop, follow the [managed Linux host procedure](../workbench/managed-host.md#configure-the-linux-host) after verifying the base. The steps below describe an individually pinned static route.
