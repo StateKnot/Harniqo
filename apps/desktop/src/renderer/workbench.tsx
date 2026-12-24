@@ -4,7 +4,7 @@ import type { ListedDeployment } from '../shared/interface';
 import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory } from './comparisons';
 import {TaskDisposition} from './task-disposition';
@@ -13,6 +13,7 @@ import { RunRecoveryPanel } from './run-recovery';
 import { CapabilityChecks, RuntimeCatalog, useCapabilities } from './runtime-catalog';
 import type { WorkTask } from '../shared/interface';
 import { TaskCenter } from './task-center';
+import { ProjectInteractions } from './project-interactions';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
@@ -714,15 +715,18 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
       <PendingNavigation key={project}>
-      {directory.status === 'loaded' && projects.has(project) && <Fragment key={project}>
-      <ComparisonHistory errorMessage={errorMessage}/>
-      <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
-      <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
-        <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
-        <ToolApprovals waiting={run?.state === 'waiting_approval'} />
-      </TaskCenter>
-      <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!} onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
-      </Fragment>}
+      {projects.has(project) && (directory.status !== 'error' || directory.error === 'business_unavailable') &&
+        <ProjectInteractions>
+          {directory.status === 'loaded' && <>
+            <ComparisonHistory errorMessage={errorMessage}/>
+            <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
+            <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+              <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
+              <ToolApprovals waiting={run?.state === 'waiting_approval'} />
+            </TaskCenter>
+            <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!} onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
+          </>}
+        </ProjectInteractions>}
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
       {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}

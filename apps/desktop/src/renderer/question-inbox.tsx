@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useProjectInteractions, type AnswerDraft } from './project-interactions';
 import type { WorkQuestion } from '../shared/interface';
 import { useInboxPages } from './pending-navigation';
 import { PageButtons } from './directory-pages';
@@ -8,22 +9,17 @@ const status = {
   unconfirmed: '回答已发出，执行端接收情况未确认', invalidated: '问题已失效',
 };
 
-type Draft = { text: string; selected: string[]; reason: string; key: string; deadline: number };
-
 function draftKey(item: WorkQuestion) {
   return [item.projectId, item.runId, item.attemptId, item.id, item.questionId].join('/');
 }
 
 export function QuestionInbox({ waiting }: { waiting: boolean }) {
+  const { drafts, setDrafts, answer: { notice, setNotice, sending, setSending, busy } } = useProjectInteractions();
   const {pages,search,advance,cursor} = useInboxPages('waiting_input');
   const [items, setItems] = useState<WorkQuestion[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [issue, setIssue] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [sending, setSending] = useState(false);
-  const busy = useRef(false);
   const [now, setNow] = useState(Date.now);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
 
   useEffect(() => {
     if (sending) return;
@@ -55,7 +51,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     return () => window.clearInterval(timer);
   }, [items]);
 
-  async function submit(item: WorkQuestion, draft: Draft) {
+  async function submit(item: WorkQuestion, draft: AnswerDraft) {
     if (busy.current || !draft.key || Date.parse(item.expiresAt) <= Date.now()) return;
     busy.current = true;
     setSending(true);
@@ -93,7 +89,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       const pending = item.delivery === 'waiting';
       const scope = draftKey(item);
       const draft = drafts[scope] ?? { text: '', reason: '', selected: [], key: '', deadline: Date.parse(item.expiresAt) };
-      const edit = (change: Partial<Draft>) => {
+      const edit = (change: Partial<AnswerDraft>) => {
         const updated = { ...draft, ...change, key: crypto.randomUUID() };
         setDrafts(current => ({ ...current, [scope]: updated }));
       };

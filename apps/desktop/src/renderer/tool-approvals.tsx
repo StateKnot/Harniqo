@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useProjectInteractions } from './project-interactions';
 import type { ToolApproval } from '../shared/interface';
 import { useInboxPages } from './pending-navigation';
 import { PageButtons } from './directory-pages';
@@ -14,9 +15,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
   const [next, setNext] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [issue, setIssue] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [sending, setSending] = useState(false);
-  const busy = useRef(false);
+  const { notice, setNotice, sending, setSending, busy } = useProjectInteractions().approval;
 
   useEffect(() => {
     if (sending) return;

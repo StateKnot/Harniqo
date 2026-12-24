@@ -13,6 +13,7 @@ import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
 import { ToolApprovals } from '../../src/renderer/tool-approvals';
+import { ProjectInteractions } from '../../src/renderer/project-interactions';
 import { QuestionInbox } from '../../src/renderer/question-inbox';
 import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
@@ -1204,6 +1205,8 @@ async function approveOutputs() {
   const pending = { id: crypto.randomUUID(), runId: crypto.randomUUID(), attemptId: crypto.randomUUID(), projectId,
     runtimeId, digest: 'c'.repeat(64), expiresAt: new Date(Date.now() + 35_000).toISOString(), summary: '发布文件 测试报告.txt' };
   const decisions: string[] = [];
+  let releaseDecision!: () => void;
+  const pendingDecision = new Promise<void>(resolve => { releaseDecision = resolve; });
   const extra: Partial<DesktopInterface> = {
     listHarnessDeployments: async () => ({ ok: true, deployments: [] }),
     listTasks: async () => ({ok:true, nextCursor:null, notificationsAvailable:false, unreadCount:1, items:[{
@@ -1229,6 +1232,7 @@ async function approveOutputs() {
       if (id !== (decisions.length ? sessionId : pending.id) || digest !== pending.digest) throw Error('approval scope');
       decisions.push(decision);
       if (decision === 'deny') return { ok: false, error: 'approval_expired' };
+      await pendingDecision;
       return { ok: true, commandId: crypto.randomUUID() };
     },
   };
@@ -1245,9 +1249,17 @@ async function approveOutputs() {
   }
   click('拒绝');
   await until('stale response refreshed', () => textIncludes('已过期或已被处理') && textIncludes('仅允许本次写入'));
+  const previousInbox = root.querySelector('[aria-label="工具审批"]')!;
   click('仅允许本次写入');
-  await until('native receipt and expiry', () => textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
+  await until('approval in flight', () => textIncludes('正在提交决定') && decisions.join() === 'deny,allow');
+  click('刷新部署');
+  await until('deployment refresh retains pending decision', () => !previousInbox.isConnected && textIncludes('正在提交决定')
+    && !enabled('仅允许本次写入') && !textIncludes('执行端已接收决定'));
+  releaseDecision();
+  await until('native receipt and expiry', () => textIncludes('平台已接收决定') && textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
   if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
+  click('查看全部会话任务');
+  await until('refreshed task list', () => enabled('查看待办'));
   click('查看待办');
   await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
   tree.unmount();
@@ -1265,7 +1277,14 @@ async function answerInputs() {
   // A question ID is scoped to its interaction. A retry can ask the same question.
   const retry = {...first, id:crypto.randomUUID(),attemptId:crypto.randomUUID(),prompt:'重新执行后请填写标题'};
   let current = first;
+  let directory: 'online' | 'offline' | 'revoked' = 'online';
+  const originalList = window.harniqo.listWorkbenchProjects;
+  let releaseAnswer!: () => void;
+  const pendingAnswer = new Promise<void>(resolve => { releaseAnswer = resolve; });
+  const count = () => keys.length;
   const extra: Partial<DesktopInterface> = {
+    listWorkbenchProjects: async cursor => directory === 'online' ? originalList(cursor)
+      : {ok:false,error:directory === 'offline' ? 'business_unavailable' : 'access_denied'},
     listTasks:async()=>({ok:true,nextCursor:null,notificationsAvailable:false,unreadCount:1,items:[{
       id:first.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:1,
       state:'waiting_input', promptPreview:'生成报告', acceptedAt:new Date().toISOString(), unread:true,
@@ -1279,7 +1298,10 @@ async function answerInputs() {
       } else if (id !== second.id || questionId !== second.questionId || JSON.stringify(value) !== '["文本","PDF"]'
         || reason !== '值班交接') throw Error('takeover');
       keys.push(key);
-      if (keys.length === 1) return { ok: false, error: 'business_unavailable' };
+      if (keys.length === 1) {
+        await pendingAnswer;
+        return { ok: false, error: 'business_unavailable' };
+      }
       return { ok: true, commandId: crypto.randomUUID() };
     },
   };
@@ -1301,8 +1323,22 @@ async function answerInputs() {
   fill('回答内容','分析结果');
   await until('answer enabled', () => enabled('提交回答'));
   click('提交回答');
+  await until('answer pending', () => count() === 1 && textIncludes('正在提交回答'));
+  const previousInbox = root.querySelector('[aria-label="运行提问"]');
+  click('刷新部署');
+  await until('in-flight submission survives deployment refresh', () => !!previousInbox && !previousInbox.isConnected
+    && textIncludes('正在提交回答') && !enabled('提交回答'));
+  releaseAnswer();
   await until('answer retained', () => enabled('提交回答') && textIncludes('已保留草稿')
     && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  directory = 'offline';
+  click('刷新部署');
+  await until('refresh during outage hides project controls', () => textIncludes('部署读取失败') && !textIncludes(first.prompt));
+  directory = 'online';
+  click('刷新部署');
+  await until('same question and unsent draft restored after reconnect', () => textIncludes(first.prompt) && enabled('提交回答')
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value === '分析结果');
+  if (count() !== 1) throw Error('refresh replayed answer');
   current = retry;
   click('刷新问题');
   await until('retry question shown',()=>textIncludes(retry.attemptId));
@@ -1318,11 +1354,28 @@ async function answerInputs() {
   if (keys[0] !== keys[1]) throw Error('duplicate submission');
   root.querySelectorAll<HTMLInputElement>('.question-answer input').forEach(input => input.click());
   if (enabled('接管并回答')) throw Error('reason required');
+  fill('接管理由','撤权前的理由');
+  await until('draft before project revocation', () => enabled('接管并回答'));
+  const priorChoices = root.querySelector('[aria-label="接管理由"]')!;
+  click('刷新部署');
+  await until('takeover choices and reason survive refresh', () => !priorChoices.isConnected && enabled('接管并回答')
+    && root.querySelectorAll('.question-answer input:checked').length === 2
+    && root.querySelector<HTMLTextAreaElement>('[aria-label="接管理由"]')?.value === '撤权前的理由');
+  directory = 'revoked';
+  click('刷新部署');
+  await until('project access revoked', () => textIncludes('部署读取失败') && !textIncludes(second.prompt));
+  directory = 'online';
+  click('刷新部署');
+  await until('question reloaded after new grant', () => textIncludes(second.prompt));
+  if (enabled('接管并回答') || root.querySelector('.question-answer input:checked') ||
+    root.querySelector<HTMLTextAreaElement>('[aria-label="接管理由"]')?.value !== '') throw Error('draft survived revocation');
+  root.querySelectorAll<HTMLInputElement>('.question-answer input').forEach(input => input.click());
   fill('接管理由','值班交接');
   await until('takeover enabled', () => enabled('接管并回答'));
   click('接管并回答');
   await until('received and expired', () => textIncludes('执行端已接收回答') && textIncludes('已过期'));
   if (textIncludes('提交回答') || keys.length !== 3 || keys[2] === keys[0]) throw Error('expired or reused');
+  Object.assign(api,{listWorkbenchProjects:originalList});
   tree.unmount();
   return true;
 }
@@ -1935,7 +1988,7 @@ async function configureComparison() {
   const render=(prompt:string)=>tree.render(<PendingNavigation><ComparisonPanel target={current} targets={[current,other,
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
     prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>
-    <PendingInbox><QuestionInbox waiting={false}/></PendingInbox></PendingNavigation>);
+    <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
   render('task');
   await until('comparison entry',()=>textIncludes('单任务对比'));
   root.querySelector('summary')!.click();
@@ -2283,7 +2336,7 @@ async function configureDatasets() {
   };
   Object.assign(api,extra);
   tree.render(<PendingNavigation><Datasets errorMessage={code=>code} targets={targets}/>
-    <PendingInbox><ToolApprovals waiting={false}/></PendingInbox></PendingNavigation>);
+    <PendingInbox><ProjectInteractions><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
   await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
