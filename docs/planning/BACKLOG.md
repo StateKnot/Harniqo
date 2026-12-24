@@ -644,3 +644,4 @@
 | 2026-12-23 | M4-07 / M4-02 | `4e2dd703` [OpenClaw 原生下发与恢复](../operations/m407-native-openclaw-2026-12-23.json)。指定主机断网镜像验证普通权限、重开续聊、丢回执单次执行、文件允许和拒绝、取消。39 项专项及类型通过。受控工作台两组 OpenClaw 通过，本机全套在后续用例超时。 | IMPLEMENTED | 测试模型，未计入正式组合。安装版、真实模型、故障隔离及三种正式准入待验。 |
 | 2026-12-23 | M4-07 / M4-02 | [0345f0f4 的 Linux 多集成回归](https://github.com/StateKnot/Harniqo/actions/runs/51218719329)通过，含本机在后续用例超时的工作台套件。 | IMPLEMENTED | 保留本机超时记录。未计为真实模型或正式准入。 |
 | 2026-12-23 | M0-05 / M2-02 | `ff7d24ec` [Hermes 断网 KVM 基础盘](../operations/m005-sealed-base-2026-12-23.json)。构建、封存和全盘复核通过。错误 Adapter 和旧安装脚本被拒，域清单复原。 | IN_PROGRESS / IMPLEMENTED | 未部署，真实工作区网络、故障、文件隔离、配额和停止待验。 |
+| 2026-12-24 | M2-02 / M0-05 | `5c833e39` [修复工作区启动顺序](../operations/m202-guest-boot-2026-12-24.json)。原 KVM 冷启动止于就绪检查，Ubuntu 24.04 systemd 复现启动任务被删除，修复后无循环。13 项基础盘与验收回归、2 项 Guest 回归通过。 | IMPLEMENTED / IN_PROGRESS | 现场 SSH 未通，须重新封盘、双虚机下发并验收真实执行与回收。 |
