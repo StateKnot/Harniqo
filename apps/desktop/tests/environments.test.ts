@@ -33,6 +33,26 @@ test('only public environment fields are saved and names resolve to one exact lo
   assert.deepEqual(restored.list().map(item=>item.name),['新名称','云端']);
 });
 
+test('completing an HTTP login creates a separate workbench binding without moving credentials',async t=>{
+  const {dir,store}=setup(t);
+  const login={...lab,apiOrigin:undefined};
+  store.save('login',login);
+  const prior=store.list()[0]!;
+  assert.equal(store.matches(prior.id,lab),false);
+  store.save('workbench',lab);
+  const reopened=new EnvironmentStore(dir);
+  const current=reopened.list()[0]!;
+  assert.notEqual(current.id,prior.id);
+  assert.equal(reopened.matches(current.id,lab),true);
+  assert.equal(reopened.matches(current.id,login),false);
+  await reopened.forget(current.id,async active=>{
+    assert.equal(active.apiOrigin,lab.apiOrigin);
+    return true;
+  });
+  assert.deepEqual(store.list(),[prior]);
+  assert.equal(store.matches(prior.id,login),true);
+});
+
 test('forget clears only the named binding and keeps its settings on credential cleanup failure',async t=>{
   const {store}=setup(t);
   store.save('云端',cloud);

@@ -5,8 +5,13 @@
 The Electron/React desktop displays its build identity and lets the user test a
 platform HTTP or HTTPS origin. A configured platform lets the user sign in in
 the system browser and view the verified account in the current desktop session.
-For HTTP, enter the HTTPS issuer and public client ID supplied separately by the
-platform administrator. After sign-in, choose a deployment in the workbench,
+For HTTP discovery, enter the HTTPS issuer, public client ID and HTTPS workbench
+address supplied separately by the platform administrator. Leaving the workbench
+address blank signs in to the identity service only. Choose **退出并补充业务地址**
+to return to the missing field. A saved HTTP login with no workbench address
+can be completed this way and saved under a new name. Its original credentials
+stay separate. HTTPS discovery uses the same HTTPS origin for the workbench.
+After signing in to the workbench, choose a deployment,
 send a prompt and continue in its Session. The workbench and task center use
 the server's Harness identity for Hermes and [pre-bound OpenClaw](../../deploy/workbench/openclaw.md).
 OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknown.

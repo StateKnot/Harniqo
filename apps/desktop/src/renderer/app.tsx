@@ -33,8 +33,8 @@ const loginErrors: Record<LoginError, string> = {
 type LoginState =
   | { status: 'signing_in' }
   | { status: 'signed_out'; result: 'revoked' | 'local_only' | 'clear_failed' }
-  | { status: 'signed_in'; account: SignedInAccount; error?: 'sign_out_failed' }
-  | { status: 'signing_out'; account: SignedInAccount }
+  | { status: 'signed_in'; account: SignedInAccount; identityOnly: boolean; error?: 'sign_out_failed' }
+  | { status: 'signing_out'; account: SignedInAccount; identityOnly: boolean }
   | { status: 'error'; error: LoginError };
 
 const updateMessages: Record<UpdateResult,string> = {
@@ -92,16 +92,18 @@ export function App() {
   const probe = connection?.probe;
   const platform = probe && 'issuer' in probe ? probe : undefined;
   const account = login && 'account' in login ? login.account : undefined;
+  const identityOnly = login && 'identityOnly' in login && login.identityOnly;
+  const showWorkspace = login?.status === 'signed_in' && !login.identityOnly;
   const loginError = login && 'error' in login ? login.error : undefined;
   const signingIn = login?.status === 'signing_in';
   const signingOut = login?.status === 'signing_out';
   useEffect(() => {
     if (login?.status === 'signed_in') {
-      const title = document.getElementById('workbench-title');
+      const title = document.getElementById(login.identityOnly ? 'complete-connection' : 'workbench-title');
       title?.focus({preventScroll:true});
       window.scrollTo(0,0);
     }
-  }, [login?.status]);
+  }, [login?.status, identityOnly]);
   const platformLocked = checking || signingIn || !!account || editing || !!confirm;
   const mismatch = !!(selected && platform &&
     (selected.issuer !== platform.issuer || selected.clientId !== platform.clientId));
@@ -137,12 +139,12 @@ export function App() {
     setEditing(true);
     setNotice('');
     setConfirm(undefined);
-    if (action === 'leave') setLogin({status:'signing_out',account:account!});
+    if (action === 'leave') setLogin({status:'signing_out',account:account!,identityOnly:!!identityOnly});
     try {
       const result = await window.harniqo.environments(action === 'save' ? {action,name}
         : action === 'forget' ? {action,id:selected!.id} : {action});
       if (!result.ok) {
-        if (action === 'leave') setLogin({status:'signed_in',account:account!,error:'sign_out_failed'});
+        if (action === 'leave') setLogin({status:'signed_in',account:account!,identityOnly:!!identityOnly,error:'sign_out_failed'});
         setNotice(environmentErrors[result.error] ?? '环境操作未完成，请重试。');
         return;
       }
@@ -172,7 +174,7 @@ export function App() {
     if (!account) setConfirm(undefined);
     setLogin(current => current?.status !== 'signed_in' ? current
       : account && account.subject === current.account.subject && account.issuer === current.account.issuer
-        ? { status: 'signed_in', account }
+        ? { ...current, account }
         : { status: 'error', error: 'login_expired' });
   }), []);
 
@@ -194,8 +196,14 @@ export function App() {
     if (platformLocked || mismatch || !connection || !platform) return;
     const fields = new FormData(event.currentTarget);
     const apiOrigin = String(fields.get('apiOrigin') ?? '').trim();
-    const confirmation = selected ? {savedId:selected.id,issuer:selected.issuer,clientId:selected.clientId,
-      ...(selected.apiOrigin && {apiOrigin:selected.apiOrigin})} : platform.requiresIdentityConfirmation ? {
+    // Adding the first API origin creates a separate credential binding. Never
+    // reuse the saved login-only identifier or edit a bound endpoint in place.
+    const addingApi = !!selected && !selected.apiOrigin && !!apiOrigin && platform.requiresIdentityConfirmation;
+    const target = selected?.apiOrigin || apiOrigin;
+    const confirmation = selected ? {
+      ...(!addingApi && {savedId:selected.id}), issuer:selected.issuer, clientId:selected.clientId,
+      ...(target && {apiOrigin:target}),
+    } : platform.requiresIdentityConfirmation ? {
       issuer: String(fields.get('issuer') ?? '').trim(),
       clientId: String(fields.get('clientId') ?? '').trim(),
       ...(apiOrigin && { apiOrigin }),
@@ -205,7 +213,7 @@ export function App() {
     try {
       const result = await window.harniqo.signIn(connection.origin, confirmation);
       const next: LoginState = 'account' in result
-        ? { status: 'signed_in', account: result.account }
+        ? { status: 'signed_in', account: result.account, identityOnly:platform.requiresIdentityConfirmation && !confirmation?.apiOrigin }
         : { status: 'error', error: result.error };
       setLogin(current => current === attempt ? next : current);
     } catch {
@@ -224,13 +232,14 @@ export function App() {
   }
 
   async function signOut() {
-    if (!account || signingOut) return;
-    setLogin({ status: 'signing_out', account });
+    if (login?.status !== 'signed_in') return;
+    setLogin({ ...login, status: 'signing_out' });
     try {
       const result = await window.harniqo.signOut();
       setLogin({ status: 'signed_out', result });
+      if (login.identityOnly) requestAnimationFrame(() => document.getElementById('identity-api-origin')?.focus());
     } catch {
-      setLogin({ status: 'signed_in', account, error: 'sign_out_failed' });
+      setLogin({ ...login, error: 'sign_out_failed' });
     }
   }
 
@@ -241,7 +250,7 @@ export function App() {
     msix: ['Windows · MSIX', 'Windows 安装包 · 在系统设置中卸载'],
   }[installer];
   return (
-    <main className={account ? "signed-in" : undefined} data-react-mounted={mounted ? 'true' : 'false'}>
+    <main className={account && !identityOnly ? "signed-in" : undefined} data-react-mounted={mounted ? 'true' : 'false'}>
       <header>
         <div className="brand"><span className="brand-mark" aria-hidden="true">H</span><span>Harniqo</span></div>
         <span className="edition">{channel ? channel[0] : '工程版本'}</span>
@@ -277,6 +286,15 @@ export function App() {
               : <p className={probe.error === 'identity_not_configured' ? undefined : 'probe-error'}
                 data-probe-error={probe.error}>{probeErrors[probe.error]}</p>)}
           </div>
+          {probe && 'error' in probe && probe.error === 'identity_not_configured' &&
+            <div className="identity-fields">
+              <p>请平台管理员在服务器上启用登录服务，然后再次点击「测试连接」。此处无需填写模型密钥。</p>
+              <details>
+                <summary>在哪里配置登录服务？</summary>
+                <p>私有部署在 <code>site.json</code> 的 <code>identity</code> 中选择自有账号（standalone）或外部 OIDC（external）。</p>
+                <p>单独运行控制面时，将 <code>HARNIQO_DISCOVERY_FILE</code> 指向含 issuer 和公开 client_id 的发现配置文件。重启服务后核对 <code>GET /v1/auth/discovery</code>。</p>
+              </details>
+            </div>}
         </>}
         {mismatch && <p role="alert" className="probe-error">身份服务或客户端 ID 与已保存的环境不同，已停止登录。请核对平台配置。</p>}
         {platform && !mismatch && <div className="platform-login">
@@ -286,19 +304,20 @@ export function App() {
               <div className="identity-inputs">
                 <div>
                   <label htmlFor="identity-issuer">身份服务地址（HTTPS）</label>
-                  <input id="identity-issuer" name="issuer" defaultValue={selected?.issuer} readOnly={!!selected} type="url" pattern="https://.+" required maxLength={2048}
+                  <input id="identity-issuer" name="issuer" defaultValue={selected?.issuer ?? (login?.status === 'signed_out' ? platform.issuer : undefined)} readOnly={!!selected} type="url" pattern="https://.+" required maxLength={2048}
                     autoComplete="off" spellCheck={false} aria-describedby="identity-help" disabled={signingIn} />
                 </div>
                 <div>
                   <label htmlFor="identity-client-id">客户端 ID</label>
-                  <input id="identity-client-id" name="clientId" defaultValue={selected?.clientId} readOnly={!!selected} required maxLength={256}
+                  <input id="identity-client-id" name="clientId" defaultValue={selected?.clientId ?? (login?.status === 'signed_out' ? platform.clientId : undefined)} readOnly={!!selected} required maxLength={256}
                     autoComplete="off" spellCheck={false} aria-describedby="identity-help" disabled={signingIn} />
                 </div>
                 <div className="identity-api-origin">
-                  <label htmlFor="identity-api-origin">业务接口地址（HTTPS，可选）</label>
-                  <input id="identity-api-origin" name="apiOrigin" defaultValue={selected?.apiOrigin} readOnly={!!selected} type="url" pattern="https://.+" maxLength={2048}
+                  <label htmlFor="identity-api-origin">业务接口地址（HTTPS，使用工作台必填）</label>
+                  <input id="identity-api-origin" name="apiOrigin" defaultValue={selected?.apiOrigin} readOnly={!!selected?.apiOrigin} type="url" pattern="https://.+" maxLength={2048}
                     autoComplete="off" spellCheck={false} aria-describedby="identity-api-help" disabled={signingIn} />
-                  <p id="identity-api-help">需要向 Harness 下发指令时，填写管理员提供的业务接口地址。</p>
+                  <p id="identity-api-help">填写管理员提供的业务接口地址才能选择 Harness 和下发指令。留空仅登录账号。
+                    {selected && !selected.apiOrigin && ' 补充地址后将建立新连接，原环境保留。'}</p>
                 </div>
               </div>
             </div>}
@@ -313,13 +332,18 @@ export function App() {
             {loginError && <p className="probe-error" data-login-error={loginError}>{loginErrors[loginError]}</p>}
           </div>
           {signingIn && <button type="button" onClick={() => void cancelSignIn()}>取消登录</button>}
-          {account && <details className="environment-save"><summary>保存当前环境</summary>
+          {identityOnly && <div className="identity-fields">
+            <h2 id="complete-connection" tabIndex={-1}>还需业务地址才能下发指令</h2>
+            <p>当前仅完成账号登录。退出后填写管理员提供的 HTTPS 业务接口地址，再登录即可进入工作台。</p>
+          </div>}
+          {account && !identityOnly && <details className="environment-save"><summary>保存当前环境</summary>
+            {selected && !selected.apiOrigin && <p>请用新名称保存工作台连接。原登录环境会保留。</p>}
             <form className="environment-picker" onSubmit={event => {
               event.preventDefault();
               void editEnvironment('save', String(new FormData(event.currentTarget).get('name') ?? '').trim());
             }}>
               <label htmlFor="environment-name">本机环境名称</label>
-              <input id="environment-name" name="name" required maxLength={64} defaultValue={selected?.name}
+              <input id="environment-name" name="name" required maxLength={64} defaultValue={selected?.apiOrigin ? selected.name : undefined}
                 disabled={editing || signingOut || !!confirm} autoComplete="off" placeholder="例如 研发团队"/>
               <button type="submit" disabled={editing || signingOut || !!confirm}>保存环境</button>
             </form>
@@ -327,7 +351,7 @@ export function App() {
           {account && <p id="organization-help">每个环境连接一个组织。切换组织时，请选择对应的环境或输入该组织的平台地址。</p>}
           {account && <button aria-describedby="organization-help" ref={switchButton} type="button" disabled={signingOut || editing || !!confirm} onClick={() => setConfirm('leave')}>切换环境</button>}
           {account && <button id="platform-sign-out" type="button" disabled={signingOut || editing || !!confirm} onClick={() => void signOut()}>
-            {signingOut ? '正在退出…' : '退出此客户端'}
+            {signingOut ? '正在退出…' : identityOnly ? '退出并补充业务地址' : '退出此客户端'}
           </button>}
         </div>}
         {confirm && <fieldset className="environment-confirm" onKeyDown={event => {
@@ -340,11 +364,11 @@ export function App() {
           <button type="button" onClick={() => void editEnvironment(confirm)}>{confirm === 'leave' ? '确认切换' : '确认移除'}</button>
         </fieldset>}
         {notice && <p role="status">{notice}</p>}
-        {login?.status === 'signed_in' && <a className="workbench-link" href="#workbench-title"
+        {showWorkspace && <a className="workbench-link" href="#workbench-title"
           onClick={event => { event.preventDefault(); document.getElementById('workbench-title')?.focus(); }}>前往工作台</a>}
       </section>
       {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} recovery={runtime.updateRecovery} />}
-      {login?.status === 'signed_in' && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
+      {showWorkspace && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
       <section className="build" aria-labelledby="build-title">
         <div className="section-heading"><h2 id="build-title">关于此构建</h2><span>来自当前应用的真实信息</span></div>
         <div aria-live="polite">

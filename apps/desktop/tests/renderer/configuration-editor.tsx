@@ -3329,7 +3329,9 @@ async function switchEnvironment() {
     clientId:'desktop',apiOrigin:'https://api.invalid'};
   const second={name:'云端',id:'2'.repeat(64),origin:'https://cloud.invalid',issuer:'https://id.invalid/cloud',
     clientId:'desktop',apiOrigin:'https://cloud.invalid'};
-  let saved=[second], drift=true, leaves=0, logins=0;
+  const old={name:'仅身份',id:'3'.repeat(64),origin:first.origin,issuer:first.issuer,clientId:first.clientId};
+  let saved:import('../../src/shared/interface').SavedEnvironment[]=[second,old];
+  let drift=true, leaves=0, logins=0, identityOnly=false, deploymentReads=0;
   const turns:{id:string; prompt:string; key:string}[]=[];
   let release!:()=>void;
   const leaving=new Promise<void>(resolve=>{release=resolve;});
@@ -3346,7 +3348,7 @@ async function switchEnvironment() {
     environments:async request=>{
       if(request.action==='save') {
         if(request.name!==first.name) throw Error('wrong name');
-        saved=[first,second];
+        saved=[first,second,old];
       }
       if(request.action==='leave') {leaves++;await leaving;}
       if(request.action==='forget') saved=saved.filter(item=>item.id!==request.id);
@@ -3354,18 +3356,23 @@ async function switchEnvironment() {
     },
     probePlatform:async origin=>{
       const item=origin===first.origin?first:second;
+      if(origin==='http://pending.invalid') return {error:'identity_not_configured'};
       return {issuer:item===second&&drift?'https://changed.invalid':item.issuer,
         clientId:item.clientId,requiresIdentityConfirmation:item===first};
     },
     signIn:async (origin,confirmation)=>{
       const item=origin===first.origin?first:second;
-      if(item.issuer!==confirmation?.issuer || confirmation.clientId!==item.clientId ||
+      if(item===first&&confirmation?.savedId===old.id&&!confirmation.apiOrigin&&confirmation.issuer===old.issuer&&confirmation.clientId===old.clientId) {
+        identityOnly=true;
+        return {account:{issuer:old.issuer,subject:'same-subject',displayName:'登录测试',expiresAt:Date.now()+300000}};
+      }
+      if(identityOnly||item===first&&confirmation?.savedId||item.issuer!==confirmation?.issuer || confirmation.clientId!==item.clientId ||
         (item===first&&confirmation.apiOrigin!==item.apiOrigin) || (item===second&&confirmation.savedId!==item.id))
         throw Error('mixed identities');
       logins++;
       return {account:{issuer:item.issuer,subject:'same-subject',displayName:item.name+'用户',expiresAt:Date.now()+300000}};
     },
-    signOut:async()=>'revoked',
+    signOut:async()=>{identityOnly=false;return 'revoked';},
     readSessionCapabilities:async()=>({ok:true,capabilities:{
       release:{...fixtureRelease,features:{...fixtureRelease.features,native_resume:yes},
         evidence:[{...fixtureRelease.evidence[0]!,passed:['new_session','native_resume']}]},
@@ -3385,8 +3392,8 @@ async function switchEnvironment() {
       if(!turn) return denied;
       return {ok:true,run:{id,deploymentId,state:'succeeded',prompt:turn.prompt,reply:'收到'+turn.prompt}};
     },
-    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
-      name:logins===1?'甲环境部署':'乙环境部署',harness:'hermes'}]}),
+    listHarnessDeployments:async()=>{deploymentReads++;return {ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
+      name:logins===1?'甲环境部署':'乙环境部署',harness:'hermes'}]};},
   };
   Object.assign(api,actions);
   tree.render(<App />);
@@ -3412,8 +3419,18 @@ async function switchEnvironment() {
   await until('manual address',()=>input('platform-address').value===first.origin);
   click('测试连接');
   await until('HTTP identity fields',()=>!!input('identity-issuer'));
-  fill('identity-issuer',first.issuer);
-  fill('identity-client-id',first.clientId);
+  if(input('identity-issuer').value||input('identity-client-id').value) throw Error('untrusted HTTP identity prefilled');
+  select(old.id);
+  await until('old login selected',()=>input('platform-address').readOnly&&!input('identity-issuer'));
+  click('测试连接');
+  await until('old login can be completed',()=>!!input('identity-api-origin'));
+  if(input('identity-api-origin').readOnly) throw Error('saved login locked the empty workbench address');
+  click('在浏览器登录');
+  await until('login without business access',()=>textIncludes('已登录 登录测试')&&textIncludes('退出并补充业务地址'));
+  if(root.querySelector('.workbench, .workbench-link')||deploymentReads) throw Error('identity-only workbench accessed');
+  click('退出并补充业务地址');
+  await until('fill only missing field',()=>document.activeElement===input('identity-api-origin')&&input('identity-issuer').value===first.issuer&&
+    input('identity-client-id').value===first.clientId&&input('identity-client-id').readOnly);
   fill('identity-api-origin',first.apiOrigin);
   click('在浏览器登录');
   await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
@@ -3452,6 +3469,7 @@ async function switchEnvironment() {
   root.querySelector<HTMLAnchorElement>('.workbench-link')!.click();
   if (!focusOn('workbench-title')) throw Error('workbench focus');
   root.querySelector<HTMLElement>('.environment-save summary')!.click();
+  if(input('environment-name').value) throw Error('new connection must not overwrite old environment');
   fill('environment-name',first.name);
   click('保存环境');
   await until('saved after authentication',()=>textIncludes('已保存连接信息'));
@@ -3484,10 +3502,15 @@ async function switchEnvironment() {
   await until('select saved HTTP',()=>input('platform-address').value===first.origin);
   click('测试连接');
   await until('restore only confirmed public fields',()=>input('identity-issuer')?.value===first.issuer &&
-    input('identity-api-origin').value===first.apiOrigin && input('identity-client-id').readOnly);
+    input('identity-api-origin').value===first.apiOrigin && input('identity-api-origin').readOnly && input('identity-client-id').readOnly);
   click('移除环境');
   await until('removal has confirmation',()=>textIncludes('确认移除'));
   click('确认移除');
   await until('only selected entry forgotten',()=>!textIncludes('本地研发') && textIncludes('云端') && !input('identity-issuer'));
+  if(!textIncludes('仅身份')) throw Error('removing the new endpoint also removed the original login');
+  fill('platform-address','http://pending.invalid');
+  click('测试连接');
+  await until('server setup instructions',()=>textIncludes('HARNIQO_DISCOVERY_FILE')&&textIncludes('site.json')&&
+    textIncludes('外部 OIDC')&&!input('platform-sign-in')&&!input('identity-api-origin'));
   tree.unmount();
 }

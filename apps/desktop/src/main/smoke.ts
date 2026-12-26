@@ -238,6 +238,10 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
     return 'timeout';
   })()`, true);
   if (state !== 'signed_in') throw new SmokeFailure('LOGIN_SMOKE_FAILED');
+  const identityOnly = http && !apiOrigin;
+  if (identityOnly && !await window.webContents.executeJavaScript(`
+    !!document.querySelector('#complete-connection') && !document.querySelector('.workbench, .workbench-link')
+  `)) throw new SmokeFailure('IDENTITY_ONLY_VIEW_FAILED');
   const workbench = await inspectHarnessWorkbench(window);
   if (workbench && 'exitAfterAccept' in workbench) return { workbench, signedOutLocally: false };
   const signedOut = await window.webContents.executeJavaScript(`(async () => {
@@ -250,7 +254,12 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
     return false;
   })()`, true);
   if (!signedOut) throw new SmokeFailure('LOCAL_SIGN_OUT_SMOKE_FAILED');
-  return { ...(workbench ? { workbench } : {}), signedOutLocally: true };
+  if (identityOnly && !await window.webContents.executeJavaScript(`
+    document.querySelector('#identity-issuer')?.value === ${JSON.stringify(issuer)} &&
+    document.querySelector('#identity-client-id')?.value === ${JSON.stringify(clientId)} &&
+    document.querySelector('#identity-api-origin:enabled:read-write')?.value === ''
+  `)) throw new SmokeFailure('IDENTITY_ONLY_RECOVERY_FAILED');
+  return { ...(workbench ? { workbench } : {}), ...(identityOnly && { apiAddressRecovery: true }), signedOutLocally: true };
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
