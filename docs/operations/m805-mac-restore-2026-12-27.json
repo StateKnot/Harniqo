@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "cases": [
+    "AC-26"
+  ],
+  "source": "8cd07d2c03fe94e936fd92312d2a645aaa4367a8",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, pnpm 11.5.2, Electron 45.2.1",
+  "task": "M8-05",
+  "parent_status": "IMPLEMENTED",
+  "candidate": {
+    "commit": "8cd07d2c03fe94e936fd92312d2a645aaa4367a8",
+    "tree": "d5b52930c4471ac1facf8705c4ac6a3acdfc248c",
+    "files": 1307,
+    "approved_for_distribution": false,
+    "archive": "Harniqo-8cd07d2c03fe94e936fd92312d2a645aaa4367a8.tar.gz",
+    "sha256": "003218d5a0ca2fb3417247d49db575d57e647a1531bab8416803558c13a7baa7"
+  },
+  "checks": [
+    "Exported with source.py. Restored in an empty directory using restore.sh. Verified commit, tree, SHA-256, git fsck and clean working tree. No project private configuration or prior node_modules in restored tree.",
+    "Frozen offline install reused 179 packages and downloaded zero. All 13 direct desktop dependencies resolved inside the restored checkout. Three comparison input checks passed for file, code and approval.",
+    "Desktop typecheck, 192 tests with no skips, build and disconnected Electron development smoke passed. Vite warned of a chunk above 500 kB. Source inputs, SBOM and NOTICE digests matched the macOS PKG check for the same commit."
+  ],
+  "reference": "m804-native-materials-2026-12-27.json",
+  "source_input_sha256": "bde13ea6e2de8c1560e5ce985c77f3dda46e4a89c2af08ada3b5a1e49b99661b",
+  "remaining": [
+    "Separate directory on the same Mac with cached toolchain and dependencies. Independent host deployment, business login, real example tasks and complete distribution review remain unverified."
+  ],
+  "private_log_sha256": {
+    "m805-restored-source": "3d18da63e8983820f8b803e1cd478c263f4e095ea1cdc51637863470896256a9",
+    "m805-identity-match": "3900d77ab21fe7d60dee56eaba5f0745b3ac1fc1b54c2052cd1a6023937aa8d4"
+  },
+  "private_smoke_sha256": "1b3035b71c6a7c501f68494fe07497695f29ebd7cd8182f68a2f280992ff7573"
+}
