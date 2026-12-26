@@ -31,6 +31,8 @@ systemctl --user enable --now "$PRIVATE_DIRECTORY/systemd/harniqo-runner-api.ser
 
 ## Operator enrollment and revocation
 
+For a [private workspace host](../private/execution.md#首次登记), use `runner-enroll-private` and the enrollment receipt as documented there. The Supervisor itself still consumes a raw ticket.
+
 Select an existing organization/project, a specific target and pool, the platform's current epoch, and the maximum number of concurrently admitted assignments. The destination directory for the ticket must already exist with mode 0700. Use an unused file name.
 
 ```sh

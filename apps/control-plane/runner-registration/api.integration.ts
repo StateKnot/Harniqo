@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
-import { readFile, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { readFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import { Pool } from 'pg';
 import { createRunnerApi } from './api.ts';
 import { loadRunnerAuthority } from './authority.ts';
-import { mintEnrollment } from './store.ts';
 
 test('operator enrollment, verified TLS certificate rotation, compatibility, capacity and live revocation', { timeout: 30000 }, async () => {
   const url = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
@@ -46,7 +45,7 @@ test('operator enrollment, verified TLS certificate rotation, compatibility, cap
     const operator = await authority.issue(randomUUID(), (await file('operator.csr')).toString());
     const tls = { cert: await file('server.pem'), key: await file('server.key') };
     const platform = {
-      platform_id: randomUUID(), platform_epoch: epoch, software_version: '0.1.0', build_id: 'api',
+      platform_id: randomUUID(), platform_epoch: epoch, software_version: '0.1.0', build_id: 'a'.repeat(40),
       selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'], minimum_component_versions: { desktop: '0.1.0', runner: '0.1.0', execution_agent: '0.1.1' }, feature_flags: []
     };
     app = createRunnerApi({ db, authority, platform, tls, operator: { db: operatorDb, cert: new X509Certificate(operator.certificatePem), ca: authority.ca }, pollMs: 0 });
@@ -64,7 +63,22 @@ test('operator enrollment, verified TLS certificate rotation, compatibility, cap
         }); req.once('error', reject); req.end(JSON.stringify(body));
       });
     };
-    const registration = await mintEnrollment(owner, scope, 1);
+    const { manageRunner } = await import(new URL('../../../deploy/workbench/runner-registration.mjs', import.meta.url).href);
+    const site = { host: '127.0.0.1', runnerPort: 10092 };
+    const options = { mode: 0o600, flag: 'wx' };
+    await writeFile(join(temp,'deployment.json'), JSON.stringify({ revision: platform.build_id, site }), options);
+    await writeFile(join(temp,'workbench.json'), JSON.stringify({ access: { organizationId: scope.organizationId }, platform }), options);
+    await writeFile(join(temp,'broker.key'), randomBytes(32), options);
+    await writeFile(join(temp,'trust.pem'), tls.cert, options);
+    const receipt = await manageRunner(owner, 'runner-enroll-private', [scope.organizationId, scope.projectId,
+      scope.executionTargetId, scope.poolId, epoch, '1', join(temp,'enrollment.json')], temp);
+    const bytes = await file('enrollment.json');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), receipt.enrollmentSha256);
+    const registration = JSON.parse(bytes.toString('utf8'));
+    assert.equal(registration.runnerId, receipt.runnerId);
+    assert.equal(registration.platformOrigin, 'https://127.0.0.1:10092');
+    assert.equal(registration.platformId, platform.platform_id);
+    assert.equal(registration.platformEpoch, epoch);
     const enrollment = { request_id: randomUUID(), csr_pem: (await file('first.csr')).toString() };
     assert.equal((await post('heartbeats', { build_id: 'fixture', capacity: 1 })).status, 401);
     assert.equal((await post('enrollments', enrollment)).status, 401);

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Stage a private workspace host. Never register a Runner or change libvirt/systemd."""
 import argparse
+from dataclasses import dataclass
+from datetime import datetime, timezone
 import fcntl
 import stat
 from hashlib import sha256
@@ -151,24 +153,74 @@ def service_units(plan, users, dest, *, root=ROOT, installed=False):
     return units
 
 
-def render(source, stage, dest, plan, users, build):
+class EnrollmentError(ValueError):
+    # Only fixed messages and known field names, never the ticket contents.
+    pass
+
+
+@dataclass(frozen=True, repr=False)
+class Credentials:
+    issuer: bytes
+    trust: bytes
+    token: bytes
+    expires: datetime | None
+
+
+def read_plan(source, build, expected_digest):
+    plan=json.loads(secure(source/'plan.json'))
+    issuer=secure(source/'broker.key')
+    trust=secure(source/'trust.pem')
+    path=source/'enrollment.json'
+    legacy=source/'enrollment.token'
+    expires=None
+    if expected_digest is None and not os.path.lexists(path):
+        token=secure(legacy)
+    else:
+        if not expected_digest or os.path.lexists(legacy) or not os.path.lexists(path):
+            raise EnrollmentError('provide enrollment.json and --enrollment-sha256 without enrollment.token')
+        raw=secure(path)
+        if sha256(raw).hexdigest()!=expected_digest:
+            raise EnrollmentError('enrollment digest differs from control receipt')
+        data=json.loads(raw)
+        fields=('platformId','platformOrigin','runnerId',*SCOPE)
+        if (set(data)!={*fields,'format','buildId','capacity','brokerSha256','trustSha256','expiresAt','token'}
+                or data['format']!='harniqo.private.enrollment.v1'):
+            raise EnrollmentError('unexpected private enrollment format')
+        if data['buildId']!=build:
+            raise EnrollmentError('control and execution releases differ')
+        if type(data['capacity']) is not int or data['capacity']!=len(plan['slots']):
+            raise EnrollmentError('enrolled capacity differs from slot count')
+        for key in fields:
+            if key in plan and plan[key]!=data[key]:
+                raise EnrollmentError('enrollment differs from plan: '+key)
+            plan[key]=data[key]
+        if data['brokerSha256']!=sha256(issuer).hexdigest() or data['trustSha256']!=sha256(trust).hexdigest():
+            raise EnrollmentError('broker key or Runner trust bundle differs from control site')
+        expires=datetime.fromisoformat(data['expiresAt'])
+        if expires.tzinfo is None or expires<=datetime.now(timezone.utc):
+            raise EnrollmentError('enrollment ticket expired')
+        token=(data['token']+'\n').encode()
+    require(len(issuer)==32,'invalid issuer')
+    require(re.fullmatch(rb'[a-zA-Z0-9_-]{43}',token.strip()),'invalid enrollment ticket')
+    validate(plan)
+    return plan,Credentials(issuer,trust,token,expires)
+
+
+def render(source, stage, dest, plan, users, build, credentials):
     networks = validate(plan)
     for folder in (*ROLES, 'operator','preparer/state','runner/state'):
         (stage/folder).mkdir(mode=0o700)
     prep, runner, gateway = (stage/name for name in ROLES)
     final_p, final_r, final_g = (dest/name for name in ROLES)
     operator = stage/'operator'
-    issuer = secure(source/'broker.key')
-    require(len(issuer)==32,'invalid issuer')
+    issuer=credentials.issuer
     write(prep/'broker.key',issuer)
     for role, folder in [('provisioner',prep), ('model_gateway',gateway)]:
         value = secure(source/(role+'.database-url'))
         require(urlsplit(value.decode().strip()).username=='harniqo_'+role, 'wrong database role')
         write(folder/'database-url',value)
-    write(runner/'trust.pem',secure(source/'trust.pem'))
-    ticket = secure(source/'enrollment.token')
-    require(re.fullmatch(rb'[a-zA-Z0-9_-]{43}',ticket.strip()),'invalid enrollment ticket')
-    write(runner/'enrollment.token',ticket)
+    write(runner/'trust.pem',credentials.trust)
+    write(runner/'enrollment.token',credentials.token)
     pins = plan['base']
     write(operator/'registration.json',dict(**pins,**reservations(plan),runner_id=plan['runnerId'],slots=len(networks),
           issuer_id=sha256(issuer).hexdigest(),recovery_generation=plan['recoveryGeneration']))
@@ -252,18 +304,17 @@ def no_acl(path):
             'additional ACLs on slot directory')
 
 
-def prepare(source, build):
+def prepare(source, build, expected_digest=None):
     protected(source)
     require(not source.stat().st_mode & 0o077, 'input must be private')
     require(not os.path.lexists(HOST), 'execution directory already exists')
-    plan=json.loads(secure(source/'plan.json'))
-    validate(plan)
+    plan,credentials=read_plan(source,build,expected_digest)
     users,gid=identities(plan['accounts'])
     with tempfile.TemporaryDirectory(dir=HOST.parent) as tmp:
         stage=Path(tmp)/'layout'
         stage.mkdir(mode=0o700)
         no_acl(stage)
-        render(source,stage,HOST,plan,users,build)
+        render(source,stage,HOST,plan,users,build,credentials)
         # A root-only temporary parent keeps every path inaccessible until publication.
         for name,uid in shared(plan,users):
             path=stage/name
@@ -276,6 +327,9 @@ def prepare(source, build):
                 os.chown(path,u.pw_uid,u.pw_gid)
                 path.chmod(0o700 if path.is_dir() else 0o600)
         stage.chmod(0o711)
+        expires=credentials.expires
+        if expires is not None and expires<=datetime.now(timezone.utc):
+            raise EnrollmentError('enrollment ticket expired while preparing the host')
         stage.rename(HOST)
 
 
@@ -319,7 +373,9 @@ def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     actions=parser.add_subparsers(dest='action',required=True)
-    actions.add_parser('prepare').add_argument('--input',type=Path,required=True)
+    setup=actions.add_parser('prepare')
+    setup.add_argument('--input',type=Path,required=True)
+    setup.add_argument('--enrollment-sha256',help='digest from runner-enroll-private receipt')
     actions.add_parser('check')
     args=parser.parse_args()
     require(sys.platform=='linux' and os.getuid()==0 and ROOT.is_relative_to('/opt')
@@ -332,7 +388,7 @@ def main():
     with open('/run/harniqo-private-execution.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.action=='prepare':
-            prepare(args.input,release['revision'])
+            prepare(args.input,release['revision'],args.enrollment_sha256)
         else:
             check()
 
@@ -340,5 +396,7 @@ def main():
 if __name__=='__main__':
     try:
         main()
+    except EnrollmentError as error:
+        sys.exit('Execution setup failed: '+str(error))
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         sys.exit('Execution setup failed: '+type(error).__name__)

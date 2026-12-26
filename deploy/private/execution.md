@@ -6,8 +6,27 @@
 
 1. 满足[托管宿主前置条件](../workbench/managed-host.md#configure-the-linux-host)。准备三个不同的非 root 账号和仅含三者的读组。预备账号独占 Broker、受控 libvirt 权限、工作区基础盘和持久用户服务，开启 linger。Runner 与模型网关均无需 libvirt 权限。核对 KVM、磁盘余量、QEMU 遍历、私有目录权限。角色目录和 IPC 不继承 ACL。
 2. 在控制机完成项目、执行目标、池、审批及[预备授权](../workbench/README.md)。以下示例的变量均为真实登记值。在两端配置[专用回环转发和网关证书绑定](README.md#跨机连接和按需签发)。每条模型路由使用本项目授权的自动换发绑定文件。其父目录归网关账号独占，绑定旁保留原有 gateway.pem 和 gateway.key。
-3. 在执行机准备 root 独占的绝对物理目录，例如 /etc/harniqo-execution-input。目录 0700，文件 0600，无链接，上级目录由 root 持有且禁止组和其他用户写。将[样例](execution.example.json)复制为 plan.json，全部换成现场值。platformOrigin 使用 Runner API 地址。组织、项目、目标、平台和 epoch 与控制机一致。base 使用已导入并核验的工作区镜像及来源摘要，imagesRoot 指向预备账号的 images 目录。首次恢复代次从 1 开始。每个槽位占一个专用私有 /30 和两个未占用端口。核对宿主已有路由、网络 UUID、网桥、MAC 和监听端口，不复用现存定义。槽位顺序固定。
+3. 在执行机准备 root 独占的绝对物理目录，例如 /etc/harniqo-execution-input。目录 0700，文件 0600，无链接，上级目录由 root 持有且禁止组和其他用户写。按下方命令从[样例](execution.example.json)创建 plan.json，在签发前把保留的字段全部换成现场值。base 使用已导入并核验的工作区镜像及来源摘要，imagesRoot 指向预备账号的 images 目录。首次恢复代次从 1 开始。每个槽位占一个专用私有 /30 和两个未占用端口。核对宿主已有路由、网络 UUID、网桥、MAC 和监听端口，不复用现存定义。槽位顺序固定。
 4. 通过批准的私密通道投放以下输入。trust.pem 是验证 Runner API 服务端的信任链。broker.key 是与控制机 Runner API 配对的 32 字节二进制凭据，只分配给获准的可信 Broker 宿主。provisioner.database-url 和 model_gateway.database-url 分别来自控制机对应角色，连接 127.0.0.1 的转发端口。禁止提供管理账号、控制机签发私钥或整个控制机目录。配置前先核对基础盘，保留五分钟票据的有效时间。
+
+执行机管理员在安装目录生成计划。目录应已按第 3 步准备好。命令拒绝覆盖已有文件。
+
+```sh
+cd /opt/harniqo
+umask 077
+python3 -I -B - <<'PLAN'
+import json
+from pathlib import Path
+plan = json.loads(Path('deploy/private/execution.example.json').read_bytes())
+for key in ('platformOrigin', 'platformId', 'platformEpoch', 'runnerId',
+            'organizationId', 'projectId', 'executionTargetId'):
+    del plan[key]
+with Path('/etc/harniqo-execution-input/plan.json').open('x') as out:
+    json.dump(plan, out, indent=2)
+PLAN
+```
+
+首次登记时，执行机从控制机签发的文件补入上述七项。若需固定预期项目或目标，可在计划中显式填写相应值。任何已填写的值都必须与登记一致，不能保留示例占位值。
 
 ## 工作区容量预留
 
@@ -19,23 +38,30 @@
 
 ## 首次登记
 
-控制机以管理员身份执行。先完成授权再签发票据，容量取槽位数，票据目标文件须为私有目录下的新路径。
+控制机以管理员身份执行。先完成授权再签发五分钟有效的单次票据。将 `CAPACITY` 设为计划的槽位数（1 到 50），将 `TICKET_FILE` 设为管理员独占的 0700 目录下尚不存在的绝对文件路径。
 
 ```sh
 node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private preparation-host grant \
   "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$EPOCH"
-node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private runner-enroll \
+node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private runner-enroll-private \
   "$ORG_ID" "$PROJECT_ID" "$TARGET_ID" "$POOL_ID" "$EPOCH" "$CAPACITY" "$TICKET_FILE"
 ```
 
-将回执中的 runnerId 写入执行机 plan.json，单次票据安全投放为 enrollment.token。执行机管理员运行以下命令。
+保存控制机回执中的 `runnerId`、`expiresAt` 和 `enrollmentSha256`。通过批准的私密通道将票据原样投放为执行机的 `/etc/harniqo-execution-input/enrollment.json`，保留换行，属主 root，权限 0600。通过独立可信渠道取得控制机回执，将其中的 `enrollmentSha256` 赋给执行机变量 `ENROLLMENT_SHA256`。不要从收到的票据自行计算期望摘要。执行机的 `trust.pem` 和 `broker.key` 必须与控制机对应文件逐字节相同。
+
+执行机管理员在票据过期前运行以下命令。
 
 ```sh
-python3 -I -B deploy/private/execution.py prepare --input /etc/harniqo-execution-input
+python3 -I -B deploy/private/execution.py prepare --input /etc/harniqo-execution-input \
+  --enrollment-sha256 "$ENROLLMENT_SHA256"
 python3 -I -B deploy/private/execution.py check
 op=/var/lib/harniqo-execution/operator
 systemd-analyze verify --man=no "$op"/*.service
 ```
+
+摘要、版本、已固定的身份、槽位数量或凭据不匹配、票据过期时，prepare 在发布前终止。若需重发，先按[撤销步骤](../workbench/runner-api.md#operator-enrollment-and-revocation)使用原登记范围和回执的 Runner ID 撤销旧登记。已有安装先按下文故障流程处理。
+
+兼容旧流程时，控制机使用 `runner-enroll`，执行机在计划中手工填写全部七项并核对站点，`platformOrigin` 填专用 Runner API 地址。票据投放为 `enrollment.token`，不要提供 `enrollment.json` 或 `--enrollment-sha256`。旧流程缺少上述跨机一致性校验。
 
 prepare 在 /var/lib/harniqo-execution 原子发布新目录，拒绝覆盖。check 在各自 UID 下读取生成文件，对照管理员保存的首次安装摘要，校验证书、路由绑定、票据格式和完整工作区基础盘。两条命令均不联网注册，不启动服务，不改防火墙。只有全部检查通过才继续。
 

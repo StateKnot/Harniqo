@@ -406,10 +406,10 @@ async function main() {
     }
     return withMigrator(directory, client => manageVmRoute(client, seedPath, spec, process.env.HARNIQO_VM_BROKER_KEYS_FILE));
   }
-  if (['runner-enroll', 'runner-revoke', 'runner-route'].includes(seedPath)) {
+  if (['runner-enroll', 'runner-enroll-private', 'runner-revoke', 'runner-route'].includes(seedPath)) {
     stage = seedPath;
     const { manageRunner } = await import('./runner-registration.mjs');
-    return withMigrator(directory, client => manageRunner(client, seedPath, args));
+    return withMigrator(directory, client => manageRunner(client, seedPath, args, directory));
   }
   if (seedPath === 'organization') {
     stage = seedPath;
