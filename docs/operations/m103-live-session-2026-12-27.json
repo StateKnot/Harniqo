@@ -1,0 +1,55 @@
+{
+  "task": "M1-03",
+  "cases": [
+    "AC-02"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "source": "85a29b77a86df8f6a5c57ed5dfa48e055661970b",
+  "tree": "805187f3493f5e568e496385cf7b6913cdbbd9a3",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, isolated headless Chrome, temporary Keycloak 26.8.2 and PostgreSQL 17.11 on loopback. Standalone realm with a disposable account and 10-second access lifetime.",
+  "command": "bash deploy/identity/qualify-session.sh",
+  "checks": [
+    "Renderer and desktop test projects compiled. 16 regressions passed, including replay on the same callback port during a new login. Old state returned 400 and the new login still completed.",
+    "PKCE, real JWKS, workbench audience and PostgreSQL identity",
+    "idle refresh rotated both tokens and preserved principal",
+    "live mapping withdrawal refused admission and recheck before token expiry",
+    "logout revoked credentials, renewal rejected by issuer",
+    "external revocation ended idle desktop session, no further directory traffic",
+    "expired access rejected after verifier clock tolerance"
+  ],
+  "scope": [
+    "Production desktop login and workbench modules with Node fetch. Real issuer, JWKS and control-plane authentication using the restricted database role. Directory transport counts unexpected attempts after expiry. No live business route or Harness invoked.",
+    "Disabling the business mapping immediately denied an otherwise valid token. Issuer revocation alone was checked at next refresh, not as instantaneous invalidation of a signed access token."
+  ],
+  "earlier_failures": [
+    "Two callback cases failed under sandbox restrictions, passed with loopback access.",
+    "First two browser trials failed, one with browser status 1 after successful exchange. Exact cause unconfirmed. A diagnostic run and final run passed. Final helper checks main-frame navigation without evaluating JS during redirect."
+  ],
+  "private_log_sha256": {
+    "desktop": "5f85c0e57ee2b5b08ce6c02d6dd75a3bd3fddc45f407c1e40d316dad92adad5a",
+    "desktop-loopback": "e0a366ed04a110997b8f39cdcae4f5c0035c93b7705dddad14edab052ad16912",
+    "replay": "8626a78af5c11ab5b5bbc19acd992c663fc47547be4d21d8045845e42f4e5bd0",
+    "issuer-db": "be5a231e84fd3139406bb5a18ec6ed5cb755934a9452bacd60399bd2e8779c77",
+    "exchange": "2025821f5b9c8fd83ccaf43642e70d62222d392702156f5b12da318033a32796",
+    "browser": "862392c1612896fd1568d270114d17817c85f1be861520a82953174cdb602fcb",
+    "live-final": "e7046350f1c349b248fd2ee5dd353008ddf0b0eb36ba2c4b5d67317f3567af34",
+    "live-source": "2be5fa983afc6985bdb7d39f64b01ca28b82f6acb75bce042c8043e0864cb131"
+  },
+  "previous_ci": {
+    "source": "d701ad173dc36e8ffa680e096732eb56e957daaa",
+    "native_run": 51997112028,
+    "passed": [
+      "ubuntu-24.04 x64",
+      "macos-15-intel x64",
+      "macos-26 arm64",
+      "windows-2025 x64"
+    ],
+    "scope": "Unsigned internal builds only. MSIX job skipped."
+  },
+  "remaining": [
+    "Installed clients on all target systems, secure storage and external issuer, log inspection, live API, streams, download and resume under withdrawn access, designated server sync and cloud run continuity."
+  ]
+}
