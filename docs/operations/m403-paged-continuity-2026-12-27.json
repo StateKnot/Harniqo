@@ -1,0 +1,61 @@
+{
+  "task": "M4-03",
+  "related": [
+    "M4-07"
+  ],
+  "criteria": [
+    "AC-09",
+    "AC-15"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "e393754eaef722b4e05435884c5b9b05f3eb2fd1",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, OpenCode 1.19.5 inside networkless Linux amd64 container with a scripted provider. Separate HTTPS workbench with disposable PostgreSQL 17.11, synthetic identities and simulated native interface.",
+  "adapter_sha256": "df301c64b07fce9fad810a6c6d68153d14ee6d5b9336472ce3c2697d378d42d4",
+  "scope": "Multi-turn continuity and paged native reads",
+  "observations": [
+    "Before correction, the real Server transcript with the first answer hidden by a proxy and the last turn intact passed reattachment.",
+    "The original Server now returns four single-message pages through the test proxy. Full history resumes. Removing just the earlier reply refuses continuation with no additional prompt or model request. Lost receipt, restart, approval, denial, and cancellation checks passed.",
+    "28 adapter checks including a 102-message turn, changes to older pages, missing or reordered turns and cursor loops. Controls, type checks, release pins and source inventory passed.",
+    "Both integration checks passed. All three OpenCode profiles rejected incomplete history with native_session_unavailable, empty output, no native execution or rerun, and one retirement. External profile kept the latest turn intact."
+  ],
+  "workbench": [
+    {
+      "scope": "M4-03 missing reply",
+      "external": false,
+      "approval": false,
+      "earlier": false,
+      "prompts": 2,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-03 missing reply",
+      "external": true,
+      "approval": false,
+      "earlier": true,
+      "prompts": 2,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-03 missing reply",
+      "external": false,
+      "approval": true,
+      "earlier": false,
+      "prompts": 2,
+      "retirements": 1
+    }
+  ],
+  "private_log_sha256": {
+    "red": "2f07767e133f4d965b5ea7da00e0a08d0cad80c52d966dc31b25007e54c55cd5",
+    "native-red": "2a58520cfb83f95fbe6052876489495b1b560d506219b93d9e628e965a8e65e6",
+    "native": "b5a71932994c2ae3cd3bbfa833fbbc3a7a4070243c48235d6ae7d2c9f0b62a39",
+    "final": "24486cf0f1d37c30c616d0c5c71e5acbb417c2b9fd9b1528620a3867b6b7e9cc",
+    "types-pins": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701",
+    "workbench": "f50e4a5d387d5f7358c64c546704963581c755e2e2327b869eb59aa288c81051",
+    "source": "69a581566d1d4742bbe6577f7a9373fdea05e4821560249aaba077e49e5fc4c9"
+  },
+  "limits": [
+    "History validation traverses prior pages during attachment. Real service latency at scale still requires measurement. Legacy completed turns without digests use the existing reply checks.",
+    "No production registration or upgrade. Installed desktop, approved live model, full isolation and formal matrix remain outstanding."
+  ]
+}
