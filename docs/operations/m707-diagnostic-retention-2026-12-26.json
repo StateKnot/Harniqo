@@ -1,0 +1,48 @@
+{
+  "task": "M7-07",
+  "cases": [
+    "AC-03",
+    "AC-26",
+    "AC-31"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "source": "3903426a9d1a69872dbcccf549b363a8e7636791",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, temporary PostgreSQL 17.11, loopback HTTPS, controlled endpoints. Programmatic save picker. Separate isolated Electron renderer with simulated IPC.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "before": [
+    {
+      "case": "Same revision after trace or history cleanup. All four cases saved previously authorized data before or during path selection.",
+      "log_sha256": "1a12c91e24762240fa345780c920f00e8cf6d2b3e7217267f2f36a54b6b00846"
+    },
+    {
+      "case": "Cancelling selection retained a preview after revocation.",
+      "log_sha256": "935b44aa457821083a9ec0390f149da233ccf166c223e2b9cb470313100a6271"
+    },
+    {
+      "case": "A denied diagnostic save left the task visible during a subsequent outage.",
+      "log_sha256": "fd444125f7fa042bbeb8443662d726daf3d3a43c8dd99b240b4fb5388f586a22"
+    }
+  ],
+  "after": [
+    {
+      "case": "52/52 desktop workbench and diagnostic tests. Four cleanup cases block writes and reuse. Cleaned history hides tool and failure detail. A cancelled save requires current access.",
+      "log_sha256": "3299ff46b5186e828728e9f0224f541b5c6bec939e69934de2141f2721489c52"
+    },
+    {
+      "case": "Isolated Electron cleared the expired preview and discarded task data after denial even on failed refresh. Subsequent regrant restored the task.",
+      "log_sha256": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9"
+    },
+    {
+      "case": "2/2 route and monitor tests. Real desktop client and HTTPS service. Trace pruning and membership revocation committed during the picker. Both rejected stale output with no file. Fresh content matched preview bytes. No diagnostic uploads via the client transport. Revoked cache discarded before empty refresh. Active subscription closed within five seconds.",
+      "log_sha256": "6767107c4980c38c487db403acf2e4e9a18bb7cd22dcb5e7d1842e6a1d194530"
+    }
+  ],
+  "remaining": [
+    "Installed desktop builds and actual OS dialogs.",
+    "Full deletion, restored backups, external storage and independently operated private and SaaS sites.",
+    "No deployment or production qualification."
+  ]
+}
