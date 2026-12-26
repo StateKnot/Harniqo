@@ -68,12 +68,16 @@ async function nextChange(desktop) {
   finally { clearTimeout(timeout); desktop.detach(); }
 }
 
-let http, https, api, client, stream;
+let http, https, api, client, stream, files;
 const origin = 'https://127.0.0.1:10057';
 async function serve(metadata) {
   const { loadWorkbench } = await import('../workbench-runtime.ts');
   const { createControlPlane } = await import('../discovery.ts');
-  api = await loadWorkbench(metadata, site + '/workbench.json', site + '/control.database-url');
+  if (process.env.HARNIQO_TEST_EXTERNAL_FILES === '1') {
+    const { qualifyDownload } = await import('./qualify-download.mjs');
+    files = await qualifyDownload(site);
+  }
+  api = await loadWorkbench(metadata, site + '/workbench.json', site + '/control.database-url', files?.path);
   const tls = { key: await readFile(process.env.HARNIQO_TEST_KEY_FILE), cert: await readFile(process.env.HARNIQO_TEST_CERT) };
   http = createControlPlane(metadata, null);
   https = createControlPlane(metadata, tls, api);
@@ -116,6 +120,7 @@ try {
       image_digest: 'sha256:' + 'b'.repeat(64) }, 'dedicated', [organizationId, projectId, sessionId, deploymentRevisionId]);
     await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'
       WHERE runtime_instance_id=$1`, [seed.profile.runtimeInstanceId]);
+    if (files) await admin.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1', [sessionId]);
   } else {
     await admin.query('CREATE ROLE harniqo_control NOLOGIN NOSUPERUSER NOBYPASSRLS');
     for (const file of ['../workbench-store/001-first-run.sql', './002-external-identities.sql']) {
@@ -160,6 +165,7 @@ try {
     step = 'authorized HTTPS project directory';
     let replay;
     const transport = (url, init) => {
+      if (files && url.pathname.endsWith('/content') && (init.method ?? 'GET') === 'GET') return files.download(url, init);
       if (init.method === 'POST' && url.pathname.endsWith('/runs')) {
         assert.equal(url.origin, origin);
         replay = (fresh = false) => fetch(url, { ...init, signal: AbortSignal.timeout(3000),
@@ -177,7 +183,8 @@ try {
     const target = page.deployments[0];
     const key = randomUUID();
     step = 'desktop command intake';
-    const submit = () => client.start(target.id, 'External login admission check', key, [], target.sessionId);
+    const handles = files ? await files.choose(client, target.id) : [];
+    const submit = () => client.start(target.id, 'External login admission check', key, handles, target.sessionId);
     const receipt = await submit();
     assert.ok(receipt.ok);
     assert.equal((await submit()).run.id, receipt.run.id);
@@ -190,6 +197,8 @@ try {
     stream = await openEventProbe(streamUrl, rotated.accessToken);
     assert.equal((await stream.event()).seq, 1);
     submission = { submit, replay, streamUrl };
+    step = 'authorized input download';
+    await files?.begin(client, receipt.run.id);
     console.log('PASS one accepted command, same receipt on replay, first stream event (no worker)');
     console.log('PASS desktop handshake and authorized project via HTTPS after rotation');
   }
@@ -217,6 +226,7 @@ try {
     assert.equal(reconnect.status, 403);
     await reconnect.body.cancel();
     await stream.expectClosed();
+    await files?.verify(withdrawn, rotated.accessToken);
     const elapsed = Math.ceil(performance.now() - withdrawn);
     assert.ok(elapsed < 5000 && Date.now() < rotated.expiresAt);
     assert.equal((await admin.query('SELECT count(*)::int AS count FROM harniqo.runs')).rows[0].count, 1);
@@ -262,7 +272,7 @@ try {
   console.log('PASS expired access rejected after verifier clock tolerance');
 } catch (error) {
   // No provider payloads, tokens, subject identifiers or database URLs in evidence.
-  const line = error.stack?.match(/qualify-session[.]mjs:(\d+)/)?.[1];
+  const line = error.stack?.match(/qualify-(?:session|download)[.]mjs:\d+/)?.[0];
   console.error('FAIL ' + step + ' at line ' + (line ?? 'unknown'));
   process.exitCode = 1;
 } finally {
@@ -270,6 +280,7 @@ try {
   client?.close();
   await http?.close();
   await https?.close();
+  files?.close();
   await api?.close();
   await db.destroy();
   await admin.end();
