@@ -379,7 +379,7 @@ async function run() {
   await projectSwitch();
   await pagedProjectSwitch();
   await switchEnvironment();
-  return { taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -2926,6 +2926,7 @@ async function projectSwitch() {
   click('再次查询');
   await until('recovered reply in first project',()=>textIncludes('甲项目的回复') && !selector().disabled);
   if (sent.length || lookups!==2) throw Error('unexpected replay');
+  if (enabled('继续对话') || !enabled('返回输入框')) throw Error('unverified native resume offered as a continuation');
   change(second.projectId);
   await until('old run removed on project switch',()=>textIncludes(second.sessionId)
     && !textIncludes('甲项目的回复') && !root.querySelector('.workbench-run') && !textIncludes('查询上次提交'));
@@ -2986,6 +2987,7 @@ async function switchEnvironment() {
   const second={name:'云端',id:'2'.repeat(64),origin:'https://cloud.invalid',issuer:'https://id.invalid/cloud',
     clientId:'desktop',apiOrigin:'https://cloud.invalid'};
   let saved=[second], drift=true, leaves=0, logins=0;
+  const turns:{id:string; prompt:string; key:string}[]=[];
   let release!:()=>void;
   const leaving=new Promise<void>(resolve=>{release=resolve;});
   const actions:Partial<DesktopInterface>={
@@ -3013,6 +3015,25 @@ async function switchEnvironment() {
       return {account:{issuer:item.issuer,subject:'same-subject',displayName:item.name+'用户',expiresAt:Date.now()+300000}};
     },
     signOut:async()=>'revoked',
+    readSessionCapabilities:async()=>({ok:true,capabilities:{
+      release:{...fixtureRelease,features:{...fixtureRelease.features,native_resume:yes},
+        evidence:[{...fixtureRelease.evidence[0]!,passed:['new_session','native_resume']}]},
+      deployment_revision_id:deploymentId,required_capabilities:['new_session'],missing:[],disabled_by_policy:[],
+    }}),
+    listHarnessRuns:async()=>({ok:true,nextCursor:null,runs:(logins===1?turns:[]).map(({id,prompt})=>({
+      id,sessionId,state:'succeeded' as const,promptPreview:prompt,acceptedAt:'2026-12-10T00:00:00Z',
+    })).reverse()}),
+    startHarnessRun:async(target,prompt,key,_files,session)=>{
+      if(target!==deploymentId || session!==sessionId || logins!==1) throw Error('wrong conversation');
+      const id=crypto.randomUUID();
+      turns.push({id,prompt,key});
+      return {ok:true,run:{id,deploymentId,state:'accepted',prompt}};
+    },
+    followHarnessRun:async id=>{
+      const turn=turns.find(t=>t.id===id);
+      if(!turn) return denied;
+      return {ok:true,run:{id,deploymentId,state:'succeeded',prompt:turn.prompt,reply:'收到'+turn.prompt}};
+    },
     listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
       name:logins===1?'甲环境部署':'乙环境部署',harness:'hermes'}]}),
   };
@@ -3039,8 +3060,41 @@ async function switchEnvironment() {
   fill('identity-api-origin',first.apiOrigin);
   click('在浏览器登录');
   await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
+  const inView=(node:HTMLElement)=>{
+    const rect=node.getBoundingClientRect();
+    return rect.height>0 && rect.width>0 && rect.top>=0 && rect.bottom<=innerHeight &&
+      rect.left>=0 && rect.right<=innerWidth && node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+  };
+  const controls=['workbench-project','harness-deployment','harness-input','harness-submit'];
+  if(!controls.every(id=>inView(input(id)))) throw Error('login must expose the command controls in '+innerWidth+'x'+innerHeight+
+    ': '+controls.map(id=>id+'='+Math.round(input(id).getBoundingClientRect().bottom)).join(' '));
+  const focusOn=(id:string)=>document.activeElement===input(id);
+  if(!focusOn('workbench-title')) throw Error('login did not focus the workspace');
+  for(const [action,id] of [
+    ['任务与审批','workspace-tasks'],['对比与评测','workspace-evaluation'],['部署与管理','workspace-admin'],
+    ['任务能力与额度','command-settings'],['返回指令区','workbench-targets']
+  ] as const) {
+    click(action);
+    if(!focusOn(id)) throw Error('wrong shortcut destination '+action);
+  }
+  fill('harness-input','第一轮');
+  await until('command enabled for selected deployment',()=>enabled('下发指令'));
+  if(!inView(input('harness-submit'))) throw Error('draft pushed the send button out of view');
+  input('harness-submit').focus();
+  click('下发指令');
+  await until('first reply in the selected session',()=>textIncludes('收到第一轮'));
+  const reply=()=>root.querySelector<HTMLElement>('.workbench-session .workbench-reply')!;
+  if(!inView(reply())||document.activeElement!==input('run-title')) throw Error('submitted reply outside the reading view');
+  click('继续对话');
+  if(document.activeElement!==input('harness-input') || !inView(input('harness-input'))) throw Error('continue did not return to composer');
+  fill('harness-input','第二轮');
+  await until('follow-up enabled',()=>enabled('下发指令'));
+  click('下发指令');
+  await until('follow-up reply in view',()=>reply()?.textContent?.includes('收到第二轮')===true && inView(reply()));
+  if(turns.length!==2 || turns[0]!.key===turns[1]!.key) throw Error('two turns require two distinct commands');
   root.querySelector<HTMLAnchorElement>('.workbench-link')!.click();
-  if (document.activeElement?.id!=='workbench-title') throw Error('workbench focus');
+  if (!focusOn('workbench-title')) throw Error('workbench focus');
+  root.querySelector<HTMLElement>('.environment-save summary')!.click();
   fill('environment-name',first.name);
   click('保存环境');
   await until('saved after authentication',()=>textIncludes('已保存连接信息'));

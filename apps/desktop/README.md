@@ -13,7 +13,7 @@ OpenClaw usage is scoped to a single turn. Incomplete measurements remain unknow
 
 ## Switch platform environments
 
-After signing in, enter a name in **本机环境名称** and choose **保存环境**.
+After signing in, open **保存当前环境**, enter a name in **本机环境名称** and choose **保存环境**.
 The desktop saves the confirmed public connection fields under the current
 OS user. Saving an environment does not enable remembered login. The optional
 remembered login uses a separate encrypted record bound to the control plane,
@@ -47,6 +47,23 @@ and deployment management. Finish or clear the command draft and attachments
 before switching. Switching closes the old local subscriptions and leaves
 accepted cloud runs running. To check a pending receipt, return to its project
 and choose the deployment marked **待核对**.
+
+## Send a command and follow the reply
+
+After login, confirm **工作台项目** and **Harness 部署**, enter a task in
+**文本指令** and select **下发指令**. Expand **当前会话** to check the exact
+project and session IDs. **任务能力与额度** opens the requirements, tool grants,
+admission state and budget for the selected deployment.
+
+An accepted submission takes you to its Run. **继续对话** returns to the
+composer for a successful turn when the deployment reports native resume
+support. **返回输入框** makes no promise of native continuity. Neither action
+sends anything. A follow-up appends to the current Session, even if you were
+reading an earlier turn. Check **会话与执行身份** for the actual recovery mode.
+
+Use **任务与审批** for task search, tool approvals and questions, **对比与评测**
+for comparisons and experiments, and **部署与管理** for deployments, team and
+runtime information. **指令** returns to the target selectors.
 
 ## Recover a submission
 

@@ -110,13 +110,15 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   const blocked=new Set(info?.disabled_by_policy ?? []);
   if (!info?.mcp) blocked.add('mcp_tools');
   if (info?.memory_policy !== 'workspace') blocked.add('workspace_memory');
-  const missing=required.filter(key=>{
+  function unavailableCapability(key:RequiredCapability) {
     if (!release || release.stage==='incompatible' || blocked.has(key) || info?.missing.includes(key)) return true;
     if (key==='strong_stop') return !['process_tree','workspace_vm'].includes(release.stop_guarantee)
       || release.features.reliable_stop.status!=='supported';
     return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
-  });
+  }
+  const missing=required.filter(unavailableCapability);
   return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,
+    nativeResume:!unavailableCapability('native_resume'),
     consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
     refresh:()=>{setConsent(undefined);setRefresh(n=>n+1);}};
 }

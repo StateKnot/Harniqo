@@ -93,6 +93,13 @@ export function App() {
   const loginError = login && 'error' in login ? login.error : undefined;
   const signingIn = login?.status === 'signing_in';
   const signingOut = login?.status === 'signing_out';
+  useEffect(() => {
+    if (login?.status === 'signed_in') {
+      const title = document.getElementById('workbench-title');
+      title?.focus({preventScroll:true});
+      window.scrollTo(0,0);
+    }
+  }, [login?.status]);
   const platformLocked = checking || signingIn || !!account || editing || !!confirm;
   const mismatch = !!(selected && platform &&
     (selected.issuer !== platform.issuer || selected.clientId !== platform.clientId));
@@ -232,17 +239,16 @@ export function App() {
     msix: ['Windows · MSIX', 'Windows 安装包 · 在系统设置中卸载'],
   }[installer];
   return (
-    <main data-react-mounted={mounted ? 'true' : 'false'}>
+    <main className={account ? "signed-in" : undefined} data-react-mounted={mounted ? 'true' : 'false'}>
       <header>
         <div className="brand"><span className="brand-mark" aria-hidden="true">H</span><span>Harniqo</span></div>
         <span className="edition">{channel ? channel[0] : '工程版本'}</span>
       </header>
-      {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} />}
       <section className="connection" aria-labelledby="connection-title"
         data-platform-state={checking ? 'checking' : probe ? ('issuer' in probe ? 'discovered'
           : probe.error === 'identity_not_configured' ? 'identity_pending' : 'error') : 'disconnected'}
         data-login-state={login?.status ?? 'idle'}>
-        <h1 id="connection-title">平台连接</h1>
+        <h1 id="connection-title">{account ? '已连接平台' : '平台连接'}</h1>
         {!account && saved.length > 0 && <div className="environment-picker">
           <label htmlFor="saved-environment">本机环境</label>
           <select id="saved-environment" ref={picker} value={selected?.id ?? ''} disabled={platformLocked}
@@ -252,22 +258,24 @@ export function App() {
           </select>
           {selected && <button ref={forgetButton} type="button" disabled={platformLocked} onClick={() => setConfirm('forget')}>移除环境</button>}
         </div>}
-        <form onSubmit={(event) => void checkPlatform(event)} className="probe">
-          <label htmlFor="platform-address">Harniqo 控制面地址（HTTP 或 HTTPS）</label>
-          <div className="probe-controls">
-            <input id="platform-address" name="platform" autoComplete="off" spellCheck={false}
-              placeholder="https://platform.example.com" required maxLength={2048} disabled={platformLocked}
-              value={address} ref={addressField} readOnly={!!selected}
-              onChange={event => { setAddress(event.currentTarget.value); setConnection(undefined); setLogin(undefined); }} />
-            <button type="submit" disabled={platformLocked}>测试连接</button>
+        {!account && <>
+          <form onSubmit={(event) => void checkPlatform(event)} className="probe">
+            <label htmlFor="platform-address">Harniqo 控制面地址（HTTP 或 HTTPS）</label>
+            <div className="probe-controls">
+              <input id="platform-address" name="platform" autoComplete="off" spellCheck={false}
+                placeholder="https://platform.example.com" required maxLength={2048} disabled={platformLocked}
+                value={address} ref={addressField} readOnly={!!selected}
+                onChange={event => { setAddress(event.currentTarget.value); setConnection(undefined); setLogin(undefined); }} />
+              <button type="submit" disabled={platformLocked}>测试连接</button>
+            </div>
+          </form>
+          <div className="probe-result" aria-live="polite" aria-atomic="true">
+            {checking ? '正在检查平台…' : probe && ('issuer' in probe
+              ? <p>已读取平台身份配置。{!probe.requiresIdentityConfirmation && <>登录服务为 <bdi>{probe.issuer}</bdi>。</>}</p>
+              : <p className={probe.error === 'identity_not_configured' ? undefined : 'probe-error'}
+                data-probe-error={probe.error}>{probeErrors[probe.error]}</p>)}
           </div>
-        </form>
-        <div className="probe-result" aria-live="polite" aria-atomic="true">
-          {checking ? '正在检查平台…' : probe && ('issuer' in probe
-            ? <p>已读取平台身份配置。{!probe.requiresIdentityConfirmation && <>登录服务为 <bdi>{probe.issuer}</bdi>。</>}</p>
-            : <p className={probe.error === 'identity_not_configured' ? undefined : 'probe-error'}
-              data-probe-error={probe.error}>{probeErrors[probe.error]}</p>)}
-        </div>
+        </>}
         {mismatch && <p role="alert" className="probe-error">身份服务或客户端 ID 与已保存的环境不同，已停止登录。请核对平台配置。</p>}
         {platform && !mismatch && <div className="platform-login">
           {!account && <form id="platform-login" onSubmit={(event) => void signIn(event)}>
@@ -303,15 +311,17 @@ export function App() {
             {loginError && <p className="probe-error" data-login-error={loginError}>{loginErrors[loginError]}</p>}
           </div>
           {signingIn && <button type="button" onClick={() => void cancelSignIn()}>取消登录</button>}
-          {account && <form className="environment-picker" onSubmit={event => {
-            event.preventDefault();
-            void editEnvironment('save', String(new FormData(event.currentTarget).get('name') ?? '').trim());
-          }}>
-            <label htmlFor="environment-name">本机环境名称</label>
-            <input id="environment-name" name="name" required maxLength={64} defaultValue={selected?.name}
-              disabled={editing || signingOut || !!confirm} autoComplete="off" placeholder="例如 研发团队"/>
-            <button type="submit" disabled={editing || signingOut || !!confirm}>保存环境</button>
-          </form>}
+          {account && <details className="environment-save"><summary>保存当前环境</summary>
+            <form className="environment-picker" onSubmit={event => {
+              event.preventDefault();
+              void editEnvironment('save', String(new FormData(event.currentTarget).get('name') ?? '').trim());
+            }}>
+              <label htmlFor="environment-name">本机环境名称</label>
+              <input id="environment-name" name="name" required maxLength={64} defaultValue={selected?.name}
+                disabled={editing || signingOut || !!confirm} autoComplete="off" placeholder="例如 研发团队"/>
+              <button type="submit" disabled={editing || signingOut || !!confirm}>保存环境</button>
+            </form>
+          </details>}
           {account && <p id="organization-help">每个环境连接一个组织。切换组织时，请选择对应的环境或输入该组织的平台地址。</p>}
           {account && <button aria-describedby="organization-help" ref={switchButton} type="button" disabled={signingOut || editing || !!confirm} onClick={() => setConfirm('leave')}>切换环境</button>}
           {account && <button id="platform-sign-out" type="button" disabled={signingOut || editing || !!confirm} onClick={() => void signOut()}>
@@ -333,6 +343,7 @@ export function App() {
       </section>
       {login?.status === 'signed_in' && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
       <section className="build" aria-labelledby="build-title">
+        {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} />}
         <div className="section-heading"><h2 id="build-title">关于此构建</h2><span>来自当前应用的真实信息</span></div>
         <div aria-live="polite">
           {failed ? <div role="alert" className="error">无法读取桌面运行信息。<button onClick={() => void readRuntime()}>重试</button></div> : runtime ? <>
