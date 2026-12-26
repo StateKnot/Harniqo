@@ -1718,7 +1718,7 @@ async function taskReconnect() {
   let directory:'online'|'offline'|'denied'='online';
   let finished=false, detailOffline=false, reads=0, stops=0;
   const background=crypto.randomUUID();
-  let completed=false;
+  let completed=false, stopping=false;
   const extra:Partial<DesktopInterface>={
     listHarnessDeployments:async()=>directory==='online'?{ok:true,deployments:[]}:
       {ok:false,error:directory==='offline'?'business_unavailable':'access_denied'},
@@ -1726,16 +1726,16 @@ async function taskReconnect() {
     listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
     listTasks:async(filter,query,after)=>{
       const searched=filter==='all' && query==='核对报表';
-      const backgroundTask={...task,id:background,state:completed?'succeeded' as const:'running' as const,
-        revision:completed?6:5,promptPreview:'汇总完成情况'};
+      const backgroundTask={...task,id:background,state:completed?'succeeded' as const:stopping?'stopping' as const:'running' as const,
+        revision:completed?7:stopping?6:5,promptPreview:'汇总完成情况'};
       const items=filter==='active' && !completed ? [backgroundTask] :
         filter==='all' && query===background ? [backgroundTask] : searched ? [after===cursor ? {...task,state:finished?'cancelled' as const:'running' as const,revision:finished?4:3}
         : {...task,id:sessionId,state:'succeeded' as const,revision:2,promptPreview:'核对报表第一页'}] : [];
       return {ok:true,items,notificationsAvailable:false,nextCursor:searched&&!after?cursor:null,unreadCount:0};
     },
     readHarnessRun:async runId=>{
-      if(runId===background) return {ok:true,run:{id:background,deploymentId,revision:completed?6:5,
-        state:completed?'succeeded':'running',...(completed?{reply:'汇总已完成'}:{message:'正在汇总'})}};
+      if(runId===background) return {ok:true,run:{id:background,deploymentId,revision:completed?7:stopping?6:5,
+        state:completed?'succeeded':stopping?'stopping':'running',...(completed?{reply:'汇总已完成'}:{message:'正在汇总'})}};
       if(runId!==id) throw Error('wrong restored task');
       reads++;
       if(detailOffline) return {ok:false,error:'business_unavailable'};
@@ -1744,6 +1744,7 @@ async function taskReconnect() {
     },
     stopHarnessRun:async runId=>{
       stops++;
+      if (runId===background) return {ok:false,error:'business_unavailable'};
       return {ok:true,receipt:{runId,commandId:crypto.randomUUID(),state:'stopping',stopConfirmed:false}};
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
@@ -1789,12 +1790,21 @@ async function taskReconnect() {
   filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('active task',()=>textIncludes('汇总完成情况'));
   root.querySelector<HTMLButtonElement>('[aria-label="跨会话任务"] button')!.click();
-  await until('selected active task',()=>textIncludes('正在汇总'));
+  await until('selected active task',()=>textIncludes('正在汇总') && enabled('取消运行'));
+  click('取消运行');
+  await until('lost stop receipt',()=>enabled('重新确认取消'));
+  stopping=true;
+  click('刷新详情');
+  await until('persisted stop observed',()=>textIncludes('正在等待执行端确认停止'));
+  if (textIncludes('尚未确认服务器是否受理取消') || enabled('重新确认取消') || enabled('取消运行'))
+    throw Error('persisted stop still offers duplicate cancellation');
   completed=true;
   click('刷新任务');
   await until('locate task that left the active filter',()=>enabled('查找原任务') && !textIncludes('正在汇总') && !enabled('取消运行'));
   click('查找原任务');
   await until('recover exact result by id',()=>search()?.value===background && textIncludes('汇总已完成'));
+  if (textIncludes('正在等待执行端确认停止') || enabled('重新确认取消') || textIncludes('已取消'))
+    throw Error('natural completion shown as cancellation');
   directory='denied';
   click('刷新部署');
   await until('project denied',()=>textIncludes('当前账号无权') && !search());
@@ -1803,7 +1813,7 @@ async function taskReconnect() {
   await until('new grant starts with no task navigation',()=>enabled('查看全部会话任务'));
   click('查看全部会话任务');
   await until('new grant has no search or old detail',()=>search()?.value==='' && !textIncludes('执行端确认取消报表'));
-  if(stops!==1) throw Error('replayed stop');
+  if(Number(stops)!==2) throw Error('replayed stop');
   tree.unmount();
 }
 

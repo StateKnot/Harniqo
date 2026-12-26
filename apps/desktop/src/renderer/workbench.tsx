@@ -687,9 +687,13 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     const target = inTask && directory.status==='loaded' ? directory.deployments.find(item=>item.id===run.deploymentId) : deployment;
     const allowed = task?.sharedBy ? task.mayStop : task?.mayStop ?? (target?.canStop && target.id===run.deploymentId);
     if (!allowed || isTerminal(run.state)) return null;
+    // A persisted stop supersedes any pending, lost or late command receipt.
+    if (run.state === 'stopping') return <div className="workbench-notice">
+      <p role="status">已请求取消，正在等待执行端确认停止。</p>
+    </div>;
     const stop = stops[run.id];
     const canStop = !!run.revision
-      && run.state !== 'stopping' && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
+      && stop?.status !== 'sending' && stop?.status !== 'unconfirmed'
       && stop?.status !== 'accepted'
       && !(stop?.status === 'rejected' && stop.error === 'stop_revision_changed' && stop.command.revision === run.revision);
     return <div className="workbench-notice">
@@ -705,7 +709,6 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <button type="button" onClick={() => void requestStop(stop.command)}>重新确认取消</button>
       </>}
       {stop?.status === 'rejected' && <p role="alert">{errorMessage(stop.error)}</p>}
-      {run.state === 'stopping' && stop?.status !== 'accepted' && <p role="status">已请求取消，正在等待执行端确认停止。</p>}
     </div>;
   }
 
