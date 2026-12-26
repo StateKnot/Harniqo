@@ -1,0 +1,73 @@
+{
+  "task": "M8-02",
+  "cases": [
+    "D06"
+  ],
+  "related": [
+    "M5-03",
+    "M5-04",
+    "M5-06",
+    "AC-25"
+  ],
+  "source": "0520985f920161397c68b98a7d0106231b94e719",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64、Node 24.22.1、PostgreSQL 17.11 临时库、HTTPS 控制面、JWT 测试账号、独立桌面主进程。受控模型网关，失败候选用量由测试写入。Electron 窗口使用独立受控响应。",
+  "before": "任务结束时清空活动执行编号。重开后，失败候选的进度缺少执行编号，原始运行、产物、指标与导出仍有编号，客户端无法把这条用量列入候选概览。",
+  "change": "迁移 134 让结束的对比候选保留其执行尝试编号。未分配时为空，不修改运行状态、租约或历史数据，保留项目读权限检查。",
+  "checks": [
+    "路由与监控 2 项通过。进度、原始运行、产物、指标、导出属于同一失败尝试。核对部分回复摘要、文件摘要、实际导出的 JSON、权限撤销和分配前取消。受控三候选中完成的 OpenClaw 运行与执行进度编号相同。",
+    "Electron 回归初次选择到配置快照，已将选择范围收紧到执行区。复验失败和成功候选的同名文件保存请求分别指向原运行，错误、部分回复、已知输入用量和未知输出用量分开显示。Vite 提示部分产物超过 500 kB。",
+    "控制面与桌面类型检查、源码清单核对通过。未获发行批准。"
+  ],
+  "controlled_results": [
+    {
+      "scope": "D06 failed comparison",
+      "attemptMatched": true,
+      "artifactCount": 1,
+      "inputTokens": 100,
+      "outputTokens": 25
+    },
+    {
+      "scope": "M5-06 desktop comparison",
+      "states": [
+        "cancelled",
+        "failed"
+      ],
+      "choices": 3,
+      "notes": 1,
+      "choiceReplay": true,
+      "artifacts": 1,
+      "toolStarts": 25,
+      "modelCost": "unknown",
+      "metricsMatch": true
+    },
+    {
+      "scope": "M5-02 concurrent comparison",
+      "workspaces": 3,
+      "sharedInput": true,
+      "controlledTerminals": [
+        "octop",
+        "opencode"
+      ],
+      "worker": "openclaw",
+      "sends": 1,
+      "outputRetained": true,
+      "replay": true
+    }
+  ],
+  "remaining": [
+    "指定服务器局域网连接及转发握手均超时，未部署迁移 134。",
+    "四种原生安装组合、三类真实任务、至少三个正式 Harness、真实模型与费用对账、实际跨端保存待验。"
+  ],
+  "private_report_sha256": {
+    "m802-comparison-db-red.log": "f7c0c6bbed3c2827c70684aef037607c4661c3e110fb911d75dc2d7482a10a9d",
+    "m802-comparison-db.log": "c85701b40babc28a4686e343c4e7bde5da8eda211204f066b3f77d73c0ebbbbf",
+    "m802-comparison-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-comparison-ui.log": "d6479ed0db715d2b4a004df87aa4832bc9648f85f520f369cfd2d2c667a21f48",
+    "m802-comparison-ui-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-comparison-both.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-comparison-ui-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-comparison-source.log": "d396a7b4471630629b108597e7a9feae96170920692480a6744ba874f07f68a5"
+  }
+}
