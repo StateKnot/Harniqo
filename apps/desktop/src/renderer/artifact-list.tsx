@@ -46,6 +46,7 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs, onAccess
     discard.current = onAccessLost;
     return () => { discard.current = undefined; };
   }, [onAccessLost]);
+  const heading=useRef<HTMLHeadingElement>(null);
   const title=inputs?'输入附件':'运行产物';
   const [artifacts, setArtifacts] = useState<RunFile[]>();
   const [origin, setOrigin] = useState<RunFile[]>();
@@ -100,6 +101,9 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs, onAccess
     setIssue(error);
     if (['access_denied', 'sign_in_required', 'history_not_found', 'invalid_workbench_response',
       'files_unavailable', 'download_integrity_failed', 'download_unavailable'].includes(error)) {
+      // Return to the file list only if the removed row still owns focus.
+      const row=document.activeElement?.closest('li');
+      if(row && heading.current?.closest('section')?.contains(row)) heading.current.focus();
       setCurrent(undefined);
       setPrevious(undefined);
       setOrigin(undefined);
@@ -135,7 +139,7 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs, onAccess
   const removed = otherRun && artifacts ? origin?.filter(a => !artifacts.some(f => f.name === a.name)) : undefined;
   return <section className="workbench-artifacts" aria-label={title}>
     <div className="workbench-heading">
-      <h4>{title}{artifacts && ' · ' + artifacts.length}</h4>
+      <h4 ref={heading} tabIndex={-1}>{title}{artifacts && ' · ' + artifacts.length}</h4>
       <button type="button" disabled={!!busy} onClick={() => setAttempt(value => value + 1)}>{inputs?'刷新附件':'刷新产物'}</button>
     </div>
     {baseline && <div className="artifact-buttons">
@@ -164,7 +168,8 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs, onAccess
               if (shown) { setCurrent(undefined); setPrevious(undefined); }
               else void load(file,1,false);
             }}>{shown ? '关闭预览' : '预览'}</button> : <span>此格式或大小仅支持保存</span>}
-            <button type="button" disabled={!!busy} onClick={() => void save(file)}>保存文件</button>
+            <button type="button" aria-disabled={!!busy} aria-label={'保存文件 · '+file.name}
+              onClick={() => void save(file)}>保存文件</button>
             {pin && file.id !== base?.id && <button type="button" disabled={!!busy} onClick={() => pin({projectId,runId,id:file.id,sha256:file.sha256})}>设为基准</button>}
             {shown && base && base.id !== file.id && supported(base) && !previous &&
               <button type="button" disabled={!!busy} onClick={() => void load(base,1,true)}>与基准对比</button>}

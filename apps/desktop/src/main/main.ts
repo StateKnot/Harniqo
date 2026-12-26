@@ -68,9 +68,16 @@ function finishSmoke(error?: Error, receipt?: object): void {
 }
 
 async function configureAssets(): Promise<void> {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin'
-    ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]
-    : [{ label: '文件', submenu: [{ role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    process.platform === 'darwin' ? { role: 'appMenu' } : { label: '文件', submenu: [{ role: 'quit' }] },
+    { role: 'editMenu' },
+    { label: '显示', submenu: [
+      { role: 'zoomIn', label: '放大' },
+      { role: 'zoomOut', label: '缩小' },
+      { role: 'resetZoom', label: '恢复原始大小' },
+    ] },
+    { role: 'windowMenu' },
+  ]));
   const root = path.join(app.getAppPath(), 'dist');
   const {updatePolicy, ...build} = JSON.parse(await readFile(path.join(root, 'build-info.json'), 'utf8')) as BuildInfo & {updatePolicy?: UpdatePolicy};
   if (build.appId !== 'org.harniqo.desktop' || build.appName !== 'Harniqo' || build.version !== app.getVersion() || !/^[a-f0-9]{40}$/.test(build.sourceCommit) || typeof build.sourceDirty !== 'boolean' || !/^[a-f0-9]{64}$/.test(build.sourceInputHash)) throw new Error('INVALID_BUILD_IDENTITY');

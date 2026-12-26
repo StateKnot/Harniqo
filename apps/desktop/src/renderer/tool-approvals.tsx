@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useProjectInteractions } from './project-interactions';
 import type { ToolApproval } from '../shared/interface';
 import { useInboxPages } from './pending-navigation';
@@ -46,9 +46,11 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
     return () => window.clearInterval(timer);
   }, [items]);
 
+  const heading=useRef<HTMLHeadingElement>(null);
   async function decide(item: ToolApproval, decision: 'allow' | 'deny') {
     if (busy.current || Date.parse(item.expiresAt) <= Date.now()) return;
     busy.current = true;
+    heading.current?.focus();
     setSending(true);
     setConflict(undefined);
     uncertain.current = undefined;
@@ -79,7 +81,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
   const resolved = conflict && items.find(a => a.id === conflict.id && a.digest === conflict.digest
     && a.attemptId === conflict.attemptId && a.delivery !== 'waiting' && a.delivery !== 'invalidated');
   return <section className="tool-approvals" aria-label="工具审批">
-    <div className="workbench-heading"><h3>工具审批</h3>
+    <div className="workbench-heading"><h3 ref={heading} tabIndex={-1}>工具审批</h3>
       <button type="button" disabled={sending} onClick={pages.reload}>刷新审批</button></div>
     {issue && <p role="alert">暂时无法读取工具审批，将自动重试。</p>}
     {notice && <p role="status">{resolved?.decision

@@ -1,5 +1,5 @@
 import {useReportRemoved} from './report-removal';
-import {Fragment,useEffect,useRef,useState} from 'react';
+import {Fragment,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
@@ -198,6 +198,18 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   }):matching;
   const candidateName=(i:number)=>plan.candidates[i-1]?.pin?.name??'候选 '+i;
   const move=(n:number)=>{page(n);expand(0);};
+  // Native pagination buttons lose focus when disabled at either boundary.
+  // Filtering also changes the offset and must leave the active input alone.
+  const firstTrial=useRef<HTMLButtonElement>(null);
+  const focusResult=useRef(false);
+  function turnPage(n:number) {
+    focusResult.current=n===0||n+20>=visible.length;
+    move(n);
+  }
+  useLayoutEffect(()=>{
+    if(focusResult.current) firstTrial.current?.focus();
+    focusResult.current=false;
+  },[offset]);
   const showMixed=(index:number,field:'mixedFirst'|'mixedFinal')=>{
     choose(index);select(field);search('');move(0);
     filters.current?.focus();
@@ -243,10 +255,10 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
       </select></label>
       <label>试验序号或完整 ID<input type="search" maxLength={80} value={query} placeholder="试验、运行、尝试或评分"
         onChange={e=>{search(e.target.value);move(0);}}/></label>
-      {(candidate!==0||filter!=='all'||query)&&<button type="button" onClick={()=>{choose(0);select('all');search('');move(0);}}>清除报告筛选</button>}
-      <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页结果</button>
-      <span>共 {visible.length} 项{visible.length>0&&' · 第 '+(offset/20+1)+' 页'}</span>
-      <button type="button" disabled={offset+20>=visible.length} onClick={()=>move(offset+20)}>下一页结果</button>
+      {(candidate!==0||filter!=='all'||query)&&<button type="button" onClick={()=>{choose(0);select('all');search('');move(0);filters.current?.focus();}}>清除报告筛选</button>}
+      <button type="button" disabled={!offset} onClick={()=>turnPage(offset-20)}>上一页结果</button>
+      <span role="status" aria-atomic="true">共 {visible.length} 项{visible.length>0&&' · 第 '+(offset/20+1)+' 页'}</span>
+      <button type="button" disabled={offset+20>=visible.length} onClick={()=>turnPage(offset+20)}>下一页结果</button>
     </div>
     {mixed&&<p role="status">{filter==='mixedFirst'?'首次':'最终'}结果有分歧的任务与候选共 {mixed.size} 组。组内同时有通过和未通过的有效主评分。未获有效评分的重复试验一并列出，仅供追溯。</p>}
     {filter==='judgeError'&&<p role="status">附加模型评审异常单独列出，主评分保持原判定。</p>}
@@ -265,8 +277,8 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     })}</div>
     <p>资源启动含未下发重试的等待，执行已扣除人工等待。并行评分按起止跨度计时。运行中耗时截至报告时间。</p>
     <table aria-label="报告试验明细"><thead><tr><th>试验</th><th>任务 / 候选 / 重复</th><th>首次</th><th>最终</th><th>交付</th></tr></thead>
-    {visible.slice(offset,offset+20).map(r=><tbody key={r.trial_id}>
-      <tr><td><button type="button" aria-expanded={expanded===r.ordinal}
+    {visible.slice(offset,offset+20).map((r,index)=><tbody key={r.trial_id}>
+      <tr><td><button type="button" ref={index===0?firstTrial:undefined} aria-expanded={expanded===r.ordinal}
         onClick={()=>expand(expanded===r.ordinal?0:r.ordinal)}>{expanded===r.ordinal?'收起':'查看'}试验 {r.ordinal}</button></td>
         <td>{plan.tasks[r.task-1]!.id??r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
         <td>{labels[r.first]}</td><td>{labels[r.final]}
@@ -286,9 +298,11 @@ export function ReportPanel(opts:Props) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const {plan,projectId,errorMessage,denied}=opts;
+  const opener=useRef<HTMLButtonElement>(null);
   const removed=useReportRemoved('experiment',plan.draft.experiment_id);
   if(removed) return <p role="status">实验报告已清理。执行记录与费用仍可查看。</p>;
   async function load() {
+    if(busy) return;
     setBusy(true);setError('');setReport(undefined);
     try {
       const result=await window.harniqo.experiment({action:'report',id:plan.draft.experiment_id,projectId});
@@ -302,8 +316,8 @@ export function ReportPanel(opts:Props) {
   }
   return <section className="experiment-usage experiment-report">
     <div className="actions">
-      <button type="button" disabled={busy} onClick={()=>void load()}>{report?'刷新实验报告':'查看实验报告'}</button>
-      {report&&<button type="button" onClick={()=>setReport(undefined)}>收起实验报告</button>}
+      <button type="button" ref={opener} aria-disabled={busy} onClick={()=>void load()}>{report?'刷新实验报告':'查看实验报告'}</button>
+      {report&&<button type="button" onClick={()=>{setReport(undefined);opener.current?.focus();}}>收起实验报告</button>}
     </div>
     {busy&&<p role="status">正在核对评分与交付文件…</p>}
     {error&&<p role="alert">{error}</p>}

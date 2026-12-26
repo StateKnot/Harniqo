@@ -1510,10 +1510,13 @@ async function approveOutputs() {
   if (!document.activeElement?.matches('article') || !document.activeElement.textContent.includes('仅允许本次写入')) {
     throw Error('pending navigation did not focus the current approval');
   }
+  const denyButton=Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='拒绝')!;
+  denyButton.focus();
   click('拒绝');
   await until('conflicting decision visible', () => textIncludes('本次提交未生效，已有决定为「允许一次」')
     && textIncludes(member) && textIncludes('仅允许本次写入'));
   const previousInbox = root.querySelector('[aria-label="工具审批"]')!;
+  if(document.activeElement!==previousInbox.querySelector('h3')) throw Error('approval decision lost keyboard focus');
   click('仅允许本次写入');
   await until('approval in flight', () => textIncludes('正在提交决定') && decisions.join() === 'deny,allow');
   click('刷新部署');
@@ -1605,9 +1608,11 @@ async function answerInputs() {
   if (enabled('提交回答')) throw Error('empty response allowed');
   fill('回答内容','分析结果');
   await until('answer enabled', () => enabled('提交回答'));
+  Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='提交回答')!.focus();
   click('提交回答');
   await until('answer pending', () => count() === 1 && textIncludes('正在提交回答'));
   const previousInbox = root.querySelector('[aria-label="运行提问"]');
+  if(document.activeElement!==previousInbox?.querySelector('h3')) throw Error('answer lost keyboard focus');
   click('刷新部署');
   await until('in-flight submission survives deployment refresh', () => !!previousInbox && !previousInbox.isConnected
     && textIncludes('正在提交回答') && !enabled('提交回答'));
@@ -1738,14 +1743,20 @@ async function compareArtifacts() {
   click('与基准对比');
   await until('line diff',()=>textIncludes('− 1  旧文本') && textIncludes('+ 1  '+active));
   if (requests.join()!==[after.id,before.id].join()) throw Error('wrong comparison');
+  const saveButton=()=>Array.from(root.querySelectorAll<HTMLButtonElement>('.workbench-artifacts li button'))
+    .find(b=>b.textContent==='保存文件')!;
+  saveButton().focus();
   click('保存文件');
   await until('save complete',()=>saved && textIncludes('文件已通过校验并保存'));
   const savedRow = root.querySelector('.workbench-artifacts li [role="status"]')?.closest('li');
+  if(document.activeElement!==saveButton()||!saveButton().getAttribute('aria-label')?.includes(after.name)) throw Error('save focus or file name lost');
   if (!savedRow?.textContent.includes(after.name) || savedRow.textContent.includes(companion.name)) throw Error('unscoped save receipt');
   for (const error of ['invalid_workbench_response','files_unavailable','download_unavailable'] as const) {
     saveError = error;
+    saveButton().focus();
     click('保存文件');
     await until('save failed ' + error, () => textIncludes(error));
+    if(document.activeElement!==root.querySelector('.workbench-artifacts h4')) throw Error('removed file lost focus');
     if (textIncludes(active) || textIncludes('旧文本') || textIncludes('文件已通过校验并保存') || textIncludes(after.sha256))
       throw Error('stale comparison after ' + error);
     saveError = undefined;
@@ -3019,6 +3030,8 @@ async function configureDatasets() {
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false;
+  let reportRequests=0;
+  let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
   let execution=executionFixture(experiment.manifest,'planned',0);
   const controlPosts:string[]=[];
@@ -3100,6 +3113,10 @@ async function configureDatasets() {
             (action.ordinal===1 && action.runId===report.progress.items[0]!.run_id))};
       }
       if(action.action==='report') {
+        if(++reportRequests===1) {
+          await new Promise<void>(resolve=>{interruptReport=resolve;});
+          throw Error('report offline');
+        }
         const report=reportFixture(experiment.manifest);
         report.progress.items[0]!.judge={id:crypto.randomUUID(),state:'failed',reason:'rubric_mismatch',checks:[true,false]};
         report.summary.conflicts=1;
@@ -3427,7 +3444,17 @@ async function configureDatasets() {
   await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
     &&textIncludes('评分已结算 1 项 · 0.03 USD')&&!textIncludes('更正前 0.08 USD')&&!textIncludes('更正前 0.75 USD'));
   click('收起费用');
-  click('查看实验报告');
+  const reportButton=(name:string)=>Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button'))
+    .find(b=>b.textContent===name)!;
+  const opener=reportButton('查看实验报告');
+  opener.focus();
+  opener.click();
+  await until('report loading',()=>textIncludes('正在核对评分与交付文件'));
+  opener.click();
+  interruptReport();
+  await until('report retry',()=>textIncludes('报告读取失败，请重试。'));
+  if(document.activeElement!==opener || reportRequests!==1) throw Error('report retry lost keyboard focus or repeated load');
+  opener.click();
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
@@ -3513,6 +3540,12 @@ async function configureDatasets() {
   await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
   click('下一页结果');
   await until('report page',()=>textIncludes('第 2 页'));
+  const nextPage=reportButton('下一页结果');
+  nextPage.focus();
+  nextPage.click();
+  await until('last report page',()=>nextPage.disabled && textIncludes('第 3 页'));
+  if(!document.activeElement?.matches('table[aria-label="报告试验明细"] tbody button')) throw Error('report end lost keyboard focus');
+  if(!root.querySelector('.experiment-report .actions span[role="status"]')?.textContent?.includes('第 3 页')) throw Error('report page not announced');
   const locate=(value:string)=>{
     const box=root.querySelector<HTMLInputElement>('.experiment-report input[type="search"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(box,value);
@@ -3522,7 +3555,9 @@ async function configureDatasets() {
   await until('last planned trial resets paging',()=>enabled('查看试验 180') && !enabled('查看试验 179') && textIncludes('共 1 项 · 第 1 页'));
   locate('1');
   await until('candidate and result filters still apply',()=>textIncludes('当前筛选范围内未找到匹配的试验'));
+  reportButton('清除报告筛选').focus();
   click('清除报告筛选');
+  await until('clear returns to filter',()=>document.activeElement===resultFilter);
   locate(' '+experiment.manifest.candidates[0]!.session_id.toUpperCase()+' ');
   await until('find by retry Attempt',()=>enabled('查看试验 1')&&!enabled('查看试验 2'));
   withRepetitions=true;
@@ -3539,7 +3574,9 @@ async function configureDatasets() {
   locate(failedJudge);
   await until('judge failure scoped to its primary result',()=>enabled('查看试验 2')&&!enabled('查看试验 1')
     && textIncludes('附加模型评审异常单独列出')&&textIncludes('任务未通过'));
+  reportButton('收起实验报告').focus();
   click('收起实验报告');
+  await until('collapse returns to report button',()=>document.activeElement===opener);
   withRepetitions=false;
   click('预检固定版本重跑');
   await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&

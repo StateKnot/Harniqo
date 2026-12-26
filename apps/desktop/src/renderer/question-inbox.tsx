@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useProjectInteractions, type AnswerDraft } from './project-interactions';
 import type { WorkQuestion } from '../shared/interface';
 import { useInboxPages } from './pending-navigation';
@@ -52,9 +52,11 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     return () => window.clearInterval(timer);
   }, [items]);
 
+  const heading=useRef<HTMLHeadingElement>(null);
   async function submit(item: WorkQuestion, draft: AnswerDraft) {
     if (busy.current || !draft.key || Date.parse(item.expiresAt) <= Date.now()) return;
     busy.current = true;
+    heading.current?.focus();
     setSending(true);
     uncertain.current = undefined;
     setNotice('正在提交回答…');
@@ -94,7 +96,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
   if (!items.length && !waiting && !issue && !notice && !pages.cursor) return null;
   if (search && !sending) return null;
   return <section className="tool-approvals" aria-label="运行提问">
-    <div className="workbench-heading"><h3>运行提问</h3>
+    <div className="workbench-heading"><h3 ref={heading} tabIndex={-1}>运行提问</h3>
       <button type="button" disabled={sending} onClick={pages.reload}>刷新问题</button></div>
     {issue && <p role="alert">暂时无法读取问题，将自动重试。</p>}
     {notice && <p role="status">{notice}</p>}

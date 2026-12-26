@@ -37,7 +37,7 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .probe input:focus-visible, .identity-inputs input:focus-visible, .workbench select:focus-visible, .workbench textarea:focus-visible { outline: 2px solid #246e62; outline-offset: 2px; }
 .probe button, .platform-login button, .workbench button { margin: 0; padding: 10px 14px; white-space: nowrap; }
 .probe button, .platform-login button[type="submit"], .workbench button[type="submit"] { background: #1f3b37; color: #fff; }
-.probe button:disabled, .platform-login button:disabled, .workbench button:disabled { opacity: .6; cursor: not-allowed; }
+.probe button:disabled, .platform-login button:disabled, .workbench button:disabled, .workbench button[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
 .probe-result { min-height: 24px; margin-top: 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .probe-result p { margin: 0; }
 .probe-error { color: #8b3026; }
