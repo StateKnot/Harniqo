@@ -36,7 +36,9 @@ function Impact({data}:{data:DispositionImpact}) {
   </>;
 }
 
-export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:string,action:Operation)=>void}) {
+export function TaskDisposition({runId,changed,onAccessLost}:{
+  runId:string;changed:(notice:string,action:Operation)=>void;onAccessLost:(error:string)=>void;
+}) {
   const [preview,setPreview]=useState<Preview>();
   const [notice,setNotice]=useState('');
   const [deleting,setDeleting]=useState<Operation>();
@@ -46,6 +48,13 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
   const lock=useRef(false);
   const data=preview?.impact;
   const blocked=data&&!!(data.active_runs||data.uncertain_runs||data.pending_writers);
+  function discardIfRevoked(error:string) {
+    if(!['access_denied','sign_in_required','history_not_found'].includes(error)) return false;
+    setRetry(undefined);
+    setPreview(undefined);
+    onAccessLost(error);
+    return true;
+  }
   async function submit(id:string,body:DispositionCommand) {
     if(lock.current) return;
     lock.current=true;
@@ -57,6 +66,7 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     lock.current=false;
     setBusy(false);
     if(!result.ok) {
+      if(discardIfRevoked(result.error)) return;
       if(body.action!=='preview'&&['business_unavailable','invalid_workbench_response'].includes(result.error)) {
         setRetry(body.action);
         setNotice('回执尚未确认，可使用原请求重试。');
@@ -65,7 +75,7 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
       setRetry(undefined);
       setPreview(undefined);
       setNotice(result.error==='disposition_changed'?'任务或策略已变化，请重新预览。':
-        result.error==='access_denied'?'无权查看任务或管理保留策略。':'暂时无法读取或更新任务数据，请重新预览。');
+        '暂时无法读取或更新任务数据，请重新预览。');
       return;
     }
     setRetry(undefined);
@@ -99,10 +109,11 @@ export function TaskDisposition({runId,changed}:{runId:string;changed:(notice:st
     lock.current=false;
     setBusy(false);
     setExporting(false);
+    if(!result.ok&&discardIfRevoked(result.error)) return;
     if(result.ok) {
       setNotice(result.saved?'数据包已保存。'+(result.prunedRuns?'其中 '+result.prunedRuns+' 条任务的早期轨迹已裁剪。':'')+
         '文件 SHA-256 '+result.sha256:'已取消保存。');
-    } else if(['access_denied','sign_in_required','disposition_changed','history_not_found'].includes(result.error)) {
+    } else if(result.error==='disposition_changed') {
       setPreview(undefined);
       setNotice('权限或数据范围已变化，未保存文件。请重新预览。');
     } else setNotice(result.error==='download_integrity_failed'?'数据包校验失败，未保存文件。':

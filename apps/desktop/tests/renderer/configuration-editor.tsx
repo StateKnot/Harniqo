@@ -1729,6 +1729,8 @@ async function taskCenter() {
       exportsRequested++;
       if(exportsRequested===1) return {ok:true,saved:false};
       if(exportsRequested===2) return {ok:true,saved:true,prunedRuns:1,sha256:'f'.repeat(64)};
+      if(exportsRequested===3) return {ok:false,error:'disposition_changed'};
+      offline=true;
       return {ok:false,error:'access_denied'};
     },
     taskDisposition:async(id,key,body)=>{
@@ -1886,7 +1888,17 @@ async function taskCenter() {
   click('导出会话数据包');
   await until('archive integrity feedback',()=>textIncludes('早期轨迹已裁剪')&&textIncludes('f'.repeat(64)));
   click('导出会话数据包');
-  await until('revoked preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
+  await until('changed preview cleared',()=>textIncludes('权限或数据范围已变化')&&!textIncludes('导出会话数据包'));
+  click('会话数据 · 导出、归档与清理');
+  await until('fresh export preview',()=>textIncludes('导出会话数据包'));
+  click('导出会话数据包');
+  await until('revocation during export drops task page even offline',()=>textIncludes('连接中断')
+    && !textIncludes('旧会话真实结果字段') && !textIncludes('旧会话任务') && !textIncludes('导出会话数据包'));
+  offline=false;
+  click('重新连接任务中心');
+  await until('list after restored grant',()=>textIncludes('旧会话任务'));
+  choose('旧会话任务');
+  await until('reopen after restored grant',()=>textIncludes('旧会话真实结果字段'));
   click('任务数据 · 导出、归档与清理');
   await until('report action',()=>textIncludes('清理到期报告…'));
   click('清理到期报告…');

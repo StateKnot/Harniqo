@@ -3162,7 +3162,7 @@ export class DesktopWorkbench {
   }
 
   exportTaskData(runId:unknown,key:unknown,picker:(name:string)=>Promise<string|undefined>) {
-    return this.result<{saved:false}|{saved:true;sha256:string;prunedRuns:number}>(async()=>{
+    return this.taskResult<{saved:false}|{saved:true;sha256:string;prunedRuns:number}>(runId,async()=>{
       if(typeof runId!=='string'||!uuid.test(runId)||typeof key!=='string'||!uuid.test(key))
         throw new WorkbenchError('invalid_workbench_input');
       const preview=this.dispositionPreviews.get(runId);
@@ -3181,22 +3181,27 @@ export class DesktopWorkbench {
       try {
         check();
         const id=impact.scope==='run'?runId:impact.session_id;
-        const destination=await picker('harniqo-'+impact.scope+'-'+id+'.tar');
-        if(!destination) return {saved:false};
-        check();
-        const saved=await saveTaskArchive(destination,impact,()=>this.response(path+'/export',200,{
-          method:'POST',headers:{...headers,accept:'application/x-tar'},
-          body:JSON.stringify({scope:impact.scope,confirmation:impact.confirmation})
-        },undefined,30*60_000),this.signal.signal,async()=>{
+        const recheck=async()=>{
           check();
           const final=await this.request(path+'/disposition',200,{method:'POST',headers,
             body:JSON.stringify({scope:impact.scope,action:'preview',confirmation:null})});
           check();
           if(!validDispositionImpact(final)||!isDeepStrictEqual(impact,final)) throw new WorkbenchError('disposition_changed');
-        });
+        };
+        const destination=await picker('harniqo-'+impact.scope+'-'+id+'.tar');
+        if(!destination) {
+          // Cancellation leaves the preview open only while it is still authorized.
+          await recheck();
+          return {saved:false};
+        }
+        check();
+        const saved=await saveTaskArchive(destination,impact,()=>this.response(path+'/export',200,{
+          method:'POST',headers:{...headers,accept:'application/x-tar'},
+          body:JSON.stringify({scope:impact.scope,confirmation:impact.confirmation})
+        },undefined,30*60_000),this.signal.signal,recheck);
         return {saved:true,...saved};
       } catch(error) {
-        if(error instanceof WorkbenchError&&['access_denied','disposition_changed','history_not_found'].includes(error.message)
+        if(error instanceof WorkbenchError&&['access_denied','sign_in_required','disposition_changed','history_not_found'].includes(error.message)
           &&this.dispositionPreviews.get(runId)===preview) this.dispositionPreviews.delete(runId);
         throw error;
       } finally {this.downloading=false;}
@@ -3204,7 +3209,7 @@ export class DesktopWorkbench {
   }
 
   taskDisposition(runId:unknown,key:unknown,body:unknown):Promise<WorkspaceResult<DispositionImpact>> {
-    return this.result(async()=>{
+    return this.taskResult(runId,async()=>{
       if(typeof runId!=='string'||!uuid.test(runId)||typeof key!=='string'||!uuid.test(key)||!validDispositionCommand(body))
         throw new WorkbenchError('invalid_workbench_input');
       const stale=()=>new WorkbenchError('disposition_changed');
@@ -3263,7 +3268,7 @@ export class DesktopWorkbench {
         }
         return data;
       } catch(error) {
-        if(error instanceof WorkbenchError&&['access_denied','disposition_changed','history_not_found'].includes(error.message))
+        if(error instanceof WorkbenchError&&['access_denied','sign_in_required','disposition_changed','history_not_found'].includes(error.message))
           this.dispositionPreviews.delete(runId);
         throw error;
       }

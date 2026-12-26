@@ -97,7 +97,36 @@ try {
     } else writeFileSync(dir+'/'+scope+'.tar',result.rawPayload);
   }
   const last=await preview(run.id,'run');
-  await owner.query('UPDATE harniqo.project_memberships SET can_submit=false,can_approve=false,can_read=false');
+  const revoke=()=>owner.query('UPDATE harniqo.project_memberships SET can_submit=false,can_approve=false,can_read=false');
+  if(process.env.HARNIQO_DESKTOP_EXPORT_CHECK==='1') {
+    const {DesktopWorkbench}=await import('../desktop/.test-build/src/main/workbench.js');
+    const {platformBuild}=await import('../desktop/.test-build/tests/platform-fixture.js');
+    const requests=[];
+    const client=new DesktopWorkbench('https://test.invalid','fixture',Date.now()+60_000,async(input,init)=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/v1/handshakes') return Response.json({...platformBuild,platform_id:platform.platform_id,
+        platform_epoch:platform.platform_epoch,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      requests.push(url.pathname);
+      const result=await app.inject({url:url.pathname+url.search,method:init?.method??'GET',
+        headers:{...Object.fromEntries(new Headers(init?.headers)),'x-forwarded-proto':'https'},payload:init?.body});
+      return new Response(result.rawPayload,{status:result.statusCode,headers:result.headers});
+    },{sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const page=await client.listTasks('all','');
+      assert.ok(page.ok && page.items.some(item=>item.id===run.id),page.error??'missing run');
+      const key=randomUUID();
+      const preview=await client.taskDisposition(run.id,key,{action:'preview',scope:'session',confirmation:null});
+      assert.ok(preview.ok,preview.error);
+      requests.length=0;
+      const revoked=await client.exportTaskData(run.id,key,async()=>{await revoke();return undefined;});
+      assert.deepEqual(revoked,{ok:false,error:'access_denied'});
+      let opened=false;
+      assert.deepEqual(await client.exportTaskData(run.id,key,async()=>{opened=true;}),{ok:false,error:'disposition_changed'});
+      assert.equal(opened,false);
+      assert.deepEqual(requests,[path+run.id+'/disposition']);
+      console.log('Desktop session export: revoked during cancellation, preview discarded, zero archive requests');
+    } finally {client.close();}
+  } else await revoke();
   assert.equal((await send(last.url,last.key,last.payload)).statusCode,403);
 } finally {
   await app.close();

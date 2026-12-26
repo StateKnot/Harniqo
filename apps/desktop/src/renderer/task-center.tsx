@@ -128,7 +128,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
       <RunActivity run={run} />
       {!issue && !offline && stopControls(run,task)}
       {!task.sharedBy && <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={offline || !!issue} message={message} accepted={refreshHistory}/>}
-      {!task.sharedBy && !offline && !issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={archiveChanged}/>}
+      {!task.sharedBy && !offline && !issue && <TaskDisposition onAccessLost={discard} key={'archive/'+run.id} runId={run.id} changed={archiveChanged}/>}
       {!task.sharedBy && !offline && !issue && <RunDiagnostic key={['diagnostic',run.id,run.revision,run.historyRemoved,run.eventsPruned].join('/')} runId={run.id} message={message} onAccessLost={discard}/>}
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />

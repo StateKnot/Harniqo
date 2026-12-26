@@ -31,7 +31,7 @@ test('task archives validate every block before replacing the exact chosen file'
   const destination=join(folder,'tasks.tar');
   await writeFile(destination,'original');
   const good=archive();
-  let data=good,denied=false,downloads=0;
+  let data=good,denied=false,downloads=0,changed=false;
   const base='/v1/organizations/'+org+'/projects/'+project+'/runs/'+run;
   const client=new DesktopWorkbench('https://test.invalid','fixture',Date.now()+60_000,async(input,init)=>{
     const path=new URL(String(input)).pathname;
@@ -43,7 +43,8 @@ test('task archives validate every block before replacing the exact chosen file'
         session_id:session,configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,
         budget_policy_id:revision}}],unread_count:0,alerts:[]});
     assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
-    if(path===base+'/disposition') return denied?new Response(null,{status:403}):Response.json(impact);
+    if(path===base+'/disposition') return denied?new Response(null,{status:403}):
+      Response.json(changed?{...impact,confirmation:'b'.repeat(64)}:impact);
     assert.equal(path,base+'/export');
     assert.equal(init?.method,'POST');
     assert.deepEqual(JSON.parse(String(init?.body)),{scope:'session',confirmation:impact.confirmation});
@@ -63,7 +64,19 @@ test('task archives validate every block before replacing the exact chosen file'
   const preview=async()=>assert.ok((await client.taskDisposition(run,key,{scope:'session',action:'preview',confirmation:null})).ok);
   await preview();
   assert.deepEqual(await client.exportTaskData(run,key,async()=>undefined),{ok:true,saved:false});
+  changed=true;
+  assert.deepEqual(await client.exportTaskData(run,key,async()=>undefined),{ok:false,error:'disposition_changed'});
+  changed=false;
+  assert.deepEqual(await save(),{ok:false,error:'disposition_changed'});
+  await preview();
+  assert.deepEqual(await client.exportTaskData(run,key,async()=>{denied=true;return undefined;}),
+    {ok:false,error:'access_denied'});
+  denied=false;
+  assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+  assert.deepEqual(await save(),{ok:false,error:'disposition_changed'});
   assert.equal(downloads,0);
+  assert.ok((await client.listTasks('all','')).ok);
+  await preview();
   const corrupt=Buffer.from(good);
   corrupt[1801]=0;
   const pathTraversal=Buffer.from(good);
@@ -78,7 +91,9 @@ test('task archives validate every block before replacing the exact chosen file'
   assert.deepEqual(await save(),{ok:false,error:'access_denied'});
   assert.equal(await readFile(destination,'utf8'),'original');
   denied=false;
+  assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
   assert.deepEqual(await save(),{ok:false,error:'disposition_changed'});
+  assert.ok((await client.listTasks('all','')).ok);
   await preview();
   assert.deepEqual(await save(),{ok:true,saved:true,prunedRuns:1,sha256:digest(good)});
   assert.deepEqual(await readFile(destination),good);

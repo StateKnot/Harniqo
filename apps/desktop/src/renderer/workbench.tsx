@@ -943,7 +943,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
               refreshHistory();
             }}/>}
           {historyNotice?.id===selection.id&&<p role="status">{historyNotice.notice}</p>}
-          {run && !detail?.issue && <TaskDisposition key={'archive/'+run.id} runId={run.id} changed={(notice,action)=>{
+          {run && !detail?.issue && <TaskDisposition onAccessLost={historyError} key={'archive/'+run.id} runId={run.id} changed={(notice,action)=>{
             setHistoryNotice(action==='delete_history'?{id:run.id,notice}:undefined);
             dispositionChanged(action);
           }}/>}
