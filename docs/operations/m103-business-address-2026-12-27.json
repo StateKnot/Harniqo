@@ -1,0 +1,20 @@
+{
+  "task": "M1-03",
+  "date": "2026-12-27",
+  "source": "a1c83e64aa6810836b9155b6635c3712409fd42b",
+  "status": "IMPLEMENTED",
+  "environment": "macOS arm64, Node 24.22.1, hidden Electron with temporary profile, fixture authentication.",
+  "failure": "Previous fill-only-missing-field timeout followed by a pass on unchanged source. A DOM observer reproduced a form mounting without focus. The old next-frame callback was independent of the sign-out render commit.",
+  "change": "On identity-only sign-out the newly mounted business address input requests focus, only for a missing address. Saved issuer and client ID stay unchanged. No change to HTTP discovery, HTTPS business traffic or issuer checks.",
+  "checks": [
+    "The same mount assertion and existing focus assertion passed. Continued through fixture login, first prompt, same-session follow-up and environment switch. Renderer type check and source inventory passed. Vite retained its chunk size warning."
+  ],
+  "remaining": [
+    "No installed app or live provider change. Real identity flows, credential stores and revocation across supported platforms remain subject to acceptance."
+  ],
+  "private_log_sha256": {
+    "red": "7a18828b172529fbcad5b8e1b88315072ee7a8537f4090924120be461a51ea00",
+    "green": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "source": "df747c89b646cdddd95ec6b31f831b18bb2ca051d7c9cb6f92487c42ea74197e"
+  }
+}
