@@ -41,4 +41,4 @@ python3 -B scripts/qualification/summarize_octop_acp.py --root "$HARNIQO_WORKSPA
 
 外层输入已含缓存，输出已含推理。内层将缓存读写与未缓存输入相加，将推理与普通输出相加，逐次核对原生总数。实验的原生 cost 为零不足以证明已免费结算。原始消息、提示和会话 ID 留在私有目录。
 
-如有独立账单，可加 `--charges "$FILE"` 读取私有 JSON。顶层按 `outer` 和/或 `inner` 分组。每组包含 `native_report_sha256`、`session_sha256`、`model_sha256`、`bill_line_sha256`、`currency` 和 `amount`。前者对应原始报告，后两项身份摘要与分析结果匹配。账单行摘要不得重复。金额为非负十进制字符串，币种为三位大写代码。金额来自操作员核对记录，缺失层保留未知。此离线报告不修改平台账单，也不为完整服务开放 ACP。
+如有独立账单，可加 `--charges "$FILE"` 读取私有 JSON。顶层按 `outer` 和/或 `inner` 分组。每组包含 `native_report_sha256`、`session_sha256`、`model_sha256`、`bill_line_sha256`、`currency` 和 `amount`。前者对应原始报告，后两项身份摘要与分析结果匹配。核对前先校验原始挑战、委派指令、会话、模型与请求回执。证据不完整时只保留诊断，不能导入账单。同一份对账结果继续补录时，相同账单可幂等重放，跨层复用账单行、切换报告、覆盖金额或 JSON 重复字段会被拒绝。金额为非负十进制字符串，币种为三位大写代码。金额来自操作员核对记录，缺失层保留未知。此离线报告不修改平台账单，也不为完整服务开放 ACP。
