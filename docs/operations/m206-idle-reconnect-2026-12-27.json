@@ -1,0 +1,59 @@
+{
+  "task": "M2-06",
+  "related_tasks": [
+    "M3-07"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-29"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "source": "db84806e3dad4dedccbcbe71445f48c50e0d0c9d",
+  "base": "c1485cde8684e76773cda1baa6e152b0e8335eda",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, isolated Chrome, temporary Keycloak 26.8.2 external realm and PostgreSQL 17.11. Desktop main process and loopback HTTPS control plane.",
+  "failure": "A waiting_approval Run with no new events still reported business_unavailable after a complete heartbeat. The stream decoder discarded all comments, leaving the renderer waiting for a visible change.",
+  "fix": "Only an entire standalone control-plane heartbeat confirms an idle reconnect. Report the recovered Run once after replay catches up, without creating an event, advancing the cursor or emitting duplicate text.",
+  "checks": {
+    "typescript": [
+      "main",
+      "test"
+    ],
+    "suites": [
+      "run-follow",
+      "workbench",
+      "workbench-files"
+    ],
+    "passed": 99,
+    "initial_sandbox": "MCP consent callback returned mcp_consent_cancelled. Same compiled suites passed with loopback permitted.",
+    "regressions": [
+      "Waiting for approval, partial heartbeats and split CRLF, repeat heartbeats, next text delta, unchanged resume offset",
+      "Waiting for input during interrupted replay, partial reply withheld until snapshot cursor reached"
+    ],
+    "external": {
+      "command": "bash deploy/identity/qualify-session.sh --external",
+      "state": "accepted",
+      "cut_after_seq": 1,
+      "last_event_ids": [
+        0,
+        1
+      ],
+      "recovered_after_ms": 3071,
+      "new_events": 0,
+      "distinct_runs": 1,
+      "subsequent_revocation_closed_within_ms": 1528
+    }
+  },
+  "log_sha256": {
+    "red": "58b6f460c13bc796de5fec712ed570483cc49b97ff0361f08eaa254ad852bf19",
+    "green": "fcaa34f14359171a10aec48a9004835b3b657e31efee0657f244bfb98df5314c",
+    "regression": "681c24200e9af5e5877de4c25a79ff73dd3db8ee92928dc6ae9459ee111860f3",
+    "loopback": "74c559556bd92213629b120b418d65e72a8663d4e50d9314d01ca513466b957d",
+    "https": "efdc582dc660c05b1307120506cd47a8a3be03b2b3a0f74a32d3ba43bfe8f59d"
+  },
+  "remaining": [
+    "Controlled client-side interruption of real HTTPS after the first event. Waiting states covered by desktop tests. No installed application, physical network change, Worker, VM or model invocation. Installed recovery and load on the designated environment still required."
+  ]
+}
