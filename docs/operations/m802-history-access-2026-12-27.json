@@ -1,0 +1,35 @@
+{
+  "task": "M8-02",
+  "cases": [
+    "D02",
+    "D04",
+    "D05"
+  ],
+  "source": "930f716b449ea40374fb9a8655e611f63fc30a6d",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64、Node 24.22.1、Electron 45.2.1。隐藏 Electron 窗口、独立临时用户目录、受控工作台响应。文件主进程用例使用临时文件与受控传输。",
+  "before": [
+    "刷新输入附件被拒后，附件消失但同一任务的详情和缓存摘要仍显示。",
+    "保存历史附件被拒后，已在途的历史列表曾重新填回已清空的界面。"
+  ],
+  "checks": [
+    "从 161 条历史记录中打开过去会话。展开后才读取原输入，核对运行、快照、文件和摘要。预览、保存、切换、重新打开均通过，未新增指令。",
+    "任务中心撤权随后断网时清除详情、旧摘要、预览和文件入口。恢复授权后可选择原任务。迟到的拒绝不关闭另一运行，迟到的列表不恢复已清除的历史和下发按钮。",
+    "附件入口放在回复前时第二轮回复可见性检查失败。移至回复和对话操作后，原有两轮对话与焦点检查及整套受控 Electron 回归通过。Vite 报告部分产物超过 500 kB。",
+    "主进程、渲染进程及测试 TypeScript 编译检查，文件、工作台文件、任务导出 26 项测试和源码清单通过。"
+  ],
+  "remaining": [
+    "未更新用户安装版。独立的四种安装环境、真实项目权限切换、下载与续传、文件选择器、网络故障、活动流撤权时限及完整 AC-25 仍待验。"
+  ],
+  "private_report_sha256": {
+    "m802-files-red.log": "b5c421c85125cbfec9c2f78656d8ede286c217b85a170e12bec86ffd927e947b",
+    "m802-files-ui.log": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "m802-history-race-red.log": "e15753436811650aaa3205db408730873494ace9facecc6001ccec896ff73e59",
+    "m802-history-race-green.log": "f1da360a102bbfb2481feb73052db2adedc8aff39ba16a7b2cf79a3df788448a",
+    "m802-history-race-types.log": "79c2bd92371a8ee9bb94fd4dec5a2109e2a3531e0fd966b14260b8271580aa09",
+    "m802-history-layout.log": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "m802-history-layout-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-history-access-source.log": "09bb5131947ea01f47bf2942e915fb5abcaf1d3e07c2cc44bd9176a915d1613c"
+  }
+}
