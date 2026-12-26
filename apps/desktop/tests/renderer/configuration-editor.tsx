@@ -3050,6 +3050,10 @@ async function configureDatasets() {
   let savedKey='';
   const runForApproval=crypto.randomUUID();
   const trialDecisions:string[]=[];
+  let offlineProgress=false;
+  let historyReply:'ok'|'offline'|'changed'='ok';
+  const experimentReads:string[]=[];
+  const missingRun=crypto.randomUUID();
   const extra:Partial<DesktopInterface>={
     listApprovals:async()=>{
       const trial=execution.items.find(t=>t.run_id===runForApproval);
@@ -3067,6 +3071,11 @@ async function configureDatasets() {
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='read') {
+        experimentReads.push(action.id);
+        if(historyReply==='offline') return {ok:false,error:'business_unavailable'};
+        if(historyReply==='changed' && action.sha256===experiment.manifest.sha256) return {ok:false,error:'experiment_changed'};
+      }
       if(action.action==='read'&&action.id===fault) return {ok:true,experiment:{...experiment,manifest:injected}};
       if(action.action==='progress'&&action.id===fault) return {ok:true,progress:structuredClone(activeFaults)};
       if(action.action==='report'&&action.id===fault) return {ok:true,report:{...completedFaults,reliability:[
@@ -3115,7 +3124,8 @@ async function configureDatasets() {
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
         return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       }
-      if(action.action==='progress') return {ok:true,progress:{...execution}};
+      if(action.action==='progress') return offlineProgress ? {ok:false,error:'business_unavailable'}
+        : {ok:true,progress:structuredClone(execution)};
       if(action.action==='evidence'||action.action==='exportEvidence') {
         const item=execution.items[action.ordinal-1]!;
         if(action.verificationId!==item.judge?.id) throw Error('wrong evidence');
@@ -3372,6 +3382,24 @@ async function configureDatasets() {
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
   click('暂停派发');
   await until('paused',()=>textIncludes('恢复派发') && textIncludes('已重新读取进度'));
+  offlineProgress=true;
+  click('刷新进度');
+  await until('paused experiment offline',()=>!!root.querySelector('.experiment-execution [role=alert]') && !enabled('恢复派发'));
+  // Already admitted trials continue during a pause. Only one has no grade.
+  Object.assign(execution.items[0]!,{state:'succeeded',session_id:crypto.randomUUID(),run_id:missingRun});
+  Object.assign(execution.items[1]!,{state:'succeeded',session_id:crypto.randomUUID(),run_id:crypto.randomUUID(),
+    attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'pending'}});
+  offlineProgress=false;
+  window.dispatchEvent(new Event('online'));
+  await until('reconnect reads the paused experiment without resuming it',()=>enabled('恢复派发'));
+  if(controlPosts.join()!=='start,start,pause') throw Error('replayed a control on reconnect');
+  await until('missing primary grade separate from pending',()=>textIncludes('待出分 1 · 缺少评分 1'));
+  waitFilter.value='missingScore';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('locate only ungraded success',()=>visibleTrials().join()==='1' && textIncludes(missingRun)
+    && textIncludes('暂无评分记录') && textIncludes('匹配 1 / 180'));
+  waitFilter.value='waiting';
+  waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   click('恢复派发');
   await until('resumed',()=>textIncludes('执行中 · 计划 180') && execution.revision===3);
   await until('capacity cleared',()=>!textIncludes('模型服务商并发已满') && textIncludes('没有匹配项'));
@@ -3525,8 +3553,23 @@ async function configureDatasets() {
   await until('new run remains planned',()=>textIncludes('已保存实验清单 · '+replay.draft.experiment_id)&&textIncludes('未启动'));
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
-  root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
+  const openOriginal=()=>root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
+  const initialControls=controlPosts.length;
+  historyReply='offline';
+  openOriginal();
+  await until('interrupted history read',()=>!!root.querySelector('.datasets .comparison-history [role=alert]'));
+  historyReply='changed';
+  window.dispatchEvent(new Event('online'));
+  await until('reject different experiment manifest on reconnect',()=>experimentReads.length===2
+    && textIncludes('实验清单与列表不一致') && root.querySelectorAll('.experiment-matrix').length===1);
+  historyReply='offline';
+  openOriginal();
+  await until('same history interrupted again',()=>textIncludes('联网后会重新读取'));
+  historyReply='ok';
+  window.dispatchEvent(new Event('online'));
   await until('reopen manifest',()=>root.querySelectorAll('.experiment-matrix').length===2);
+  if(experimentReads.length!==4 || experimentReads.some(id=>id!==experiment.manifest.draft.experiment_id)
+    || initialControls!==controlPosts.length) throw Error('reconnect changed targets or submitted a command');
   Array.from(root.querySelectorAll<HTMLButtonElement>('.datasets .comparison-history button')).find(b=>b.textContent.includes(fault))!.click();
   await until('open marked manifest',()=>textIncludes('已保存实验清单 · '+fault)&&textIncludes('取消样本中正在运行 0 / 2 项'));
   const markedFilter=root.querySelector<HTMLOptionElement>('.experiment-matrix option[value="run_cancel"]')!.closest('select')!;

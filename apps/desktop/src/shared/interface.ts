@@ -51,7 +51,7 @@ export type ExperimentAction =
   | {action:'progress';projectId:string;id:string}
   | {action:'control';projectId:string;id:string;command:import('@harniqo/client/runtime').ExperimentCommand}
   | {action:'list';projectId:string;cursor:string|null}
-  | {action:'read';projectId:string;id:string}
+  | {action:'read';projectId:string;id:string;sha256:string}
   | {action:'rerunPreview';projectId:string;id:string;sha256:string}
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'|'rerun_of'>}
   | {action:'confirm';projectId:string;sha256:string};

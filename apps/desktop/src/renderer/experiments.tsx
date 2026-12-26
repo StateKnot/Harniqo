@@ -2,7 +2,7 @@ import {experimentProgress} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useEffectEvent,useRef,useState } from 'react';
 import { GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
@@ -45,6 +45,7 @@ const reasons=new Map<string,string>([
   ['ADMISSION_FAILED','运行准入失败'],['DEPLOYMENT_DRAINING','部署暂停接收任务'],
 ]);
 type TrialStatus=ExperimentProgress['items'][number];
+const missingScore=(item:TrialStatus)=>item.state==='succeeded' && !item.verification;
 const waiting=(item:TrialStatus)=>!!item.issue && (item.state==='pending'||item.state==='preparing');
 function WaitSummary({items}:{items:TrialStatus[]}) {
   const groups=new Map<string,number>();
@@ -92,10 +93,17 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   }
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
   const cancellations=plan.draft.injections?.run_cancel;
+  const missing=progress?.items.filter(missingScore).length??0;
   const grading=progress?.items.some(t=>[t.verification,t.judge].some(v=>v?.state==='pending'||v?.state==='running'));
+  // Refresh only the read side. Never supersede an in-flight command or
+  // change the revision under an open confirmation.
+  const reconnect=useEffectEvent(()=>{
+    if(!busy && !confirm && (error || active || grading || missing)) void load();
+  });
   useEffect(()=>{
     void load();
-    return ()=>{seq.current++;};
+    window.addEventListener('online',reconnect);
+    return ()=>{seq.current++;window.removeEventListener('online',reconnect);};
   },[id,projectId]);
   useEffect(()=>{
     if((!active&&!grading)||busy||confirm||error) return;
@@ -114,7 +122,8 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       {progress && <p>独立评分 · 通过 {progress.items.filter(i=>i.verification?.state==='passed').length}
         {' · 未通过 '}{progress.items.filter(i=>i.verification?.state==='failed').length}
         {' · 评分异常 '}{progress.items.filter(i=>i.verification?.state==='verifier_error').length}
-        {' · 待出分 '}{progress.items.filter(i=>i.verification?.state==='pending'||i.verification?.state==='running').length}</p>}
+        {' · 待出分 '}{progress.items.filter(i=>i.verification?.state==='pending'||i.verification?.state==='running').length}
+        {' · 缺少评分 '}{missing}</p>}
       {progress?.items.some(i=>i.judge) && <p>附加模型评审 · 通过 {progress.items.filter(i=>i.judge?.state==='passed').length}
         {' · 未通过 '}{progress.items.filter(i=>i.judge?.state==='failed').length}
         {' · 评分异常 '}{progress.items.filter(i=>i.judge?.state==='verifier_error').length}
@@ -209,7 +218,7 @@ function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:Exp
 
 function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|FaultPoint>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|'missingScore'|FaultPoint>('all');
   const [page,setPage]=useState(0);
   const [task,setTask]=useState(0);
   const [candidate,setCandidate]=useState(0);
@@ -225,6 +234,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   const rows=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
     && (!repetition||repetition===t.repetition)).filter(t=>filter==='all'||(filter in faultLabels?marks.get(t.ordinal)===filter:
     filter==='incompatible'?t.issues.length>0:
+    filter==='missingScore'?progress && missingScore(progress.items[t.ordinal-1]!):
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
       .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
@@ -270,7 +280,8 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
       {[...new Set(marks.values())].map(point=><option key={point} value={point}>{faultLabels[point]}</option>)}
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
-      {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option></>}
+      {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option>
+        <option value="missingScore">运行成功但缺少评分</option></>}
       {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
     <label>任务<select aria-label="筛选任务" value={task} onChange={e=>{setTask(Number(e.currentTarget.value));setPage(0);}}>
@@ -315,9 +326,24 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
   const [issue,setIssue]=useState('');
   const [saved,setSaved]=useState<ExperimentManifest>();
   const [page,setPage]=useState<ExperimentPage>();
+  const interrupted=useRef<Extract<ExperimentAction,{action:'list'|'read'}>|undefined>(undefined);
+  const reconnect=useEffectEvent(()=>{
+    if(interrupted.current) void act(interrupted.current);
+  });
+  useEffect(()=>{
+    window.addEventListener('online',reconnect);
+    return ()=>window.removeEventListener('online',reconnect);
+  },[]);
   const [preview,setPreview]=useState<ExperimentManifest>();
   async function act(action:ExperimentAction) {
     if(busy||projectId!==action.projectId) return;
+    interrupted.current=undefined;
+    const offline=()=>{
+      if(action.action==='read'||action.action==='list') {
+        interrupted.current=action;
+        setIssue('实验记录读取中断，联网后会重新读取。也可以再次点击原记录或列表按钮。');
+      } else setIssue('未收到回执，保持原内容重试可找回本次提交。');
+    };
     setBusy(true);setIssue('');
     if(action.action!=='confirm') setPreview(undefined);
     if(action.action!=='confirm'&&action.action!=='rerunPreview') setSaved(undefined);
@@ -325,7 +351,11 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
       const result=await window.harniqo.experiment(action);
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        if(result.error==='experiment_changed') {
+        if(result.error==='business_unavailable' && (action.action==='read'||action.action==='list')) {
+          offline();
+        } else if(result.error==='experiment_changed' && action.action==='read') {
+          setIssue('实验清单与列表不一致，已停止打开。请刷新项目实验列表。');
+        } else if(result.error==='experiment_changed') {
           setPreview(undefined);setIssue('候选、版本或预算已改变，请重新预检。');
         } else if(action.action==='rerunPreview'&&result.error==='history_not_found') {
           setIssue('仅原作者可重跑。请检查原部署和任务集是否仍可读取。');
@@ -335,7 +365,7 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
       } else if('page' in result) setPage(result.page);
       else if('manifest' in result) setPreview(result.manifest);
       else if('experiment' in result) {setPreview(undefined);setSaved(result.experiment.manifest);}
-    } catch {setIssue('未收到回执，保持原内容重试可找回本次提交。');}
+    } catch {offline();}
     finally {setBusy(false);}
   }
   const feedback=<>
@@ -367,7 +397,7 @@ export function ExperimentHistory(props:Props & {canSubmit:boolean}) {
   return <div className="comparison-history">
     <button type="button" disabled={busy} onClick={()=>list(null)}>查看项目实验</button>
     {page && !page.items.length && <p>暂无已保存实验。</p>}
-    {page?.items.map(p=><button type="button" key={p.id} disabled={busy} onClick={()=>void act({action:'read',projectId,id:p.id})}>
+    {page?.items.map(p=><button type="button" key={p.id} disabled={busy} onClick={()=>void act({action:'read',projectId,id:p.id,sha256:p.sha256})}>
       {new Date(p.created_at).toLocaleString()} · {purposes[p.purpose]} · 可执行 {p.eligible}/{p.planned} · {p.id}</button>)}
     {page?.next_cursor && <button type="button" disabled={busy} onClick={()=>list(page.next_cursor)}>更早实验</button>}
     {feedback}

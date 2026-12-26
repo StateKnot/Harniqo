@@ -373,6 +373,12 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 
 展开「复用、重跑与导出」，点击「导出结果摘要」。用 JSON 中的 `run_id` 和 `attempt_id` 对应原始运行，再核对 `metrics` 和 `artifact_count`。未分配执行就取消的候选没有执行尝试。摘要只包含回复和产物的摘要值，文件需从原始运行另行保存。
 
+### 重开批量实验与核对缺少的评分
+
+选择项目，在「对比与评测」中展开「批量评测 · 任务集与实验」，点「查看项目实验」，按编号选择原实验。读取列表、清单或进度时如果断网，客户端收到联网通知后会重新读取，保留暂停状态，不会自动重发控制指令。若提示清单与列表不一致，请刷新列表后重新选择。
+
+在「计划明细」里选「运行成功但缺少评分」，或在「查看实验报告」的「筛选试验」里选「缺少评分」。这些试验保留在计划总数内，不计入有效评分。已排队等待出分、评分执行异常和有评分但未通过的试验分开统计。按试验序号打开明细核对首次尝试和重试费用，实验结束或取消后可「导出对账报告」逐项复核。
+
 ## Distribution materials
 
 The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.

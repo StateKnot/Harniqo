@@ -1704,6 +1704,23 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let wrongGrade='',retryProgress:ReturnType<typeof executionFixture>|undefined;
   const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
   let evidenceDigest='';
+  // Trial 145 finished without a grade. Its charge is on page five, not
+  // embedded in the report. The first trial still has both billed attempts.
+  function missingGradeUsage(page:ReturnType<typeof usageFixture>) {
+    page.admitted++;
+    page.usage.attempts++;
+    Object.assign(page.billing,{awaiting_bill:1,held:'1',pending_hold:'1'});
+    Object.assign(page.grading,{released:1,combined_held:'1'});
+    const bill=page.items.find(item=>item.ordinal===145);
+    if(!bill) return;
+    bill.run_id=org;
+    bill.billing='awaiting_bill';
+    bill.held='1';
+    bill.attempts.push({attempt_id:deployment,retry:false,input_tokens:null,output_tokens:null,total_tokens:null,
+      environment_ms:null,model:null,environment:null,estimate:null});
+    page.grading.items.push({ordinal:145,judge:false,verification_id:null,billing:'released',settlement_id:null,
+      held:null,amount:null,previous_amount:null,model:null,environment:null,input_tokens:null,output_tokens:null});
+  }
   const initialReport=reportFixture(manifest);
   const reportTrial=initialReport.items[0]!.trial_id;
   const evidencePaths=[revision,initialReport.progress.items[0]!.verification!.id];
@@ -1779,9 +1796,15 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         trial.run_id=wrongGrade==='lateRun'?data.progress.items[0]!.run_id:org;
         trial.session_id=wrongGrade==='lateSession'?data.progress.items[0]!.session_id:key;
         data.items[144]!.first_attempt_id=wrongGrade==='lateAttempt'?data.progress.items[0]!.retry!.attempt_id:deployment;
-        data.usage.admitted++;
-        data.usage.billing.unpriced++;
-        if(wrongGrade!=='lateCount') data.usage.usage.attempts++;
+        if(wrongGrade==='lateMissing') {
+          trial.state='succeeded';
+          Object.assign(data.items[144]!,{execution_ms:200,first:'missing',final:'missing'});
+          missingGradeUsage(data.usage);
+        } else {
+          data.usage.admitted++;
+          data.usage.billing.unpriced++;
+          if(wrongGrade!=='lateCount') data.usage.usage.attempts++;
+        }
       }
       if(wrongGrade==='trialDrift') data.items[0]!.trial_id=key;
       if(wrongGrade==='order') data.items[0]!.repetition=3;
@@ -1844,6 +1867,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/usage') {
       if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
+      if(wrongGrade==='lateMissing') missingGradeUsage(report);
       if(wrongGrade==='ledgerTotal') report.usage.environment_ms='902';
       if(wrongGrade==='undispatchedTokens') {
         Object.assign(report.items[0]!.attempts[0]!,{input_tokens:4,output_tokens:2,total_tokens:6});
@@ -2122,6 +2146,21 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(offline.final,exported.report.summary.final);
     assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
+    wrongGrade='lateMissing';
+    assert.ok((await client.experiment(reportAction)).ok);
+    const detail=await client.experiment({...read,action:'usage',after:144,reportAsOf:exchange.asOf});
+    assert.ok(detail.ok && 'usage' in detail && detail.usage.items[0]!.run_id===org);
+    const missing=resolve(files,'ungraded.json');
+    assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>missing),{ok:true,exported:true});
+    const snapshot=JSON.parse(readFileSync(missing,'utf8')).report;
+    assert.equal(snapshot.items[144].final,'missing');
+    assert.equal(snapshot.execution[144].verification,null);
+    assert.deepEqual(snapshot.ledger[4].items[24],detail.usage.items[0]);
+    assert.deepEqual(snapshot.ledger[0].items[0].attempts,ledger[0].items[0].attempts);
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,missing],{encoding:'utf8'})).final,
+      {planned:180,valid:1,passed:1,delivered:1,repeated:0,mixed:0});
+    wrongGrade='';
+    assert.ok((await client.experiment(reportAction)).ok);
     // Even a complete pair of matching tool events cannot belong to an
     // Attempt proven never to have started.
     const moved=structuredClone(data);
@@ -2192,7 +2231,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   await client.dataset(directory);
   assert.equal((await client.experiment(rerun)).ok,false);
   assert.equal((await client.experiment(preview)).ok,false);
-  assert.deepEqual(await client.experiment({action:'read',projectId:project,id:manifest.draft.experiment_id}),{ok:true,experiment});
+  const reopen={action:'read',projectId:project,id:manifest.draft.experiment_id};
+  assert.deepEqual(await client.experiment({...reopen,sha256:'0'.repeat(64)}),{ok:false,error:'experiment_changed'});
+  assert.deepEqual(await client.experiment({...reopen,sha256:manifest.sha256}),{ok:true,experiment});
+  assert.deepEqual(await client.experiment(reopen),{ok:true,experiment});
 });
 
 test('personal task archive requires the reviewed session and key, retries uncertain receipts and rejects scope changes',async()=>{

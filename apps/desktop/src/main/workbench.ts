@@ -2432,6 +2432,10 @@ export class DesktopWorkbench {
         if(!validExperiment(experiment)||!matches(experiment.manifest)||experiment.manifest.draft.experiment_id!==request.id) throw bad();
         if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
         if(request.action==='read') {
+          // A directory read can be retried after an outage. Check the selected
+          // snapshot before replacing any previously reviewed plan.
+          if(request.sha256!==undefined && request.sha256!==experiment.manifest.sha256)
+            throw new WorkbenchError('experiment_changed');
           this.rememberExperiment(experiment.manifest);
           return {experiment};
         }
