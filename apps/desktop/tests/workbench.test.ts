@@ -1013,6 +1013,39 @@ for (const kind of ['approval', 'question'] as const) {
   });
 }
 
+test('lost approval receipt keeps the same key after rereading the same request and decision', async () => {
+  const digest='a'.repeat(64), keys:string[]=[];
+  let generation=7;
+  const transport:typeof fetch=async(input,init)=>{
+    const {pathname}=new URL(String(input));
+    if(pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(pathname==='/v1/workbench/approvals') return Response.json({items:[{delivery:'waiting',request:{
+      id:key,run_id:run,scope:{organization_id:org,project_id:project},attempt_id:firstSession,
+      binding:{platform_epoch:revision,lease_generation:generation},revision:1,runtime_instance_id:deployment,
+      expires_at:new Date(Date.now()+20_000).toISOString(),state:'pending',
+      tool_name:'harniqo_write_output',action_summary:'发布 result.txt',parameters_sha256:digest,
+    }}]});
+    assert.equal(init?.method,'POST');
+    keys.push(new Headers(init.headers).get('idempotency-key')!);
+    throw Error('lost receipt');
+  };
+  for(const decision of ['allow','allow','deny','allow'] as const) {
+    if(keys.length===3) generation++;
+    const client=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build);
+    const before=keys.length;
+    assert.ok((await client.listApprovals(undefined)).ok);
+    assert.equal(keys.length,before);
+    assert.deepEqual(await client.respondApproval(key,digest,decision),{ok:false,error:'business_unavailable'});
+    assert.deepEqual(await client.respondApproval(key,digest,decision),{ok:false,error:'approval_expired'});
+    assert.equal(keys.length,before+1);
+    client.close();
+  }
+  assert.match(keys[0]!,/^[A-Za-z0-9._:-]{16,128}$/);
+  assert.equal(keys[0],keys[1]);
+  assert.equal(new Set(keys).size,3);
+});
+
 test('approval IPC only responds to a read, unexpired item and binds the exact decision to its lease and digest', async () => {
   const digest = 'f'.repeat(64);
   const binding = { platform_epoch: revision, lease_generation: 7 };

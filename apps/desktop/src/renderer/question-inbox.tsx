@@ -14,7 +14,7 @@ function draftKey(item: WorkQuestion) {
 }
 
 export function QuestionInbox({ waiting }: { waiting: boolean }) {
-  const { drafts, setDrafts, answer: { notice, setNotice, sending, setSending, busy } } = useProjectInteractions();
+  const { drafts, setDrafts, answer: { notice, setNotice, sending, setSending, busy, uncertain, reconcile } } = useProjectInteractions();
   const {pages,search,advance,candidateFor,cursor} = useInboxPages('waiting_input');
   const [items, setItems] = useState<WorkQuestion[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -28,6 +28,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     async function read() {
       const result = await window.harniqo.listQuestions(cursor ?? undefined).catch(() => undefined);
       if (!active || busy.current || advance(result)) return;
+      reconcile(result, draftKey, '问题仍在等待回答，已保留草稿。请确认后再提交。');
       setIssue(!result?.ok);
       setItems(result?.ok ? result.items : []);
       setNext(result?.ok ? result.nextCursor : null);
@@ -55,6 +56,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     if (busy.current || !draft.key || Date.parse(item.expiresAt) <= Date.now()) return;
     busy.current = true;
     setSending(true);
+    uncertain.current = undefined;
     setNotice('正在提交回答…');
     const value = item.multiple ? draft.selected : draft.text;
     const result = await window.harniqo.answerQuestion(item.id, item.questionId, value, draft.reason, draft.key)
@@ -72,6 +74,11 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
         delete remaining[draftKey(item)];
         return remaining;
       });
+    } else if (result?.error !== 'invalid_input') {
+      // Keep the draft and its key, but retire the old action until a fresh
+      // authorized read confirms it still belongs to this attempt.
+      uncertain.current = draftKey(item);
+      setItems(previous => previous.filter(q => q.id !== item.id));
     }
     setNotice(result?.ok ? '平台已接收回答。'
       : result?.error === 'access_denied' ? '当前账号无权回答，已清除该项目的问题与回答草稿。'
@@ -81,6 +88,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       : '未确认提交结果，已保留草稿。问题仍有效时可重试。');
     busy.current = false;
     setSending(false);
+    pages.reload();
   }
 
   if (!items.length && !waiting && !issue && !notice && !pages.cursor) return null;

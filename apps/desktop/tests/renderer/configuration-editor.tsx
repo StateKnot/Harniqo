@@ -388,6 +388,7 @@ async function run() {
   const branch = await branchSession() && await branchSession(true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
+  await reconnectInteractions();
   const artifacts = await compareArtifacts();
   await recoverLostRerun();
   await taskReconnect();
@@ -398,7 +399,7 @@ async function run() {
   await pagedProjectSwitch();
   await versionGate();
   await switchEnvironment();
-  return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, interactionReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -1399,6 +1400,66 @@ async function branchSession(reserve = false) {
   return true;
 }
 
+async function reconnectInteractions() {
+  const tree=createRoot(root);
+  const {listQuestions,listApprovals,answerQuestion,respondApproval}=window.harniqo;
+  const base={projectId,runId:crypto.randomUUID(),attemptId:crypto.randomUUID(),expiresAt:new Date(Date.now()+60_000).toISOString()};
+  const approval={...base,id:crypto.randomUUID(),runtimeId,digest:'a'.repeat(64),summary:'发布报告.txt'};
+  const question={...base,id:crypto.randomUUID(),questionId:crypto.randomUUID(),prompt:'填写标题',choices:[],multiple:false,takeover:false};
+  let allowRead!:()=>void;
+  const stalled=new Promise<void>(resolve=>{allowRead=resolve;});
+  let approvals=0,answers=0,online=false,decisionReads=0,answerReads=0;
+  let replaced=true;
+  const later=crypto.randomUUID();
+  const extra:Partial<DesktopInterface>={
+    listApprovals:async()=>{
+      if (!approvals) return {ok:true,items:[{...approval,delivery:'waiting'}],nextCursor:null};
+      decisionReads++;
+      await stalled;
+      if (!online) return {ok:false,error:'business_unavailable'};
+      return {ok:true,items:[{...approval,attemptId:replaced?later:approval.attemptId,
+        delivery:'received',decision:'deny',decidedBy:member,decidedAt:new Date().toISOString()}],nextCursor:null};
+    },
+    listQuestions:async()=>{
+      if (!answers) return {ok:true,items:[{...question,delivery:'waiting'}],nextCursor:null};
+      answerReads++;
+      await stalled;
+      if (!online) return {ok:false,error:'business_unavailable'};
+      return {ok:true,items:[{...question,attemptId:replaced?later:question.attemptId,
+        delivery:'accepted',respondedBy:member,respondedAt:new Date().toISOString()}],nextCursor:null};
+    },
+    respondApproval:async()=>{approvals++;throw Error('lost receipt');},
+    answerQuestion:async()=>{answers++;throw Error('lost receipt');},
+  };
+  Object.assign(api,extra);
+  tree.render(<ProjectInteractions><QuestionInbox waiting={false}/><ToolApprovals waiting={false}/></ProjectInteractions>);
+  await until('open both requests',()=>enabled('仅允许本次写入') && textIncludes(question.prompt));
+  const field=root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(field,'计划书');
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('ready to answer',()=>enabled('提交回答'));
+  click('提交回答');
+  click('仅允许本次写入');
+  await until('read both receipts before another decision',()=>decisionReads>0 && answerReads>0);
+  if(enabled('提交回答')||enabled('仅允许本次写入')||enabled('拒绝')) throw Error('stale interaction enabled before receipt check');
+  allowRead();
+  await until('outage shown',()=>textIncludes('暂时无法读取问题') && textIncludes('暂时无法读取工具审批'));
+  online=true;
+  window.dispatchEvent(new Event('online'));
+  await until('another attempt does not resolve either receipt',()=>textIncludes(later)
+    && textIncludes('未确认提交结果') && textIncludes('未能确认提交结果')
+    && !textIncludes('暂时无法读取问题') && !textIncludes('暂时无法读取工具审批'));
+  replaced=false;
+  click('刷新问题');
+  click('刷新审批');
+  await until('show authoritative outcomes after reconnect',()=>textIncludes('已拒绝') && textIncludes('执行端已接收决定')
+    && textIncludes('平台已接收，等待执行端确认') && !textIncludes('未确认提交结果') && !textIncludes('未能确认提交结果'));
+  if(approvals!==1 || answers!==1 || textIncludes('平台已接收决定。文件发布结果') || textIncludes('已保留草稿')
+    || enabled('提交回答') || enabled('仅允许本次写入')) throw Error('interaction resent or incorrectly attributed');
+  tree.unmount();
+  Object.assign(api,{listQuestions,listApprovals,answerQuestion,respondApproval});
+}
+
 async function approveOutputs() {
   const tree = createRoot(root);
   const pending = { id: crypto.randomUUID(), runId: crypto.randomUUID(), attemptId: crypto.randomUUID(), projectId,
@@ -2308,6 +2369,7 @@ async function configureComparison() {
   let releasePage:(()=>void)|undefined;
   let approving=false,asking=false;
   let resumeLookup:(()=>void)|undefined;
+  let failLookup=false;
   let holdLookup=true;
   let delegate=false,delegatedReason='';
   let canReview=false,canPublish=false;
@@ -2339,6 +2401,10 @@ async function configureComparison() {
       return {ok:true,commandId:crypto.randomUUID()};
     },
     listQuestions:async cursor=>{
+      if(cursor===question.id && failLookup) {
+        failLookup=false;
+        return {ok:false,error:'interrupted'};
+      }
       if(cursor===question.id && holdLookup) await new Promise<void>(resolve=>{resumeLookup=resolve;});
       return cursor===question.id
         ? {ok:true,nextCursor:null,items:[{...question,prompt:'当前候选的新问题'}]}
@@ -2594,7 +2660,10 @@ async function configureComparison() {
   resumeLookup!();
   await new Promise(resolve=>setTimeout(resolve,0));
   if(textIncludes('当前候选的新问题') || answer()?.value!=='原有草稿') throw Error('late page took over after cancellation');
+  failLookup=true;
   click('查看候选待办');
+  await until('second page interrupted',()=>textIncludes('未能读取待办'));
+  window.dispatchEvent(new Event('online'));
   await until('question for matching attempt only',()=>!!document.activeElement?.matches('article')
     && document.activeElement.textContent.includes('当前候选的新问题') && document.activeElement.textContent.includes(candidateName)
     && !root.querySelector('[aria-label="工具审批"]')?.textContent.includes(candidateName) && !answer().value);
@@ -2602,7 +2671,10 @@ async function configureComparison() {
   await until('focus same candidate',()=>document.activeElement===button('查看候选待办'));
   root.querySelector<HTMLButtonElement>('.task-inbox .workbench-history-pages button')!.click();
   await until('draft survived lookup',()=>answer()?.value==='原有草稿');
+  failLookup=true;
   click('查看候选待办');
+  await until('manual retry available',()=>enabled('重新查找'));
+  click('重新查找');
   await until('reopened current request',()=>textIncludes('当前候选的新问题') && !!button('返回原任务'));
   asking=false;
   click('刷新执行状态');

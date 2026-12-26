@@ -2081,10 +2081,14 @@ export class DesktopWorkbench {
         throw new WorkbenchError('approval_expired');
       }
       this.approvals.delete(entry.item.id);
+      const body = { attempt_id: entry.item.attemptId, binding: entry.binding,
+        expected_request_revision: entry.revision, parameters_sha256: digest, decision };
+      // Only an explicit click on a freshly listed request can retry. The server
+      // scopes replay to the authenticated actor and checks the full response.
+      const key = manifestHash([entry.path, entry.item.runId, entry.item.runtimeId, body]);
       return this.sendInteraction('approval', entry, {
-        method: 'POST', headers: { 'idempotency-key': randomUUID(), 'content-type': 'application/json' },
-        body: JSON.stringify({ attempt_id: entry.item.attemptId, binding: entry.binding,
-          expected_request_revision: entry.revision, parameters_sha256: digest, decision }),
+        method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
       });
     });
   }

@@ -9,13 +9,17 @@ const status = {
   unconfirmed: '已发出，执行端接收情况未确认', invalidated: '请求已失效',
 };
 
+function approvalKey(item: ToolApproval) {
+  return [item.projectId,item.runId,item.attemptId,item.runtimeId,item.id,item.digest].join('/');
+}
+
 export function ToolApprovals({ waiting }: { waiting: boolean }) {
   const {pages,search,advance,candidateFor,cursor} = useInboxPages('waiting_approval');
   const [items, setItems] = useState<ToolApproval[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [issue, setIssue] = useState(false);
-  const { notice, setNotice, sending, setSending, busy, conflict, setConflict } = useProjectInteractions().approval;
+  const { notice, setNotice, sending, setSending, busy, uncertain, reconcile, conflict, setConflict } = useProjectInteractions().approval;
 
   useEffect(() => {
     if (sending) return;
@@ -24,6 +28,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
     async function read() {
       const result = await window.harniqo.listApprovals(cursor ?? undefined).catch(() => undefined);
       if (!active || busy.current || advance(result)) return;
+      reconcile(result, approvalKey, '该请求仍在等待审批。请核对执行尝试和操作内容后再决定。');
       setIssue(!result?.ok);
       setItems(result?.ok ? result.items : []);
       setNext(result?.ok ? result.nextCursor : null);
@@ -46,22 +51,26 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
     busy.current = true;
     setSending(true);
     setConflict(undefined);
+    uncertain.current = undefined;
     setNotice('正在提交决定…');
     const response = await window.harniqo.respondApproval(item.id, item.digest, decision).catch(() => undefined);
     const denied = !response?.ok && response?.error === 'access_denied';
     const signedOut = !response?.ok && response?.error === 'sign_in_required';
     if (!response?.ok && response?.error === 'approval_expired') {
       setConflict({ id: item.id, digest: item.digest, attemptId: item.attemptId });
+    } else if (!response?.ok && !denied && !signedOut) {
+      uncertain.current = approvalKey(item);
     }
     setNotice(response?.ok ? '平台已接收决定。文件发布结果请查看运行产物。'
       : denied ? '当前账号无权审批，已清除该项目的审批请求。'
       : signedOut ? '登录已失效，请重新登录。'
       : response?.error === 'approval_expired' ? '该请求已过期或已被处理，请查看最新审批记录。'
-      : '未能确认提交结果，正在重新读取审批状态。');
+      : '未能确认提交结果，请查看最新审批记录。');
     setItems(previous => signedOut ? [] : previous.filter(a => denied ? a.projectId !== item.projectId : a.id !== item.id));
     if (denied || signedOut) setNext(null);
     busy.current = false;
     setSending(false);
+    pages.reload();
   }
 
   if (!issue && !items.length && !notice && !waiting && !pages.cursor) return null;
