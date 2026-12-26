@@ -13,11 +13,14 @@ import { DesktopLogin } from '../../desktop/.test-build/src/main/login-session.j
 import { DesktopWorkbench } from '../../desktop/.test-build/src/main/workbench.js';
 import { createWorkbenchAccess } from './index.ts';
 
-const issuer = 'https://127.0.0.1:10055/realms/harniqo';
+const external = process.env.HARNIQO_TEST_EXTERNAL_SESSION === '1';
+const site = process.env.HARNIQO_TEST_SITE;
+const issuer = 'https://127.0.0.1:10055/realms/' + (external ? 'company' : 'harniqo');
+const clientId = external ? 'company-native' : 'harniqo-desktop';
 const protocol = issuer + '/protocol/openid-connect/';
 const browser = fileURLToPath(new URL('../../../deploy/identity/test-browser.mjs', import.meta.url));
-const database = { host: '127.0.0.1', port: 10083, database: 'harniqo_session_test',
-  user: 'postgres', password: process.env.HARNIQO_TEST_SESSION_PASSWORD, connectionTimeoutMillis: 3000 };
+const database = { host: '127.0.0.1', port: 10083, database: external ? 'harniqo' : 'harniqo_session_test',
+  user: external ? 'harniqo_admin' : 'postgres', password: process.env.HARNIQO_TEST_SESSION_PASSWORD, connectionTimeoutMillis: 3000 };
 delete process.env.HARNIQO_TEST_SESSION_PASSWORD;
 const admin = new pg.Client(database);
 const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({
@@ -29,7 +32,12 @@ async function login(metadata) {
   try {
     const session = await signIn(metadata, async url => {
       assert.equal(new URL(url).origin, new URL(issuer).origin);
-      const child = spawn(process.execPath, [browser, url], { stdio: 'ignore', timeout: 20000 });
+      const child = spawn(process.execPath, [browser, url], { stdio: ['ignore','ignore','pipe'], timeout: 20000 });
+      child.stderr.on('data', chunk => {
+        const safe = String(chunk).match(/^Browser check failed at (startup|authorization|submit|callback) line (\d+|unknown)\n$/);
+        if (safe) console.error(safe[0].trim());
+        else if (/ENOTEMPTY/.test(chunk)) console.error('Browser profile cleanup failed');
+      });
       done = once(child, 'close').catch(() => [-1]);
     }, AbortSignal.timeout(25000), fetch, 10058);
     assert.ok(session.refreshToken && session.expiresAt <= Date.now() + 11000);
@@ -48,7 +56,7 @@ async function login(metadata) {
 async function post(endpoint, values) {
   return fetch(protocol + endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
-    body: new URLSearchParams({ client_id: 'harniqo-desktop', ...values }),
+    body: new URLSearchParams({ client_id: clientId, ...values }),
   });
 }
 
@@ -60,27 +68,72 @@ async function nextChange(desktop) {
   finally { clearTimeout(timeout); desktop.detach(); }
 }
 
+let http, https, api, client, stream;
+const origin = 'https://127.0.0.1:10057';
+async function serve(metadata) {
+  const { loadWorkbench } = await import('../workbench-runtime.ts');
+  const { createControlPlane } = await import('../discovery.ts');
+  api = await loadWorkbench(metadata, site + '/workbench.json', site + '/control.database-url');
+  const tls = { key: await readFile(process.env.HARNIQO_TEST_KEY_FILE), cert: await readFile(process.env.HARNIQO_TEST_CERT) };
+  http = createControlPlane(metadata, null);
+  https = createControlPlane(metadata, tls, api);
+  await http.listen({ host: '127.0.0.1', port: 10056 });
+  await https.listen({ host: '127.0.0.1', port: 10057 });
+  for (const url of ['http://127.0.0.1:10056', origin]) {
+    const response = await fetch(url + '/v1/auth/discovery', { redirect: 'error' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), metadata);
+  }
+  const blocked = await fetch('http://127.0.0.1:10056/v1/workbench/deployments', { redirect: 'error' });
+  assert.equal(blocked.status, 404);
+  await blocked.body.cancel();
+  console.log('PASS external site published the registered issuer and client on HTTP and HTTPS');
+}
+
 let step = 'isolated schema';
 try {
   assert.ok(database.password && process.env.HARNIQO_TEST_SHORT_SESSION === '1');
   const metadata = JSON.parse(await readFile(process.env.HARNIQO_TEST_DISCOVERY_FILE, 'utf8'));
   assert.equal(metadata.issuer, issuer);
-  assert.equal(metadata.client_id, 'harniqo-desktop');
+  assert.equal(metadata.client_id, clientId);
   await admin.connect();
-  await admin.query('CREATE ROLE harniqo_control NOLOGIN NOSUPERUSER NOBYPASSRLS');
-  for (const file of ['../workbench-store/001-first-run.sql', './002-external-identities.sql']) {
-    await admin.query(await readFile(new URL(file, import.meta.url), 'utf8'));
+  if (external) {
+    step = 'external site launch';
+    const published = JSON.parse(await readFile(site + '/discovery.json', 'utf8'));
+    assert.deepEqual(published, metadata);
+    await serve(published);
+    // No worker is started. This disposable target exercises intake and
+    // revocation on an accepted command without executing a model.
+    const { seedDatabase, validateSeed } = await import('../../../deploy/workbench/bootstrap.mjs');
+    const seed = JSON.parse(await readFile(site + '/seed.json', 'utf8'));
+    seed.profile = JSON.parse(await readFile(site + '/profile.json', 'utf8'));
+    validateSeed(seed);
+    await seedDatabase(admin, seed);
+    const { registerFixture } = await import('../workbench-store/runtime-catalog.integration.ts');
+    const { organizationId, projectId, sessionId, deploymentRevisionId, harnessReleaseId } = seed.profile;
+    const owner = new URL((await readFile(site + '/migrator.database-url', 'utf8')).trim());
+    await registerFixture(owner, { harness_release_id: harnessReleaseId, adapter_release_id: randomUUID(),
+      image_digest: 'sha256:' + 'b'.repeat(64) }, 'dedicated', [organizationId, projectId, sessionId, deploymentRevisionId]);
+    await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'
+      WHERE runtime_instance_id=$1`, [seed.profile.runtimeInstanceId]);
+  } else {
+    await admin.query('CREATE ROLE harniqo_control NOLOGIN NOSUPERUSER NOBYPASSRLS');
+    for (const file of ['../workbench-store/001-first-run.sql', './002-external-identities.sql']) {
+      await admin.query(await readFile(new URL(file, import.meta.url), 'utf8'));
+    }
   }
   assert.equal((await sql`SELECT current_user AS role`.execute(db)).rows[0].role, 'harniqo_control');
 
   step = 'PKCE and workbench authorization';
   const initial = await login(metadata);
-  const organizationId = randomUUID(), principalId = randomUUID();
-  const authenticate = createWorkbenchAccess(db, {
+  const { organizationId, projectId, principalId } = external
+    ? JSON.parse(await readFile(site + '/profile.json', 'utf8'))
+    : { organizationId: randomUUID(), principalId: randomUUID() };
+  const authenticate = external ? api.authenticate : createWorkbenchAccess(db, {
     organizationId, issuer, jwksUri: initial.provider.jwks_uri, audience: 'harniqo-workbench',
     desktopClientId: metadata.client_id, algorithm: 'RS256', accessTokenProfile: 'keycloak',
   });
-  await admin.query('INSERT INTO harniqo.external_identities VALUES ($1,$2,$3,$4,true)',
+  if (!external) await admin.query('INSERT INTO harniqo.external_identities VALUES ($1,$2,$3,$4,true)',
     [issuer, initial.account.subject, organizationId, principalId]);
   const bearer = session => 'Bearer ' + session.accessToken;
   assert.equal((await authenticate(bearer(initial))).principalId, principalId);
@@ -102,10 +155,72 @@ try {
   assert.equal((await authenticate(bearer(rotated))).principalId, principalId);
   console.log('PASS idle refresh rotated both tokens and preserved principal');
 
+  let submission;
+  if (external) {
+    step = 'authorized HTTPS project directory';
+    let replay;
+    const transport = (url, init) => {
+      if (init.method === 'POST' && url.pathname.endsWith('/runs')) {
+        assert.equal(url.origin, origin);
+        replay = (fresh = false) => fetch(url, { ...init, signal: AbortSignal.timeout(3000),
+          headers: fresh ? { ...init.headers, 'idempotency-key': randomUUID() } : init.headers });
+      }
+      return fetch(url, init);
+    };
+    client = new DesktopWorkbench(origin, rotated.accessToken, rotated.expiresAt, transport,
+      { appVersion: api.platform.software_version, sourceCommit: api.platform.build_id }, undefined, desktop);
+    const result = await client.listWorkbenchProjects(undefined);
+    assert.deepEqual(result, { ok: true, projects: [organizationId + '/' + projectId], nextCursor: null });
+    assert.deepEqual(await client.managementProjects(undefined), { ok: true, projects: [projectId], nextCursor: null });
+    const page = await client.list();
+    assert.ok(page.ok && page.deployments.length === 1);
+    const target = page.deployments[0];
+    const key = randomUUID();
+    step = 'desktop command intake';
+    const submit = () => client.start(target.id, 'External login admission check', key, [], target.sessionId);
+    const receipt = await submit();
+    assert.ok(receipt.ok);
+    assert.equal((await submit()).run.id, receipt.run.id);
+    const repeated = await replay();
+    assert.equal(repeated.status, 202);
+    assert.equal((await repeated.json()).run_id, receipt.run.id);
+    step = 'active HTTPS subscription';
+    const { openEventProbe } = await import('../workbench-stream.integration.ts');
+    const streamUrl = origin + '/v1/organizations/' + organizationId + '/projects/' + projectId + '/runs/' + receipt.run.id + '/stream';
+    stream = await openEventProbe(streamUrl, rotated.accessToken);
+    assert.equal((await stream.event()).seq, 1);
+    submission = { submit, replay, streamUrl };
+    console.log('PASS one accepted command, same receipt on replay, first stream event (no worker)');
+    console.log('PASS desktop handshake and authorized project via HTTPS after rotation');
+  }
+
   step = 'permission withdrawal';
-  await admin.query('UPDATE harniqo.external_identities SET enabled=false WHERE principal_id=$1', [principalId]);
+  const withdrawn = performance.now();
+  const change = await admin.query('UPDATE harniqo.external_identities SET enabled=false WHERE principal_id=$1', [principalId]);
+  assert.equal(change.rowCount, 1);
   for (const phase of [undefined, 'recheck']) {
     await assert.rejects(authenticate(bearer(rotated), phase), { code: 'FORBIDDEN' });
+  }
+  if (external) {
+    const { submit, replay, streamUrl } = submission;
+    assert.equal((await client.listWorkbenchProjects(undefined)).error, 'access_denied');
+    assert.equal((await client.managementProjects(undefined)).error, 'access_denied');
+    assert.equal((await client.list()).error, 'access_denied');
+    assert.equal((await submit()).error, 'access_denied');
+    for (const fresh of [false, true]) {
+      const rejected = await replay(fresh);
+      assert.equal(rejected.status, 403);
+      await rejected.body.cancel();
+    }
+    const reconnect = await fetch(streamUrl, { headers: { authorization: bearer(rotated), 'last-event-id': '1' },
+      redirect: 'error', signal: AbortSignal.timeout(3000) });
+    assert.equal(reconnect.status, 403);
+    await reconnect.body.cancel();
+    await stream.expectClosed();
+    const elapsed = Math.ceil(performance.now() - withdrawn);
+    assert.ok(elapsed < 5000 && Date.now() < rotated.expiresAt);
+    assert.equal((await admin.query('SELECT count(*)::int AS count FROM harniqo.runs')).rows[0].count, 1);
+    console.log('PASS denied project, deployment, new command, command replay and resubscription, active stream closed within ' + elapsed + ' ms');
   }
   console.log('PASS live mapping withdrawal refused admission and recheck before token expiry');
 
@@ -151,6 +266,11 @@ try {
   console.error('FAIL ' + step + ' at line ' + (line ?? 'unknown'));
   process.exitCode = 1;
 } finally {
+  await stream?.close().catch(() => {});
+  client?.close();
+  await http?.close();
+  await https?.close();
+  await api?.close();
   await db.destroy();
   await admin.end();
 }

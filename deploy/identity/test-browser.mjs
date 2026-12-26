@@ -68,6 +68,7 @@ function cdp(method, params) {
   });
 }
 
+let phase = 'startup';
 try {
   const port = await waitFor(async () => {
     try { return Number((await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
@@ -76,6 +77,7 @@ try {
   const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1500) })).json();
   connection = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
   await once(connection, 'open', { signal: AbortSignal.timeout(1500) });
+  phase = 'authorization';
   const navigation = await cdp('Page.navigate', { url: authorization.href });
   if (navigation.errorText) throw new Error('Browser authorization page failed to load');
   const loginForm = `location.origin === ${JSON.stringify(issuer.origin)}
@@ -84,12 +86,14 @@ try {
     const value = await cdp('Runtime.evaluate', { expression: loginForm, returnByValue: true });
     return value.result?.value === true;
   }, 'the trusted Keycloak login page');
+  phase = 'submit';
   await cdp('Runtime.evaluate', { expression: `(() => {
     if (!(${loginForm})) throw new Error('Login page changed');
     document.querySelector('#kc-form-login #username').value = ${JSON.stringify(username)};
     document.querySelector('#kc-form-login #password').value = ${JSON.stringify(password)};
     document.querySelector('#kc-form-login').requestSubmit();
   })()` });
+  phase = 'callback';
   const callback = new URL(authorization.searchParams.get('redirect_uri'));
   await waitFor(async () => {
     // The login page's JS context is destroyed during the redirect.
@@ -97,6 +101,11 @@ try {
     const target = URL.parse(frameTree.frame.url);
     return target?.origin === callback.origin && target.pathname === callback.pathname;
   }, 'the desktop loopback callback');
+} catch (error) {
+  // Report only a fixed phase and source line, never browser or issuer details.
+  const line = error.stack?.match(/test-browser[.]mjs:(\d+)/)?.[1] ?? 'unknown';
+  console.error('Browser check failed at ' + phase + ' line ' + line);
+  process.exitCode = 1;
 } finally {
   process.removeListener('SIGTERM', stop);
   process.removeListener('SIGINT', stop);
@@ -107,5 +116,5 @@ try {
     browser.kill('SIGKILL');
     await browserDone;
   }
-  await rm(profile, { force: true, recursive: true });
+  await rm(profile, { force: true, recursive: true, maxRetries: 3 });
 }
