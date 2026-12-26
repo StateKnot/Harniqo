@@ -18,7 +18,7 @@ Linux amd64 执行环境。模型列为计划核对的目标，正式支持精�
 
 - **hermes** 续聊要求原始指令和已确认回答可核对。安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。 镜像 `sha256:75bb26db4828c79a92565bcf00b61ea40d4da35d807007f50a9f91fe7ffb7e52`。 Adapter 源码 SHA-256 `863f1d418668ba5e31c59d40d3e511980a9e60f7b5c583b11cd96bad23f6341a`。
 - **opencode** 专用服务。逐页核对会话，已确认的回复或文件操作记录不一致时禁止续聊。已受理的失败或取消轮次缺少可核对的摘要时，保留结果并要求新建会话。文件输出需另行审批，分支与强停止未开放。 镜像 `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c`。 Adapter 源码 SHA-256 `65265e6d26851fbba3c663f228a5a11f5805c9dac3474e5f43272b53df76789c`。
-- **openclaw** 固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。逐页核对已记录的指令和回答，历史缺失或不一致时禁止续聊。 镜像 `sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad`。 Adapter 源码 SHA-256 `e776601c5a13606e14eff13184aa97711e8a91833a5ab2ade59fc683709a3361`。
+- **openclaw** 固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。逐页核对已记录的指令、最终回答和所有助手步骤的模型与提供方，历史缺失或不一致时禁止续聊。 镜像 `sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad`。 Adapter 源码 SHA-256 `2921edb7445e774492345879806252c7b1c3f23df9458d45d84953e7476a6942`。
 - **octop** 完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。 镜像 `sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7`。 Adapter 源码 SHA-256 `5e3afa24d48ccb3f803fc9c4b4a01f2cba3eabc511eb7389463a66956b734c54`。
 - **octop-harness** 独立 SDK 与 SQLite 历史实验。无完整服务授权结论。 镜像 `sha256:714e015d1c1281e1c91bd2ae67f39191b99c408eb7523b62a409831e912a73d5`。
 - **octop-acp** 外层 Octop Harness 512，内层 OpenCode 1.19.5。分别记录调用、转换、用量和费用。 镜像 `sha256:2da776a4603d6cc979bb6fcd99dd5f07eec641c0c5810ba515299f0387f55eb0`。

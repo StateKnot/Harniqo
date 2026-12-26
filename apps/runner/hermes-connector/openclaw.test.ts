@@ -129,6 +129,38 @@ test('resume requires the last recorded turn even when Gateway reuses the same p
   assert.equal(g.calls.filter(m=>m==='sessions.create').length,1);
 });
 
+test('resume validates intermediate model identity and terminal state even when the final text is unchanged',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const first=open();
+  await first.attach(session);
+  await first.start(input());
+  const step={role:'assistant',provider:'harniqo',model,content:[],stopReason:'toolUse',usage:{totalTokens:2}};
+  g.messages.push(step);
+  g.finish('已完成');
+  g.chat('final',1);
+  assert.equal((await first.inspect(g.runId,session)).status,'completed');
+  first.close();
+  const restored=open(), signal=AbortSignal.timeout(3000);
+  g.pageSize=1;
+  const answer=g.messages.at(-1)!;
+  const next=input();
+  for (const change of [{model:'unexpected'},{provider:'foreign'}]) {
+    Object.assign(step,change);
+    assert.equal(await restored.hasNativeSession(session,signal),false);
+    await assert.rejects(restored.start(next),/gateway_continuation_missing/);
+    Object.assign(step,{model,provider:'harniqo'});
+  }
+  for (const reason of ['aborted','error','toolUse']) {
+    answer.stopReason=reason;
+    await assert.rejects(restored.start(next),/gateway_continuation_missing/);
+  }
+  assert.equal(g.calls.filter(name=>name==='chat.send').length,1);
+  answer.stopReason='stop';
+  assert.equal(await restored.hasNativeSession(session,signal),true);
+  await restored.start(next);
+  assert.equal(g.calls.filter(name=>name==='chat.send').length,2);
+});
+
 test('OpenClaw rejects a reused device ledger before connecting as another principal or workspace',async t=>{
   const {open,gateway:g,options}=fixture(t);
   const first=open();

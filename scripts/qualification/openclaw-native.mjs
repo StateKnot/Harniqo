@@ -90,7 +90,7 @@ async function stopGateway() {
   const timer=setTimeout(()=>gateway.kill('SIGKILL'),5000).unref();
   try { await exited; } finally { clearTimeout(timer); }
 }
-let dropRun, dropped=0, shortPages=false, omitEarlier=false, pages=0;
+let dropRun, dropped=0, shortPages=false, omitEarlier=false, pages=0, changeToolModel=false, altered=0;
 options.socket=url=>{
   const ws=new WebSocket(url);
   const send=ws.send.bind(ws);
@@ -105,6 +105,14 @@ options.socket=url=>{
   };
   ws.addEventListener('message',event=>{
     const frame=JSON.parse(event.data);
+    if(changeToolModel && frame.type==='res' && frame.ok && Array.isArray(frame.payload?.messages)) {
+      const messages=frame.payload.messages;
+      const tool=messages.find(m=>m.role==='assistant' && m.stopReason==='toolUse');
+      assert.ok(tool && tool.model===model && messages.at(-1).role==='assistant');
+      tool.model='different-model';
+      altered++;
+      Object.defineProperty(event,'data',{value:JSON.stringify(frame)});
+    }
     if(omitEarlier && frame.type==='res' && frame.ok && Array.isArray(frame.payload?.messages)) {
       const page=frame.payload;
       const pos=page.messages.findIndex(m=>m.role==='assistant');
@@ -205,6 +213,15 @@ try {
     await assert.rejects(adapter.respondApproval(run,session,pending.approval,'allow',Date.now()+10000,signal));
     console.log(decision);
   }
+  const beforeMismatch=requests.length;
+  assert.equal(await adapter.hasNativeSession(session,signal),true);
+  changeToolModel=true;
+  assert.equal(await adapter.hasNativeSession(session,signal),false,'earlier tool model changed while final reply stayed intact');
+  await assert.rejects(adapter.start(command('blocked substitution')),/gateway_continuation_missing/);
+  assert.equal(altered,2);
+  assert.equal(requests.length,beforeMismatch);
+  changeToolModel=false;
+  console.log('prior tool model mismatch blocked before a new model request');
   const missing=command('recover '+randomUUID());
   reply='recovered '+randomUUID();
   const missingId='run_'+missing.idempotencyKey.replaceAll('-','');

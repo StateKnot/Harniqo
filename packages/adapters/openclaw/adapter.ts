@@ -103,6 +103,15 @@ function matchingTurn({messages,receipt}:History,id:string,prompt:string) {
   return {turn,linked,conflict,answerMeta:meta.at(-1)!};
 }
 
+// Live completion and later attachment must agree on every assistant step,
+// including tool calls that preceded the visible answer.
+function verifiedAnswer(turn:Json[],model:string) {
+  const answer=turn.at(-1);
+  if (answer?.role!=='assistant' || answer.stopReason==='toolUse' || answer.stopReason==='error'
+    || answer.stopReason==='aborted' || turn.some(m=>m.role==='assistant' && (m.model!==model || m.provider!=='harniqo'))) return;
+  return answer;
+}
+
 // Count only this turn and only complete native measurements. In particular,
 // a missing intermediate tool-step receipt must not become zero usage.
 function completed(history:History, model:string, promptHash:string,id:string,liveFinal:boolean) {
@@ -112,16 +121,15 @@ function completed(history:History, model:string, promptHash:string,id:string,li
   // an earlier identical prompt. Do not freeze its reply or bill its usage.
   if (match.conflict || (liveFinal && !match.linked && match.answerMeta.runId!==id)) return;
   if (match.turn.at(-1)?.role!=='assistant') return;
-  const replies=match.turn.filter(m=>m.role==='assistant');
-  const answer=replies.at(-1);
-  if (!answer || answer.stopReason==='toolUse' || answer.stopReason==='error' || answer.stopReason==='aborted'
-    || replies.some(m=>m.model!==model || m.provider!=='harniqo')) throw Error('gateway_model_or_answer_mismatch');
+  const answer=verifiedAnswer(match.turn,model);
+  if (!answer) throw Error('gateway_model_or_answer_mismatch');
   const output=text(answer);
   if (!output.trim() || !output.isWellFormed() || output.includes('\0') || Buffer.byteLength(output)>256*1024) {
     throw Error('invalid_gateway_reply');
   }
   let total=0;
-  for (const reply of replies) {
+  for (const reply of match.turn) {
+    if (reply.role!=='assistant') continue;
     const n=reply.usage && object(reply.usage).totalTokens;
     if (typeof n!=='number' || !Number.isSafeInteger(n) || n<=0 || !Number.isSafeInteger(total+n)) return {model,output};
     total+=n;
@@ -288,9 +296,8 @@ export class OpenClawAdapter {
         const match=matchingTurn(history,String(row.id),String(row.expected));
         if (!match || match.conflict || (!match.linked && match.answerMeta.runId!==row.id)) return false;
         if (prior.status==='completed') {
-          const answer=match.turn.at(-1)!;
-          if (answer.role!=='assistant' || answer.provider!=='harniqo' || answer.model!==prior.model
-            || text(answer)!==prior.output) return false;
+          const answer=verifiedAnswer(match.turn,this.model);
+          if (!answer || prior.model!==this.model || text(answer)!==prior.output) return false;
         }
         messages.length=0;
         row=previous.get(Number(row.seq));
