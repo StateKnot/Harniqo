@@ -2646,7 +2646,12 @@ async function configureDatasets() {
           action.asOf===report.usage.as_of && (action.action==='exportExperiment'||
             (action.ordinal===1 && action.runId===report.progress.items[0]!.run_id))};
       }
-      if(action.action==='report') return {ok:true,report:reportFixture(experiment.manifest)};
+      if(action.action==='report') {
+        const report=reportFixture(experiment.manifest);
+        report.progress.items[0]!.judge={id:crypto.randomUUID(),state:'failed',reason:'rubric_mismatch',checks:[true,false]};
+        report.summary.conflicts=1;
+        return {ok:true,report};
+      }
       if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') {
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
@@ -2982,6 +2987,11 @@ async function configureDatasets() {
     && textIncludes('报告样本回复') && !root.querySelector('.report-detail table'));
   staleBill=false;
   const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  resultFilter.value='conflict';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only conflicting grades',()=>textIncludes('评分冲突 · 1 项') && enabled('查看试验 1') && !enabled('查看试验 2'));
+  click('查看试验 1');
+  await until('judge cannot override a primary pass',()=>textIncludes('按主评分计为通过') &&
+    root.querySelector('.report-detail ol[aria-label="模型评审结果"] li:nth-child(2)')?.textContent==='未通过');
   resultFilter.value='ungradedFirst';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('first attempt excluded, retry still traceable',()=>textIncludes('首次评分统计中，180 项未计入')
     && textIncludes('启动或基础设施异常 1 项') && enabled('查看试验 1') && !textIncludes('报告样本回复'));

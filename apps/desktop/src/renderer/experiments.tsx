@@ -2,7 +2,7 @@ import {experimentProgress} from './experiment-control';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
-import { VerificationFile } from './verification-file';
+import { GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { ReportPanel } from './experiment-report';
@@ -149,7 +149,6 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   </>;
 }
 
-const verdictLabels={passed:'通过',wrong_output:'输出不符',runtime_error:'运行出错',time_limit:'执行超时',output_limit:'输出超限'};
 const gradeLabels={pending:'等待评分',running:'评分中',passed:'评分通过',failed:'评分未通过',verifier_error:'评分异常'};
 const gradeReasons=new Map([
   ['rubric_mismatch','部分评审标准未满足'],['JUDGE_INVALID_REPLY','评审回复格式无效'],
@@ -172,10 +171,9 @@ function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentMan
     {v?<details>
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
       {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}
-      {v.verdicts && <ol aria-label="代码测试结果">{v.verdicts.map((x,i)=><li key={i}>{verdictLabels[x]}</li>)}</ol>}
       {task.verifier==='judge' && <p>模型评审 · {task.judge?.model}</p>}
       {task.verifier==='browser' && v.checks && <p>浏览器目标检查 · 按规则顺序</p>}
-      {v.checks && <ol aria-label="评分检查项">{v.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
+      <GradeChecks grade={v}/>
       <p>评分 ID · {v.id}</p>
       <p>程序版本 · {task.verifier} · {task.version_id}</p>
       <p>程序 SHA-256 · {task.version_sha256}</p>
@@ -185,7 +183,7 @@ function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentMan
     {item.judge && <details>
       <summary>附加模型评审 · {item.judge.state==='passed'?'通过':gradeLabels[item.judge.state]} · {task.judge?.model}</summary>
       {item.judge.reason && item.judge.reason!=='matched' && <p>{gradeReasons.get(item.judge.reason)??item.judge.reason}</p>}
-      {item.judge.checks && <ol aria-label="模型评审结果">{item.judge.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
+      <GradeChecks grade={item.judge} judge/>
       <p>评审 ID · {item.judge.id}</p>
       <p>程序 SHA-256 · {task.judge?.version_sha256}</p>
       <p>规则 SHA-256 · {task.judge?.verifier_sha256}</p>

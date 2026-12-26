@@ -874,7 +874,7 @@ function parseAlert(value: unknown) {
 
 type ReviewedExperiment={manifest:ExperimentManifest;sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
     tasks:ExperimentManifest['tasks'];candidates:ExperimentManifest['candidates'];policy:string;width:number;repetitions:number;
-    progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number};
+    trialIds:string[];progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number};
     judges:({primary:boolean;count:number}|null)[]};
 
 export class DesktopWorkbench {
@@ -882,7 +882,7 @@ export class DesktopWorkbench {
   private exportableReports=new Map<string,ExperimentReport>();
   private reviewedExperiments=new Map<string,ReviewedExperiment>();
   private reviewedExperiment(plan:ExperimentManifest):ReviewedExperiment {
-    return {manifest:plan,sha256:plan.sha256,project:projectPath(plan.dataset),
+    return {manifest:plan,sha256:plan.sha256,project:projectPath(plan.dataset),trialIds:[],
       tasks:plan.tasks,candidates:plan.candidates,policy:plan.budget.budget_policy_id,width:plan.candidates.length*plan.draft.repetitions,repetitions:plan.draft.repetitions,
       judges:plan.trials.map(t=>{
         const task=plan.tasks[t.task-1]!;
@@ -891,7 +891,10 @@ export class DesktopWorkbench {
       currency:plan.budget.spend?.currency??null,retry:plan.draft.retry_undispatched===true,eligible:plan.trials.map(t=>!t.issues.length)};
   }
   private rememberExperiment(plan:ExperimentManifest) {
-    this.reviewedExperiments.set(plan.draft.experiment_id,this.reviewedExperiment(plan));
+    const previous=this.reviewedExperiments.get(plan.draft.experiment_id);
+    const next=this.reviewedExperiment(plan);
+    if(previous?.sha256===next.sha256) next.trialIds=previous.trialIds;
+    this.reviewedExperiments.set(plan.draft.experiment_id,next);
   }
   private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
@@ -2452,7 +2455,8 @@ export class DesktopWorkbench {
             if(this.evaluationScopes.get(scope.project_id)!==scope||this.reviewedExperiments.get(id)!==plan ||
               !validVerificationArchive(archive)||createHash('sha256').update(archive.document).digest('hex')!==archive.sha256) throw bad();
             const e=verificationDocument(archive.document);
-            if(!e||e.experiment_id!==id||e.manifest_sha256!==plan.sha256||e.organization_id!==scope.organization_id||
+            if(!e||(plan.trialIds[index]&&e.trial_id!==plan.trialIds[index])||
+              e.experiment_id!==id||e.manifest_sha256!==plan.sha256||e.organization_id!==scope.organization_id||
               e.project_id!==scope.project_id||e.ordinal!==ordinal||e.task!==task.position||
               e.candidate!==Math.floor((index%plan.width)/plan.repetitions)+1||e.repetition!==index%plan.repetitions+1||
               e.agent_attempt_id!==trial.attempt_id||e.run_id!==trial.run_id||!isDeepStrictEqual(e.verification,grade)||
@@ -2460,6 +2464,7 @@ export class DesktopWorkbench {
               e.verifier_revision_id!==pin.version_id||e.rule_sha256!==pin.verifier_sha256||e.program_sha256!==pin.version_sha256||
               (e.judge && (e.judge.profile_id!==task.judge?.profile_id||e.judge.model!==task.judge.model||e.judge.criteria!==task.judge.criteria)))
               throw bad();
+            plan.trialIds[index]=e.trial_id;
             return {archive,evidence:e};
           };
           if(request.action==='evidence') {
@@ -2508,11 +2513,13 @@ export class DesktopWorkbench {
           const {evidence:e,evidence_sha256:digest,records,revision,next_before}=reviews;
           const latest=before===null?revision:before-1;
           const hash=manifestHash(e);
-          if(e.experiment_id!==request.id||e.sha256!==plan.sha256||e.ordinal!==ordinal||e.agent_attempt_id!==trial.attempt_id
+          if((plan.trialIds[ordinal-1]&&e.trial_id!==plan.trialIds[ordinal-1])||e.experiment_id!==request.id||
+            e.sha256!==plan.sha256||e.ordinal!==ordinal||e.agent_attempt_id!==trial.attempt_id
             ||e.run_id!==trial.run_id||!isDeepStrictEqual(e.verification,trial.verification)||!isDeepStrictEqual(e.judge,trial.judge)
             ||createHash('sha256').update(e.output).digest('hex')!==e.output_sha256||hash!==digest||latest>revision
             ||records.length!==Math.min(latest,10)||next_before!==(latest>10?latest-9:null)
             ||records.some((r,i)=>r.revision!==latest-i||r.ordinal!==ordinal||r.evidence_sha256!==digest)) throw bad();
+          plan.trialIds[ordinal-1]=e.trial_id;
           if(before===null) plan.opened={ordinal,digest,revision};
           return {reviews};
         }
@@ -2644,6 +2651,9 @@ export class DesktopWorkbench {
           } else if(report.reliability) throw bad();
           if(reference) return {reference:{manifest:reference.manifest,report}};
           if(this.reviewedExperiments.get(request.id)!==plan) throw bad();
+          // Trial identities stay fixed across report refreshes and cache eviction.
+          if(plan.trialIds.some((trialId,i)=>items[i]?.trial_id!==trialId)) throw bad();
+          plan.trialIds=items.map(row=>row.trial_id);
           // The editor and project history can each have a report open.
           this.exportableReports.delete(request.id);
           this.exportableReports.set(request.id,report);

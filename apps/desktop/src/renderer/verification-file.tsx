@@ -1,6 +1,14 @@
 import {useState} from 'react';
 import type {TrialVerification,VerificationEvidence} from '@harniqo/client/runtime';
 
+const verdictLabels={passed:'通过',wrong_output:'输出不符',runtime_error:'运行出错',time_limit:'执行超时',output_limit:'输出超限'};
+export function GradeChecks({grade,judge=false}:{grade:TrialVerification;judge?:boolean}) {
+  return <>
+    {grade.verdicts && <ol aria-label="代码测试结果">{grade.verdicts.map((x,i)=><li key={i}>{verdictLabels[x]}</li>)}</ol>}
+    {grade.checks && <ol aria-label={judge?'模型评审结果':'评分检查项'}>{grade.checks.map((ok,i)=><li key={i}>{ok?'通过':'未通过'}</li>)}</ol>}
+  </>;
+}
+
 const methods={
   libvirt_absent_after_confirmed_start:'已启动并确认停止',
   libvirt_absent_without_dispatch:'未派发，已确认实例不存在',

@@ -1539,6 +1539,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let wrongGrade='',retryProgress:ReturnType<typeof executionFixture>|undefined;
   const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
   let evidenceDigest='';
+  const initialReport=reportFixture(manifest);
+  const reportTrial=initialReport.items[0]!.trial_id;
+  const evidencePaths=[revision,initialReport.progress.items[0]!.verification!.id];
   manifest.tasks[0]!.version_id=otherSession;
   manifest.tasks[0]!.version_sha256=hash('program');
   let download:Record<string,unknown>={};
@@ -1605,6 +1608,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         data.usage.billing.unpriced++;
         if(wrongGrade!=='lateCount') data.usage.usage.attempts++;
       }
+      if(wrongGrade==='trialDrift') data.items[0]!.trial_id=key;
       if(wrongGrade==='order') data.items[0]!.repetition=3;
       if(wrongGrade==='first') data.items[0]!.first='passed';
       if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
@@ -1640,7 +1644,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===resultPath+'/events') return Response.json({run_id:manifest.draft.experiment_id,events:[
       {run_id:manifest.draft.experiment_id,seq:1,source:{run_id:manifest.draft.experiment_id,type:'text.delta',payload:{text:'original reply'}}}],
       next_after:1,has_more:false});
-    if(p===path+'/'+manifest.draft.experiment_id+'/evidence/'+revision) {
+    if(evidencePaths.some(id=>p===path+'/'+manifest.draft.experiment_id+'/evidence/'+id)) {
       if(refuse) return Response.json({},{status:403});
       const document=JSON.stringify(download);
       return Response.json({document,sha256:broken?'0'.repeat(64):hash(document)});
@@ -1654,7 +1658,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       const ordinal=Number(new URL(String(url)).searchParams.get('ordinal'));
       const evidence={agent_attempt_id:broken?revision:key,artifact_sha256:null,experiment_id:manifest.draft.experiment_id,
         ordinal,output:'answer',output_sha256:hash('answer'),prompt:'question',run_id:run,sha256:manifest.sha256,
-        success_condition:'correct',trial_id:firstSession,verification:sampleScore};
+        success_condition:'correct',trial_id:reportTrial,verification:sampleScore};
       evidenceDigest=hash(JSON.stringify(evidence));
       return Response.json({evidence,evidence_sha256:evidenceDigest,records:[],revision:0,next_before:null});
     }
@@ -1769,9 +1773,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(read)).ok,true);
   assert.equal((await client.experiment(review)).ok,false);
   const evidenceAction={...read,action:'evidence',ordinal:trial.ordinal,verificationId:revision};
-  const evidence=archiveFixture(manifest,trial);
+  const evidence={...archiveFixture(manifest,trial),trial_id:reportTrial};
   const sha256=hash(JSON.stringify(evidence));
-  for(const altered of [{run_id:revision},{ordinal:2},{agent_attempt_id:firstSession},{verifier_revision_id:org},
+  for(const altered of [{trial_id:otherSession},{run_id:revision},{ordinal:2},{agent_attempt_id:firstSession},{verifier_revision_id:org},
     {input_sha256:hash('bad')},{program_sha256:hash('bad')},{score:0},{expected:'hidden'},{verification:{...sampleScore,id:firstSession}}]) {
     download={...evidence,...altered};
     assert.equal((await client.experiment(evidenceAction)).ok,false);
@@ -1797,6 +1801,14 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   retryProgress=undefined;
   const reportAction={...read,action:'report'};
   assert.deepEqual(await client.experiment(reportAction),{ok:true,report:reportFixture(manifest)});
+  const reported=reportFixture(manifest);
+  const reportArchive=archiveFixture(manifest,reported.progress.items[0]!);
+  const inspectGrade={...evidenceAction,ordinal:1,verificationId:reportArchive.verification.id};
+  // A self-consistent archive hash cannot establish the Trial identity.
+  download={...reportArchive,trial_id:reported.items[1]!.trial_id};
+  assert.equal((await client.experiment(inspectGrade)).ok,false,'evidence must belong to the selected trial');
+  download={...reportArchive,trial_id:reported.items[0]!.trial_id};
+  assert.equal((await client.experiment(inspectGrade)).ok,true);
   const cost={...read,action:'usage',after:0,reportAsOf:reportFixture(manifest).usage.as_of};
   assert.deepEqual(await client.experiment(cost),{ok:true,usage:usageFixture(manifest,0)});
   for(wrongGrade of ['liveAttempt','liveGrade']) {
@@ -1911,7 +1923,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(drill)).ok,false);
   wrongGrade='lateValid';
   assert.equal((await client.experiment(reportAction)).ok,true,'released Attempt with no active attempt');
-  for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','first','attempt',
+  for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','trialDrift','first','attempt',
     'billAttempt','billGrade','billMissing','billAmounts']) {
     assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
   }

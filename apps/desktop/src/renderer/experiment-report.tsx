@@ -7,7 +7,7 @@ import {ReliabilityResults,faultLabels,observationLabels} from './reliability';
 import {HistoricalComparison} from './experiment-history-comparison';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
-import {VerificationFile} from './verification-file';
+import {GradeChecks,VerificationFile} from './verification-file';
 import {Summary,TrialBill} from './experiment-usage';
 
 type Props={plan:ExperimentManifest;projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
@@ -115,6 +115,11 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
   </>;
 }
 
+function conflict(row:ReportTrial,report:ExperimentReport) {
+  const judge=report.progress.items[row.ordinal-1]!.judge?.state;
+  return (row.final==='passed'&&judge==='failed')||(row.final==='task_failed'&&judge==='passed');
+}
+
 function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
   const {plan,states,reasons,gradeReasons,projectId,denied}=opts;
   const task=plan.tasks[row.task-1]!;
@@ -138,8 +143,11 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
     </details>}
     {row.pruned&&<p>部分早期事件已过保留期。</p>}
     {row.artifact_id&&<p>评分产物 · {row.artifact_id}</p>}
+    {conflict(row,report)&&<p>评分冲突，按主评分计为{row.final==='passed'?'通过':'未通过'}。附加评审意见单独保留。</p>}
     {[status.verification,status.judge].map((v,i)=>v&&<div key={v.id}>
       <p>{i?'附加模型评审':'主评分'} · {grades[v.state]}{v.reason&&v.state!=='passed'&&' · '+(gradeReasons.get(v.reason)??v.reason)} · {v.id}</p>
+      {(i===1||task.verifier==='judge')&&task.judge&&<p>计划评审模型 · {task.judge.model}</p>}
+      <GradeChecks grade={v} judge={i===1||task.verifier==='judge'}/>
       <VerificationFile id={report.progress.experiment_id} projectId={projectId} ordinal={row.ordinal} grade={v} denied={denied}/>
     </div>)}
     {status.run_id&&<Execution row={row} report={report} opts={opts}/>}
@@ -161,6 +169,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     (excluded && ungraded(r[excluded]))||
     (filter==='marked'&&samples.has(r.ordinal))||
     (filter==='unobserved'&&samples.has(r.ordinal)&&samples.get(r.ordinal)?.observation!=='observed')||
+    (filter==='conflict'&&conflict(r,report))||
     (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
     (filter==='assisted'&&(r.answers+r.decisions>0||report.progress.items[r.ordinal-1]!.review_count))||
     (filter==='undelivered'&&r.final==='passed'&&r.delivery!=='verified'));
@@ -198,6 +207,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         </optgroup>
         {samples.size>0&&<><option value="marked">故障样本</option><option value="unobserved">尚未确认的故障样本</option></>}
         <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
+        <option value="conflict">评分冲突 · {rows.filter(r=>conflict(r,report)).length} 项</option>
         <option value="retry">发生重试</option>
       </select></label>
       <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页结果</button>
