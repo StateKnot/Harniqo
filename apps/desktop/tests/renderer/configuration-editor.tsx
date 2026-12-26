@@ -2404,7 +2404,7 @@ async function configureDatasets() {
   replay.draft.experiment_id=crypto.randomUUID();
   replay.draft.rerun_of={experiment_id:experiment.manifest.draft.experiment_id,sha256:experiment.manifest.sha256};
   let incompatible=true;
-  const earlier=structuredClone(experiment.manifest);
+  let earlier=structuredClone(experiment.manifest);
   earlier.draft.experiment_id=crypto.randomUUID();
   earlier.sha256='b'.repeat(64);
   earlier.candidates[0]!.pin!.model='earlier-model';
@@ -2699,6 +2699,34 @@ async function configureDatasets() {
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
   await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
     &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
+  const refreshHistory=()=>Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button'))
+    .find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
+  const baseline=structuredClone(experiment.manifest);
+  baseline.draft.experiment_id=earlier.draft.experiment_id;
+  baseline.sha256=earlier.sha256;
+  baseline.budget.spend!.remaining='120';
+  const pin=baseline.candidates[0]!.pin!;
+  pin.limits=Object.assign({memory_mib:pin.limits.memory_mib},pin.limits);
+  earlier=structuredClone(baseline);
+  earlier.candidates[0]!.pin!.limits.memory_mib*=2;
+  refreshHistory();
+  const rows=()=>root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr');
+  await until('resource-only drift on the affected deployment',()=>rows().length===3&&
+    rows()[0]!.textContent?.includes('资源限制')===true&&!rows()[1]!.textContent?.includes('资源限制')&&
+    !textIncludes('未发现已核对条件的差异'));
+  earlier=structuredClone(baseline);
+  const second=earlier.candidates[1]!.pin!;
+  second.memory_policy='workspace';
+  second.tool_policy={read_inputs:true,write_output:'disabled',clarify:true};
+  second.skills=[{name:'outline',version:'1',sha256:digest}];
+  second.adapter_version='2.0';
+  earlier.trials[6]!.issues=['files'];
+  refreshHistory();
+  await until('policy and exclusion changes',()=>['记忆策略','工具或审批权限','技能或 MCP','运行时版本']
+    .every(label=>rows()[1]?.textContent?.includes(label))&&textIncludes('可执行范围'));
+  earlier=baseline;
+  refreshHistory();
+  await until('balance and key order do not change conditions',()=>textIncludes('未发现已核对条件的差异'));
   forgetReports([{kind:'experiment',id:earlier.draft.experiment_id,runs:120,reviews:3}]);
   await until('only historical report retired',()=>textIncludes('已清理历史对比中的实验报告')&&
     !textIncludes('earlier-model')&&textIncludes('导出对账报告'));

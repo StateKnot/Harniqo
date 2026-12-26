@@ -166,6 +166,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
       assert.ok(drift.blockers.includes('source_candidates'));
       assert.equal((await save(original)).status,409);
       assert.equal((await save(drift)).status,409);
+      await env.desktopRerunExperiment?.(project,draft.experiment_id,true);
     } finally {await flipFiles();}
     await adjust(-1);
     try {
@@ -186,6 +187,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
       assert.equal(rerun.usage.admitted,0);
       assert.equal(new Set([...rerun.items,...prior.items].map(t=>t.trial_id)).size,360);
       assert.deepEqual(await read<Experiment>(http(url,bearer)),a);
+      await env.desktopRerunExperiment?.(project,draft.experiment_id,false);
       console.log(JSON.stringify({scope:'fixed rerun',planned:rerun.items.length,distinctTrials:360,priorUnchanged:true,modelCalls:0}));
     } finally {await adjust(1);}
     const usage=(after=0)=>read<ExperimentUsage>(http(url+'/usage?after='+after,bearer));

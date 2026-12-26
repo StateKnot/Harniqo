@@ -8,40 +8,89 @@ type Props=Sample & {projectId:string;denied:()=>void;errorMessage:(code:string)
 type Item=ExperimentPage['items'][number];
 const purposes={baseline:'正式基线',exploratory:'探索实验',reliability:'可靠性实验'};
 
-function differences(a:ExperimentManifest,b:ExperimentManifest) {
+// Manifest objects pass through JSONB and IPC. Key order is not a condition.
+function same(a:unknown,b:unknown) {
+  const encode=(value:unknown)=>JSON.stringify(value,(_,v:unknown)=>
+    v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
+  return encode(a)===encode(b);
+}
+
+type Candidate=ExperimentManifest['candidates'][number];
+function candidateDifferences(a:Candidate,b:Candidate) {
   const changes:string[]=[];
-  if(a.draft.purpose!==b.draft.purpose) changes.push('实验用途');
-  if(JSON.stringify([...sampleIndex(a.draft.injections)])!==JSON.stringify([...sampleIndex(b.draft.injections)])) changes.push('故障样本或注入位置');
-  if(a.platform_epoch!==b.platform_epoch) changes.push('平台版本');
-  if(a.dataset.sha256!==b.dataset.sha256||a.tasks.length!==b.tasks.length||
-    a.tasks.some((t,i)=>t.input_sha256!==b.tasks[i]?.input_sha256)) changes.push('任务集或输入');
+  const p=a.pin,q=b.pin;
+  if(a.accepts_files!==b.accepts_files) changes.push('文件支持');
+  if(!same([...a.issues].sort(),[...b.issues].sort())) changes.push('可执行范围');
+  if(p?.rate_version!==q?.rate_version||!same(a.estimate,b.estimate)) changes.push('费率或预估成本');
+  if(a.session_id!==b.session_id||p?.configuration_sha256!==q?.configuration_sha256||
+    p?.configuration_revision_id!==q?.configuration_revision_id||p?.deployment_revision_id!==q?.deployment_revision_id||
+    p?.execution_target_id!==q?.execution_target_id||p?.integration_mode!==q?.integration_mode||
+    p?.environment_sha256!==q?.environment_sha256||p?.parameters_sha256!==q?.parameters_sha256||
+    p?.network_sha256!==q?.network_sha256||p?.model!==q?.model||p?.endpoint_ref!==q?.endpoint_ref)
+    changes.push('执行配置、模型或环境');
+  if(p&&q) {
+    if(p.harness!==q.harness||p.harness_version!==q.harness_version||p.adapter_version!==q.adapter_version||
+      p.harness_release_id!==q.harness_release_id||p.adapter_release_id!==q.adapter_release_id||p.release_id!==q.release_id||
+      p.profile!==q.profile||p.stage!==q.stage||p.stop_guarantee!==q.stop_guarantee||p.image_digest!==q.image_digest)
+      changes.push('运行时版本或镜像');
+    if(!same(p.limits,q.limits)) changes.push('资源限制');
+    if(p.memory_policy!==q.memory_policy) changes.push('记忆策略');
+    if(!same(p.skills,q.skills)||!same(p.mcp,q.mcp)) changes.push('技能或 MCP');
+    if(!same(p.tool_policy,q.tool_policy)||p.approval_enabled!==q.approval_enabled||
+      (['capabilities','required_capabilities','disabled_by_policy'] as const).some(k=>!same([...p[k]].sort(),[...q[k]].sort())))
+      changes.push('工具或审批权限');
+  }
+  return changes;
+}
+
+function differences(a:ExperimentManifest,b:ExperimentManifest) {
+  const changes=new Set<string>();
+  if(a.draft.purpose!==b.draft.purpose) changes.add('实验用途');
+  if(a.platform_epoch!==b.platform_epoch) changes.add('平台版本');
+  if(a.initial_memory!==b.initial_memory) changes.add('初始记忆');
+  if(a.dataset.id!==b.dataset.id||a.dataset.version!==b.dataset.version||a.dataset.sha256!==b.dataset.sha256||
+    a.tasks.length!==b.tasks.length||a.tasks.some((t,i)=>t.id!==b.tasks[i]?.id||t.files!==b.tasks[i]?.files||
+      t.input_sha256!==b.tasks[i]?.input_sha256)) changes.add('任务集或输入');
   if(a.tasks.some((t,i)=>{
     const other=b.tasks[i];
     return !other||t.verifier!==other.verifier||t.verifier_sha256!==other.verifier_sha256||
-      t.version_id!==other.version_id||t.version_sha256!==other.version_sha256||
-      t.judge?.verifier_sha256!==other.judge?.verifier_sha256||t.judge?.version_id!==other.judge?.version_id||
-      t.judge?.profile_id!==other.judge?.profile_id||t.judge?.model!==other.judge?.model;
-  })) changes.push('评分规则或版本');
-  if(a.draft.repetitions!==b.draft.repetitions) changes.push('重复次数');
+      t.version_id!==other.version_id||t.version_sha256!==other.version_sha256||!same(t.judge,other.judge);
+  })) changes.add('评分规则或版本');
+  if(a.draft.repetitions!==b.draft.repetitions) changes.add('重复次数');
   if(a.draft.concurrency!==b.draft.concurrency||!!a.draft.retry_undispatched!==!!b.draft.retry_undispatched||
-    a.draft.require_approval!==b.draft.require_approval) changes.push('并发、重试或审批策略');
-  if(a.budget.budget_policy_id!==b.budget.budget_policy_id||a.budget.spend?.revision_id!==b.budget.spend?.revision_id||
-    a.draft.max_runs!==b.draft.max_runs||a.draft.max_spend!==b.draft.max_spend) changes.push('预算条件');
-  const peers=new Map(b.candidates.map(c=>[c.deployment_id,c]));
-  if(a.candidates.length!==b.candidates.length||a.candidates.some(c=>!peers.has(c.deployment_id))) changes.push('候选部署');
-  if(a.candidates.some(c=>{
-    const p=c.pin,q=peers.get(c.deployment_id)?.pin;
-    return p?.configuration_sha256!==q?.configuration_sha256||p?.configuration_revision_id!==q?.configuration_revision_id||
-      p?.deployment_revision_id!==q?.deployment_revision_id||p?.release_id!==q?.release_id||p?.integration_mode!==q?.integration_mode||
-      p?.environment_sha256!==q?.environment_sha256||p?.parameters_sha256!==q?.parameters_sha256||p?.network_sha256!==q?.network_sha256||
-      p?.image_digest!==q?.image_digest||p?.model!==q?.model||p?.endpoint_ref!==q?.endpoint_ref;
-  })) changes.push('执行配置、模型或环境');
-  if(a.eligible!==b.eligible||a.trials.some(t=>{
-    const i=b.candidates.findIndex(c=>c.deployment_id===a.candidates[t.candidate-1]!.deployment_id);
-    const peer=b.trials[((t.task-1)*b.candidates.length+i)*b.draft.repetitions+t.repetition-1];
-    return !peer||!!peer.issues.length!==!!t.issues.length;
-  })) changes.push('可执行范围');
-  return changes;
+    a.draft.require_approval!==b.draft.require_approval||a.tasks.some((t,i)=>t.require_approval!==b.tasks[i]?.require_approval))
+    changes.add('并发、重试或审批策略');
+  const budget=(m:ExperimentManifest)=>[m.budget.budget_policy_id,m.budget.concurrent_limit,m.budget.spend?.revision_id,
+    m.budget.spend?.currency,m.budget.spend?.per_run_hold,m.budget.spend?.per_verification_hold,
+    m.draft.max_runs,m.draft.max_spend,m.draft.estimate];
+  if(!same(budget(a),budget(b))) changes.add('预算条件');
+  const peers=new Map(b.candidates.map((c,i)=>[c.deployment_id,i]));
+  const byDeployment=new Map<string,string[]>();
+  if(a.candidates.length!==b.candidates.length||a.candidates.some(c=>!peers.has(c.deployment_id))) changes.add('候选部署');
+  for(const c of a.candidates) {
+    const i=peers.get(c.deployment_id);
+    if(i===undefined) continue;
+    const labels=candidateDifferences(c,b.candidates[i]!);
+    byDeployment.set(c.deployment_id,labels);
+    for(const label of labels) changes.add(label);
+  }
+  // Trial ordinals depend on candidate order and repetitions in each manifest.
+  const faults=sampleIndex(a.draft.injections),prior=sampleIndex(b.draft.injections);
+  if(faults.size!==prior.size) changes.add('故障样本或注入位置');
+  if(a.eligible!==b.eligible||a.trials.length!==b.trials.length) changes.add('可执行范围');
+  for(const t of a.trials) {
+    const id=a.candidates[t.candidate-1]!.deployment_id;
+    const i=peers.get(id);
+    const peer=i===undefined||t.repetition>b.draft.repetitions?undefined:
+      b.trials[((t.task-1)*b.candidates.length+i)*b.draft.repetitions+t.repetition-1];
+    if(!peer||!same([...peer.issues].sort(),[...t.issues].sort())) {
+      changes.add('可执行范围');
+      const labels=byDeployment.get(id);
+      if(labels&&!labels.includes('可执行范围')) labels.push('可执行范围');
+    }
+    if(faults.get(t.ordinal)!==(peer&&prior.get(peer.ordinal))) changes.add('故障样本或注入位置');
+  }
+  return {changes:[...changes],byDeployment};
 }
 
 function Metrics({title,sample}:{title:string;sample:Sample}) {
@@ -57,7 +106,7 @@ function Metrics({title,sample}:{title:string;sample:Sample}) {
 }
 
 function Comparison({current,reference}:{current:Sample;reference:Sample}) {
-  const changes=differences(current.manifest,reference.manifest);
+  const {changes,byDeployment:conditions}=differences(current.manifest,reference.manifest);
   const byDeployment=(s:Sample)=>new Map(s.manifest.candidates.map((c,i)=>[c.deployment_id,
     {name:c.pin?.name??c.deployment_id,model:c.pin?.model,score:s.report.summary.candidates[i]!.final}]));
   const a=byDeployment(current),b=byDeployment(reference);
@@ -79,7 +128,9 @@ function Comparison({current,reference}:{current:Sample;reference:Sample}) {
     <p>已结算仅含有账单的执行与评分费用。不同币种分别展示，未结算和未知费用未计入。</p>
     <table aria-label="按部署对比候选">
       <thead><tr><th>部署 ID</th><th>当前实验</th><th>历史实验</th></tr></thead>
-      <tbody>{ids.map(id=><tr key={id}><th scope="row">{id}</th><td>{describe(a.get(id))}</td><td>{describe(b.get(id))}</td></tr>)}</tbody>
+      <tbody>{ids.map(id=><tr key={id}><th scope="row">{id}
+        {!!conditions.get(id)?.length&&<><br/>{conditions.get(id)!.join('、')}</>}
+      </th><td>{describe(a.get(id))}</td><td>{describe(b.get(id))}</td></tr>)}</tbody>
     </table>
   </>;
 }

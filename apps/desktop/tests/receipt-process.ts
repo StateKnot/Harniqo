@@ -6,13 +6,79 @@ import { readFileSync } from 'node:fs';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
 
+async function checkFixedExperiment(origin:string,bearer:string,
+  {project:projectId,id,blocked}:{project:string;id:string;blocked:boolean}) {
+  const saves:{key:string|null;body:BodyInit|null|undefined}[]=[];
+  const transport:typeof fetch=async(url,init)=>{
+    if(init?.method!=='POST') return fetch(url,init);
+    const path=new URL(String(url)).pathname;
+    if(path==='/v1/handshakes'||path.endsWith('/experiments/preview')) return fetch(url,init);
+    saves.push({key:new Headers(init.headers).get('idempotency-key'),body:init.body});
+    assert.ok(path.endsWith('/experiments')&&!blocked);
+    const response=await fetch(url,init);
+    assert.equal(response.status,200);
+    if(saves.length===1) {
+      await response.arrayBuffer();
+      throw new TypeError('lost experiment receipt after commit');
+    }
+    return response;
+  };
+  const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+    {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+  try {
+    const directory=await client.dataset({action:'projects',cursor:null});
+    assert.ok(directory.ok&&'directory' in directory&&directory.directory.items.some(p=>p.project_id===projectId));
+    const opened=await client.experiment({action:'read',projectId,id});
+    assert.ok(opened.ok&&'experiment' in opened);
+    const parent=opened.experiment.manifest;
+    const preview=await client.experiment({action:'rerunPreview',projectId,id,sha256:parent.sha256});
+    assert.ok(preview.ok&&'manifest' in preview,preview.ok?'preview':preview.error);
+    const plan=preview.manifest;
+    const next=plan.draft.experiment_id;
+    assert.notEqual(next,id);
+    assert.notEqual(plan.sha256,parent.sha256);
+    assert.deepEqual(plan.draft,{...parent.draft,experiment_id:next,rerun_of:{experiment_id:id,sha256:parent.sha256}});
+    const confirm=()=>client.experiment({action:'confirm',projectId,sha256:plan.sha256});
+    if(blocked) {
+      assert.ok(plan.blockers.includes('source_candidates'));
+      assert.deepEqual(await confirm(),{ok:false,error:'invalid_workbench_input'});
+      assert.equal(saves.length,0);
+      console.log(JSON.stringify({scope:'M6-07 desktop drift',fileSupportChanged:true,saves:0}));
+      return;
+    }
+    assert.deepEqual(plan.blockers,[]);
+    for(const field of ['dataset','platform_epoch','initial_memory','tasks','candidates','trials'] as const)
+      assert.deepEqual(plan[field],parent[field]);
+    assert.deepEqual(await confirm(),{ok:false,error:'business_unavailable'});
+    const saved=await confirm();
+    assert.ok(saved.ok&&'experiment' in saved,saved.ok?'save':saved.error);
+    assert.deepEqual(saved.experiment.manifest,plan);
+    assert.deepEqual(await confirm(),{ok:false,error:'invalid_workbench_input'});
+    assert.equal(saves.length,2);
+    assert.ok(saves[0]!.key&&saves[0]!.body);
+    assert.deepEqual(saves[0],saves[1]);
+    const child=await client.experiment({action:'report',projectId,id:next});
+    assert.ok(child.ok&&'report' in child,child.ok?'report':child.error);
+    assert.equal(child.report.progress.state,'planned');
+    assert.equal(child.report.usage.admitted,0);
+    const history=await client.experiment({action:'reference',projectId,currentId:next,id,sha256:parent.sha256});
+    assert.ok(history.ok&&'reference' in history,history.ok?'reference':history.error);
+    assert.deepEqual(history.reference.manifest,parent);
+    const trials=[...history.reference.report.items,...child.report.items];
+    assert.equal(new Set(trials.map(t=>t.trial_id)).size,360);
+    console.log(JSON.stringify({scope:'M6-07 desktop fixed rerun',saves:saves.length,sameKeyAndBody:true,
+      distinctTrials:360,priorUnchanged:true,state:child.report.progress.state,admitted:child.report.usage.admitted}));
+  } finally {client.close();}
+}
+
 async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, comparison, experiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, comparison, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (fixedExperiment) return checkFixedExperiment(origin,bearer,fixedExperiment);
   if (rerun) {
     const {runId,revision,key}=rerun;
     const deliveries:Response[]=[];

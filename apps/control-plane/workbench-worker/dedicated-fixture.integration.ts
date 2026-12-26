@@ -5,6 +5,7 @@ import { sql, type Kysely } from 'kysely';
 import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
 
 export type DedicatedEnvironment={
+  desktopRerunExperiment?:(project:string,id:string,blocked:boolean)=>Promise<void>;
   desktopExperiment?:(project:string,id:string,runId:string,attemptId:string)=>Promise<void>;
   desktopComparison?:(project:string,id:string)=>Promise<void>;
   organizationId:string;principalId:string;epoch:string;ownerUrl:URL;temp:string;certPath:string;keyPath:string;
