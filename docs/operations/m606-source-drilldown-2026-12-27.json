@@ -1,0 +1,54 @@
+{
+  "task": "M6-06",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "37833af649e04eb85e901604b8a7130a991bbeef",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-18",
+    "AC-21"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, desktop main process, isolated Electron renderer, local HTTPS control plane and disposable PostgreSQL 17.11.",
+  "regression": "A run with the selected run ID but an unrelated active attempt was displayed. Bind detail to the sampled report and reject inconsistent attempts or terminal states on detail and trace reads.",
+  "results": [
+    {
+      "scope": "M6-04 desktop trace",
+      "recoveredReceipt": true,
+      "terminal": "cancelled",
+      "events": 4
+    },
+    {
+      "scope": "M6-06 desktop experiment",
+      "planned": 180,
+      "valid": 0,
+      "cancelled": 120,
+      "incompatible": 60,
+      "ledgerPages": 6,
+      "bills": 180,
+      "traceEvents": 4
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "checks": {
+    "desktop_focused": 1,
+    "https_and_monitor": 2,
+    "types": "passed",
+    "renderer": "A retry succeeds, a repetition fails and another is cancelled. Only final results are mixed. The group includes its cancelled sibling and excludes other candidates. Locate #180 from another page, a retry attempt and a failed secondary judge. Stale details and stale charges are hidden independently.",
+    "denial": "Different active Attempt, changed terminal state, wrong report timestamp, unrelated trace Attempt."
+  },
+  "limits": "Controlled exploration cancelled before native start. Mixed judgments and snapshot drift tested with fixtures. No 180-trial live baseline, real model billing or installed desktop qualification.",
+  "private_log_sha256": {
+    "m606-source-red.log": "58a832b9ae143a7e9ff0ed9c2a12f7c2d13749718e6cb38fc602dba57ba1fba3",
+    "m606-source-main.log": "4a13de59ad3bec7877fb1555230dcc003a4341062154ec1cc600ea7dc60ea200",
+    "m606-source-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m606-source-https.log": "08e0aa3423e44e24679e8ccf6068a24ee23ac68150f803d75f274162f2b9b152"
+  }
+}
