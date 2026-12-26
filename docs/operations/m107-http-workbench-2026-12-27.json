@@ -1,0 +1,124 @@
+{
+  "task": "M1-07",
+  "cases": [
+    "AC-02",
+    "AC-25"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "source": "a3f64624ca0abf6b75064c94418be96a85d22741",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "input_sha256": "1888c5c81e9f7b3c4a379ca0fa1e45261c7a454427db21baeb919742657e2b7c",
+  "environment": "macOS arm64, Node 24.22.1, unsigned Electron 45.2.1 engineering bundle, temporary loopback Keycloak 26.8.2 and isolated headless Chrome. No system installation.",
+  "local_image_archive_sha256": "3e908e5619e1c4f7b0e547cf7f080e75ef3b1ab5d26e50a7d86e77739a37bec2",
+  "failures": [
+    "Saved HTTP login-only profile kept the empty workbench address read-only.",
+    "First fix pushed the send button outside the 800 x 568 viewport. Moved the save guidance inside the environment save details."
+  ],
+  "checks": [
+    "Renderer, main and test TypeScript checks. 15 environment, session and OIDC tests passed. Credentials remain bound to the exact API origin. Removing the new profile leaves the original binding intact.",
+    "Hidden Electron with a controlled bridge: a saved login without an API origin showed no workbench and made zero deployment reads. Re-login with a separate business address allowed two commands in one conversation. Verified pending identity guidance, environment switch, issuer mismatch and all composer controls in view.",
+    "Packaged Mac client: real local OIDC authorization and logout over HTTP discovery with separate HTTPS issuer, and over HTTPS discovery. After the login-only HTTP path the client retained confirmed issuer/client ID and returned to an editable, empty API field. No live Harness or model call."
+  ],
+  "private_report_sha256": {
+    "m107-http-recovery-red.log": "e51d42da5a9a8f53d03ecaeeca652273fc940b49ce3cce06c7a332a86d8be492",
+    "m107-http-recovery-green.log": "7d078d52d222e4e8106652681f7fb1c761cc76aa7c04bdc7bac188940aa98a92",
+    "m107-http-recovery-compact.log": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "m107-http-recovery-main.log": "dd7b040c1ece1008684fc006011e3a8cb28d44fe13c93884bfa4b263affdf370",
+    "m107-oidc-smoke-types.log": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+    "m107-oidc-image.log": "a216dce96b667ddfb901ed2cb13756458f126c8bede38bbf018438c3500d7ad0",
+    "m107-http-package.log": "b2da5cf382ab0ed9d45dc7ec32efe18a80116cefc6dad72ba9186fac2c1c9281",
+    "m107-oidc-real.log": "f4cecf9860825a8523db8687a604ed4b4cbf709df80a95283a836f055366c844",
+    "m107-http-source.log": "09a1ea7758aa8f0645893070da9c904e866f8f7e48b2d6a0db44b6e3f6dc1857",
+    "http.json": "69e55c657dec75959cae25ee6c9dfeb0ed67bac5bba3fbd4a053716767a9780a",
+    "https.json": "2411cdd63cd9a84bc089a8de80d9de354e5ec39e8fe02e9ba81d18f7451f9c0e"
+  },
+  "previous_revision_checks": {
+    "task": "M0-07",
+    "branch_head": "fe6a40397704a9c5fc714f752d91f9cf5cd5eebf",
+    "runs": [
+      {
+        "run_id": 51995340581,
+        "name": "Broker local IPC process qualification",
+        "status": "success"
+      },
+      {
+        "run_id": 51995340563,
+        "name": "HTTPS upstream transport verification",
+        "status": "success"
+      },
+      {
+        "run_id": 51995340602,
+        "name": "Qualification component regression",
+        "status": "success"
+      },
+      {
+        "run_id": 51995340518,
+        "name": "Multi-Harness contract and fault regression",
+        "status": "success"
+      },
+      {
+        "run_id": 51995340660,
+        "name": "Desktop native build",
+        "status": "success"
+      },
+      {
+        "run_id": 51995340568,
+        "name": "Contract verification",
+        "status": "success"
+      }
+    ],
+    "desktop": [
+      {
+        "id": 160762785988,
+        "name": "ubuntu-24.04 / x64 (unsigned internal build)",
+        "source": "d6135de055b5c7162b6ed501faa40713bbb9be6a",
+        "input": "85423957d2980de8a2abb3b4e8a76f61bc770ba9230f1304073a39b4bdffc272",
+        "archive": "cf5fb561be023b143f1aa8d2c4b7048f539f08f3a97b37e2b65588d32292061b",
+        "artifact": "17930940497",
+        "isolated": true,
+        "scope": "native-build-packaged-render-and-isolation-only",
+        "passed": 18
+      },
+      {
+        "id": 160762786181,
+        "name": "macos-15-intel / x64 (unsigned internal build)",
+        "source": "d6135de055b5c7162b6ed501faa40713bbb9be6a",
+        "input": "85423957d2980de8a2abb3b4e8a76f61bc770ba9230f1304073a39b4bdffc272",
+        "archive": "38735b7bee000a94d17a4b460ec6bcc328b549c5f9533ea06c72c25818f2e07b",
+        "artifact": "17931125023",
+        "isolated": true,
+        "scope": "native-build-packaged-render-and-isolation-only",
+        "passed": 17
+      },
+      {
+        "id": 160762786290,
+        "name": "windows-2025 / x64 (unsigned internal build)",
+        "source": "d6135de055b5c7162b6ed501faa40713bbb9be6a",
+        "input": "85423957d2980de8a2abb3b4e8a76f61bc770ba9230f1304073a39b4bdffc272",
+        "archive": "a3923cf086c41c4c9e05bbf3a74047b73293c513b8cfe24c7d97412031fe8958",
+        "artifact": "17929089833",
+        "isolated": true,
+        "scope": "native-build-packaged-render-and-isolation-only",
+        "passed": 17
+      },
+      {
+        "id": 160762786296,
+        "name": "macos-26 / arm64 (unsigned internal build)",
+        "source": "d6135de055b5c7162b6ed501faa40713bbb9be6a",
+        "input": "85423957d2980de8a2abb3b4e8a76f61bc770ba9230f1304073a39b4bdffc272",
+        "archive": "ec69376e1a55693d4925e26b67b00c03d302bfbfaa9214f548750be9ef5596b4",
+        "artifact": "17930658156",
+        "isolated": true,
+        "scope": "native-build-packaged-render-and-isolation-only",
+        "passed": 17
+      }
+    ],
+    "limits": "PR merge builds from job logs. Windows is Server 2025. No MSIX signing or target machine installation. This previous build does not include the recovery fix."
+  },
+  "remaining": [
+    "Designated server unavailable over forwarded SSH. Installed client with a live deployment, login revocation, transfers and actual organization switch still required.",
+    "Windows 11, Intel macOS and Ubuntu desktop installation, production signing, backup and native end-to-end evidence remain pending."
+  ]
+}
