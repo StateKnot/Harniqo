@@ -1,0 +1,75 @@
+{
+  "task": "M4-07",
+  "related": [
+    "M1-06",
+    "M0-07"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "0cbe4bb5fddc667fc6455ec5e8aa684165bc880b",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, local HTTPS, synthetic models and separate Node processes.",
+  "prior_head": "fbeefbcec731ab1552020a64249bba13857f8cd5",
+  "prior_unsigned_archives": [
+    "desktop-win32-x64-9129fc25417a8fc24f325ba5676a9c46ac9df7f7",
+    "desktop-darwin-x64-9129fc25417a8fc24f325ba5676a9c46ac9df7f7",
+    "desktop-darwin-arm64-9129fc25417a8fc24f325ba5676a9c46ac9df7f7",
+    "desktop-linux-x64-9129fc25417a8fc24f325ba5676a9c46ac9df7f7"
+  ],
+  "prior_failed_jobs": [
+    160792448628,
+    160794553293
+  ],
+  "observations": [
+    "The prior PR build passed internal packaging and launch on four native targets. Both attempts of the combined HTTPS integration exceeded 120 seconds. Its comparison and budget steps continued after the timeout. No per-step assertion failure was reported.",
+    "Compiled desktop workbench module loading in three fresh local Node processes per version. startup is milliseconds to require the module. includingAllGuards also invokes all 54 public unary validation guards on null. Startup improves, while calling every guard together does not. Samples are not a launch SLO.",
+    "With lazy compilation, 93 workbench, file and recovery tests passed. Monitor and HTTPS integration passed in the original time budget (HTTPS 88.73 s). First wrapper omitted diagnostic errors. Final getter restored them and cleared them on successful validation. Client, control-plane and desktop types, 4 scale checks including diagnostics, release and source pins passed on final code."
+  ],
+  "samples_ms": {
+    "bind-baseline": [
+      {
+        "startup": 195,
+        "includingAllGuards": 211,
+        "rejectNull": 54
+      },
+      {
+        "startup": 196,
+        "includingAllGuards": 211,
+        "rejectNull": 54
+      },
+      {
+        "startup": 194,
+        "includingAllGuards": 210,
+        "rejectNull": 54
+      }
+    ],
+    "startup-final": [
+      {
+        "startup": 72,
+        "includingAllGuards": 245,
+        "rejectNull": 54
+      },
+      {
+        "startup": 72,
+        "includingAllGuards": 262,
+        "rejectNull": 54
+      },
+      {
+        "startup": 73,
+        "includingAllGuards": 249,
+        "rejectNull": 54
+      }
+    ]
+  },
+  "private_log_sha256": {
+    "bind-baseline": "2aac576f2d2814a0f96686cf280adee59c1cb4b2a71de095ffa70a3fc739bc80",
+    "bind-integration": "3c49003fe0b88546ebb65dc0ecbc887709b7b760fad04701ab72bda99475d33f",
+    "bind-unit": "6ef558daaa0b7ee96ed7b3ef4313942e6eaa8012ab0c1149ffcb7a77fcac29ae",
+    "diagnostics-red": "9467a148939f0c8b18ac81d5c1e4b5385d6f64ae2bc0f977705303c2079e5d5b",
+    "diagnostics-final": "fb64da79505d5d96965c4a7ae63f90958f0d30c140b9c90d4aaa4b10fa59ccda",
+    "startup-final": "4ef48a4e1d94e432a907133eea89202e3a96f147c406169fec4954c2f7546f80",
+    "bind-source": "81663e3b19f7967ee21193145dc1863cbc7ed2a701de6a769d3a4bea06fbaa0e"
+  },
+  "limits": [
+    "The two local broad runs preceded the diagnostic getter fix. Check CI on the published revision separately. No change to timeouts or process isolation. Three stable integrations, live failure isolation and installed client acceptance remain open."
+  ]
+}
