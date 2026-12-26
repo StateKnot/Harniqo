@@ -238,7 +238,13 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal(first.session_id,isolated);
     await db.query(`UPDATE harniqo.hermes_execution_bindings b SET ready_until=NULL
       FROM harniqo.run_targets t WHERE t.session_id=$1 AND b.workspace_id=t.workspace_id`,[textOnly]);
-    assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
+    if(env.desktopPauseExperiment) {
+      await env.desktopPauseExperiment(project,draft.experiment_id,first.run_id);
+      const paused=await status();
+      assert.equal(paused.state,'paused');
+      assert.equal(paused.revision,2);
+      assert.equal((await usage()).admitted,1);
+    } else assert.equal((await read<ExperimentProgress>(command('pause',1))).state,'paused');
     assert.equal((await start()).state,'paused');
     assert.equal((await command('resume',1)).status,409);
     assert.equal((await read<ExperimentProgress>(command('resume',2))).state,'running');

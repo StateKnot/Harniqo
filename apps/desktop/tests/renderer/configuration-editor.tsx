@@ -2594,6 +2594,8 @@ async function configureDatasets() {
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false;
   let execution=executionFixture(experiment.manifest,'planned',0);
+  const controlPosts:string[]=[];
+  let delayedStart=true;
   let stopReason='';
   const replay=structuredClone(experiment.manifest);
   replay.sha256='e'.repeat(64);
@@ -2675,6 +2677,11 @@ async function configureDatasets() {
       }
       if(action.action==='control') {
         const c=action.command;
+        controlPosts.push(c.action);
+        if(delayedStart) {
+          delayedStart=false;
+          return {ok:false,error:'business_unavailable'};
+        }
         if(c.administrator_reason) stopReason=c.administrator_reason;
         if(c.sha256!==execution.sha256 || c.revision!==execution.revision || action.id!==execution.experiment_id)
           throw Error('stale command');
@@ -2702,6 +2709,9 @@ async function configureDatasets() {
           Object.assign(browser,{judge:{id:crypto.randomUUID(),state:'passed',checks:[true,true],reason:'matched'},state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
             attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'failed',reason:'state_mismatch',checks:[false,true,true]}});
         }
+        if(c.action==='start') throw Error('lost start IPC receipt');
+        if(c.action==='pause') return {ok:false,error:'business_unavailable'};
+        if(c.action==='cancel'&&!c.administrator_reason) return {ok:false,error:'invalid_workbench_response'};
         return {ok:true,progress:execution};
       }
       if(action.action==='preview') {
@@ -2825,7 +2835,14 @@ async function configureDatasets() {
   click('启动实验');
   await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
   click('确认启动实验');
-  await until('started',()=>textIncludes('暂停派发'));
+  await until('unconfirmed start',()=>textIncludes('尚未确认启动实验') && !enabled('确认启动实验'));
+  if(controlPosts.join()!=='start'||enabled('启动实验')) throw Error('repeated uncertain start');
+  click('刷新进度');
+  await until('explicit start available again',()=>enabled('启动实验'));
+  click('启动实验');
+  await until('confirm start again',()=>enabled('确认启动实验'));
+  click('确认启动实验');
+  await until('started',()=>textIncludes('暂停派发') && textIncludes('已重新读取进度') && textIncludes('执行中 · 计划 180'));
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
   root.querySelector<HTMLElement>('.trial-reviews summary')!.click();
@@ -2878,7 +2895,7 @@ async function configureDatasets() {
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
   click('暂停派发');
-  await until('paused',()=>textIncludes('恢复派发'));
+  await until('paused',()=>textIncludes('恢复派发') && textIncludes('已重新读取进度'));
   click('恢复派发');
   await until('resumed',()=>textIncludes('执行中 · 计划 180') && execution.revision===3);
   await until('capacity cleared',()=>!textIncludes('模型服务商并发已满') && textIncludes('没有匹配项'));
@@ -2886,6 +2903,8 @@ async function configureDatasets() {
   await until('cancel confirmation',()=>textIncludes('确认取消实验'));
   click('确认取消实验');
   await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
+  if(!textIncludes('已重新读取进度') || controlPosts.join()!=='start,start,pause,resume,cancel')
+    throw Error('uncertain experiment control was replayed');
   execution={...executionFixture(experiment.manifest,'paused',5),can_control:false,can_delegate_stop:true};
   click('刷新进度');
   await until('delegate paused execution',()=>textIncludes('代停实验'));

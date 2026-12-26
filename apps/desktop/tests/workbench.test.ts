@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
+import {experimentProgress} from '../src/renderer/experiment-control';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
 const project = 'c21d7d9b-5cb4-4c66-baea-dd6728e609af';
@@ -1492,6 +1493,29 @@ test('dataset preview binds scope, content and retry key before publishing',asyn
   corrupt=true;
   assert.equal((await client.dataset(read)).ok,false);
 });
+test('experiment control reads once on an ambiguous response and stops immediately on denial',async()=>{
+  const request={action:'control' as const,id:run,projectId:project,
+    command:{action:'cancel' as const,revision:3,sha256:'a'.repeat(64),administrator_reason:'maintenance'}};
+  for(const error of ['access_denied','sign_in_required','experiment_changed','business_unavailable'] as const) {
+    const calls:unknown[]=[];
+    const outcome=await experimentProgress(async action=>{
+      calls.push(action);
+      return {ok:false,error:action.action==='control'?error:'access_denied'};
+    },request);
+    const checked=error==='experiment_changed'||error==='business_unavailable';
+    assert.deepEqual(calls,checked?[request,{action:'progress',id:run,projectId:project}]:[request]);
+    assert.deepEqual(outcome,{checked,result:{ok:false,error:checked?'access_denied':error}});
+  }
+  let reads=0;
+  const denied=await experimentProgress(async action=>{
+    if(action.action==='control') throw new Error('IPC lost');
+    reads++;
+    return {ok:false,error:'business_unavailable'};
+  },request);
+  assert.equal(reads,1);
+  assert.deepEqual(denied,{checked:true,result:{ok:false,error:'business_unavailable'}});
+});
+
 test('experiment creation requires an intact reviewed matrix and retries the original confirmation',async()=>{
   const roots=[firstSession,otherSession,revision];
   const ids=[deployment,key,org];

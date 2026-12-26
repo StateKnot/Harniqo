@@ -1,3 +1,4 @@
+import {experimentProgress} from './experiment-control';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
@@ -57,21 +58,32 @@ function WaitSummary({items}:{items:TrialStatus[]}) {
 function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:ExperimentManifest}) {
   const [progress,setProgress]=useState<ExperimentProgress>();
   const [confirm,setConfirm]=useState<ExperimentCommand>();
+  const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const seq=useRef(0);
   const id=plan.draft.experiment_id;
   async function load(command?:ExperimentCommand) {
     const ticket=++seq.current;
-    if(command) {setBusy(true);setConfirm(undefined);}
+    if(command) {setBusy(true);setConfirm(undefined);setNotice('');}
     try {
-      const result=await window.harniqo.experiment(command?{action:'control',command,projectId,id}:{action:'progress',projectId,id});
+      const {result,checked}=await experimentProgress(window.harniqo.experiment,
+        command?{action:'control',command,projectId,id}:{action:'progress',projectId,id});
       if(ticket!==seq.current) return;
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(result.error==='experiment_changed'?'实验状态已改变，请刷新后重试。':errorMessage(result.error));
+        setError(checked?'未能核对最新进度，未自动重发指令。请刷新进度。':errorMessage(result.error));
       } else if('progress' in result) {
-        setProgress(result.progress);setError('');
+        const next=result.progress;
+        if(progress && next.revision<progress.revision) {
+          setError('收到旧的实验进度，请刷新后核对。');return;
+        }
+        setProgress(next);
+        if(checked && command && next.revision<=command.revision && !['finished','cancelled'].includes(next.state)) {
+          setError('尚未确认'+actions[command.action]+'，未自动重发指令。请刷新进度后再决定是否重试。');return;
+        }
+        setNotice(checked?'已重新读取进度，当前状态为「'+stages[next.state]+'」。未自动重发指令。':'');
+        setError('');
       } else setError('未收到实验进度。');
     } catch {
       if(ticket===seq.current) setError('未收到回执，请刷新进度核对执行状态。');
@@ -106,6 +118,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         {' · 评分异常 '}{progress.items.filter(i=>i.judge?.state==='verifier_error').length}
         {' · 待出分 '}{progress.items.filter(i=>i.judge?.state==='pending'||i.judge?.state==='running').length}</p>}
       {progress && <WaitSummary items={progress.items}/>}
+      {notice&&!error&&<p role="status">{notice}</p>}
       {error&&<p role="alert">{error}</p>}
       <div className="actions">
         {progress?.can_control && !confirm && !error && <>

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
+import {experimentProgress} from '../src/renderer/experiment-control';
 
 async function checkFixedExperiment(origin:string,bearer:string,
   {project:projectId,id,blocked}:{project:string;id:string;blocked:boolean}) {
@@ -75,9 +76,46 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (pauseExperiment) {
+    const {project:projectId,id,runId}=pauseExperiment;
+    const calls:string[]=[];
+    const transport:typeof fetch=async(url,init)=>{
+      const response=await fetch(url,init);
+      if(new URL(String(url)).pathname.endsWith('/'+id+'/execution')) {
+        calls.push(init?.method??'GET');
+        if(init?.method==='POST') {
+          assert.equal(response.status,200);
+          assert.equal((await response.json() as {state:string}).state,'paused');
+          throw new Error('lost pause receipt after commit');
+        }
+      }
+      return response;
+    };
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const scope={projectId,id};
+      assert.ok((await client.dataset({action:'projects',cursor:null})).ok);
+      assert.ok((await client.experiment({action:'read',...scope})).ok);
+      const current=await client.experiment({action:'progress',...scope});
+      assert.ok(current.ok && 'progress' in current && current.progress.state==='running');
+      const {revision,sha256}=current.progress;
+      const {checked,result}=await experimentProgress(action=>client.experiment(action),
+        {action:'control',...scope,command:{action:'pause',revision,sha256}});
+      assert.ok(checked && result.ok && 'progress' in result);
+      assert.deepEqual(calls,['GET','POST','GET']);
+      assert.equal(result.progress.state,'paused');
+      assert.equal(result.progress.revision,revision+1);
+      assert.equal(result.progress.items.length,180);
+      assert.deepEqual(result.progress.items.flatMap(t=>t.run_id?[t.run_id]:[]),[runId]);
+      console.log(JSON.stringify({scope:'M6-03 lost pause receipt',calls,state:result.progress.state,
+        revision:result.progress.revision,planned:result.progress.items.length,originalRunPreserved:true}));
+    } finally {client.close();}
+    return;
+  }
   if (datasetCheck) {
     const {project:projectId,v1,v2,judged,reader}=datasetCheck;
     const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,fetch,
