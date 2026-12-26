@@ -318,6 +318,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
     const checkDatasetMember=await verifyDatasets(env,project);
     const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids,provision.get(source.target.sid)!);
+    let chosenPreset:ComparisonPreset;
     const viewer=await db.query(`INSERT INTO harniqo.project_memberships(organization_id,project_id,principal_id,can_read,can_submit)
       SELECT organization_id,$2,principal_id,true,false FROM harniqo.external_identities
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
@@ -349,6 +350,26 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
       assert.equal((await operator.json() as ComparisonReview).author_id,viewer.rows[0].principal_id);
       assert.equal((await analysis(other)).items.length,3);
       await env.desktopComparison?.(project,saved.id);
+      // An operator's choice is not a project default. A maintainer must explicitly
+      // publish the same frozen candidate, including after a lost response.
+      const selections=(await analysis(bearer)).items.filter(r=>r.author_id===viewer.rows[0].principal_id &&
+        r.review.kind==='choice' && r.review.run_id===next.run_id);
+      assert.equal(selections.length,env.desktopComparison?2:1);
+      const chosen=selections.find(r=>!env.desktopComparison||r.review.task_scope==='partial file extraction')!;
+      assert.equal(chosen.review.root_id,second.sid);
+      const selectedPin={name:pin.name,previous_id:v2.id,comparison_id:chosen.comparison_id,
+        snapshot_sha256:chosen.review.snapshot_sha256,root_id:chosen.review.root_id};
+      assert.equal((await http(presets,other,selectedPin,randomUUID())).status,403);
+      const selectedKey=randomUUID();
+      chosenPreset=await publish(selectedPin,selectedKey);
+      assert.deepEqual(await publish(selectedPin,selectedKey),chosenPreset);
+      assert.deepEqual(chosenPreset.source,selectedPin);
+      assert.equal(chosenPreset.version,3);
+      assert.equal(chosenPreset.deployment_id,saved.plan.candidates[1]!.deployment_id);
+      assert.equal(chosenPreset.configuration_sha256,saved.plan.candidates[1]!.configuration_sha256);
+      assert.equal(chosenPreset.author_id,env.principalId);
+      assert.equal((await http(presets,bearer,{...selectedPin,root_id:source.target.sid},selectedKey)).status,409);
+      assert.doesNotMatch(JSON.stringify(chosenPreset),/partial reply|report.txt|retain the partial artifact/);
       const shared=await detail(other);
       assert.equal(shared.is_owner,false);
       assert.equal(shared.output_text,'partial reply');
@@ -373,11 +394,23 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=2,run_limit=run_limit+8 WHERE project_id=$1',[project]);
     await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=greatest(concurrent_limit,2),run_limit=run_limit+8 WHERE organization_id=$1',[organizationId]);
     assert.equal((await http(reportPath,other)).status,403);
+    const selectedOrigin={...origin,kind:'preset',preset_id:chosenPreset.id};
     const launch=async(concurrency:number,usePreset=false)=>{
       const plan=await send({...draft,mode:'configuration',concurrency,input_snapshot_id:null},200);
-      const response=usePreset?await http(path,bearer,{...fromPreset,draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},randomUUID()):await create(plan);
+      const response=usePreset?await http(path,bearer,{origin:selectedOrigin,draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},randomUUID()):await create(plan);
       assert.equal(response.status,200,await response.clone().text());
       const fresh=await response.json() as Comparison;
+      if(usePreset) {
+        assert.notEqual(fresh.id,saved.id);
+        assert.deepEqual(fresh.origin,selectedOrigin);
+        const reused=fresh.plan.candidates.find(c=>c.deployment_id===chosenPreset.deployment_id)!;
+        assert.equal(reused.configuration_sha256,chosenPreset.configuration_sha256);
+        assert.equal(reused.deployment_revision_id,chosenPreset.deployment_revision_id);
+        assert.equal(reused.release_id,chosenPreset.release_id);
+        assert.deepEqual((await (await http(path+'/'+fresh.id+'/execution',bearer)).json() as ComparisonProgress).items,[]);
+        console.info(JSON.stringify({scope:'M5-06 choice reuse',candidate:2,operatorPublish:403,
+          maintainerReplay:true,configurationMatched:true,automaticStarts:0}));
+      }
       execution=path+'/'+fresh.id+'/execution';
       const body={...start,snapshot_sha256:plan.snapshot_sha256};
       assert.equal((await http(execution,bearer,body,randomUUID())).status,200);
@@ -416,9 +449,12 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     await finish(right.run_id);
     await provision.get(second.sid)!();
     const prior=await (await http(execution.replace('/execution',''),bearer)).json() as Comparison;
-    assert.deepEqual(prior.origin,fromPreset.origin);
-    const v3=await publish({...pin,previous_id:v2.id},randomUUID());
-    assert.equal(v3.version,3);
+    assert.deepEqual(prior.origin,selectedOrigin);
+    const v4=await publish({...update,previous_id:chosenPreset.id},randomUUID());
+    assert.equal(v4.version,4);
+    assert.notEqual(v4.deployment_id,chosenPreset.deployment_id);
+    assert.deepEqual(await (await http(path+'/'+prior.id,bearer)).json(),prior);
+    assert.deepEqual(await (await http(path+'/'+applied.id,bearer)).json(),applied);
     const oldResults=await status();
     const rerun={draft:prior.plan.draft,snapshot_sha256:prior.plan.snapshot_sha256,
       origin:{kind:'rerun',comparison_id:prior.id,snapshot_sha256:prior.plan.snapshot_sha256}};
@@ -461,7 +497,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.ok(surviving.run_id && surviving.run_id!==right.run_id && surviving.session_id!==right.session_id);
     await finish(surviving.run_id);
     assert.deepEqual(await (await http(path+'/'+prior.id+'/execution',bearer)).json(),oldResults);
-    console.info(JSON.stringify({scope:'M5-05 rerun receipt',pinned:1,current:3,newRun:true,newWorkspace:true,
+    console.info(JSON.stringify({scope:'M5-05 rerun receipt',pinned:chosenPreset.version,current:v4.version,newRun:true,newWorkspace:true,
       originalUnchanged:true,readOnlyLookup:true,sameKeyReplay:true,wrongSource:404,unauthorized:403}));
     await provision.get(source.target.sid)!();
     const single=await launch(1);

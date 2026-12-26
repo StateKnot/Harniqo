@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {validComparisonReport, type Comparison, type ComparisonMeasurement, type ComparisonProgress, type ComparisonReview, type ComparisonRun} from '@harniqo/client/runtime';
+import {validComparisonReport, type Comparison, type ComparisonAnalysis, type ComparisonMeasurement, type ComparisonProgress, type ComparisonReview, type ComparisonRun} from '@harniqo/client/runtime';
 
 const terminal=(state:string)=>['succeeded','failed','cancelled'].includes(state);
 const digest=(text:string)=>createHash('sha256').update(text,'utf8').digest('hex');
@@ -37,17 +37,18 @@ function matchesMeasurement(seen:ComparisonMeasurement,next:ComparisonMeasuremen
 
 // Scoped to one opened comparison. Retain only the facts needed to check a
 // later summary, never result text, filenames, review content or permissions.
+type ReviewBinding=Pick<ComparisonReview['review'],'root_id'|'run_id'|'kind'>;
 export class ComparisonExport {
   private completed=new Map<string,{
     starts:number; completions:number; failures:number; pruned:boolean;
     state:string; run:string; attempt:string|null; output:string|null;
     artifacts:number; more:boolean; manifest:string|null;
   }>();
-  private reviews=new Map<string,{choice:number;note:number}>();
+  private reviews=new Map<string,ReviewBinding>();
 
   private measurements=new Map<string,ComparisonMeasurement>();
 
-  observeMeasurements(metrics:ComparisonMeasurement[],progress:ComparisonProgress) {
+  observeAnalysis({metrics,items}:ComparisonAnalysis,progress:ComparisonProgress) {
     const next=new Map(this.measurements);
     for(const [i,m] of metrics.entries()) {
       if(!consistentCosts(m)) return false;
@@ -61,6 +62,7 @@ export class ComparisonExport {
       if(prior && !matchesMeasurement(prior,m,'refresh')) return false;
       next.set(m.root_id,m);
     }
+    if(!this.observeReviews(items)) return false;
     this.measurements=next;
     return true;
   }
@@ -82,19 +84,17 @@ export class ComparisonExport {
     });
   }
 
-  // Pages can overlap and receipts can be replayed. Each batch gives a lower
-  // bound for that candidate, not a delta to add to the previous count.
+  // Count distinct receipts across pages, refreshes and lost-response retries.
+  // Retain only the binding, never the author's identity, reason or task text.
   observeReviews(records:ComparisonReview[]) {
-    const page=new Map<string,{choice:number;note:number}>();
-    for(const {review} of records) {
-      const counts=page.get(review.root_id)??{choice:0,note:0};
-      counts[review.kind]++;
-      page.set(review.root_id,counts);
+    const page=new Map<string,ReviewBinding>();
+    for(const {id,review:{root_id,run_id,kind}} of records) {
+      const prior=this.reviews.get(id);
+      if(page.has(id) || (prior && (prior.root_id!==root_id || prior.run_id!==run_id || prior.kind!==kind))) return false;
+      page.set(id,{root_id,run_id,kind});
     }
-    for(const [root,counts] of page) {
-      const known=this.reviews.get(root);
-      this.reviews.set(root,{choice:Math.max(known?.choice??0,counts.choice),note:Math.max(known?.note??0,counts.note)});
-    }
+    for(const [id,binding] of page) this.reviews.set(id,binding);
+    return true;
   }
 
   matches(report:unknown,saved:Comparison,progress?:ComparisonProgress) {
@@ -106,6 +106,14 @@ export class ComparisonExport {
     for(const field of ['run_id','attempt_id'] as const) {
       const ids=report.items.map(item=>item[field]).filter(Boolean);
       if(new Set(ids).size!==ids.length) return false;
+    }
+    const counts=new Map<string,{choice:number;note:number}>();
+    for(const {root_id,run_id,kind} of this.reviews.values()) {
+      const entry=report.items.find(item=>item.root_id===root_id);
+      if(!entry || (run_id!==null && entry.run_id!==run_id)) return false;
+      const count=counts.get(root_id)??{choice:0,note:0};
+      count[kind]++;
+      counts.set(root_id,count);
     }
     return report.items.every((item,i)=>{
       const candidate=plan.candidates[i]!;
@@ -128,7 +136,7 @@ export class ComparisonExport {
       const measurement=this.measurements.get(item.root_id);
       if(item.metrics && !consistentCosts(item.metrics)) return false;
       if(measurement && !matchesMeasurement(measurement,item.metrics,'export')) return false;
-      const reviews=this.reviews.get(item.root_id);
+      const reviews=counts.get(item.root_id);
       if(reviews && (item.choices<reviews.choice || item.notes<reviews.note)) return false;
       const seen=this.completed.get(item.root_id);
       if(!seen) return true;

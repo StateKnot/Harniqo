@@ -2217,7 +2217,8 @@ async function configureComparison() {
   let resumeLookup:(()=>void)|undefined;
   let holdLookup=true;
   let delegate=false,delegatedReason='';
-  let canReview=false;
+  let canReview=false,canPublish=false;
+  const publishedRoots:string[]=[],publicationKeys:string[]=[];
   const reviewKeys:string[]=[];
   let record:import('@harniqo/client/runtime').ComparisonReview|undefined;
   const peer=crypto.randomUUID();
@@ -2256,10 +2257,19 @@ async function configureComparison() {
           plan:{...plan,snapshot_sha256:'f'.repeat(64),draft:{...plan.draft,prompt:'unrelated input'}}}};
       }
       if(action.action==='presets') return {ok:true,presets:{items:[comparisonPreset(plan,id,runtimeId)],
-        can_publish:!!context,can_submit:!!context,next_cursor:null}};
+        can_publish:!!context||canPublish,can_submit:!!context||canReview,next_cursor:null}};
       if(action.action==='publish'){
-        if(action.name!=='Example' || action.rootId!==sessionId) throw Error('publish wrong target');
-        const published=comparisonPreset(plan,id,member);
+        const index=context?0:1;
+        if(!context&&!canPublish) return denied;
+        if(action.id!==id || action.previousId!==null ||
+          action.name!==(context?'Example':'Extraction') || action.rootId!==plan.candidates[index]!.session_id)
+          throw Error('publish wrong target');
+        if(!context) {
+          publicationKeys.push(action.key);
+          if(publicationKeys.length===1) return {ok:false,error:'interrupted'};
+        }
+        publishedRoots.push(action.rootId);
+        const published=comparisonPreset(plan,id,member,index);
         published.source.name=action.name;
         return {ok:true,published};
       }
@@ -2303,7 +2313,8 @@ async function configureComparison() {
         return {ok:true,analysis};
       }
       if(action.action==='review') {
-        if(!canReview || action.body.root_id!==sessionId || action.body.run_id!==run) throw Error('wrong candidate');
+        if(!canReview || !plan.draft.session_ids.includes(action.body.root_id) ||
+          action.body.run_id!==(action.body.root_id===sessionId?run:peer)) throw Error('wrong candidate');
         reviewKeys.push(action.key);
         record={id:runtimeId,comparison_id:id,review:action.body,author_id:member,created_at:new Date().toISOString()};
         if(reviewKeys.length===1) return {ok:false,error:'interrupted'};
@@ -2504,6 +2515,13 @@ async function configureComparison() {
   showReuse();
   await until('publish form',()=>!!button('发布预设'));
   fill(root.querySelector<HTMLInputElement>('.comparison-reuse input:not([type=checkbox])')!,'Example');
+  const presetRoot=()=>root.querySelector<HTMLSelectElement>('.comparison-reuse select')!;
+  function chooseRoot(value:string) {
+    presetRoot().value=value;
+    presetRoot().dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  if(presetRoot().value || !button('发布预设')?.disabled) throw Error('first candidate selected without confirmation');
+  chooseRoot(sessionId);
   await until('publish enabled',()=>button('发布预设')?.disabled===false);
   click('发布预设');
   await until('version visible',()=>textIncludes('已发布项目预设 Example · v1'));
@@ -2602,6 +2620,44 @@ async function configureComparison() {
   await until('scope and decision shown',()=>textIncludes('已保存本次选择') && textIncludes('contract extraction')
     && textIncludes('fewer corrections') && textIncludes('选择 · Service A'));
   if(reviewKeys.length!==2 || reviewKeys[0]!==reviewKeys[1]) throw Error('review duplicated');
+  const secondEditor=root.querySelectorAll<HTMLDetailsElement>('.comparison-editor')[1]!;
+  secondEditor.open=true;
+  fill(secondEditor.querySelector('input')!,'partial extraction');
+  fill(secondEditor.querySelector('textarea')!,'useful partial result');
+  const submitSecond=()=>Array.from(secondEditor.querySelectorAll('button')).find(b=>b.textContent==='选择此候选')!;
+  await until('second choice ready',()=>!submitSecond().disabled);
+  submitSecond().click();
+  await until('second choice saved',()=>textIncludes('选择 · Service B')&&textIncludes('useful partial result'));
+  if(button('发布预设')||publishedRoots.join()!==sessionId) throw Error('choice granted publication or changed a preset');
+  canPublish=true;
+  click('刷新预设与权限');
+  await until('maintainer reuse controls',()=>!!button('发布预设'));
+  if(presetRoot().value!==other.sessionId) throw Error('confirmed second choice did not carry into preset');
+  chooseRoot(sessionId);
+  fill(root.querySelector<HTMLInputElement>('.comparison-reuse input:not([type=checkbox])')!,'Extraction');
+  fill(secondEditor.querySelector('textarea')!,'more evidence');
+  await until('additional choice ready',()=>!submitSecond().disabled);
+  submitSecond().click();
+  await until('new reason in history',()=>root.querySelector('.comparison-reviews')?.textContent?.includes('more evidence')===true);
+  if(presetRoot().value!==sessionId) throw Error('manual preset draft overwritten');
+  root.querySelector<HTMLDetailsElement>('.comparison-reuse fieldset details')!.open=true;
+  click('使用这项选择');
+  await until('restore from choice',()=>presetRoot().value===other.sessionId && button('发布预设')?.disabled===false);
+  click('发布预设');
+  await until('unconfirmed preset stays editable',()=>!!root.querySelector('.comparison-reuse [role=alert]') &&
+    !button('发布预设')?.disabled && presetRoot().value===other.sessionId);
+  click('发布预设');
+  await until('publish selected candidate',()=>textIncludes('已发布项目预设 Extraction · v1'));
+  if(publicationKeys.length!==2 || publicationKeys[0]!==publicationKeys[1]) throw Error('publication retry created a new key');
+  if(!button('发布预设')?.disabled) throw Error('accidental second edition enabled');
+  if(publishedRoots.join()!==[sessionId,other.sessionId].join()) throw Error('wrong preset source');
+  canPublish=false;
+  fill(root.querySelector<HTMLInputElement>('.comparison-reuse input:not([type=checkbox])')!,'No grant');
+  await until('existing form before revocation',()=>button('发布预设')?.disabled===false);
+  click('发布预设');
+  await until('publication revoked',()=>!button('发布预设')&&textIncludes('没有发布预设的权限'));
+  if(publishedRoots.length!==2 || !textIncludes('answer from A')) throw Error('revocation affected comparison results');
+
   click('查看原始运行');
   await until('original identity',()=>textIncludes('输入快照')&&textIncludes('工作区')&&!!button('更早事件'));
   click('更早事件');

@@ -1,19 +1,25 @@
 import { useRef,useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Comparison,ComparisonPlan,ComparisonPresets,ComparisonProgress } from '@harniqo/client/runtime';
+import type { Comparison,ComparisonPlan,ComparisonPresets,ComparisonProgress,ComparisonReview } from '@harniqo/client/runtime';
 import type { ComparisonAction } from '../shared/interface';
 
 type Props={
   deploymentId:string;saved:Comparison;progress:ComparisonProgress|undefined;
+  choice:string|undefined;reviews:ComparisonReview[];
   recovery:string|false|undefined;refresh:()=>void;
   open:(next:Comparison)=>void;denied:()=>void;errorMessage:(code:string)=>string;
   renderPlan:(plan:ComparisonPlan)=>ReactNode;
 };
 
-export function ComparisonReuse({deploymentId,saved,progress,recovery,refresh,open,denied,errorMessage,renderPlan}:Props) {
+export function ComparisonReuse({deploymentId,saved,choice,reviews,progress,recovery,refresh,open,denied,errorMessage,renderPlan}:Props) {
   const {id,plan}=saved;
   const [presets,setPresets]=useState<ComparisonPresets>();
-  const [root,setRoot]=useState(plan.candidates[0]!.session_id);
+  // Only our own acknowledged choice can prefill an untouched form. Never infer
+  // intent from candidate order or the newest review written by another member.
+  const [draftRoot,setRoot]=useState<string>();
+  const root=draftRoot??choice??'';
+  const candidate=plan.candidates.find(c=>c.session_id===root);
+  const choices=reviews.filter(r=>r.review.kind==='choice');
   const [name,setName]=useState('');
   const [previous,setPrevious]=useState('');
   const [prompt,setPrompt]=useState(plan.draft.prompt);
@@ -50,6 +56,11 @@ export function ComparisonReuse({deploymentId,saved,progress,recovery,refresh,op
         if(result.error==='sign_in_required' || (result.error==='access_denied' && (action.action==='export'||action.action==='presets'))) {
           denied();return;
         }
+        if(action.action==='publish' && result.error==='access_denied') {
+          setPresets(old=>old&&{...old,can_publish:false});
+          setIssue('当前账号没有发布预设的权限。可刷新预设与权限后重试。');
+          return;
+        }
         if(rerun || action.action==='rerunLookup') refresh();
         if(action.action==='rerunLookup') {
           setIssue('未能核实上次重跑，请稍后再次查询。没有提交新的执行。');
@@ -65,11 +76,12 @@ export function ComparisonReuse({deploymentId,saved,progress,recovery,refresh,op
         setMissing(action.ticket);
       } else if('presets' in result) {
         setPresets(result.presets);setPrevious('');
-      } else if('published' in result) {
+      } else if('published' in result && action.action==='publish' && candidate) {
         const p=result.published;
         setPresets(old=>old&&{...old,items:[p,...old.items.filter(item=>item.id!==p.id)]});
-        setPrevious(p.id);
-        setNotice('已发布项目预设 '+p.source.name+' · v'+p.version);
+        // Publishing another version requires an explicit choice of its parent.
+        setPrevious('');setName('');setRoot(undefined);
+        setNotice('已发布项目预设 '+p.source.name+' · v'+p.version+' · '+candidate.name);
       } else if('plan' in result) setPreview(result.plan);
       else if('comparison' in result) open(result.comparison);
       else if('exported' in result) setNotice(result.exported?'已保存对比结果摘要。':'已取消导出。');
@@ -109,17 +121,39 @@ export function ComparisonReuse({deploymentId,saved,progress,recovery,refresh,op
     <button type="button" disabled={busy} onClick={()=>load(null)}>刷新预设与权限</button>
     {presets?.can_publish && <fieldset disabled={busy}>
       <legend>发布项目预设</legend>
-      <label>固定候选配置<select value={root} onChange={e=>setRoot(e.currentTarget.value)}>
-        {plan.candidates.map(c=><option key={c.session_id} value={c.session_id}>{c.name} · {c.harness} · {c.model}</option>)}
+      <label>固定候选配置<select value={root} onChange={e=>{setRoot(e.currentTarget.value);setNotice('');}}>
+        <option value="">请选择候选配置</option>
+        {plan.candidates.map((c,i)=><option key={c.session_id} value={c.session_id}>{i+1} · {c.name} · {c.harness} · {c.model}</option>)}
       </select></label>
-      <label>版本来源<select value={previous} onChange={e=>setPrevious(e.currentTarget.value)}>
+      {candidate && <p>将发布 <bdi>{candidate.name}</bdi> · 配置摘要 {candidate.configuration_sha256.slice(0,12)}
+        {choice===root && ' · 本次已选择'}</p>}
+      {!!choices.length && <details>
+        <summary>从本页选择记录中复用配置</summary>
+        {choices.map(({id:reviewId,review})=>{
+          const pin=plan.candidates.find(c=>c.session_id===review.root_id);
+          const job=progress?.items.find(item=>item.root_id===review.root_id);
+          if(!pin || !review.run_id || job?.run_id!==review.run_id) return null;
+          return <div key={reviewId}>
+            <p><bdi>{pin.name}</bdi> · <bdi>{review.task_scope}</bdi> · 运行 {review.run_id}</p>
+            <button type="button" disabled={root===pin.session_id}
+              onClick={()=>{setRoot(pin.session_id);setNotice('');}}>使用这项选择</button>
+          </div>;
+        })}
+      </details>}
+      <label>版本来源<select value={previous} onChange={e=>{
+        if(root) setRoot(root);
+        setPrevious(e.currentTarget.value);setNotice('');
+      }}>
         <option value="">新预设</option>
         {presets.items.map(p=><option key={p.id} value={p.id}>{p.source.name} · 从 v{p.version} 发布新版</option>)}
       </select></label>
       {presets.next_cursor && <button type="button" onClick={()=>load(presets.next_cursor)}>更早预设</button>}
-      {!selected && <label>预设名称<input maxLength={80} value={name} onChange={e=>setName(e.currentTarget.value)}/></label>}
+      {!selected && <label>预设名称<input maxLength={80} value={name} onChange={e=>{
+        if(root) setRoot(root);
+        setName(e.currentTarget.value);setNotice('');
+      }}/></label>}
       <p>只固定选中的配置版本。其他成员使用自己的部署和输入，原有对比不变。</p>
-      <button type="button" disabled={!label} onClick={()=>void act({action:'publish',id,name:label,rootId:root,
+      <button type="button" disabled={!label||!candidate} onClick={()=>void act({action:'publish',id,name:label,rootId:root,
         previousId:previous||null,key:key(JSON.stringify(['publish',label,root,previous]))})}>发布预设</button>
     </fieldset>}
     {presets?.can_submit && <fieldset disabled={busy}>

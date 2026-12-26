@@ -452,6 +452,10 @@ async function main() {
       const receipt=await client.comparison('',choice);
       assert.ok(receipt.ok && 'receipt' in receipt);
       assert.deepEqual(await client.comparison('',choice),receipt);
+      const presets=await client.comparison('',{action:'presets',id,cursor:null});
+      assert.ok(presets.ok && 'presets' in presets && presets.presets.can_submit && !presets.presets.can_publish);
+      assert.deepEqual(await client.comparison('',{action:'publish',id,rootId:failed.root_id,
+        name:'partial extraction',previousId:null,key:randomUUID()}),{ok:false,error:'invalid_workbench_input'});
       const recent=await client.comparison('',{action:'analysis',id,cursor:null});
       assert.ok(recent.ok && 'analysis' in recent && recent.analysis.items.some(r=>r.id===receipt.receipt.id));
       assert.deepEqual(await client.comparison('',{action:'export',id},async()=>output),{ok:true,exported:true});

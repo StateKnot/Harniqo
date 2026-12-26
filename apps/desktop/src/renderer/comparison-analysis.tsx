@@ -1,7 +1,7 @@
 import {useReportRemoved} from './report-removal';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Comparison,ComparisonAnalysis,ComparisonCost,ComparisonMeasurement,ComparisonProgress,
-  ComparisonReviewDraft } from '@harniqo/client/runtime';
+  ComparisonReview,ComparisonReviewDraft } from '@harniqo/client/runtime';
 
 type Item=ComparisonProgress['items'][number];
 type Context={saved:Comparison;deploymentId:string;errorMessage:(code:string)=>string;denied:()=>void};
@@ -99,6 +99,7 @@ export function Measurements({metric:m}:{metric:ComparisonMeasurement}) {
 }
 
 export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:Context,progress?:ComparisonProgress) {
+  const [choice,setChoice]=useState<string>();
   const [loaded,setAnalysis]=useState<{analysis:ComparisonAnalysis;items:Item[]}>();
   const removed=useReportRemoved('comparison',saved.id);
   const analysis=removed?undefined:loaded?.analysis;
@@ -186,10 +187,14 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
     {!removed && <button type="button" onClick={()=>reload(cursor)}>刷新费用与指标</button>}
     {notice && <span role="status">{notice}</span>}
   </>;
-  return {analysis,measurements,updates,history,savedReview:()=>reload(null)};
+  function savedReview(receipt?:ComparisonReview) {
+    if(receipt?.review.kind==='choice') setChoice(receipt.review.root_id);
+    reload(null);
+  }
+  return {analysis,measurements,updates,history,savedReview,choice:analysis?choice:undefined};
 }
 
-export function ReviewEditor({saved,deploymentId,errorMessage,item,savedReview}:Context & {item:Item;savedReview:()=>void}) {
+export function ReviewEditor({saved,deploymentId,errorMessage,item,savedReview}:Context & {item:Item;savedReview:(receipt?:ComparisonReview)=>void}) {
   const [scope,setScope]=useState('');
   const [reason,setReason]=useState('');
   const [issue,setIssue]=useState('');
@@ -212,7 +217,7 @@ export function ReviewEditor({saved,deploymentId,errorMessage,item,savedReview}:
         pending.current=null;
         setReason('');
         setNotice(kind==='choice'?'已保存本次选择。':'已保存标注。');
-        savedReview();
+        savedReview(res.receipt);
       }
     } catch {setIssue('尚未确认保存结果。保持内容不变并重试。');}
     finally {setBusy(false);}

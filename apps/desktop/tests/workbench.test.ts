@@ -385,6 +385,25 @@ test('comparison saves only a matching same-project preview and verifies the ret
     measured.metrics[0]=corrected;
     assert.deepEqual(await viewer.comparison('',analysis),{ok:true,analysis:measured});
     assert.deepEqual(await viewer.comparison('',download,async()=>resolve(tmp,'corrected.json')),{ok:true,exported:true});
+    // One choice on each page. Re-reading the first receipt must not count it twice.
+    const observed={id:project,created_at:saved.created_at,author_id:org,comparison_id:run,
+      review:{...body,kind:'choice' as const}};
+    measured.items=[observed];
+    measured.next_cursor=project;
+    assert.equal((await viewer.comparison('',analysis)).ok,true);
+    assert.equal((await viewer.comparison('',analysis)).ok,true);
+    measured.items=[{...observed,id:deployment}];
+    measured.next_cursor=null;
+    assert.equal((await viewer.comparison('',{...analysis,cursor:project})).ok,true);
+    report.items[0]!.choices=1;
+    assert.deepEqual(await viewer.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'},
+      'summary omitted a choice already read on another page');
+    assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    report.items[0]!.choices=2;
+    assert.deepEqual(await viewer.comparison('',download,async()=>resolve(tmp,'choices.json')),{ok:true,exported:true});
+    measured.items=[{...observed,review:{...observed.review,kind:'note'}}];
+    assert.deepEqual(await viewer.comparison('',analysis),{ok:false,error:'invalid_workbench_response'});
+    measured.items=[];
     corrupt=true;
     assert.equal((await viewer.comparison('',download,async()=>resolve(tmp,'unsafe.json'))).ok,false);
     assert.throws(()=>readFileSync(resolve(tmp,'unsafe.json')),{code:'ENOENT'});

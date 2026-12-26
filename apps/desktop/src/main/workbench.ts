@@ -3055,7 +3055,7 @@ export class DesktopWorkbench {
             (!job.run_id || !['succeeded','failed','cancelled'].includes(job.state)))) throw invalid();
           const receipt=await post(suffix,body,key);
           if(!validComparisonReview(receipt)||receipt.comparison_id!==id||!isDeepStrictEqual(receipt.review,body)) throw bad();
-          opened.summary.observeReviews([receipt]);
+          if(!opened.summary.observeReviews([receipt])) throw bad();
           return {receipt};
         }
         const {cursor}=request;
@@ -3070,8 +3070,7 @@ export class DesktopWorkbench {
           }) || analysis.items.some(r=>r.comparison_id!==id || r.review.snapshot_sha256!==plan.snapshot_sha256
             || !analysis.metrics.some(m=>m.root_id===r.review.root_id && (r.review.run_id===null||r.review.run_id===m.run_id))
             || (r.review.kind==='choice' && !r.review.run_id))) throw bad();
-        if(!opened.summary.observeMeasurements(analysis.metrics,opened.progress)) throw bad();
-        opened.summary.observeReviews(analysis.items);
+        if(!opened.summary.observeAnalysis(analysis,opened.progress)) throw bad();
         opened.canReview=analysis.can_review;
         return {analysis};
       }
