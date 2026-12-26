@@ -37,8 +37,8 @@
     ],
     "test": "apps/runner/hermes-connector/openclaw.test.ts",
     "guide": "deploy/workbench/openclaw.md",
-    "limitations": "固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。上一轮记录缺失或不一致时禁止续聊。",
-    "adapter_sha256": "3543f3ab30df0aaf09c1e83717f1e439d0bfe406e52009058fc1af7c0f95261d",
+    "limitations": "固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。逐页核对已记录的指令和回答，历史缺失或不一致时禁止续聊。",
+    "adapter_sha256": "e776601c5a13606e14eff13184aa97711e8a91833a5ab2ade59fc683709a3361",
     "adapter_version": "0.1.0"
   },
   {

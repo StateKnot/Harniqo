@@ -211,6 +211,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
         const receipt=gateway.wait;
         // With approvals the final arrives first, while history still shows
         // the identical prompt from turn one without its original Run tag.
+        const firstTag=gateway.messages[0]!.__openclaw;
         const delayed=approval?gateway.messages.splice(-2):[];
         if (approval) {
           assert.deepEqual(gateway.messages[0]!.content,delayed[0]!.content);
@@ -230,6 +231,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
           const input=gateway.inputs[0]!;
           input.sessionId=gateway.sessionId;
           delayed[0]!.__openclaw={id:input.consumedByEventId};
+          gateway.messages[0]!.__openclaw=firstTag;
           gateway.messages.push(...delayed);
         } else gateway.wait=receipt;
       }
@@ -272,16 +274,23 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
       const page=await (await http('/v1/workbench/tasks',bearer)).json() as {items:{id:string;target:{harness:string}}[]};
       assert.equal(page.items.find(item=>item.id===run_id)?.target.harness,'openclaw');
     }
-    // Restore the transcript to the first turn, keeping both session identifiers.
+    // Lose an earlier answer or roll back the latest turn without changing session IDs.
     // Even identical prompts must not silently create a third native turn.
-    gateway.messages.splice(2);
-    gateway.inputs=[];
+    if (approval) {
+      gateway.pageSize=2;
+      assert.equal(await native.hasNativeSession(session,AbortSignal.timeout(2000)),true);
+      const [removed]=gateway.messages.splice(1,1);
+      assert.equal(removed?.role,'assistant');
+    } else {
+      gateway.messages.splice(2);
+      gateway.inputs=[];
+    }
     await verifyRefusedContinuation(env,path,await send('继续上次任务',['native_resume']),()=>gateway.active);
     const {retirements}=fixture;
     assert.equal(retirements,1);
     assert.equal(gateway.calls.filter(c=>c==='sessions.create').length,1);
     assert.equal(gateway.calls.filter(c=>c==='chat.send').length,2);
-    console.info(JSON.stringify({scope:'M4-02 session',approval,rollbackRefused:true,retirements,turns:2,creates:1,sends:2,
+    console.info(JSON.stringify({scope:'M4-02 session',approval,earlier:approval,rollbackRefused:true,retirements,turns:2,creates:1,sends:2,
       recovered:approval?'delayed_history':'lost_receipts',tokens:[10,20],foreignEvents:0}));
   } finally {
     await worker?.stop();

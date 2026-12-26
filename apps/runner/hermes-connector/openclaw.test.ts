@@ -55,7 +55,10 @@ test('OpenClaw keeps one device and session across turns, scopes deltas and veri
   client.close();
   assert.throws(()=>new OpenClawAdapter({...options,binding:{...options.binding,organizationId:randomUUID()}}),/binding_mismatch/u);
   const restarted=open();
+  g.pageSize=1;
+  g.offsets.length=0;
   const observed=await restarted.inspect(g.runId,session);
+  assert.deepEqual(g.offsets,[0,1,2]);
   assert.ok(observed.status==='completed');
   assert.deepEqual(observed.tokens,{total:40});
   assert.equal(await restarted.readReply(observed),'答案');
@@ -70,7 +73,9 @@ test('OpenClaw keeps one device and session across turns, scopes deltas and veri
     {role:'assistant',model,provider:'harniqo',content:'第二轮',usage:{totalTokens:7}});
   g.active=false;
   g.chat('final',5);
+  g.offsets.length=0;
   const next=await restarted.inspect(g.runId,session);
+  assert.deepEqual(g.offsets,[0,1,2]);
   assert.ok(next.status==='completed' && next.output==='第二轮' && !next.tokens);
   assert.equal(restarted.writerExited(g.runId,session),model);
   assert.equal(g.calls.filter(call=>call==='chat.send').length,2);
@@ -93,7 +98,10 @@ test('resume requires the last recorded turn even when Gateway reuses the same p
   const signal=AbortSignal.timeout(3000);
   assert.equal(await client.hasNativeSession(session,signal),true);
   for (const history of [
-    [], current.slice(0,2), current.slice(0,3),
+    [], current.slice(0,2), current.slice(0,3), current.slice(2),
+    [current[0]!,...current.slice(2)],
+    [current[0]!,{...current[1],content:'第一轮被替换'},...current.slice(2)],
+    [{...current[0],__openclaw:{runId:randomUUID()}},...current.slice(1)],
     [...current.slice(0,3),{...current[3],content:'已被替换'}],
     [...current,{role:'user',content:'另一条指令'}],
   ]) {
@@ -102,6 +110,13 @@ test('resume requires the last recorded turn even when Gateway reuses the same p
     await assert.rejects(client.attach(session),/gateway_continuation_missing/u);
   }
   g.messages=current;
+  g.pageSize=1;
+  g.offsets.length=0;
+  assert.equal(await client.hasNativeSession(session,signal),true);
+  assert.deepEqual(g.offsets,[0,1,2,3]);
+  g.repeatOffset=true;
+  await assert.rejects(client.start(input()),/gateway_history_mismatch/u);
+  g.repeatOffset=false;
   await client.attach(session);
   // An older snapshot can reappear between admission and chat.send.
   g.messages=current.slice(0,2);

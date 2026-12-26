@@ -223,37 +223,80 @@ export class OpenClawAdapter {
 
   #device() { return this.#db.prepare('SELECT session,upstream FROM device WHERE singleton=1').get()!; }
 
-  async #history(session:string, signal:AbortSignal,runId?:string):Promise<History> {
+  async *#pages(session:string,signal:AbortSignal,runId?:string) {
     const key=keyFor(session);
     const current=this.#device();
     if (current.session!==session) throw Error('gateway_session_mismatch');
-    const response=await (await this.#connect(signal)).request('chat.history',
-      {sessionKey:key,limit:100,maxBytes:1024*1024,maxChars:262144,...(runId?{inputRunIds:[runId]}:{})},signal);
-    const info=object(response.sessionInfo);
-    const id=response.sessionId ?? info.sessionId;
-    if (response.sessionKey!==key || typeof id!=='string' || !id || !Array.isArray(response.messages)
-      || (current.upstream!==null && current.upstream!==id)) throw Error('gateway_history_mismatch');
-    if (!matchesSession(info,key,id) || !matchesSession(response,key,id)) {
-      throw Error('gateway_history_mismatch');
+    let offset=0,upstream=current.upstream,total:unknown;
+    let receipt:History['receipt'];
+    for (;;) {
+      signal.throwIfAborted();
+      const response=await (await this.#connect(signal)).request('chat.history',
+        {sessionKey:key,limit:100,maxBytes:1024*1024,maxChars:262144,
+          ...(offset?{offset}:runId?{inputRunIds:[runId]}:{})},signal);
+      const info=object(response.sessionInfo);
+      const id=response.sessionId ?? info.sessionId;
+      if (response.sessionKey!==key || typeof id!=='string' || !id || !Array.isArray(response.messages)
+        || (upstream!==null && upstream!==id) || !matchesSession(info,key,id) || !matchesSession(response,key,id))
+        throw Error('gateway_history_mismatch');
+      if (!offset) {
+        upstream=id;
+        total=response.totalMessages;
+        receipt=inputReceipt(response.inputReceipts,runId,key,id);
+      }
+      const {hasMore,nextOffset}=response;
+      if (response.totalMessages!==total || (hasMore!==undefined && typeof hasMore!=='boolean')
+        || (hasMore ? typeof nextOffset!=='number' || !Number.isSafeInteger(nextOffset) || nextOffset<=offset
+          || !response.messages.length : nextOffset!==undefined)) throw Error('gateway_history_mismatch');
+      yield {id,key,info,messages:response.messages.map(object),receipt};
+      if (!hasMore) return;
+      offset=Number(nextOffset);
     }
-    return {id,key,info,messages:response.messages.map(object),receipt:inputReceipt(response.inputReceipts,runId,key,id)};
   }
 
-  // A Gateway can keep the same session ID while its transcript rolls back.
-  // Check the latest local turn, including its reply, before admitting a follow-up.
+  async #history(session:string,signal:AbortSignal,runId?:string):Promise<History> {
+    // Poll only through the latest user message, even when its tools span pages.
+    let tail:History|undefined;
+    const messages:Json[]=[];
+    for await (const page of this.#pages(session,signal,runId)) {
+      tail??=page;
+      for (const message of page.messages.reverse()) {
+        messages.push(message);
+        if (message.role==='user') return {...tail,messages:messages.reverse()};
+      }
+    }
+    if (!tail) throw Error('gateway_history_mismatch');
+    return {...tail,messages:messages.reverse()};
+  }
+
+  // A Gateway can keep the same physical session ID after losing earlier
+  // context. Only the newest turn may use the requested input receipt.
   async #continuity(session:string,signal:AbortSignal,allowFresh:boolean) {
-    const last=this.#db.prepare('SELECT id,coalesce(wire_sha,prompt_sha) AS expected,outcome FROM turns ORDER BY rowid DESC LIMIT 1').get();
-    const history=await this.#history(session,signal,last && String(last.id));
-    if (!idle(history.info)) throw Error('gateway_session_busy');
-    if (!last) return allowFresh && history.messages.length===0;
-    if (typeof last.outcome!=='string') return false;
-    const prior=JSON.parse(last.outcome) as HermesRun;
-    const match=matchingTurn(history,String(last.id),String(last.expected));
-    if (!match || match.conflict || (!match.linked && match.answerMeta.runId!==last.id)) return false;
-    if (prior.status!=='completed') return true;
-    const answer=match.turn.at(-1)!;
-    return answer.role==='assistant' && answer.provider==='harniqo' && answer.model===prior.model
-      && text(answer)===prior.output;
+    const previous=this.#db.prepare('SELECT rowid AS seq,id,coalesce(wire_sha,prompt_sha) AS expected,outcome FROM turns WHERE rowid<? ORDER BY rowid DESC LIMIT 1');
+    let row=previous.get(Number.MAX_SAFE_INTEGER);
+    if (!row && !allowFresh) return false;
+    const latest=row && String(row.id);
+    const messages:Json[]=[];
+    for await (const page of this.#pages(session,signal,latest)) {
+      if (!idle(page.info)) throw Error('gateway_session_busy');
+      for (const message of page.messages.reverse()) {
+        if (!row || typeof row.outcome!=='string') return false;
+        messages.push(message);
+        if (message.role!=='user') continue;
+        const prior=JSON.parse(row.outcome) as HermesRun;
+        const history={...page,messages:messages.reverse(),receipt:row.id===latest?page.receipt:undefined};
+        const match=matchingTurn(history,String(row.id),String(row.expected));
+        if (!match || match.conflict || (!match.linked && match.answerMeta.runId!==row.id)) return false;
+        if (prior.status==='completed') {
+          const answer=match.turn.at(-1)!;
+          if (answer.role!=='assistant' || answer.provider!=='harniqo' || answer.model!==prior.model
+            || text(answer)!==prior.output) return false;
+        }
+        messages.length=0;
+        row=previous.get(Number(row.seq));
+      }
+    }
+    return !row && !messages.length;
   }
 
   async hasNativeSession(session:string,signal:AbortSignal) {

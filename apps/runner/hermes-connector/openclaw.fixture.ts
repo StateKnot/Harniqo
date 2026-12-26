@@ -12,6 +12,9 @@ export class Transcript extends EventTarget {
   expectedToken=token;
   key=session;
   messages:Json[]=[];
+  pageSize=100;
+  repeatOffset=false;
+  readonly offsets:number[]=[];
   runId='';
   sessionId:string=randomUUID();
   active=false;
@@ -110,12 +113,18 @@ export class Transcript extends EventTarget {
         assert.deepEqual(p,{runId:this.runId,timeoutMs:0});
         response(this.wait??{runId:this.runId,status:'timeout'});
         break;
-      case 'chat.history':
+      case 'chat.history': {
         if (p.inputRunIds) assert.deepEqual(p.inputRunIds,[this.runId]);
         assert.equal(p.sessionKey,key);
-        response({sessionKey:key,sessionId:this.sessionId,messages:this.messages,...(p.inputRunIds?{inputReceipts:this.inputs}:{}),
+        const offset=Number(p.offset??0);
+        this.offsets.push(offset);
+        const end=this.messages.length-offset,start=Math.max(0,end-this.pageSize);
+        response({sessionKey:key,sessionId:this.sessionId,messages:this.messages.slice(start,end),hasMore:start>0,
+          ...(start?{nextOffset:this.repeatOffset?1:this.messages.length-start}:{}),
+          ...(p.inputRunIds?{inputReceipts:this.inputs}:{}),
           sessionInfo:{hasActiveRun:this.active,activeRunIds:this.active?[this.runId]:[]}});
         break;
+      }
       case 'chat.send':
         assert.equal(p.sessionKey,key);
         assert.equal(p.sessionId,this.sessionId);

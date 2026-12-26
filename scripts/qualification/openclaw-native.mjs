@@ -90,11 +90,28 @@ async function stopGateway() {
   const timer=setTimeout(()=>gateway.kill('SIGKILL'),5000).unref();
   try { await exited; } finally { clearTimeout(timer); }
 }
-let dropRun, dropped=0;
+let dropRun, dropped=0, shortPages=false, omitEarlier=false, pages=0;
 options.socket=url=>{
   const ws=new WebSocket(url);
+  const send=ws.send.bind(ws);
+  ws.send=data=>{
+    const frame=JSON.parse(data);
+    if(shortPages && frame.method==='chat.history') {
+      frame.params.limit=1;
+      pages++;
+      return send(JSON.stringify(frame));
+    }
+    return send(data);
+  };
   ws.addEventListener('message',event=>{
     const frame=JSON.parse(event.data);
+    if(omitEarlier && frame.type==='res' && frame.ok && Array.isArray(frame.payload?.messages)) {
+      const page=frame.payload;
+      const pos=page.messages.findIndex(m=>m.role==='assistant');
+      assert.ok(pos>=0 && pos<page.messages.length-2);
+      page.messages.splice(pos,1);
+      Object.defineProperty(event,'data',{value:JSON.stringify(frame)});
+    }
     if (dropRun && frame.type==='res' && frame.ok && frame.payload?.runId===dropRun) {
       // The gateway accepted the command, but the client never saw the response.
       event.stopImmediatePropagation();
@@ -160,6 +177,16 @@ try {
   assert.equal(requests.length,2);
   assert.ok(JSON.stringify(requests[1].messages).includes(previous));
   console.log('continued');
+  shortPages=true;
+  const paged=await adapter.hasNativeSession(session,signal);
+  shortPages=false;
+  omitEarlier=true;
+  assert.equal(await adapter.hasNativeSession(session,signal),false,'missing earlier answer');
+  await assert.rejects(adapter.start(command('blocked')),/gateway_continuation_missing/);
+  assert.equal(requests.length,2);
+  omitEarlier=false;
+  assert.ok(paged && pages>=4,'gateway pagination');
+  console.log('verified prior turns across Gateway pages',pages);
   for (const decision of ['deny','allow']) {
     const turn=command('publish '+decision);
     const dir='/data/workspace/harniqo-run-'+turn.idempotencyKey+'/outputs';
