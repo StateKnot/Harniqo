@@ -2874,13 +2874,21 @@ async function configureDatasets() {
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
   const runForApproval=crypto.randomUUID();
+  const trialDecisions:string[]=[];
   const extra:Partial<DesktopInterface>={
     listApprovals:async()=>{
       const trial=execution.items.find(t=>t.run_id===runForApproval);
-      return {ok:true,nextCursor:null,items:trial?.retry?[{
-        id:member,runId:runForApproval,attemptId:trial.retry.attempt_id,projectId,runtimeId,digest,
-        summary:'重试后待写入的报告',delivery:'waiting',expiresAt:new Date(Date.now()+60000).toISOString(),
-      }]:[]};
+      const entry={runId:runForApproval,projectId,runtimeId,digest,summary:'重试后待写入的报告',
+        expiresAt:new Date(Date.now()+60000).toISOString()};
+      return {ok:true,nextCursor:null,items:trial?.retry?[
+        {...entry,id:priorSessionId,attemptId:trial.retry.first_attempt_id,delivery:'waiting'},
+        {...entry,id:member,attemptId:trial.retry.attempt_id,...(trialDecisions.length?
+          {delivery:'received' as const,decision:'deny' as const}:{delivery:'waiting' as const})},
+      ]:[]};
+    },
+    respondApproval:async (id,hash,decision)=>{
+      trialDecisions.push([id,hash,decision].join('/'));
+      return {ok:true,commandId:crypto.randomUUID()};
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
@@ -3169,8 +3177,19 @@ async function configureDatasets() {
     && textIncludes('已重试 1 项') && textIncludes('已确认未下发') && textIncludes('环境占用 382 毫秒')
     && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
   click('查看试验待办');
-  await until('trial approval on retry attempt',()=>!!document.activeElement?.matches('article')
-    && document.activeElement.textContent.includes('重试后待写入的报告'));
+  const retried=execution.items.find(t=>t.retry)!;
+  const trialLabel='试验 4 · 候选 2 · Service B · octop · 第 1 次重复 · 重试';
+  await until('trial approval on retry attempt',()=>!!document.activeElement?.matches('[aria-label="工具审批"] article')
+    && document.activeElement.textContent.includes('重试后待写入的报告')
+    && document.activeElement.textContent.includes(trialLabel));
+  const currentCard=document.activeElement as HTMLElement;
+  if(currentCard.dataset.attempt!==retried.retry!.attempt_id ||
+    root.querySelector('[aria-label="工具审批"] article')?.textContent.includes(trialLabel))
+    throw Error('retry approval matched the first attempt');
+  Array.from(currentCard.querySelectorAll('button')).find(b=>b.textContent==='拒绝')!.click();
+  await until('retry decision receipt',()=>Array.from(root.querySelectorAll<HTMLElement>('[aria-label="工具审批"] article'))
+    .some(el=>el.dataset.attempt===retried.retry!.attempt_id && el.textContent.includes('已拒绝 · 执行端已接收决定')));
+  if(trialDecisions.join()!==[member,digest,'deny'].join('/')) throw Error('wrong trial approval');
   click('返回原任务');
   await until('return to filtered experiment',()=>document.activeElement?.textContent==='查看试验待办' && waitFilter.value==='retry');
   waitFilter.value='waiting';

@@ -178,6 +178,16 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   assert.equal(result.rerun.final.passed,180);
   assert.equal(result.reliability[0].retries,1);
   assert.equal(result.reliability[0].grading.released,2);
+  const metered=structuredClone(faults);
+  const usage={inputs_known:1,outputs_known:1,tokens_known:1,input_tokens:'4',output_tokens:'2',total_tokens:'6'};
+  Object.assign(metered.report.totals.usage,usage);
+  Object.assign(metered.report.ledger[0].usage,usage);
+  const entries=metered.report.ledger[0].items[1].attempts;
+  Object.assign(entries[1],{input_tokens:4,output_tokens:2,total_tokens:6});
+  inspect(metered);
+  for(const k of ['input_tokens','output_tokens','total_tokens']) [entries[0][k],entries[1][k]]=[entries[1][k],entries[0][k]];
+  assert.ok(validExperimentExchange(metered));
+  assert.throws(()=>inspect(metered),'matching totals cannot attribute tokens to an undispatched attempt');
   const swapped=structuredClone(faults);
   const [first,retry]=swapped.report.ledger[0].items[1].attempts;
   [first.environment_ms,retry.environment_ms]=[retry.environment_ms,first.environment_ms];

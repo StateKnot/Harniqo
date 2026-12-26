@@ -1780,7 +1780,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         const type=seq===3?'tool.started':seq===19?'tool.completed':seq===4?'private.event':'text.delta';
         return {event_id:'a0000000-0000-4000-8000-'+String(seq).padStart(12,'0'),run_id,seq,
           persisted_at:'2026-12-21T00:00:00.000Z',source:{type,scope:{organization_id:org,project_id:project},run_id,
-            attempt_id:wrongGrade==='foreignAttempt'?org:manifest.candidates[0]!.session_id,
+            attempt_id:wrongGrade==='foreignAttempt'?org:
+              wrongGrade==='undispatchedEvents'?manifest.dataset.id:manifest.candidates[0]!.session_id,
             stream_id:revision,runtime_instance_id:otherSession,source_seq:seq,
             payload:{tool_call_id:'private-call',tool_name:'private-tool',text:'private-response',outcome:'succeeded',elapsed_ms:50}}};
       });
@@ -1811,6 +1812,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
       if(wrongGrade==='ledgerTotal') report.usage.environment_ms='902';
+      if(wrongGrade==='undispatchedTokens') {
+        Object.assign(report.items[0]!.attempts[0]!,{input_tokens:4,output_tokens:2,total_tokens:6});
+        Object.assign(report.usage,{inputs_known:1,outputs_known:1,tokens_known:1,input_tokens:'4',output_tokens:'2',total_tokens:'6'});
+      }
       if(wrongGrade==='liveDuration') {
         const [first,second]=report.items[0]!.attempts;
         [first!.environment_ms,second!.environment_ms]=[second!.environment_ms,first!.environment_ms];
@@ -1896,6 +1901,31 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   Object.assign(trial,{state:'queued',session_id:firstSession,run_id:run,attempt_id:key});
   trial.retry={attempt_id:key,first_attempt_id:revision,reason:'never_authorized',first_environment_ms:120};
   assert.deepEqual(await client.experiment(read),{ok:true,progress:retryProgress});
+  // A retry receipt describes history. It does not prove that the current
+  // approval or question belongs to a particular active Attempt.
+  for (const state of ['waiting_approval','waiting_input'] as const) {
+    trial.state=state;
+    assert.equal((await client.experiment(read)).ok,true);
+    trial.attempt_id=null;
+    assert.equal((await client.experiment(read)).ok,false,state+' without an active attempt');
+    trial.attempt_id=key;
+  }
+  const peer=retryProgress.items.find(t=>t.state==='pending')!;
+  const original={...peer};
+  Object.assign(peer,{session_id:otherSession,run_id:deployment,attempt_id:org,state:'waiting_approval'});
+  assert.equal((await client.experiment(read)).ok,true);
+  const independent={...peer};
+  for(const change of [{session_id:firstSession},{run_id:run},{attempt_id:key},{attempt_id:revision},
+    {retry:{...trial.retry,first_attempt_id:key,attempt_id:org}}]) {
+    Object.assign(peer,change);
+    assert.equal((await client.experiment(read)).ok,false,JSON.stringify(change));
+    delete peer.retry;
+    Object.assign(peer,independent);
+  }
+  Object.assign(peer,original);
+  Object.assign(trial,{state:'cancelled',attempt_id:null});
+  assert.equal((await client.experiment(read)).ok,true,'terminal attempt already released');
+  Object.assign(trial,{state:'queued',attempt_id:key});
   trial.retry.first_attempt_id=key;
   assert.equal((await client.experiment(read)).ok,false);
   trial.retry.first_attempt_id=revision;
@@ -2034,7 +2064,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     const saveTrace=async()=>timeline;
     assert.equal((await client.experiment({...trace,ordinal:2},saveTrace)).ok,false);
     assert.equal((await client.experiment({...trace,runId:org},saveTrace)).ok,false);
-    for(wrongGrade of ['foreignAttempt','truncated','pin','differentAttempt']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
+    for(wrongGrade of ['foreignAttempt','truncated','pin','differentAttempt','undispatchedEvents']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
     wrongGrade='';
     assert.equal((await client.experiment(trace,async()=>{refuse=true;return timeline;})).ok,false);
     refuse=false;
@@ -2059,7 +2089,13 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(offline.final,exported.report.summary.final);
     assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
-    // The two valid attempts must not share a call link. A child is not a tool either.
+    // Even a complete pair of matching tool events cannot belong to an
+    // Attempt proven never to have started.
+    const moved=structuredClone(data);
+    for(const event of moved.events) event.attempt_id=data.first_attempt_id;
+    writeFileSync(timeline,JSON.stringify(moved));
+    assert.throws(()=>execFileSync(process.execPath,[reader,file,timeline],{stdio:'pipe'}));
+    // Partial reattribution and changing an event kind are also invalid.
     for(const change of [{attempt_id:data.first_attempt_id},{type:'subtask.updated',outcome:'completed',elapsed_ms:null},
       {link:null},{type:'run.status_changed',state:'failed',attempt_id:null,link:null,outcome:null,elapsed_ms:null}]) {
       const altered=structuredClone(data);
@@ -2085,7 +2121,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
   assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});
-  for(wrongGrade of ['sum','trial','judge']) assert.equal((await client.experiment(usage)).ok,false);
+  for(wrongGrade of ['sum','trial','judge','undispatchedTokens']) assert.equal((await client.experiment(usage)).ok,false);
   wrongGrade='';
   assert.equal((await client.experiment({...usage,after:180})).ok,false);
   assert.equal((await client.experiment({...usage,id:revision})).ok,false);

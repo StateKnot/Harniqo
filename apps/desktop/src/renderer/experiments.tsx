@@ -1,6 +1,6 @@
 import {experimentProgress} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
-import { PendingLink } from './pending-navigation';
+import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
 import { GradeChecks, VerificationFile } from './verification-file';
@@ -167,11 +167,12 @@ const gradeReasons=new Map([
   ['VERIFIER_UNSUPPORTED','评分器不支持该格式或文件超限'],['VERIFIER_UNAVAILABLE','评分器未能完成'],
   ['OUTPUT_INTEGRITY','输出校验失败'],['ARTIFACT_INTEGRITY','文件传输校验失败'],
 ]);
-function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentManifest['tasks'][number];
+function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:ExperimentManifest['tasks'][number];
+  candidate:PendingCandidate;
   archive:{id:string;projectId:string;denied:()=>void}}) {
   const {run_id,attempt_id,retry,state,issue,verification:v}=item;
   return <td tabIndex={-1}>{states[state]}
-    <PendingLink run={run_id} state={state} attempt={attempt_id} label="查看试验待办"/>
+    <PendingLink run={run_id} state={state} attempt={attempt_id} candidate={candidate} label="查看试验待办"/>
     {item.review_count && <div>已人审 {item.review_count} 次</div>}
     {v?<details>
       <summary>{gradeLabels[v.state]}{v.verdicts && ' · '+v.verdicts.filter(x=>x==='passed').length+'/'+v.verdicts.length+' 个用例'}{v.checks && ' · '+v.checks.filter(Boolean).length+'/'+v.checks.length+' 项'}</summary>
@@ -300,6 +301,8 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
           <td>{t.candidate} · {candidateName(t.candidate)}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
           {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}
+            candidate={{position:t.candidate,name:candidateName(t.candidate),
+              trial:{ordinal:t.ordinal,repetition:t.repetition,retried:!!progress.items[t.ordinal-1]!.retry}}}
             archive={{id:draft.experiment_id,projectId:dataset.project_id,denied}}/>}
         </tr>)}</tbody>
       </table>

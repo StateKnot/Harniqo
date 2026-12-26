@@ -59,10 +59,13 @@ function unique(values) {
 // A finished Run may have released its active Attempt. The report retains
 // the first Attempt and, for a retry, both the original and replacement IDs.
 function executionAttempts(row,status) {
-  const ids=[row.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
+  const first=row ? row.first_attempt_id : (status.retry?.first_attempt_id??status.attempt_id);
+  const ids=[first,status.retry?.attempt_id].filter(Boolean);
+  const waiting=status.state==='waiting_approval'||status.state==='waiting_input';
   check((status.run_id||!ids.length)&&(!status.attempt_id||ids.at(-1)===status.attempt_id)&&
+    (!waiting||status.attempt_id)&&
     (!status.verification||(status.state==='succeeded'&&status.attempt_id))&&(!status.judge||status.verification)&&
-    (!status.retry||(row.first_attempt_id&&status.retry.first_attempt_id===row.first_attempt_id)));
+    (!status.retry||(first&&status.retry.first_attempt_id===first&&first!==status.retry.attempt_id)));
   return ids;
 }
 
@@ -86,7 +89,9 @@ export function reconcileTrace(row,status,trace,sample) {
       if(['succeeded','failed','cancelled'].includes(state)) check(state===trace.state);
       continue;
     }
-    check(attempts.includes(attempt)&&state===null);
+    // retry_trial_prestart requires zero native events on the first Attempt.
+    // Only platform transitions can precede the actual dispatch in this case.
+    check(attempt===attempts.at(-1)&&attempt!=null&&state===null);
     const kind=type==='subtask.updated'?'child':type==='tool.started'||type==='tool.completed'?'tool':null;
     check((kind===null)===(link===null));
     if(kind) {
@@ -104,20 +109,38 @@ export function reconcileTrace(row,status,trace,sample) {
   }
 }
 
+// The live matrix already routes approvals. Check the same ownership rules
+// there as in a report, where released first attempts are also available.
+export function reconcileProgress(execution,items) {
+  unique(execution.map(status=>status.session_id??null));
+  const runs=execution.map(status=>status.run_id).filter(Boolean);
+  const attempts=execution.flatMap((status,i)=>executionAttempts(items?.[i],status));
+  const grades=execution.flatMap(status=>[status.verification?.id,status.judge?.id]).filter(Boolean);
+  unique(runs);
+  unique(attempts);
+  unique(grades);
+  return {runs:runs.length,attempts:attempts.length};
+}
+
 // Check all planned rows even when only the first page (or no ledger) is
 // available. Repeating an Attempt must not produce a second observation.
 export function reconcileExecution(items,execution,totals) {
   check(items.length===execution.length);
   unique(items.map(row=>row.trial_id));
-  unique(execution.map(status=>status.session_id??null));
-  const runs=execution.map(status=>status.run_id).filter(Boolean);
-  const attempts=execution.flatMap((status,i)=>executionAttempts(items[i],status));
-  const grades=execution.flatMap(status=>[status.verification?.id,status.judge?.id]).filter(Boolean);
-  unique(runs);
-  unique(attempts);
-  unique(grades);
-  check(runs.length===totals.admitted && attempts.length===totals.usage.attempts &&
+  const {runs,attempts}=reconcileProgress(execution,items);
+  check(runs===totals.admitted && attempts===totals.usage.attempts &&
     execution.filter(status=>status.retry).length===totals.usage.retries);
+}
+
+// Trial retries require proof that the original was never dispatched. The
+// first environment can still cost money, but even zero tokens would invent
+// a measurement. Apply this to live billing pages without a report as well.
+export function validAttemptUsage(attempts) {
+  if(attempts.length>2||attempts.some((a,i)=>a.retry!==(i===1))) return false;
+  if(attempts.length<2) return true;
+  const [first,retry]=attempts;
+  return first.attempt_id!==retry.attempt_id&&first.input_tokens===null&&first.output_tokens===null&&
+    first.total_tokens===null&&first.estimate?.model==null;
 }
 
 // The report embeds only the first page. Use the same row-level rules for
@@ -126,7 +149,7 @@ export function reconcileTrial(manifest,row,status,bill,fees) {
   const ids=executionAttempts(row,status);
   check(bill.ordinal===row.ordinal&&status.ordinal===row.ordinal&&bill.run_id===status.run_id&&
     (bill.billing==='no_run')===(status.run_id===null)&&
-    isDeepStrictEqual(ids,bill.attempts.map(a=>a.attempt_id))&&bill.attempts.every((a,j)=>a.retry===(j>0)));
+    isDeepStrictEqual(ids,bill.attempts.map(a=>a.attempt_id))&&validAttemptUsage(bill.attempts));
   // The retry receipt and the ledger use the same released allocation.
   // The total alone cannot detect moving time to the replacement Attempt.
   if(status.retry) check(bill.attempts[0].environment_ms===status.retry.first_environment_ms);

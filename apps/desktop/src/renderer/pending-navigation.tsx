@@ -2,8 +2,11 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, type Reac
 import { usePages } from './directory-pages';
 
 type Kind = 'waiting_approval' | 'waiting_input';
-type Candidate = { position:number; name:string };
-type Target = { run: string; kind: Kind; attempt?: string | null | undefined; candidate?:Candidate | undefined };
+export type PendingCandidate = {
+  position:number; name:string;
+  trial?:{ordinal:number;repetition:number;retried:boolean};
+};
+type Target = { run: string; kind: Kind; attempt?: string | null | undefined; candidate?:PendingCandidate | undefined };
 type Lookup = Target & {
   source: HTMLElement; trigger: HTMLButtonElement; status: 'searching' | 'found' | 'absent' | 'error';
   cursors: (string|null)[];
@@ -35,7 +38,7 @@ export function PendingNavigation({children}: {children:ReactNode}) {
 }
 
 export function PendingLink({run,state,attempt,candidate,label='查看待办'}:{
-  run:string | null; state:string; attempt?:string | null | undefined; label?:string; candidate?:Candidate;
+  run:string | null; state:string; attempt?:string | null | undefined; label?:string; candidate?:PendingCandidate;
 }) {
   const nav=useContext(Navigation);
   if (!nav || !run || (candidate && !attempt) || (state!=='waiting_approval' && state!=='waiting_input')) return null;
@@ -95,7 +98,9 @@ export function useInboxPages(kind:Kind) {
     const lookup=nav?.lookup;
     if (lookup?.status!=='found' || lookup.kind!==kind || !lookup.candidate ||
         lookup.run!==item.runId || lookup.attempt!==item.attemptId) return null;
-    return <p>对比候选 {lookup.candidate.position} · <bdi>{lookup.candidate.name}</bdi></p>;
+    const {position,name,trial}=lookup.candidate;
+    return <p>{trial?'试验 '+trial.ordinal+' · 候选 ':'对比候选 '}{position} · <bdi>{name}</bdi>
+      {trial && <> · 第 {trial.repetition} 次重复 · {trial.retried?'重试':'首次执行'}</>}</p>;
   }
   return {pages,search,advance,candidateFor,cursor:search ? search.cursors.at(-1) : pages.cursor};
 }

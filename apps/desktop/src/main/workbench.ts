@@ -9,7 +9,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { DesktopVersionRequirement, SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
-import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace,reconcileTrial} from '@harniqo/client/experiment-ledger';
+import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileProgress,reconcileTrace,reconcileTrial,validAttemptUsage} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2372,8 +2372,8 @@ export class DesktopWorkbench {
         page.next_after!==after+limit||page.has_more!==(after+limit<last)) throw bad();
       for(const raw of page.events) {
         const event=journalEntry(raw,location.target,runId,++after);
-        if(seen.has(event.id)||(event.source && event.source.attemptId!==(status.attempt_id??status.retry?.attempt_id) &&
-          event.source.attemptId!==row.first_attempt_id)) throw bad();
+        if(seen.has(event.id)||(event.source && event.source.attemptId!==
+          (status.attempt_id??status.retry?.attempt_id??row.first_attempt_id))) throw bad();
         seen.add(event.id);
         events.push(project(event));
       }
@@ -2645,8 +2645,9 @@ export class DesktopWorkbench {
               ||(!t.run_id&&t.attempts.length) || (t.billing==='settled')!==(t.amount!==null)
               ||(t.billing==='settled')!==(t.settlement_id!==null) || (t.previous_amount!==null&&t.amount===null)
               ||(t.held!==null)!==['reserved','awaiting_bill'].includes(t.billing)) throw bad();
-            for(const [n,a] of t.attempts.entries()) {
-              if(a.retry!==(n>0)||(!plan.retry&&a.retry)||ids.has(a.attempt_id)
+            if(!validAttemptUsage(t.attempts)) throw bad();
+            for(const a of t.attempts) {
+              if((!plan.retry&&a.retry)||ids.has(a.attempt_id)
                 ||(t.amount!==null && a.estimate!==null)||(t.amount===null && (a.model!==null||a.environment!==null))) throw bad();
               ids.add(a.attempt_id);
             }
@@ -2716,10 +2717,11 @@ export class DesktopWorkbench {
             (t.judge && (!t.verification || t.judge.id===t.verification.id || t.judge.id===t.attempt_id)) ||
             (t.verification && (t.state!=='succeeded'||!t.run_id||!t.attempt_id||t.verification.id===t.attempt_id)) ||
             (t.state==='incompatible')===plan.eligible[i] || (t.run_id && !t.session_id) || (t.attempt_id && !t.run_id)
-            || (t.retry && (!plan.retry || !t.run_id || t.retry.first_attempt_id===t.retry.attempt_id ||
-              (t.attempt_id!==null && t.attempt_id!==t.retry.attempt_id)))
+            || (t.retry && !plan.retry)
             || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
-        if(report) {
+        if(!report) {
+          try {reconcileProgress(progress.items);} catch {throw bad();}
+        } else {
           const {items,summary,usage}=report;
           try {
             reconcileExecution(items,progress.items,usage);
