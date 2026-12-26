@@ -38,22 +38,10 @@ openssl x509 -req -sha256 -days 1 -CAcreateserial -CA "$work_dir/ca.pem" \
     'extendedKeyUsage=serverAuth' 'subjectAltName=IP:127.0.0.1') >/dev/null 2>&1
 
 openssl rand -hex 24 > "$work_dir/password"
-jq -n --rawfile password "$work_dir/password" '{
-  realm: "harniqo",
-  enabled: true,
-  sslRequired: "all",
-  clients: [{
-    clientId: "harniqo-desktop",
-    protocol: "openid-connect",
-    enabled: true,
-    publicClient: true,
-    standardFlowEnabled: true,
-    implicitFlowEnabled: false,
-    directAccessGrantsEnabled: false,
-    serviceAccountsEnabled: false,
-    redirectUris: ["http://127.0.0.1/oauth/callback"],
-    attributes: {"pkce.code.challenge.method": "S256"}
-  }],
+jq --rawfile password "$work_dir/password" --arg short "${HARNIQO_TEST_SHORT_SESSION:-}" '
+  if $short == "1" then
+    .accessTokenLifespan = 10 | .revokeRefreshToken = true | .refreshTokenMaxReuse = 0
+  else . end | . + {
   users: [{
     username: "harniqo-integration",
     enabled: true,
@@ -63,7 +51,7 @@ jq -n --rawfile password "$work_dir/password" '{
     emailVerified: true,
     credentials: [{type: "password", value: ($password | rtrimstr("\n")), temporary: false}]
   }]
-}' > "$work_dir/harniqo-realm.json"
+}' "$(dirname -- "${BASH_SOURCE[0]}")/standalone/harniqo-realm.json" > "$work_dir/harniqo-realm.json"
 jq -n --arg issuer "$issuer" '{
   issuer: $issuer,
   client_id: "harniqo-desktop",

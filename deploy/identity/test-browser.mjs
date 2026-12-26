@@ -92,11 +92,10 @@ try {
   })()` });
   const callback = new URL(authorization.searchParams.get('redirect_uri'));
   await waitFor(async () => {
-    const value = await cdp('Runtime.evaluate', {
-      expression: `location.origin === ${JSON.stringify(callback.origin)} && location.pathname === ${JSON.stringify(callback.pathname)}`,
-      returnByValue: true,
-    });
-    return value.result?.value === true;
+    // The login page's JS context is destroyed during the redirect.
+    const { frameTree } = await cdp('Page.getFrameTree', {});
+    const target = URL.parse(frameTree.frame.url);
+    return target?.origin === callback.origin && target.pathname === callback.pathname;
   }, 'the desktop loopback callback');
 } finally {
   process.removeListener('SIGTERM', stop);

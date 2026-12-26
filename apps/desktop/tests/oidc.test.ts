@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { get } from 'node:http';
 import { test } from 'node:test';
 import { DesktopLogin } from '../src/main/login-session.js';
-import { signIn } from '../src/main/oidc.js';
+import { browserAuthorization, signIn } from '../src/main/oidc.js';
 
 const issuer = 'https://identity.example.invalid/realms/harniqo';
 const clientId = 'harniqo-desktop';
@@ -118,4 +118,27 @@ for (const { name, signatureValid } of loginCases) test(name, async t => {
   }
   await browserActivity;
   assert.equal(exchanged, 1);
+});
+
+test('a reused loopback port refuses a previous login callback without consuming the new attempt', async () => {
+  let prior: URL | undefined;
+  for (const code of ['first-code', 'second-code']) {
+    let activity: Promise<void> | undefined;
+    const browse = async (raw: string) => {
+      const auth = new URL(raw);
+      const redirect = new URL(auth.searchParams.get('redirect_uri')!);
+      redirect.searchParams.set('state', auth.searchParams.get('state')!);
+      redirect.searchParams.set('code', code);
+      if (prior) {
+        assert.equal(prior.origin, redirect.origin);
+        assert.equal(await visitCallback(prior), 400);
+      }
+      assert.equal(await visitCallback(redirect), 200);
+      prior = redirect;
+    };
+    const result = await browserAuthorization({issuer}, {client_id: clientId}, new URL(issuer + '/authorize'),
+      url => activity = browse(url), AbortSignal.timeout(5000), '/oauth/callback', 10098);
+    await activity;
+    assert.equal(result.parameters.get('code'), code);
+  }
 });
