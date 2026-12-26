@@ -1,0 +1,37 @@
+{
+  "task": "M4-04",
+  "criteria": [
+    "AC-16"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "c3ce8db32c12bd26e430db673e59caa747bd45cd",
+  "adapter_sha256": "ceb551ecdb21f66b7d0d08ab37220f3dfdcd86531e29a4ae111948e18f31383c",
+  "case": "Octop 完整服务适配器长会话与回读期间身份变更",
+  "result": "PASS",
+  "environment": "macOS arm64，Node 24.22.1，HTTP、SSE 和模拟 WebSocket 帧。独立工作台使用 PostgreSQL 17.11、HTTPS、合成身份、mTLS 连接器及 SQLite。",
+  "protocol_sources": [
+    "https://github.com/TencentCloud/Octop/blob/890111b7879665840414ca28ab168b05b0db0921/src/octop/api/routers/chat/history.py",
+    "https://github.com/TencentCloud/Octop/blob/890111b7879665840414ca28ab168b05b0db0921/src/octop/infra/db/repos/thread_messages.py"
+  ],
+  "reproduced": [
+    "旧逻辑在投影历史超过 200 条且有更多记录、游标为空时拒绝翻页。",
+    "读取历史期间把原专家设为共享仍收到指令。连接器重开后回读期间模型已改变仍发布回复。回读审批请求时原用户改变仍发出批准。"
+  ],
+  "checks": [
+    "4 个回归先失败后通过。38 项 Octop 适配器测试与控制面及连接器类型检查通过。两种分页从 200 条消息续聊至 204 条。偏移错误和旧页首条消息变化均未新增指令或创建线程。",
+    "专家变更未下发指令，模型变更标记 model_mismatch，用户变更没有审批请求发往恢复接口。核对范围覆盖每次历史读取前后。",
+    "2 项工作台测试通过。Octop 文本和文件配置覆盖正常续聊、模型冲突、用量、取消、审批拒绝与批准以及跨主体下载拒绝。版本清单通过。"
+  ],
+  "private_log_sha256": {
+    "pages-red": "bc14d2e630c6f78ded12dea551d2fe942404ac0db6f8f11d99d00c66e70ccbe4",
+    "pages-green": "e45fe972f9323569d21e6fe3a8d6486e8d4a1c0fe88b317aefee30d1dad23708",
+    "pages-route": "0e500c14ab56fe900acf29ddf5f2c8744e945a6d6c23d289b36c6a3fdea24c74",
+    "pins": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701"
+  },
+  "limits": [
+    "最多 50 页，每页 200 条。复核无法原子锁定远端账户，必须保留独占专家。",
+    "仅针对完整服务接口的受控校验。本机服务源码压缩包不完整，未用作运行依据。指定服务器 SSH 不通。固定镜像、真实目标模型、安装版、原生重启和独立 SDK、ACP 委派归因仍待验。"
+  ]
+}
