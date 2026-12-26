@@ -597,6 +597,28 @@ function runSpend(value: unknown): NonNullable<HarnessUsagePage['spend']> {
   return { state, originalHold, currency, totalAmount, modelAmount, environmentAmount, settledAt };
 }
 
+function consistentUsageLimits(raw:UsageLimits) {
+  const units=(amount:string)=>scaled(amount,12);
+  const m=raw.project.money;
+  for(const fund of [m,raw.organization?.money]) {
+    if(fund && units(fund.amount_limit)-units(fund.held)-units(fund.settled)!==units(fund.available)) return false;
+  }
+  if(!m) return true;
+  // Preserve explicitly reported account drift. Only reject contradictions within the snapshot.
+  const pending=BigInt(m.awaiting_bills)-BigInt(m.count_delta);
+  const heldDelta=units(m.held)-units(m.reserved)-units(m.pending_hold);
+  const settledDelta=units(m.settled)-units(m.billed);
+  const drift=heldDelta!==0n||settledDelta!==0n||BigInt(m.count_delta)!==0n;
+  const runCharges=units(m.model)+units(m.environment);
+  const total=runCharges+units(m.storage??'0')+units(m.grading);
+  return pending>=0n&&(pending>0n)===(units(m.pending_hold)>0n)&&
+    m.alerts.includes('pending_bills')===(pending>0n)&&m.alerts.includes('over_limit')===(units(m.available)<0n)&&
+    m.alerts.includes('unpriced_activity')===(BigInt(m.unpriced_runs)+BigInt(m.unpriced_grades)>0n)&&
+    heldDelta===units(m.held_delta)&&settledDelta===units(m.settled_delta)&&m.alerts.includes('account_mismatch')===drift&&
+    BigInt(m.corrected_count)<=BigInt(m.settled_count)&&(m.settled_count!=='0'||(units(m.billed)===0n&&m.storage===null))&&
+    units(m.retry_included)<=runCharges&&(total===units(m.billed)||m.alerts.includes('charge_mismatch'));
+}
+
 function projectSpend(value: unknown, admittedRuns: number): NonNullable<ProjectRunBudget['spend']> {
   const raw = object(value);
   const currency = configurationText(raw.currency, /^[A-Z]{3}$/u);
@@ -3221,7 +3243,7 @@ export class DesktopWorkbench {
       const current=this.targets.get(deploymentId);
       if(!current||projectPath(current)!==projectPath(target)) throw new WorkbenchError('deployment_changed');
       if(!validUsageLimits(raw)||raw.organization_id!==target.organization_id||raw.project_id!==target.project_id
-        ||(!raw.organization&&raw.history.length)) throw new WorkbenchError('invalid_workbench_response');
+        ||(!raw.organization&&raw.history.length)||!consistentUsageLimits(raw)) throw new WorkbenchError('invalid_workbench_response');
       return raw;
     });
   }

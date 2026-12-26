@@ -11,6 +11,8 @@ function Summary({limits,scope}:{limits:UsageLimits;scope:Scope}) {
   if(!target) return null;
   const funds=target.money;
   const statement=scope==='project'?limits.project.money:null;
+  // The account counter can drift. Pair the ledger amount with the ledger count.
+  const pending=statement?BigInt(statement.awaiting_bills)-BigInt(statement.count_delta):0n;
   const exhausted=target.storage_limit!==null && BigInt(target.storage_used)>=BigInt(target.storage_limit);
   return <section aria-label={names[scope]+'配额'}>
     <h4>{names[scope]}用量</h4>
@@ -33,17 +35,20 @@ function Summary({limits,scope}:{limits:UsageLimits;scope:Scope}) {
       <p key={row.currency}>{row.currency} · 已预留 {row.held}，其中待结算 {row.pending_hold}（{row.awaiting_bills} 笔），已结算 {row.settled}</p>)}
     {statement&&<>
       <p>运行预留 {statement.per_run_hold} / 次，评分预留 {statement.per_verification_hold??'未配置'} / 次。</p>
-      <p>在途预留 {statement.reserved}，待结算 {statement.pending_hold}（{statement.awaiting_bills} 笔）。</p>
-      <h5>已导入账单 · {statement.settled_count} 笔，含 {statement.corrected_count} 笔更正</h5>
-      <dl className="admission-facts">
-        <div><dt>模型</dt><dd>{statement.model}</dd></div>
-        <div><dt>执行环境</dt><dd>{statement.environment}</dd></div>
-        <div><dt>存储</dt><dd>{statement.storage??'尚无账单'}</dd></div>
-        <div><dt>评分</dt><dd>{statement.grading}</dd></div>
-        <div><dt>合计</dt><dd>{statement.billed}</dd></div>
-      </dl>
-      <p>其中重试 {statement.retry_included}，已计入模型与执行环境。</p>
-      {statement.alerts.includes('account_mismatch')&&<p role="alert">账户与账本不一致。预留差额 {statement.held_delta}，结算差额 {statement.settled_delta}，待结笔数差 {statement.count_delta}。</p>}
+      <p>在途预留 {statement.reserved}，待结算 {statement.pending_hold}（{pending.toString()} 笔）。</p>
+      {statement.settled_count==='0'?<p>尚未收到账单，实际费用未知。</p>:<>
+        <h5>已导入账单 · {statement.settled_count} 笔，含 {statement.corrected_count} 笔更正</h5>
+        <dl className="admission-facts">
+          <div><dt>模型</dt><dd>{statement.model}</dd></div>
+          <div><dt>执行环境</dt><dd>{statement.environment}</dd></div>
+          <div><dt>存储</dt><dd>{statement.storage??'尚无账单'}</dd></div>
+          <div><dt>评分</dt><dd>{statement.grading}</dd></div>
+          <div><dt>合计</dt><dd>{statement.billed}</dd></div>
+        </dl>
+        <p>其中重试 {statement.retry_included}，已计入模型与执行环境。</p>
+        {pending>0n&&<p>待结费用未计入合计。</p>}
+      </>}
+      {statement.alerts.includes('account_mismatch')&&<p role="alert">账户与账本不一致。账户待结 {statement.awaiting_bills} 笔，预留差额 {statement.held_delta}，结算差额 {statement.settled_delta}，待结笔数差 {statement.count_delta}。</p>}
       {statement.alerts.includes('charge_mismatch')&&<p role="alert">费用明细与账单不一致，请核查原始凭证。</p>}
       {statement.alerts.includes('unpriced_activity')&&<p role="status">未定价的运行 {statement.unpriced_runs} 次、评分 {statement.unpriced_grades} 次，费用未知。</p>}
     </>}
@@ -100,7 +105,8 @@ export function UsagePanel({deploymentId,onChange}:{deploymentId:string;onChange
     void window.harniqo.usageLimits(deploymentId).then(r=>{
       if(!alive) return;
       if(r.ok) setLimits(r);
-      else setMessage(r.error==='access_denied'?'无权查看该项目用量。':'无法读取用量，请检查平台版本和连接。');
+      else setMessage(r.error==='access_denied'?'无权查看该项目用量。':r.error==='invalid_workbench_response'
+        ?'用量或账单数据无法核对，请刷新后再查看。':'无法读取用量，请检查平台版本和连接。');
     }).catch(()=>{if(alive)setMessage('无法读取用量。');}).finally(()=>{if(alive)setBusy(false);});
     return ()=>{alive=false;};
   },[deploymentId,refresh]);

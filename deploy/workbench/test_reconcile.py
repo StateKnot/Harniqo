@@ -49,7 +49,8 @@ def check(config,server):
     """)
     pending=report()
     require(pending['alerts']==['pending_bills'] and pending['pending_hold']=='5' and
-            pending['reserved']=='0' and pending['held']=='5','pending reconciliation')
+            pending['reserved']=='0' and pending['held']=='5' and pending['awaiting_bills']==1 and
+            pending['settled_count']=='0' and pending['billed']=='0','pending reconciliation')
     run,attempt=execute(server,"SELECT run_id||'|'||attempt_id FROM harniqo.hermes_attempts;").split('|')
     bill=dict(scope,run_id=run,settlement_id=str(uuid4()),evidence_sha256='a'*64,
               attempts=[dict(attempt_id=attempt,model='9.000000000001',environment='1')])
@@ -87,7 +88,8 @@ def check(config,server):
     for _ in range(2):
         drift=report()
         require(drift['alerts']==['account_mismatch'] and drift['held_delta']=='1' and
-                drift['settled_delta']=='2' and drift['count_delta']=='1','drift missed or mutated')
+                drift['settled_delta']=='2' and drift['count_delta']=='1' and
+                drift['awaiting_bills']==1 and drift['pending_hold']=='0','drift missed or mutated')
     print('PG17 project and currency isolation, hold revisions, pending, duplicate, overrun, correction and read-only drift OK')
 
 

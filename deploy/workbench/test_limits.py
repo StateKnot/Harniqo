@@ -99,12 +99,13 @@ try {
     } finally { await tx.query('ROLLBACK'); }
   }
   const update=async(held,settled)=>owner.query("UPDATE harniqo.project_spend_accounts SET held=$1,settled=$2",[held,settled]);
+  let after;
   try {
     assert.equal(await reserve(),'reserved');
     assert.equal((await request()).organization.money.held,'0');
     await update('4','0');
     await assert.rejects(reserve(),{code:'HQ402',message:'organization_spend_exhausted'});
-    const after=await request();
+    after=await request();
     assert.equal(after.project.admitted_runs,0);
     assert.equal(after.project.money.held,'4');
     assert.equal(after.organization.currencies[0].held,'4');
@@ -122,6 +123,30 @@ try {
   assert.deepEqual(member.history,[]);
   assert.equal(member.organization,null);
   assert.equal(member.project.money.settled,'5.000000000001');
+  if(process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1') {
+    // Replay the exact HTTP views through the compiled desktop parser, including declared drift.
+    const {DesktopWorkbench}=await import('../desktop/.test-build/src/main/workbench.js');
+    const {platformBuild}=await import('../desktop/.test-build/tests/platform-fixture.js');
+    const id=randomUUID(),rev=randomUUID();
+    let view;
+    const client=new DesktopWorkbench('https://platform.example.invalid:10051','fixture-token',Date.now()+60000,async url=>{
+      const route=new URL(String(url)).pathname;
+      if(route==='/v1/handshakes') return Response.json({...platformBuild,platform_id:org,platform_epoch:rev,
+        selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+      if(route==='/v1/workbench/deployments') return Response.json({deployments:[{id,name:'Hermes',harness:'hermes',
+        organization_id:org,project_id:pid,session_id:rev,configuration_revision_id:rev,
+        deployment_revision_id:rev,input_snapshot_id:rev,budget_policy_id:rev}]});
+      assert.equal(route,path);
+      return Response.json(view);
+    },{sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      assert.ok((await client.list()).ok);
+      for(view of [first,both,after,over,member]) {
+        assert.deepEqual(await client.usageLimits(id),{ok:true,...view});
+      }
+      console.log('M7-05 desktop accepted five PG17 snapshots including flagged drift and revoked admin view');
+    } finally {client.close();}
+  }
   await assert.rejects(owner.query('DELETE FROM harniqo.quota_history'),/immutable_spend_record/);
   console.log('Real PG17 roles and HTTP injection: scoped grants, revocation, replay, revision conflicts, re-seed, storage race, deletion and money checks OK');
 } finally {

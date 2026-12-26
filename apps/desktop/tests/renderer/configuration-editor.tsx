@@ -568,6 +568,7 @@ async function retentionPanel() {
 async function limitsPanel() {
   const actor=crypto.randomUUID(), org=crypto.randomUUID(), at='2026-12-22T00:00:00.000Z';
   let admin=true, saved=false;
+  let ledger:'settled'|'waiting'|'zero'='settled';
   const usageLimits:DesktopInterface['usageLimits']=async(id,change)=>{
     if(id!==deploymentId) throw Error('wrong deployment');
     if(change) {
@@ -581,6 +582,9 @@ async function limitsPanel() {
       per_run_hold:'2',per_verification_hold:'1',awaiting_bills:1,unpriced_runs:'0',unpriced_grades:'0',
       reserved:'2',pending_hold:'1',billed:'2.75',settled_count:'3',corrected_count:'1',model:'1',environment:'0.5',
       storage:'0.25',grading:'1',retry_included:'0.05',held_delta:'0',settled_delta:'0',count_delta:'0',alerts:['pending_bills']};
+    if(ledger!=='settled') Object.assign(money,{held:'1',reserved:'0',settled:'0',available:'19',model:'0',
+      environment:'0',grading:'0',storage:null,retry_included:'0',billed:'0',corrected_count:'0',
+      settled_count:ledger==='waiting'?'0':'1',awaiting_bills:2,count_delta:'1',alerts:['pending_bills','account_mismatch']});
     return {ok:true,organization_id:org,project_id:projectId,observed_at:at,organization_funds_exhausted:false,
       organization_storage_exhausted:false,project:{...row,money},organization:admin?{...row,storage_limit:null,currencies:[]}:null,
       history:admin&&saved?[{scope:'project',revision:1,changed_at:at,reason:'测试调整',actor_id:actor}]:[]};
@@ -602,6 +606,14 @@ async function limitsPanel() {
   admin=false;
   click('刷新用量');
   await until('admin history hidden',()=>textIncludes('文件存储')&&!textIncludes('调整项目配额')&&!textIncludes(actor));
+  ledger='waiting';
+  click('刷新用量');
+  await until('pending ledger count differs from account',()=>textIncludes('待结算 1（1 笔）')&&
+    textIncludes('账户待结 2 笔')&&textIncludes('尚未收到账单')&&!textIncludes('合计0'));
+  ledger='zero';
+  click('刷新用量');
+  await until('settled zero is not missing',()=>textIncludes('已导入账单 · 1 笔')&&textIncludes('合计0')&&
+    !textIncludes('尚未收到账单')&&textIncludes('待结费用未计入合计'));
   view.unmount();
 }
 

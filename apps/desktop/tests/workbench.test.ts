@@ -1929,3 +1929,37 @@ test('audit is read only, binds the authenticated scope and rejects extra data',
   }
   selected.close();
 });
+
+test('usage limits distinguish flagged drift from inconsistent holds and duplicate retry costs',async()=>{
+  const money={currency:'CNY',amount_limit:'10',held:'2',settled:'8.000000000001',available:'-0.000000000001',
+    revision_id:revision,per_run_hold:'1',per_verification_hold:'0.25',awaiting_bills:2,unpriced_runs:'0',
+    unpriced_grades:'0',reserved:'1',pending_hold:'1',billed:'8.000000000001',settled_count:'3',corrected_count:'1',
+    model:'6.000000000001',environment:'1',storage:null,grading:'1',retry_included:'0.25',
+    held_delta:'0',settled_delta:'0',count_delta:'1',alerts:['pending_bills','account_mismatch','over_limit']};
+  let statement=money;
+  const transport:typeof fetch=async input=>{
+    const path=new URL(String(input)).pathname;
+    if(path==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(path==='/v1/workbench/deployments') return Response.json({deployments:[{id:deployment,name:'Hermes',harness:'hermes',
+      organization_id:org,project_id:project,session_id:firstSession,configuration_revision_id:revision,
+      deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision}]});
+    assert.equal(path,'/v1/organizations/'+org+'/projects/'+project+'/usage-limits');
+    return Response.json({organization_id:org,project_id:project,observed_at:'2026-12-26T00:00:00.000Z',
+      organization_funds_exhausted:false,organization_storage_exhausted:false,history:[],organization:null,
+      project:{revision:1,storage_used:'100',storage_limit:null,run_limit:20,admitted_runs:5,concurrent_limit:2,
+        active_reservations:1,money:statement}});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  try {
+    assert.ok((await client.list()).ok);
+    assert.ok((await client.usageLimits(deployment)).ok);
+    for(const bad of [{count_delta:'3'},{pending_hold:'0'},{available:'0'},{model:'6.250000000001'},
+      {retry_included:'7.000000000002'},{corrected_count:'4'},{alerts:['over_limit','pending_bills']}]) {
+      statement={...money,...bad};
+      assert.deepEqual(await client.usageLimits(deployment),{ok:false,error:'invalid_workbench_response'},Object.keys(bad)[0]);
+    }
+    statement={...money,model:'6',alerts:[...money.alerts,'charge_mismatch']};
+    assert.ok((await client.usageLimits(deployment)).ok);
+  } finally {client.close();}
+});
