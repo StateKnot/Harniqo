@@ -1,3 +1,4 @@
+import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -28,7 +29,6 @@ const labels: Record<string,string> = {
   required_capabilities:'必需能力', disabled_by_policy:'策略禁用项', integration_mode:'接入方式',
   capabilities:'可用能力', stop_guarantee:'停止保证',
 };
-const modes = {managed_native:'受管原生',external_native:'外接原生',delegated_composition:'委派组合'};
 
 function Snapshot({plan}:{plan:ComparisonPlan}) {
   const {draft, budget, files} = plan;
@@ -41,8 +41,8 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
     {plan.differences.length>0 && <p>条件差异 · {plan.differences.map(k=>labels[k]??k).join('、')}</p>}
     {plan.blockers.map(k=><p key={k} role="alert">{reasons[k]??'该配置无法保存。'}</p>)}
     <div className="comparison-grid">{plan.candidates.map(c=><article key={c.session_id}>
-      <strong><bdi>{c.name}</bdi> · {modes[c.integration_mode]}</strong>
-      <p>{c.harness} {c.harness_version} · {c.stage} · {c.profile}</p>
+      <strong><bdi>{c.name}</bdi></strong>
+      <CandidateVersion item={c}/>
       <p>{c.model} · {c.endpoint_ref}</p>
       <p>{c.limits.vcpus} vCPU · {c.limits.memory_mib} MiB 内存 · {c.limits.wall_time_seconds} 秒</p>
       <p>{c.memory_policy==='workspace'?'工作区记忆':'记忆关闭'} · {c.approval_enabled?'已启用审批':'未启用审批'}</p>

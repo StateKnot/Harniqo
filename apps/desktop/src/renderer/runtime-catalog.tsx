@@ -9,17 +9,37 @@ const names={
   tool_approval:'工具审批',clarification:'澄清提问',files:'文件输入',branching:'会话分支',
   mcp_tools:'MCP 工具',workspace_memory:'工作区记忆',model_configuration:'模型配置',usage:'用量归属',strong_stop:'强停止',
 };
-const stages={stable:'正式',preview:'预览',incompatible:'不兼容'};
-const modes={managed_native:'平台托管',external_native:'外部服务',delegated_composition:'委派组合'};
+const stages={stable:'目录稳定版',preview:'目录预览版',incompatible:'不兼容'};
+const modes={managed_native:'受管原生',external_native:'外接原生',delegated_composition:'委派组合'};
 const profiles={dedicated:'专用实例',workspace_vm:'工作区虚拟机',external:'外部执行'};
 const guarantees={none:'无',request_acknowledged:'只确认请求',logical_turn:'停止当前轮次',process_tree:'进程树',workspace_vm:'工作区虚拟机'};
-const states={supported:'已验证',unsupported:'不支持',unknown:'未知'};
+const states={supported:'登记支持',unsupported:'不支持',unknown:'未知'};
 const unavailable=()=>({ok:false,error:'business_unavailable'} as const);
 type Message=(code:string)=>string;
 
-function Release({item}: {item:RuntimeRelease}) {
+type Version = Pick<RuntimeRelease,'harness'|'harness_version'|'adapter_version'|'stage'|'integration_mode'|'profile'|'stop_guarantee'>;
+
+function VersionSummary({item}:{item:Version}) {
+  return <><bdi>{item.harness} {item.harness_version}</bdi> · {stages[item.stage]} · {modes[item.integration_mode]} · {profiles[item.profile]}</>;
+}
+
+function Scope({item}:{item:Version}) {
+  return <p>{item.integration_mode==='delegated_composition' && '委派组合不计入原生支持。'}
+    模型与配置的正式支持范围请核对对应版本的发行说明。</p>;
+}
+
+export function CandidateVersion({item}:{item:Version}) {
+  return <>
+    <p><VersionSummary item={item}/></p>
+    <p>Adapter {item.adapter_version} · 停止保证 · {guarantees[item.stop_guarantee]}</p>
+    <Scope item={item}/>
+  </>;
+}
+
+function Release({item,current}: {item:RuntimeRelease;current?:(key:RequiredCapability)=>string}) {
   return <details className="runtime-release">
-    <summary><bdi>{item.harness} {item.harness_version}</bdi> · {stages[item.stage]} · {modes[item.integration_mode]} · {profiles[item.profile]}</summary>
+    <summary><VersionSummary item={item}/></summary>
+    <Scope item={item}/>
     <dl className="configuration-facts">
       <dt>Harness</dt><dd>{item.harness_release_id} · {item.license}<br/>{item.harness_source}</dd>
       <dt>Adapter</dt><dd>{item.adapter_version} · {item.adapter_release_id}<br/>{item.adapter_source}</dd>
@@ -27,10 +47,12 @@ function Release({item}: {item:RuntimeRelease}) {
       <dt>配置 Schema</dt><dd>{item.configuration_schema}</dd>
       <dt>停止保证</dt><dd>{guarantees[item.stop_guarantee]}</dd>
     </dl>
-    <table><thead><tr><th>能力</th><th>版本支持状态</th><th>测试证据与限制</th></tr></thead>
+    <table><thead><tr><th>能力</th><th>{current?'版本与本次任务':'版本登记'}</th><th>测试证据与限制</th></tr></thead>
       <tbody>{(Object.keys(item.features) as Array<keyof RuntimeRelease['features']>).map(key=>{
         const feature=item.features[key]!;
-        return <tr key={key}><th scope="row">{names[key]}</th><td>{states[feature.status]}</td>
+        const requirement=REQUIREMENTS.find(name=>name===key);
+        return <tr key={key}><th scope="row">{names[key]}</th><td>{states[feature.status]}
+          {current && requirement && <div>{current(requirement)}</div>}</td>
           <td>{feature.evidence_ids.map(id=>{
             const proof=item.evidence.find(record=>record.id===id)!;
             return <details key={id}><summary>{proof.suite} · {new Date(proof.tested_at).toLocaleDateString()}</summary>
@@ -117,7 +139,7 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
     return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
   }
   const missing=required.filter(unavailableCapability);
-  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,
+  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,unavailableCapability,
     nativeResume:!unavailableCapability('native_resume'),
     consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
     refresh:()=>{setConsent(undefined);setRefresh(n=>n+1);}};
@@ -130,6 +152,13 @@ export function CapabilityChecks({checks,disabled,message}:{
   const grants=data?.ok ? data.capabilities.mcp_authorizations : undefined;
   const canAuthorize=data?.ok && canAuthorizeMcp(data.capabilities);
   const needsConsent=canAuthorize && grants?.some(a=>!a.grant_id);
+  function current(key:RequiredCapability) {
+    if (release?.stage==='incompatible') return '版本不兼容';
+    if (blocked.has(key)) return '部署已禁用';
+    if (key==='mcp_tools' && needsConsent) return '待个人授权';
+    if (checks.unavailableCapability(key)) return '本次不可用';
+    return required.includes(key) ? '本次必需' : '本次可选';
+  }
   const guidance=needsConsent ? '请先完成上方工具授权。'
     : missing.includes('mcp_tools') ? '请切换到已启用这些能力的部署，或联系管理员核对 MCP 安装和提交权限。'
     : missing.some(key=>blocked.has(key)) ? '请切换到已启用这些能力的部署，或联系管理员核对部署配置。'
@@ -138,7 +167,7 @@ export function CapabilityChecks({checks,disabled,message}:{
     <legend>本次任务必需能力</legend>
     {checks.consentMessage && <p role="status">{checks.consentMessage}</p>}
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
-      {release ? <Release item={release}/> : <p>当前版本没有匹配的能力证据。</p>}
+      {release ? <Release item={release} current={current}/> : <p>当前版本没有匹配的能力证据。</p>}
       {data.capabilities.mcp?.map(pin => {
         const grant=grants?.find(a=>a.installation_id===pin.installation_id);
         return <p key={pin.installation_id}>

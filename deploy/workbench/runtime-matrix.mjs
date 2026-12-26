@@ -16,12 +16,12 @@ function requiredFaults(doc) {
 // The catalog hash covers these results and their trace digests. The operator
 // reviews the private traces separately. Component fixtures never count.
 function observations(report) {
+  if (!Array.isArray(report.cases) || !report.cases.length) return null;
   const result=new Set();
-  if (report?.suite!=='harniqo.native.v1' || report.environment!=='native' || !Array.isArray(report.cases)) return result;
   for (const entry of report.cases) {
-    if (!entry || typeof entry.name!=='string' || result.has(entry.name)
+    if (!entry || typeof entry.name!=='string' || !entry.name.trim() || result.has(entry.name)
         || entry.result!=='passed' || typeof entry.trace_sha256!=='string' || !/^[a-f0-9]{64}$/u.test(entry.trace_sha256))
-      return new Set();
+      return null;
     result.add(entry.name);
   }
   return result;
@@ -47,6 +47,19 @@ function assess({manifest:doc,blocked},reports,evidence) {
     stage,profile,integration_mode,stop_guarantee,evidence,capabilities,missing_core,missing_faults,unverified_claims,eligible};
 }
 
+// Reject the whole matching group on a conflicting result, even when a
+// second report independently contains all the required passes.
+function assessNative(row,reports) {
+  const cases=new Map();
+  for (const [id,report] of reports) {
+    const names=observations(report);
+    if (!names || (report.support && report.support.served_model!==report.support.model))
+      return assess(row,new Map(),'unavailable_or_invalid');
+    cases.set(id,names);
+  }
+  return assess(row,cases,cases.size?'checked':'unavailable_or_invalid');
+}
+
 // The AC-15 catalog can contain historical reports without model attribution.
 // Only evidence for the same release, build, adapter, model and configuration
 // participates in an M8 support decision.
@@ -62,27 +75,28 @@ async function evaluate(row,readReport,target) {
   } catch {
     return [assess(row,new Map(),'unavailable_or_invalid')];
   }
+  const nativeReports=[...data].filter(([,r])=>r.suite==='harniqo.native.v1' && r.environment==='native');
   if (!target) {
     if ([...data.values()].some(report=>Object.hasOwn(report,'support')))
       return [assess(row,new Map(),'source_required')];
-    return [assess(row,new Map([...data].map(([id,r])=>[id,observations(r)])),'checked')];
+    return [assessNative(row,nativeReports)];
   }
   const pin=target.pins.find(p=>p.harness===doc.harness && p.harness_version===doc.harness_version
     && p.adapter_version===doc.adapter_version && p.image_digest===doc.image_digest);
   const groups=new Map();
-  for (const [id,report] of data) {
+  for (const [id,report] of nativeReports) {
     const binding=report.support;
     if (!pin || !binding || binding.source!==target.source || binding.adapter_sha256!==pin.adapter_sha256
-      || !pin.models.includes(binding.model) || binding.served_model!==binding.model
+      || !pin.models.includes(binding.model)
       || typeof binding.configuration_sha256!=='string' || !/^[a-f0-9]{64}$/u.test(binding.configuration_sha256)) continue;
     const key=JSON.stringify([binding.model,binding.configuration_sha256]);
     if (!groups.has(key)) groups.set(key,new Map());
-    groups.get(key).set(id,observations(report));
+    groups.get(key).set(id,report);
   }
   if (!groups.size) return [assess(row,new Map(),pin?'missing_model_evidence':'unpinned_release')];
   return [...groups].map(([key,reports])=>{
     const [model,configuration_sha256]=JSON.parse(key);
-    return {...assess(row,reports,'checked'),model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
+    return {...assessNative(row,reports),model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
       report_sha256:doc.evidence.filter(e=>reports.has(e.id)).map(e=>e.report_sha256).sort()};
   });
 }

@@ -144,6 +144,46 @@ test('release support cannot combine a model with another model’s fault eviden
   assert.equal(together.releases[0].report_sha256.length,2);
 });
 
+test('a passing report cannot hide contradictory native observations in its own support scope',async()=>{
+  const f=nativeFixture();
+  for (const corrupt of [
+    r=>{r.cases[0].result='failed';},
+    r=>{r.cases.push(r.cases[0]);},
+    r=>{r.cases[0].trace_sha256='unknown';},
+    r=>{r.cases=[];},
+    r=>{r.support.served_model='different';},
+    r=>{delete r.support.served_model;},
+  ]) {
+    const bad=structuredClone(f.report);
+    bad.id=randomUUID();
+    corrupt(bad);
+    f.save([f.report,bad]);
+    const result=await f.run();
+    assert.deepEqual(result.qualified,[]);
+    assert.equal(result.releases[0].evidence,'unavailable_or_invalid');
+    assert.equal(result.releases[0].capabilities.new_session.verified,false);
+    assert.ok(!JSON.stringify(result).includes('trace_sha256'));
+  }
+});
+
+test('a bad configuration stays isolated and fixture digests never appear in native release notes',async()=>{
+  const f=nativeFixture();
+  const other=structuredClone(f.report);
+  other.id=randomUUID();
+  other.support.configuration_sha256=hash('isolated');
+  other.cases[0].result='failed';
+  const fixtureReport={...structuredClone(f.report),id:randomUUID(),environment:'component'};
+  f.save([f.report,other,fixtureReport]);
+  const result=await f.run();
+  assert.deepEqual(result.qualified,['hermes']);
+  assert.deepEqual(result.releases.map(r=>r.eligible),[true,false]);
+  assert.deepEqual(result.releases[0].report_sha256,[hash(JSON.stringify(f.report))]);
+  assert.equal(result.releases[1].evidence,'unavailable_or_invalid');
+  const legacy=[f.report,other].map(r=>{const {support,...record}=r;return record;});
+  f.save(legacy);
+  assert.deepEqual((await f.legacy()).qualified,[]);
+});
+
 test('the operator must name an exact build to evaluate model support against the shipped pins',async()=>{
   const f=fixture();
   f.add('hermes');

@@ -76,7 +76,12 @@ let personalGrant:string|null=null;
 const api: Pick<DesktopInterface, 'deploymentRollout' | 'listRuntimeReleases' | 'changeMcpAuthorization' | 'readSessionCapabilities' | 'listTasks' | 'listQuestions' | 'listApprovals' | 'listPreparationMembers' | 'listDeploymentPreparations' | 'readDeploymentPreparation'
   | 'modelSecret' | 'requestModelCheck' | 'listDeploymentConfigurationHistory' | 'retireConfigurationOption'
   | 'startDeploymentPreparation' | 'changeDeploymentPreparation' | 'readDeploymentConfiguration' | 'listDeploymentConfigurationOptions' | 'saveDeploymentDraft' | 'publishDeploymentRevision'> = {
-  listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease],nextCursor:null}),
+  listRuntimeReleases:async()=>({ok:true,schema:'{}',releases:[fixtureRelease,{
+    ...fixtureRelease,id:crypto.randomUUID(),stage:'stable',harness_version:'catalog-v2',
+    features:{...fixtureRelease.features,event_history:yes,artifacts:yes,identity_attribution:yes,model_configuration:yes},
+    evidence:[{...fixtureRelease.evidence[0]!,passed:[...fixtureRelease.evidence[0]!.passed,
+      'event_history','artifacts','identity_attribution','model_configuration']}],
+  }],nextCursor:null}),
   changeMcpAuthorization:async(_deployment,_session,id,grant)=>{
     if(id!==option.mcp![0]!.installation_id || grant!==personalGrant) throw Error('wrong grant');
     personalGrant=grant ? null : crypto.randomUUID();
@@ -684,11 +689,18 @@ async function interruptedUpload() {
   await until('input ready',()=>enabled('下发指令'));
   click('查看运行时目录');
   await until('version and proof',()=>textIncludes('查看配置 Schema') && textIncludes('fixture-suite') && textIncludes('fixture-a1'));
+  const row=(name:string)=>Array.from(root.querySelectorAll('.runtime-checks tbody tr'))
+    .find(item=>item.querySelector('th')?.textContent===name)?.textContent??'';
+  if (!textIncludes('catalog-v2 · 目录稳定版') || !textIncludes('fixture-h1 · 目录预览版')
+    || !textIncludes('模型与配置的正式支持范围') || !row('工具审批').includes('本次可选')
+    || !row('文件输入').includes('本次必需') || row('用量归属').includes('本次可选')
+    || root.querySelector('.runtime-release')?.textContent?.includes('已验证')) throw Error('catalog is not model qualification');
   const mcp=Array.from(root.querySelectorAll('.runtime-checks label')).find(node=>node.textContent==='MCP 工具')?.querySelector('input');
   if (!mcp?.checked || !mcp.disabled || !textIncludes('按部署授权，可由助手调用')) throw Error('MCP authorization missing');
   pendingConsent=true;
   click('刷新能力');
   await until('personal MCP blocked',()=>textIncludes('需个人授权 OAuth · reports.read') && !enabled('下发指令'));
+  if(!row('MCP 工具').includes('待个人授权')) throw Error('grant missing in release details');
   click('授权此工具');
   await until('personal grant',()=>enabled('下发指令') && textIncludes('已个人授权') && input.value==='分析附件' && textIncludes('sample.txt'));
   if(keys.length) throw Error('grant sent a command');
@@ -722,6 +734,7 @@ async function interruptedUpload() {
   click('刷新能力');
   await until('deployment overrides version',()=>textIncludes('工具审批（部署已禁用）') && requirement('工具审批').checked
     && textIncludes('未满足「工具审批」') && textIncludes('请切换到已启用这些能力的部署') && !enabled('下发指令'));
+  if(!row('工具审批').includes('部署已禁用') || row('工具审批').includes('本次可选')) throw Error('disabled capability shown as usable');
   requirement('工具审批').click();
   await until('explicitly remove requirement',()=>requirement('工具审批').disabled && !requirement('工具审批').checked
     && enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
@@ -2272,6 +2285,8 @@ async function configureComparison() {
   await until('selected candidates',()=>button('预览条件与预算')?.disabled===false);
   click('预览条件与预算');
   await until('blocked comparison',()=>textIncludes('受管原生') && textIncludes('委派组合') && !!button('保存对比')?.disabled);
+  if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
+    throw Error('comparison release scope');
   const mode=root.querySelector('select')!;
   mode.value='configuration';
   mode.dispatchEvent(new Event('change',{bubbles:true}));
@@ -2834,6 +2849,8 @@ async function configureDatasets() {
   await until('markers hidden',()=>!root.querySelector('.experiment-samples'));
   click('预检实验');
   await until('matrix separates unavailable',()=>textIncludes('可执行 120 · 不兼容 60') && textIncludes('含 120 次独立评分，每次 0.25 USD') && textIncludes('确认保存实验'));
+  if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
+    throw Error('experiment release scope');
   const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30

@@ -1,4 +1,5 @@
 import {experimentProgress} from './experiment-control';
+import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useRef,useState } from 'react';
@@ -245,7 +246,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         <summary>候选 {i+1} · {pin?pin.name+' · '+pin.harness+' · '+pin.model:deployment_id} · 可执行 {count}</summary>
         {issues.length>0 && <p>{issues.map(v=>labels[v]).join('，')}</p>}
         {pin && <>
-          <p>{pin.harness_version} · Adapter {pin.adapter_version} · {pin.stage} · {pin.integration_mode}</p>
+          <CandidateVersion item={pin}/>
           <p>每项 {pin.limits.vcpus} vCPU · 内存 {pin.limits.memory_mib} MiB · 磁盘 {pin.limits.disk_mib} MiB · 超时 {pin.limits.wall_time_seconds} 秒</p>
           <p>记忆{pin.memory_policy==='workspace'?'限独立工作区':'关闭'} · {pin.approval_enabled?'启用审批':'未启用审批'}</p>
           <p>候选费用估算 · 模型 {estimate?.model??'未知'} · 环境 {estimate?.environment??'未知'} {estimate?.currency}</p>
