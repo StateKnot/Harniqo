@@ -22,6 +22,7 @@ export interface RuntimeInfo extends BuildInfo {
   readonly appVersion: string;
   readonly isPackaged: boolean;
   readonly updateChannel?: 'stable' | 'preview';
+  readonly updateRecovery?: { readonly version: string; readonly stage: 'interrupted' | 'staged' };
   readonly packageFormat?: 'deb' | 'pkg' | 'msix';
   readonly platform: string;
   readonly arch: string;

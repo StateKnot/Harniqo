@@ -9,6 +9,9 @@ header { justify-content: space-between; padding-bottom: 36px; }
 .edition { color: #56616e; border: 1px solid #d5dbe1; border-radius: 6px; padding: 5px 9px; font-size: 12px; }
 .connection, .workbench { padding: 36px 40px; border: 1px solid #dce1e6; border-radius: 14px; background: #fff; }
 h1 { margin: 0 0 16px; font-size: clamp(26px, 4vw, 36px); letter-spacing: -1px; line-height: 1.3; }
+.desktop-updates { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; color: #465668; font-size: 13px; }
+.desktop-updates button { padding: 5px 10px; font-size: 13px; }
+.signed-in .desktop-updates { grid-column: 1 / -1; margin: 0; }
 .build { margin-top: 29px; }
 .section-heading { gap: 16px; justify-content: space-between; margin-bottom: 16px; }
 h2 { font-size: 14px; font-weight: 650; margin: 0; }

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session, shell } from 'electron';
-import { desktopUpdater } from './updates';
+import { desktopUpdater, pendingUpdate } from './updates';
 import type { UpdatePolicy } from './update-format';
 import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
@@ -126,10 +126,11 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
     return checkUpdates ? checkUpdates() : 'unavailable';
   });
-  ipcMain.handle(RUNTIME_INFO_CHANNEL, (event, ...args: unknown[]) => {
+  ipcMain.handle(RUNTIME_INFO_CHANNEL, async (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame);
-    return runtime;
+    const updateRecovery=updatePolicy && await pendingUpdate(runtime,updatePolicy,app.getPath('userData'));
+    return updateRecovery ? {...runtime,updateRecovery} : runtime;
   });
   const environments = new EnvironmentStore(app.getPath('userData'));
   ipcMain.handle(ENVIRONMENTS_CHANNEL, async (event, ...args: unknown[]) => {

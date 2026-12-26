@@ -82,17 +82,61 @@ async function download(host: Host, dir: string, file: string, release: Release)
   }
 }
 
-export function desktopUpdater(host: Host, policy: UpdatePolicy) {
-  const {runtime, userData, request} = host;
+function localUpdates(runtime: MainRuntimeInfo, policy: UpdatePolicy, userData: string) {
   const {platform, arch} = runtime;
   const key = validatePolicy(policy);
   const base = feed(policy, platform, arch);
   const dir = path.join(userData, 'updates-' + digest(base));
   const cache = path.join(dir, 'manifest.json');
   const filename = (r: Release) => path.join(dir, installerName(platform, arch, r.version));
-
   const authenticate = (data: Buffer): {release: Release; id: string} =>
     authenticateManifest(data, key, base, runtime.appId);
+  async function readSigned(file:string) {
+    const stat = await regularFile(file);
+    if (!stat) return;
+    assert.ok(stat.size <= metadataLimit);
+    const data = await readFile(file);
+    return {...authenticate(data), data};
+  }
+  return {base,dir,cache,filename,authenticate,readSigned};
+}
+
+// Startup only offers a recheck. Never contact the channel, read a large
+// installer or launch anything until the user acts.
+export async function pendingUpdate(runtime:MainRuntimeInfo, policy:UpdatePolicy, userData:string):
+  Promise<MainRuntimeInfo['updateRecovery']> {
+  try {
+    if (!runtime.isPackaged || runtime.sourceDirty || runtime.version !== runtime.appVersion) return;
+    const {dir,cache,filename,readSigned}=localUpdates(runtime,policy,userData);
+    if (!(await lstat(dir)).isDirectory()) return;
+    const saved=await readSigned(cache);
+    if (!saved || versionNumber(saved.release.version)<=versionNumber(runtime.version)) return;
+    const {version,size}=saved.release;
+    const installer=await regularFile(filename(saved.release));
+    if (installer?.size===size) return {version,stage:'staged'};
+    if (installer || await regularFile(path.join(dir,'download.part'))) return {version,stage:'interrupted'};
+  } catch { /* Unreadable cache cannot prevent the workbench from opening. */ }
+}
+
+async function replaceManifest(file:string, data:Buffer) {
+  const temp = file + '.part';
+  await remove(temp);
+  try {
+    await writeFile(temp, data, {flag:'wx', mode:0o600, flush:true});
+    await rename(temp, file);
+  } finally { await remove(temp); }
+}
+
+function samePackage(a:Release, b:Release) {
+  assert.ok(a.version === b.version && a.sourceCommit === b.sourceCommit &&
+    a.sha256 === b.sha256 && a.size === b.size);
+}
+
+export function desktopUpdater(host: Host, policy: UpdatePolicy) {
+  const {runtime, userData, request} = host;
+  const {platform} = runtime;
+  const {base,dir,cache,filename,authenticate,readSigned} = localUpdates(runtime,policy,userData);
+  const archived = (r:Release) => path.join(dir, 'release-' + r.version + '.json');
 
   async function latest() {
     const parts = [];
@@ -101,19 +145,23 @@ export function desktopUpdater(host: Host, policy: UpdatePolicy) {
     const {release, id} = authenticate(data);
     const now = Date.now();
     assert.ok(release.issued <= now + 300_000 && release.expires > now);
-    const saved = await regularFile(cache);
-    if (saved) {
-      assert.ok(saved.size <= metadataLimit);
-      // An expired but authentic local copy still provides the sequence floor.
-      const previous = authenticate(await readFile(cache));
+    if (release.version === runtime.version) assert.equal(release.sourceCommit, runtime.sourceCommit);
+
+    // Renewal may change dates and sequence, never the package behind a version.
+    // Preserve the signed binding even if a withdrawal points at an older version.
+    const previous = await readSigned(cache);
+    if (previous) {
       assert.ok(release.sequence > previous.release.sequence || previous.id === id);
       if (previous.id === id) return release;
-      if (filename(previous.release) !== filename(release)) await remove(filename(previous.release));
+      if (previous.release.version === release.version) samePackage(previous.release,release);
     }
-    const temp = cache + '.part';
-    await remove(temp);
-    await writeFile(temp, data, {flag:'wx', mode:0o600, flush:true});
-    await rename(temp, cache);
+    const known = await readSigned(archived(release));
+    if (known) samePackage(known.release,release);
+    if (previous && previous.release.version !== release.version) {
+      await replaceManifest(archived(previous.release), previous.data);
+      await remove(filename(previous.release));
+    }
+    await replaceManifest(cache, data);
     return release;
   }
 
@@ -127,12 +175,11 @@ export function desktopUpdater(host: Host, policy: UpdatePolicy) {
       assert.equal(runtime.packageFormat, platform === 'darwin' ? 'pkg' : 'msix');
       await mkdir(dir, {recursive:true, mode:0o700});
       assert.ok((await lstat(dir)).isDirectory());
-      await remove(path.join(dir, 'download.part'));
       const release = await latest();
+      await remove(path.join(dir, 'download.part'));
       const file = filename(release);
       const difference = versionNumber(release.version) - versionNumber(runtime.version);
       if (difference <= 0) {
-        if (difference === 0) assert.equal(release.sourceCommit, runtime.sourceCommit);
         await remove(file);
         return 'current';
       }

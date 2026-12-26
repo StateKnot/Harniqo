@@ -43,12 +43,14 @@ const updateMessages: Record<UpdateResult,string> = {
   download_failed:'下载或完整性校验失败。当前版本可以继续使用，请重新检查更新。',
   cancelled:'已取消下载。', deferred:'已保留安装包。再次检查更新即可继续安装。',
   changed:'发布内容已变更，已停止安装。请重新检查更新。',
-  launch_failed:'无法打开系统安装器。请检查系统安装权限后重试。', opened:'已请求系统打开安装器。'
+  launch_failed:'无法打开系统安装器。当前版本可以继续使用，请检查安装权限后重新检查更新。', opened:'已请求系统打开安装器。'
 };
 
-function DesktopUpdates({channel}: {channel:'stable'|'preview'}) {
+function DesktopUpdates({channel,recovery}: {channel:'stable'|'preview'; recovery:RuntimeInfo['updateRecovery']}) {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(!recovery ? '' : recovery.stage==='staged'
+    ? '发现 '+recovery.version+' 的安装包。检查更新后可重新校验并继续安装。'
+    : recovery.version+' 的安装包下载未完成。检查更新后可重新下载。');
   async function check() {
     setBusy(true);
     setMessage('正在检查发布信息或下载已确认的更新…');
@@ -56,7 +58,7 @@ function DesktopUpdates({channel}: {channel:'stable'|'preview'}) {
     catch { setMessage(updateMessages.check_failed); }
     finally { setBusy(false); }
   }
-  return <section aria-label="客户端更新">
+  return <section className="desktop-updates" aria-label="客户端更新">
     <button type="button" disabled={busy} onClick={check}>检查更新（{channel === 'stable' ? '稳定版' : '预览版'}）</button>
     <span role="status">{message}</span>
   </section>;
@@ -341,9 +343,9 @@ export function App() {
         {login?.status === 'signed_in' && <a className="workbench-link" href="#workbench-title"
           onClick={event => { event.preventDefault(); document.getElementById('workbench-title')?.focus(); }}>前往工作台</a>}
       </section>
+      {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} recovery={runtime.updateRecovery} />}
       {login?.status === 'signed_in' && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
       <section className="build" aria-labelledby="build-title">
-        {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} />}
         <div className="section-heading"><h2 id="build-title">关于此构建</h2><span>来自当前应用的真实信息</span></div>
         <div aria-live="polite">
           {failed ? <div role="alert" className="error">无法读取桌面运行信息。<button onClick={() => void readRuntime()}>重试</button></div> : runtime ? <>

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { desktopUpdater } from '../src/main/updates';
+import { desktopUpdater, pendingUpdate } from '../src/main/updates';
 import { feed, installerName, lifetime, validatePolicy, versionNumber } from '../src/main/update-format';
 import type { MainRuntimeInfo } from '../src/shared/interface';
 
@@ -97,6 +97,83 @@ test('persist sequence across restarts, reject equivocation and rollback, withho
   state.manifest = envelope({sequence:6, version:'0.9.0'});
   assert.equal(await check(),'current');
   assert.equal(state.downloads,0);
+});
+
+test('a newer sequence cannot silently replace a version, including after withdrawal', async t => {
+  const {check,state,release,envelope,cached,binary}=await fixture(t);
+  state.allow=false;
+  assert.equal(await check(),'deferred');
+  const previous=await cached();
+  for (const replacement of [{sourceCommit:'d'.repeat(40)}, {sha256:'e'.repeat(64)}, {size:release.size+1}]) {
+    state.manifest=envelope({...replacement,sequence:6});
+    assert.equal(await check(),'check_failed');
+    assert.equal(await readFile(previous,'utf8'),binary);
+  }
+  state.manifest=envelope({sequence:6});
+  assert.equal(await check(),'deferred');
+  assert.equal(state.downloads,1);
+  state.manifest=envelope({sequence:7,version:'1.2.8'});
+  assert.equal(await check(),'current');
+  await assert.rejects(readFile(previous),{code:'ENOENT'});
+  state.manifest=envelope({sequence:8,sourceCommit:'d'.repeat(40)});
+  assert.equal(await check(),'check_failed');
+  assert.equal(state.downloads,1);
+  assert.equal(state.opened,'');
+});
+
+test('a conflicting release of the running version cannot poison the cache',async t=>{
+  const {check,state,envelope,host}=await fixture(t);
+  state.allow=false;
+  assert.equal(await check(),'deferred');
+  state.manifest=envelope({sequence:10,version:host.runtime.version});
+  assert.equal(await check(),'check_failed');
+  state.manifest=envelope({sequence:6});
+  assert.equal(await check(),'deferred');
+  assert.equal(state.downloads,1);
+});
+
+test('restart hints require authentic local metadata for a higher version, never launch or fetch', async t=>{
+  const {check,state,host,policy,release,cached,binary}=await fixture(t,'win32');
+  const pending=()=>pendingUpdate(host.runtime,policy,host.userData);
+  assert.equal(await pending(),undefined);
+  state.allow=false;
+  assert.equal(await check(),'deferred');
+  const installer=await cached();
+  assert.deepEqual(await pending(),{version:release.version,stage:'staged'});
+  assert.equal(await pendingUpdate(host.runtime,{...policy,channel:'preview'},host.userData),undefined);
+  await writeFile(installer,'short');
+  assert.deepEqual(await pending(),{version:release.version,stage:'interrupted'});
+  await rm(installer);
+  assert.equal(await pending(),undefined);
+  await writeFile(path.join(path.dirname(installer),'download.part'),binary.slice(0,4));
+  assert.deepEqual(await pending(),{version:release.version,stage:'interrupted'});
+  assert.equal(await pendingUpdate({...host.runtime,version:release.version,appVersion:release.version},policy,host.userData),undefined);
+  host.request=async()=>{throw Error('offline')};
+  assert.equal(await check(),'check_failed');
+  assert.deepEqual(await pending(),{version:release.version,stage:'interrupted'});
+  await writeFile(path.join(path.dirname(installer),'manifest.json'),'bad');
+  assert.equal(await pending(),undefined);
+  assert.equal(state.checks,1);
+  assert.equal(state.downloads,1);
+  assert.equal(state.opened,'');
+});
+
+test('a failed OS handoff is retried only after a fresh check and confirmation',async t=>{
+  const {check,state,host,policy,cached,release,binary}=await fixture(t);
+  state.error='installer refused';
+  assert.equal(await check(),'launch_failed');
+  assert.deepEqual(await pendingUpdate(host.runtime,policy,host.userData),{version:release.version,stage:'staged'});
+  await writeFile(await cached(),binary.replace('h','z'));
+  state.opened='';
+  state.error='';
+  host.confirm=async()=>false;
+  assert.equal(await check(),'cancelled');
+  assert.equal(state.downloads,1);
+  assert.equal(state.opened,'');
+  host.confirm=async()=>true;
+  assert.equal(await check(),'opened');
+  assert.equal(state.downloads,2);
+  assert.equal(await readFile(state.opened,'utf8'),binary);
 });
 
 test('failed download has no install effect, retry interrupted updates and recheck local bytes on launch', async t => {

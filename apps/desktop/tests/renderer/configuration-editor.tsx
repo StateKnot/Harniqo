@@ -3292,7 +3292,15 @@ async function switchEnvironment() {
   const turns:{id:string; prompt:string; key:string}[]=[];
   let release!:()=>void;
   const leaving=new Promise<void>(resolve=>{release=resolve;});
+  let updateChecks=0;
   const actions:Partial<DesktopInterface>={
+    getRuntimeInfo:async()=>({
+      appName:'Harniqo',appId:'org.harniqo.desktop',version:'1.2.9',appVersion:'1.2.9',isPackaged:true,
+      sourceCommit:'a'.repeat(40),sourceDirty:false,sourceInputHash:'b'.repeat(64),platform:'darwin',arch:'arm64',
+      packageFormat:'pkg',node:'24',electron:'45',chrome:'1',rendererSecurity:{sandboxed:true,contextIsolated:true},
+      updateChannel:'stable',updateRecovery:{stage:'staged',version:'1.2.10'}
+    }),
+    checkForUpdates:async()=>++updateChecks===1?'launch_failed':'deferred',
     onLoginChanged:()=>()=>{},
     environments:async request=>{
       if(request.action==='save') {
@@ -3341,6 +3349,12 @@ async function switchEnvironment() {
   };
   Object.assign(api,actions);
   tree.render(<App />);
+  await until('pending installer on restart',()=>textIncludes('发现 1.2.10 的安装包'));
+  if(updateChecks) throw Error('unsolicited update check');
+  click('检查更新（稳定版）');
+  await until('failed launch keeps client open',()=>textIncludes('无法打开系统安装器'));
+  click('检查更新（稳定版）');
+  await until('can defer after retry',()=>textIncludes('已保留安装包'));
   const input=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)!;
   const fill=(id:string,value:string)=>{
     const node=input(id);
