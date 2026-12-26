@@ -499,7 +499,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       const submitVm=(session:string,snapshot:string,expected:number)=>client(env.projectUrl+'/sessions/'+session+'/runs',
         {...submit,input_snapshot_id:snapshot,deployment_revision_id:vm.deployment_revision_id,
           configuration_revision_id:vm.configuration_revision_id},expected);
-      await verifyVmDispatch({onReady:async()=>{
+      await verifyVmDispatch({tls:{cert,key},onReady:async()=>{
         const state=(await client(jobs)).job;
         assert.equal(state.ready_members,state.members,JSON.stringify(state));
         // Heartbeats alone must not complete a rollout after a required
