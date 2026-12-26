@@ -13,7 +13,7 @@ Keep `profile.outputApproval` absent for text-only operation. To use files, add 
 
 ## Verify a continuation
 
-Harniqo checks the last accepted input and the final reply before sending a follow-up. New completed turns and confirmed write denials store a digest of the assistant messages and file operations in the same SQLite update as the outcome. Keep the connector ledger and the native session database together across upgrades. Existing ledgers gain a nullable digest column on first open. For older completed turns the connector checks the recorded reply, model and file grants against the native transcript.
+Before a follow-up, Harniqo checks every accepted turn against the native session. Completed turns, confirmed write denials, and verified native cancellations or failures store a digest of assistant messages and file operations in the same SQLite update as the outcome. For native errors this includes the error class. The connector does not copy error details into the digest record. Keep the connector ledger and the native session database together across upgrades. Existing ledgers gain a nullable digest column on first open. For older completed turns the connector checks the recorded reply, model and file grants against the native transcript. After an accepted failure or cancellation without a verifiable digest, including a rejected model or file boundary, start a new conversation. You can still read the old result. An explicit refusal before native acceptance does not add a turn.
 
 If the transcript is incomplete or has changed, restore the matching session and ledger or explicitly start a new conversation. The previous result stays available in history. Reconnection on its own does not establish that the previous context is available.
 
@@ -57,7 +57,7 @@ The worker checks target identity and readiness. Each command uses the original 
 
 Before resuming, the adapter follows the original Session's message cursors back to the first recorded turn. It compares user messages in order and checks each stored reply digest, including approved writes. Older completed turns without a digest retain the text, model, parent and file checks. A missing earlier turn blocks the next prompt even when the latest answer is present. Check the native history and the original ledger together before retrying. Polling an active turn reads back only as far as its own user message.
 
-Stop requests use native abort where possible and require host-side writer exit. Missing native token totals stay unknown.
+Stop requests use native abort where possible and require host-side writer exit. Before shutdown, the connector uses the remaining abort deadline to check for an idle, bound native cancellation record. An acknowledgement or forced exit alone cannot establish that the transcript is safe to resume. Missing native token totals stay unknown.
 
 ## Failure handling and consolidated checks
 

@@ -224,6 +224,93 @@ test('a single turn longer than the native page still yields one complete receip
   assert.equal(server.prompts.length,1);
 });
 
+for (const error of ['MessageAbortedError','UnknownError']) {
+  test('a stopped or failed turn retains its exact native reply after restart: '+error,async t=>{
+    const {server,api,open,signal,input}=await fixture(t);
+    await api.createSession(signal);
+    const client=open();
+    const {nativeRunId:id}=await client.start(input);
+    server.finish('partial',2);
+    const reply=server.messages.at(-1)!;
+    reply.info.error={name:error};
+    const outcome=await client.inspect(id,server.id);
+    assert.equal(outcome.status,error==='MessageAbortedError'?'cancelled':'failed');
+    const restored=open();
+    const next={...input,idempotencyKey:randomUUID()};
+    assert.equal(await restored.hasNativeSession(server.id,signal),true);
+    server.messages.pop();
+    assert.equal(await restored.hasNativeSession(server.id,signal),false);
+    await assert.rejects(restored.start(next),/opencode_history_changed/);
+    server.messages.push(reply);
+    reply.info.error={name:'DifferentOutcome'};
+    await assert.rejects(restored.start(next),/opencode_history_changed/);
+    reply.info.error={name:error};
+    reply.parts.at(-1)!.text='replacement';
+    await assert.rejects(restored.start(next),/opencode_history_changed/);
+    assert.deepEqual(await restored.inspect(id,server.id),outcome);
+    assert.equal(server.prompts.length,1);
+    reply.parts.at(-1)!.text='partial';
+    await restored.start(next);
+    assert.equal(server.prompts.length,2);
+  });
+}
+
+test('a legacy cancellation remains readable but cannot authorize a new turn without a transcript digest',async t=>{
+  const {server,api,adapterOptions,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const prior=new OpenCodeAdapter(adapterOptions);
+  const {nativeRunId:id}=await prior.start(input);
+  server.finish('partial',2);
+  server.messages.at(-1)!.info.error={name:'MessageAbortedError'};
+  const outcome=await prior.inspect(id,server.id);
+  prior.close();
+  assert.equal(outcome.status,'cancelled');
+  const db=new DatabaseSync(join(adapterOptions.stateDirectory,'opencode.sqlite'));
+  try { db.exec('UPDATE turns SET reply_digest=NULL'); } finally { db.close(); }
+  const current=open();
+  assert.deepEqual(await current.inspect(id,server.id),outcome);
+  assert.equal(await current.hasNativeSession(server.id,signal),false);
+  await assert.rejects(current.start({...input,idempotencyKey:randomUUID()}),/opencode_history_changed/);
+  assert.equal(server.prompts.length,1);
+  assert.equal(server.creates,1);
+});
+
+test('capture a confirmed native cancellation before the dedicated host shuts the server down',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  const {nativeRunId:id}=await client.start(input);
+  server.server.on('request',req=>{
+    if (req.url?.endsWith('/abort')) {
+      server.finish('partial',2);
+      server.messages.at(-1)!.info.error={name:'MessageAbortedError'};
+    }
+  });
+  assert.equal(await client.abort(id,server.id,signal),true);
+  client.writerExited(id,server.id);
+  const restored=open();
+  assert.equal((await restored.inspect(id,server.id)).status,'cancelled');
+  assert.equal(await restored.hasNativeSession(server.id,signal),true);
+  server.messages.pop();
+  assert.equal(await restored.hasNativeSession(server.id,signal),false);
+});
+
+test('an abort acknowledgement without native cancellation history cannot authorize a follow-up',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  const {nativeRunId:id}=await client.start(input);
+  assert.equal(await client.abort(id,server.id,signal),true);
+  assert.equal((await client.inspect(id,server.id)).status,'running');
+  server.active=false;
+  client.writerExited(id,server.id);
+  const restored=open();
+  assert.equal((await restored.inspect(id,server.id)).status,'cancelled');
+  assert.equal(await restored.hasNativeSession(server.id,signal),false);
+  await assert.rejects(restored.start({...input,idempotencyKey:randomUUID()}),/opencode_history_changed/);
+  assert.equal(server.prompts.length,1);
+});
+
 test('a previous turn cannot abort a new command, and model substitution cannot produce a visible reply',async t=>{
   const {server,api,open,signal,input}=await fixture(t);
   await api.createSession(signal);
@@ -239,6 +326,10 @@ test('a previous turn cannot abort a new command, and model substitution cannot 
   assert.equal((await client.inspect(next.nativeRunId,server.id)).status,'running');
   server.finish('private',2,'other');
   assert.deepEqual(await client.inspect(next.nativeRunId,server.id),{nativeRunId:next.nativeRunId,nativeSessionId:server.id,status:'failed',diagnostic:'model_mismatch'});
+  const restarted=open();
+  assert.equal(await restarted.hasNativeSession(server.id,signal),false);
+  await assert.rejects(restarted.start({...input,idempotencyKey:randomUUID()}),/opencode_history_changed/);
+  assert.equal(server.prompts.length,2);
 });
 
 for (const change of ['model','permission','directory','external-read','unapproved-write','unapproved-edit'] as const) {

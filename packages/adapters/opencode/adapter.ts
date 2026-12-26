@@ -76,7 +76,7 @@ function visible(parts:Json[]) {
 // Do not retain tool arguments, tool results or a second copy of the transcript.
 function replyDigest(replies:Message[]) {
   return hash(JSON.stringify(replies.map(({info,parts})=>[
-    info.id,info.parentID,info.providerID,info.modelID,info.agent,info.finish,!!info.error,!!info.summary,
+    info.id,info.parentID,info.providerID,info.modelID,info.agent,info.finish,info.error?[object(info.error).name]:false,!!info.summary,
     object(info.path??{}).cwd,object(info.time??{}).completed,visible(parts),
     parts.filter(p=>p.type==='tool').map(p=>{
       const state=object(p.state),input=object(state.input??{});
@@ -180,7 +180,9 @@ export class OpenCodeAdapter {
     // Pre-upgrade ledgers lack a digest. Check the stored reply and file grants
     // against native history before allowing an existing conversation to continue.
     const result=JSON.parse(prior.outcome!) as HermesRun;
-    if (result.status!=='completed') return true;
+    // Failed or cancelled turns without a verified transcript (including
+    // legacy rows and rejected model/file observations) cannot prove continuity.
+    if (result.status!=='completed') return false;
     const last=replies.at(-1);
     return !!last && last.info.finish==='stop' && visible(last.parts)===result.output
       && replies.every(({info,parts})=>info.role==='assistant' && info.parentID===prior.message && !info.summary
@@ -288,10 +290,13 @@ export class OpenCodeAdapter {
       return this.#save({nativeRunId:id,nativeSessionId:session,status:'failed',diagnostic:error.diagnostic});
     }
   }
-  async #observe(id:string,session:string,turn:Turn,signal:AbortSignal):Promise<HermesRun> {
+  async #observe(id:string,session:string,turn:Turn,signal:AbortSignal,afterAbort=false):Promise<HermesRun> {
     const identity={nativeRunId:id,nativeSessionId:session};
     const replies=await this.#history(turn,signal);
     const busy=await this.#busy(signal);
+    const last=replies?.at(-1);
+    const cancelled=last?.info.error && object(last.info.error).name==='MessageAbortedError';
+    if (afterAbort && (busy || !cancelled)) return {...identity,status:'unknown'};
     if (replies?.some(({info:m})=>m.providerID!=='harniqo' || m.modelID!==this.model)) {
       throw new NativeFault('model_mismatch','opencode_model_mismatch');
     }
@@ -306,7 +311,6 @@ export class OpenCodeAdapter {
       return pending?{...identity,status:'waiting_for_approval',approval:pending.prompt}:{...identity,status:'running'};
     }
     signal.throwIfAborted();
-    const last=replies?.at(-1);
     if (!replies || !last) return {...identity,status:'unknown'};
     const assistants=replies.map(m=>m.info);
     if (assistants.some(m=>m.error)) {
@@ -317,7 +321,7 @@ export class OpenCodeAdapter {
           throw new NativeFault('model_authorization','opencode_provider_auth_rejected');
         }
       }
-      return this.#save({...identity,status:last.info.error && object(last.info.error).name==='MessageAbortedError'?'cancelled':'failed'});
+      return this.#save({...identity,status:cancelled?'cancelled':'failed'},replies);
     }
     if (assistants.some(m=>{
       const completed=object(m.time).completed;
@@ -368,7 +372,12 @@ export class OpenCodeAdapter {
     const turn=this.#require(id,session);
     // Native abort is session-wide. Never send it for a previous turn.
     if (turn.outcome || !await this.#history(turn,signal) || !await this.#busy(signal)) return false;
-    return await this.#server.call(this.#path('/abort'),signal,{})===true;
+    if (await this.#server.call(this.#path('/abort'),signal,{})!==true) return false;
+    // The host fences the writer immediately after this call. Use the remaining
+    // abort deadline to capture a verified native cancellation before shutdown.
+    // Only a later host receipt proves writer exit, even if the API returns true.
+    await this.#observe(id,session,turn,signal,true);
+    return true;
   }
   writerExited(id:string,session:string) {
     this.#require(id,session);

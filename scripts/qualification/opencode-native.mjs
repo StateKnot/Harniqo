@@ -247,13 +247,38 @@ async function exercise() {
   await waitFor('held model request',()=>requests.length===before+1);
   assert.equal(await adapter.abort(id,session,signal),false);
   assert.equal(closed,false);
-  assert.equal(await adapter.abort(active.nativeRunId,session,signal),true);
-  const stopped=await terminal(active.nativeRunId);
+  assert.equal(await adapter.abort(active.nativeRunId,session,AbortSignal.any([signal,AbortSignal.timeout(1500)])),true);
+  // The dedicated host calls writerExited immediately after abort and
+  // container exit, without another inspect while the service is online.
+  const exited=once(child,'exit');
+  assert.ok(child.kill('SIGKILL'));
+  await exited;
+  adapter.writerExited(active.nativeRunId,session);
+  const stopped=await adapter.inspect(active.nativeRunId,session,signal);
   assert.equal(stopped.status,'cancelled');
-  await waitFor('model transport closed',()=>closed);
+  assert.ok(closed,'model transport closed after server exit');
   assert.equal(posts,5);
   assert.equal(requests.length,before+1);
   console.log('prior stop ignored, active request cancelled, upstream disconnected');
+  await startServer();
+  reopen();
+  assert.equal(await adapter.hasNativeSession(session,signal),true,'verified native cancellation survived host stop');
+  assert.deepEqual(await adapter.inspect(active.nativeRunId,session,signal),stopped);
+  hold=false;
+  omitReply=true;
+  const continuation=command('resume after cancellation '+randomUUID());
+  assert.equal(await adapter.hasNativeSession(session,signal),false,'cancelled response was removed');
+  await assert.rejects(adapter.start(continuation,signal),/opencode_history_changed/);
+  assert.equal(posts,5);
+  assert.equal(requests.length,before+1);
+  omitReply=false;
+  const resumed=await adapter.start(continuation,signal);
+  const answer=await terminal(resumed.nativeRunId);
+  assert.equal(answer.status,'completed');
+  assert.equal(answer.output,secondReply);
+  assert.equal(posts,6);
+  assert.equal(requests.length,before+2);
+  console.log('cancelled turn verified after restart; missing record blocked, restored session continued once');
 }
 
 try {

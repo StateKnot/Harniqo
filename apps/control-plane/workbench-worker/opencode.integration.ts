@@ -16,15 +16,20 @@ import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment,source:HandoffSource) {
   for (const profile of ['managed','external','approval']) {
-    const server=new OpenCodeFixture();
-    try {
-      await exercise(owner,env,server,profile==='approval'?source:undefined,profile==='external');
-    } finally { server.close(); }
+    // A rejected model observation makes the native context ineligible for
+    // reuse. Exercise it on its own target, separate from other fault cases.
+    for (const isolated of [false,true]) {
+      const server=new OpenCodeFixture();
+      try {
+        await exercise(owner,env,server,profile==='approval'?source:undefined,profile==='external',isolated);
+      } finally { server.close(); }
+    }
   }
 }
 
-async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,source:HandoffSource|undefined,external:boolean) {
-  const approval=!!source;
+async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:OpenCodeFixture,handoff:HandoffSource|undefined,external:boolean,isolated:boolean) {
+  const approval=!!handoff;
+  const source=isolated?undefined:handoff;
   const {organizationId,http,bearer}=env;
   const target=targetFixture(env);
   if (source) {
@@ -39,7 +44,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
   const files=approval?{workspaceDirectory:workspace}:{};
   const {model}=options;
   const session=await new OpenCodeServer(options).createSession(AbortSignal.timeout(5000));
-  await publishTarget(owner,env,target,{harness:'opencode',session,approval,sharedProject:approval,external});
+  await publishTarget(owner,env,target,{harness:'opencode',session,approval,sharedProject:!!source,external});
   const dir=join(env.temp,'opencode-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
@@ -77,7 +82,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
       confirmTerminal:async(_identity,nativeRunId)=>({nativeRunId,writerExited:true,servedModel:model}),
     }});
-  const stalled=!approval && !external?await stalledOpenClaw(owner,env):undefined;
+  const stalled=!isolated && !approval && !external?await stalledOpenClaw(owner,env):undefined;
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -164,6 +169,17 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     }
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
     if (!approval) for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
+    if (isolated) {
+      const fault=approval?'model_authorization':'model_mismatch';
+      await verifyFailure(fault,'new_session');
+      missingReply=true;
+      await verifyRefusedContinuation(env,path,await send('拒绝复用未经核对的模型结果',['native_resume']),()=>server.active);
+      assert.equal(retirements,1);
+      assert.equal(server.prompts.length,1);
+      assert.equal(server.creates,1);
+      console.info(JSON.stringify({scope:'M4-07 unsafe continuation refused',external,approval,fault,prompts:server.prompts.length,retirements}));
+      return;
+    }
     const healthy:string[]=[];
     await stalled?.start();
     for (const n of [1,2]) {
@@ -271,13 +287,14 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     server.messages.splice(index,0,removed);
     missingReply=false;
     console.info(JSON.stringify({scope:'M4-03 missing reply',external,approval,earlier:external,prompts:server.prompts.length,retirements}));
-    const failures=approval?['model_authorization','file_boundary']
-      :['native_authorization','model_mismatch',external?'external_read':'session_model'];
-    for (const fault of failures) {
+    const failures=approval?['file_boundary']:['native_authorization',external?'external_read':'session_model'];
+    for (const fault of failures) await verifyFailure(fault,'native_resume');
+
+    async function verifyFailure(fault:string,capability:'native_resume'|'new_session') {
       const reason=fault==='external_read'?'file_boundary':fault==='session_model'?'model_mismatch':fault;
       rejectNext=reason==='native_authorization';
       const previous:number=server.prompts.length;
-      const sent=await send('核对错误提示',['native_resume']);
+      const sent=await send('核对错误提示',[capability]);
       assert.equal(sent.status,202);
       const {run_id}=await sent.json() as {run_id:string};
       const run=path+'/runs/'+run_id;
