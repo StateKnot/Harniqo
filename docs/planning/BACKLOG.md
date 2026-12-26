@@ -1,6 +1,6 @@
 # Harniqo 开发任务清单
 
-进度更新：2026-12-22。原 67 项中，4 项已验收，53 项已实现待集中验收，6 项进行中，4 项待执行实装或演练。已进入[集中验收](DELIVERY.md#集中验收入口)。仅 ACCEPTED 计入已验收。
+进度更新：2026-12-26。原 67 项中，4 项已验收，53 项已实现待集中验收，6 项进行中，4 项待执行实装或演练。已进入[集中验收](DELIVERY.md#集中验收入口)。仅 ACCEPTED 计入已验收。
 
 计划基线见 [ROADMAP](ROADMAP.md)，实现设计见 [ARCHITECTURE](../architecture/ARCHITECTURE.md)，详细验收方法见 [ACCEPTANCE](ACCEPTANCE.md)，本轮脱敏结果见 [M0 执行证据索引](M0-RESULTS.md)。每行是后续开发与验收单元，可按实现需要继续拆成子任务；拆分不能删除原验收条件。交付物是否已存在及通过验收，以状态和对应证据为准。
 
@@ -131,7 +131,7 @@
 | M8-01 | 桌面发行 | 目标 OS/架构安装包、macOS 签名与公证、Windows 签名、Linux 包管理、更新签名/完整性与发布渠道 | 三端正式包、更新元数据与校验值 | 在真实系统安装与登录；发布来源可信；更新失败可恢复；不把缺签名内部构建宣称为正式发行 | 已实现，待集中验收（IMPLEMENTED）。[Ubuntu deb 与签名 APT 快照](../operations/DESKTOP-UBUNTU.md)、[macOS 原生发行流程](../operations/DESKTOP-MACOS.md)、[Windows MSIX 发行流程](../operations/DESKTOP-WINDOWS.md)已实现。[签名更新与失败恢复](../operations/DESKTOP-UPDATES.md)已接入，正式签名及四种原生组合待集中验收。 |
 | M8-02 | 三端流程 | 完整对话/审批/文件/对比/实验/通知/断网/重开/升级/回退、可访问性与平台差异回归 | 原生 E2E 与人工验收记录 | 每个声称支持的 OS/架构组合有证据；Linux 服务验收不能替代 macOS/Windows；已知平台限制公开 | TODO。已准备[安装版端到端入口与人工判据](../operations/DESKTOP-E2E.md)。四种真实桌面组合均待集中执行。 |
 | M8-03 | 性能/故障 | 按 M0 负载执行容量、流量、对象量、长会话、长任务、限流、API/DB/Worker/执行 VM 故障与恢复 | 容量/SLO、故障报告及运行参数 | 达到冻结目标；无重复写工作区、静默丢任务或无限积压；观测、告警、预算和回收均工作；结论带实际负载 | TODO。已准备[负载采样、报告与故障步骤](../../scripts/qualification/capacity/README.md)。真实容量、调度公平性、长任务和故障恢复待集中执行。 |
-| M8-04 | 权限/供应链 | 跨组织/项目测试、原生连接权限、恶意产物、出网与 VM 边界、依赖/镜像来源及分发资料核查 | 隔离与发布检查报告、SBOM/NOTICE | 必选安全用例通过，重大已知问题关闭；真实凭据、内部地址、用户对话/代码不进入公开仓库或发布证据 | IN_PROGRESS。已接入[桌面](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)与[离线分层清单](../compliance/DEPENDENCIES.md#同版材料补录与镜像分层)、[原生文件](../../deploy/private/README.md#离线交付材料)、[公开源码检查](../../scripts/release/README.md)及[跨组织回归](../../deploy/operations/isolation-drill.md)。真实包、许可、出网与隔离复核待集中验收。 |
+| M8-04 | 权限/供应链 | 跨组织/项目测试、原生连接权限、恶意产物、出网与 VM 边界、依赖/镜像来源及分发资料核查 | 隔离与发布检查报告、SBOM/NOTICE | 必选安全用例通过，重大已知问题关闭；真实凭据、内部地址、用户对话/代码不进入公开仓库或发布证据 | IN_PROGRESS。已接入[桌面](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)与[离线分层清单](../compliance/DEPENDENCIES.md#同版材料补录与镜像分层)、[原生文件](../../deploy/private/README.md#离线交付材料)、[公开源码检查](../../scripts/release/README.md)及[跨组织回归](../../deploy/operations/isolation-drill.md)。[三端四份内部归档](../operations/m804-native-archives-2026-12-26.json)已核对。正式包、原生依赖、许可、出网与隔离仍待验。 |
 | M8-05 | 可重建开源交付 | 干净公开源码构建/测试/部署；维护 README、配置示例、架构、贡献、许可、升级、故障与安全报告渠道 | 源码发行包、完整文档与第三方声明 | 新环境无内部私有文件也能完成声明的构建部署；示例任务可运行；许可证覆盖全部分发物；仓库来源与包可追溯 | 已实现，待集中验收（IMPLEMENTED）。[源码包与还原](../../scripts/release/README.md)、[第三方声明](../../THIRD_PARTY_NOTICES.md)、[贡献与故障](../../CONTRIBUTING.md)、[私密报告](../../SECURITY.md)。全新环境构建部署、真实任务和完整分发审查待集中执行。 |
 | M8-06 | 版本支持 | 固定 Harness/Adapter/镜像/模型兼容矩阵、稳定/预览标识、已知限制、升级回归与维护规则 | 支持矩阵、release notes、兼容 CI | ≥3 正式集成的支持范围有测试链接；Octop 分项状态明确；上游新版本不未经验证自动变成正式支持 | 已实现，待集中验收（IMPLEMENTED）。[版本说明及支持矩阵](../../RELEASE_NOTES.md)、[维护流程](../../scripts/release/README.md#版本支持)、[兼容 CI](../../.github/workflows/runtime-matrix.yml)。正式组合、真实升级及三种 Octop 身份仍待集中验收。 |
 | M8-07 | 发布演练 | 演练安装包/镜像发布、灰度、撤回、服务回退、备份恢复、事故处置和发布责任交接 | 发布清单、演练证据、最终验收记录 | M6/M7 及本阶段必选条件全部通过；无未解释的阻塞；版本可追溯且可恢复。仓库维护与开源发布已获授权，实际发布仍须通过上述门槛 | TODO。已准备[回读工具与演练清单](../operations/RELEASE-DRILL.md)，待集中执行。 |
@@ -657,3 +657,4 @@
 | 2026-12-26 | M7-05 · AC-22 | `5a6fca4a` [待结笔数与账单核对](../operations/m705-pending-ledger-2026-12-26.json)。macOS arm64 上临时 PostgreSQL 17.11 复核取消转待结、原预留、重复入账、更正及账户差异。五份接口快照、45 项工作台测试和隔离 Electron 检查通过。 | IMPLEMENTED | 使用本机缓存镜像，未验证发行镜像。指定主机 SSH 未能连接，真实账单、在途执行、重启和三端安装版待验。 |
 | 2026-12-26 | M7-06 · AC-07、AC-22、AC-30 | `e918a696` [直连 Worker 失联与恢复](../operations/m706-direct-worker-2026-12-26.json)。macOS arm64、临时 PostgreSQL 17.11 与 HTTPS 工作台。Worker 进程被终止后原工具仍在运行，绑定过期可见，恢复后保留同一尝试和名额。审批、文件写入及终态通过。模拟 VM 另验无停止证明时保留资金和模型额度。 | IMPLEMENTED | 实际 VM 故障、旧进程回归、供应商账单、生产容量和告警送达仍待验。 |
 | 2026-12-26 | M7-07 · AC-03、AC-26、AC-31 | `3903426a` [诊断保存与清理撤权](../operations/m707-diagnostic-retention-2026-12-26.json)。轨迹或历史清理后旧预览失效，撤权时取消保存也清除预览。52 项桌面测试、隔离 Electron 及临时 PostgreSQL 17.11 与 HTTPS 联调通过。新预览和保存字节一致，撤权后刷新未复用旧缓存，原订阅在 5 秒内关闭。 | IMPLEMENTED | 保存框由测试回调驱动。三端安装版、真实存储删除与备份恢复待验。 |
+| 2026-12-26 | M8-04 · AC-26 | `6fad9d65` 与 CI 合并提交文件树相同。[三端四份内部归档](../operations/m804-native-archives-2026-12-26.json)按平台核对摘要、142 个输入、包内外清单、声明、MIT 正文和每包 35 个应用文件。Windows 的 Chromium 声明额外包含两项平台材料。 | IN_PROGRESS | 仅验证内部构建与打包启动。正式安装、签名、原生二进制和离线镜像复核、隔离与发行批准待验。 |

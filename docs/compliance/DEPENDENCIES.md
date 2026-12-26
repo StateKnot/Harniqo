@@ -39,6 +39,8 @@ M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两�
 
 清单使用 [CycloneDX 1.6](https://cyclonedx.org/schema/bom-1.6.schema.json)，归档摘要指上游压缩包。实际应用内容另由构建回执中的 app.asar、清单、声明与最终安装包摘要绑定。清单列出打包的 JS 组件和 Electron 原生发行单元。Chromium、Node 及原生随附库内部清单、源码提供义务、逐架构通知与原生签名仍须按最终发行物复核。新增许可、未匹配锁定版本或缺少许可正文会中止构建。
 
+2026-12-26 核对[三端四份内部归档](../operations/m804-native-archives-2026-12-26.json)。Linux x64、Windows x64、macOS x64 和 arm64 使用同一组 142 个构建输入。各包包含 11 个 JavaScript 组件和 Electron 45.2.1 的清单记录。Windows 的 Chromium 声明较其余三包多出 Windows WebAuthn API 头文件与 Multimedia Redirection API 两个标题。发布时保留各架构实际归档的原文，核对其独立摘要。
+
 ## 1. 当前自有交付与第三方材料
 
 | 内容 | 当前来源与处理 | 后续准入要求 |
