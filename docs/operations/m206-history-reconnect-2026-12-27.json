@@ -1,0 +1,95 @@
+{
+  "task": "M2-06",
+  "cases": [
+    "AC-06",
+    "AC-29"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "source": "5acb5d671b644673bf8ea1aed961c599e077fe0c",
+  "tree": "40097b425e7bc7c615fb1f12e2798c5a71746328",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, PostgreSQL 17.11 on temporary storage, local HTTPS API, isolated desktop processes, fixture identities and controlled execution. Hidden Electron UI tested separately with controlled IPC.",
+  "history_recovery": {
+    "source": "1dee5dedfe5d9eb4bd6f66e8bab2571e9edafbb6",
+    "tree": "85c84ed266baa79f43f8cef7821e6aff30d27fef",
+    "entry": "apps/control-plane/workbench-routes.integration.ts with HARNIQO_TEST_DESKTOP_RECOVERY=1",
+    "phases": [
+      {
+        "scope": "M2-06 fresh desktop history",
+        "state": "waiting_input",
+        "mutations": 0
+      },
+      {
+        "scope": "M2-06 fresh desktop history",
+        "state": "waiting_approval",
+        "mutations": 0
+      },
+      {
+        "scope": "M2-06 fresh desktop history",
+        "state": "succeeded",
+        "mutations": 0
+      }
+    ],
+    "observations": [
+      {
+        "scope": "M7-06 direct Worker loss",
+        "naturalExpiry": true,
+        "toolAlive": true,
+        "heartbeatRecovered": true,
+        "activeWriters": 1,
+        "activeReservations": 1,
+        "starts": 1
+      },
+      {
+        "scope": "approval process recovery",
+        "apiKills": 2,
+        "pendingRestored": true,
+        "cursorResumed": true,
+        "decisionReplayed": true,
+        "desktopApprover": true,
+        "starts": 1,
+        "deliveries": [
+          "deny",
+          "allow"
+        ]
+      },
+      {
+        "scope": "desktop receipt recovery",
+        "processes": 2,
+        "readOnly": true,
+        "pruned": true,
+        "starts": 1
+      }
+    ],
+    "checks": [
+      "After lost submission response and desktop exit, three fresh desktop processes used new test JWTs with no profile or command key to locate the original session via deployment history. API restarted. All matched the same Run, Attempt, session and instruction.",
+      "The submitter recovered the question, saw the approval wait without authority to decide, and read back the exact final text, native session and execution after event pruning. A separate approver recovered the request. No second native start.",
+      "Hidden Electron reproduced a stale running detail when history had moved to waiting_input. The fixed client refreshes changed detail, restores the pending-action link for questions and approvals, preserves the draft and keeps submission locked until terminal detail arrives. Repeated refresh at unchanged waits did not duplicate readers."
+    ]
+  },
+  "unicode_recovery": {
+    "source": "5acb5d671b644673bf8ea1aed961c599e077fe0c",
+    "entry": "apps/desktop/tests/workbench.test.ts and run-follow.test.ts",
+    "checks": [
+      "Page reconstruction incorrectly rejected a valid 262144-code-point response containing supplementary characters. Five event pages now recover it intact. An extra code point and oversized deltas are rejected. Snapshot, history and stream paths use the same counting unit.",
+      "Main and test TypeScript checks passed. 74 desktop regressions passed. Separate 25-test stream suite overlaps that set. Node --max-old-space-size=64 --test --test-isolation=none processed 320 on-demand previews of 65536 supplementary characters each (80 MiB UTF-8 payload, excluding framing), bounded the displayed tail and replaced it with the final reply. Old-space limit is not a total process memory measurement."
+    ]
+  },
+  "private_log_sha256": {
+    "history-compile": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "clean-restart": "7fb035e9fe659c9c27ab3dddfaf6a04abc3619c3d0518796982cc9207ddfadbc",
+    "pending-red": "0ec47078f9b6d446886d6821bd0b7b4e21fe61113eaa55408dd5cb63b05e254e",
+    "pending-sync": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "pending-source": "f688eb89f96c91e00e0eaa03efff6f06c22f6b4fe2975c66a7bcc3731670f8bd",
+    "unicode-repro": "e8b86cc269a1306a9fe3a19dde024c12bec6b61ef8ccdfb27502d0f05f1b2fc7",
+    "unicode-green": "146eaeebf69d60887d49218e9d0485f68f71572f3d7073d8f9476076153306d1",
+    "unicode-full": "267c186b6f21ca360f74dbabff9bd01feec44966c4551a2509ab71c6adee656b",
+    "bounded-stream": "a61496143bcc0ea4bba743e2f93edff3e6de15d71202dd4c1a39627a719b99a5",
+    "unicode-source": "e2d0fcfd4308217438b79477ae40c1451ce71c36e265f3d74f8f16d1d489fced"
+  },
+  "remaining": [
+    "Real installed three-platform clients, external identity and actual model execution on the designated server, network interruption under load, native memory and latency measurements. The HTTPS integration preceded the character counting change. No installed client or service was replaced."
+  ]
+}
