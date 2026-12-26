@@ -239,12 +239,28 @@ export class OpenClawAdapter {
     return {id,key,info,messages:response.messages.map(object),receipt:inputReceipt(response.inputReceipts,runId,key,id)};
   }
 
+  // A Gateway can keep the same session ID while its transcript rolls back.
+  // Check the latest local turn, including its reply, before admitting a follow-up.
+  async #continuity(session:string,signal:AbortSignal,allowFresh:boolean) {
+    const last=this.#db.prepare('SELECT id,coalesce(wire_sha,prompt_sha) AS expected,outcome FROM turns ORDER BY rowid DESC LIMIT 1').get();
+    const history=await this.#history(session,signal,last && String(last.id));
+    if (!idle(history.info)) throw Error('gateway_session_busy');
+    if (!last) return allowFresh && history.messages.length===0;
+    if (typeof last.outcome!=='string') return false;
+    const prior=JSON.parse(last.outcome) as HermesRun;
+    const match=matchingTurn(history,String(last.id),String(last.expected));
+    if (!match || match.conflict || (!match.linked && match.answerMeta.runId!==last.id)) return false;
+    if (prior.status!=='completed') return true;
+    const answer=match.turn.at(-1)!;
+    return answer.role==='assistant' && answer.provider==='harniqo' && answer.model===prior.model
+      && text(answer)===prior.output;
+  }
+
   async hasNativeSession(session:string,signal:AbortSignal) {
     const current=this.#device();
     if (!current.session) return false;
     if (!current.upstream || current.session!==session) throw Error('gateway_session_mismatch');
-    const history=await this.#history(session,signal);
-    return history.messages.some(m=>m.role==='user');
+    return this.#continuity(session,signal,false);
   }
 
   async attach(nativeSessionId:string,_title?:string,signal=AbortSignal.timeout(8000)) {
@@ -263,8 +279,7 @@ export class OpenClawAdapter {
       this.#db.prepare('UPDATE device SET upstream=? WHERE singleton=1').run(history.id);
     } else {
       if (current.session!==nativeSessionId || !current.upstream) throw Error('gateway_session_mismatch');
-      const history=await this.#history(nativeSessionId,signal);
-      if (!idle(history.info)) throw Error('gateway_session_busy');
+      if (!await this.#continuity(nativeSessionId,signal,true)) throw Error('gateway_continuation_missing');
     }
     return {nativeSessionId};
   }
@@ -281,6 +296,7 @@ export class OpenClawAdapter {
       if (existing.prompt_sha!==digest(message) || existing.acknowledged!==1) throw Error('gateway_start_unconfirmed');
       return {nativeRunId:id,replayed:true};
     }
+    if (!await this.#continuity(session,signal,true)) throw Error('gateway_continuation_missing');
     const rpc=await this.#connect(signal);
     // Gateway command suppression requires administrator scope. Keep a
     // bare /stop or /new in the user message instead of executing a command.

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { networkInterfaces } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -10,7 +11,27 @@ import { runtime } from '../../deploy/workbench/openclaw-entrypoint.mjs';
 import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
 
 process.umask(0o077);
-assert.deepEqual(await readdir('/sys/class/net'),['lo']);
+// Docker Desktop's Linux kernel instantiates dormant tunnel devices even
+// under --network=none. Refuse any address, active link or route off loopback.
+async function verifyOffline() {
+  assert.deepEqual(Object.keys(networkInterfaces()),['lo']);
+  const dormant=new Set(['erspan0','gre0','gretap0','ip6_vti0','ip6gre0','ip6tnl0','ip_vti0','sit0','tunl0']);
+  for (const entry of await readdir('/sys/class/net',{withFileTypes:true})) {
+    if (entry.name==='lo' || (entry.name==='bonding_masters' && entry.isFile())) continue;
+    assert.ok(dormant.has(entry.name),'unexpected network interface');
+    const path='/sys/class/net/'+entry.name;
+    assert.equal((await readFile(path+'/operstate','utf8')).trim(),'down');
+    const flags=Number(await readFile(path+'/flags','utf8'));
+    assert.ok(Number.isSafeInteger(flags) && !(flags & 1),'interface is up');
+  }
+  for (const table of ['route','ipv6_route']) {
+    const lines=(await readFile('/proc/net/'+table,'utf8')).trim().split('\n').filter(Boolean);
+    for (const row of lines.slice(table==='route'?1:0)) {
+      assert.equal(row.trim().split(/\s+/u).at(table==='route'?0:-1),'lo');
+    }
+  }
+}
+await verifyOffline();
 setTimeout(()=>{console.error('OpenClaw offline check timed out');process.exit(1);},125000).unref();
 for (const name of ['openclaw','workspace','evidence','ledger']) await mkdir('/data/'+name,{mode:0o700});
 const model='local-qualification',apiKey=randomUUID(),token=randomUUID();
@@ -59,9 +80,16 @@ const provider=createServer({cert:await readFile(cert),key:await readFile(key)},
 });
 provider.listen(10072,'127.0.0.1');
 await once(provider,'listening');
-const gateway=spawn(process.execPath,['/app/openclaw.mjs','gateway','--port','10071','--bind','loopback'],
+const launch=()=>spawn(process.execPath,['/app/openclaw.mjs','gateway','--port','10071','--bind','loopback'],
   {env:{...env,NODE_EXTRA_CA_CERTS:cert},stdio:['ignore','inherit','inherit']});
-const exited=once(gateway,'exit');
+let gateway=launch();
+async function stopGateway() {
+  if (gateway.exitCode!==null || gateway.signalCode!==null) return;
+  const exited=once(gateway,'exit');
+  gateway.kill('SIGTERM');
+  const timer=setTimeout(()=>gateway.kill('SIGKILL'),5000).unref();
+  try { await exited; } finally { clearTimeout(timer); }
+}
 let dropRun, dropped=0;
 options.socket=url=>{
   const ws=new WebSocket(url);
@@ -99,11 +127,14 @@ async function inspect(id,expected='completed') {
   return run;
 }
 const command=text=>({nativeSessionId:session,text,idempotencyKey:randomUUID()});
-try {
+async function waitReady() {
   await waitFor(()=>adapter.ready(signal).catch(error=>{
     if (!['gateway_closed','gateway_request_rejected'].includes(error.message)) throw error;
     return false;
   }));
+}
+try {
+  await waitReady();
   console.log('ready');
   await adapter.attach(session);
   const first=command('/stop');
@@ -114,8 +145,12 @@ try {
   assert.ok(JSON.stringify(requests[0].messages).includes(first.text));
   const device=adapter.deviceId;
   adapter.close();
+  await stopGateway();
+  gateway=launch();
   adapter=new OpenClawAdapter(options);
+  await waitReady();
   assert.equal(adapter.deviceId,device);
+  assert.equal(await adapter.hasNativeSession(session,signal),true);
   await adapter.attach(session);
   assert.deepEqual(await adapter.start(first),{nativeRunId:id,replayed:true});
   const previous=reply;
@@ -164,14 +199,13 @@ try {
   await waitFor(()=>requests.length>count);
   assert.equal(await adapter.abort(stop.nativeRunId,session,signal),true);
   await inspect(stop.nativeRunId,'cancelled');
+  await verifyOffline();
   assert.equal(requests.length,8);
-  console.log(JSON.stringify({gateway:'2026.10.8',provider:'scripted',restart:'adapter',continued:true,
+  console.log(JSON.stringify({gateway:'2026.10.8',provider:'scripted',restart:'gateway+adapter',continued:true,
     replay:true,recovered:true,deny:true,allow:true,stopped:true,requests:requests.length}));
 } finally {
   adapter.close();
   provider.close();
   provider.closeAllConnections();
-  gateway.kill('SIGTERM');
-  setTimeout(()=>gateway.kill('SIGKILL'),5000).unref();
-  await exited;
+  await stopGateway();
 }

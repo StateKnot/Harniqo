@@ -21,6 +21,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
   const gateway=new Transcript();
+  let retirements=0;
   gateway.key=session;
   if (approval) { gateway.approveOutputs=true; gateway.scopes.push('operator.approvals'); }
   const profile=approval?{outputApproval:true as const}:{};
@@ -38,6 +39,11 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
         return {nativeRunId,writerExited:true,servedModel};
       },
       hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
+      retireUnstarted:async()=>{
+        assert.equal(gateway.active,false);
+        retirements++;
+        return true;
+      },
       confirmTerminal:async(_identity,nativeRunId)=>({nativeRunId,writerExited:true,servedModel:model}),
     }});
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
@@ -155,9 +161,28 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
       const page=await (await http('/v1/workbench/tasks',bearer)).json() as {items:{id:string;target:{harness:string}}[]};
       assert.equal(page.items.find(item=>item.id===run_id)?.target.harness,'openclaw');
     }
+    // Restore the transcript to the first turn, keeping both session identifiers.
+    // Even identical prompts must not silently create a third native turn.
+    gateway.messages.splice(2);
+    gateway.inputs=[];
+    const follow=await send('继续上次任务',['native_resume']);
+    assert.equal(follow.status,202);
+    const refused=await follow.json() as {run_id:string};
+    const deadline=Date.now()+9000;
+    for (;;) {
+      const result=await (await http(path+'/runs/'+refused.run_id+'?include_output=true',bearer)).json() as {run:{state:string}};
+      if (result.run.state==='failed') {
+        assert.partialDeepStrictEqual(result,{continuation_refusal:'native_session_unavailable',
+          recovery:{category:'continuation',can_rerun:false},run:{active_attempt_id:null,native_session:null},output:{text:''}});
+        break;
+      }
+      assert.ok(!gateway.active && Date.now()<deadline,'stale native context did not fail closed');
+      await delay(50);
+    }
+    assert.equal(retirements,1);
     assert.equal(gateway.calls.filter(c=>c==='sessions.create').length,1);
     assert.equal(gateway.calls.filter(c=>c==='chat.send').length,2);
-    console.info(JSON.stringify({scope:'M4-02 session',approval,turns:2,creates:1,sends:2,
+    console.info(JSON.stringify({scope:'M4-02 session',approval,rollbackRefused:true,retirements,turns:2,creates:1,sends:2,
       recovered:approval?'delayed_history':'lost_receipts',tokens:[10,20],foreignEvents:0}));
   } finally {
     await worker?.stop();

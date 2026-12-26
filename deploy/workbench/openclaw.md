@@ -41,9 +41,13 @@ node deploy/workbench/openclaw-provision.mjs publish "$private" "$registry"
 
 Publication checks the original seed, approval profile and mTLS readiness with the specific worker certificate. The registry refuses a different entry under the same identity or a retired target. Publishing the same target again is safe. A stopped container passing inspection proves host readiness only. Actual Gateway authentication and tool scope checks run again on task admission.
 
+## Continuing a session
+
+The connector checks the last locally recorded turn against Gateway history during resume, attachment and before a new send. It requires the original physical session, matching input and turn evidence, and for a completed turn the recorded reply and model. An empty or rolled-back transcript can retain both session identifiers. The connector refuses that continuation. A compacted or truncated transcript without sufficient evidence also requires an explicit new session. Keep the existing history for inspection. A new connection alone cannot establish continuity.
+
 ## Offline native regression
 
-On a Linux amd64 host with the pinned image already present, run `bash scripts/qualification/openclaw_native.sh` as a non-root user from the repository. It starts the Gateway and production adapter in a disposable network-disabled container. Only loopback ports 10071 and 10072 are used inside the container. The scripted HTTPS provider verifies the exact tool list, including the explicit output tool. The run covers repeated instructions across adapter restart, a lost start response, approval denial and one-time approval, output bytes and cancellation. It uses synthetic data. Keep its logs private. This does not qualify the installed client, the production provider, device provisioning on a bridge, or isolation between real deployments.
+On a Linux amd64 host with the pinned image already present, run `bash scripts/qualification/openclaw_native.sh` as a non-root user from the repository. It starts the Gateway and production adapter in a disposable network-disabled container. Only loopback ports 10071 and 10072 are used inside the container. The scripted HTTPS provider verifies the exact tool list, including the explicit output tool. The run covers repeated instructions across a Gateway and adapter restart with the same ledger and workspace, a lost start response, approval denial and one-time approval, output bytes and cancellation. It uses synthetic data. Keep its logs private. This does not qualify the installed client, the production provider, device provisioning on a bridge, or isolation between real deployments.
 
 ## Acceptance
 

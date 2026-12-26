@@ -77,6 +77,43 @@ test('OpenClaw keeps one device and session across turns, scopes deltas and veri
   assert.equal(g.calls.filter(call=>call==='sessions.create').length,1);
 });
 
+test('resume requires the last recorded turn even when Gateway reuses the same physical session',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const first=open(), command=input();
+  await first.attach(session);
+  for (const answer of ['第一轮','第二轮']) {
+    await first.start({...input(),text:command.text});
+    g.finish(answer);
+    g.chat('final',1);
+    assert.equal((await first.inspect(g.runId,session)).status,'completed');
+  }
+  first.close();
+  const client=open();
+  const current=g.messages.slice();
+  const signal=AbortSignal.timeout(3000);
+  assert.equal(await client.hasNativeSession(session,signal),true);
+  for (const history of [
+    [], current.slice(0,2), current.slice(0,3),
+    [...current.slice(0,3),{...current[3],content:'已被替换'}],
+    [...current,{role:'user',content:'另一条指令'}],
+  ]) {
+    g.messages=history;
+    assert.equal(await client.hasNativeSession(session,signal),false);
+    await assert.rejects(client.attach(session),/gateway_continuation_missing/u);
+  }
+  g.messages=current;
+  await client.attach(session);
+  // An older snapshot can reappear between admission and chat.send.
+  g.messages=current.slice(0,2);
+  const follow=input();
+  await assert.rejects(client.start(follow),/gateway_continuation_missing/u);
+  assert.equal(g.calls.filter(m=>m==='chat.send').length,2);
+  g.messages=current;
+  await client.start(follow);
+  assert.equal(g.calls.filter(m=>m==='chat.send').length,3);
+  assert.equal(g.calls.filter(m=>m==='sessions.create').length,1);
+});
+
 test('OpenClaw rejects a reused device ledger before connecting as another principal or workspace',async t=>{
   const {open,gateway:g,options}=fixture(t);
   const first=open();
