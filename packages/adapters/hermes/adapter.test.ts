@@ -99,6 +99,33 @@ function harness(...responses: NativeResponse[]) {
   return { requests, streams, adapter: new HermesAdapter({ origin: 'http://127.0.0.1:10010', token: 'synthetic-test-token', request }) };
 }
 
+test('continuation verifies the ordered Hermes transcript across a tool-heavy page boundary',async()=>{
+  const user={role:'user',content:'same'};
+  const answer=(content:string)=>({role:'assistant',content});
+  const prior=[{matchesInput:(value:string)=>value==='same',reply:'first'},
+    {matchesInput:(value:string)=>value==='same',reply:'second'}];
+  const page=(rows:unknown[],offset=0,session_id=nativeSessionId)=>({status:200,data:{session_id,
+    pagination:{limit:32,order:'oldest',offset,returned:rows.length},
+    data:rows.map((row,i)=>({id:1+i+offset,session_id,...row as object}))}});
+  const steps=Array.from({length:15},()=>[{role:'assistant',content:'private',tool_calls:[{}]},
+    {role:'tool',content:'result'}]).flat();
+  const first=[user,...steps,{...answer('hidden'),display_kind:'hidden'}];
+  const last=[answer('first'),user,answer('second')];
+  const signal=AbortSignal.timeout(2000);
+  const {adapter,requests}=harness(page(first),page(last,32));
+  assert.equal(await adapter.verifyHistory(nativeSessionId,prior,signal),true);
+  assert.ok(requests.every(r=>r.method==='GET'));
+  assert.deepEqual(requests.map(r=>new URL(r.path,'http://localhost').searchParams.get('offset')),['0','32']);
+  for (const rows of [[],[user,...last.slice(1)],[user,answer('changed'),...last.slice(1)],
+    [{...user,content:'changed'},...last],[user,...last,user],[user,answer('first')]]) {
+    assert.equal(await harness(page(rows)).adapter.verifyHistory(nativeSessionId,prior,signal),false);
+  }
+  assert.equal(await harness(page([user,...last],0,'foreign')).adapter.verifyHistory(nativeSessionId,prior,signal),false);
+  assert.equal(await harness({status:404,data:{}}).adapter.verifyHistory(nativeSessionId,prior,signal),false);
+  await assert.rejects(harness(page(first),page(last)).adapter.verifyHistory(nativeSessionId,prior,signal),{code:'invalid_response'});
+  await assert.rejects(harness({status:503}).adapter.verifyHistory(nativeSessionId,prior,signal),{code:'upstream_http_error'});
+});
+
 test('separates unsupported operations from missing runs, denied access and upstream outages', async () => {
   for (const [status, code] of [[405, 'unsupported_operation'], [501, 'unsupported_operation'],
     [404, 'not_found'], [403, 'unauthorized'], [503, 'upstream_http_error']] as const) {

@@ -456,6 +456,51 @@ export class HermesAdapter {
     }
   }
 
+  // Compare the transcript in native order. A session ID survives a rollback,
+  // and a completed answer can be separated from its prompt by many tool steps.
+  async verifyHistory(nativeSessionId:string, expected:Iterable<{
+    matchesInput:(text:string)=>boolean; reply?:string;
+  }>, signal:AbortSignal):Promise<boolean> {
+    this.#checkSessionId(nativeSessionId);
+    const turns=expected[Symbol.iterator]();
+    let turn=turns.next(), input=false, answer:string|undefined, lastId=0;
+    if (turn.done) return false;
+    const complete=()=>!turn.done && (turn.value.reply===undefined ||
+      (answer!==undefined && comparableText(answer)===comparableText(turn.value.reply)));
+    for (let offset=0;;offset+=historyLimit) {
+      signal.throwIfAborted();
+      const {body,status}=await this.#json(
+        '/api/sessions/'+encodeURIComponent(nativeSessionId)+'/messages?order=oldest&limit='+historyLimit+'&offset='+offset,
+        [200,404],signal);
+      if (status===404 || body.session_id!==nativeSessionId) return false;
+      const page=object(body.pagination);
+      if (!Array.isArray(body.data) || body.data.length>historyLimit || page?.order!=='oldest'
+        || page.limit!==historyLimit || page.offset!==offset || page.returned!==body.data.length)
+        throw new HermesAdapterError('invalid_response',200);
+      for (const raw of body.data) {
+        const message=object(raw);
+        if (!message || typeof message.role!=='string') throw new HermesAdapterError('invalid_response',200);
+        if (message.session_id!==undefined && message.session_id!==nativeSessionId) return false;
+        if (typeof message.id!=='number' || !Number.isSafeInteger(message.id) || message.id<=lastId) return false;
+        lastId=message.id;
+        if (message.display_kind==='hidden') continue;
+        if (message.role==='user') {
+          if (input) {
+            if (!complete()) return false;
+            turn=turns.next();
+          }
+          if (turn.done || typeof message.content!=='string' || !turn.value.matchesInput(message.content)) return false;
+          input=true;
+          answer=undefined;
+        } else if (message.role==='assistant') {
+          if (!input) return false;
+          answer=visibleToolCalls(message.tool_calls) ? undefined : assistantText(message.content) ?? answer;
+        }
+      }
+      if (body.data.length<historyLimit) return input && complete() && !!turns.next().done;
+    }
+  }
+
   async readReply(run: HermesCompletedRun, signal?: AbortSignal): Promise<string | undefined> {
     this.#checkSessionId(run.nativeSessionId);
     if (!runIdPattern.test(run.nativeRunId) || run.status !== 'completed') throw new HermesAdapterError('invalid_input');

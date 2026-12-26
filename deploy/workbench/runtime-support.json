@@ -9,8 +9,8 @@
     ],
     "test": "packages/adapters/hermes/adapter.test.ts",
     "guide": "docs/operations/m206-installed-hermes-2026-11-25.json",
-    "limitations": "安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。",
-    "adapter_sha256": "dbc281d78abb5e0fda723a3aff3ab7936f10c377f7995d6e3d314b2a38b54378",
+    "limitations": "续聊要求原始指令和已确认回答可核对。安装版已有专项对话记录，未报告实际服务模型。工作区 VM 与工具权限单独验收。",
+    "adapter_sha256": "863f1d418668ba5e31c59d40d3e511980a9e60f7b5c583b11cd96bad23f6341a",
     "adapter_version": "0.1.0"
   },
   {

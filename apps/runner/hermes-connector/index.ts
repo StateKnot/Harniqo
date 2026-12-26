@@ -1,5 +1,5 @@
 import { containsSecret, CredentialOutput, protectPage, type OutputSecrets } from './output-credentials.ts';
-import { ConnectorFiles } from './files.ts';
+import { ConnectorFiles, hermesFileContext } from './files.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -56,7 +56,7 @@ export type HermesConnectorOptions = {
   outputSecrets?: OutputSecrets;
   hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
     recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
-    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
+    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'verifyHistory' | 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -148,6 +148,19 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
   const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
     outputLimit - (run.status === 'completed' ? Buffer.byteLength(run.output) : 0);
+  function *expectedTurns(assignment:AssignmentIdentity) {
+    for (const record of journal.priorTurns(assignment)) {
+      const {nativeSessionId,attemptId}=record.assignment;
+      const suffix=files ? hermesFileContext(record.assignment) : '';
+      const reply=record.observedRun?.status==='completed' ? record.observedRun.output : record.reply;
+      yield {
+        matchesInput:(wire:string)=>wire.endsWith(suffix) && record.startHash===startDigest({
+          nativeSessionId,text:wire.slice(0,wire.length-suffix.length),idempotencyKey:attemptId,
+        }),
+        ...(reply!==undefined?{reply}:{}),
+      };
+    }
+  }
   async function inspectOutput(assignment: AssignmentIdentity, run: HermesRun): Promise<HermesRun> {
     if (containsSecret(run,secrets(assignment))) {
       if (run.status!=='completed' && run.status!=='failed') throw new CredentialOutput();
@@ -404,10 +417,17 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
       }
       case 'has_native_session': {
-        if (stored.phase !== 'admitted' || stored.startHash) throw new HermesConnectorError('access_denied');
-        if (await options.authority.hasNativeSession(assignment, signal)) return { exists: true };
+        const verify=options.hermes.verifyHistory?.bind(options.hermes);
+        if ((stored.phase!=='admitted' && !(verify && stored.phase==='attached')) || stored.startHash)
+          throw new HermesConnectorError('access_denied');
+        if (await options.authority.hasNativeSession(assignment,signal)
+          && (!verify || await verify(assignment.nativeSessionId,expectedTurns(assignment),signal))) {
+          // Verified Hermes resumes must never POST /api/sessions, even after a connector restart.
+          if (verify) journal.update({...stored,phase:'attached'});
+          return {exists:true};
+        }
         if (!options.authority.retireUnstarted) throw new HermesConnectorError('unavailable');
-        journal.update({ ...stored, stopRequested: true });
+        journal.update({ ...stored, phase:'admitted', stopRequested: true });
         if (!await options.authority.retireUnstarted(assignment, signal)) throw new HermesConnectorError('unavailable');
         journal.update({ ...stored, stopRequested: true, phase: 'terminal' });
         return { exists: false, retired: true };

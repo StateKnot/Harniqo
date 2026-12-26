@@ -155,6 +155,23 @@ export class ConnectorJournal {
         record.terminalProof ? JSON.stringify(record.terminalProof) : null, record.stopRequested ? 1 : 0, record.refusal??null, record.assignment.attemptId);
   }
 
+  *priorTurns(assignment: AssignmentIdentity) {
+    const next=this.db.prepare(`SELECT rowid AS seq, assignment FROM assignments
+      WHERE rowid > ? AND phase='terminal' AND native_run_id IS NOT NULL
+        AND json_extract(assignment,'$.nativeSessionId')=?
+      ORDER BY rowid LIMIT 1`);
+    let seq=0;
+    for (;;) {
+      const row=next.get(seq,assignment.nativeSessionId);
+      if (!row) return;
+      seq=Number(row.seq);
+      const prior=parseAssignmentIdentity(JSON.parse(String(row.assignment)));
+      if (prior.workspaceId!==assignment.workspaceId || prior.organizationId!==assignment.organizationId
+        || prior.projectId!==assignment.projectId) throw new HermesConnectorError('identity_mismatch');
+      yield this.read(prior)!;
+    }
+  }
+
   reclamationCandidates(): AssignmentIdentity[] {
     const after = this.db.prepare('SELECT after_id FROM reclamation_cursor WHERE singleton = 1').get()?.after_id;
     if (typeof after !== 'string') throw new HermesConnectorError('invalid_configuration');

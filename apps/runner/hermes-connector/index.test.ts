@@ -15,6 +15,7 @@ import type { ConnectorBinding, ConnectorAuthority, HermesConnectorOptions } fro
 import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { Transcript, token, model, session as gatewaySession } from './openclaw.fixture.ts';
 import { ConnectorJournal } from './journal.ts';
+import { hermesFileContext } from './files.ts';
 import { HermesAdapter, HermesAdapterError } from '../../../packages/adapters/hermes/adapter.ts';
 import { outputGuard, protectPage } from './output-credentials.ts';
 import { readNativeEventPage } from './events.ts';
@@ -200,6 +201,60 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const ledger = new ConnectorJournal(state);
     assert.equal(ledger.read(other), undefined, 'unknown lookup must not admit an assignment');
     ledger.close();
+    await t.test('Hermes continuation checks earlier turns after restart and cannot recreate a session',async()=>{
+      const dir=material('hermes-resume'),workspaceDirectory=material('hermes-inputs');
+      await mkdir(workspaceDirectory,{mode:0o700});
+      await mkdir(dir,{mode:0o700});
+      initializeConnectorState(dir);
+      const db=new ConnectorJournal(dir);
+      const {nativeSessionId}=identity;
+      const history=[];
+      for (const [assignment,output] of [[identity,'第一轮'],[other,'第二轮']] as const) {
+        const nativeRunId='run_'+assignment.attemptId.replaceAll('-','');
+        const startHash=createHash('sha256').update(JSON.stringify([nativeSessionId,'重复',assignment.attemptId])).digest('hex');
+        assert.ok(db.admit(assignment));
+        db.update({assignment,phase:'terminal',nativeRunId,startHash,reply:output,
+          observedRun:{nativeSessionId,nativeRunId,status:'completed',output}});
+        history.push({role:'user',content:'重复'+hermesFileContext(assignment)},{role:'assistant',content:output});
+      }
+      db.close();
+      const messages=history.slice();
+      let posts=0, retired=0;
+      const api=createHttpServer((req,res)=>{
+        if(req.method!=='GET') posts++;
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify({session_id:nativeSessionId,data:messages.map((m,i)=>({...m,id:i+1})),pagination:{limit:32,order:'oldest',offset:0,returned:messages.length}}));
+      });
+      await new Promise<void>(resolve=>api.listen(10087,'127.0.0.1',resolve));
+      const config={...profile,stateDirectory:dir,workspaceDirectory,hermes:new HermesAdapter({origin:'http://127.0.0.1:10087',token:'fixture'}),
+        authority:{...authority,async authorize(){return {expiresAt:Date.now()+5000};},async retireUnstarted(){retired++;return true;}}};
+      const third={...other,attemptId:randomUUID(),runId:randomUUID(),commandId:randomUUID(),leaseGeneration:3};
+      let server=openHermesConnector(config);
+      try {
+        await new Promise<void>(resolve=>server.server.listen(10085,'127.0.0.1',resolve));
+        const execution=await open(third,signal);
+        assert.ok(execution);
+        assert.equal(await execution.hasNativeSession(signal),true);
+        await server.close();
+        server=openHermesConnector(config);
+        await new Promise<void>(resolve=>server.server.listen(10085,'127.0.0.1',resolve));
+        messages.splice(1,1);
+        assert.equal(await execution.hasNativeSession(signal),false,'earlier Hermes reply missing');
+        assert.equal(await execution.hasNativeSession(signal),false);
+        assert.equal(retired,1);
+        await assert.rejects(execution.hermes.attach(nativeSessionId,undefined,signal));
+        assert.equal(posts,0);
+        messages.splice(0,messages.length,...history);
+        const fourth=await open({...third,attemptId:randomUUID(),runId:randomUUID(),commandId:randomUUID(),leaseGeneration:4},signal);
+        assert.ok(fourth);
+        assert.ok(await fourth.hasNativeSession(signal));
+        await fourth.hermes.attach(nativeSessionId,undefined,signal);
+        assert.equal(posts,0);
+      } finally {
+        await server.close();
+        await new Promise<void>(resolve=>api.close(()=>resolve()));
+      }
+    });
     for (const protectedOutputs of [false,true]) await t.test('OpenClaw isolates mTLS, attachment and output approval='+protectedOutputs,async()=>{
       const dir=material('openclaw-state-'+protectedOutputs), workspace=material('openclaw-workspace-'+protectedOutputs);
       await mkdir(dir,{mode:0o700});
