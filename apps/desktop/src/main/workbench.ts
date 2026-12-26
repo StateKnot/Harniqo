@@ -50,6 +50,22 @@ const maxActiveCalls = 64;
 const eventPageSize = 4;
 const maxEventPages = 256;
 
+// Contract lengths and PostgreSQL char_length count Unicode code points.
+// Avoid materializing an array of characters for a large snapshot.
+function characterCount(text: string, limit: number) {
+  if (text.length > limit * 2) throw new WorkbenchError('invalid_workbench_response');
+  let count = 0;
+  for (const _ of text) {
+    if (++count > limit) throw new WorkbenchError('invalid_workbench_response');
+  }
+  return count;
+}
+
+function deltaLength(text: string) {
+  if (!text.length) throw new WorkbenchError('invalid_workbench_response');
+  return characterCount(text, 65536);
+}
+
 type Target = Omit<HarnessDeployment, 'sessionId' | 'projectId'> & {
   hasPreviousSessions?: boolean;
   organization_id: string;
@@ -88,6 +104,7 @@ type Follow = {
   resyncMinSeq?: number;
   replayThrough?: number;
   fromOutput?: boolean;
+  replyCharacters?: number;
   rebuilt?: boolean;
   legacy?: RunLocation;
 };
@@ -521,10 +538,8 @@ function journalEntry(value: unknown, target: Target, runId: string, seq: number
   if (type === 'tool.started') entry.start = toolStart(payload);
   if (type === 'subtask.updated') entry.child = childUpdate(payload);
   if (type === 'text.delta' || type === 'text.preview_delta') {
-    if (typeof payload.text !== 'string' || !payload.text.length || payload.text.length > 131072) {
-      throw new WorkbenchError('invalid_workbench_response');
-    }
-    entry.characters = configurationNumber([...payload.text].length, 1, 65536);
+    if (typeof payload.text !== 'string') throw new WorkbenchError('invalid_workbench_response');
+    entry.characters = deltaLength(payload.text);
   }
   if (envelope.native_log !== undefined) entry.nativeLog = nativeLog(envelope.native_log,entry);
   return entry;
@@ -4111,9 +4126,10 @@ export class DesktopWorkbench {
         }
         if (snapshot.output !== undefined) {
           const output = object(snapshot.output);
-          if (output.through_seq !== last || typeof output.text !== 'string' || (output.text.length > maxReplyLength && [...output.text].length > maxReplyLength)) {
+          if (output.through_seq !== last || typeof output.text !== 'string') {
             throw new WorkbenchError('invalid_workbench_response');
           }
+          follow.replyCharacters = characterCount(output.text, maxReplyLength);
           run.reply = output.text;
           follow.after = last;
           follow.fromOutput = true;
@@ -4127,6 +4143,7 @@ export class DesktopWorkbench {
           follow.rebuilt = true;
           follow.replayThrough = last;
           follow.after = 0;
+          follow.replyCharacters = 0;
           follow.recent.clear();
           follow.run = run;
           delete follow.resyncMinSeq;
@@ -4183,7 +4200,7 @@ export class DesktopWorkbench {
         }
         const visible = envelope.platform !== undefined
           ? this.applyStatus(follow.run, location, envelope.platform)
-          : this.applySource(follow.run, location.target, envelope.source);
+          : this.applySource(follow.run, location.target, envelope.source, follow);
         changed ||= visible;
         follow.after = seq;
         if (follow.recent.size >= 128) follow.recent.delete(follow.recent.keys().next().value!);
@@ -4251,7 +4268,7 @@ export class DesktopWorkbench {
     return false;
   }
 
-  private applySource(run: HarnessRun, target: Target, event: unknown): boolean {
+  private applySource(run: HarnessRun, target: Target, event: unknown, follow: Follow): boolean {
     const source = object(event);
     const scope = object(source.scope);
     if (source.run_id !== run.id || scope.organization_id !== target.organization_id || scope.project_id !== target.project_id) {
@@ -4291,17 +4308,17 @@ export class DesktopWorkbench {
     const payload = object(source.payload);
     identifier(payload.block_id);
     const { text } = payload;
-    if (typeof text !== 'string' || !text.length || text.length > 131072 || (text.length > 65536 && [...text].length > 65536)) {
-      throw new WorkbenchError('invalid_workbench_response');
-    }
+    if (typeof text !== 'string') throw new WorkbenchError('invalid_workbench_response');
+    const characters = deltaLength(text);
     if (source.type === 'text.preview_delta') {
       if (run.reply || ['succeeded', 'failed', 'cancelled'].includes(run.state)) return false;
       const preview = (run.preview ?? '') + text;
       run.preview = preview.length <= maxPreviewUnits ? preview : '…' + preview.slice(1 - maxPreviewUnits).replace(/^[\uDC00-\uDFFF]/u, '');
     } else {
-      const body = (run.reply ?? '') + text;
-      if (body.length > maxReplyLength && [...body].length > maxReplyLength) throw new WorkbenchError('invalid_workbench_response');
-      run.reply = body;
+      const total = (follow.replyCharacters ?? 0) + characters;
+      if (total > maxReplyLength) throw new WorkbenchError('invalid_workbench_response');
+      follow.replyCharacters = total;
+      run.reply = (run.reply ?? '') + text;
       delete run.preview;
     }
     run.generating = true;
@@ -4439,9 +4456,10 @@ export class DesktopWorkbench {
       || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < Math.max(progress.revision, location.snapshot?.revision ?? 1)
       || typeof last !== 'number' || !Number.isSafeInteger(last) || last < progress.last
       || Object.keys(output).length !== 2 || output.through_seq !== last
-      || typeof output.text !== 'string' || (output.text.length > maxReplyLength && [...output.text].length > maxReplyLength)) {
+      || typeof output.text !== 'string') {
       throw new WorkbenchError('invalid_workbench_response');
     }
+    characterCount(output.text, maxReplyLength);
     signal.throwIfAborted();
     this.signal.signal.throwIfAborted();
     // The snapshot replaces all previously assembled deltas. Mixing these two
@@ -4454,6 +4472,7 @@ export class DesktopWorkbench {
     location: RunLocation, signal?: AbortSignal): Promise<void> {
     const deadline = AbortSignal.any([AbortSignal.timeout(12_000), ...(signal ? [signal] : [])]);
     const { last } = progress;
+    let characters = characterCount(progress.text, maxReplyLength);
     let pages = 0;
     while (progress.after < last) {
       deadline.throwIfAborted();
@@ -4482,9 +4501,9 @@ export class DesktopWorkbench {
         if (source.run_id !== runId) throw new WorkbenchError('invalid_workbench_response');
         if (source.type === 'text.delta') {
           const delta = object(source.payload).text;
-          if (typeof delta !== 'string' || text.length + delta.length > maxReplyLength) {
-            throw new WorkbenchError('invalid_workbench_response');
-          }
+          if (typeof delta !== 'string') throw new WorkbenchError('invalid_workbench_response');
+          characters += deltaLength(delta);
+          if (characters > maxReplyLength) throw new WorkbenchError('invalid_workbench_response');
           text += delta;
         }
       }

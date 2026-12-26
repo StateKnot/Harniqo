@@ -550,3 +550,51 @@ test('a confirmed failure drops the earlier uncertain diagnosis until the new sn
   assert.equal(terminal.run.recovery,undefined);
   workbench.close();
 });
+
+test('streamed delta limits include the recovered Unicode snapshot and prior frames', async () => {
+  const prefix = '\u{20bb7}'.repeat(262142);
+  for (const overflow of [false,true]) {
+    const events = delta(3,'文') + delta(4,'\u{20bb7}') + (overflow ? delta(5,'末') : '');
+    const client = await fixture(url => url.pathname === path
+      ? Response.json(snapshot('running',2,2,prefix)) : new Response(events,{headers}));
+    try {
+      const restored = await client.follow(runId,reader);
+      assert.ok(restored.ok && restored.run.reply === prefix);
+      const result = await client.follow(runId,reader);
+      if (overflow) assert.ok(!result.ok && result.error === 'invalid_workbench_response');
+      else assert.ok(result.ok && result.run.reply === prefix + '文\u{20bb7}');
+    } finally { client.close(); }
+  }
+});
+
+test('maximum-size preview frames retain only a bounded, intact Unicode tail', async () => {
+  // Produce 80 MiB on demand. Neither the sender nor the reader needs the whole transcript.
+  const count = 320;
+  const text = '\u{20bb7}'.repeat(65_536);
+  let seq = 2;
+  const client = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('running',2,2,''));
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (seq < count + 2) {
+          controller.enqueue(Buffer.from(frame(++seq, { source: { type: 'text.preview_delta', scope,
+            run_id: runId, payload: { text, block_id: randomUUID() } } })));
+        } else {
+          controller.enqueue(Buffer.from(delta(++seq,'完成') + status(++seq,'succeeded',3)));
+          controller.close();
+        }
+      },
+    }), {headers});
+  });
+  try {
+    const first = await client.follow(runId,reader);
+    assert.ok(first.ok && first.run.state === 'running');
+    const tail = '…' + '\u{20bb7}'.repeat(32_767);
+    for (let i = 0; i < count; i++) {
+      const next = await client.follow(runId,reader);
+      assert.ok(next.ok && next.run.preview === tail && !next.run.reply);
+    }
+    const last = await client.follow(runId,reader);
+    assert.ok(last.ok && last.run.state === 'succeeded' && !last.run.preview && last.run.reply === '完成');
+  } finally { client.close(); }
+});

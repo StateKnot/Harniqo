@@ -532,6 +532,7 @@ async function replyRecoveryFixture(options: {
   expiredAfter?: number;
   removed?: () => boolean;
   singleEventPages?: boolean;
+  chunks?: string[];
   expiredResponse?: () => Response;
   outputResponse?: () => Response;
 }) {
@@ -573,7 +574,8 @@ async function replyRecoveryFixture(options: {
     const next = after + count;
     return Response.json({ run_id: run, next_after: next, has_more: next < last,
       events: Array.from({ length: count }, (_, i) => ({ run_id: run, seq: after + i + 1,
-        ...(i === count - 1 ? { source: { run_id: run, type: 'text.delta', payload: { text: 'original ' } } } : {}),
+        ...(options.chunks || i === count - 1 ? { source: { run_id: run, type: 'text.delta',
+          payload: { text: options.chunks ? options.chunks[after+i] : 'original ' } } } : {}),
       })) });
   }, build);
   assert.equal((await workspace.list()).ok, true);
@@ -644,6 +646,22 @@ test('recovery rejects missing projections and mismatched snapshot identity, rev
     assert.deepEqual(calls, { output: 0, events: [0] });
     workspace.close();
   });
+});
+
+test('paged replies count Unicode code points across pages and enforce both event and reply bounds', async () => {
+  const chunks = [...Array<string>(16).fill('\u{20bb7}'.repeat(16_000)), '文'.repeat(6144)];
+  const { workspace, calls } = await replyRecoveryFixture({ chunks, last: chunks.length, expiredAfter: -1 });
+  const read = await workspace.read(run);
+  assert.ok(read.ok, read.ok ? '' : read.error);
+  assert.ok(read.run.reply === chunks.join(''));
+  assert.deepEqual(calls, { events: [0, 4, 8, 12, 16], output: 0 });
+  workspace.close();
+
+  for (const invalid of [[...chunks,'末'], ['\u{20bb7}'.repeat(65_537)], ['x'.repeat(65_537)]]) {
+    const bad = await replyRecoveryFixture({ chunks: invalid, last: invalid.length, expiredAfter: -1 });
+    assert.deepEqual(await bad.workspace.read(run), { ok: false, error: 'invalid_workbench_response' });
+    bad.workspace.close();
+  }
 });
 
 test('large history and short event pages use a bounded snapshot recovery', async () => {
