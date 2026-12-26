@@ -210,6 +210,20 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .comparison fieldset, .comparison article { min-width: 0; border: 1px solid #dce1e6; border-radius: 8px; padding: 14px; }
 .comparison .comparison-prompt, .comparison pre { white-space: pre-wrap; }
 .comparison .comparison-prompt { max-height: 12em; overflow: auto; }
+.comparison-overview { margin: 12px 0; border: 1px solid #dce1e6; border-radius: 8px; overflow: hidden; }
+.comparison-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; }
+.comparison-heading h4 { margin: 0 auto 0 0; }
+.comparison-heading button { margin: 0; padding: 5px 8px; }
+.comparison-heading [role="status"] { width: 100%; color: #8b3026; }
+.comparison-scroll { overflow: auto; max-height: 24em; }
+.comparison-scroll table { width: 100%; min-width: 580px; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.comparison-scroll th, .comparison-scroll td { padding: 8px 12px; border-top: 1px solid #e3e8ec; }
+.comparison-scroll thead th { position: sticky; top: 0; background: #f5f6f8; }
+.comparison-scroll tbody th { width: 25%; }
+.comparison-scroll small { display: block; color: #526675; font-weight: 400; }
+.comparison-scroll th button { margin: 0; padding: 3px 0; border: 0; color: #185d54; white-space: normal; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+.comparison-subtotals { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px; background: #eef5f3; font-variant-numeric: tabular-nums; }
+.comparison-grid > article:focus { outline: 2px solid #246e62; outline-offset: 2px; }
 .comparison-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr)); gap: 10px; }
 .comparison article { background: #f5f6f8; }
 .comparison article p { margin: 8px 0; }

@@ -2098,6 +2098,9 @@ async function configureComparison() {
   const id=crypto.randomUUID();
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
   let pinned=false,shortfall=true,denyFirstStart=true;
+  let stopped=false,delayMetrics=false;
+  let settled=false;
+  let releaseMetrics:(()=>void)|undefined;
   const question={id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:run,attemptId:runtimeId,
     projectId,expiresAt:new Date(Date.now()+60000).toISOString(),choices:[],multiple:false,takeover:false,delivery:'waiting' as const};
   const extra:Partial<DesktopInterface>={
@@ -2141,6 +2144,20 @@ async function configureComparison() {
       }
       if(action.action==='analysis') {
         const analysis=comparisonAnalysis(plan,action.id,run,context?null:peer);
+        if(context) {
+          analysis.metrics[0]!.attempt_id=runtimeId;
+          analysis.metrics[0]!.active_phase=stopped?null:'executing';
+          analysis.metrics[1]!.active_phase='waiting';
+          if(delayMetrics) await new Promise<void>(resolve=>{releaseMetrics=resolve;});
+        }
+        if(!context && settled) {
+          const [a,b]=analysis.metrics;
+          a!.model_cost={precision:'actual',amount:'0.000000000002',currency:'CNY',settlement_id:run};
+          a!.environment_cost={precision:'actual',amount:'9007199254740992.999999999999',currency:'CNY',settlement_id:run};
+          b!.environment_cost={precision:'actual',amount:'0',currency:'USD',settlement_id:peer};
+          b!.model_cost={precision:'actual',amount:'0',currency:'USD',settlement_id:peer};
+          a!.billing=b!.billing='settled';
+        }
         analysis.can_review=canReview;
         if(record) analysis.items=[record];
         return {ok:true,analysis};
@@ -2204,7 +2221,7 @@ async function configureComparison() {
         }
         return {ok:true,progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
           items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?null:runtimeId,issue:null,
-            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
+            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':stopped?'cancelled':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
       }
       if(action.action==='save') {
         if(!pinned || action.presetId!==runtimeId) throw Error('missing preset');
@@ -2300,6 +2317,20 @@ async function configureComparison() {
   await until('restore open deployment comparison after directory reload',()=>textIncludes(run)
     && textIncludes('正在停止') && textIncludes('等待调度') && !!root.querySelector('details.comparison[open]'));
   if(reads.join()!==current.id+'/'+id || commands.join()!=='start,start,cancel') throw Error('deployment comparison replay');
+  const firstMetric=()=>root.querySelector('.comparison-grid .comparison-metrics')?.textContent;
+  await until('executing metrics before confirmation',()=>!!firstMetric()?.includes('2.345 秒 · 进行中'));
+  stopped=delayMetrics=true;
+  click('刷新执行状态');
+  await until('confirmed cancel with metrics outstanding',()=>textIncludes('已取消') && !!releaseMetrics);
+  if(firstMetric()?.includes('2.345 秒 · 进行中')) throw Error('cancelled candidate still shows active execution');
+  const overview=()=>root.querySelector('[aria-label="候选概览"]');
+  const totals=()=>overview()?.querySelector('[aria-label="已知费用小计"]')?.textContent??'';
+  if(totals().includes('CNY')) throw Error('included stale cost');
+  delayMetrics=false;
+  releaseMetrics!();
+  await until('terminal measurements',()=>!!firstMetric()?.includes('2.345 秒') && !firstMetric()?.includes('进行中'));
+  await until('cancelled cost and pending peer',()=>totals().includes('估算 0.00123 CNY') &&
+    overview()?.textContent?.includes('已结束 1 / 2')===true && overview()?.textContent?.includes('等待调度')===true);
   const showReuse=()=>root.querySelector<HTMLElement>('.comparison-reuse > summary')!.click();
   showReuse();
   await until('publish form',()=>!!button('发布预设'));
@@ -2352,6 +2383,21 @@ async function configureComparison() {
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
+  await until('mixed result costs',()=>totals().includes('已对账 0.5 CNY') && totals().includes('估算 0.00123 CNY')
+    && totals().includes('2 项费用未知') && !!overview()?.textContent?.includes('已结束 2 / 2'));
+  const rows=overview()!.querySelectorAll('tbody tr');
+  if(rows.length!==2 || !rows[1]?.textContent?.includes('执行失败') || !rows[1]?.textContent?.includes('0.5 CNY')
+    || !rows[0]?.textContent?.includes('2.345 秒')) throw Error('comparison row attribution');
+  rows[1]!.querySelector('button')!.click();
+  await until('focus failed candidate',()=>!!document.activeElement?.matches('.comparison-grid article') &&
+    !!document.activeElement.textContent?.includes(peer));
+  settled=true;
+  if(!overview()?.textContent?.includes('指标更新于')) throw Error('missing measurement time');
+  click('刷新费用与指标');
+  await until('exact cost by currency and precision',()=>totals().includes('已对账 9007199254740993.000000000001 CNY')
+    && !totals().includes('估算') && totals().includes('已对账 0 USD') && !totals().includes('费用未知'));
+  if(overview()!.scrollWidth>overview()!.clientWidth) throw Error('cost outside comparison panel');
+  settled=false;
   click('查看原始运行');
   await until('reader artifact controls',()=>!!button('预览') && !!button('保存文件'));
   click('保存文件');

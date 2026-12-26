@@ -2,7 +2,7 @@ import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ComparisonReuse } from './comparison-reuse';
-import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
+import { ComparisonOverview, Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
 import { CandidateResult } from './comparison-results';
 import type { Baseline } from './artifact-list';
 import type { ComparisonPresets, ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
@@ -260,7 +260,8 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   const [baseline,pin]=useState<Baseline>();
   const [progress,setProgress]=useState<ComparisonProgress>();
   const context={deploymentId,saved,errorMessage,denied};
-  const {analysis,history,savedReview}=useComparisonAnalysis(context,progress);
+  const grid=useRef<HTMLDivElement>(null);
+  const {analysis,measurements,updates,history,savedReview}=useComparisonAnalysis(context,progress);
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [refresh,setRefresh]=useState(0);
@@ -326,13 +327,16 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
       {progress.can_control && <button type="button" disabled={busy}
         onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
     </>}
-    {progress && progress.items.length>0 && <div className="comparison-grid">
+    {progress && progress.items.length>0 && !expanded &&
+      <ComparisonOverview saved={saved} items={progress.items} measurements={measurements}
+        names={stateNames} updates={updates} jump={i=>grid.current?.querySelectorAll<HTMLElement>(':scope > article')[i]?.focus()}/>}
+    {progress && progress.items.length>0 && <div ref={grid} className="comparison-grid">
       {progress.items.map((item,i)=><article key={item.root_id} tabIndex={-1} hidden={!!expanded && expanded!==item.root_id}
         className={expanded===item.root_id?'comparison-expanded':''}>
         <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
         <PendingLink run={item.run_id} state={item.state} attempt={item.attempt_id} label="查看候选待办"/>
         {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
-        {analysis?.metrics[i]?.run_id===item.run_id && <Measurements metric={analysis.metrics[i]!}/>}
+        {measurements[i] && <Measurements metric={measurements[i]}/>}
         {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}
         {item.run_id && <CandidateResult key={item.run_id} saved={saved} item={item} deploymentId={deploymentId}
           expanded={expanded===item.root_id} expand={()=>setExpanded(item.root_id)}

@@ -1,5 +1,5 @@
 import {useReportRemoved} from './report-removal';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Comparison,ComparisonAnalysis,ComparisonCost,ComparisonMeasurement,ComparisonProgress,
   ComparisonReviewDraft } from '@harniqo/client/runtime';
 
@@ -12,6 +12,69 @@ const time=(ms:number|null)=>ms===null?'未知':ms<1000?ms+' ms':(ms/1000).toFix
 function Cost({cost}:{cost:ComparisonCost}) {
   if(cost.precision==='unknown') return <>未知</>;
   return <>{cost.precision==='actual'?'已对账':'估算'} <bdi>{cost.amount} {cost.currency}</bdi></>;
+}
+
+type MeasurementsByCandidate=(ComparisonMeasurement|undefined)[];
+
+// ComparisonCost allows twelve fractional digits. Keep all of them, even
+// when the integer part already exceeds Number.MAX_SAFE_INTEGER.
+function Subtotals({measurements}:{measurements:MeasurementsByCandidate}) {
+  const totals=new Map<string,bigint>();
+  let unknown=0,missing=0,unassigned=0;
+  for(const metric of measurements) {
+    if(!metric) {missing++;continue;}
+    if(!metric.run_id) {unassigned++;continue;}
+    for(const cost of [metric.model_cost,metric.environment_cost]) {
+      if(cost.precision==='unknown') {unknown++;continue;}
+      const key=cost.precision+'/'+cost.currency;
+      const [whole,part='']=cost.amount.split('.');
+      const units=BigInt(whole+part.padEnd(12,'0'));
+      totals.set(key,(totals.get(key)??0n)+units);
+    }
+  }
+  return <div className="comparison-subtotals" aria-label="已知费用小计">
+    <strong>模型与环境费用小计</strong>
+    {[...totals].map(([key,units])=>{
+      const [precision,currency]=key.split('/');
+      const digits=units.toString().padStart(13,'0');
+      const amount=(digits.slice(0,-12)+'.'+digits.slice(-12)).replace(/\.?0+$/,'');
+      return <span key={key}>{precision==='actual'?'已对账':'估算'} <bdi>{amount} {currency}</bdi></span>;
+    })}
+    {unknown>0 && <span>{unknown} 项费用未知，未计入</span>}
+    {unassigned>0 && <span>{unassigned} 个候选未分配运行</span>}
+    {missing>0 && <span>{missing} 个候选暂无最新指标，未计入</span>}
+  </div>;
+}
+
+export function ComparisonOverview({saved,items,measurements,names,jump,updates}:{
+  saved:Comparison;items:Item[];measurements:MeasurementsByCandidate;
+  names:Record<Item['state'],string>;jump:(i:number)=>void;updates:ReactNode;
+}) {
+  return <section aria-label="候选概览" className="comparison-overview">
+    <div className="comparison-heading">
+      <h4>已结束 {items.filter(terminal).length} / {items.length}</h4>
+      {updates}
+    </div>
+    <div className="comparison-scroll" tabIndex={0} aria-label="候选指标表">
+      <table>
+        <thead><tr><th scope="col">候选</th><th scope="col">状态</th><th scope="col">执行耗时</th>
+          <th scope="col">模型费用</th><th scope="col">环境费用</th></tr></thead>
+        <tbody>{items.map((item,i)=>{
+          const candidate=saved.plan.candidates[i]!;
+          const metric=measurements[i];
+          return <tr key={item.root_id}>
+            <th scope="row"><button type="button" onClick={()=>jump(i)} aria-label={'查看候选 '+(i+1)+' '+candidate.name}>
+              {i+1}. <bdi>{candidate.name}</bdi></button><small><bdi>{candidate.harness} · 计划 {candidate.model}</bdi></small></th>
+            <td>{names[item.state]}</td>
+            {!item.run_id?<td colSpan={3}>未分配运行</td>:metric?<><td>{time(metric.execution_ms)}</td>
+              <td><Cost cost={metric.model_cost}/></td><td><Cost cost={metric.environment_cost}/></td></>
+              :<td colSpan={3}>暂无最新指标</td>}
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <Subtotals measurements={measurements}/>
+  </section>;
 }
 
 export function Measurements({metric:m}:{metric:ComparisonMeasurement}) {
@@ -36,18 +99,28 @@ export function Measurements({metric:m}:{metric:ComparisonMeasurement}) {
 }
 
 export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:Context,progress?:ComparisonProgress) {
-  const [loaded,setAnalysis]=useState<ComparisonAnalysis>();
+  const [loaded,setAnalysis]=useState<{analysis:ComparisonAnalysis;items:Item[]}>();
   const removed=useReportRemoved('comparison',saved.id);
-  const analysis=removed?undefined:loaded;
+  const analysis=removed?undefined:loaded?.analysis;
+  // The progress and measurement endpoints can finish in either order.
+  // Keep unaffected peers visible while a changed candidate catches up.
+  const measurements=progress?.items.map((item,i)=>{
+    const metric=analysis?.metrics[i];
+    if(!metric || metric.root_id!==item.root_id || metric.run_id!==item.run_id ||
+      metric.attempt_id!==item.attempt_id || loaded?.items[i]?.state!==item.state ||
+      (terminal(item) && metric.active_phase!==null)) return undefined;
+    return metric;
+  })??[];
   const [issue,setIssue]=useState('');
   const [cursor,setCursor]=useState<string|null>(null);
   const [version,refresh]=useState(0);
   const {id}=saved;
-  const signature=progress?.items.map(i=>[i.root_id,i.run_id,i.state].join('/')).join(',');
+  const signature=progress?.items.map(i=>[i.root_id,i.run_id,i.attempt_id,i.state].join('/')).join(',');
   const active=progress?.items.some(item=>!terminal(item));
   const reload=(next:string|null)=>{setCursor(next);refresh(v=>v+1);};
   useEffect(()=>{
-    if(!signature||removed) return;
+    if(!signature||removed||!progress) return;
+    const items=progress.items;
     let live=true,timer:number|undefined,loading=false;
     async function read(){
       if(loading||!live) return;
@@ -72,7 +145,7 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
           setIssue(errorMessage(res.error));
           again=true;
         } else if('analysis' in res) {
-          setAnalysis(res.analysis);
+          setAnalysis({analysis:res.analysis,items});
           setIssue('');
         }
       } catch { if(live) {setIssue('指标读取中断。');again=true;} }
@@ -108,7 +181,12 @@ export function useComparisonAnalysis({saved,deploymentId,errorMessage,denied}:C
     </>}
     <button type="button" onClick={()=>reload(null)}>刷新指标与最新记录</button>
   </section>;
-  return {analysis,history,savedReview:()=>reload(null)};
+  const notice=removed?'比较报告已清理。':issue+(issue && analysis?' 已显示的指标和记录可能过期。':'');
+  const updates=<>{analysis && <small>指标更新于 {new Date(analysis.measured_at).toLocaleString()}</small>}
+    {!removed && <button type="button" onClick={()=>reload(cursor)}>刷新费用与指标</button>}
+    {notice && <span role="status">{notice}</span>}
+  </>;
+  return {analysis,measurements,updates,history,savedReview:()=>reload(null)};
 }
 
 export function ReviewEditor({saved,deploymentId,errorMessage,item,savedReview}:Context & {item:Item;savedReview:()=>void}) {
