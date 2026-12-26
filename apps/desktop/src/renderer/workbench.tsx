@@ -4,7 +4,7 @@ import type { DesktopVersionRequirement, ListedDeployment } from '../shared/inte
 import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
 import { ComparisonPanel, ComparisonHistory, ComparisonNavigation } from './comparisons';
 import {TaskDisposition} from './task-disposition';
@@ -377,6 +377,20 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     if (selected !== deploymentId) void changeDeployment(selected);
   }, [catalog]);
 
+  // Compare each new page once with the latest stream state. A stalled
+  // reader can miss a question or approval as well as the final reply.
+  const reconcileHistory = useEffectEvent((runs: HarnessRunHistoryItem[]) => {
+    const outstanding = runs.find(item => !isTerminal(item.state));
+    if (outstanding && outstanding.id !== trackedRun?.id) {
+      setTrackedRun(outstanding);
+    } else if (trackedRun && activeRun) {
+      const latest = runs.find(item => item.id === trackedRun.id && item.sessionId === trackedRun.sessionId);
+      const observed = active.detail?.run?.state ?? trackedRun.state;
+      if (latest && (latest.state !== observed || active.detail?.issue)) setTrackedRun({ ...latest });
+    }
+    setSelection(previous => previous ?? outstanding ?? runs.find(item => item.sessionId === deployment?.sessionId));
+  });
+
   useEffect(() => {
     if (!deploymentId || !deployment) return;
     let current = true;
@@ -389,24 +403,13 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         return;
       }
       setHistory({ status: 'loaded', runs: page.runs, nextCursor: page.nextCursor });
-      const outstanding = page.runs.find(item => !isTerminal(item.state));
-      if (outstanding) setTrackedRun(previous => previous?.id === outstanding.id ? previous : outstanding);
-      setSelection(previous => previous ?? outstanding ?? page.runs.find(item => item.sessionId === deployment?.sessionId));
+      reconcileHistory(page.runs);
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
   }, [deploymentId, deployment?.sessionId, historyAttempt]);
-
-  // A history refresh can observe completion before a stalled event reader.
-  // Reopen that run once, keeping submission locked until its detail arrives.
-  useEffect(() => {
-    if (history.status !== 'loaded' || !trackedRun || !activeRun || isTerminal(trackedRun.state)) return;
-    const ended = history.runs.find(item => item.id === trackedRun.id
-      && item.sessionId === trackedRun.sessionId && isTerminal(item.state));
-    if (ended) setTrackedRun(ended);
-  }, [history, trackedRun, activeRun]);
 
   async function changeDeployment(id: string, nextProject = project) {
     if ((id === deploymentId && nextProject === project) || fileBusy || switching || submitting) return;

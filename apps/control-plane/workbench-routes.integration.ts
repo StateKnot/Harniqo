@@ -703,6 +703,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+      {history:{runId:string;attemptId:string} & ({state:'waiting_input';question:string} |
+        {state:'waiting_approval'} | {state:'succeeded';reply:string;nativeRunId:string;nativeSessionId:string})} |
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
       {pauseExperiment:{project:string;id:string;runId:string}} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
@@ -718,6 +720,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         || ('datasetCheck' in phase && phase.datasetCheck.reader)
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
+        : 'history' in phase
+        ? {certPath,bearer:await jwt('authorized'),sessionId,prompt:submission.prompt,...phase}
         : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase || 'datasetCheck' in phase || 'pauseExperiment' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
       const [code] = await once(child, 'close');
@@ -1055,6 +1059,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       server = undefined;
       await startApi();
       assert.deepEqual((await getQuestions(bearer))[0],current);
+      if (desktopRecovery) await desktopPhase({history:{state:'waiting_input',runId:receipt.run_id,
+        attemptId:q.attempt_id,question:q.id}});
       assert.equal(current.takeover,false);
       assert.deepEqual(await getQuestions(otherPrincipal),[]);
       assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),
@@ -1148,7 +1154,10 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       try { assert.deepEqual(await resumed.event(),last); }
       finally { await resumed.close(); }
       assert.deepEqual(await pollApproval(), firstApproval);
-      if (desktopRecovery) await desktopApproval(firstApproval,'inspect');
+      if (desktopRecovery) {
+        await desktopPhase({history:{state:'waiting_approval',runId:receipt.run_id,attemptId:q.attempt_id}});
+        await desktopApproval(firstApproval,'inspect');
+      }
       assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });
       assert.equal(firstApproval.run_id, receipt.run_id);
       assert.deepEqual(await (await http(taskUrl,otherPrincipal)).json(),{items:[],unread_count:0,alerts:[
@@ -1623,6 +1632,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.deepEqual(await tail.json(), { run_id: receipt.run_id, events: [], next_after: outputSnapshot.last_seq, has_more: false });
     assert.equal((await http(expiredPath, otherPrincipal)).status, 404, 'retention metadata must not disclose another principal Run');
     if (desktopRecovery) {
+      // A clean profile with no submission ticket must recover even after pruning.
+      await desktopPhase({history:{state:'succeeded',runId:receipt.run_id,attemptId:attempt_id,
+        reply:fixtureReply,nativeRunId:native_run_id,nativeSessionId:native_session_id}});
       await desktopPhase({expected: {id: receipt.run_id, reply: fixtureReply}});
       assert.equal(starts, 1);
       console.log(JSON.stringify({scope:'desktop receipt recovery',processes:2,readOnly:true,pruned:true,starts}));

@@ -839,7 +839,7 @@ async function retainedActivity() {
 }
 
 async function longHistory() {
-  const runs = Array.from({length: 161}, (_, index) => ({
+  const runs:import('../../src/shared/interface').HarnessRunHistoryItem[] = Array.from({length: 161}, (_, index) => ({
     sessionId: index ? priorSessionId : sessionId, id: crypto.randomUUID(), acceptedAt: new Date(1700000000000 - index * 1000).toISOString(),
     state: index ? 'succeeded' as const : 'running' as const, promptPreview: '历史指令-' + index,
   }));
@@ -847,6 +847,7 @@ async function longHistory() {
   let live = 0, revoked = false, lost = false, failPage = -1;
   let recoveredReads = 0, submissions = 0;
   let liveReader: string | undefined;
+  const waitingReaders=new Set<string>();
   const closedReaders = new Set<string>();
   let finishRead: (() => void) | undefined;
   const stalled = new Promise<void>(resolve => { finishRead = resolve; });
@@ -873,6 +874,11 @@ async function longHistory() {
       if (item.state === 'running' && live++) {
         liveReader = reader;
         return new Promise(() => {});
+      }
+      if (item.state==='waiting_input'||item.state==='waiting_approval') {
+        if (waitingReaders.has(reader)) return new Promise(() => {});
+        waitingReaders.add(reader);
+        liveReader=reader;
       }
       if (item === runs[0] && item.state === 'succeeded') {
         recoveredReads++;
@@ -959,6 +965,19 @@ async function longHistory() {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,draft);
   input.dispatchEvent(new Event('input',{bubbles:true}));
   await until('draft waits for current run', () => input.value === draft && !enabled('下发指令'));
+  for (const state of ['waiting_input','waiting_approval'] as const) {
+    const oldReader=liveReader!;
+    runs[0]={...runs[0]!,state};
+    click('刷新历史');
+    await until('stalled reader recovers '+state+' and exposes the pending action',()=>
+      closedReaders.has(oldReader)&&root.querySelector('.workbench-run')?.getAttribute('data-run-state')===state
+      && textIncludes('查看本次待办'));
+    if (input.value!==draft||enabled('下发指令')) throw Error('waiting lost the draft or enabled a second command');
+    const oldList=list();
+    click('刷新历史');
+    await until('unchanged pending state reuses its reader',()=>!!row(0)&&list()!==oldList);
+  }
+  if(waitingReaders.size!==2) throw Error('duplicate pending readers');
   runs[0] = {...runs[0]!, state:'succeeded'};
   click('刷新历史');
   await until('terminal history replaces stalled reader', () => recoveredReads === 1 && !!liveReader && closedReaders.has(liveReader));

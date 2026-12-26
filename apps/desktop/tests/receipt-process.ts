@@ -75,10 +75,66 @@ async function checkFixedExperiment(origin:string,bearer:string,
 async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
+  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history,
     approval, rerun, cancellation, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (history) {
+    // New process, fresh bearer, no local profile or command key. All run
+    // identifiers used by the client must come from server-side discovery.
+    assert.equal(dir, undefined);
+    const writes:string[]=[];
+    const transport:typeof fetch=async(url,init)=>{
+      const path=new URL(String(url)).pathname;
+      if ((init?.method??'GET')!=='GET' && path!=='/v1/handshakes') {
+        writes.push(path);
+        throw new Error('unexpected mutation during history recovery');
+      }
+      return fetch(url,init);
+    };
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const catalog=await client.list();
+      assert.ok(catalog.ok,catalog.ok?'':catalog.error);
+      const target=catalog.deployments.find(d=>d.sessionId===sessionId);
+      assert.ok(target);
+      assert.equal(target.pendingTicket,undefined);
+      const page=await client.history(target.id,undefined,target.sessionId);
+      assert.ok(page.ok,page.ok?'':page.error);
+      const item=page.runs.find(r=>r.id===history.runId);
+      assert.ok(item);
+      assert.equal(item.sessionId,sessionId);
+      assert.equal(item.state,history.state);
+      const snapshot=await client.follow(item.id,randomUUID());
+      assert.ok(snapshot.ok,snapshot.ok?'':snapshot.error);
+      const {run}=snapshot;
+      assert.equal(run.id,item.id);
+      assert.equal(run.state,item.state);
+      assert.equal(run.prompt,prompt);
+      assert.equal(run.identity?.sessionId,sessionId);
+      assert.equal(run.identity?.attemptId,history.attemptId);
+      if (history.state==='waiting_input') {
+        const inbox=await client.listQuestions(undefined);
+        assert.ok(inbox.ok,inbox.ok?'':inbox.error);
+        assert.ok(inbox.items.some(q=>q.id===history.question&&q.runId===item.id&&
+          q.attemptId===history.attemptId&&q.delivery==='waiting'&&!q.takeover));
+      } else if (history.state==='waiting_approval') {
+        // Submitter sees the wait but only the independently authorized approver can act.
+        const inbox=await client.listApprovals(undefined);
+        assert.ok(inbox.ok,inbox.ok?'':inbox.error);
+        assert.equal(inbox.items.length,0);
+      } else {
+        assert.equal(run.state,'succeeded');
+        assert.equal(run.reply,history.reply);
+        assert.equal(run.identity?.nativeRunId,history.nativeRunId);
+        assert.equal(run.identity?.native?.sessionId,history.nativeSessionId);
+      }
+    } finally { client.close(); }
+    assert.deepEqual(writes,[]);
+    console.log(JSON.stringify({scope:'M2-06 fresh desktop history',state:history.state,mutations:0}));
+    return;
+  }
   if (pauseExperiment) {
     const {project:projectId,id,runId}=pauseExperiment;
     const calls:string[]=[];
