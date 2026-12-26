@@ -75,9 +75,58 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, comparison, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (comparisonRerun) {
+    const {id,expectedId}=comparisonRerun;
+    let posts=0,lookups=0;
+    const transport:typeof fetch=async(url,init)=>{
+      const path=new URL(String(url)).pathname;
+      if(path.endsWith('/rerun-receipt')) {
+        assert.equal(init?.method??'GET','GET');
+        lookups++;
+      }
+      if(!path.endsWith('/comparisons') || init?.method!=='POST') return fetch(url,init);
+      posts++;
+      assert.equal(expectedId,null);
+      const response=await fetch(url,init);
+      assert.equal(response.status,200,await response.clone().text());
+      await response.arrayBuffer();
+      throw new Error('lost committed comparison response');
+    };
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'},undefined,undefined,
+      {dir,origin,issuer,clientId,subject:'authorized'});
+    try {
+      const directory=await client.comparison('',{action:'directory',cursor:null});
+      assert.ok(directory.ok && 'directory' in directory && directory.directory.items.some(row=>row.id===id));
+      const source=await client.comparison('',{action:'read',id});
+      assert.ok(source.ok && 'comparison' in source && source.comparison.origin?.kind==='preset');
+      const status=await client.comparison('',{action:'progress',id});
+      assert.ok(status.ok && 'progress' in status && status.progress.can_control);
+      const plan=source.comparison.plan;
+      if(!expectedId) {
+        assert.equal(status.rerunTicket,undefined);
+        const result=await client.comparison('',{action:'derive',kind:'rerun',id,digest:plan.snapshot_sha256,key:randomUUID()});
+        assert.deepEqual(result,{ok:false,error:'business_unavailable'});
+        assert.equal(posts,1);
+        assert.equal(lookups,0);
+      } else {
+        assert.ok(status.rerunTicket);
+        const result=await client.comparison('',{action:'rerunLookup',id,ticket:status.rerunTicket});
+        assert.ok(result.ok && 'comparison' in result);
+        assert.equal(result.comparison.id,expectedId);
+        assert.deepEqual(result.comparison.plan,plan);
+        const next=await client.comparison('',{action:'progress',id:expectedId});
+        assert.ok(next.ok && 'progress' in next && next.progress.items.length===plan.candidates.length);
+        assert.equal(posts,0);
+        assert.equal(lookups,1);
+      }
+      console.log(JSON.stringify({scope:'M5-05 desktop process',phase:expectedId?'recover':'submit',posts,lookups}));
+    } finally {client.close();}
+    return;
+  }
   if (fixedExperiment) return checkFixedExperiment(origin,bearer,fixedExperiment);
   if (rerun) {
     const {runId,revision,key}=rerun;

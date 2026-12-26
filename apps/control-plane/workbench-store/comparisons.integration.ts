@@ -373,9 +373,11 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=2,run_limit=run_limit+8 WHERE project_id=$1',[project]);
     await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=greatest(concurrent_limit,2),run_limit=run_limit+8 WHERE organization_id=$1',[organizationId]);
     assert.equal((await http(reportPath,other)).status,403);
-    const launch=async(concurrency:number)=>{
+    const launch=async(concurrency:number,usePreset=false)=>{
       const plan=await send({...draft,mode:'configuration',concurrency,input_snapshot_id:null},200);
-      const fresh=await (await create(plan)).json() as Comparison;
+      const response=usePreset?await http(path,bearer,{...fromPreset,draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},randomUUID()):await create(plan);
+      assert.equal(response.status,200,await response.clone().text());
+      const fresh=await response.json() as Comparison;
       execution=path+'/'+fresh.id+'/execution';
       const body={...start,snapshot_sha256:plan.snapshot_sha256};
       assert.equal((await http(execution,bearer,body,randomUUID())).status,200);
@@ -389,7 +391,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=$2,admitted_runs=$3 WHERE organization_id=$1',
       [organizationId,orgPolicy.concurrent_limit,orgPolicy.admitted_runs]);
     for(const provisionOne of provision.values()) await provisionOne();
-    await launch(2);
+    await launch(2,true);
     const left=await wait(0);
     // The two independent comparison roots share the upstream pool set by
     // verifyExperiments. A database-side refusal must also roll back the
@@ -414,14 +416,42 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     await finish(right.run_id);
     await provision.get(second.sid)!();
     const prior=await (await http(execution.replace('/execution',''),bearer)).json() as Comparison;
+    assert.deepEqual(prior.origin,fromPreset.origin);
+    const v3=await publish({...pin,previous_id:v2.id},randomUUID());
+    assert.equal(v3.version,3);
+    const oldResults=await status();
     const rerun={draft:prior.plan.draft,snapshot_sha256:prior.plan.snapshot_sha256,
       origin:{kind:'rerun',comparison_id:prior.id,snapshot_sha256:prior.plan.snapshot_sha256}};
-    const rerunKey=randomUUID();
+    let rerunKey:string=randomUUID();
+    if(env.desktopComparisonRerun) {
+      const children=()=>db.query<{id:string;request_key:string}>(`SELECT id,request_key FROM harniqo.comparisons
+        WHERE project_id=$1 AND origin->>'kind'='rerun' AND origin->>'comparison_id'=$2`,[project,prior.id]);
+      await env.desktopComparisonRerun(prior.id,null);
+      const created=await children();
+      assert.equal(created.rowCount,1);
+      const child=created.rows[0]!;
+      await env.desktopComparisonRerun(prior.id,child.id);
+      assert.deepEqual((await children()).rows,created.rows);
+      rerunKey=child.request_key;
+    }
     const repeat=await http(path,bearer,rerun,rerunKey);
     assert.equal(repeat.status,200,await repeat.clone().text());
     const fresh=await repeat.json() as Comparison;
     assert.deepEqual(fresh.origin,rerun.origin);
     assert.notEqual(fresh.id,prior.id);
+    const receiptPath=path+'/'+prior.id+'/rerun-receipt';
+    const receipt=await http(receiptPath,bearer,undefined,rerunKey);
+    assert.equal(receipt.status,200,await receipt.clone().text());
+    assert.equal(receipt.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await receipt.json(),fresh);
+    assert.deepEqual(fresh.plan,prior.plan);
+    assert.equal((await http(receiptPath,other,undefined,rerunKey)).status,403);
+    assert.equal((await http(receiptPath,bearer)).status,400);
+    assert.equal((await http(receiptPath,bearer,undefined,randomUUID())).status,404);
+    assert.equal((await http(path+'/'+saved.id+'/rerun-receipt',bearer,undefined,rerunKey)).status,404);
+    assert.equal((await http(receiptPath,bearer,undefined,cloneKey)).status,404);
+    assert.deepEqual(await (await http(path+'/'+prior.id,bearer)).json(),prior);
+    assert.deepEqual(await status(),oldResults);
     assert.deepEqual(await (await http(path,bearer,rerun,rerunKey)).json(),fresh);
     assert.deepEqual(await (await http(path+'/'+fresh.id,bearer)).json(),fresh);
     assert.equal((await status()).items[1]!.run_id,right.run_id);
@@ -430,6 +460,9 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     const surviving=await wait(1);
     assert.ok(surviving.run_id && surviving.run_id!==right.run_id && surviving.session_id!==right.session_id);
     await finish(surviving.run_id);
+    assert.deepEqual(await (await http(path+'/'+prior.id+'/execution',bearer)).json(),oldResults);
+    console.info(JSON.stringify({scope:'M5-05 rerun receipt',pinned:1,current:3,newRun:true,newWorkspace:true,
+      originalUnchanged:true,readOnlyLookup:true,sameKeyReplay:true,wrongSource:404,unauthorized:403}));
     await provision.get(source.target.sid)!();
     const single=await launch(1);
     const active=await wait(0);

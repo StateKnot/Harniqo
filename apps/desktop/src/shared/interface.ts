@@ -87,7 +87,8 @@ export type ComparisonAction =
   | {action:'presets';id?:string;cursor:string|null}
   | {action:'publish';id:string;rootId:string;name:string;previousId:string|null;key:string}
   | {action:'copyPreview';id:string;prompt:string;concurrency:number}
-  | {action:'derive';id:string;kind:'copy'|'rerun';digest:string;key:string}
+  | {action:'derive';id:string;kind:'copy'|'rerun';digest:string;key:string;ticket?:string}
+  | {action:'rerunLookup';id:string;ticket:string}
   | {action:'export';id:string}
   | {action:'analysis';id:string;cursor:string|null}
   | {action:'review';id:string;body:import('@harniqo/client/runtime').ComparisonReviewDraft;key:string}
@@ -107,7 +108,8 @@ export type ComparisonResult =
   | {receipt:import('@harniqo/client/runtime').ComparisonReview}
   | {directory:import('@harniqo/client/runtime').ComparisonDirectory}
   | {detail:import('@harniqo/client/runtime').ComparisonRun}
-  | {progress:import('@harniqo/client/runtime').ComparisonProgress}
+  | {progress:import('@harniqo/client/runtime').ComparisonProgress;rerunTicket?:string;rerunUnavailable?:true}
+  | {rerunMissing:true}
   | {plan:import('@harniqo/client/runtime').ComparisonPlan}
   | {comparison:import('@harniqo/client/runtime').Comparison}
   | {page:import('@harniqo/client/runtime').ComparisonPage};

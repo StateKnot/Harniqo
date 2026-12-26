@@ -7,6 +7,7 @@ import { registerFixture } from '../workbench-store/runtime-catalog.integration.
 export type DedicatedEnvironment={
   desktopRerunExperiment?:(project:string,id:string,blocked:boolean)=>Promise<void>;
   desktopExperiment?:(project:string,id:string,runId:string,attemptId:string)=>Promise<void>;
+  desktopComparisonRerun?:(id:string,expectedId:string|null)=>Promise<void>;
   desktopComparison?:(project:string,id:string)=>Promise<void>;
   organizationId:string;principalId:string;epoch:string;ownerUrl:URL;temp:string;certPath:string;keyPath:string;
   workerDatabase:string;bearer:string;other:string;http:(path:string,token?:string,body?:unknown,key?:string)=>Promise<Response>;

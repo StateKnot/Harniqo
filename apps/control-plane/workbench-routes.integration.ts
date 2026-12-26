@@ -705,6 +705,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
       {experiment:{project:string;id:string;runId:string;attemptId:string;output:string;trace:string}} |
+      {comparisonRerun:{id:string;expectedId:string|null}} |
       {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
@@ -714,7 +715,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       });
       child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
-        : {dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
+        : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
       const [code] = await once(child, 'close');
       assert.equal(code, 0, 'desktop receipt process failed');
@@ -1785,6 +1786,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string)=>
           desktopPhase({experiment:{project,id,runId,attemptId,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
           desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
+          desktopComparisonRerun:(id:string,expectedId:string|null)=>desktopPhase({comparisonRerun:{id,expectedId}}),
           desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
         bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);

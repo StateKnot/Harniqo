@@ -259,6 +259,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   const [expanded,setExpanded]=useState<string>();
   const [baseline,pin]=useState<Baseline>();
   const [progress,setProgress]=useState<ComparisonProgress>();
+  const [recovery,setRecovery]=useState<string|false>();
   const context={deploymentId,saved,errorMessage,denied};
   const grid=useRef<HTMLDivElement>(null);
   const {analysis,measurements,updates,history,savedReview}=useComparisonAnalysis(context,progress);
@@ -294,6 +295,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
         }
         setIssue(errorMessage(result.error));
       } else if('progress' in result) {
+        setRecovery(result.rerunUnavailable?false:result.rerunTicket);
         setProgress(result.progress);
         setIssue('');
       }
@@ -317,7 +319,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   },[progress,busy,refresh,issue]);
 
   return <section aria-label="候选执行" className="comparison-execution">
-    <ComparisonReuse {...context} progress={progress} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
+    <ComparisonReuse {...context} progress={progress} recovery={recovery} refresh={()=>void request()} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
     <h3>候选执行</h3>
     {expanded && <button type="button" onClick={()=>setExpanded(undefined)}>返回并排对比</button>}
     {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}

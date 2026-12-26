@@ -13,7 +13,20 @@ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 export function submissionCursor(owner:CursorOwner,api:string,site:string,target:Target) {
   const binding=createHash('sha256').update(JSON.stringify([owner.origin,api,owner.issuer,owner.clientId,
     owner.subject,site,target.organization_id,target.project_id,target.id])).digest('hex');
-  const file=join(owner.dir,'submission-'+binding+'.json');
+  return boundCursor(owner.dir,binding,target.session_id,target.deployment_revision_id);
+}
+
+export function comparisonRerunCursor(owner:CursorOwner,api:string,site:string,source:{
+  id:string;plan:{organization_id:string;project_id:string;platform_epoch:string;snapshot_sha256:string};
+}) {
+  const {id,plan}=source;
+  const binding=createHash('sha256').update(JSON.stringify(['comparison-rerun',owner.origin,api,owner.issuer,
+    owner.clientId,owner.subject,site,plan.organization_id,plan.project_id,id,plan.snapshot_sha256])).digest('hex');
+  return boundCursor(owner.dir,binding,id,plan.platform_epoch);
+}
+
+function boundCursor(dir:string,binding:string,session:string,revision:string) {
+  const file=join(dir,'submission-'+binding+'.json');
   const unavailable=()=>new WorkbenchError('submission_storage_unavailable');
   function read():Cursor|undefined {
     let fd:number|undefined;
@@ -36,7 +49,7 @@ export function submissionCursor(owner:CursorOwner,api:string,site:string,target
 
   function reserve(key:string) {
     if (!uuid.test(key)) throw new WorkbenchError('invalid_workbench_input');
-    const cursor={binding,key,ticket:randomUUID(),session:target.session_id,revision:target.deployment_revision_id};
+    const cursor={binding,key,ticket:randomUUID(),session,revision};
     const tmp=file+'.'+cursor.ticket;
     try {
       writeFileSync(tmp,JSON.stringify(cursor),{flag:'wx',mode:0o600,flush:true});

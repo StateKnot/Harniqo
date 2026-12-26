@@ -2097,6 +2097,8 @@ async function configureComparison() {
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
+  const rerunTicket=crypto.randomUUID();
+  let rerunPosts=0,rerunReads=0;
   let pinned=false,shortfall=true,denyFirstStart=true;
   let stopped=false,delayMetrics=false;
   let settled=false;
@@ -2137,9 +2139,20 @@ async function configureComparison() {
       if(action.action==='export') return invalidSummary
         ? {ok:false,error:'invalid_workbench_response'} : {ok:true,exported:true};
       if(action.action==='copyPreview') return {ok:true,plan};
+      if(action.action==='rerunLookup') {
+        if(action.id!==id || action.ticket!==rerunTicket) throw Error('wrong recovery identity');
+        if(++rerunReads===1) return {ok:true,rerunMissing:true};
+        return {ok:true,comparison:{id:rerunId,plan,created_at:new Date().toISOString(),
+          origin:{kind:'rerun',comparison_id:id,snapshot_sha256:plan.snapshot_sha256}}};
+      }
       if(action.action==='derive') {
+        if(action.kind==='rerun'){
+          if(action.digest!==plan.snapshot_sha256 || action.id!==id) throw Error('wrong rerun source');
+          rerunPosts++;
+          return {ok:false,error:'business_unavailable'};
+        }
         if(action.digest!==plan.snapshot_sha256 || action.id!==(action.kind==='copy'?rerunId:id)) throw Error('derive wrong source');
-        return {ok:true,comparison:{plan,id:action.kind==='rerun'?rerunId:copyId,created_at:new Date().toISOString(),
+        return {ok:true,comparison:{plan,id:copyId,created_at:new Date().toISOString(),
           origin:{kind:action.kind,comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256}}};
       }
       if(action.action==='analysis') {
@@ -2219,7 +2232,8 @@ async function configureComparison() {
           else if(body.root_id===current.sessionId) cancelled=true;
           else throw Error('wrong candidate');
         }
-        return {ok:true,progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
+        return {ok:true,...(rerunPosts && action.id===id?{rerunTicket}:{}),
+          progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
           items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?null:runtimeId,issue:null,
             session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':stopped?'cancelled':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
       }
@@ -2342,7 +2356,13 @@ async function configureComparison() {
   root.querySelector<HTMLInputElement>('.comparison-reuse input[type=checkbox]')!.click();
   await until('confirmed',()=>button('新建并重跑')?.disabled===false);
   click('新建并重跑');
+  await until('rerun outcome unknown',()=>!!button('查询重跑回执') && !button('新建并重跑'));
+  click('查询重跑回执');
+  await until('in-flight rerun needs deliberate retry',()=>!!button('沿用原请求重试')?.disabled);
+  if(rerunPosts!==1 || !textIncludes('仍可能在处理')) throw Error('premature retry');
+  click('查询重跑回执');
   await until('new execution',()=>textIncludes(rerunId) && textIncludes('已提交重跑'));
+  if(rerunReads!==2 || rerunPosts!==1 || button('查询重跑回执')) throw Error('duplicate rerun');
   showReuse();
   await until('copy controls',()=>!!button('预览副本'));
   click('预览副本');

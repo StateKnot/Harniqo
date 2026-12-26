@@ -239,6 +239,10 @@ Preview and save check the remaining project and organization Run allowances (`p
 GET `/{comparison_id}/execution` on the comparison collection returns `ComparisonProgress`. An empty list means the plan has never been started. Candidates remain in the original order. The root session identifies the candidate. The assigned session is an isolated workspace. A Run ID appears only after successful admission.
 
 POST to the same path with an idempotency key and `ComparisonCommand`. Send `action=start` and the reviewed snapshot digest to start once. Send `action=cancel` with that digest and the selected `root_id` to cancel one candidate. Both commands return current progress on replay. Reusing a key for another action fails. Only the creator with current submission rights may control the execution. Project readers can inspect progress. `stopping` and `reconciling` remain nonterminal.
+### Recover a comparison rerun
+
+Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/{comparison_id}/rerun-receipt` with the original `Idempotency-Key`. Use the source comparison ID. The lookup checks current membership and only returns the requesting author's committed rerun of that source. It never starts work. A `NOT_FOUND` response may also mean the original submission is in flight. Retry only after explicit confirmation, with the original key and unchanged snapshot. Changing the selected preset cannot redirect a recovery. Reopening a project or signing in again never automatically resubmits a comparison.
+
 ## 任务集导入与发布
 
 从 `GET /v1/workbench/evaluation-projects` 读取当前组织的可读项目和授权。以下路径均相对于 `/v1/organizations/{organization_id}/projects/{project_id}`。两个 POST 均需要 `Idempotency-Key`。预览和发布只对项目维护者开放。

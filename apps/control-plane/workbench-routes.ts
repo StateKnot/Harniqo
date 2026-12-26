@@ -14,7 +14,7 @@ import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDatas
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
 import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
-import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons } from './workbench-store/comparisons.ts';
+import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons, lookupComparisonRerun } from './workbench-store/comparisons.ts';
 import { comparisonExecution } from './workbench-store/comparison-dispatch.ts';
 import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
@@ -704,6 +704,10 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
       {body:request.body,key:idempotencyKey(request)});
     local?.compare();
     return sendContract(reply,'ComparisonProgress',progress);
+  });
+  server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId/rerun-receipt',async(request,reply)=>{
+    return sendContract(reply,'Comparison',await lookupComparisonRerun(db,scopeFor(principal(request),request.params),
+      identifier(request.params.comparisonId),idempotencyKey(request)));
   });
   server.get<{Params:RouteParams}>(projectRoute+'/comparisons/:comparisonId',async(request,reply)=>{
     return sendContract(reply,'Comparison',await readComparison(db,scopeFor(principal(request),request.params),identifier(request.params.comparisonId)));

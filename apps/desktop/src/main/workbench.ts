@@ -1,4 +1,4 @@
-import { submissionCursor, type CursorOwner } from './submission-cursor';
+import { comparisonRerunCursor, submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
 import { ComparisonExport } from './comparison-export';
 import { validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
@@ -892,7 +892,7 @@ export class DesktopWorkbench {
   private evaluationScopes=new Map<string,EvaluationProject>();
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
-  private openedComparisons=new Map<string,{saved:Comparison;summary:ComparisonExport;progress?:ComparisonProgress;canReview?:boolean;canPublish?:boolean;copy?:ComparisonPlan}>();
+  private openedComparisons=new Map<string,{saved:Comparison;summary:ComparisonExport;progress?:ComparisonProgress;missingTicket?:string;ackRerun?:()=>void;canReview?:boolean;canPublish?:boolean;copy?:ComparisonPlan}>();
   private comparisonPreview:ComparisonPlan|undefined;
   private comparisonPin:Extract<ComparisonOrigin,{kind:'preset'}>|undefined;
   private presetPage=new Map<string,ComparisonPreset[]>();
@@ -1101,7 +1101,7 @@ export class DesktopWorkbench {
       await response.body?.cancel();
       throw new WorkbenchError('admission_unavailable');
     }
-    if (response.status === 404 && path.endsWith('/run-submissions:lookup')) {
+    if (response.status === 404 && (path.endsWith('/run-submissions:lookup') || path.endsWith('/rerun-receipt'))) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('receipt_not_found');
       throw new WorkbenchError('business_unavailable');
@@ -1235,6 +1235,12 @@ export class DesktopWorkbench {
     if (!this.cursorOwner) return;
     if (!this.origin || !this.site) throw new WorkbenchError('platform_changed');
     return submissionCursor(this.cursorOwner, this.origin, this.site, target);
+  }
+
+  private rerunCursor(source:Comparison) {
+    if(!this.cursorOwner) return;
+    if(!this.origin || !this.site) throw new WorkbenchError('platform_changed');
+    return comparisonRerunCursor(this.cursorOwner,this.origin,this.site,source);
   }
 
   private recoveryStatus(target: Target) {
@@ -2795,7 +2801,7 @@ export class DesktopWorkbench {
         if(!request.id && target) this.presetPage.set(deploymentId,presets.items);
         return {presets};
       }
-      if(request.action==='publish'||request.action==='copyPreview'||request.action==='derive'||request.action==='export') {
+      if(request.action==='publish'||request.action==='copyPreview'||request.action==='derive'||request.action==='rerunLookup'||request.action==='export') {
         if(!opened || opened.saved.id!==request.id || !scoped(opened.saved.plan)) throw invalid();
         const {id,plan}=opened.saved;
         const source={comparison_id:id,snapshot_sha256:plan.snapshot_sha256};
@@ -2830,6 +2836,53 @@ export class DesktopWorkbench {
           opened.copy=copy;
           return {plan:copy};
         }
+        if(request.action==='rerunLookup'||(request.action==='derive' && request.kind==='rerun')) {
+          const lookup=request.action==='rerunLookup';
+          if(!opened.progress?.items.length || (!lookup && (!opened.progress.can_control || request.digest!==plan.snapshot_sha256
+            || plan.blockers.length || typeof request.key!=='string' || !idempotencyKey.test(request.key)))) throw invalid();
+          const cursor=this.rerunCursor(opened.saved);
+          const pending=cursor?.read();
+          if(pending?.ticket!==request.ticket || (lookup && !pending)) throw new WorkbenchError('submission_changed');
+          if(!lookup && pending && opened.missingTicket!==pending.ticket) throw new WorkbenchError('submission_pending');
+          delete opened.missingTicket;
+          const origin={kind:'rerun',...source};
+          const key=pending?.key??(cursor?randomUUID():request.key as string);
+          let comparison:unknown;
+          if(lookup) {
+            try {
+              comparison=await this.request(path+'/'+id+'/rerun-receipt',200,{headers:{'idempotency-key':key}});
+            } catch(error) {
+              if(!(error instanceof WorkbenchError) || error.message!=='receipt_not_found') throw error;
+              opened.missingTicket=pending!.ticket;
+              return {rerunMissing:true};
+            }
+          } else {
+            try {
+              comparison=await jsonResponse(await this.response(path,200,{method:'POST',headers:{
+                'content-type':'application/json','idempotency-key':key},
+                body:JSON.stringify({draft:plan.draft,snapshot_sha256:plan.snapshot_sha256,origin})},
+                undefined,8000,()=>{
+                  if(!pending) cursor?.reserve(key);
+                  else if(cursor?.read()?.ticket!==pending.ticket) throw new WorkbenchError('submission_changed');
+                }));
+            } catch(error) {
+              // Rejection of a retry says nothing about an earlier request
+              // still in flight. Keep its key until a receipt can be verified.
+              if(!pending && error instanceof WorkbenchError && ['comparison_changed','comparison_unconfigured','budget_exceeded',
+                'capability_unsupported','platform_draining','deployment_draining','invalid_workbench_input'].includes(error.message))
+                cursor?.release(key);
+              throw error;
+            }
+          }
+          if(!validComparison(comparison)||comparison.id===id||!isDeepStrictEqual(comparison.origin,origin)
+            ||!isDeepStrictEqual(comparison.plan,plan)) throw bad();
+          // A lost IPC response must not drop the last handle to a billable
+          // operation. Release it after the new view reads its own progress.
+          if(this.openedComparisons.get(deploymentId)!==opened) throw new WorkbenchError('submission_changed');
+          this.openedComparisons.set(deploymentId,{saved:comparison,summary:new ComparisonExport(),
+            ackRerun:()=>cursor?.release(key)});
+          return {comparison};
+        }
         const {key}=request;
         if(typeof key!=='string'||!idempotencyKey.test(key)) throw invalid();
         if(request.action==='publish') {
@@ -2846,10 +2899,8 @@ export class DesktopWorkbench {
           return {published};
         }
         const {kind}=request;
-        if(kind!=='copy'&&kind!=='rerun') throw invalid();
-        const desired=kind==='copy'?opened.copy:plan;
-        if(!desired || desired.blockers.length || request.digest!==desired.snapshot_sha256 ||
-          (kind==='rerun' && (!opened.progress?.can_control || !opened.progress.items.length))) throw invalid();
+        const desired=opened.copy;
+        if(kind!=='copy'||request.ticket!==undefined||!desired||desired.blockers.length||request.digest!==desired.snapshot_sha256) throw invalid();
         const origin={kind,...source};
         const comparison=await post('',{draft:desired.draft,snapshot_sha256:desired.snapshot_sha256,origin},key);
         if(!validComparison(comparison)||comparison.id===id||!isDeepStrictEqual(comparison.origin,origin)
@@ -2938,6 +2989,16 @@ export class DesktopWorkbench {
           if(new Set(ids).size!==ids.length) throw bad();
         }
         opened.progress=progress;
+        try {
+          if(progress.items.length && opened.ackRerun) {
+            opened.ackRerun();
+            delete opened.ackRerun;
+          }
+          const pending=this.rerunCursor(saved)?.read();
+          if(pending) return {progress,rerunTicket:pending.ticket};
+        } catch {
+          return {progress,rerunUnavailable:true};
+        }
         return {progress};
       }
       if(request.action==='list' && target) {

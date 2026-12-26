@@ -5,11 +5,12 @@ import type { ComparisonAction } from '../shared/interface';
 
 type Props={
   deploymentId:string;saved:Comparison;progress:ComparisonProgress|undefined;
+  recovery:string|false|undefined;refresh:()=>void;
   open:(next:Comparison)=>void;denied:()=>void;errorMessage:(code:string)=>string;
   renderPlan:(plan:ComparisonPlan)=>ReactNode;
 };
 
-export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMessage,renderPlan}:Props) {
+export function ComparisonReuse({deploymentId,saved,progress,recovery,refresh,open,denied,errorMessage,renderPlan}:Props) {
   const {id,plan}=saved;
   const [presets,setPresets]=useState<ComparisonPresets>();
   const [root,setRoot]=useState(plan.candidates[0]!.session_id);
@@ -19,6 +20,8 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
   const [limit,setLimit]=useState(plan.draft.concurrency);
   const [preview,setPreview]=useState<ComparisonPlan>();
   const [confirm,setConfirm]=useState(false);
+  const [missing,setMissing]=useState<string>();
+  const [retry,setRetry]=useState(false);
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [notice,setNotice]=useState('');
@@ -37,13 +40,20 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
     if(busy) return;
     setBusy(true);setIssue('');setNotice('');
     if(action.action==='copyPreview') setPreview(undefined);
+    const rerun=action.action==='derive' && action.kind==='rerun';
+    if(rerun || action.action==='rerunLookup') {
+      setConfirm(false);setMissing(undefined);setRetry(false);
+    }
     try {
       const result=await window.harniqo.comparison(deploymentId,action);
       if(!result.ok) {
         if(result.error==='sign_in_required' || (result.error==='access_denied' && (action.action==='export'||action.action==='presets'))) {
           denied();return;
         }
-        if(action.action==='export' && result.error==='invalid_workbench_response') {
+        if(rerun || action.action==='rerunLookup') refresh();
+        if(action.action==='rerunLookup') {
+          setIssue('未能核实上次重跑，请稍后再次查询。没有提交新的执行。');
+        } else if(action.action==='export' && result.error==='invalid_workbench_response') {
           setIssue('无法核对对比摘要，未保存文件。请重新打开这条对比记录，核对候选结果后再导出。');
         } else if(result.error==='comparison_changed') {
           setIssue(action.action==='publish'?'预设版本冲突。刷新后选择当前版本再发布。':'原配置、输入或预算已变化，请重新预览副本。');
@@ -51,6 +61,8 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
         } else if(result.error==='history_not_found' && action.action==='copyPreview') {
           setIssue('未找到可复用的个人部署或附件。可在单任务对比中使用项目预设并自行提供输入。');
         } else setIssue(errorMessage(result.error));
+      } else if('rerunMissing' in result && action.action==='rerunLookup') {
+        setMissing(action.ticket);
       } else if('presets' in result) {
         setPresets(result.presets);setPrevious('');
       } else if('published' in result) {
@@ -61,15 +73,37 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
       } else if('plan' in result) setPreview(result.plan);
       else if('comparison' in result) open(result.comparison);
       else if('exported' in result) setNotice(result.exported?'已保存对比结果摘要。':'已取消导出。');
-    } catch {setIssue('未收到回执，请保持内容不变后重试。');}
+    } catch {
+      if(rerun || action.action==='rerunLookup') {
+        refresh();
+        setIssue('重跑结果未确认，请刷新执行状态并查询回执。');
+      } else setIssue('未收到回执，请保持内容不变后重试。');
+    }
     finally {setBusy(false);}
   }
   const load=(cursor:string|null)=>void act({action:'presets',id,cursor});
-  return <details className="comparison-reuse" onToggle={event=>{
+  return <>
+  {recovery===false && <p role="alert">无法读取本机重跑记录。请检查应用数据目录权限并刷新执行状态。</p>}
+  {recovery && <fieldset disabled={busy}>
+    <legend>上次重跑尚未确认</legend>
+    <p>查询只读取原请求的结果，不会启动新任务。查到回执后会打开该次重跑。</p>
+    <button type="button" onClick={()=>void act({action:'rerunLookup',id,ticket:recovery})}>查询重跑回执</button>
+    {issue && <p role="alert">{issue}</p>}
+    {missing===recovery && <>
+      <p role="status">尚未查到回执，服务器仍可能在处理原请求。可以稍后再查。</p>
+      {progress?.can_control && <>
+        <label><input type="checkbox" checked={retry} onChange={e=>setRetry(e.currentTarget.checked)}/>
+          确认沿用原快照和原请求。若此前未受理，将启动执行并占用预算。</label>
+        <button type="button" disabled={!retry} onClick={()=>void act({action:'derive',id,kind:'rerun',
+          digest:plan.snapshot_sha256,key:key('rerun'),ticket:recovery})}>沿用原请求重试</button>
+      </>}
+    </>}
+  </fieldset>}
+  <details className="comparison-reuse" onToggle={event=>{
     if(event.target===event.currentTarget && event.currentTarget.open && !presets) load(null);
   }}>
     <summary>复用、重跑与导出</summary>
-    {issue && <p role="alert">{issue}</p>}
+    {!recovery && issue && <p role="alert">{issue}</p>}
     {notice && <p role="status">{notice}</p>}
     {busy && <p role="status">处理中…</p>}
     <button type="button" disabled={busy} onClick={()=>load(null)}>刷新预设与权限</button>
@@ -103,7 +137,7 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
           digest:ready.snapshot_sha256,key:key('copy:'+ready.snapshot_sha256)})}>保存副本</button>
       </>}
     </fieldset>}
-    {progress?.can_control && progress.items.length>0 && <fieldset disabled={busy}>
+    {recovery===undefined && progress?.can_control && progress.items.length>0 && <fieldset disabled={busy}>
       <legend>按原快照重跑</legend>
       <p>新建对比并立即调度 {plan.candidates.length} 个候选，重新占用预算。条件改变时会停止提交。</p>
       <label><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.currentTarget.checked)}/> 确认启动新的执行</label>
@@ -112,5 +146,6 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
     </fieldset>}
     <p>JSON 摘要包含运行身份、状态、指标、选择次数和内容摘要。指令、回复、文件名及人工备注不写入文件。</p>
     <button type="button" disabled={busy} onClick={()=>void act({action:'export',id})}>导出结果摘要</button>
-  </details>;
+  </details>
+  </>;
 }

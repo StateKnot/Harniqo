@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
@@ -20,6 +20,87 @@ const run = '4cc7534d-9121-4765-9ce7-c080e4e77112';
 const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
+
+test('lost comparison rerun receipt survives restart and is recovered by read without another start',async t=>{
+  const dir=mkdtempSync(resolve(tmpdir(),'harniqo-rerun-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const draft={mode:'configuration' as const,prompt:'PRIVATE_TASK',session_ids:[firstSession,otherSession],
+    input_snapshot_id:null,concurrency:1,require_approval:false};
+  const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
+  const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
+  const fresh={...saved,id:key,origin:{kind:'rerun',comparison_id:run,snapshot_sha256:plan.snapshot_sha256}};
+  const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
+  const posts:string[]=[],lookups:string[]=[];
+  let corrupt=false,absent=false;
+  const transport:typeof fetch=async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/comparisons') return Response.json({items:[{
+      organization_id:org,project_id:project,id:run,created_at:saved.created_at,prompt_preview:'task',candidates:2,
+    }],next_cursor:null});
+    if(p===path+'/'+run) return Response.json(saved);
+    if(p.endsWith('/execution')) return Response.json({comparison_id:p.split('/').at(-2),snapshot_sha256:plan.snapshot_sha256,
+      can_control:true,items:draft.session_ids.map(root_id=>({root_id,issue:null,session_id:null,attempt_id:null,run_id:null,state:'pending'}))});
+    const original=new Headers(init?.headers).get('idempotency-key')!;
+    if(p===path+'/'+run+'/rerun-receipt') {
+      assert.equal(init?.method??'GET','GET');
+      lookups.push(original);
+      if(absent) return Response.json({code:'NOT_FOUND'},{status:404});
+      return Response.json(corrupt?{...fresh,origin:{...fresh.origin,comparison_id:org}}:fresh);
+    }
+    assert.equal(p,path);
+    assert.equal(init?.method,'POST');
+    assert.deepEqual(JSON.parse(String(init.body)),{draft,snapshot_sha256:plan.snapshot_sha256,origin:fresh.origin});
+    posts.push(original);
+    if(posts.length===2) return Response.json({code:'BUDGET_EXCEEDED'},{status:409});
+    throw Error('lost response');
+  };
+  const open=async(subject='PRIVATE_SUBJECT')=>{
+    const client=new DesktopWorkbench(origin,'PRIVATE_TOKEN',Date.now()+60_000,transport,build,undefined,undefined,
+      {dir,origin,issuer:'https://id.invalid',clientId:'desktop',subject});
+    assert.ok((await client.comparison('',{action:'directory',cursor:null})).ok);
+    assert.ok((await client.comparison('',{action:'read',id:run})).ok);
+    const status=await client.comparison('',{action:'progress',id:run});
+    assert.ok(status.ok && 'progress' in status);
+    return {client,ticket:'rerunTicket' in status?status.rerunTicket:undefined};
+  };
+  const command={action:'derive',kind:'rerun',id:run,key:revision,digest:plan.snapshot_sha256};
+  const first=await open();
+  assert.equal(first.ticket,undefined);
+  assert.equal((await first.client.comparison('',command)).ok,false);
+  first.client.close();
+  assert.equal(posts.length,1);
+  assert.equal((await open('other')).ticket,undefined);
+  const {client,ticket}=await open();
+  assert.ok(typeof ticket==='string' && ticket!==posts[0]);
+  const [file]=readdirSync(dir);
+  assert.doesNotMatch(readFileSync(resolve(dir,file!),'utf8'),/PRIVATE_|example.invalid/);
+  assert.equal((await client.comparison('',{...command,key:project})).ok,false);
+  const lookup={action:'rerunLookup',id:run,ticket};
+  assert.equal((await client.comparison('',{...lookup,ticket:org})).ok,false);
+  assert.equal((await client.comparison('',{...command,ticket})).ok,false);
+  assert.deepEqual(lookups,[]);
+  assert.equal(posts.length,1);
+  absent=true;
+  assert.deepEqual(await client.comparison('',lookup),{ok:true,rerunMissing:true});
+  assert.equal(posts.length,1);
+  assert.deepEqual(await client.comparison('',{...command,key:project,ticket}),{ok:false,error:'budget_exceeded'});
+  assert.equal((await open()).ticket,ticket,'a refused retry must not forget the original request');
+  assert.deepEqual(posts,[posts[0],posts[0]]);
+  absent=false;
+  corrupt=true;
+  assert.deepEqual(await client.comparison('',lookup),{ok:false,error:'invalid_workbench_response'});
+  corrupt=false;
+  assert.deepEqual(await client.comparison('',lookup),{ok:true,comparison:fresh});
+  assert.equal((await client.comparison('',{action:'progress',id:key})).ok,true);
+  assert.deepEqual(lookups,[posts[0],posts[0],posts[0]]);
+  assert.deepEqual(readdirSync(dir),[]);
+  const again=await open();
+  assert.equal(again.ticket,undefined);
+  assert.equal((await again.client.comparison('',{...command,ticket})).ok,false);
+  assert.equal(posts.length,2);
+});
 
 test('comparison saves only a matching same-project preview and verifies the returned snapshot',async()=>{
   const draft={mode:'configuration' as const,prompt:'test',session_ids:[firstSession,otherSession],

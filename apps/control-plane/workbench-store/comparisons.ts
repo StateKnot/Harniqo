@@ -100,6 +100,18 @@ export function createComparison(db:Kysely<unknown>,scope:ProjectPrincipal,key:s
   });
 }
 
+export function lookupComparisonRerun(db:Kysely<unknown>,scope:ProjectPrincipal,source:string,key:string) {
+  return inScope(db,scope,async tx=>{
+    await checkMembership(tx,scope,false);
+    const {organizationId:org,projectId:pid,principalId:actor}=scope;
+    const {rows}=await sql<Comparison>`SELECT ${projection},plan,origin FROM harniqo.comparisons
+      WHERE (organization_id,project_id,principal_id,request_key)=(${org},${pid},${actor},${key})
+        AND origin->>'kind'='rerun' AND origin->>'comparison_id'=${source}::uuid::text`.execute(tx);
+    if(!rows[0]) throw new RunStoreError('NOT_FOUND');
+    return comparisonRow(rows[0]);
+  });
+}
+
 export function readComparison(db:Kysely<unknown>,scope:ProjectPrincipal,id:string) {
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,false);
