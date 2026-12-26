@@ -6,7 +6,7 @@ import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Datasets } from './datasets';
-import { ComparisonPanel, ComparisonHistory } from './comparisons';
+import { ComparisonPanel, ComparisonHistory, ComparisonNavigation } from './comparisons';
 import {TaskDisposition} from './task-disposition';
 import { RunDiagnostic } from './run-diagnostic';
 import { RunRecoveryPanel } from './run-recovery';
@@ -210,6 +210,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   }, [directory, scopes]);
   const catalog = useMemo<Catalog>(() => directory.status !== 'loaded' ? directory :
     { status: 'loaded', deployments: projects.get(project) ?? [] }, [directory, project, projects]);
+  const projectAvailable=projects.has(project) && (directory.status !== 'error' || directory.error === 'business_unavailable');
   const [archiveVersion,setArchiveVersion]=useState(0);
   const [historyNotice,setHistoryNotice]=useState<{id:string;notice:string}>();
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -715,7 +716,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
       <RuntimeCatalog message={errorMessage}/>
       <PendingNavigation key={project}>
-      {projects.has(project) && (directory.status !== 'error' || directory.error === 'business_unavailable') &&
+      <ComparisonNavigation enabled={projectAvailable}>
+      {projectAvailable &&
         <ProjectInteractions>
           {directory.status === 'loaded' && <>
             <ComparisonHistory errorMessage={errorMessage}/>
@@ -804,7 +806,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         </div>
         <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
         </form>
-        {deployment && !branch && <ComparisonPanel key={'comparison-'+deployment.sessionId} target={deployment} targets={catalog.deployments}
+        {deployment && !branch && <ComparisonPanel key={'comparison-'+deployment.id+'/'+deployment.sessionId} target={deployment} targets={catalog.deployments}
           prompt={draft} files={files} errorMessage={errorMessage}
           disabled={switching || submitting || fileBusy || reviewing || changedSession || pendingHandoff || draft.length>maxInputLength}/>}
       </div>}
@@ -900,6 +902,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </div>}
         </section>}
       </div>}
+      </ComparisonNavigation>
       </PendingNavigation>
     </section>
   );

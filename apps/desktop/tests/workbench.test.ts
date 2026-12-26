@@ -118,6 +118,14 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await client.comparison(deployment,detail)).ok,true);
   assert.equal((await client.comparison(deployment,{...detail,runId:revision})).ok,false);
   assert.equal((await client.comparison(deployment,{...detail,before:3})).ok,false);
+  const priorWrites=posted.length;
+  assert.equal((await client.list()).ok,true);
+  assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:true,comparison:saved});
+  assert.equal((await client.comparison(deployment,detail)).ok,false);
+  assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
+  assert.equal((await client.comparison(deployment,detail)).ok,true);
+  assert.equal((await client.comparison(deployment,note)).ok,false);
+  assert.equal(posted.length,priorWrites);
   const viewer=new DesktopWorkbench(origin,'fixture-reader',Date.now()+60_000,transport,build);
   assert.equal((await viewer.comparison('',{action:'read',id:run})).ok,false);
   assert.equal((await viewer.comparison('',{action:'directory',cursor:null})).ok,true);

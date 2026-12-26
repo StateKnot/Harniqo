@@ -1,6 +1,6 @@
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ComparisonReuse } from './comparison-reuse';
 import { Measurements, ReviewEditor, useComparisonAnalysis } from './comparison-analysis';
 import { CandidateResult } from './comparison-results';
@@ -50,13 +50,77 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
   </section>;
 }
 
+// The project boundary outlives a temporary deployment reload. Keep only the
+// identity of an open view, never its results, permissions or last command.
+type Bookmark={scope:string; id:string; digest:string};
+type Views={history?:Bookmark; panel?:Bookmark};
+const Navigation=createContext<RefObject<Views>|null>(null);
+
+export function ComparisonNavigation({enabled,children}:{enabled:boolean;children:ReactNode}) {
+  const views=useRef<Views>({});
+  useLayoutEffect(()=>{if(!enabled) views.current={};},[enabled]);
+  return <Navigation.Provider value={views}>{children}</Navigation.Provider>;
+}
+
+function useComparisonView(deploymentId:string, sessionId='') {
+  const views=useContext(Navigation);
+  const slot=deploymentId?'panel':'history';
+  const scope=deploymentId+'/'+sessionId;
+  const [resume,setResume]=useState(()=>{
+    const prior=views?.current[slot];
+    return prior?.scope===scope?prior:undefined;
+  });
+  const [open,setOpen]=useState(!!resume);
+  const [saved,setSaved]=useState<Comparison>();
+  const [failure,setFailure]=useState('');
+  const [attempt,setAttempt]=useState(0);
+  useLayoutEffect(()=>{
+    if(!views) return;
+    if(open && saved) views.current[slot]={scope,id:saved.id,digest:saved.plan.snapshot_sha256};
+    else if(!open || !resume) delete views.current[slot];
+  },[open,saved,resume,scope,slot,views]);
+
+  const retry=()=>{setFailure('');setAttempt(n=>n+1);};
+  useEffect(()=>{
+    if(!resume || !open) return;
+    let current=true;
+    const interrupted=()=>{
+      if(!current) return;
+      setFailure('连接中断，尚未恢复对比。');
+      window.addEventListener('online',retry,{once:true});
+    };
+    void window.harniqo.comparison(deploymentId,{action:'read',id:resume.id}).then(result=>{
+      if(!current) return;
+      if(!result.ok && ['business_unavailable','interrupted'].includes(result.error)) return interrupted();
+      if(result.ok && 'comparison' in result && result.comparison.id===resume.id &&
+          result.comparison.plan.snapshot_sha256===resume.digest) setSaved(result.comparison);
+      else setFailure('无法确认原对比或访问权限，请重新选择。');
+      setResume(undefined);
+    },interrupted);
+    return ()=>{current=false;window.removeEventListener('online',retry);};
+  },[resume,open,attempt,deploymentId]);
+
+  const recovery=<>
+    {failure && <p role="alert">{failure}</p>}
+    {resume && (failure ? <>
+      <button type="button" onClick={retry}>重试恢复对比</button>
+      <button type="button" onClick={()=>{setFailure('');setResume(undefined);}}>放弃恢复</button>
+    </> : <p role="status">正在恢复原对比…</p>)}
+  </>;
+  function toggle(show:boolean) {
+    setOpen(show);
+    if(!show) {setResume(undefined);setFailure('');}
+  }
+  return {open,toggle,saved,setSaved,resume,recovery,clearFailure:()=>setFailure('')};
+}
+
 type Props = {
   target:HarnessDeployment; targets:HarnessDeployment[]; prompt:string; files:SelectedFile[];
   disabled:boolean; errorMessage:(code:string)=>string;
 };
 
 export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessage}:Props) {
-  const [open,setOpen]=useState(false);
+  const {open,toggle,saved,setSaved,resume,recovery,clearFailure}=useComparisonView(target.id,target.sessionId);
   const [selected,setSelected]=useState<string[]>([]);
   const [combination,setCombination]=useState(false);
   const [approval,setApproval]=useState(false);
@@ -64,7 +128,6 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [preview,setPreview]=useState<{signature:string;plan:ComparisonPlan;key:string}>();
-  const [saved,setSaved]=useState<Comparison>();
   const [page,setPage]=useState<ComparisonPage>();
   const [presets,setPresets]=useState<ComparisonPresets>();
   const [presetId,setPresetId]=useState('');
@@ -78,7 +141,8 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
   const current=preview?.signature===signature ? preview : undefined;
   const blocked=busy || disabled;
   async function act(action:ComparisonAction) {
-    if (busy) return;
+    if (busy || resume) return;
+    clearFailure();
     setBusy(true);
     setIssue('');
     if (action.action==='preview') { setPreview(undefined); setSaved(undefined); }
@@ -99,8 +163,10 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     finally { setBusy(false); }
   }
 
-  return <details className="comparison" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details className="comparison" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
     <summary>单任务对比</summary>
+    {recovery}
+    {!resume && <>
     <p>使用上方指令和附件。预览会上传附件，保存后项目成员可查看。此步骤不会执行任务。</p>
     <fieldset disabled={blocked || target.canSubmit===false}>
       <legend>选择同项目的 2 至 16 个部署</legend>
@@ -158,6 +224,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         {new Date(item.created_at).toLocaleString()} · {item.candidates} 个候选 · <bdi>{item.prompt_preview}</bdi></button>)}
       {page.next_cursor && <button type="button" disabled={busy} onClick={()=>void act({action:'list',cursor:page.next_cursor})}>下一页</button>}
     </div>}
+    </>}
   </details>;
 }
 const stateNames:Record<ComparisonProgress['items'][number]['state'],string>={
@@ -273,17 +340,17 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
 }
 export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {
   const [page,setPage]=useState<ComparisonDirectory>();
-  const [saved,setSaved]=useState<Comparison>();
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
-  const [open,setOpen]=useState(false);
+  const {open,toggle,saved,setSaved,resume,recovery,clearFailure}=useComparisonView('');
   const denied=()=>{
     setPage(undefined);
     setSaved(undefined);
     setIssue('该对比已不可访问。');
   };
   async function load(action:Extract<ComparisonAction,{action:'directory'|'read'}>) {
-    if(busy) return;
+    if(busy || resume) return;
+    clearFailure();
     setBusy(true);
     setIssue('');
     try {
@@ -297,15 +364,16 @@ export function ComparisonHistory({errorMessage}:Pick<Props,'errorMessage'>) {
     finally {setBusy(false);}
   }
   const first=()=>void load({action:'directory',cursor:null});
-  return <details className="comparison" onToggle={event=>{
+  return <details className="comparison" open={open} onToggle={event=>{
     const show=event.currentTarget.open;
-    setOpen(show);
-    if(show&&!saved) first();
+    toggle(show);
+    if(show&&!open&&!saved) first();
   }}>
     <summary>对比记录</summary>
+    {recovery}
     {busy && <p role="status">读取对比中…</p>}
     {issue && <p role="alert">{issue}</p>}
-    {saved ? <>
+    {resume ? null : saved ? <>
       <button type="button" onClick={()=>{setSaved(undefined);first();}}>返回对比记录</button>
       {open && <SavedComparison key={saved.id} saved={saved} open={setSaved} deploymentId="" errorMessage={errorMessage} denied={denied}/>}
     </> : <div className="comparison-history">

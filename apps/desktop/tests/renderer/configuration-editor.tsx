@@ -15,7 +15,7 @@ import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navi
 import { ToolApprovals } from '../../src/renderer/tool-approvals';
 import { ProjectInteractions } from '../../src/renderer/project-interactions';
 import { QuestionInbox } from '../../src/renderer/question-inbox';
-import { ComparisonHistory, ComparisonPanel } from '../../src/renderer/comparisons';
+import { ComparisonHistory, ComparisonPanel, ComparisonNavigation } from '../../src/renderer/comparisons';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from '../comparison-fixture';
 import {TeamPanel} from '../../src/renderer/team';
 import { Workbench } from '../../src/renderer/workbench';
@@ -1968,6 +1968,9 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  const reads:string[]=[];
+  const commands:string[]=[];
+  let interruptRead=false,changedSnapshot=false;
   let delayPage=false,missingPage=false,pruned=false;
   let releasePage:(()=>void)|undefined;
   let asking=false;
@@ -1997,6 +2000,13 @@ async function configureComparison() {
     }]}),
     saveHarnessArtifact:async(runId,fileId)=>({ok:true,saved:runId===run && fileId===run}),
     comparison:async(context,action)=>{
+      if(action.action==='command') commands.push(action.body.action);
+      if(action.action==='read'){
+        reads.push(context+'/'+action.id);
+        if(interruptRead) return {ok:false,error:'business_unavailable'};
+        if(changedSnapshot) return {ok:true,comparison:{id,created_at:new Date().toISOString(),
+          plan:{...plan,snapshot_sha256:'f'.repeat(64),draft:{...plan.draft,prompt:'unrelated input'}}}};
+      }
       if(action.action==='presets') return {ok:true,presets:{items:[comparisonPreset(plan,id,runtimeId)],
         can_publish:!!context,can_submit:!!context,next_cursor:null}};
       if(action.action==='publish'){
@@ -2083,9 +2093,9 @@ async function configureComparison() {
     },
   };
   Object.assign(api,extra);
-  const render=(prompt:string)=>tree.render(<PendingNavigation><ComparisonPanel target={current} targets={[current,other,
+  const render=(prompt:string,ready=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,other,
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
-    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>
+    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>}</ComparisonNavigation>
     <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
   render('task');
   await until('comparison entry',()=>textIncludes('单任务对比'));
@@ -2153,6 +2163,12 @@ async function configureComparison() {
   await until('cancel only active candidate',()=>textIncludes('正在停止') && textIncludes('等待调度') && !button('开始对比'));
   click('刷新执行状态');
   await until('reload durable state',()=>textIncludes(run) && textIncludes('正在停止'));
+  render('edited',false);
+  await until('deployment unavailable',()=>!textIncludes('单任务对比'));
+  render('edited');
+  await until('restore open deployment comparison after directory reload',()=>textIncludes(run)
+    && textIncludes('正在停止') && textIncludes('等待调度') && !!root.querySelector('details.comparison[open]'));
+  if(reads.join()!==current.id+'/'+id || commands.join()!=='start,cancel') throw Error('deployment comparison replay');
   const showReuse=()=>root.querySelector<HTMLElement>('.comparison-reuse > summary')!.click();
   showReuse();
   await until('publish form',()=>!!button('发布预设'));
@@ -2171,7 +2187,16 @@ async function configureComparison() {
   await until('copy preview',()=>button('保存副本')?.disabled===false);
   click('保存副本');
   await until('copy linked',()=>textIncludes(copyId) && textIncludes('复制自') && textIncludes(rerunId));
-  tree.render(<ComparisonHistory errorMessage={code=>code}/>);
+  render('edited',false);
+  await until('hide prior deployment session',()=>!textIncludes('单任务对比'));
+  const previousSession=current.sessionId;
+  current.sessionId=crypto.randomUUID();
+  render('edited');
+  await until('replacement session starts closed',()=>!!root.querySelector('details.comparison:not([open])'));
+  if(reads.length!==1 || textIncludes(copyId)) throw Error('comparison crossed deployment sessions');
+  current.sessionId=previousSession;
+  const history=(ready=true)=>tree.render(<ComparisonNavigation enabled>{ready&&<ComparisonHistory errorMessage={code=>code}/>}</ComparisonNavigation>);
+  history();
   await until('independent comparison history',()=>textIncludes('对比记录'));
   root.querySelector('summary')!.click();
   await until('project-visible comparison',()=>textIncludes('saved task'));
@@ -2182,6 +2207,17 @@ async function configureComparison() {
   await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')
     && textIncludes('model_unavailable')&&textIncludes('与对比快照不一致')&&textIncludes('report.txt')
     && textIncludes('read_file') && textIncludes('12 ms') && textIncludes('指令和附件一致'));
+  history(false);
+  await until('project unavailable',()=>!textIncludes('answer from A'));
+  interruptRead=true;
+  history();
+  await until('interrupted history recovery',()=>!!button('重试恢复对比'));
+  if(textIncludes('answer from A') || textIncludes('partial result')) throw Error('stale comparison exposed');
+  interruptRead=false;
+  window.dispatchEvent(new Event('online'));
+  await until('restore both results after project reconnect',()=>textIncludes('partial result')&&textIncludes('answer from A')
+    && !!root.querySelector('details.comparison[open]'));
+  if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,cancel') throw Error('history comparison replay');
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
@@ -2262,7 +2298,80 @@ async function configureComparison() {
   revoked=true;
   click('刷新执行状态');
   await until('revoke view',()=>textIncludes('已不可访问')&&!textIncludes('answer from A')&&!textIncludes('saved task'));
+  const atRevoke=reads.length;
+  history(false);
+  await until('revoked view removed',()=>!textIncludes('对比记录'));
+  history();
+  await until('revoked view stays closed',()=>!!root.querySelector('details.comparison:not([open])'));
+  if(reads.length!==atRevoke) throw Error('retried revoked comparison');
+
+  // Exercise the actual workbench directory lifecycle, including a reader without a deployment.
+  revoked=false;
+  delegate=false;
+  missing=false;
+  const original={...api};
+  const primary=organizationId+'/'+projectId, alternate=organizationId+'/'+crypto.randomUUID();
+  let directory:'online'|'offline'|'denied'='online';
+  let multiple=false;
+  const workbench:Partial<DesktopInterface>={
+    listWorkbenchProjects:async()=>directory==='online'
+      ? {ok:true,projects:multiple?[primary,alternate]:[primary],nextCursor:null}
+      : {ok:false,error:directory==='offline'?'business_unavailable':'access_denied'},
+    selectWorkbenchProject:async()=>({ok:true,deployments:[]}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    listTasks:async()=>({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:false}),
+    listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
+    listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+  };
+  Object.assign(api,workbench);
+  tree.render(<Workbench/>);
+  const entry=()=>Array.from(root.querySelectorAll('summary')).find(item=>item.textContent==='对比记录');
+  const closed=()=>entry()?.closest('details')?.open===false;
+  const openRecord=async()=>{
+    await until('reader directory ready',()=>!!root.querySelector('#workbench-project') && !!entry());
+    if(closed()) entry()!.click();
+    else click('刷新对比记录');
+    await until('reader can select comparison',()=>textIncludes('saved task'));
+    root.querySelector<HTMLButtonElement>('.comparison-history button')!.click();
+    await until('reader comparison open',()=>textIncludes('answer from A')&&textIncludes('partial result'));
+  };
+  await openRecord();
+  directory='offline';
+  click('刷新部署');
+  await until('outage hides comparison',()=>textIncludes('部署读取失败')&&!textIncludes('answer from A'));
+  directory='online';
+  click('刷新部署');
+  await until('same project restores comparison',()=>textIncludes('answer from A')&&textIncludes('partial result'));
+  interruptRead=true;
+  click('刷新部署');
+  await until('manual restore available',()=>enabled('重试恢复对比'));
+  interruptRead=false;
+  click('重试恢复对比');
+  await until('manual restore reloaded',()=>textIncludes('answer from A')&&textIncludes('partial result'));
+  changedSnapshot=true;
+  click('刷新部署');
+  await until('refuse different snapshot',()=>textIncludes('无法确认原对比')&&!textIncludes('unrelated input')&&!textIncludes('answer from A'));
+  changedSnapshot=false;
+  await openRecord();
+  directory='denied';
+  click('刷新部署');
+  await until('denial hides comparison',()=>textIncludes('部署读取失败')&&!textIncludes('answer from A'));
+  const beforeGrant=reads.length;
+  directory='online';
+  multiple=true;
+  click('刷新部署');
+  await until('fresh grant does not reopen',closed);
+  if(reads.length!==beforeGrant) throw Error('reopened after access loss');
+  await openRecord();
+  const select=root.querySelector<HTMLSelectElement>('#workbench-project')!;
+  select.value=alternate;
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('other project starts closed',()=>root.querySelector<HTMLSelectElement>('#workbench-project')?.value===alternate
+    && closed());
+  if(commands.join()!=='start,cancel,cancel') throw Error('replayed comparison command');
+  if(reads.length!==beforeGrant+1 || textIncludes('answer from A')) throw Error('comparison crossed projects');
   tree.unmount();
+  Object.assign(api,original);
   return true;
 }
 async function configureDatasets() {
