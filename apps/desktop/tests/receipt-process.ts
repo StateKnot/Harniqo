@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
 import {experimentProgress} from '../src/renderer/experiment-control';
@@ -84,13 +86,33 @@ async function main() {
     // identifiers used by the client must come from server-side discovery.
     assert.equal(dir, undefined);
     const writes:string[]=[];
+    const resumed=new Map<string,string>();
     const transport:typeof fetch=async(url,init)=>{
       const path=new URL(String(url)).pathname;
       if ((init?.method??'GET')!=='GET' && path!=='/v1/handshakes') {
         writes.push(path);
         throw new Error('unexpected mutation during history recovery');
       }
-      return fetch(url,init);
+      const response=await fetch(url,init);
+      if (!path.endsWith('/content')) return response;
+      // Deliver only a prefix of each small fixture object to the client.
+      // The next request must go back to the real HTTPS authorization route.
+      const range=new Headers(init?.headers);
+      if (range.has('range')) {
+        assert.equal(range.get('range'),'bytes=4-');
+        assert.equal(range.get('if-range'),resumed.get(path));
+        assert.equal(response.status,206);
+        resumed.set(path,'complete');
+        return response;
+      }
+      assert.equal(response.status,200);
+      assert.ok(!resumed.has(path));
+      const etag=response.headers.get('etag');
+      assert.ok(etag);
+      resumed.set(path,etag);
+      const bytes=await response.arrayBuffer();
+      assert.ok(bytes.byteLength>4);
+      return new Response(bytes.slice(0,4),{headers:response.headers});
     };
     const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
       {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
@@ -129,6 +151,28 @@ async function main() {
         assert.equal(run.reply,history.reply);
         assert.equal(run.identity?.nativeRunId,history.nativeRunId);
         assert.equal(run.identity?.native?.sessionId,history.nativeSessionId);
+        const inputs=await client.inputs(item.id);
+        const outputs=await client.artifacts(item.id);
+        assert.ok(inputs.ok && outputs.ok);
+        const inputFile=inputs.files[0], outputFile=outputs.artifacts[0];
+        assert.ok(inputFile && outputFile && outputFile.attemptId===history.attemptId);
+        const folder=await mkdtemp(join(tmpdir(),'harniqo-resume-'));
+        try {
+          for (const file of [inputFile,outputFile]) {
+            const isInput='snapshotId' in file;
+            const destination=join(folder,isInput?'input.bin':'output.bin');
+            const reference='snapshotId' in file ? {snapshotId:file.snapshotId,sha256:file.sha256}
+              : {attemptId:file.attemptId,sha256:file.sha256,name:file.name};
+            const saved=await client.saveArtifact(item.id,file.id,async (_,kind)=>{
+              assert.equal(kind,isInput);
+              return destination;
+            },reference);
+            assert.deepEqual(saved,{ok:true,saved:true});
+            assert.equal(createHash('sha256').update(readFileSync(destination)).digest('hex'),file.sha256);
+          }
+          assert.deepEqual([...resumed.values()],['complete','complete']);
+          console.log(JSON.stringify({scope:'M2-07 desktop file resume',prefixBytes:4,verifiedInputs:1,verifiedArtifacts:1}));
+        } finally { await rm(folder,{recursive:true,force:true}); }
       }
     } finally { client.close(); }
     assert.deepEqual(writes,[]);

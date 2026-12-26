@@ -3639,6 +3639,12 @@ export class DesktopWorkbench {
     return artifacts;
   }
 
+  private fileContent(path: string, sha256: string, signal: AbortSignal, timeout: number) {
+    return (offset: number) => this.response(path, offset ? 206 : 200, offset ? {
+      headers: { range: 'bytes=' + offset + '-', 'if-range': '"' + sha256 + '"' },
+    } : undefined, signal, timeout);
+  }
+
   previewArtifact(runId: unknown, artifactId: unknown, sha256: unknown, page: unknown,
     render: (bytes: Uint8Array<ArrayBuffer>, format: Format, page: number, signal: AbortSignal) => Promise<Preview>, input?:unknown) {
     return this.result(async () => {
@@ -3654,8 +3660,7 @@ export class DesktopWorkbench {
         const bytes = new Uint8Array(file.sizeBytes);
         let offset = 0;
         const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(45_000)]);
-        await verifiedContent(file, () => this.response(
-          url, 200, undefined, signal, 45_000), signal, async part => {
+        await verifiedContent(file, this.fileContent(url, file.sha256, signal, 45_000), signal, async part => {
           bytes.set(part, offset);
           offset += part.length;
         });
@@ -3682,8 +3687,7 @@ export class DesktopWorkbench {
         const destination = await picker(artifact.name, 'snapshotId' in artifact);
         if (!destination) return { saved: false };
         const signal = AbortSignal.any([this.signal.signal, AbortSignal.timeout(120_000)]);
-        await saveVerifiedDownload(destination, artifact, () => this.response(
-          url, 200, undefined, signal, 120_000), signal);
+        await saveVerifiedDownload(destination, artifact, this.fileContent(url, artifact.sha256, signal, 120_000), signal);
         return { saved: true };
       } finally { this.downloading = false; }
     });

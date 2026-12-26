@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdtemp, writeFile, readFile, stat, rm, symlink, open, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -106,4 +107,65 @@ test('changes made while the file is being frozen invalidate the selection', asy
     finally { writing = false; await modifying; await mutator.close(); }
     assert.deepEqual(files.list(), []);
   } finally { files.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('cancellation of a stalled body closes the reader without publishing or retrying', { timeout: 5000 }, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'harniqo-file-test-'));
+  const destination = path.join(root, 'result.bin');
+  const controller = new AbortController();
+  const file = { sha256: hash('ab'), sizeBytes: 2 };
+  let requests = 0, pulls = 0, cancelled = false;
+  try {
+    await writeFile(destination, 'previous');
+    await assert.rejects(saveVerifiedDownload(destination, file, async () => {
+      requests++;
+      return new Response(new ReadableStream({
+        pull(stream) {
+          if (++pulls === 1) stream.enqueue(Buffer.from('a'));
+          else setImmediate(() => controller.abort());
+        },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 }), { headers: {
+        'accept-ranges': 'bytes', 'content-length': '2', etag: '"' + file.sha256 + '"',
+      } });
+    }, controller.signal), { name: 'AbortError' });
+    assert.equal(requests, 1);
+    assert.equal(cancelled, true);
+    assert.equal(await readFile(destination, 'utf8'), 'previous');
+    assert.deepEqual(await readdir(root), ['result.bin']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a 64 MiB download recovers at an unaligned offset and verifies the published bytes', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'harniqo-file-test-'));
+  const destination = path.join(root, 'large.bin');
+  const size = 64 * 1024 * 1024, split = 31 * 1024 * 1024 + 17;
+  const chunk = Buffer.alloc(64 * 1024);
+  const expected = createHash('sha256');
+  for (let i = 0; i < size / chunk.length; i++) expected.update(chunk.fill(i % 251));
+  const sha256 = expected.digest('hex');
+  const requests: number[] = [];
+  try {
+    await saveVerifiedDownload(destination, { sha256, sizeBytes: size }, async offset => {
+      requests.push(offset);
+      const headers = new Headers({ etag: '"' + sha256 + '"', 'accept-ranges': 'bytes',
+        'content-length': String(size - offset) });
+      if (offset) headers.set('content-range', 'bytes ' + offset + '-' + (size - 1) + '/' + size);
+      const end = offset ? size : split;
+      let position = offset;
+      return new Response(new ReadableStream({
+        pull(stream) {
+          if (position === end) return stream.close();
+          const length = Math.min(end - position, chunk.length - position % chunk.length);
+          stream.enqueue(Buffer.alloc(length, Math.floor(position / chunk.length) % 251));
+          position += length;
+        },
+      }), { status: offset ? 206 : 200, headers });
+    }, new AbortController().signal);
+    assert.deepEqual(requests, [0, split]);
+    const actual = createHash('sha256');
+    for await (const bytes of createReadStream(destination)) actual.update(bytes);
+    assert.equal(actual.digest('hex'), sha256);
+    assert.deepEqual(await readdir(root), ['large.bin']);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

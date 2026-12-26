@@ -123,34 +123,63 @@ export class FrozenFileStore {
   }
 }
 
+type Download = (offset: number) => Promise<Response>;
+
 export async function verifiedContent(file: { sha256: string; sizeBytes: number },
-  download: () => Promise<Response>, signal: AbortSignal, consume: (bytes: Uint8Array) => Promise<void>) {
+  download: Download, signal: AbortSignal, consume: (bytes: Uint8Array) => Promise<void>) {
   const hash = createHash('sha256');
+  const etag = '"' + file.sha256 + '"';
   let count = 0;
-  const response = await download();
-  if (!response.body) throw new FileInputError('download_integrity_failed');
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read().catch(() => {
-        signal.throwIfAborted();
-        throw new FileInputError('download_unavailable');
-      });
-      if (done) break;
-      count += value.byteLength;
-      if (count > file.sizeBytes) throw new FileInputError('download_integrity_failed');
-      hash.update(value);
-      await consume(value);
+  // Never carry temporary bytes across actions or sessions. A second request
+  // goes through normal authorization and must cover exactly the missing tail.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
+    const response = await download(count);
+    const headers = response.headers;
+    const identity = !headers.has('content-encoding') || headers.get('content-encoding') === 'identity';
+    const matching = identity && headers.get('etag') === etag;
+    if (!response.body || (attempt && (response.status !== 206 || !matching
+      || headers.get('content-range') !== 'bytes ' + count + '-' + (file.sizeBytes - 1) + '/' + file.sizeBytes
+      || headers.get('content-length') !== String(file.sizeBytes - count)))) {
+      await response.body?.cancel().catch(() => {});
+      throw new FileInputError('download_integrity_failed');
     }
-  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-  if (count !== file.sizeBytes || hash.digest('hex') !== file.sha256) throw new FileInputError('download_integrity_failed');
+    const canResume = !attempt && response.status === 200 && matching && headers.get('accept-ranges') === 'bytes'
+      && headers.get('content-length') === String(file.sizeBytes);
+    const reader = response.body.getReader();
+    const cancel = () => { void reader.cancel().catch(() => {}); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        let part: ReadableStreamReadResult<Uint8Array>;
+        try { part = await reader.read(); }
+        catch {
+          signal.throwIfAborted();
+          if (canResume && count > 0 && count < file.sizeBytes) break;
+          throw new FileInputError('download_unavailable');
+        }
+        signal.throwIfAborted();
+        if (part.done) break;
+        if (count + part.value.byteLength > file.sizeBytes) throw new FileInputError('download_integrity_failed');
+        await consume(part.value);
+        hash.update(part.value);
+        count += part.value.byteLength;
+      }
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+    if (!canResume || !count || count === file.sizeBytes) break;
+  }
   signal.throwIfAborted();
+  if (count !== file.sizeBytes || hash.digest('hex') !== file.sha256) throw new FileInputError('download_integrity_failed');
 }
 
 /** Publish only verified bytes at the exact native save-dialog choice. */
 export async function saveVerifiedDownload(destination: string, file: { sha256: string; sizeBytes: number },
-  download: () => Promise<Response>, signal: AbortSignal): Promise<void> {
+  download: Download, signal: AbortSignal): Promise<void> {
   return publishDownload(destination,signal,consume=>verifiedContent(file,download,signal,consume));
 }
 

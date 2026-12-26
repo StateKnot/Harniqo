@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import fs from 'node:fs';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import { suggestedDownload } from '../src/main/files';
 import { DesktopWorkbench } from '../src/main/workbench';
@@ -467,4 +469,150 @@ test('submitted inputs stay bound to the listed run and snapshot and must verify
     assert.deepEqual(await workspace.saveArtifact(runId,fileId,async()=>destination,bound),{ok:true,saved:true});
     assert.equal(await readFile(destination,'utf8'),bytes);
   } finally { workspace.close();await rm(directory,{recursive:true,force:true}); }
+});
+
+test('a partial download resumes once against the exact artifact, including a fresh authorization check', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-range-'));
+  const destination = path.join(directory, 'result.txt');
+  const reference = { attemptId: revision, sha256: digest, name: 'result.txt' };
+  const etag = '"' + digest + '"';
+  const range = 'bytes 7-' + (bytes.length - 1) + '/' + bytes.length;
+  let mode = 'recover';
+  const seen: string[] = [];
+  const workspace = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async (input,init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/handshakes') return Response.json(handshake);
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({deployments:[target]});
+    if (url.pathname.endsWith('/runs')) return Response.json({run_id:runId,initial_state:'accepted'},{status:202});
+    if (url.pathname.endsWith('/artifacts')) return Response.json({artifacts:[{
+      id:artifactId, scope:{organization_id:org,project_id:project},state:'ready',
+      owner:{kind:'agent_attempt',run_id:runId,attempt_id:revision},file:metadata,
+      display_name:reference.name,published_at:new Date().toISOString(),
+    }]});
+    assert.equal(url.href,origin+base+'/artifacts/'+artifactId+'/content');
+    const request = new Headers(init?.headers);
+    assert.equal(request.get('authorization'),'Bearer fixture');
+    assert.equal(init?.redirect,'error');
+    seen.push(request.get('range') ?? 'full');
+    if (!request.has('range')) {
+      assert.equal(request.has('if-range'),false);
+      let sent = false;
+      return new Response(new ReadableStream({
+        pull(controller) {
+          if (!sent) { sent = true; controller.enqueue(Buffer.from(bytes.slice(0,7))); }
+          else if (mode === 'short') controller.close();
+          else controller.error(new TypeError('connection interrupted'));
+        },
+      }, {highWaterMark:0}),{headers:{etag,'accept-ranges':'bytes','content-length':String(bytes.length)}});
+    }
+    assert.equal(request.get('if-range'),etag);
+    if (mode === 'revoked') return Response.json({ code:'FORBIDDEN' },{status:403});
+    if (mode === 'ignored') return new Response(bytes);
+    const headers = {'content-range': mode === 'wrong-offset' ? 'bytes 8-19/20' : range,
+      'content-length': String(bytes.length - 7), etag: mode === 'changed' ? '"changed"' : etag};
+    const tail = mode === 'corrupt' ? 'X'+bytes.slice(8) : mode === 'truncated' ? bytes.slice(7,-1) : bytes.slice(7);
+    return new Response(tail, {status:206,headers});
+  },build);
+  try {
+    await workspace.list();
+    assert.ok((await workspace.start(deployment,'read',key)).ok);
+    const save = () => workspace.saveArtifact(runId,artifactId,async()=>destination,reference);
+    assert.deepEqual(await save(),{ok:true,saved:true});
+    assert.equal(await readFile(destination,'utf8'),bytes);
+    assert.deepEqual(seen.splice(0),['full','bytes=7-']);
+    mode = 'short';
+    let rendered = 0;
+    const preview = () => workspace.previewArtifact(runId,artifactId,digest,1,async content => {
+      assert.equal(new TextDecoder().decode(content),bytes);
+      rendered++;
+      return { kind:'text', text:bytes, label:'UTF-8', pages:1 };
+    });
+    assert.ok((await preview()).ok);
+    assert.deepEqual(seen.splice(0),['full','bytes=7-']);
+    await writeFile(destination,'untouched');
+    for (mode of ['revoked','ignored','wrong-offset','changed','corrupt','truncated']) {
+      for (const load of [save,preview]) {
+        const result=await load();
+        assert.equal(result.ok,false,mode);
+        if (mode==='revoked') assert.deepEqual(result,{ok:false,error:'access_denied'});
+        assert.deepEqual(seen.splice(0),['full','bytes=7-']);
+      }
+      assert.equal(await readFile(destination,'utf8'),'untouched');
+      assert.deepEqual(await readdir(directory),['result.txt']);
+    }
+    assert.equal(rendered,1);
+  } finally { workspace.close(); await rm(directory,{recursive:true,force:true}); }
+});
+
+test('a slow interrupted PUT bounds read-ahead and retries the frozen attachment without a second Run', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'harniqo-slow-upload-'));
+  const source = path.join(dir, 'large.bin');
+  const size = 64 * 1024 * 1024;
+  const streams = t.mock.method(fs,'createReadStream');
+  let puts = 0, starts = 0, prepared = 0, readAhead = -1;
+  const file = { ...metadata, size_bytes:size, sha256:'' };
+  const workspace = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async (input,init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/handshakes') return Response.json(handshake);
+    if (url.pathname === '/v1/workbench/deployments') return Response.json({deployments:[target]});
+    if (url.pathname === base+'/uploads') {
+      prepared++;
+      file.sha256 = JSON.parse(String(init?.body)).sha256;
+      return Response.json({upload_id:uploadId,upload_path:'/v1/transfer/uploads/'+uploadId+'/content',
+        expires_at:new Date(Date.now()+300_000).toISOString(),maximum_size_bytes:size},{status:201});
+    }
+    if (init?.method === 'PUT') {
+      puts++;
+      assert.equal(url.pathname,'/v1/transfer/uploads/'+uploadId+'/content');
+      assert.ok(init.body instanceof ReadableStream);
+      const reader = init.body.getReader();
+      if (puts === 1) {
+        const first = await reader.read();
+        assert.ok(first.value);
+        const stream = streams.mock.calls.at(-1)!.result!;
+        if (!stream.isPaused() && !stream.readableEnded) {
+          const signal = AbortSignal.timeout(5000);
+          await Promise.race([once(stream,'pause',{signal}),once(stream,'end',{signal})]);
+        }
+        await new Promise(resolve=>setTimeout(resolve,200));
+        readAhead = stream.bytesRead - first.value.byteLength;
+        await reader.cancel();
+        throw new TypeError('interrupted upload');
+      }
+      const hash = createHash('sha256');
+      let received = 0;
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        received += part.value.byteLength;
+        hash.update(part.value);
+      }
+      assert.equal(received,size);
+      assert.equal(hash.digest('hex'),file.sha256);
+      return new Response(null,{status:204});
+    }
+    if (url.pathname.endsWith('/complete')) return Response.json({upload_id:uploadId,state:'ready',file,
+      verified_at:new Date().toISOString()});
+    if (url.pathname.endsWith('/input-snapshots')) return Response.json({id:snapshotId,
+      files:[{...file,filename:'large.bin'}]},{status:201});
+    assert.equal(url.pathname,base+'/sessions/'+session+'/runs');
+    assert.equal(JSON.parse(String(init?.body)).input_snapshot_id,snapshotId);
+    starts++;
+    return Response.json({run_id:runId,initial_state:'accepted'},{status:202});
+  },build);
+  try {
+    await writeFile(source,'frozen');
+    await fs.promises.truncate(source,size);
+    await workspace.list();
+    const selection = await workspace.chooseFiles(deployment,async()=>[source]);
+    assert.ok(selection.ok);
+    const send = () => workspace.start(deployment,'upload',key,selection.files.map(item=>item.handle));
+    assert.deepEqual(await send(),{ok:false,error:'business_unavailable'});
+    assert.equal(starts,0);
+    t.diagnostic('read-ahead after first chunk: '+readAhead+' bytes');
+    assert.ok(readAhead >= 0 && readAhead <= 2 * 64 * 1024);
+    await writeFile(source,'edited after interruption');
+    assert.ok((await send()).ok);
+    assert.deepEqual({puts,starts,prepared},{puts:2,starts:1,prepared:1});
+  } finally { workspace.close(); await rm(dir,{recursive:true,force:true}); }
 });
