@@ -1,0 +1,33 @@
+{
+  "task": "M8-02",
+  "cases": [
+    "D09"
+  ],
+  "source": "9626a2d6bd0fa89c5768404cdf65002ba97c1a5f",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64，Node 24.22.1，Electron 隔离测试窗口，使用程序触发控件动作与焦点检查。",
+  "before": [
+    "审批冲突与报告读取失败后均复现焦点丢失。桌面菜单缺少缩放操作。"
+  ],
+  "checks": [
+    "登录、选择部署、下发、同会话继续对话的焦点用例通过。审批冲突、回答提交时定位对应区域。保存按钮包含文件名，成功保留焦点，三种保存失败清空文件行后可从标题继续到刷新按钮。",
+    "报告读取中再次触发未重复发起请求，失败可直接重试。翻到第三页末页聚焦首条，页码具备状态语义，清除筛选和收起报告后各自回到对应控件。",
+    "从主进程源码取出菜单构造语句，在独立 Electron 进程核对三项角色。测试页直接设置缩放级别 0、1、-1、0 后宽度依次为 800、666、960、800。脚本退出清理发生参数错误，已核对并单独清理临时目录。",
+    "主进程、渲染与测试类型检查及源码清单通过。Vite 仍提示部分产物超过 500 kB。"
+  ],
+  "remaining": [
+    "四种安装组合全键盘操作、原生菜单与快捷键、系统文件对话框、读屏、放大后排版以及高对比外观待验。未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m802-key-red.log": "c1805e128e16d057ca43f5ca7c0ef6011c055d3a5be2013733a1dabb86f0fb68",
+    "m802-key-ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-key-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-key-action-red.log": "f77c40c28b592254fb1deb773f3226023e1d9c044f48dde4bf1f902912bd1f40",
+    "m802-key-actions.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-key-action-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-key-main-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-key-menu.log": "17015adb5ac37f97af9dc8a18d6be7caa1d12fa05941ad5266c1944502e56f97",
+    "m802-key-source.log": "8dd486a5a29a5da0736163e12164f555d428f47383fd4f2ffcce3cb967bbf5e5"
+  }
+}
