@@ -32,6 +32,9 @@ const labels: Record<string,string> = {
 
 function Snapshot({plan}:{plan:ComparisonPlan}) {
   const {draft, budget, files} = plan;
+  const approvalBlocked=plan.blockers.includes('approval') && draft.require_approval
+    ? plan.candidates.filter(c=>!c.approval_enabled || !c.capabilities.includes('tool_approval') || c.disabled_by_policy.includes('tool_approval'))
+    : [];
   return <section aria-label="对比快照">
     <h3>{draft.mode==='harness'?'固定条件比较 Harness':'比较完整配置组合'}</h3>
     <p className="comparison-prompt"><bdi>{draft.prompt}</bdi></p>
@@ -43,6 +46,7 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
     <div className="comparison-grid">{plan.candidates.map(c=><article key={c.session_id}>
       <strong><bdi>{c.name}</bdi></strong>
       <CandidateVersion item={c}/>
+      {approvalBlocked.includes(c) && <p role="alert"><bdi>{c.name}</bdi> 不满足工具审批要求，请更换候选或调整部署策略。</p>}
       <p>{c.model} · {c.endpoint_ref}</p>
       <p>{c.limits.vcpus} vCPU · {c.limits.memory_mib} MiB 内存 · {c.limits.wall_time_seconds} 秒</p>
       <p>{c.memory_policy==='workspace'?'工作区记忆':'记忆关闭'} · {c.approval_enabled?'已启用审批':'未启用审批'}</p>
@@ -143,7 +147,12 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
   const concurrency=Math.min(limit,sessions.length);
   const handles=files.map(f=>f.handle);
   const signature=JSON.stringify([sessions,combination,approval,concurrency,prompt,handles,presetId]);
-  const current=preview?.signature===signature ? preview : undefined;
+  const unavailable=[target,...options.filter(t=>others.includes(t.sessionId))].flatMap(t=>{
+    const blocked=t.canSubmit===false?'无提交权限':t.handoffMode==='reserved'?'已被会话交接预留':'';
+    if(blocked) return [{target:t,reason:blocked,files:false}];
+    return handles.length && !t.canUpload?[{target:t,reason:'暂不支持接收附件',files:true}]:[];
+  });
+  const current=!unavailable.length && preview?.signature===signature ? preview : undefined;
   const blocked=busy || disabled;
   async function act(action:ComparisonAction) {
     if (busy || resume) return;
@@ -155,7 +164,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       const result=await window.harniqo.comparison(target.id,action);
       if (!result.ok) {
         setIssue(errorMessage(result.error));
-        if(result.error==='comparison_changed') setPreview(undefined);
+        if(['comparison_changed','deployment_changed','access_denied','files_unavailable'].includes(result.error)) setPreview(undefined);
       } else if ('presets' in result) {
         setPresets(result.presets);setPresetId('');
       } else if ('page' in result) setPage(result.page);
@@ -198,7 +207,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       </>}
       <label><input type="checkbox" checked disabled/> {target.name} · {HARNESS_LABELS[target.harness]}（当前）</label>
       {options.map(t=><label key={t.sessionId}><input type="checkbox" checked={others.includes(t.sessionId)}
-        disabled={t.id===preset?.deployment_id || t.canSubmit===false || t.handoffMode==='reserved' || (others.length>=15 && !others.includes(t.sessionId))}
+        disabled={t.id===preset?.deployment_id || (!others.includes(t.sessionId) && (t.canSubmit===false || t.handoffMode==='reserved' || others.length>=15))}
         onChange={e=>setSelected(e.currentTarget.checked?[...others,t.sessionId]:others.filter(id=>id!==t.sessionId))}/>
         {' '}{t.name} · {HARNESS_LABELS[t.harness]}</label>)}
       {!options.length && <p>此项目还需要一个已发布的部署。</p>}
@@ -209,7 +218,11 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         {sessions.map((id,i)=><option key={id} value={i+1}>{i+1}</option>)}
       </select></label>
       <label><input type="checkbox" checked={approval} onChange={e=>setApproval(e.currentTarget.checked)}/> 要求所有候选支持工具审批</label>
-      <button type="button" disabled={!others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
+      {unavailable.map(({target:t,reason,files:missingFiles})=><p role="alert" key={t.sessionId}>
+        <bdi>{t.name}</bdi> {reason}。{t.id===target.id?'请切换当前部署':t.id===preset?.deployment_id?'请切换预设后移除此候选':'请移除此候选'}
+        {missingFiles?'或移除附件。':'。'}
+      </p>)}
+      <button type="button" disabled={!!unavailable.length || !others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
         draft:{mode:combination?'configuration':'harness',prompt,session_ids:sessions,concurrency,require_approval:approval,input_snapshot_id:null}})}>
         预览条件与预算</button>
     </fieldset>

@@ -2199,7 +2199,7 @@ async function taskCenter() {
 
 async function configureComparison() {
   const tree=createRoot(root);
-  const current={sessionId,id:deploymentId,projectId,name:'A',harness:'hermes' as const};
+  const current={sessionId,id:deploymentId,projectId,name:'A',canUpload:true,harness:'hermes' as const};
   const other={sessionId:crypto.randomUUID(),id:crypto.randomUUID(),projectId,name:'B',harness:'octop' as const};
   const fill=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value')!.set!.call(field,value);
@@ -2344,6 +2344,11 @@ async function configureComparison() {
       if(action.action==='preview') {
         pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
+        if(action.draft.require_approval) {
+          plan.candidates[0]!.approval_enabled=true;
+          plan.candidates[0]!.capabilities.push('tool_approval');
+          plan.blockers.push('approval');
+        }
         if(shortfall && action.draft.mode==='configuration') plan.blockers=['project_quota','organization_quota','organization_concurrency','spend'];
         return {ok:true,plan};
       }
@@ -2373,9 +2378,10 @@ async function configureComparison() {
     },
   };
   Object.assign(api,extra);
-  const render=(prompt:string,ready=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,other,
+  const attachment={handle:crypto.randomUUID(),name:'orders.txt',sizeBytes:3};
+  const render=(prompt:string,ready=true,attached=false,canSubmit=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,{...other,canSubmit},
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
-    prompt={prompt} files={[]} disabled={false} errorMessage={code=>code}/>}</ComparisonNavigation>
+    prompt={prompt} files={attached?[attachment]:[]} disabled={false} errorMessage={code=>code}/>}</ComparisonNavigation>
     <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
   render('task');
   await until('comparison entry',()=>textIncludes('单任务对比'));
@@ -2384,10 +2390,28 @@ async function configureComparison() {
   root.querySelectorAll<HTMLInputElement>('input')[1]!.click();
   const button=(label:string)=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent===label);
   await until('selected candidates',()=>button('预览条件与预算')?.disabled===false);
+  render('task',true,true);
+  await until('file blocker names the peer',()=>textIncludes('B 暂不支持接收附件') && button('预览条件与预算')?.disabled===true);
+  render('task',true,false,false);
+  await until('read-only peer can be removed',()=>textIncludes('B 无提交权限') && button('预览条件与预算')?.disabled===true);
+  root.querySelectorAll<HTMLInputElement>('input')[1]!.click();
+  await until('blocked peer removed',()=>!textIncludes('B 无提交权限') && button('预览条件与预算')?.disabled===true);
+  render('task');
+  await until('peer available again',()=>!root.querySelectorAll<HTMLInputElement>('input')[1]!.disabled);
+  root.querySelectorAll<HTMLInputElement>('input')[1]!.click();
+  await until('preview after reselect',()=>button('预览条件与预算')?.disabled===false);
   click('预览条件与预算');
   await until('blocked comparison',()=>textIncludes('受管原生') && textIncludes('委派组合') && !!button('保存对比')?.disabled);
   if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
     throw Error('comparison release scope');
+  const approval=root.querySelectorAll<HTMLInputElement>('input')[2]!;
+  approval.click();
+  await until('approval invalidates preview',()=>!button('保存对比'));
+  click('预览条件与预算');
+  await until('approval blocker names only affected peer',()=>textIncludes('Service B 不满足工具审批要求')
+    && !textIncludes('Service A 不满足工具审批要求') && button('保存对比')?.disabled===true);
+  approval.click();
+  await until('approval change clears blocker',()=>!button('保存对比'));
   const mode=root.querySelector('select')!;
   mode.value='configuration';
   mode.dispatchEvent(new Event('change',{bubbles:true}));
@@ -2405,8 +2429,10 @@ async function configureComparison() {
   shortfall=false;
   click('预览条件与预算');
   await until('combination preview',()=>button('保存对比')?.disabled===false && !textIncludes('可用金额不足'));
+  render('task',true,false,false);
+  await until('cannot save a revoked preview',()=>textIncludes('B 无提交权限') && !button('保存对比'));
   render('edited');
-  await until('input invalidates preview',()=>!button('保存对比'));
+  await until('input invalidates preview',()=>!button('保存对比') && button('预览条件与预算')?.disabled===false);
   click('预览条件与预算');
   await until('edited preview',()=>textIncludes('edited') && button('保存对比')?.disabled===false);
   click('保存对比');

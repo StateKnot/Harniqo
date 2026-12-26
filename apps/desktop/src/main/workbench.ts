@@ -3149,10 +3149,25 @@ export class DesktopWorkbench {
         return {comparison};
       }
       if(!target) throw invalid();
+      const matchesPin=(candidate:Target,pin:ComparisonPlan['candidates'][number])=>
+        candidate.id===pin.deployment_id && candidate.harness===pin.harness
+        && candidate.configuration_revision_id===pin.configuration_revision_id
+        && candidate.deployment_revision_id===pin.deployment_revision_id;
+      const checkCandidates=(sessions:string[],withFiles:boolean,plan?:ComparisonPlan)=>
+        sessions.map((session,i)=>{
+          const pin=plan?.candidates[i];
+          const candidate=[...this.targets.values()].find(t=>t.session_id===session && projectPath(t)===projectPath(target));
+          if(!candidate || (i===0 && candidate.id!==target.id) || candidate.handoffMode==='reserved'
+            || (pin && !matchesPin(candidate,pin))) throw new WorkbenchError('deployment_changed');
+          if(candidate.canSubmit===false) throw new WorkbenchError('access_denied');
+          if(withFiles && !candidate.canUpload) throw new WorkbenchError('files_unavailable');
+          return candidate;
+        });
       if(request.action==='save') {
         const plan=this.comparisonPreview;
         if(!plan || !scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
           || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
+        checkCandidates(plan.draft.session_ids,plan.files.length>0,plan);
         const origin=this.comparisonPin;
         if(request.presetId!==origin?.preset_id) throw invalid();
         const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256,origin},request.key);
@@ -3167,10 +3182,8 @@ export class DesktopWorkbench {
         || !draft.prompt.trim()||draft.prompt.length>16384||draft.session_ids[0]!==target.session_id
         || draft.concurrency>draft.session_ids.length||!Array.isArray(handles)||handles.length>maxFiles
         || handles.some(h=>typeof h!=='string'||!uuid.test(h))||new Set(handles).size!==handles.length) throw invalid();
-      const candidates=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id && projectPath(t)===projectPath(target)));
-      if(candidates.some(c=>!c)) throw new WorkbenchError('deployment_changed');
-      if(handles.length && candidates.some(c=>!c?.canUpload)) throw new WorkbenchError('files_unavailable');
       this.comparisonPreview=undefined;
+      const candidates=checkCandidates(draft.session_ids,handles.length>0);
       const files=handles.map(handle=>this.files.get(handle,target.id+projectPath(target)));
       const previous=this.comparisonInputs;
       const submission:Submission=previous?.target.session_id===target.session_id && isDeepStrictEqual(previous.handles,handles)
@@ -3181,9 +3194,12 @@ export class DesktopWorkbench {
       const body={...draft,input_snapshot_id:submission.snapshotId??null};
       const plan=await post('/preview',body,randomUUID());
       if(!validComparisonPlan(plan)||!scoped(plan)||!isDeepStrictEqual(plan.draft,body)
-        ||plan.files.length!==handles.length||plan.files.some((f,i)=>f.id!==submission.uploads[i]?.fileId || f.sha256!==submission.uploads[i]?.file.sha256)
-        ||plan.candidates.some((c,i)=>c.deployment_id!==candidates[i]?.id||c.harness!==candidates[i]?.harness||c.configuration_revision_id!==candidates[i]?.configuration_revision_id
-          ||c.deployment_revision_id!==candidates[i]?.deployment_revision_id)) throw bad();
+        ||plan.files.length!==handles.length||plan.files.some((f,i)=>{
+          const upload=submission.uploads[i];
+          return !upload || f.id!==upload.fileId || f.sha256!==upload.file.sha256
+            || f.filename!==upload.file.name || f.size_bytes!==upload.file.sizeBytes;
+        }) || plan.candidates.some((c,i)=>!matchesPin(candidates[i]!,c))) throw bad();
+      checkCandidates(draft.session_ids,handles.length>0,plan);
       if(preset && !plan.candidates.some(c=>c.deployment_id===preset.deployment_id
         &&c.configuration_sha256===preset.configuration_sha256&&c.release_id===preset.release_id
         &&c.deployment_revision_id===preset.deployment_revision_id)) throw new WorkbenchError('comparison_changed');

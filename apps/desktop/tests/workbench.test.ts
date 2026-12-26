@@ -23,6 +23,81 @@ const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
 
+test('comparison binds attachment metadata and checks every current deployment before upload and save',async t=>{
+  const dir=mkdtempSync(resolve(tmpdir(),'harniqo-comparison-'));
+  const source=resolve(dir,'orders.txt'),bytes='abc';
+  writeFileSync(source,bytes);
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const draft={mode:'configuration' as const,prompt:'read orders.txt',session_ids:[firstSession,otherSession],
+    input_snapshot_id:null,concurrency:1,require_approval:false};
+  const plan=comparisonPlan({...draft,input_snapshot_id:org},org,project,revision,[deployment,run]);
+  const file={id:key,filename:'orders.txt',size_bytes:3,sha256:createHash('sha256').update(bytes).digest('hex')};
+  plan.files=[file];
+  for(const candidate of plan.candidates) candidate.capabilities.push('files');
+  const stored={...file,file_object_id:key,media_type:'application/octet-stream'};
+  const path='/v1/organizations/'+org+'/projects/'+project;
+  let peer:Record<string,unknown>={},change:Partial<typeof file>={},uploads=0,saves=0;
+  const transport:typeof fetch=async(url,init)=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/deployments') return Response.json({deployments:plan.candidates.map((c,i)=>({
+      id:c.deployment_id,name:c.name,harness:c.harness,organization_id:org,project_id:project,session_id:c.session_id,
+      configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+      can_submit:true,can_upload:true,...(i?peer:{}),
+    }))});
+    if(p===path+'/uploads') {
+      uploads++;
+      return Response.json({upload_id:revision,upload_path:'/v1/transfer/uploads/'+revision+'/content',
+        expires_at:new Date(Date.now()+60000).toISOString(),maximum_size_bytes:99},{status:201});
+    }
+    if(p==='/v1/transfer/uploads/'+revision+'/content') {
+      assert.equal(await new Response(init?.body).text(),bytes);
+      return new Response(null,{status:204});
+    }
+    if(p===path+'/uploads/'+revision+'/complete') return Response.json({file:stored,upload_id:revision,state:'ready',verified_at:new Date().toISOString()});
+    if(p===path+'/input-snapshots') return Response.json({id:org,files:[stored]},{status:201});
+    if(p===path+'/comparisons/preview') return Response.json({...plan,files:[{...file,...change}]});
+    assert.equal(p,path+'/comparisons');
+    saves++;
+    return Response.json({id:run,created_at:new Date().toISOString(),plan});
+  };
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  t.after(()=>client.close());
+  const refresh=async(fields:Record<string,unknown>)=>{peer=fields;assert.equal((await client.list()).ok,true);};
+  await refresh({});
+  const picked=await client.chooseFiles(deployment,async()=>[source]);
+  assert.ok(picked.ok);
+  const preview={action:'preview',draft,handles:[picked.files[0]!.handle]};
+  const save={action:'save',digest:plan.snapshot_sha256,key};
+  for(const mismatch of [{filename:'other.txt'},{size_bytes:4}]) await t.test(JSON.stringify(mismatch),async()=>{
+    change=mismatch;
+    assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'invalid_workbench_response'});
+    assert.equal((await client.comparison(deployment,save)).ok,false);
+  });
+  change={};
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal(uploads,1);
+  for(const restriction of [{can_submit:false},{handoff_mode:'reserved'},{can_upload:false},{deployment_revision_id:key}])
+    await t.test(JSON.stringify(restriction),async()=>{
+      await refresh({});
+      assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+      await refresh(restriction);
+      assert.equal((await client.comparison(deployment,save)).ok,false);
+      assert.equal(saves,0);
+      if(!('deployment_revision_id' in restriction)) {
+        const next=await client.chooseFiles(deployment,async()=>[source]);
+        assert.ok(next.ok);
+        assert.equal((await client.comparison(deployment,{...preview,handles:[next.files.at(-1)!.handle]})).ok,false);
+        assert.equal(uploads,1);
+      }
+    });
+  await refresh({});
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal((await client.comparison(deployment,save)).ok,true);
+  assert.equal(saves,1);
+});
+
 test('lost comparison rerun receipt survives restart and is recovered by read without another start',async t=>{
   const dir=mkdtempSync(resolve(tmpdir(),'harniqo-rerun-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
