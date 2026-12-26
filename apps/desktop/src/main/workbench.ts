@@ -1058,7 +1058,7 @@ export class DesktopWorkbench {
     });
     if (response.status === expectedStatus || (response.status === 304 && path.startsWith('/v1/workbench/tasks?')
       && new Headers(init?.headers).has('if-none-match'))) return response;
-    if (response.status === 410 && path.includes('/input-requests/')) {
+    if ((response.status === 410 || response.status === 404) && path.includes('/input-requests/')) {
       await response.body?.cancel();
       throw new WorkbenchError('input_expired');
     }
@@ -1891,10 +1891,14 @@ export class DesktopWorkbench {
       if (kind === 'question') this.questions.delete(entry.item.id);
       return { commandId };
     } catch (error) {
-      if (kind === 'approval' && error instanceof WorkbenchError && error.message === 'access_denied') {
-        for (const [id, cached] of this.approvals) {
-          if (cached.item.projectId === entry.item.projectId) this.approvals.delete(id);
-        }
+      if (error instanceof WorkbenchError) {
+        const inbox = kind === 'approval' ? this.approvals : this.questions;
+        if (error.message === 'access_denied') {
+          for (const [id, cached] of inbox) {
+            if (cached.item.projectId === entry.item.projectId) inbox.delete(id);
+          }
+        } else if (error.message === 'sign_in_required') inbox.clear();
+        else if (error.message === 'input_expired') this.questions.delete(entry.item.id);
       }
       throw error;
     } finally {
@@ -1905,11 +1909,23 @@ export class DesktopWorkbench {
     }
   }
 
+  private async readInbox(kind: 'input-requests' | 'approvals', cursor: unknown, read: number) {
+    try {
+      await this.negotiate();
+      return await this.request(this.directoryPath('/v1/workbench/' + kind + '?' + directoryQuery(cursor)), 200);
+    } catch (error) {
+      if (error instanceof WorkbenchError && ['access_denied', 'sign_in_required'].includes(error.message)) {
+        if (kind === 'approvals' && read === this.approvalRead) this.approvals.clear();
+        if (kind === 'input-requests' && read === this.questionRead) this.questions.clear();
+      }
+      throw error;
+    }
+  }
+
   listQuestions(cursor: unknown) {
     return this.result(async () => {
       const read = ++this.questionRead;
-      await this.negotiate();
-      const data = await this.request(this.directoryPath('/v1/workbench/input-requests?' + directoryQuery(cursor)), 200);
+      const data = await this.readInbox('input-requests', cursor, read);
       if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const page = new Map<string, ReturnType<typeof parseQuestion>>();
       const items = data.items.map(raw => {
@@ -1949,14 +1965,7 @@ export class DesktopWorkbench {
   listApprovals(cursor: unknown) {
     return this.result(async () => {
       const read = ++this.approvalRead;
-      await this.negotiate();
-      const data = await this.request(this.directoryPath('/v1/workbench/approvals?' + directoryQuery(cursor)), 200)
-        .catch(error => {
-          if (read === this.approvalRead && error instanceof WorkbenchError && error.message === 'access_denied') {
-            this.approvals.clear();
-          }
-          throw error;
-        });
+      const data = await this.readInbox('approvals', cursor, read);
       if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const page = new Map<string, ReturnType<typeof parseApproval>>();
       const items = data.items.map(raw => {

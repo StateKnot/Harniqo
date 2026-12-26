@@ -59,7 +59,13 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
     const value = item.multiple ? draft.selected : draft.text;
     const result = await window.harniqo.answerQuestion(item.id, item.questionId, value, draft.reason, draft.key)
       .catch(() => undefined);
-    if (result?.ok || result?.error === 'input_expired' || result?.error === 'access_denied') {
+    if (!result?.ok && (result?.error === 'access_denied' || result?.error === 'sign_in_required')) {
+      const signedOut = result.error === 'sign_in_required';
+      setItems(previous => signedOut ? [] : previous.filter(q => q.projectId !== item.projectId));
+      setDrafts(previous => signedOut ? {} : Object.fromEntries(Object.entries(previous)
+        .filter(([scope]) => !scope.startsWith(item.projectId + '/'))));
+      setNext(null);
+    } else if (result?.ok || result?.error === 'input_expired') {
       setItems(previous => previous.filter(q => q.id !== item.id));
       setDrafts(previous => {
         const remaining = { ...previous };
@@ -68,8 +74,9 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       });
     }
     setNotice(result?.ok ? '平台已接收回答。'
-      : result?.error === 'access_denied' ? '当前账号无权回答，正在刷新权限。'
-      : result?.error === 'input_expired' ? '问题已过期或已被处理，正在刷新。'
+      : result?.error === 'access_denied' ? '当前账号无权回答，已清除该项目的问题与回答草稿。'
+      : result?.error === 'sign_in_required' ? '登录已失效，请重新登录。'
+      : result?.error === 'input_expired' ? '该问题已失效或不可访问，请查看最新提问。'
       : result?.error === 'invalid_input' ? '请检查回答和接管理由，移除不可见控制字符。'
       : '未确认提交结果，已保留草稿。问题仍有效时可重试。');
     busy.current = false;

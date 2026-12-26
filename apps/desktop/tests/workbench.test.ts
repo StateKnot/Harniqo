@@ -805,16 +805,20 @@ test('question answers stay bound to the selected prompt and reuse the receipt k
   const binding = { platform_epoch: revision, lease_generation: 7 };
   let posts = 0;
   let live = true;
+  let refusal = 0;
+  let revoked = false;
   const transport: typeof fetch = async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
       ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
-    if (pathname === '/v1/workbench/input-requests') return Response.json({ items: [{ delivery: 'waiting', takeover: true, request: {
-      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+    if (pathname === '/v1/workbench/input-requests' && revoked) return Response.json({}, {status:403});
+    if (pathname === '/v1/workbench/input-requests') return Response.json({ items: [key, firstSession].map(id => ({ delivery: 'waiting', takeover: true, request: {
+      id, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
       revision: 2, runtime_instance_id: deployment, expires_at: new Date(Date.now() + (live ? 20_000 : -10)).toISOString(),
       questions: [{id: otherSession, kind: 'select', choices: ['A','B'], prompt: '格式'}], state: 'pending',
-    } }] });
+    } })) });
     posts++;
+    if (refusal) return Response.json({}, {status:refusal});
     assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/input-requests/' + key + '/responses');
     assert.equal(init?.method, 'POST');
     assert.equal(new Headers(init?.headers).get('idempotency-key'), deployment);
@@ -840,6 +844,21 @@ test('question answers stay bound to the selected prompt and reuse the receipt k
   assert.equal((await client.listQuestions(undefined)).ok,true);
   assert.deepEqual(await send(),expired);
   assert.equal(posts,2);
+  live = true;
+  const sibling = () => client.answerQuestion(firstSession,otherSession,'B','交接',deployment);
+  for (refusal of [410, 404, 403]) {
+    assert.ok((await client.listQuestions(undefined)).ok);
+    const before: number = posts;
+    assert.deepEqual(await send(),refusal === 403 ? {ok:false,error:'access_denied'} : expired);
+    assert.deepEqual(await send(), expired);
+    if (refusal === 403) assert.deepEqual(await sibling(), expired);
+    assert.equal(posts,before + 1);
+  }
+  assert.ok((await client.listQuestions(undefined)).ok);
+  revoked = true;
+  assert.deepEqual(await client.listQuestions(undefined), {ok:false,error:'access_denied'});
+  assert.deepEqual(await sibling(), expired);
+  assert.equal(posts,5);
   client.close();
 });
 

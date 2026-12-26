@@ -1411,6 +1411,27 @@ async function answerInputs() {
   click('接管并回答');
   await until('received and expired', () => textIncludes('执行端已接收回答') && textIncludes('已过期'));
   if (textIncludes('提交回答') || keys.length !== 3 || keys[2] === keys[0]) throw Error('expired or reused');
+  let blocked = false;
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const reload: DesktopInterface['listQuestions'] = async () => {
+    if (blocked) await gate;
+    return {ok:true,nextCursor:null,items:[second, retry]};
+  };
+  Object.assign(api, {listQuestions:reload, answerQuestion:async () => {blocked = true; return {ok:false,error:'access_denied'};}});
+  click('刷新问题');
+  await until('two authorized questions', () => textIncludes(retry.prompt) && textIncludes('接管并回答'));
+  fill('回答内容','撤权前的草稿');
+  root.querySelector<HTMLInputElement>('.question-answer input')!.click();
+  fill('接管理由','权限变更');
+  await until('two drafts', () => enabled('接管并回答') && enabled('提交回答'));
+  click('接管并回答');
+  await until('answer denied', () => textIncludes('当前账号无权回答'));
+  if (textIncludes(retry.prompt) || textIncludes('提交回答')) throw Error('question visible after access loss');
+  resume();
+  await until('new grant reloads questions', () => textIncludes(retry.prompt));
+  if (enabled('提交回答') || enabled('接管并回答')
+    || root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')?.value !== '') throw Error('old answer restored after access loss');
   Object.assign(api,{listWorkbenchProjects:originalList});
   tree.unmount();
   return true;
