@@ -1,0 +1,37 @@
+{
+  "task": "M7-05",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "41e3cae37f4a931bc3fde428fdb5c63fa3bd4814",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-22 (operator settlement only)"
+  ],
+  "environment": "macOS arm64, temporary loopback PostgreSQL 17 with project migrations and real migrator connections, synthetic USD invoices.",
+  "image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "driver": "deploy/workbench/test_reconcile.py check via test_recovery_plan.exercise with the locally cached PG17 image.",
+  "method": "Cancel a started Run, retain the hold, settle a late bill twice. Disconnect before committing its first correction and verify rollback. Retry it and queue a second correction against the first. Confirm the row lock wait using pg_blocking_pids before allowing commits. Refuse a stale predecessor, then replay all receipts.",
+  "before": {
+    "billed": "0.523456789012",
+    "settled": "4.523456789012",
+    "settled_delta": "4",
+    "cause": "Locking query saw an updated receipt pointer but its join missed the just-committed statement."
+  },
+  "after": {
+    "billed": "0.523456789012",
+    "settled": "0.523456789012",
+    "settled_delta": "0",
+    "rollback": true,
+    "stale_predecessor_rejected": true,
+    "duplicate_receipts_unchanged": true
+  },
+  "limitations": [
+    "No automatic rewrite of pre-existing discrepancies. Reconcile affected accounts before changing limits.",
+    "No external invoice, live provider retry, production control restart or cross-host in-flight execution was tested."
+  ],
+  "private_log_sha256": {
+    "red": "19bb249ae476da3d459819196a5d145e8f1e739ede863f6df2a1aaaaf942b6f4",
+    "green": "47863d8473caceab376968e7048ebb9a5fc2667cb997f4f649ced9276b32d20d",
+    "final": "b67dfb4b47907e832e272b54e9042503d94f678aace9ac1cd048d332a668ed7e"
+  }
+}
