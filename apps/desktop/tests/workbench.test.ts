@@ -1622,7 +1622,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===resultPath) return Response.json({prompt:'original request',last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
       id:manifest.draft.experiment_id,scope:{organization_id:org,project_id:project},session_id:otherSession,
       revision:3,deployment_revision_id:revision,configuration_revision_id:revision,input_snapshot_id:key,
-      configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,state:'succeeded'}});
+      configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,
+      workspace_id:key,active_attempt_id:wrongGrade==='differentAttempt'?org:firstSession,
+      state:wrongGrade==='differentTerminal'?'cancelled':'succeeded'}});
     if(tracing && p===resultPath+'/events') {
       const query=new URL(String(url)).searchParams;
       const after=Number(query.get('after')),limit=Number(query.get('limit'));
@@ -1816,7 +1818,12 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   }
   wrongGrade='';
   assert.equal((await client.experiment({...cost,reportAsOf:'2026-12-20T00:00:00.000Z'})).ok,false);
-  const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id};
+  const drill={...read,action:'trialRun',ordinal:1,runId:manifest.draft.experiment_id,reportAsOf:cost.reportAsOf};
+  for(wrongGrade of ['differentAttempt','differentTerminal']) {
+    assert.deepEqual(await client.experiment(drill),{ok:false,error:'cursor_expired'},wrongGrade);
+  }
+  wrongGrade='';
+  assert.deepEqual(await client.experiment({...drill,reportAsOf:'2026-12-20T00:00:00.000Z'}),{ok:false,error:'cursor_expired'});
   const opened=await client.experiment(drill);
   assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
   const reference={action:'reference',projectId:project,id:earlierId,sha256:earlier().sha256,currentId:read.id};
@@ -1880,7 +1887,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     const saveTrace=async()=>timeline;
     assert.equal((await client.experiment({...trace,ordinal:2},saveTrace)).ok,false);
     assert.equal((await client.experiment({...trace,runId:org},saveTrace)).ok,false);
-    for(wrongGrade of ['foreignAttempt','truncated','pin']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
+    for(wrongGrade of ['foreignAttempt','truncated','pin','differentAttempt']) assert.equal((await client.experiment(trace,saveTrace)).ok,false);
     wrongGrade='';
     assert.equal((await client.experiment(trace,async()=>{refuse=true;return timeline;})).ok,false);
     refuse=false;

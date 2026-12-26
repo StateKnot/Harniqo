@@ -1,5 +1,5 @@
 import {useReportRemoved} from './report-removal';
-import {Fragment,useEffect,useState} from 'react';
+import {Fragment,useEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
@@ -25,9 +25,10 @@ const times=Object.keys(timers) as (keyof typeof timers)[];
 const pct=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:2});
 const ratio=(a:number,b:number)=>b?a+' / '+b+' · '+pct.format(a/b):'无有效样本（0 / 0）';
 
-function Rates({name,value:v}:{name:string;value:Measure}) {
+function Rates({name,value:v,onMixed}:{name:string;value:Measure;onMixed:()=>void}) {
   return <tr><th scope="row">{name}</th><td>{ratio(v.passed,v.valid)}</td><td>{ratio(v.delivered,v.planned)}</td>
-    <td>{ratio(v.valid,v.planned)}</td><td>{v.repeated?v.mixed+' / '+v.repeated:'重复样本不足'}</td></tr>;
+    <td>{ratio(v.valid,v.planned)}</td><td>{v.repeated?v.mixed+' / '+v.repeated:'重复样本不足'}
+      {v.mixed>0&&<> · <button type="button" onClick={onMixed} aria-label={name+' · 查看分歧组'}>查看分歧组</button></>}</td></tr>;
 }
 
 function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:ReportTrial}) {
@@ -80,14 +81,18 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
     let active=true;
     async function read(){
       const [detail,bill]=await Promise.all([
-        window.harniqo.experiment({action:'trialRun',projectId,id,ordinal:row.ordinal,runId}),
+        window.harniqo.experiment({action:'trialRun',projectId,id,ordinal:row.ordinal,runId,reportAsOf:report.usage.as_of}),
         window.harniqo.experiment({action:'usage',projectId,id,after:row.ordinal-1,reportAsOf:report.usage.as_of}),
       ]);
       if(!active) return;
+      const errors=[];
       for(const result of [detail,bill]) if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(result.error==='cursor_expired'?'执行或评分记录与当前报告不一致，已隐藏费用明细。请刷新实验报告。':errorMessage(result.error));
+        errors.push(result.error==='cursor_expired'?
+          (result===detail?'执行尝试或终态与报告不一致，已隐藏运行详情。请刷新实验报告。':
+            '执行或评分记录与当前报告不一致，已隐藏费用明细。请刷新实验报告。'):errorMessage(result.error));
       }
+      setError([...new Set(errors)].join(' '));
       if(detail.ok && 'run' in detail) setRun(detail.run);
       if(bill.ok && 'usage' in bill && bill.usage.items[0]?.run_id===runId) setUsage(bill.usage);
     }
@@ -153,6 +158,13 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
     {status.run_id&&<Execution row={row} report={report} opts={opts}/>}
   </section>;
 }
+// Count only valid primary judgments, then show every repetition for context.
+const groupKey=(row:ReportTrial)=>row.task+'-'+row.candidate;
+function mixedGroups(rows:ReportTrial[],field:'first'|'final') {
+  const passed=new Set(rows.filter(r=>r[field]==='passed').map(groupKey));
+  return new Set(rows.filter(r=>r[field]==='task_failed'&&passed.has(groupKey(r))).map(groupKey));
+}
+
 function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const {items,summary:s}=report;
   const {plan}=opts;
@@ -160,12 +172,18 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const [filter,select]=useState('all');
   const [offset,page]=useState(0);
   const [expanded,expand]=useState(0);
+  const [query,search]=useState('');
+  const filters=useRef<HTMLSelectElement>(null);
   const rows=candidate?items.filter(r=>r.candidate===candidate):items;
   const samples=new Map(report.reliability?.map(s=>[s.ordinal,s]));
   const counts=(key:string)=>rows.filter(r=>r.final===key).length;
   const ungraded=(outcome:TrialOutcome)=>outcome!=='passed' && outcome!=='task_failed';
   const excluded=filter==='ungradedFirst'?'first':filter==='ungradedFinal'?'final':undefined;
-  const visible=rows.filter(r=>filter==='all'||filter===r.final||
+  const mixed=filter==='mixedFirst'||filter==='mixedFinal'?mixedGroups(rows,filter==='mixedFirst'?'first':'final'):null;
+  const judgeError=(r:ReportTrial)=>report.progress.items[r.ordinal-1]!.judge?.state==='verifier_error';
+  const key=query.trim().toLowerCase();
+  const matching=rows.filter(r=>filter==='all'||filter===r.final||
+    mixed?.has(groupKey(r))||(filter==='judgeError'&&judgeError(r))||
     (excluded && ungraded(r[excluded]))||
     (filter==='marked'&&samples.has(r.ordinal))||
     (filter==='unobserved'&&samples.has(r.ordinal)&&samples.get(r.ordinal)?.observation!=='observed')||
@@ -173,17 +191,27 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
     (filter==='assisted'&&(r.answers+r.decisions>0||report.progress.items[r.ordinal-1]!.review_count))||
     (filter==='undelivered'&&r.final==='passed'&&r.delivery!=='verified'));
+  const visible=key?matching.filter(r=>{
+    const t=report.progress.items[r.ordinal-1]!;
+    return [String(r.ordinal),r.trial_id,r.first_attempt_id,t.run_id,t.attempt_id,t.retry?.attempt_id,
+      t.verification?.id,t.judge?.id].some(id=>id?.toLowerCase()===key);
+  }):matching;
   const candidateName=(i:number)=>plan.candidates[i-1]?.pin?.name??'候选 '+i;
   const move=(n:number)=>{page(n);expand(0);};
+  const showMixed=(index:number,field:'mixedFirst'|'mixedFinal')=>{
+    choose(index);select(field);search('');move(0);
+    filters.current?.focus();
+  };
   return <>
     <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
     {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
     <table aria-label="首次与最终结果"><thead><tr><th>样本</th><th>有效评分成功率</th><th>全部计划交付率</th><th>有效评分覆盖率</th><th>重复结果波动</th></tr></thead>
       <tbody>
-        <Rates name="全部 · 首次" value={s.first}/><Rates name="全部 · 最终" value={s.final}/>
+        <Rates name="全部 · 首次" value={s.first} onMixed={()=>showMixed(0,'mixedFirst')}/>
+        <Rates name="全部 · 最终" value={s.final} onMixed={()=>showMixed(0,'mixedFinal')}/>
         {s.candidates.map(c=><Fragment key={c.candidate}>
-          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first}/>
-          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final}/>
+          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first} onMixed={()=>showMixed(c.candidate,'mixedFirst')}/>
+          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final} onMixed={()=>showMixed(c.candidate,'mixedFinal')}/>
         </Fragment>)}
       </tbody>
     </table>
@@ -198,7 +226,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         <option value={0}>全部候选</option>
         {s.candidates.map(c=><option key={c.candidate} value={c.candidate}>{c.candidate} · {candidateName(c.candidate)}</option>)}
       </select></label>
-      <label>筛选试验<select value={filter} onChange={e=>{select(e.target.value);move(0);}}>
+      <label>筛选试验<select ref={filters} value={filter} onChange={e=>{select(e.target.value);move(0);}}>
         <option value="all">全部 {rows.length} 项</option>
         <option value="ungradedFirst">首次未获有效评分 · {rows.filter(r=>ungraded(r.first)).length} 项</option>
         <option value="ungradedFinal">最终未获有效评分 · {rows.filter(r=>ungraded(r.final)).length} 项</option>
@@ -208,12 +236,21 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         {samples.size>0&&<><option value="marked">故障样本</option><option value="unobserved">尚未确认的故障样本</option></>}
         <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
         <option value="conflict">评分冲突 · {rows.filter(r=>conflict(r,report)).length} 项</option>
+        <option value="judgeError">附加模型评审异常 · {rows.filter(judgeError).length} 项</option>
+        <option value="mixedFirst">首次结果有分歧的组</option>
+        <option value="mixedFinal">最终结果有分歧的组</option>
         <option value="retry">发生重试</option>
       </select></label>
+      <label>试验序号或完整 ID<input type="search" maxLength={80} value={query} placeholder="试验、运行、尝试或评分"
+        onChange={e=>{search(e.target.value);move(0);}}/></label>
+      {(candidate!==0||filter!=='all'||query)&&<button type="button" onClick={()=>{choose(0);select('all');search('');move(0);}}>清除报告筛选</button>}
       <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页结果</button>
       <span>共 {visible.length} 项{visible.length>0&&' · 第 '+(offset/20+1)+' 页'}</span>
       <button type="button" disabled={offset+20>=visible.length} onClick={()=>move(offset+20)}>下一页结果</button>
     </div>
+    {mixed&&<p role="status">{filter==='mixedFirst'?'首次':'最终'}结果有分歧的任务与候选共 {mixed.size} 组。组内同时有通过和未通过的有效主评分。未获有效评分的重复试验一并列出，仅供追溯。</p>}
+    {filter==='judgeError'&&<p role="status">附加模型评审异常单独列出，主评分保持原判定。</p>}
+    {key&&!visible.length&&<p role="status">当前筛选范围内未找到匹配的试验，请检查序号或完整 ID。</p>}
     {excluded&&<p role="status">
       {excluded==='first'?'首次':'最终'}评分统计中，{visible.length} 项未计入有效评分成功率，仍计入全部计划交付率和评分覆盖率的分母。
       {Object.entries(labels).flatMap(([key,name])=>{
@@ -233,6 +270,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         onClick={()=>expand(expanded===r.ordinal?0:r.ordinal)}>{expanded===r.ordinal?'收起':'查看'}试验 {r.ordinal}</button></td>
         <td>{plan.tasks[r.task-1]!.id??r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
         <td>{labels[r.first]}</td><td>{labels[r.final]}
+          {judgeError(r)&&<div>附加模型评审异常</div>}
           {samples.has(r.ordinal)&&<div>{faultLabels[samples.get(r.ordinal)!.point]} · {observationLabels[samples.get(r.ordinal)!.observation]}
             {samples.get(r.ordinal)!.reconciliation_seq&&' · 核对事件 #'+samples.get(r.ordinal)!.reconciliation_seq}</div>}</td><td>{delivery[r.delivery]}</td></tr>
       {expanded===r.ordinal&&<tr><td colSpan={5}><Detail row={r} report={report} opts={opts}/></td></tr>}

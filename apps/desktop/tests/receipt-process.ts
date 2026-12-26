@@ -275,7 +275,7 @@ async function main() {
         incompatible:items.filter(row=>row.final==='incompatible').length,reportMatches:true}));
       assert.equal(items[0]!.first_attempt_id,attemptId);
       const [detail,bill]=await Promise.all([
-        client.experiment({...request,action:'trialRun',ordinal:1,runId}),
+        client.experiment({...request,action:'trialRun',ordinal:1,runId,reportAsOf:usage.as_of}),
         client.experiment({...request,action:'usage',after:0,reportAsOf:usage.as_of}),
       ]);
       assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);

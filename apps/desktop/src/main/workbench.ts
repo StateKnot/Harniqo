@@ -385,6 +385,16 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage };
 }
 
+// A live run can advance after sampling. A terminal result cannot change,
+// and a newly issued Attempt belongs to a newer report.
+function matchesTrialRun(report:ExperimentReport,ordinal:number,run:HarnessRun,raw:Record<string,unknown>) {
+  const trial=report.progress.items[ordinal-1]!;
+  const expected=trial.attempt_id??trial.retry?.attempt_id??report.items[ordinal-1]!.first_attempt_id;
+  const observed=run.identity?.attemptId??raw.active_attempt_id;
+  return (observed==null||observed===expected)&&
+    (!['succeeded','failed','cancelled'].includes(trial.state)||run.state===trial.state);
+}
+
 function nativeIdentifier(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 1024 || [...value].length > 512 || /[\p{Cc}\p{Cf}]/u.test(value)) {
     throw new WorkbenchError('invalid_workbench_response');
@@ -2271,7 +2281,7 @@ export class DesktopWorkbench {
     const run=this.snapshotRun(runId,location,snapshot);
     const raw=object(snapshot.run);
     const bad=()=>new WorkbenchError('invalid_workbench_response');
-    if(run.state!==status.state||raw.configuration_revision_id!==pin.configuration_revision_id||
+    if(!matchesTrialRun(report,ordinal,run,raw)||run.state!==status.state||raw.configuration_revision_id!==pin.configuration_revision_id||
       (raw.configuration_sha256!==undefined && raw.configuration_sha256!==pin.configuration_sha256)) throw bad();
     const last=configurationNumber(snapshot.last_seq,0);
     const pruned=configurationNumber(snapshot.events_pruned_through??0,0,last);
@@ -2412,7 +2422,10 @@ export class DesktopWorkbench {
         if(request.action==='trialRun') {
           const {runId,ordinal}=request;
           if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||typeof runId!=='string'||!uuid.test(runId)) throw invalid();
-          const trial=plan.progress?.items[ordinal-1];
+          const sampled=this.exportableReports.get(request.id);
+          if(!sampled||sampled.usage.as_of!==request.reportAsOf||sampled.progress.sha256!==plan.sha256)
+            throw new WorkbenchError('cursor_expired');
+          const trial=sampled.progress.items[ordinal-1];
           const pin=plan.candidates[Math.floor(((ordinal-1)%plan.width)/plan.repetitions)]?.pin;
           if(!pin || !isHarness(pin.harness) || !trial?.session_id || trial.run_id!==runId) throw invalid();
           const url=projectPath(scope)+'/runs/'+runId;
@@ -2428,6 +2441,7 @@ export class DesktopWorkbench {
             input_snapshot_id:identifier(raw.input_snapshot_id),budget_policy_id:plan.policy,canSubmit:false,canStop:false};
           const location={target,deploymentRevisionId:pin.deployment_revision_id};
           const run=this.snapshotRun(runId,location,snapshot);
+          if(!matchesTrialRun(sampled,ordinal,run,raw)) throw new WorkbenchError('cursor_expired');
           if(run.state==='succeeded') {
             const last=configurationNumber(snapshot.last_seq,1);
             const reply=await this.readReply(url,runId,last,run.revision!,location);
@@ -2435,6 +2449,8 @@ export class DesktopWorkbench {
             run.reply=reply.text;
           }
           if(this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+          if(this.exportableReports.get(request.id)!==sampled||this.reviewedExperiments.get(request.id)!==plan)
+            throw new WorkbenchError('cursor_expired');
           this.rememberRun(runId,target,pin.deployment_revision_id);
           return {run};
         }

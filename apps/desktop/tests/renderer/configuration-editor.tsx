@@ -2592,7 +2592,8 @@ async function configureDatasets() {
   let confirmed=false;
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
-  let staleBill=false;
+  let staleBill=false,staleRun=false,withRepetitions=false;
+  const failedJudge=crypto.randomUUID();
   let execution=executionFixture(experiment.manifest,'planned',0);
   const controlPosts:string[]=[];
   let delayedStart=true;
@@ -2650,8 +2651,22 @@ async function configureDatasets() {
         const report=reportFixture(experiment.manifest);
         report.progress.items[0]!.judge={id:crypto.randomUUID(),state:'failed',reason:'rubric_mismatch',checks:[true,false]};
         report.summary.conflicts=1;
+        if(withRepetitions) {
+          // #1 passed only on retry. The same task failed on #2 and was cancelled on #3.
+          Object.assign(report.progress.items[1]!,{state:'succeeded',run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
+            verification:{id:crypto.randomUUID(),state:'failed',reason:'text_mismatch'},
+            judge:{id:failedJudge,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'}});
+          Object.assign(report.items[1]!,{first:'task_failed',final:'task_failed',archived:true,
+            first_attempt_id:report.progress.items[1]!.attempt_id});
+          for(const group of [report.summary,report.summary.candidates[0]!]) {
+            group.first.valid=1;
+            Object.assign(group.final,{valid:2,repeated:1,mixed:1});
+          }
+        }
         return {ok:true,report};
       }
+      if(action.action==='trialRun'&&(staleRun||action.reportAsOf!==reportFixture(experiment.manifest).usage.as_of))
+        return {ok:false,error:'cursor_expired'};
       if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') {
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
@@ -2986,6 +3001,13 @@ async function configureDatasets() {
   await until('drift hides the bill without hiding the original run',()=>textIncludes('已隐藏费用明细')
     && textIncludes('报告样本回复') && !root.querySelector('.report-detail table'));
   staleBill=false;
+  staleRun=true;
+  click('收起试验 1');
+  await until('close stale detail',()=>!textIncludes('报告样本回复'));
+  click('查看试验 1');
+  await until('stale run hidden independently',()=>textIncludes('已隐藏运行详情') && !textIncludes('报告样本回复')
+    && !!root.querySelector('.report-detail table'));
+  staleRun=false;
   const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   resultFilter.value='conflict';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only conflicting grades',()=>textIncludes('评分冲突 · 1 项') && enabled('查看试验 1') && !enabled('查看试验 2'));
@@ -3007,7 +3029,34 @@ async function configureDatasets() {
   await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
   click('下一页结果');
   await until('report page',()=>textIncludes('第 2 页'));
+  const locate=(value:string)=>{
+    const box=root.querySelector<HTMLInputElement>('.experiment-report input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(box,value);
+    box.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  locate('180');
+  await until('last planned trial resets paging',()=>enabled('查看试验 180') && !enabled('查看试验 179') && textIncludes('共 1 项 · 第 1 页'));
+  locate('1');
+  await until('candidate and result filters still apply',()=>textIncludes('当前筛选范围内未找到匹配的试验'));
+  click('清除报告筛选');
+  locate(' '+experiment.manifest.candidates[0]!.session_id.toUpperCase()+' ');
+  await until('find by retry Attempt',()=>enabled('查看试验 1')&&!enabled('查看试验 2'));
+  withRepetitions=true;
+  click('刷新实验报告');
+  const mixedButton=()=>root.querySelector<HTMLButtonElement>('button[aria-label="全部 · 最终 · 查看分歧组"]');
+  await until('mixed only on final',()=>!!mixedButton()&&!root.querySelector('button[aria-label="全部 · 首次 · 查看分歧组"]'));
+  mixedButton()!.click();
+  await until('show all repetitions including cancellation but not another candidate',()=>textIncludes('最终结果有分歧的任务与候选共 1 组')
+    && enabled('查看试验 1')&&enabled('查看试验 2')&&enabled('查看试验 3')&&!enabled('查看试验 4')&&textIncludes('1 / 180'));
+  const revised=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  revised.value='mixedFirst';revised.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('retry excluded from first',()=>textIncludes('首次结果有分歧的任务与候选共 0 组')&&!enabled('查看试验 1'));
+  revised.value='judgeError';revised.dispatchEvent(new Event('change',{bubbles:true}));
+  locate(failedJudge);
+  await until('judge failure scoped to its primary result',()=>enabled('查看试验 2')&&!enabled('查看试验 1')
+    && textIncludes('附加模型评审异常单独列出')&&textIncludes('任务未通过'));
   click('收起实验报告');
+  withRepetitions=false;
   click('预检固定版本重跑');
   await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&
     !!Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认保存重跑实验')?.disabled);

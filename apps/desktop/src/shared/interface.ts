@@ -41,7 +41,7 @@ export type ExperimentAction =
   | {action:'exportExperiment';ledger?:boolean;projectId:string;id:string;sha256:string;asOf:string}
   | {action:'exportTrace';projectId:string;id:string;sha256:string;asOf:string;ordinal:number;runId:string}
   | {action:'report';projectId:string;id:string}
-  | {action:'trialRun';projectId:string;id:string;ordinal:number;runId:string}
+  | {action:'trialRun';projectId:string;id:string;ordinal:number;runId:string;reportAsOf:string}
   | {action:'evidence';projectId:string;id:string;ordinal:number;verificationId:string}
   | {action:'exportEvidence';projectId:string;id:string;ordinal:number;verificationId:string;sha256:string}
   | {action:'reviews';projectId:string;id:string;ordinal:number;before:number|null}
