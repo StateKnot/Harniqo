@@ -6,9 +6,13 @@ import { verifyExperiments } from './experiments.integration.ts';
 import { verifyDatasets } from './datasets.integration.ts';
 import { runFromManifest } from './execution-manifest.ts';
 import type { ComparisonReport,ComparisonPreset,ComparisonAnalysis,ComparisonReview,ComparisonDirectory,ComparisonRun,Comparison,ComparisonPlan,ComparisonProgress } from '@harniqo/client/runtime';
-import type { DedicatedEnvironment,HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
+import type { Kysely } from 'kysely';
+import { setTimeout as delay } from 'node:timers/promises';
+import { withOpenClawBranch } from '../workbench-worker/openclaw.integration.ts';
+import { model } from '../../runner/hermes-connector/openclaw.fixture.ts';
+import { targetFixture,publishTarget,type DedicatedEnvironment,type HandoffSource } from '../workbench-worker/dedicated-fixture.integration.ts';
 
-export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
+export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnvironment,source:HandoffSource,second:HandoffSource['target']) {
   const {organizationId,http,bearer,other,ownerUrl}=env;
   const project=second.projectId;
   const path='/v1/organizations/'+organizationId+'/projects/'+project+'/comparisons';
@@ -31,12 +35,13 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=ANY($1::uuid[])',[draft.session_ids]);
     const workers=new Map<string,string>();
     const provision=new Map<string,()=>Promise<string>>();
-    for (const t of [source.target,second]) {
+    const prepare=async(t:typeof second,harness:'octop'|'opencode'|'openclaw')=>{
+      const approval=harness!=='openclaw';
       const release=(await db.query('SELECT release_id FROM harniqo.legacy_runtime_links WHERE session_id=$1',[t.sid])).rows[0];
-      const profile={model:t===second?'model-b':'model-a',endpoint_ref:randomUUID(),
+      const profile={model:harness==='openclaw'?model:t===second?'model-b':'model-a',endpoint_ref:randomUUID(),
         limits:{vcpus:1,memory_mib:1024,disk_mib:8192,wall_time_seconds:60,max_output_bytes:2000},
         environment_sha256:'a'.repeat(64),network_sha256:'b'.repeat(64),parameters_sha256:'c'.repeat(64),
-        tool_policy:{read_inputs:true,write_output:'approval',clarify:false},memory_policy:'disabled'};
+        tool_policy:{read_inputs:true,write_output:approval?'approval':'disabled',clarify:false},memory_policy:'disabled'};
       const pin=(value:object)=>manageRuntime(db,['pin-comparison',organizationId,project,t.sid,t.b.configurationRevisionId,
         release.release_id,'/fixture'],async()=>JSON.stringify(value));
       await pin(profile);
@@ -45,9 +50,9 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       const {instanceGeneration:_,...binding}=t.b;
       const sessionId=randomUUID();
       const seed={profile:{...binding,sessionId,workspaceId:randomUUID(),deploymentId:t.deployment,name:'Isolated',
-        runtimeInstanceId:randomUUID(),inputSnapshotId:randomUUID(),outputApproval:true,
-        ...(t===second ? {harness:'opencode',opencodeSessionId:'ses_'+sessionId.replaceAll('-','').slice(0,26)} :
-          {harness:'octop',octopThreadId:sessionId})},
+        runtimeInstanceId:randomUUID(),inputSnapshotId:randomUUID(),harness,...(approval?{outputApproval:true}:{}),
+        ...(harness==='opencode'?{opencodeSessionId:'ses_'+sessionId.replaceAll('-','').slice(0,26)} :
+          harness==='octop'?{octopThreadId:sessionId}:{})},
         identities:[{issuer:'https://fixture.invalid',subject:'operator',principalId:env.principalId,canRead:true,canSubmit:true}],
         budget:{organizationRunLimit:2,projectRunLimit:2,concurrentLimit:1}};
       const register=(overrides:object)=>manageRuntime(db,['add-comparison-worker',t.sid,release.release_id,'/policy','/worker'],
@@ -60,12 +65,16 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       provision.set(t.sid,async()=>{
         const id=randomUUID();
         await register({sessionId:id,workspaceId:randomUUID(),runtimeInstanceId:randomUUID(),inputSnapshotId:randomUUID(),
-          ...(t===second?{opencodeSessionId:'ses_'+id.replaceAll('-','').slice(0,26)}:{octopThreadId:id})});
+          ...(harness==='opencode'?{opencodeSessionId:'ses_'+id.replaceAll('-','').slice(0,26)}:harness==='octop'?{octopThreadId:id}:{})});
         await db.query("UPDATE harniqo.hermes_execution_bindings b SET ready_until=now()+interval '1 minute' FROM harniqo.run_targets t WHERE t.session_id=$1 AND b.workspace_id=t.workspace_id",[id]);
         await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[id]);
         return id;
       });
-    }
+      const {workspaceId,runtimeInstanceId,inputSnapshotId}=seed.profile;
+      return {...t,sid:sessionId,b:{...t.b,workspaceId,runtimeInstanceId,inputSnapshotId}};
+    };
+    await prepare(source.target,'octop');
+    await prepare(second,'opencode');
     const fixed=await send(draft,200);
     assert.ok(fixed.differences.includes('model') && fixed.blockers.includes('conditions'));
     const create=(plan:ComparisonPlan,key=randomUUID())=>http(path,bearer,{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},key);
@@ -242,8 +251,8 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.ok(runs.every(r=>r.input_snapshot_id===source.snapshotId && r.prompt===draft.prompt));
     assert.equal((await status()).items[0]?.state,'cancelled');
     assert.equal((await http(execution,other)).status,403);
-    const finish=async(run:string)=>{
-      await db.query("UPDATE harniqo.runs SET state='failed',ended_at=now(),revision=revision+1 WHERE id=$1",[run]);
+    const finish=async(run:string,state:'failed'|'cancelled'='failed')=>{
+      await db.query("UPDATE harniqo.runs SET state=$2,ended_at=now(),revision=revision+1 WHERE id=$1",[run,state]);
       await db.query('UPDATE harniqo.workbench_budget_reservations SET finalized_at=now() WHERE run_id=$1',[run]);
     };
     await finish(next.run_id);
@@ -429,6 +438,61 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal((await http(execution,bearer,pending,randomUUID())).status,200);
     assert.equal((await status()).items[1]?.state,'cancelled');
     await finish(active.run_id);
+    // Three concurrent admissions. Only the OpenClaw branch runs a Worker
+    // here. Its controlled Gateway stays active while the other two Runs
+    // receive failure and cancellation evidence, respectively.
+    const third=targetFixture(env);
+    third.projectId=third.b.projectId=project;
+    third.b.budgetPolicyId=second.b.budgetPolicyId;
+    await publishTarget(owner,env,third,{harness:'openclaw',approval:false,sharedProject:true});
+    const branch=await prepare(third,'openclaw');
+    await provision.get(source.target.sid)!();
+    await provision.get(second.sid)!();
+    await db.query('UPDATE harniqo.workbench_project_budgets SET concurrent_limit=3 WHERE project_id=$1',[project]);
+    const trio=await send({...draft,session_ids:[...draft.session_ids,third.sid],concurrency:3,mode:'configuration',
+      input_snapshot_id:null,require_approval:false},200);
+    assert.deepEqual(trio.blockers,[]);
+    assert.deepEqual(trio.candidates.map(c=>c.harness),['octop','opencode','openclaw']);
+    const comparison=await (await create(trio)).json() as Comparison;
+    execution=path+'/'+comparison.id+'/execution';
+    const begin={action:'start',snapshot_sha256:trio.snapshot_sha256};
+    const beginKey=randomUUID();
+    const output='第三个候选的独立结果';
+    await withOpenClawBranch(env,branch,async gateway=>{
+      assert.equal((await http(execution,bearer,begin,beginKey)).status,200);
+      const [fail,stop,live]=await Promise.all([wait(0),wait(1),wait(2)]);
+      assert.ok(fail.run_id && stop.run_id && live.run_id,JSON.stringify([fail,stop,live]));
+      assert.equal(live.session_id,branch.sid);
+      const pending=await db.query(`SELECT session_id,workspace_id,input_snapshot_id,prompt FROM harniqo.runs
+        WHERE id=ANY($1::uuid[]) AND ended_at IS NULL`,[[fail.run_id,stop.run_id,live.run_id]]);
+      assert.equal(new Set(pending.rows.map(r=>r.workspace_id)).size,3);
+      assert.equal(new Set(pending.rows.map(r=>r.input_snapshot_id)).size,1);
+      assert.ok(pending.rows.every(r=>r.prompt===draft.prompt && !trio.draft.session_ids.includes(r.session_id)
+        && ![source.target,second,third].some(t=>t.b.workspaceId===r.workspace_id)));
+      const deadline=Date.now()+9000;
+      while(!gateway.active && Date.now()<deadline) await delay(50);
+      assert.ok(gateway.active,JSON.stringify(await status()));
+      await finish(fail.run_id);
+      const cancelOne={...begin,action:'cancel',root_id:stop.root_id};
+      const cancelKey=randomUUID();
+      assert.equal((await http(execution,bearer,cancelOne,cancelKey)).status,200);
+      assert.deepEqual((await status()).items.map(i=>i.state),['failed','stopping','running']);
+      await finish(stop.run_id,'cancelled');
+      assert.ok(gateway.active);
+      gateway.finish(output);
+      gateway.chat('final',2);
+      while((await status()).items[2]?.state!=='succeeded' && Date.now()<deadline) await delay(50);
+      const complete=await status();
+      assert.deepEqual(complete.items.map(i=>i.state),['failed','cancelled','succeeded']);
+      for(const [body,key] of [[begin,beginKey],[cancelOne,cancelKey]] as const)
+        assert.deepEqual(await (await http(execution,bearer,body,key)).json(),complete);
+    });
+    const retained=(await status()).items[2]!;
+    const result=path+'/'+comparison.id+'/runs/'+retained.run_id;
+    assert.equal((await http(result,other)).status,403);
+    assert.partialDeepStrictEqual(await (await http(result,bearer)).json(),{output_text:output,input_matches:true});
+    console.info(JSON.stringify({scope:'M5-02 concurrent comparison',workspaces:3,sharedInput:true,
+      controlledTerminals:['octop','opencode'],worker:'openclaw',sends:1,outputRetained:true,replay:true}));
     await provision.get(second.sid)!();
     // Another admission takes the last slots after preflight. Dispatch
     // still has to check the locked counters before either Run is admitted.

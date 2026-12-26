@@ -13,9 +13,13 @@ import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 async function openClawFixture(owner:Kysely<unknown>,env:DedicatedEnvironment,approval:boolean) {
   const target=targetFixture(env);
-  const {b,projectId,sid,deployment}=target;
-  const session='agent:main:harniqo-'+sid;
   await publishTarget(owner,env,target,{harness:'openclaw',approval});
+  return bindOpenClaw(env,target,approval);
+}
+
+async function bindOpenClaw(env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,approval:boolean) {
+  const {b,sid}=target;
+  const session='agent:main:harniqo-'+sid;
   const dir=join(env.temp,'oc-connector-'+sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
@@ -127,20 +131,42 @@ export async function stalledOpenClaw(owner:Kysely<unknown>,env:DedicatedEnviron
   };
 }
 
+async function startWorker(env:DedicatedEnvironment,fixture:Awaited<ReturnType<typeof bindOpenClaw>>) {
+  const {target:{b,sid},connector,profile}=fixture;
+  await new Promise<void>((resolve,reject)=>{
+    connector.server.once('error',reject);
+    connector.server.listen(10079,'127.0.0.1',resolve);
+  });
+  const configPath=join(env.temp,'oc-worker-'+sid+'.json');
+  await writeFile(configPath,JSON.stringify({targets:[{...profile,binding:b,harness:'openclaw',origin:'https://127.0.0.1:10079',
+    caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
+  return loadHermesWorker(configPath,env.workerDatabase);
+}
+
+// The comparison has already provisioned its own branch. Never publish a
+// replacement target or start the root session to stand in for that branch.
+export async function withOpenClawBranch(env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
+  exercise:(gateway:Transcript)=>Promise<void>) {
+  const fixture=await bindOpenClaw(env,target,false);
+  let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
+  try {
+    worker=await startWorker(env,fixture);
+    await exercise(fixture.gateway);
+    assert.equal(fixture.gateway.calls.filter(c=>c==='chat.send').length,1);
+  } finally {
+    await worker?.stop();
+    await fixture.connector.close();
+    fixture.native.close();
+  }
+}
+
 export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
   const {organizationId,http,bearer}=env;
   const fixture=await openClawFixture(owner,env,approval);
-  const {target:{b,projectId,sid,deployment},session,connector,gateway,native,profile}=fixture;
+  const {target:{b,projectId,sid,deployment},session,connector,gateway,native}=fixture;
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
-    await new Promise<void>((resolve,reject)=>{
-      connector.server.once('error',reject);
-      connector.server.listen(10079,'127.0.0.1',resolve);
-    });
-    const configPath=join(env.temp,'oc-worker.json');
-    await writeFile(configPath,JSON.stringify({targets:[{...profile,binding:b,harness:'openclaw',origin:'https://127.0.0.1:10079',
-      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
-    worker=await loadHermesWorker(configPath,env.workerDatabase);
+    worker=await startWorker(env,fixture);
     const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
     const sessions=path+'/sessions/'+sid;
     assert.equal((await http(sessions+'/capabilities',env.other)).status,403);

@@ -336,5 +336,5 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     await connector.close();
     native.close();
   }
-  if(source) await verifyComparison(env,source,target);
+  if(source) await verifyComparison(owner,env,source,target);
 }

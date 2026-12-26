@@ -39,7 +39,7 @@ export function targetFixture({organizationId,principalId,epoch}:DedicatedEnviro
 export type HandoffSource={target:ReturnType<typeof targetFixture>;runId:string;inputId:string;input:Buffer;snapshotId:string};
 
 export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  options:{harness:'openclaw';approval:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean;sharedProject?:boolean;external?:boolean}) {
+  options:{harness:'openclaw';approval:boolean;sharedProject?:boolean}|{harness:'opencode'|'octop';session:string;approval?:boolean;sharedProject?:boolean;external?:boolean}) {
   const {organizationId,principalId,epoch}=env;
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
