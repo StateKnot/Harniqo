@@ -577,7 +577,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     await Promise.resolve();
 
     assert.equal((await open.ready(signal)).acceptsInputs, true);
-    const fileExecution = await open(fileIdentity, signal);
+    let fileExecution = await open(fileIdentity, signal);
     assert.ok(fileExecution?.files);
     const manifest = { snapshotId: fileIdentity.inputSnapshotId, files: [inputFile] };
     await fileExecution.files.prepare(manifest, signal);
@@ -589,6 +589,12 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.match(sentText, new RegExp(fileIdentity.attemptId));
     assert.match(sentText, new RegExp(fileIdentity.inputSnapshotId));
     await assert.rejects(open({ ...fileIdentity, inputSnapshotId: randomUUID() }, signal));
+    // A rejected native health probe blocks admission. It must not erase
+    // file capabilities or strand the already-started writer.
+    fileProfile.authority.ready = async () => { throw new Error('native health fault'); };
+    assert.partialDeepStrictEqual(await open.ready(signal), { ready: false, acceptsInputs: true });
+    fileExecution = await open(fileIdentity, signal, 'existing');
+    assert.ok(fileExecution?.files);
     const observedFile = await fileExecution.hermes.inspect(nativeRunId, fileIdentity.nativeSessionId, signal);
     assert.equal(observedFile.status, 'completed');
     if (observedFile.status !== 'completed') assert.fail();

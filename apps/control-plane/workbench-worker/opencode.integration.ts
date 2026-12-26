@@ -1,3 +1,4 @@
+import { stalledOpenClaw } from './openclaw.integration.ts';
 import { verifyComparison } from '../workbench-store/comparisons.integration.ts';
 import { verifyRuntimeRun } from './verify-runtime-run.ts';
 import assert from 'node:assert/strict';
@@ -76,6 +77,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
       confirmTerminal:async(_identity,nativeRunId)=>({nativeRunId,writerExited:true,servedModel:model}),
     }});
+  const stalled=!approval && !external?await stalledOpenClaw(owner,env):undefined;
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -84,13 +86,14 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     });
     const configPath=join(env.temp,'opencode-worker.json');
     await writeFile(configPath,JSON.stringify({targets:[{...profile,binding:b,harness:'opencode',origin:'https://127.0.0.1:10079',
-      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
+      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath},...(stalled?[stalled.spec]:[])],concurrency:stalled?2:1,pollIntervalMs:100}));
     worker=await loadHermesWorker(configPath,env.workerDatabase);
     const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
     const sessions=path+'/sessions/'+sid;
     assert.equal((await http(sessions+'/capabilities',env.other)).status,403);
     const targets=await (await http('/v1/workbench/deployments',bearer)).json() as {deployments:{id:string;harness:string}[]};
     assert.equal(targets.deployments.find(t=>t.id===deployment)?.harness,'opencode');
+    await stalled?.restoreTrust();
     const adminPath=path+'/deployments/'+deployment;
     const lifecycle=async()=>{
       const response=await http(adminPath+'/lifecycle',bearer);
@@ -161,6 +164,8 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     }
     const send=(prompt:string,required_capabilities:string[])=>http(sessions+'/runs',bearer,{...request,prompt,required_capabilities},randomUUID());
     if (!approval) for (const feature of ['tool_approval','files']) assert.equal((await send('blocked',[feature])).status,422);
+    const healthy:string[]=[];
+    await stalled?.start();
     for (const n of [1,2]) {
       const promptText=source && n===1?'继续审阅\n\n指令2':'相同指令';
       const payload={...request,prompt:promptText,required_capabilities:[n===1?'new_session':'native_resume',
@@ -176,8 +181,10 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       const {run_id}=await response.json() as {run_id:string};
       const run=path+'/runs/'+run_id;
       const deadline=Date.now()+12000;
-      while (!server.active && Date.now()<deadline) await delay(50);
-      assert.ok(server.active,'OpenCode command did not reach Server');
+      const dispatchDeadline=stalled?Date.now()+5000:deadline;
+      while (!server.active && Date.now()<dispatchDeadline) await delay(50);
+      assert.ok(server.active,stalled?'OpenCode was blocked behind OpenClaw inspection':'OpenCode command did not reach Server');
+      healthy.push(run_id);
       if(external && n===1){
         await policy('draining',1);
         assert.partialDeepStrictEqual(await lifecycle(),{mode:'draining',active_runs:1,unreleased_attempts:1});
@@ -249,6 +256,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(server.creates,1);
     assert.equal(server.prompts.length,2);
     assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
+    await stalled?.recover(healthy);
     // Both sessions still exist and the user message is intact. Drop just the
     // last reply and verify refusal before another prompt or tool is dispatched.
     const finalReply=server.messages.pop()!;
@@ -277,8 +285,20 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
         assert.ok(server.active,'no prompt for '+reason);
         if (fault==='file_boundary') server.requestWrite('../private.txt','private-bytes');
         else {
+          if (fault==='session_model') {
+            // Force the readiness pass to observe the mismatch before the
+            // reply arrives. New admissions close, the original Run must settle.
+            server.session!.model={providerID:'harniqo',id:'changed'};
+            for (;;) {
+              const page=await http('/v1/workbench/deployments',bearer);
+              assert.equal(page.status,200);
+              const {deployments}=await page.json() as {deployments:{id:string}[]};
+              if (!deployments.some(row=>row.id===deployment)) break;
+              assert.ok(Date.now()<deadline,'wrong session model remained available');
+              await delay(80);
+            }
+          }
           server.finish('private-bytes',12,fault==='model_mismatch'?'other-model':model);
-          if (fault==='session_model') server.session!.model={providerID:'harniqo',id:'changed'};
           if (fault==='external_read') {
             const message=server.messages.at(-1)!;
             message.parts.push({type:'tool',id:'prt_read',tool:'read',callID:'call_read',sessionID:session,
@@ -312,6 +332,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     }
   } finally {
     await worker?.stop();
+    await stalled?.close();
     await connector.close();
     native.close();
   }

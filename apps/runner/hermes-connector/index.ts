@@ -555,7 +555,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     if (request.method === 'GET' && request.url === endpoint.ready) {
       scheduleReclamation();
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5000)]);
-      void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).then(
+      // A failed native health probe denies new starts. Keep advertising the
+      // connector protocols so the bound writer can still be observed/stopped.
+      void Promise.resolve().then(() => options.authority.ready?.(signal) ?? false).catch(() => false).then(
         async ready => {
           const digest = ready && request.headers['x-harniqo-configuration-proof'] === '1' ? await options.authority.configurationDigest?.(signal) : undefined;
           response(reply, 200, { version: 1, binding, ready, acceptsInputs: !!files, ...(digest ? { configurationSha256: digest } : {}),

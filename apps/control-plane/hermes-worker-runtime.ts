@@ -82,24 +82,47 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
     spec, binding: spec.binding,
     open: await loadHermesConnector({ ...(spec.outputApproval?{outputApproval:true}:{}),harness:spec.harness ?? 'hermes', origin: spec.origin, caFile: spec.caFile, certFile: spec.certFile, keyFile: spec.keyFile }),
   });
-  const fixed = await Promise.all(config.targets.map(loadTarget));
-  let targets = fixed;
+  // A missing certificate on one deployment must not take down its peers.
+  // Reserve every fixed identity even while its connector cannot be loaded.
+  const fixed = new Map(config.targets.map(spec => [spec.binding.runtimeInstanceId, spec]));
+  const unavailable = new Set<string>();
+  let targets: Awaited<ReturnType<typeof loadTarget>>[] = [];
   const scopes = () => [...new Map(targets.map(({ binding }) => [
     JSON.stringify([binding.organizationId, binding.projectId, binding.principalId]),
     { organizationId: binding.organizationId, projectId: binding.projectId, principalId: binding.principalId },
   ])).values()];
   let reportedRegistryIssue = false;
-  const refreshManagedTargets = async () => {
-    if (!config.managedTargetsDirectory) return;
+  const refreshTargets = async () => {
+    const loaded = await Promise.all(config.targets.map(async spec => {
+      const id = spec.binding.runtimeInstanceId;
+      const cached = targets.find(t => t.spec === spec);
+      if (cached) return cached;
+      try {
+        const target = await loadTarget(spec);
+        unavailable.delete(id);
+        return target;
+      } catch {
+        if (!unavailable.has(id)) {
+          console.error(JSON.stringify({event:'hermes_worker_issue',code:'connector_configuration_unavailable',runtimeInstanceId:id}));
+          unavailable.add(id);
+        }
+        return undefined;
+      }
+    }));
+    const updated = loaded.filter(target => target !== undefined);
+    if (!config.managedTargetsDirectory) {
+      if (!updated.length) throw Error('invalid_hermes_worker_config');
+      targets = updated;
+      return;
+    }
     let hasIssue = false;
     let entries: Target[] = [];
     try { entries = await readManagedTargets(config.managedTargetsDirectory, () => { hasIssue = true; }); }
     catch { hasIssue = true; }
-    const updated = [...fixed];
     for (const spec of entries) {
-      const same = fixed.find(t => t.binding.runtimeInstanceId === spec.binding.runtimeInstanceId);
+      const same = fixed.get(spec.binding.runtimeInstanceId);
       if (same) {
-        if (!isDeepStrictEqual(same.spec, spec)) hasIssue = true;
+        if (!isDeepStrictEqual(same, spec)) hasIssue = true;
         continue;
       }
       const cached = targets.find(t => isDeepStrictEqual(t.spec, spec));
@@ -185,7 +208,7 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
         await renewHermesBinding(db, b, healthStopping.signal.aborted || incompatible ? undefined : status, !!assets,target.spec.harness,target.spec.outputApproval);
       }));
     };
-    await refreshManagedTargets();
+    await refreshTargets();
     await renewReadiness();
     worker = await startHermesWorker({ db, queue, scopes: scopes(), managedScopes: Boolean(config.managedTargetsDirectory), open, concurrency: config.concurrency,
       pollIntervalMs: config.pollIntervalMs, onIssue: issue => {
@@ -196,8 +219,8 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
       while (!healthStopping.signal.aborted) {
         try {
           await sleep(3000, undefined, { signal: healthStopping.signal });
-          if (config.managedTargetsDirectory) {
-            await refreshManagedTargets();
+          if (config.managedTargetsDirectory || unavailable.size) {
+            await refreshTargets();
             worker?.replaceScopes(scopes());
           }
           await renewReadiness();

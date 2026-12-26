@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { applySchema } from '../release-schema.ts';
+import { registerFixture } from '../workbench-store/runtime-catalog.integration.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
-import { getConstructionPlans, PgBoss } from 'pg-boss';
+import { PgBoss } from 'pg-boss';
 import type { HermesJob, OpenAuthorizedExecution } from '../workbench-execution/index.ts';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
 import { acceptRun, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
@@ -32,7 +33,8 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
   assert.equal(adminUrl.hostname, '127.0.0.1');
   assert.equal(adminUrl.pathname, '/harniqo_workbench_worker_test');
   assert.equal(adminUrl.search, '');
-  const roleUrls = ['harniqo_migrator', 'harniqo_control', 'harniqo_worker'].map(username => {
+  const roleUrls = ['harniqo_migrator', 'harniqo_control', 'harniqo_worker', 'harniqo_provisioner',
+    'harniqo_runner_api', 'harniqo_runner_operator', 'harniqo_model_gateway'].map(username => {
     const url = new URL(adminUrl);
     url.username = username;
     url.password = randomBytes(32).toString('hex');
@@ -46,6 +48,7 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
   const scope = { organizationId: randomUUID(), projectId: randomUUID(), principalId: randomUUID() };
   const session = randomUUID();
   const workspace = randomUUID();
+  const releaseId = randomUUID();
   const target = randomUUID();
   const request = {
     deployment_revision_id: randomUUID(), configuration_revision_id: randomUUID(), input_snapshot_id: randomUUID(),
@@ -117,16 +120,17 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
     }
     await sql`GRANT CREATE ON DATABASE harniqo_workbench_worker_test TO harniqo_migrator`.execute(admin);
-    await sql.raw(getConstructionPlans(WORKBENCH_QUEUE_SCHEMA)).execute(owner);
+    const migrationPool = new Pool({ connectionString: ownerUrl.href, max: 1 });
+    const migrator = await migrationPool.connect();
+    try {
+      await migrator.query('BEGIN');
+      await applySchema(migrator, () => {});
+      await migrator.query('COMMIT');
+    } finally {
+      migrator.release(true);
+      await migrationPool.end();
+    }
     await owner.transaction().execute(async tx => {
-      for (const file of ['../workbench-store/001-first-run.sql', '../workbench-queue/003-workbench-queue.sql',
-        '../workbench-execution/004-hermes-execution.sql', '../workbench-store/007-run-stop.sql',
-        '../workbench-store/008-event-retention.sql', '../workbench-store/009-files.sql', '../workbench-store/010-object-lifecycle.sql', '../workbench-store/011-artifact-publication-claims.sql', '../workbench-store/012-native-event-follow.sql',
-        '../workbench-store/013-attempt-model-usage.sql', '../workbench-store/014-deployment-admission.sql',
-        '../workbench-store/015-deployment-directory.sql','../workbench-store/016-deployment-configuration.sql',
-        '../workbench-store/017-configured-execution.sql','../workbench-store/039-native-log.sql','../workbench-store/052-target-harness.sql','../workbench-store/054-openclaw-output.sql']) {
-        await sql.raw(await readFile(new URL(file, import.meta.url), 'utf8')).execute(tx);
-      }
       await sql`INSERT INTO harniqo.project_memberships VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, true, true)`.execute(tx);
       await sql`INSERT INTO harniqo.run_targets VALUES
@@ -138,8 +142,11 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
         (${scope.organizationId}, ${scope.projectId}, ${request.budget_policy_id}, 10, 1, 0)`.execute(tx);
       await sql`INSERT INTO harniqo.hermes_execution_bindings VALUES
         (${scope.organizationId}, ${scope.projectId}, ${scope.principalId}, ${target}, ${request.deployment_revision_id},
-          ${workspace}, ${randomUUID()}, ${randomUUID()}, ${randomUUID()}, 1, true, statement_timestamp() + interval '3 minutes')`.execute(tx);
+          ${workspace}, ${randomUUID()}, ${releaseId}, ${randomUUID()}, 1, true, statement_timestamp() + interval '3 minutes')`.execute(tx);
     });
+    await registerFixture(ownerUrl, {
+      harness_release_id: releaseId, adapter_release_id: randomUUID(), image_digest: 'sha256:' + 'b'.repeat(64),
+    }, 'dedicated', [scope.organizationId, scope.projectId, session, request.deployment_revision_id]);
     producer = await startWorkbenchProducer(controlUrl.href);
     consumer = new PgBoss({ connectionString: workerUrl.href, schema: WORKBENCH_QUEUE_SCHEMA, migrate: false,
       createSchema: false, supervise: false, schedule: false, registerInstance: false });
@@ -243,6 +250,29 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
       assert.deepEqual(recovered.rows, [{ native_run_id: 'run_' + lost.run_id.replaceAll('-', ''), released: true }]);
     }
     assert.equal(stops, 2, 'a recovered lost receipt permits stopping only its original writer');
+    // Multiple recovery scans can see this Run while its original open is
+    // still pending. Shutdown must drain that single call before closing DBs.
+    const stalled = await acceptRun(control, scope, session, randomUUID(), request, reserve);
+    let pendingOpens = 0, drained = false;
+    loop = await startHermesWorker({ ...options, open: async (_identity, signal) => {
+      pendingOpens++;
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      await sleep(60);
+      drained = true;
+      return null;
+    } });
+    await eventually(async () => pendingOpens > 0);
+    await sleep(350);
+    await Promise.all([loop.stop(), loop.stop()]);
+    assert.equal(drained, true);
+    assert.equal(pendingOpens, 1);
+    loseStartReceipt = false;
+    allowTerminal = true;
+    const beforeRestart = starts;
+    loop = await startHermesWorker(options);
+    await eventually(async () => await state(stalled.run_id) === 'succeeded');
+    await loop.stop();
+    assert.equal(starts, beforeRestart + 1);
     assert.deepEqual(issues.filter(issue => issue.code !== 'scope_not_served'), []);
   } finally {
     await loop?.stop();

@@ -11,8 +11,7 @@ import { initializeConnectorState, openHermesConnector } from '../../runner/herm
 import { respondToOutput, targetFixture, publishTarget, verifyRefusedContinuation, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
-export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
-  const {organizationId,http,bearer}=env;
+async function openClawFixture(owner:Kysely<unknown>,env:DedicatedEnvironment,approval:boolean) {
   const target=targetFixture(env);
   const {b,projectId,sid,deployment}=target;
   const session='agent:main:harniqo-'+sid;
@@ -46,6 +45,92 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
       },
       confirmTerminal:async(_identity,nativeRunId)=>({nativeRunId,writerExited:true,servedModel:model}),
     }});
+  return {target,session,connector,gateway,native,profile,get retirements(){return retirements;}};
+}
+
+// Hold one real connector request across both turns of the other deployment.
+// Releasing the barrier loses that first observation, never the original writer.
+export async function stalledOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment) {
+  const {target:{b,projectId,sid,deployment},session,connector,gateway,native}=await openClawFixture(owner,env,false);
+  const {organizationId,http,bearer}=env;
+  const path='/v1/organizations/'+organizationId+'/projects/'+projectId;
+  const caFile=join(env.temp,'delayed-openclaw-ca.pem');
+  const barrier=Promise.withResolvers<void>();
+  const inspect=native.inspect.bind(native);
+  let inspections=0,waiting=false,runId='',attemptId='';
+  native.inspect=async(...args)=>{
+    if (++inspections===1) {
+      waiting=true;
+      await barrier.promise;
+      waiting=false;
+      throw new Error('lost OpenClaw inspection');
+    }
+    return inspect(...args);
+  };
+  await new Promise<void>((resolve,reject)=>{
+    connector.server.once('error',reject);
+    connector.server.listen(10078,'127.0.0.1',resolve);
+  });
+  const snapshot=async()=>await (await http(path+'/runs/'+runId+'?include_output=true',bearer)).json() as {
+    run:{state:string;active_attempt_id:string};output?:{text:string}};
+  return {
+    spec:{binding:b,harness:'openclaw',origin:'https://127.0.0.1:10078',caFile,certFile:env.certPath,keyFile:env.keyPath},
+    async restoreTrust(){
+      const available=async()=>{
+        const response=await http('/v1/workbench/deployments',bearer);
+        assert.equal(response.status,200);
+        const list=await response.json() as {deployments:{id:string}[]};
+        return list.deployments.some(row=>row.id===deployment);
+      };
+      assert.equal(await available(),false);
+      await writeFile(caFile,await readFile(env.certPath),{mode:0o600,flag:'wx'});
+      const until=Date.now()+9000;
+      while(!await available() && Date.now()<until) await delay(100);
+      assert.ok(await available(),'OpenClaw not admitted after certificate repair');
+    },
+    async start(){
+      const response=await http(path+'/sessions/'+sid+'/runs',bearer,{
+        deployment_revision_id:b.deploymentRevisionId,configuration_revision_id:b.configurationRevisionId,
+        input_snapshot_id:b.inputSnapshotId,budget_policy_id:b.budgetPolicyId,prompt:'故障恢复',required_capabilities:['new_session']},randomUUID());
+      assert.equal(response.status,202);
+      runId=(await response.json() as {run_id:string}).run_id;
+      const deadline=Date.now()+7000;
+      while(!waiting && Date.now()<deadline) await delay(30);
+      assert.ok(waiting && gateway.active,'OpenClaw never reached inspect');
+      const first=await snapshot();
+      assert.equal(first.run.state,'running');
+      attemptId=first.run.active_attempt_id;
+      assert.ok(attemptId);
+    },
+    async recover(healthy:string[]){
+      assert.equal(new Set([runId,...healthy]).size,3);
+      assert.ok(waiting && gateway.active && inspections===1,'late or duplicate OpenClaw inspection');
+      assert.partialDeepStrictEqual(await snapshot(),{run:{state:'running',active_attempt_id:attemptId}});
+      barrier.resolve();
+      const deadline=Date.now()+9000;
+      while((await snapshot()).run.state!=='reconciling' && Date.now()<deadline) await delay(40);
+      assert.partialDeepStrictEqual(await snapshot(),{run:{state:'reconciling',active_attempt_id:attemptId}});
+      const text='已恢复原任务';
+      gateway.finish(text);
+      gateway.chat('final',2);
+      while((await snapshot()).run.state!=='succeeded' && Date.now()<deadline) await delay(50);
+      assert.partialDeepStrictEqual(await snapshot(),{run:{state:'succeeded',native_session:{native_id:session}},output:{text}});
+      await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId:sid,runId,harness:'openclaw',state:'succeeded'});
+      assert.equal(gateway.calls.filter(c=>c==='chat.send').length,1);
+      console.info(JSON.stringify({scope:'M4-07 shared worker',runId,attemptId,healthy,openClawSends:1,openCodeTurns:2,reconciled:true,missingCaIsolated:true}));
+    },
+    async close(){
+      barrier.resolve();
+      await connector.close();
+      native.close();
+    },
+  };
+}
+
+export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
+  const {organizationId,http,bearer}=env;
+  const fixture=await openClawFixture(owner,env,approval);
+  const {target:{b,projectId,sid,deployment},session,connector,gateway,native,profile}=fixture;
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
     await new Promise<void>((resolve,reject)=>{
@@ -166,6 +251,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
     gateway.messages.splice(2);
     gateway.inputs=[];
     await verifyRefusedContinuation(env,path,await send('继续上次任务',['native_resume']),()=>gateway.active);
+    const {retirements}=fixture;
     assert.equal(retirements,1);
     assert.equal(gateway.calls.filter(c=>c==='sessions.create').length,1);
     assert.equal(gateway.calls.filter(c=>c==='chat.send').length,2);

@@ -138,11 +138,15 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
     }
   }
 
+  // One slow connector may occupy a slot, never the whole polling loop.
+  // The queue and the recovery scan can both return the same active Run.
+  const inFlight = new Map<string, Promise<void>>();
   async function cycle(): Promise<void> {
-    if (!scopes.length) return;
+    const available = concurrency - inFlight.size;
+    if (!scopes.length || !available) return;
     const pending = new Map<string, HermesJob>();
     try {
-      const messages = await queue.fetch<unknown>(WORKBENCH_RUN_QUEUE, { batchSize: concurrency });
+      const messages = await queue.fetch<unknown>(WORKBENCH_RUN_QUEUE, { batchSize: available });
       await Promise.all(messages.map(async message => {
         const job = message.data;
         if (!isHermesJob(job) || message.id !== job.runId) { issue('invalid_queue_job'); return; }
@@ -170,9 +174,12 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
       else cursors.delete(key);
       for (const job of rows) pending.set(job.runId, job);
     } catch { issue('database_unavailable'); }
-    const jobs = [...pending.values()];
-    for (let offset = 0; offset < jobs.length && !stopping.signal.aborted; offset += concurrency) {
-      await Promise.all(jobs.slice(offset, offset + concurrency).map(advance));
+    for (const job of pending.values()) {
+      if (inFlight.has(job.runId)) continue;
+      if (inFlight.size >= concurrency) await Promise.race(inFlight.values());
+      if (stopping.signal.aborted) return;
+      if (!served.has(scopeKey(job))) continue;
+      inFlight.set(job.runId, advance(job).finally(() => inFlight.delete(job.runId)));
     }
   }
 
@@ -194,6 +201,7 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
     async stop() {
       stopping.abort();
       await running;
+      await Promise.all(inFlight.values());
     },
   });
 }

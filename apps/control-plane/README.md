@@ -95,6 +95,8 @@ HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.
 
 每个 target 配置 `origin`、`caFile`、`certFile`、`keyFile` 和固定的 `binding`。binding 的组织、项目、主体、工作区、部署/配置/输入/预算修订、运行实例、Harness 发行包、平台 epoch 及实例代次须与数据库中的同一目标一致。Worker 从这些目标推导可处理的项目范围，调用地址和客户端证书由部署配置决定。
 
+多个部署共用一个 Worker 时，`concurrency` 至少为 2 才能并行。某个连接器等待响应时只占一个名额，同一任务不会同时调度两次。启动时若某个固定连接器的证书不可读，日志会记录 `connector_configuration_unavailable` 和实例编号。其他有效目标可继续使用，补齐原路径的证书后等待健康检查重试。若全部固定目标都无法加载且未配置托管目录，Worker 会退出。替换已加载的证书仍需重启。
+
 ```sh
 pnpm --filter @harniqo/control-plane worker
 ```
