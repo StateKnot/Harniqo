@@ -1,0 +1,50 @@
+{
+  "task": "M4-06",
+  "criteria": [
+    "AC-14",
+    "AC-24"
+  ],
+  "date": "2026-12-27",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "a97262f18d0ea2c32b9223197bad49cb34b5901a",
+  "scope": "多成员部署的进度提示、排空和版本切换前后各成员的任务与工作区归属",
+  "result": "PASS",
+  "environment": "macOS arm64，Node 24.22.1，临时 PostgreSQL 17.11，HTTPS 工作台与测试身份。Electron 渲染测试使用模拟桌面接口。",
+  "observation": {
+    "scope": "M4-06 member transfer",
+    "members": 2,
+    "retained": 4,
+    "workspaces": 6,
+    "migrationFiles": 2,
+    "restoreFiles": 2,
+    "assignedCommands": 2,
+    "historyChecks": 4,
+    "drainBlocked": true,
+    "partialCompletionBlocked": true,
+    "crossMemberReceiptsDenied": true
+  },
+  "checks": [
+    "等待数据核对及准备实例时只读刷新。成员从 1/2 变成 2/2 后关闭失效的回退确认。断线显示上次人数并暂停切换，恢复时依赖已撤销则阻止完成。未自动提交任何切换命令。",
+    "两名成员各经 HTTPS 下发一条指令并由 Worker 分配。排空时拒绝提前切换和新任务，已分配任务的修订不变，由原成员主动取消，未执行原生调用。",
+    "升级及回退后两人从新会话查询部署历史，均只见本人的原任务，旧会话、部署修订、指令和取消状态不变。跨成员读取另一条指令均返回 404。",
+    "两代切换保留四个旧会话及六个独立工作区标识。两人都经过打包、恢复副本、迁移和回退文件安装，逐一核对目录内的归属标记。互换回执或归档引用被拒绝，部分就绪不能完成。"
+  ],
+  "initial_failures": [
+    "修改前 Electron 在第二位成员就绪后仍未刷新。",
+    "测试增加了两条指令，初始组织配额已由前序用例占用。仅临时测试库增加所需额度，保留原有离线任务与预算检查。"
+  ],
+  "private_log_sha256": {
+    "m406-member-history-b.log": "3fc203a68bbddcd981921c1500ef2eb4fa47e5c3728b06db336b568f87030dfc",
+    "m406-member-history.log": "97605a21d5d7d39e43fe4c672f44351072bec6492e3cf74886512eadcc8962a3",
+    "m406-member-route-b.log": "50e591c598143bbb2c2624fc4f0d279850a93d1cf3214cda19956fe78200dce2",
+    "m406-member-route.log": "0c3b001b64701d33dec8288d00095efdc3c542ff779c903a57aa1459517c6b91",
+    "m406-members-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m406-members-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m406-members-ui-red.log": "cd0628a39ca977467b329181f8ba1859127b2e6b6209bfc60eb65fe6d17cb426"
+  },
+  "limits": [
+    "宿主、心跳及状态文件内容受控，未验证真实原生会话、执行中任务的跨机切换、独立备份恢复或 RPO/RTO。",
+    "指定服务器 SSH 局域网与转发入口超时。未变更常驻服务，安装版与生产环境待验。"
+  ]
+}
