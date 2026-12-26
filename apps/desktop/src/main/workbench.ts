@@ -981,7 +981,7 @@ export class DesktopWorkbench {
     if (this.project && this.project !== row.organization_id + '/' + row.project_id)
       throw new WorkbenchError('invalid_workbench_response');
   }
-  private readonly branches = new Map<string, { target: Target; transferId?: string; handoffSource?: string }>();
+  private readonly branches = new Map<string, { target: Target; ref: BranchRef; transferId?: string; handoffSource?: string }>();
   private readonly follows = new Map<string, Follow>();
   // A terminal reader no longer needs a stream, but its detail, files and
   // usage still depend on the scoped location until the renderer leaves.
@@ -2088,12 +2088,22 @@ export class DesktopWorkbench {
     });
   }
 
+  private checkBranchSource(root: Target, ref: BranchRef) {
+    const source = this.runs.get(ref.sourceRunId)?.target;
+    if (ref.sessionId === ref.sourceSessionId || (ref.targetHarness && ref.targetHarness !== root.harness)
+      || (source && (projectPath(source) !== projectPath(root) || source.id !== ref.sourceDeploymentId
+        || source.session_id !== ref.sourceSessionId || (ref.sourceHarness && ref.sourceHarness !== source.harness)))) {
+      throw new WorkbenchError('invalid_workbench_response');
+    }
+  }
+
   listBranches(id: unknown, cursor: unknown) {
     return this.result(async () => {
       const root = this.resolveSession(id);
       const data = await this.request(`${projectPath(root)}/deployments/${root.id}/branches?${directoryQuery(cursor)}`, 200);
       if (!Array.isArray(data.branches) || data.branches.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const branches = data.branches.map(parseBranchRef);
+      for (const ref of branches) this.checkBranchSource(root, ref);
       return { branches, nextCursor: directoryCursor(cursor, branches.map(b => b.sessionId), data.next_cursor) };
     });
   }
@@ -2141,11 +2151,10 @@ export class DesktopWorkbench {
       const data = await this.request(`${projectPath(root)}/sessions/${sessionId}/branch`, 200);
       const ref = parseBranchRef(data.branch);
       const target = parseTarget(data.target);
-      if (ref.sessionId !== sessionId || target.session_id !== sessionId || ref.sourceSessionId === sessionId
+      this.checkBranchSource(root, ref);
+      if (ref.sessionId !== sessionId || target.session_id !== sessionId
         || target.id !== id || projectPath(target) !== projectPath(root) || target.hasPreviousSessions
         || ref.reservedFresh !== (sessionId === root.session_id) || root.harness !== target.harness
-        || (ref.targetHarness && ref.targetHarness !== target.harness)
-        || (ref.sourceHarness && this.runs.has(ref.sourceRunId) && ref.sourceHarness !== this.runs.get(ref.sourceRunId)?.target.harness)
         || (ref.preparation?.deployment_revision_id ?? root.deployment_revision_id) !== target.deployment_revision_id || typeof target.canSubmit !== 'boolean'
         || typeof data.summary !== 'string' || data.summary.length > 16384 || typeof data.has_runs !== 'boolean'
         || (data.source_prompt !== null && (typeof data.source_prompt !== 'string' || data.source_prompt.length > 32768))) {
@@ -2161,8 +2170,15 @@ export class DesktopWorkbench {
       };
       this.signal.signal.throwIfAborted();
       if (projectPath(this.resolveSession(id)) !== projectPath(root)) throw new WorkbenchError('deployment_changed');
+      // Refresh may change readiness and permissions, never the origin or selected snapshot.
+      const previous = this.branches.get(sessionId);
+      const transferId = transfer ? identifier(transfer.id) : undefined;
+      if (previous && (previous.target.id !== target.id || previous.ref.sourceRunId !== ref.sourceRunId
+        || previous.ref.sourceSessionId !== ref.sourceSessionId || previous.ref.sourceDeploymentId !== ref.sourceDeploymentId
+        || previous.transferId !== transferId)) throw new WorkbenchError('invalid_workbench_response');
       this.branches.delete(sessionId);
-      this.branches.set(sessionId, { target, ...(ref.reservedFresh && !branch.hasRuns ? { handoffSource: ref.sourceRunId } : {}), ...(transfer ? { transferId: identifier(transfer.id) } : {}) });
+      this.branches.set(sessionId, { target, ref, ...(ref.reservedFresh && !branch.hasRuns ? { handoffSource: ref.sourceRunId } : {}),
+        ...(transferId ? { transferId } : {}) });
       if (this.branches.size > maxRuns) this.branches.delete(this.branches.keys().next().value!);
       return { branch };
     });

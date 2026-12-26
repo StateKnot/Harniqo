@@ -1122,7 +1122,7 @@ async function branchSession(reserve = false) {
   const destination = { ...current, id:target, sessionId:reserve ? child : crypto.randomUUID(), name:reserve ? 'OpenCode' : 'Hermes B',
     harness:reserve ? 'opencode' as const : 'hermes' as const, handoffMode:reserve ? 'fresh' as const : 'managed' as const };
   const sent:string[] = [];
-  let ready = reserve, creations = 0;
+  let ready = reserve, creations = 0, sentElsewhere = false;
   const extra:Partial<DesktopInterface> = {
     listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
     listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
@@ -1138,7 +1138,7 @@ async function branchSession(reserve = false) {
     readSessionBranch:async(id,sid)=>{
       if (id!==target || sid!==child) throw Error('branch scope');
       return {ok:true,branch:{sessionId:child,reservedFresh:reserve,sourceHarness:current.harness,targetHarness:destination.harness,sourceRunId:source,sourceSessionId:sessionId,sourceDeploymentId:deploymentId,
-        workspaceId:projectId,createdAt:new Date().toISOString(),summary:'交接',sourcePrompt:'原指令',hasRuns:false,
+        workspaceId:projectId,createdAt:new Date().toISOString(),summary:'交接',sourcePrompt:'原指令',hasRuns:sentElsewhere,
         files:[{id:file,name:'仅带入此文件',sizeBytes:9}],target:{...destination,sessionId:child,canSubmit:ready},
         preparation:reserve ? null : {state:ready?'ready':'queued',preparation_id:child,principal_id:projectId,deployment_revision_id:source,
           runtime_instance_id:file,revision:1,diagnostic_code:null}}};
@@ -1184,6 +1184,21 @@ async function branchSession(reserve = false) {
   if (sent.length) throw Error('unexpected automatic submission');
   click('下发指令');
   await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
+  const refreshReady = () => Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='刷新分支状态' && !b.disabled);
+  await until('branch available after rejected send',refreshReady);
+  const editor = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  if (!reserve) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(editor,'本机编辑的草稿');
+    editor.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  sentElsewhere = true;
+  click('刷新分支状态');
+  await until('first turn accepted by another client',()=>refreshReady() && !root.querySelector<HTMLInputElement>('.command-form label input[type="checkbox"]')?.checked);
+  if (!textIncludes('此会话已有首条指令') || editor.value !== (reserve ? '' : '本机编辑的草稿') || sent.length !== 1 ||
+      root.querySelector<HTMLInputElement>('.command-form label input[type="checkbox"]')?.checked !== false) {
+    throw Error('stale first turn content or attachment');
+  }
+  sentElsewhere = false;
   tree.unmount();
   if (!reserve) {
     // Reopen the workbench with only the deployment ticket after loss of a branch receipt.

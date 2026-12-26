@@ -64,6 +64,7 @@ const errors: Record<string, string> = {
   invalid_workbench_response: '业务接口返回的数据无法读取。请重试。',
   invalid_workbench_input: '业务接口拒绝了本次输入。请检查部署和指令内容。',
   handoff_changed: '交接状态已变化，本次未下发。请刷新分支状态或部署列表，核对历史后再发送。',
+  handoff_already_sent: '此会话已有首条指令。已取消默认附带的交接文件，请核对历史后再继续。',
   deployment_changed: '部署已变更。请刷新部署列表后重新选择。',
   platform_draining: '平台升级期间暂停接收新任务。已接收的任务可继续查看和取消，请在恢复接单后再提交。',
   deployment_draining: '此部署正在排空，无法接收新指令。输入内容已保留。',
@@ -117,6 +118,10 @@ type HistoryPage = { status: 'loading' } | { status: 'loaded'; runs: HarnessRunH
 
 type RunSelection = HarnessRunHistoryItem & { submitted?: HarnessRun };
 type RunDetail = { selection: RunSelection; run: HarnessRun | undefined; issue?: string };
+
+function handoffDraft(branch: SessionBranch) {
+  return [branch.summary, branch.sourcePrompt].filter(Boolean).join('\n\n');
+}
 
 function isTerminal(state: HarnessRun['state']): boolean {
   return state === 'succeeded' || state === 'failed' || state === 'cancelled';
@@ -471,6 +476,13 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       }
       if (refresh) {
         refreshHistory();
+        if (branch && !branch.hasRuns && next?.hasRuns) {
+          // A different client already sent the first turn. Preserve local edits only.
+          setTransfer(false);
+          setDraft(current => current === handoffDraft(branch) ? '' : current);
+          if (execution.status === 'rejected') setExecution({ status: 'idle' });
+          return 'handoff_already_sent';
+        }
         return;
       }
       setDeploymentId(id);
@@ -479,7 +491,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       setSelection(undefined);
       setTrackedRun(undefined);
       setDraftSession(sessionId);
-      setDraft(next && !next.hasRuns ? [next.summary, next.sourcePrompt].filter(Boolean).join('\n\n') : '');
+      setDraft(next && !next.hasRuns ? handoffDraft(next) : '');
       setTransfer(!!next && !next.hasRuns && next.files.length > 0);
       refreshHistory();
     } catch {

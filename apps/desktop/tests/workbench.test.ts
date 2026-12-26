@@ -1298,6 +1298,7 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
   const transfer = {id:crypto.randomUUID(),files:[file]};
   const sent:Record<string,unknown>[]=[];
   let reserved = false, wrong = true;
+  const originalTransfer = transfer.id;
   const transport:typeof fetch = async (input,init) => {
     switch (new URL(String(input)).pathname) {
       case '/v1/handshakes': return Response.json({platform_id:org,platform_epoch:revision,
@@ -1334,8 +1335,18 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
   assert.ok(restored.ok && restored.deployments[1]?.handoffMode==='reserved');
   assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
   wrong=false;
+  assert.ok((await workspace.history(deployment,undefined,firstSession)).ok);
+  for (const field of ['source_session_id','source_deployment_id'] as const) {
+    const previous = ref[field];
+    ref[field] = crypto.randomUUID();
+    assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
+    ref[field] = previous;
+  }
   const opened=await workspace.readBranch(dest.id,otherSession);
   assert.ok(opened.ok && opened.branch.reservedFresh && opened.branch.sourcePrompt==='source' && !opened.branch.hasRuns);
+  transfer.id = crypto.randomUUID();
+  assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
+  transfer.id = originalTransfer;
   assert.deepEqual(await workspace.start(dest.id,'stale',key,[],otherSession),{ok:false,error:'handoff_changed'});
   assert.equal(sent.length,0);
   assert.ok((await workspace.start(dest.id,'检查',key,[],otherSession,true,[],run)).ok);
