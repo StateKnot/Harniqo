@@ -63,29 +63,6 @@ def invoke(root,admin,*args):
     return data
 
 
-def processes(site,inputs):
-    replicas=[role+'/'+h['name'] for kind,roles in [('controls',('api','runner')),('workers',('dispatch',))]
-              for h in site[kind] for role in roles]
-    grading=read(inputs/'grading.json')
-    runners={}
-    require(set(grading)=={h['name'] for h in site['execution'] if h['slots']['grading']},'wrong grading hosts')
-    for h in site['execution']:
-        slots=h['slots']
-        count=sum(slots[k] for k in fleet.CLASSES if k!='grading')
-        if count:
-            host=read(inputs/(h['name']+'.json'))
-            runner=host['runnerId']
-            require(runner not in runners,'repeated execution identity')
-            runners[runner]=dict(kind='workspace',slots=count,project=host['projectId'],target=host['executionTargetId'],
-                                pins=dict(host['base'],recovery_generation=host['recoveryGeneration'],
-                                          interactive_reserve=slots['interactive'],trial_reserve=slots['trial']))
-        if slots['grading']:
-            runner=str(UUID(grading[h['name']]))
-            require(runner not in runners,'repeated grading identity')
-            runners[runner]=dict(kind='grading',slots=slots['grading'])
-    return sorted(replicas),runners
-
-
 def gate(records,plan,org,action,revision):
     entry=plan['sites'][org]
     spec=records/org/'site-plan.json'
@@ -113,13 +90,12 @@ def prepare(records,spec):
     source,candidate=release(spec['source']),release(spec['candidate'])
     require(source['build']!=candidate['build'],'expected a different candidate')
     stage=records/'release'
-    fleet.generate(inventory,inputs,stage)
+    registrations=fleet.generate(inventory,inputs,stage)
     order=spec['order']
     require(isinstance(order,list) and len(order)==len(inventory['sites']) and
             set(order)=={s['edge']['organizationId'] for s in inventory['sites']},'each organization required once')
     plan=dict(format='harniqo.saas.rollout.v1',admin=str(admin),order=order,source=source,
               candidate=candidate,sites={},inventory=inventory)
-    identities=set()
     for site in inventory['sites']:
         org=site['edge']['organizationId']
         private(admin/org)
@@ -133,9 +109,9 @@ def prepare(records,spec):
         new=invoke(candidate['root'],admin/org,'schema-plan')
         require(not old['pending'] and old['fingerprint']==new['currentFingerprint'] and old['applied']>=107,
                 'wrong source schema')
-        replicas,runners=processes(site,inputs/org)
-        require(identities.isdisjoint(runners),'runner shared between organizations')
-        identities.update(runners)
+        replicas=sorted(role+'/'+h['name'] for kind,roles in [('controls',('api','runner')),('workers',('dispatch',))]
+                        for h in site[kind] for role in roles)
+        runners=registrations[org]
         save(folder/'site-plan.json',dict(organization=org,platform=platform,source=old['fingerprint'],
             target=new['fingerprint'],prior=source['control'],control=candidate['control'],replicas=replicas,runners=runners))
         save(folder/'site.json',dict(host=site['edge']['host'],httpPort=inventory['httpPort'],httpsPort=inventory['httpsPort']))

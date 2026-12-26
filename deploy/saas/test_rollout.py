@@ -37,7 +37,10 @@ def inputs(folder,site):
     profile={k:template[k] for k in ('organizationId','projectId','platformEpoch')}
     save(folder/'profile.json',dict(profile,principalId=str(uuid4()),budgetPolicyId=str(uuid4())))
     settings(folder,load(HERE.parent/'private/site.example.json'),dict(revision='b'*40))
-    platform=load(folder/'workbench.json')['platform']
+    config=load(folder/'workbench.json')
+    config['access']['audience']='workbench-'+site['edge']['organizationId']
+    save(folder/'workbench.json',config,replace=True)
+    platform=config['platform']
     save(folder/'grading.json',{node['name']:str(uuid4()) for node in site['execution']})
     for node in site['execution']:
         slots=[dict(network_id=str(uuid4()),gateway_ip='10.213.0.'+str(i*4+1),
@@ -85,9 +88,15 @@ class Rollout(unittest.TestCase):
         spec=dict(inputs=str(root/'inputs'),admin=str(root/'admin'),inventory=str(root/'inventory.json'),
                   source=release(root/'old','a'),candidate=release(root/'new','b'),order=order)
         self.sha=rollout.prepare(self.records,spec)['sha256']
-        for r in load(self.records/self.first/'site-plan.json')['runners'].values():
-            if r['kind']=='workspace':
-                self.assertEqual((r['pins']['interactive_reserve'],r['pins']['trial_reserve']),(2,1))
+        for org in order:
+            runners=load(self.records/org/'site-plan.json')['runners']
+            expected=load(root/'inputs'/org/'grading.json')
+            self.assertEqual({key:value['slots'] for key,value in runners.items() if value['kind']=='grading'},
+                             dict.fromkeys(expected.values(),1))
+            self.assertEqual(len(runners),4)
+            for r in runners.values():
+                if r['kind']=='workspace':
+                    self.assertEqual((r['pins']['interactive_reserve'],r['pins']['trial_reserve']),(2,1))
 
     def invoke(self,root,admin,command,*args):
         if command=='schema-plan':
@@ -118,6 +127,46 @@ class Rollout(unittest.TestCase):
         save(path,dict(binding=state['binding'],point=str(uuid4()),snapshots=dict.fromkeys(
             ('database','objects','workspaces','identity','secrets','configuration'),'e'*64)),replace=True)
         return digest(path)
+
+    def test_full_fleet_checks_grading_before_publication(self):
+        root=self.records.parent
+        inventory=load(root/'inventory.json')
+        inputs=root/'inputs'
+        grading=inputs/self.second/'grading.json'
+        original=load(grading)
+        key=next(iter(original))
+        other=next(iter(load(inputs/self.first/'grading.json').values()))
+        workspace=load(inputs/self.first/'execution-west.json')['runnerId']
+        cases=[{},dict.fromkeys(original,str(uuid4())),{**original,key:other},{**original,key:workspace},
+               {**original,key:'invalid'},{**original,'extra':str(uuid4())}]
+        for i,invalid in enumerate(cases):
+            with self.subTest(case=i):
+                save(grading,invalid,replace=True)
+                dest=root/f'bad-{i}'
+                with self.assertRaises(ValueError):
+                    rollout.fleet.generate(inventory,inputs,dest)
+                self.assertFalse(dest.exists())
+
+    def test_same_issuer_requires_independent_audiences(self):
+        root=self.records.parent
+        inventory=load(root/'inventory.json')
+        inputs=root/'inputs'
+        path=inputs/self.second/'workbench.json'
+        config=load(path)
+        first=load(inputs/self.first/'workbench.json')['access']
+        self.assertEqual(config['access']['issuer'],first['issuer'])
+        config['access']['audience']=first['audience']
+        save(path,config,replace=True)
+        for controls_only in (True,False):
+            with self.subTest(controls_only=controls_only):
+                dest=root/f'duplicate-{controls_only}'
+                with self.assertRaisesRegex(ValueError,'audience'):
+                    rollout.fleet.generate(inventory,inputs,dest,controls_only)
+                self.assertFalse(dest.exists())
+        # An audience is scoped to its issuer. Independent providers may use the same name.
+        config['access'].update(issuer='https://second.example.invalid',jwksUri='https://second.example.invalid/keys')
+        save(path,config,replace=True)
+        rollout.fleet.generate(inventory,inputs,root/'separate-issuers',True)
 
     def test_rollout(self):
         with self.assertRaisesRegex(ValueError,'wrong organization'):

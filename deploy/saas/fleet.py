@@ -14,6 +14,7 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 sys.path.insert(0,str(HERE.parent/'private'))
 import edge
+from control import secure
 from execution import validate as check_execution
 
 DEPENDENCIES=('postgres','objects','identity','secret','runnerIngress','desktopIngress')
@@ -278,11 +279,42 @@ def execution_network(path,site,host,plan,platform,used,blocked):
     restrict('harniqo-private-runner',destinations|{s.guest_ip for s in slots})
 
 
+def execution_hosts(site,folder,root,platform,used,blocked):
+    # Initial deployment and upgrades must use the same checked set of hosts.
+    def read(name):
+        return json.loads(secure(folder/name,maximum=4*1024*1024))
+    need((folder/'grading.json').is_file(),'expected grading.json for each organization')
+    grading=read('grading.json')
+    expected={h['name'] for h in site['execution'] if h['slots']['grading']}
+    need(isinstance(grading,dict) and set(grading)==expected,'wrong grading hosts')
+    runners={}
+    for host in site['execution']:
+        name,slots=host['name'],host['slots']
+        count=sum(slots[k] for k in CLASSES if k!='grading')
+        plan=read(name+'.json') if count else None
+        path=root/name
+        path.mkdir(parents=True)
+        execution_network(path,site,host,plan,platform,used,blocked)
+        if count:
+            runners[plan['runnerId']]=dict(kind='workspace',slots=count,project=plan['projectId'],
+                target=plan['executionTargetId'],pins=dict(plan['base'],recovery_generation=plan['recoveryGeneration'],
+                interactive_reserve=slots['interactive'],trial_reserve=slots['trial']))
+        if slots['grading']:
+            runner=grading[name]
+            need(isinstance(runner,str) and str(UUID(runner))==runner and runner not in used,
+                 'invalid or reused grading identity')
+            used.add(runner)
+            runners[runner]=dict(kind='grading',slots=slots['grading'])
+    return runners
+
+
 def generate(plan,inputs,destination,controls_only=False):
     nginx,report=validate(plan)
     need(destination.is_absolute() and destination.resolve()==destination and not os.path.lexists(destination),
          'expected a new absolute physical output path')
     used=set()
+    audiences=set()
+    registrations={}
     blocked=set()
     for site in plan['sites']:
         blocked.update(site['dns'])
@@ -307,6 +339,9 @@ def generate(plan,inputs,destination,controls_only=False):
             need(set(config['access'])-{'admission'}=={'organizationId','issuer','jwksUri','audience',
                 'desktopClientId','accessTokenProfile','algorithm'} and all(isinstance(v,str) for v in config['access'].values())
                 and config['access'].get('admission','saas')=='saas','invalid public access configuration')
+            audience=(config['access']['issuer'],config['access']['audience'])
+            need(audience not in audiences,'organizations sharing an issuer need distinct token audiences')
+            audiences.add(audience)
             config['access']['admission']='saas'
             platform=config['platform']
             need(set(platform)=={'platform_id','platform_epoch','build_id','software_version',
@@ -318,16 +353,12 @@ def generate(plan,inputs,destination,controls_only=False):
                 used.add(value)
             # A node receives only its own files. No password, signing key or
             # enrollment ticket is read by the renderer.
-            kinds=('controls','workers') if controls_only else ('controls','workers','execution')
-            for kind in kinds:
+            if not controls_only:
+                registrations[org]=execution_hosts(site,inputs/org,root/org,platform,used,blocked)
+            for kind in ('controls','workers'):
                 for host in site[kind]:
                     path=root/org/host['name']
                     path.mkdir(parents=True)
-                    if kind=='execution':
-                        count=sum(host['slots'][k] for k in CLASSES if k!='grading')
-                        profile=json.loads((inputs/org/(host['name']+'.json')).read_text()) if count else None
-                        execution_network(path,site,host,profile,platform,used,blocked)
-                        continue
                     for role in (('api','runner') if kind=='controls' else ('dispatch',)):
                         unit,keys=service(role,host,site,plan['edges'])
                         name='harniqo-saas-'+role+'.service'
@@ -342,6 +373,7 @@ def generate(plan,inputs,destination,controls_only=False):
                         if keys:
                             json_file(credentials/'broker.keys',['/run/credentials/'+name+'/'+k for k in keys])
         root.rename(destination)
+    return registrations
 
 
 if __name__=='__main__':

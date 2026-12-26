@@ -28,7 +28,7 @@ python3 -I -B deploy/saas/fleet.py "$INVENTORY"
 
 ## 2. 部署控制面
 
-在专用管理机为各组织独立完成[初始化、登记和绑定](README.md#开通与停用)，先保留 pending。迁移管理员通过已认证的本机转发访问各自 PostgreSQL 主库，禁止直接对外暴露管理员服务。把站点的公开工作台配置放在 `$INPUTS/<组织 UUID>/workbench.json`。文件格式与[安装器生成的配置](../private/control.py)相同，组织及平台 ID、epoch 和发行版本必须与登记一致。使用独立身份服务或外部 OIDC 时均需核对 issuer、jwksUri、audience 及 desktopClientId。
+在专用管理机为各组织独立完成[初始化、登记和绑定](README.md#开通与停用)，先保留 pending。迁移管理员通过已认证的本机转发访问各自 PostgreSQL 主库，禁止直接对外暴露管理员服务。把站点的公开工作台配置放在 `$INPUTS/<组织 UUID>/workbench.json`。文件格式与[安装器生成的配置](../private/control.py)相同，组织及平台 ID、epoch 和发行版本必须与登记一致。使用独立身份服务或外部 OIDC 时均需核对 issuer、jwksUri、audience 及 desktopClientId。共用 issuer 时，为每个组织分配不同的 API audience，并在身份服务上限制每个访问令牌的目标组织。工具在仅生成控制面和完整部署时都会拒绝重复的 issuer 与 audience 组合。
 
 ```sh
 python3 -I -B deploy/saas/fleet.py "$INVENTORY" --inputs "$INPUTS" --output "$STAGE" --controls-only
@@ -50,7 +50,18 @@ python3 -I -B deploy/saas/fleet.py "$INVENTORY" --inputs "$INPUTS" --output "$ST
 
 每台工作区宿主的输入文件 `<主机名>.json` 使用[执行机计划](../private/execution.md#工作区容量预留)。将 `slotReservations` 中的 `interactive` 和 `trial` 分别填为清单中该宿主的同名值。例如示例站点每台宿主应配置 `"slotReservations": {"interactive": 2, "trial": 1}` 和 7 个工作区网络，余下 4 个为弹性位置，另设 1 个独立评分位置。控制面按登记值执行分配。生成部署和升级计划时核对清单和执行机计划，签发切换票据及恢复接单前核对实际登记。实际压力下的延迟与公平性另见[容量验收](../../scripts/qualification/capacity/README.md)。
 
-按[执行节点说明](../private/execution.md)为每台宿主登记独立执行目标与 Runner，槽位数为 interactive、trial 和 flex 之和，证书入口为 `https://<runnerName>:<runnerPort>`。评分另按[独立评分说明](../runner/grading.md)登记，与执行身份和密钥分开。预备账号独占 user manager，须使用专门的非登录服务身份。将各非纯评分节点的非秘密 plan.json 存为 `$INPUTS/<组织 UUID>/<主机名>.json`。票据、模型密钥和数据库凭据不进入该目录。在启用新节点前生成完整配置。
+使用管理节点上对应组织的 bootstrap 目录，按[通用登记命令](../workbench/runner-api.md#operator-enrollment-and-revocation)运行 `runner-enroll`。按[执行节点说明](../private/execution.md#首次登记)中的原始票据流程填写七项身份与地址字段，使用 `enrollment.token`。SaaS 单独部署控制组件，`runner-enroll-private` 依赖私有版控制机的安装目录。为每台工作区宿主登记独立执行目标与 Runner，槽位数为 interactive、trial 和 flex 之和，证书入口为 `https://<runnerName>:<runnerPort>`。评分另按[独立评分说明](../runner/grading.md)登记，与执行身份和密钥分开。预备账号独占 user manager，须使用专门的非登录服务身份。将各非纯评分节点的非秘密 plan.json 存为 `$INPUTS/<组织 UUID>/<主机名>.json`。票据、模型密钥和数据库凭据不进入该目录。在启用新节点前生成完整配置。
+
+完整部署和升级都要在各组织输入目录加入 `grading.json`，仅生成控制面时可省略。键为有评分槽位的主机名，值为对应评分 Runner 的小写标准 UUID。每台评分主机登记一次，禁止与任何组织的工作区或其他评分主机共用 Runner。使用管理员持有的绝对物理目录，主机计划和评分清单为 0600 普通文件，不能用链接。示例仅表示格式，需替换为实际回执。
+
+```json
+{
+  "execution-west": "9fd5a22b-b014-47fc-8658-5a2d56270ab7",
+  "execution-east": "341ee559-b092-443a-bcd7-42a8753c1841"
+}
+```
+
+核对登记与实际主机、容量一致后执行下列命令。清单检查仅覆盖声明值。
 
 ```sh
 python3 -I -B deploy/saas/fleet.py "$INVENTORY" --inputs "$INPUTS" --output "$RELEASE"

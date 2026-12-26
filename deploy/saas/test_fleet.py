@@ -70,6 +70,7 @@ class Fleet(unittest.TestCase):
             platform=load(files/'workbench.json')['platform']
             generate(self.plan,root,root/'before',controls_only=True)
             self.assertFalse((root/'before'/org/'execution-west').exists())
+            (files/'grading.json').write_text(json.dumps({h['name']:str(uuid4()) for h in self.site['execution']}))
             for host in self.site['execution']:
                 slots=[dict(network_id=str(uuid4()),gateway_ip='10.213.0.'+str(i*4+1),
                             guest_ip='10.213.0.'+str(i*4+2),connector_port=10070+2*i,model_port=10071+2*i)
