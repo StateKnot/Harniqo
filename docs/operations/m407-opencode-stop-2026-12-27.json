@@ -1,0 +1,77 @@
+{
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-03",
+    "M2-05"
+  ],
+  "cases": [
+    "AC-08",
+    "AC-09",
+    "AC-15"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "source": "456925ce5ef8f1e032c377941f789bcc82d8c6ee",
+  "source_check": {
+    "commit": "456925ce5ef8f1e032c377941f789bcc82d8c6ee",
+    "tree": "26dd14a036db9ec5cb07baa4d3e12899aa3d002f",
+    "files": 1335,
+    "approved_for_distribution": false
+  },
+  "base": "0c7673e4cf8ebac8dff826f3f0ef632c08bf68f2",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, OpenCode 1.19.5 Server and adapter inside a disposable networkless Linux amd64 container, scripted model. Separate temporary PostgreSQL 17.11, HTTPS JWT, Worker and mTLS connector with controlled OpenCode API.",
+  "adapter_sha256": "65265e6d26851fbba3c663f228a5a11f5805c9dac3474e5f43272b53df76789c",
+  "reproduced": [
+    "Filtering out the aborted assistant turn from the real Server after restart did not prevent continuation. Adapter cases also reproduced unsafe reuse after failed model verification.",
+    "Host order in a fixture lost the native cancellation when writerExited followed abort without another inspection. The initial native host-order test used a wait helper requiring a still-running service after deliberate termination. The final test reads the persisted outcome directly."
+  ],
+  "checks": [
+    "Verify cancelled and failed turns against stored assistant transcripts and error classes. No unverified failed/cancelled legacy reuse. Existing successful reply digests remain compatible.",
+    "Real Server abort with the host 1500 ms deadline, immediate process kill, writer exit call, reopen adapter and Server. Removing the cancellation prevented a follow-up and any extra request. Restoring it allowed exactly one continuation. Repeated approval, denial, restart, paging and lost response checks passed.",
+    "33 adapter tests, control and connector type checks, 10 release matrix tests, version pins and source inventory passed.",
+    "HTTPS integration before host-order adjustment covered all eight OpenCode negative cases and three refused follow-ups. Each refused follow-up had no native execution, empty output and rerun disabled. No changes to admission after that check."
+  ],
+  "workbench": [
+    {
+      "scope": "M4-07 unsafe continuation refused",
+      "external": false,
+      "approval": false,
+      "fault": "model_mismatch",
+      "prompts": 1,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-07 unsafe continuation refused",
+      "external": true,
+      "approval": false,
+      "fault": "model_mismatch",
+      "prompts": 1,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-07 unsafe continuation refused",
+      "external": false,
+      "approval": true,
+      "fault": "model_authorization",
+      "prompts": 1,
+      "retirements": 1
+    }
+  ],
+  "log_sha256": {
+    "adapter-red": "952e64f4fd63185f9afaf4b47d7abfb00f072e0309d0b60175241bc92ebae592",
+    "adapter-host-red": "02207ca11726a32ab4b4192ef03f1de2bd4d9f4fcaaf651eb6c3e4144871db5b",
+    "adapter-host": "f64a5d29193cb5f83d16ede94240e7d74745ca33391c5d38fb0f060436d64a76",
+    "native-red": "4dda0bdabfb0b8a14a551503a644714e2180fc858f3217512c336d229be998ad",
+    "native-green": "1c497be9a1623ebd87433a5a1608187d51c05e06b2c8427816e817e417a53c42",
+    "native-host-red": "a3423ea6188415dde0228b4b46f1f76df39030839b9de0f36b7a58221c3dde38",
+    "native-host": "1c497be9a1623ebd87433a5a1608187d51c05e06b2c8427816e817e417a53c42",
+    "workbench": "8678dff71778d8811c6ea01c33d50c8cd7c878393be1f5c0d22ed29184cd7d4a",
+    "final": "e050a32f2116c9dc4e4e1029b5faa4be6ee4f5b268d20d0c5d4dc876f3cad8b1",
+    "source": "e9884053facd8974416a80bae616c49d773e13f6647698c43846631a205eba2f"
+  },
+  "remaining": [
+    "The host sequence used a real server process exit, not the production Docker authority. No live model, installed client or deployment changed. Need designated host and actual isolated deployments, served model observations and full qualification for three distinct integrations."
+  ]
+}

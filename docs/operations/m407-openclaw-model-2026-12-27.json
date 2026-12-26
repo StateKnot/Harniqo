@@ -1,0 +1,53 @@
+{
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-02"
+  ],
+  "cases": [
+    "AC-09",
+    "AC-15"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "source": "f0e033cd64d26bc8bff8c555f8e5fc88442c835c",
+  "source_check": {
+    "commit": "f0e033cd64d26bc8bff8c555f8e5fc88442c835c",
+    "tree": "15bcbe602c6936a136483743824d1ee48e3515d6",
+    "files": 1335,
+    "approved_for_distribution": false
+  },
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, OpenClaw Gateway 2026.10.8 inside a networkless Linux amd64 container, temporary Gateway device and workspace, scripted model. The websocket test hook alters history responses only.",
+  "adapter_sha256": "2921edb7445e774492345879806252c7b1c3f23df9458d45d84953e7476a6942",
+  "command": "bash scripts/qualification/openclaw_native.sh",
+  "reproduced": "Reattachment accepted a substituted earlier tool-step model despite matching the final answer against the durable outcome. Both a one-message-page test and a real Gateway response demonstrated the gap.",
+  "checks": [
+    "Resume uses the same model and provider check as live completion across all assistant messages. A final message reporting error, aborted or toolUse is not the recorded successful answer.",
+    "After real denied and approved writes, change one intermediate tool model with final text intact. Both the session check and the next send rejected it, without another provider request. After restoring the original history, the lost receipt and cancellation checks passed.",
+    "22 adapter tests, 10 support matrix tests, control and connector TypeScript, release pin checks and source inventory passed."
+  ],
+  "native": {
+    "gateway": "2026.10.8",
+    "provider": "scripted",
+    "restart": "gateway+adapter",
+    "continued": true,
+    "replay": true,
+    "recovered": true,
+    "deny": true,
+    "allow": true,
+    "stopped": true,
+    "requests": 8
+  },
+  "log_sha256": {
+    "claw-model-unit-red": "0dcf648e8caff7b163dc5614f4b6471bcd5a83c4f4f3ad3d0af88dd93c097472",
+    "claw-model-unit": "3ff12501e2a9b5513f413af1e2c000fa795ef5903b547573396b6423b41b65ad",
+    "claw-model-red": "c1c774610e6c06932fb0b1f7781823f50b1625c52254092a55c4e1e12a613559",
+    "claw-model-green": "cfd8f1ef6d230a706d1f13901dfa854259b035f9c30f1c7d56a679aee5a5d6b1",
+    "stop-both": "eaf09170f8390112d6d7dcfacff3691d12a18b9e504917898889261dd921c39e",
+    "claw-model-source": "c3719eeefd936aaa4527f400d235d699faa5fd7d5582872f4a8af85d45aff800"
+  },
+  "remaining": [
+    "Gateway transcript identity is distinct from independent provider attestation. No installed client, production Gateway, user credentials or live model. Formal AC-15/16 matrix and designated server tests remain open."
+  ]
+}
