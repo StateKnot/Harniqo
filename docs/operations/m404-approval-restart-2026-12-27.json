@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-27",
+  "task": "M4-04",
+  "checks": [
+    "AC-09",
+    "AC-10",
+    "AC-16"
+  ],
+  "status": "IMPLEMENTED",
+  "source": "cfe9297388201eb5dec19a9496b71fef60b6d96b",
+  "full_service": {
+    "environment": "macOS arm64, Node 24.22.1, real adapter SQLite and workspace, loopback HTTP and scripted Octop frames. No live full-service process.",
+    "failure": "The pending card remained unchanged but a missing, different or extra native write was not rejected before sending the decision. All three regressions failed before the fix.",
+    "change": "Reconcile ordered current-turn writes against all durable requests on display and decision. Require earlier receipts and an exact final pending card. Keep post-completion reconciliation.",
+    "result": "45 adapter tests passed, including all three pre-decision cases with zero resume requests, approval and rejection after reconnect, final result mismatch and lost receipts.",
+    "limit": "The remote history read and approval POST are not atomic. A dedicated user and expert remain required. Real history availability at pause and actual service restart still need qualification."
+  },
+  "sdk": {
+    "version": "1.0.5",
+    "environment": "Offline Docker linux/amd64 on macOS arm64. Python 3.14.10, locked wheels with hash verification. Scripted LangChain chat model, native agent, filesystem and SQLite. No credentials or model network calls.",
+    "base": "python@sha256:faf7953db05ee8e060aa9fda8a389e5779cdba26a22e1363379861023e910830",
+    "entry": "scripts/qualification/test_octop_sdk_restart.py",
+    "processes": 3,
+    "history": "Exact serialized message equality across clean process exits. Control, approved and rejected threads continued with the prior answer and an explicit user on a new request.",
+    "same_process": "Original user matched in model, write tool and subsequent model middleware.",
+    "restart_approval": "BLOCKED",
+    "reason": "HarnessAgent.resume_hitl falls back to the thread ID when the process-local request configuration is gone. On approval the tool wrote the exact synthetic bytes despite missing user in both tool and model middleware. Rejection created no file, but model middleware also lacked the user.",
+    "cancel": "Active synthetic wait tool exited on cancel. No natural completion or replay on two fresh history reads. No claim about resuming a cancelled turn or remote provider cancellation.",
+    "warnings": "No optional skills mounted. The first environment attempt could not import LangChain, and the second could not load a native extension on a noexec tmpfs. Used an explicit dependency target on executable, non-root ephemeral storage.",
+    "scope": "Standalone experiment only. No approval capability granted. No crash, live service or external delegate claim."
+  },
+  "other_checks": [
+    "Control-plane TypeScript noEmit passed using the local compiler after pnpm attempted dependency installation.",
+    "Reviewed the pre-existing qualification hash drift against 4b4b0ddf. 14 operator tests passed and the recipe checklist now verifies.",
+    "10 release matrix tests, release notes and adapter fingerprint verification, source inventory passed. No distribution approval."
+  ],
+  "private_log_sha256": {
+    "sdk-restart-1": "2d87cd5369e7e81b4272ee74e29463b728b335e7c10e7175d631ef4b5b2d5f3d",
+    "sdk-restart-2": "7885ac67c50095e476bbcf66152dec967611d7a1b787cdc7ba13be27b322952b",
+    "sdk-restart-3": "cdf040f94e2149f899540b969c3d9137445f16119ca81b52e555c3d21446acf4",
+    "sdk-restart-final": "bd8cf675a28fb1f46420af71abae303ca75474bd8b3f9a1e2f7c9b009396e7ca",
+    "before-approval-red": "b6cd72eb2ce6d43af288ece4dbdf9eaac0858e0aa1c71a2090015ea8de91c53d",
+    "before-approval-green": "40262c3fab863f05a28cb1a44e38839939e67bed3437da7f9c8af4dae2b08027",
+    "before-approval-types": "741b1eaf67b66d027adbd484bfebc6db01e17d18241ded7484d7f0975ba72697",
+    "approval-final": "8681c0a361f6147624e4363709aff45e7a7004840acddd0e31a224c1a754ea66",
+    "approval-pins": "d66dd3f585063beee505eea6b3fee48680fcd3637aeb77429a5aaf7c9986c544",
+    "approval-legacy": "deea74eb11f81bd9a3e6e8c1ba1ce82e5af6c6e226bac8817d2eb9822d41c5a3",
+    "approval-pins-final": "78c100302a10446453267f5854cae7a659ec7f22f67d97380d7a2792750a670a",
+    "approval-matrix": "488600a14c87a08801d50643615b19a5a2863243b4c0b5377667537c2f2ae42e",
+    "approval-source": "bcb916f8c5a60e4ceed71b5fab0080555ced0c8ece3c32b0341700b2d582ba2f"
+  },
+  "remaining": [
+    "Designated server and installed client with actual provider, native approval, stop and recovery.",
+    "Separate external delegation trace and billing reconciliation. No ACP result inferred from either SDK or full service."
+  ]
+}
