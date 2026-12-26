@@ -973,7 +973,8 @@ export class DesktopWorkbench {
   private picking = false;
   private selectionScope: string | undefined;
   private downloading = false;
-  private readonly diagnostics=new Map<string,{preview:DiagnosticPreview;binding:string;revision:number;expires:number}>();
+  private readonly diagnostics=new Map<string,{preview:DiagnosticPreview;binding:string;revision:number;expires:number;
+    prunedThrough:number;historyRemoved:boolean}>();
 
   constructor(
     origin: string | undefined,
@@ -3056,10 +3057,12 @@ export class DesktopWorkbench {
                 if(opened.saved.id===report.id) delete opened.canReview;
             }
           }
-          if(category==='history') {
+          if(category==='history'||category==='traces') {
             for(const [id,location] of this.runs) {
               if(id!==runId&&(body.scope!=='session'||location.target.session_id!==target.session_id
                 ||projectPath(location.target)!==path)) continue;
+              this.diagnostics.delete(id);
+              if(category==='traces') continue;
               this.dispositionPreviews.delete(id);
               delete location.reply;
               delete location.textRead;
@@ -3729,7 +3732,8 @@ export class DesktopWorkbench {
   }
 
   runDiagnostic(input:unknown,picker:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<DiagnosticResult>> {
-    return this.result<DiagnosticResult>(async()=>{
+    const id=input && typeof input==='object' && 'runId' in input ? input.runId : undefined;
+    return this.taskResult<DiagnosticResult>(id,async()=>{
       const request=object(input);
       const {action,runId,ticket}=request;
       if (typeof runId!=='string'||!uuid.test(runId)||
@@ -3757,28 +3761,32 @@ export class DesktopWorkbench {
         if (!current || bind(current)!==binding) throw stale();
         const run=this.snapshotRun(runId,{...current},snapshot);
         if (current.snapshot && current.snapshot.revision>run.revision!) throw stale();
-        return {run,hasActivity:snapshot.activity!==undefined};
+        // Retention can remove activity or history without advancing the Run revision.
+        const prunedThrough=configurationNumber(snapshot.events_pruned_through??0,0);
+        return {run,prunedThrough,historyRemoved:!!run.historyRemoved,hasActivity:!run.historyRemoved&&snapshot.activity!==undefined};
       };
       this.downloading=true;
       try {
         if (action==='preview') {
           this.diagnostics.delete(runId);
-          const {run,hasActivity}=await load(true);
+          const {run,hasActivity,prunedThrough,historyRemoved}=await load(true);
           const preview=diagnosticPreview(run,location.target.harness,this.build,hasActivity);
           if (this.diagnostics.size>=2) this.diagnostics.delete(this.diagnostics.keys().next().value!);
-          this.diagnostics.set(runId,{preview,binding,revision:run.revision!,expires:Date.now()+300_000});
+          this.diagnostics.set(runId,{preview,binding,revision:run.revision!,prunedThrough,historyRemoved,expires:Date.now()+300_000});
           return {preview};
         }
         if (!entry||entry.preview.ticket!==ticket||entry.binding!==binding) throw stale();
         const authorize=async()=>{
-          const {run}=await load(false);
-          if (this.diagnostics.get(runId)!==entry || Date.now()>=entry.expires || run.revision!==entry.revision) throw stale();
+          const {run,prunedThrough,historyRemoved}=await load(false);
+          if (this.diagnostics.get(runId)!==entry || Date.now()>=entry.expires || run.revision!==entry.revision
+            || prunedThrough!==entry.prunedThrough || historyRemoved!==entry.historyRemoved) throw stale();
         };
         await authorize();
         const destination=await picker('harniqo-diagnostic-'+entry.preview.sha256.slice(0,12)+'.json');
+        // Cancel keeps the preview visible only if the same data is still authorized.
+        await authorize();
         if (!destination) return {saved:false};
         if (!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
-        await authorize();
         this.diagnostics.delete(runId);
         const bytes=Buffer.from(entry.preview.json,'utf8');
         await saveVerifiedDownload(destination,{sha256:entry.preview.sha256,sizeBytes:bytes.length},

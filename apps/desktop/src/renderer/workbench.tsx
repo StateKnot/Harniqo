@@ -889,7 +889,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             setHistoryNotice(action==='delete_history'?{id:run.id,notice}:undefined);
             dispositionChanged(action);
           }}/>}
-          {run && !detail?.issue && <RunDiagnostic key={'diagnostic/'+run.id+'/'+run.revision} runId={run.id} message={errorMessage}/>}
+          {run && !detail?.issue && <RunDiagnostic key={['diagnostic',run.id,run.revision,run.historyRemoved,run.eventsPruned,archiveVersion].join('/')} runId={run.id} message={errorMessage} onAccessLost={historyError}/>}
           {run && <RunTimeline key={'timeline-' + run.id + archiveVersion} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
           {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state + archiveVersion} runId={run.id} projectId={deployment.projectId}

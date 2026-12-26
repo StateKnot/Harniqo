@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DiagnosticPreview } from '../shared/interface';
 
-export function RunDiagnostic({runId,message}:{runId:string;message:(code:string)=>string}) {
+export function RunDiagnostic({runId,message,onAccessLost}:{
+  runId:string;message:(code:string)=>string;onAccessLost:(code:string)=>void;
+}) {
   const [preview,setPreview]=useState<DiagnosticPreview>();
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
@@ -37,6 +39,10 @@ export function RunDiagnostic({runId,message}:{runId:string;message:(code:string
     setBusy(false);
     if (!result.ok) {
       close();
+      if (['access_denied','history_not_found','sign_in_required'].includes(result.error)) {
+        onAccessLost(result.error);
+        return;
+      }
       setError(message(result.error));
     } else if ('preview' in result) {
       ticket.current=result.preview.ticket;

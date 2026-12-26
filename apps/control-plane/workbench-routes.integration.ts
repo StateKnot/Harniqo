@@ -1543,11 +1543,19 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.equal((await http(outputPath + '&unexpected=true', bearer)).status, 400);
     const unprojected = await (await http(runPath(sameTimeLowId) + '?include_output=true', bearer)).json() as object;
     assert.equal(Object.hasOwn(unprojected, 'output'), false, 'an incomplete legacy history has no fabricated output');
-    await owner.transaction().execute(async tx => {
+    const atDiagnosticPicker=async(change:'prune'|'revoke',mutate:()=>Promise<void>)=>{
+      if(!desktopRecovery||recoveryRoot) return mutate();
+      const fixture=new URL('../desktop/.test-build/tests/diagnostic-retention.js',import.meta.url);
+      const {checkDiagnosticRetention}=await import(fixture.href);
+      await checkDiagnosticRetention(origin,bearer,temp,receipt.run_id,
+        [organizationId,projectId,principalId,sessionId,attempt_id,native_run_id,native_session_id,
+          submission.prompt,fixtureReply,'read_file'],change,mutate);
+    };
+    await atDiagnosticPicker('prune',()=>owner.transaction().execute(async tx => {
       await sql`SELECT id FROM harniqo.runs WHERE id = ${receipt.run_id}::uuid FOR UPDATE`.execute(tx);
       await sql`UPDATE harniqo.runs SET events_pruned_through = last_seq WHERE id = ${receipt.run_id}::uuid`.execute(tx);
       await sql`DELETE FROM harniqo.run_events WHERE run_id = ${receipt.run_id}::uuid`.execute(tx);
-    });
+    }));
     const expiredPath = runPath(receipt.run_id) + '/events?after=0&limit=4';
     const expired = await http(expiredPath, bearer);
     assert.equal(expired.status, 410);
@@ -1586,9 +1594,12 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const snapshot=await beforeRevoke.json() as typeof tasks;
     assert.ok(snapshot.unread_count>0 && snapshot.items[0]?.id===receipt.run_id);
     assert.equal((await conditional(bearer,lastTaskTag)).status,304);
-    await sql`UPDATE harniqo.project_memberships SET can_read = false
-      WHERE principal_id = ${principalId}::uuid`.execute(owner);
-    const revokedAt = performance.now();
+    let revokedAt=0;
+    await atDiagnosticPicker('revoke',async()=>{
+      await sql`UPDATE harniqo.project_memberships SET can_read = false
+        WHERE principal_id = ${principalId}::uuid`.execute(owner);
+      revokedAt=performance.now();
+    });
     await revocableStream.expectClosed();
     assert.ok(performance.now() - revokedAt < 5000, 'active stream observes revocation inside the 5s window');
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 403);

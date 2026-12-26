@@ -1632,6 +1632,7 @@ async function taskCenter() {
   const attempts:string[]=[];
   let category:'native_authorization'|'model_authorization'|'file_boundary'|'model_mismatch'|'model_rate_limit'='model_rate_limit';
   const diagnosticCalls:string[]=[];
+  let diagnosticError:''|'diagnostic_expired'|'access_denied'='';
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
@@ -1694,6 +1695,10 @@ async function taskCenter() {
       if(request.runId!==first.id || (request.action!=='preview'&&request.ticket!==preview.ticket)) throw Error('wrong diagnostic scope');
       diagnosticCalls.push(request.action);
       if(request.action==='preview') return {ok:true,preview};
+      if(request.action==='save'&&diagnosticError) {
+        if(diagnosticError==='access_denied') offline=true;
+        return {ok:false,error:diagnosticError};
+      }
       return {ok:true,saved:request.action==='save'&&diagnosticCalls.filter(x=>x==='save').length===2};
     },
     listTasks:async(filter,text)=>{
@@ -1942,6 +1947,24 @@ async function taskCenter() {
   await until('switch clears diagnostic',()=>!textIncludes(preview.sha256)&&diagnosticCalls.join()==='preview,save,save,preview,discard,preview,discard');
   choose('报表任务');
   await until('task restored',()=>textIncludes('模型请求受到限流'));
+  diagnosticError='diagnostic_expired';
+  click('预览脱敏诊断包');
+  await until('preview before cleanup',()=>textIncludes(preview.sha256));
+  click('保存诊断包到本机');
+  await until('cleanup invalidates preview only',()=>!textIncludes(preview.sha256)
+    && textIncludes('重新预览诊断包') && textIncludes('模型请求受到限流'));
+  diagnosticError='access_denied';
+  click('预览脱敏诊断包');
+  await until('preview before revocation',()=>textIncludes(preview.sha256));
+  click('保存诊断包到本机');
+  await until('denied diagnostic clears task before offline refresh',()=>textIncludes('连接中断')
+    && !textIncludes('报表任务') && !textIncludes('模型请求受到限流') && !textIncludes(preview.sha256));
+  diagnosticError='';
+  offline=false;
+  click('重新连接任务中心');
+  await until('task available after regrant',()=>textIncludes('报表任务'));
+  choose('报表任务');
+  await until('detail available after regrant',()=>textIncludes('模型请求受到限流'));
   click('再次执行');
   await until('warn about external effects',()=>textIncludes('可能重复写入'));
   if (attempts.length) throw Error('unconfirmed rerun');

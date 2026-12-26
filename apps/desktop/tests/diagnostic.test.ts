@@ -13,7 +13,7 @@ function fixture() {
   const service='https://internal.example.invalid';
   const secret='never-share-secret';
   const accepted='2026-12-19T22:11:11.100Z';
-  const status={denied:false,rev:3,wrongProject:false,category:'model_rate_limit'};
+  const status={denied:false,rev:3,wrongProject:false,category:'model_rate_limit',prunedThrough:1,removed:false};
   const path='/v1/organizations/'+org+'/projects/'+project+'/runs/'+runId;
   const requests:string[]=[];
   const client=new DesktopWorkbench(service,secret,Date.now()+600_000,async(input,init)=>{
@@ -31,6 +31,7 @@ function fixture() {
     if(status.denied) return new Response(null,{status:403});
     return Response.json({run:{id:runId,revision:status.rev,state:'failed',session_id:session,
       scope:status.wrongProject?{...scope,project_id:randomUUID()}:scope,deployment_revision_id:revision},
+      last_seq:8,events_pruned_through:status.prunedThrough,...(status.removed&&{history_removed:true}),
       prompt:secret,output:{text:secret},extension:{endpoint:service,key:secret},
       recovery:{category:status.category,can_rerun:true,last_event_at:accepted,reason:secret},
       activity:{state:'truncated',has_earlier:false,pruned:true,
@@ -118,3 +119,53 @@ test('discard, replacement, bad scope, expiry, revocation, revision change and l
     assert.deepEqual(readdirSync(folder),[]);
   }
 });
+
+test('cancelling a picker cannot retain a preview after access is revoked',async t=>{
+  const {client,preview,runId,status}=fixture();
+  t.after(()=>client.close());
+  assert.ok((await client.listTasks('all','')).ok);
+  const save={action:'save',runId,ticket:(await preview()).ticket};
+  const result=await client.runDiagnostic(save,async()=>{
+    status.denied=true;
+    return undefined;
+  });
+  assert.deepEqual(result,{ok:false,error:'access_denied'});
+  status.denied=false;
+  assert.deepEqual(await client.runDiagnostic(save,async()=>assert.fail('revoked ticket reused')),
+    {ok:false,error:'diagnostic_expired'});
+});
+
+for(const when of ['before picker','during picker'] as const) {
+  for(const cleanup of ['trace','history'] as const) {
+    test('diagnostic preview expires on same-revision '+cleanup+' cleanup '+when,async t=>{
+      const {client,preview,runId,status}=fixture();
+      const folder=mkdtempSync(join(tmpdir(),'harniqo-retained-'));
+      t.after(()=>{client.close();rmSync(folder,{recursive:true,force:true});});
+      assert.ok((await client.listTasks('all','')).ok);
+      if(cleanup==='history') status.prunedThrough=8;
+      const save={action:'save',runId,ticket:(await preview()).ticket};
+      const remove=()=>{
+        if(cleanup==='history') status.removed=true;
+        else status.prunedThrough=8;
+      };
+      let picks=0;
+      if(when==='before picker') remove();
+      const result=await client.runDiagnostic(save,async()=>{
+        picks++;
+        remove();
+        return join(folder,'stale.json');
+      });
+      assert.deepEqual(result,{ok:false,error:'diagnostic_expired'});
+      assert.equal(picks,when==='before picker'?0:1);
+      assert.deepEqual(readdirSync(folder),[]);
+      assert.deepEqual(await client.runDiagnostic(save,async()=>assert.fail('expired ticket reused')),
+        {ok:false,error:'diagnostic_expired'});
+      if(cleanup==='history') {
+        const fresh=JSON.parse((await preview()).json);
+        assert.equal(fresh.activity,null);
+        assert.equal(fresh.execution.failure,null);
+        assert.equal(fresh.execution.state,'failed');
+      }
+    });
+  }
+}
