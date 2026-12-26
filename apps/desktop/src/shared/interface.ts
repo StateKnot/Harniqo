@@ -167,8 +167,8 @@ export interface DesktopInterface {
   readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listWorkbenchProjects: (cursor?: string) => Promise<WorkspaceResult<{projects: string[]; nextCursor: string | null}>>;
-  readonly selectWorkbenchProject: (scope: string) => Promise<WorkspaceResult<{ deployments: ListedDeployment[] }>>;
-  readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: ListedDeployment[] }>>;
+  readonly selectWorkbenchProject: (scope: string) => Promise<WorkspaceResult<{ deployments: ListedDeployment[]; legacyDirectory?: true }>>;
+  readonly listHarnessDeployments: () => Promise<WorkspaceResult<{ deployments: ListedDeployment[]; legacyDirectory?: true }>>;
   readonly listRuntimeReleases:(cursor?:string)=>Promise<WorkspaceResult<{releases:RuntimeRelease[];schema:string;nextCursor:string|null}>>;
   readonly changeMcpAuthorization:(deploymentId:string,sessionId:string,installationId:string,grantId:string|null)=>
     Promise<WorkspaceResult<{status:'authorized'|'revoked'|'cleanup_pending'}>>;
@@ -243,7 +243,8 @@ export type ToolApproval = {
   decision?: 'allow' | 'deny'; decidedBy?: string; decidedAt?: string;
 };
 
-export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string };
+export type DesktopVersionRequirement = { current: string; minimum: string; platform: string };
+export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string; version?: DesktopVersionRequirement };
 
 export interface DeploymentConfigurationOption {
   mcp?: import('@harniqo/client/runtime').McpPin[];

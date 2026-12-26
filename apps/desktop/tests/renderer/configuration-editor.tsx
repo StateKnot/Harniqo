@@ -391,8 +391,9 @@ async function run() {
   const datasets=await configureDatasets();
   await projectSwitch();
   await pagedProjectSwitch();
+  await versionGate();
   await switchEnvironment();
-  return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -3195,6 +3196,37 @@ async function projectSwitch() {
   click('下发指令');
   await until('only second project receives command',()=>sent.join() === [second.id,'仅发给乙',second.sessionId].join('/'));
   tree.unmount();
+}
+
+async function versionGate() {
+  const tree=createRoot(root);
+  const original={...api};
+  let upgraded=false,attempts=0;
+  const blocked={ok:false,error:'version_incompatible',version:{current:'0.1.2',minimum:'0.1.10',platform:'0.1.9'}} as const;
+  const extra:Partial<DesktopInterface>={
+    listWorkbenchProjects:async()=>upgraded?{ok:true,projects:[organizationId+'/'+projectId],nextCursor:null}:blocked,
+    selectWorkbenchProject:async()=>({ok:true,legacyDirectory:true,deployments:[{
+      organizationId,projectId,id:deploymentId,name:'Hermes',sessionId,harness:'hermes'}]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    startHarnessRun:async()=>{attempts++;return blocked;},
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  const required=()=>textIncludes('当前客户端为 0.1.2') && textIncludes('平台 0.1.9') && textIncludes('至少为 0.1.10');
+  await until('display current and required versions before project selection',required);
+  if(root.querySelector('#harness-input')) throw Error('incompatible platform exposed composer');
+  upgraded=true;
+  click('刷新部署');
+  await until('legacy project filter notice',()=>textIncludes('由客户端筛选当前项目') && !required() && !!root.querySelector('#harness-input'));
+  const input=root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'保留草稿');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('compatible session can submit',()=>enabled('下发指令'));
+  click('下发指令');
+  await until('version refusal while composing',required);
+  if(attempts!==1 || input.value!=='保留草稿' || !input.isConnected) throw Error('lost draft or replayed submission');
+  tree.unmount();
+  Object.assign(api,original);
 }
 
 async function pagedProjectSwitch() {

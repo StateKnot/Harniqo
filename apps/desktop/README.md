@@ -41,6 +41,13 @@ a single available project automatically. Use **加载更多项目** to extend t
 list and check the project ID when names are missing or identical. A project
 with no deployments still appears. Managers can open **项目部署管理** there.
 
+On early 0.1 platforms the desktop filters the first 100 authorized deployments
+by project and shows a notice. Upgrade the control plane if a deployment falls
+outside that list. If the platform requires a newer desktop, the workbench
+keeps the rejected command in the editor and shows the required version when
+available. Copy the draft before quitting to upgrade. The client never
+automatically resends a command after a version refusal.
+
 The selected project determines chat targets, handoffs, task search, unread
 counts and alerts, approvals, clarification requests, comparisons, evaluations
 and deployment management. Finish or clear the command draft and attachments

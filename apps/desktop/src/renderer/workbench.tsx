@@ -1,6 +1,6 @@
 import { PendingLink, PendingNavigation } from './pending-navigation';
 import { projectDirectory, projectLabels } from '../shared/workbench-projects';
-import type { ListedDeployment } from '../shared/interface';
+import type { DesktopVersionRequirement, ListedDeployment } from '../shared/interface';
 import { DelegatedStop } from './delegated-stop';
 import { TeamPanel } from './team';
 import {RetentionPanel} from './retention-settings';
@@ -95,8 +95,8 @@ const statusLabels: Record<HarnessRun['state'], string> = {
   cancelled: '已取消',
 };
 
-type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: ListedDeployment[] }
-  | { status: 'error'; error: string };
+type Catalog = { status: 'loading' } | { status: 'loaded'; deployments: ListedDeployment[]; legacyDirectory?: true }
+  | { status: 'error'; error: string; version?: DesktopVersionRequirement };
 
 type Command = { handoffSource?: string; requirements: RequiredCapability[]; key: string; deployment: HarnessDeployment; input: string; handles: string[]; transfer: boolean };
 type StopCommand = { administratorReason?: string; key: string; runId: string; revision: number };
@@ -109,7 +109,7 @@ type StopOperation = { command: StopCommand } & (
 type Execution = { status: 'idle' }
   | { status: 'sending'; command: Command }
   | { status: 'interrupted'; command: Command; error: string; progress: HarnessUploadProgress }
-  | { status: 'rejected'; error: string }
+  | { status: 'rejected'; error: string; version?: DesktopVersionRequirement }
   | { status: 'unconfirmed'; command: Command; error: string };
 
 type HistoryPage = { status: 'loading' } | { status: 'loaded'; runs: HarnessRunHistoryItem[]; nextCursor: string | null }
@@ -120,6 +120,12 @@ type RunDetail = { selection: RunSelection; run: HarnessRun | undefined; issue?:
 
 function isTerminal(state: HarnessRun['state']): boolean {
   return state === 'succeeded' || state === 'failed' || state === 'cancelled';
+}
+
+function compatibilityMessage(result: {error: string; version?: DesktopVersionRequirement}): string {
+  if (result.error !== 'version_incompatible' || !result.version) return errorMessage(result.error);
+  const {current, minimum, platform} = result.version;
+  return `当前客户端为 ${current}，平台 ${platform} 要求客户端至少为 ${minimum}。请更新到兼容版本后重新登录。`;
 }
 
 function errorMessage(error: string): string {
@@ -299,7 +305,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       selectionRequest.current = '';
       if (requested) {
         const result = await window.harniqo.selectWorkbenchProject(requested).catch(unavailable);
-        if (current) setDirectory(result.ok ? {status:'loaded',deployments:result.deployments} : {status:'error',error:result.error});
+        if (current) setDirectory(result.ok ? {status:'loaded',...result} : {status:'error',...result});
         return;
       }
       const available: string[] = [];
@@ -308,7 +314,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         const page = await window.harniqo.listWorkbenchProjects(cursor).catch(unavailable);
         if (!current) return;
         if (!page.ok) {
-          setDirectory({status:'error', error:page.error});
+          setDirectory({status:'error', ...page});
           return;
         }
         available.push(...page.projects);
@@ -327,7 +333,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         return;
       }
       const result = await window.harniqo.selectWorkbenchProject(chosen).catch(unavailable);
-      if (current) setDirectory(result.ok ? { status:'loaded', deployments:result.deployments } : {status:'error',error:result.error});
+      if (current) setDirectory(result.ok ? {status:'loaded',...result} : {status:'error',...result});
     }, 0);
     return () => {
       current = false;
@@ -601,7 +607,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           setExecution({ status: 'unconfirmed', command, error: result.error });
         }
       } else {
-        setExecution({ status: 'rejected', error: result.error });
+        setExecution({ status: 'rejected', ...result });
         // A rejected lookup can leave the first submission unresolved. Reload its
         // ticket before allowing another command, keeping the original draft intact.
         if (confirming || result.error === 'submission_pending' || result.error === 'submission_changed') {
@@ -768,8 +774,11 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       <PendingNavigation key={project}>
       <ComparisonNavigation enabled={projectAvailable}>
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
-      {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}
-      {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>当前账号没有可下发指令的个人部署。</p>}
+      {catalog.status === 'error' && <p className="probe-error" role="alert">{compatibilityMessage(catalog)}</p>}
+      {directory.status === 'loaded' && directory.legacyDirectory && <p role="status">
+        旧版平台最多返回 100 个授权部署，由客户端筛选当前项目。查看完整项目目录需要升级控制面。
+      </p>}
+      {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>{directory.legacyDirectory ? '旧版目录中未找到当前项目的部署。' : '当前账号没有可下发指令的个人部署。'}</p>}
       {directory.status === 'loaded' && projects.size > 0 && !project && <p role="status">选择工作台项目后可查看任务、审批、比较、评测和部署。</p>}
       {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
         <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
@@ -858,7 +867,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <button type="button" disabled={fileBusy} onClick={() => void send(execution.command, true)}>继续上传并下发</button>
         <button type="button" disabled={fileBusy} onClick={() => void editInterrupted(execution.command)}>返回编辑</button>
       </div>}
-      {execution.status === 'rejected' && <p className="probe-error" role="alert">{errorMessage(execution.error)}</p>}
+      {execution.status === 'rejected' && <p className="probe-error" role="alert">{compatibilityMessage(execution)}</p>}
       {execution.status === 'unconfirmed' && <div className="workbench-notice">
         <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
         <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>

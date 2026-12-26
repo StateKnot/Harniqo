@@ -8,7 +8,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
   validEvaluationProjects,type EvaluationProject,type DatasetImport,type DatasetPreview } from '@harniqo/client/runtime';
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
-import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
+import type { DesktopVersionRequirement, SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
 import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace,reconcileTrial} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
@@ -37,6 +37,10 @@ const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
 const historyCursor = /^[A-Za-z0-9_-]{1,512}$/u;
 const historyPageSize = 20;
 const maxDeployments = 100;
+const deploymentDirectory = '/v1/workbench/deployments?include_history=true';
+class DesktopUpgradeRequired extends WorkbenchError {
+  constructor(readonly version: DesktopVersionRequirement) { super('version_incompatible'); }
+}
 const maxRuns = 128;
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxReplyLength = 256 * 1024;
@@ -1063,7 +1067,8 @@ export class DesktopWorkbench {
     if (this.login) await this.refreshLogin();
     if (this.expiry <= Date.now()) throw new WorkbenchError('sign_in_required');
     this.signal.signal.throwIfAborted();
-    if (path !== '/v1/handshakes') {
+    // Metadata after a rejected handshake is diagnostic only. It cannot grant a session.
+    if (path !== '/v1/handshakes' && !(path === '/v1/meta' && !init)) {
       // Recheck writes even in an established session. Do not resend a failed mutation.
       await this.negotiate(Boolean(init?.method && init.method !== 'GET'));
       this.signal.signal.throwIfAborted();
@@ -1187,6 +1192,10 @@ export class DesktopWorkbench {
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
       if (problem.code === 'UPLOAD_EXPIRED') throw new WorkbenchError('upload_expired');
       if (problem.code === 'INTEGRITY_MISMATCH') throw new WorkbenchError('upload_integrity_failed');
+      if (problem.code === 'VALIDATION_FAILED' && response.status === 400 && this.project
+        && !init?.method && path === this.directoryPath(deploymentDirectory)) {
+        throw new WorkbenchError('project_filter_unavailable');
+      }
       if (problem.code === 'VALIDATION_FAILED') throw new WorkbenchError('invalid_workbench_input');
       throw new WorkbenchError('business_unavailable');
     }
@@ -1218,6 +1227,9 @@ export class DesktopWorkbench {
       this.signal.signal.throwIfAborted();
       return { ok: true, ...result };
     } catch (error) {
+      if (!this.signal.signal.aborted && error instanceof DesktopUpgradeRequired) {
+        return { ok: false, error: error.message, version: error.version };
+      }
       return {
         ok: false,
         error: this.signal.signal.aborted ? 'sign_in_required'
@@ -1226,8 +1238,23 @@ export class DesktopWorkbench {
     }
   }
 
+  private incompatible(metadata: unknown): WorkbenchError {
+    if (supportedPlatform(metadata)) {
+      const minimum = metadata.minimum_component_versions.desktop;
+      const sameSite = !this.site || this.site === metadata.platform_id + '/' + metadata.platform_epoch;
+      if (sameSite && acceptsComponent(metadata,'desktop',minimum,[contractVersion])
+        && !acceptsComponent(metadata,'desktop',this.build.appVersion,[contractVersion])) {
+        return new DesktopUpgradeRequired({ current: this.build.appVersion, minimum, platform: metadata.software_version });
+      }
+    }
+    return new WorkbenchError('version_incompatible');
+  }
+
   private async negotiate(refresh = false) {
     if (!refresh && this.negotiatedUntil > Date.now()) return;
+    // A mutation needs an observation started after it was requested. A
+    // handshake already in flight may predate a rollout or epoch change.
+    if (refresh && this.negotiating) await this.negotiating;
     this.negotiatedUntil = 0;
     this.negotiating ??= (async () => {
       const platform = await this.request('/v1/handshakes', 200, {
@@ -1237,9 +1264,13 @@ export class DesktopWorkbench {
           component: 'desktop', build_id: this.build.sourceCommit, software_version: this.build.appVersion,
           supported_contract_versions: [contractVersion],
         }),
+      }).catch(async error => {
+        if (!(error instanceof WorkbenchError) || error.message !== 'version_incompatible') throw error;
+        const metadata = await this.request('/v1/meta', 200, undefined, undefined, 3000).catch(() => undefined);
+        throw this.incompatible(metadata);
       });
       if (!supportedPlatform(platform) || !acceptsComponent(platform,'desktop',this.build.appVersion,[contractVersion])) {
-        throw new WorkbenchError('version_incompatible');
+        throw this.incompatible(platform);
       }
       const site = platform.platform_id + '/' + platform.platform_epoch;
       if (this.site && this.site !== site) throw new WorkbenchError('platform_changed');
@@ -1273,17 +1304,31 @@ export class DesktopWorkbench {
   list() {
     return this.result(async () => {
       await this.negotiate();
-      const body = await this.request(this.directoryPath('/v1/workbench/deployments?include_history=true'), 200);
+      let legacy = false;
+      let body: Record<string, unknown>;
+      try {
+        body = await this.request(this.directoryPath(deploymentDirectory), 200);
+      } catch (error) {
+        // Early 0.1 servers reject project_id. Only the authenticated, read-only
+        // deployment directory has an equivalent bounded response without it.
+        if (!(error instanceof WorkbenchError) || error.message !== 'project_filter_unavailable'
+          || !this.project || !this.selectable.has(this.project)) throw error;
+        await this.negotiate(true);
+        body = await this.request(deploymentDirectory, 200);
+        legacy = true;
+      }
       if (!Array.isArray(body.deployments) || body.deployments.length > maxDeployments) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       this.signal.signal.throwIfAborted();
-      const targets = body.deployments.map(parseTarget);
-      for (const target of targets) this.checkProject(target);
-      const indexed = new Map(targets.map(target => [target.id, target]));
-      if (indexed.size !== targets.length || targets.some(target => target.organization_id !== targets[0]?.organization_id)) {
+      const rows = body.deployments.map(parseTarget);
+      const org = this.project?.split('/')[0] ?? rows[0]?.organization_id;
+      if (new Set(rows.map(row => row.id)).size !== rows.length || rows.some(row => row.organization_id !== org)) {
         throw new WorkbenchError('invalid_workbench_response');
       }
+      const targets = legacy ? rows.filter(row => org + '/' + row.project_id === this.project) : rows;
+      for (const target of targets) this.checkProject(target);
+      const indexed = new Map(targets.map(target => [target.id, target]));
       this.targets = indexed;
       for (const [session, { target }] of this.branches) {
         const root = indexed.get(target.id);
@@ -1293,7 +1338,7 @@ export class DesktopWorkbench {
         const current = indexed.get(id);
         if (!current || projectPath(current) !== scope) this.managedTargets.delete(id);
       }
-      return { deployments: targets.map(({ id, name, harness, handoffMode, canSubmit, canStop, canUpload, session_id, project_id }) => ({
+      return { ...(legacy ? { legacyDirectory: true as const } : {}), deployments: targets.map(({ id, name, harness, handoffMode, canSubmit, canStop, canUpload, session_id, project_id }) => ({
         ...this.recoveryStatus(indexed.get(id)!), organizationId: indexed.get(id)!.organization_id,
         id, name, harness, sessionId: session_id, projectId: project_id, ...(handoffMode ? { handoffMode } : {}), ...(canSubmit === undefined ? {} : { canSubmit }),
         ...(canStop === undefined ? {} : { canStop }), ...(canUpload === undefined ? {} : { canUpload }),

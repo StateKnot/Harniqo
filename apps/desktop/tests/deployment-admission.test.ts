@@ -150,8 +150,115 @@ test('a newer desktop reads the prior patch and refuses to write after a minimum
     },{appVersion:'0.1.2',sourceCommit:'a'.repeat(40)});
     assert.ok((await client.list()).ok);
     assert.ok((await client.readAdmission(deployment)).ok);
-    assert.deepEqual(await client.setAdmission(deployment,'draining',7,randomUUID()),{ok:false,error:reason});
+    assert.deepEqual(await client.setAdmission(deployment,'draining',7,randomUUID()),{ok:false,error:reason,
+      ...(reason==='version_incompatible'?{version:{current:'0.1.2',minimum:'0.1.10',platform:'0.1.0'}}:{})});
     assert.equal(writes,0);
     client.close();
   }
+});
+
+const accepted={...platformBuild,platform_id:organization,platform_epoch:revision,
+  selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']};
+const build={appVersion:'0.1.2',sourceCommit:'a'.repeat(40)};
+const upgrade={...accepted,minimum_component_versions:{...accepted.minimum_component_versions,desktop:'0.1.10'}};
+
+test('a rejected handshake only reads trusted minimum versions and never retries a command',async()=>{
+  for(const diagnostic of ['minimum','unavailable','malformed','compatible']) {
+    const requests:string[]=[];
+    let upgraded=false;
+    const client=new DesktopWorkbench('https://control.invalid','token',Date.now()+60000,async(input,init)=>{
+      const path=new URL(String(input)).pathname;
+      requests.push((init?.method??'GET')+' '+path);
+      if(path==='/v1/handshakes') return upgraded
+        ? Response.json({code:'VERSION_INCOMPATIBLE',message:'arbitrary text'},{status:409}) : Response.json(accepted);
+      if(path==='/v1/meta') {
+        if(diagnostic==='unavailable') throw Error('offline');
+        if(diagnostic==='malformed') return Response.json({...upgrade,software_version:'unexpected server message'});
+        return Response.json(diagnostic==='minimum'?upgrade:accepted);
+      }
+      return Response.json({deployments:[target]});
+    },build);
+    assert.ok((await client.list()).ok);
+    upgraded=true;
+    requests.length=0;
+    const denied=await client.start(deployment,'fixture',randomUUID());
+    assert.deepEqual(denied,{ok:false,error:'version_incompatible',...(diagnostic==='minimum'?
+      {version:{current:'0.1.2',minimum:'0.1.10',platform:'0.1.0'}}:{})});
+    assert.deepEqual(requests,['POST /v1/handshakes','GET /v1/meta']);
+    client.close();
+  }
+});
+
+test('legacy deployment listing keeps only the selected project and never widens a denied or invalid response',async()=>{
+  for(const mode of ['old','empty','denied','unavailable','other-error','mixed','duplicate','unfiltered-200','epoch']) {
+    const other={...target,id:randomUUID(),session_id:randomUUID(),project_id:randomUUID(),name:'Unrelated'};
+    let reads=0,writes=0,checks=0;
+    const client=new DesktopWorkbench('https://control.invalid','token',Date.now()+60000,async(input,init)=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/v1/handshakes') return Response.json({...accepted,platform_epoch:
+        ++checks>1&&mode==='epoch'?randomUUID():revision});
+      if(url.pathname==='/v1/workbench/evaluation-projects') return Response.json({items:[
+        {organization_id:organization,project_id:project,can_publish:false,can_submit:true}],next_cursor:null});
+      if(init?.method) { writes++;throw Error('unexpected write'); }
+      assert.equal(url.pathname,'/v1/workbench/deployments');
+      if(url.searchParams.has('project_id')) {
+        assert.equal(url.searchParams.get('project_id'),project);
+        if(mode==='unfiltered-200') return Response.json({deployments:[other]});
+        if(mode==='denied') return new Response(null,{status:403});
+        if(mode==='unavailable') throw Error('offline');
+        return Response.json({code:mode==='other-error'?'UNKNOWN':'VALIDATION_FAILED'},{status:400});
+      }
+      reads++;
+      assert.equal(url.search,'?include_history=true');
+      return Response.json({deployments:mode==='empty'?[other]:[target,mode==='duplicate'?target:
+        mode==='mixed'?{...other,organization_id:randomUUID()}:other]});
+    },build);
+    assert.ok((await client.listWorkbenchProjects(undefined)).ok);
+    const active=client.switchProject(organization+'/'+project)!;
+    const response=await active.list();
+    if(mode==='old'||mode==='empty') {
+      assert.ok(response.ok);
+      assert.deepEqual(response.deployments.map(x=>x.id),mode==='old'?[deployment]:[]);
+      assert.equal('legacyDirectory' in response && response.legacyDirectory,true);
+      assert.deepEqual(await active.start(other.id,'fixture',randomUUID()),{ok:false,error:'deployment_changed'});
+    } else assert.equal(response.ok,false,mode);
+    assert.equal(reads,['old','empty','mixed','duplicate'].includes(mode)?1:0,mode);
+    assert.equal(writes,0);
+    active.close();
+  }
+});
+
+test('a submission cannot reuse an earlier pending handshake when the server raises the minimum',async()=>{
+  let count=0,sends=0;
+  function deferred() {
+    let resolve!:()=>void;
+    const promise=new Promise<void>(done=>{ resolve=done; });
+    return {promise,resolve};
+  }
+  const blocked=deferred();
+  const release=deferred();
+  const client=new DesktopWorkbench('https://control.invalid','token',Date.now()+60000,async(input,init)=>{
+    const route=new URL(String(input)).pathname;
+    if(route==='/v1/handshakes') {
+      const seq=++count;
+      if(seq===2) { blocked.resolve(); await release.promise; }
+      return Response.json(seq<3?accepted:upgrade);
+    }
+    if(route==='/v1/workbench/deployments') return Response.json({deployments:[target]});
+    if(route===path) return Response.json(policy('accepting',init?.method==='PUT'?2:1));
+    sends++;
+    return Response.json({initial_state:'accepted',run_id:randomUUID()},{status:202});
+  },build);
+  assert.ok((await client.list()).ok);
+  assert.ok((await client.readAdmission(deployment)).ok);
+  const admission=client.setAdmission(deployment,'accepting',1,randomUUID());
+  await blocked.promise;
+  const command=client.start(deployment,'second operation',randomUUID());
+  await new Promise(resolve=>setImmediate(resolve));
+  release.resolve();
+  assert.ok((await admission).ok);
+  const result=await command;
+  assert.equal(sends,0);
+  assert.ok(!result.ok && result.error==='version_incompatible');
+  client.close();
 });
