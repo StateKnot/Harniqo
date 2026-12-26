@@ -3,7 +3,46 @@ import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../s
 import { APP_URL, SmokeFailure } from './policy';
 
 let smokeSession: Session | undefined;
-export function bindSmokeSession(active: Session) { smokeSession = active; }
+// Only the isolated smoke process uses this transport. Allow one start per
+// explicit turn, and no replay or rerun while reopening history.
+export class SmokeSubmissions {
+  private allowed = 0;
+  private attempts = 0;
+  private blocked = false;
+
+  allowTurn() {
+    this.count();
+    this.allowed++;
+  }
+
+  count() {
+    if (this.blocked || this.attempts !== this.allowed) throw new SmokeFailure('HARNESS_SUBMISSION_COUNT_MISMATCH');
+    return this.attempts;
+  }
+
+  observe(transport: typeof fetch): typeof fetch {
+    return async (input, init) => {
+      const request = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
+      if (method === 'POST') {
+        const route = new URL(request?.url ?? String(input)).pathname.replace(/\/+$/u, '');
+        const rerun = route.endsWith('/rerun');
+        if (rerun || route.endsWith('/runs')) {
+          this.attempts++;
+          if (rerun || this.attempts > this.allowed) this.blocked = true;
+          this.count();
+        }
+      }
+      return transport(input, init);
+    };
+  }
+}
+
+const submissions = new SmokeSubmissions();
+export function bindSmokeSession(active: Session, transport: typeof fetch) {
+  smokeSession = active;
+  return submissions.observe(transport);
+}
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
@@ -57,6 +96,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   if (JSON.stringify(reportedMain) !== JSON.stringify(runtime) || runtime.appVersion !== runtime.version || runtime.isPackaged !== expectPackaged) throw new SmokeFailure('RUNTIME_IDENTITY_MISMATCH');
   if (!security.sandbox || !security.contextIsolation || security.nodeIntegration || !security.webSecurity || !security.requireUnavailable || !security.processUnavailable) throw new SmokeFailure('RENDERER_SECURITY_MISMATCH');
   const probe = await inspectPlatformProbe(window);
+  submissions.count(); // Include late attempts during local sign-out.
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
 }
 
@@ -292,7 +332,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       if (exerciseReconnect) await interruptHistoryRead(window, olderId);
       restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
     }
-    return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: 0,
+    return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: submissions.count(),
       ...(exerciseReconnect ? { reconnected: true } : {}) };
   }
   if (olderId !== undefined || olderExpected !== undefined || exerciseReconnect || (exitAfterAccept && (expected !== undefined
@@ -306,6 +346,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const runs: { runId: string; state: 'succeeded'; replyMatched: true }[] = [];
   for (const [input, reply] of turns) {
     const previousRunId = runs.at(-1)?.runId;
+    submissions.allowTurn();
     const result = await window.webContents.executeJavaScript(`(async () => {
       const text = document.querySelector('#harness-input');
       const button = document.querySelector('#harness-submit');
@@ -354,7 +395,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     }
     throw dialogueError(result);
   }
-  return { deploymentId: selected, runs };
+  return { deploymentId: selected, runs, submittedRuns: submissions.count() };
 }
 
 type DialogueResult = { status: string; runId?: string; runState?: string; replyMatched?: boolean };

@@ -21,6 +21,7 @@ export async function dialogueRecovery(deployment, run) {
   assert.equal(first.probe.browserLogin,true);
   assert.equal(dialogue.deploymentId,deployment);
   assert.equal(dialogue.runs.length,2);
+  assert.equal(dialogue.submittedRuns,2);
   for (const turn of dialogue.runs) {
     assert.equal(turn.state,'succeeded');
     assert.equal(turn.replyMatched,true);

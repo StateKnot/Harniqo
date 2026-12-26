@@ -288,8 +288,8 @@ async function configureAssets(): Promise<void> {
       }
       if (!signedIn) return { error: 'login_failed' };
       const apiSession = session.fromPartition('harniqo-workbench-' + credentialBinding(verified.origin,apiOrigin,metadata), { cache: false });
-      if (smoke) bindSmokeSession(apiSession);
-      const fetchApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
+      const transportApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
+      const fetchApi = smoke ? bindSmokeSession(apiSession, transportApi) : transportApi;
       let available = Notification.isSupported();
       let notice: Notification | undefined;
       workbench = new DesktopWorkbench(apiOrigin, signedIn.accessToken, signedIn.expiresAt, fetchApi, runtime, {

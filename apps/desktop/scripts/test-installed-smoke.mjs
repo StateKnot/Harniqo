@@ -51,7 +51,7 @@ test('two launches use distinct runs, read-only recovery and identical installer
   const deploymentId = randomUUID();
   const installed = {asarSha256:hash('archive'),installerSha256:hash('package')};
   const runs = [randomUUID(),randomUUID()].map(runId=>({runId,state:'succeeded',replyMatched:true}));
-  const first = {status:'passed',installed,probe:{browserLogin:true,workbench:{deploymentId,runs}}};
+  const first = {status:'passed',installed,probe:{browserLogin:true,workbench:{deploymentId,runs,submittedRuns:2}}};
   let calls = 0, previous;
   async function run(step, inputs) {
     calls++;
@@ -71,6 +71,15 @@ test('two launches use distinct runs, read-only recovery and identical installer
   }
   await dialogueRecovery(deploymentId,run);
   assert.equal(calls,2);
+  for (const submittedRuns of [undefined,0,1,3]) {
+    calls=0;
+    await assert.rejects(dialogueRecovery(deploymentId,async(step,inputs)=>{
+      const value=structuredClone(await run(step,inputs));
+      if (step==='dialogue') value.probe.workbench.submittedRuns=submittedRuns;
+      return value;
+    }));
+    assert.equal(calls,1);
+  }
   for (const failure of ['resubmitted','changed','swapped']) {
     await assert.rejects(dialogueRecovery(deploymentId,async (step,inputs)=>{
       const value=await run(step,inputs);

@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
+import { SmokeSubmissions } from '../src/main/smoke';
 import {experimentProgress} from '../src/renderer/experiment-control';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
@@ -423,8 +424,10 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
         assert.fail('unexpected business route');
     }
   };
-  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, transport, build);
+  const guard = new SmokeSubmissions();
+  const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, guard.observe(transport), build);
   assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project }] });
+  guard.allowTurn();
   assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), { ok: false, error: 'business_unavailable' });
   session = otherSession;
   assert.equal((await workspace.list()).ok, true);
@@ -438,6 +441,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
   assert.deepEqual(await workspace.read(run), {
     ok: true, run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', reply: 'Hermes reply' },
   });
+  assert.equal(guard.count(), 1);
   assert.equal(posts, 1);
   assert.equal(lookups, 1);
 });
