@@ -1970,7 +1970,7 @@ async function configureComparison() {
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
   const reads:string[]=[];
   const commands:string[]=[];
-  let interruptRead=false,changedSnapshot=false;
+  let interruptRead=false,changedSnapshot=false,invalidSummary=true;
   let delayPage=false,missingPage=false,pruned=false;
   let releasePage:(()=>void)|undefined;
   let asking=false;
@@ -2015,7 +2015,8 @@ async function configureComparison() {
         published.source.name=action.name;
         return {ok:true,published};
       }
-      if(action.action==='export') return {ok:true,exported:true};
+      if(action.action==='export') return invalidSummary
+        ? {ok:false,error:'invalid_workbench_response'} : {ok:true,exported:true};
       if(action.action==='copyPreview') return {ok:true,plan};
       if(action.action==='derive') {
         if(action.digest!==plan.snapshot_sha256 || action.id!==(action.kind==='copy'?rerunId:id)) throw Error('derive wrong source');
@@ -2230,7 +2231,10 @@ async function configureComparison() {
   showReuse();
   await until('reader export',()=>button('导出结果摘要')?.disabled===false);
   click('导出结果摘要');
-  await until('saved summary',()=>textIncludes('已保存对比结果摘要'));
+  await until('unverified report not saved',()=>textIncludes('无法核对对比摘要，未保存文件')&&!textIncludes('已保存对比结果摘要'));
+  invalidSummary=false;
+  click('导出结果摘要');
+  await until('saved summary',()=>textIncludes('已保存对比结果摘要')&&!textIncludes('无法核对对比摘要'));
   if(button('预览副本')||button('发布预设')||button('新建并重跑')) throw Error('reader mutation controls');
   canReview=true;
   click('刷新指标与最新记录');

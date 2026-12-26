@@ -33,8 +33,9 @@ test('comparison saves only a matching same-project preview and verifies the ret
     comparison_id:run,snapshot_sha256:plan.snapshot_sha256,input_sha256:plan.input_sha256,origin:null,
     items:plan.candidates.map((c,i)=>({root_id:c.session_id,deployment_id:c.deployment_id,
       deployment_revision_id:c.deployment_revision_id,configuration_sha256:c.configuration_sha256,release_id:c.release_id,
-      harness:c.harness,integration_mode:c.integration_mode,state:i?'pending':'running',run_id:i?null:key,attempt_id:null,
-      output_sha256:null,artifact_count:0,artifacts_sha256:null,choices:0,notes:0,metrics:null})),
+      harness:c.harness,integration_mode:c.integration_mode,state:i?'cancelled':'succeeded',run_id:i?null:key,attempt_id:i?null:revision,
+      output_sha256:i?null:createHash('sha256').update('answer from A').digest('hex'),artifact_count:i?0:1,
+      artifacts_sha256:i?null:createHash('sha256').update(plan.input_sha256).digest('hex'),choices:0,notes:i?0:1,metrics:null})),
   };
   const posted:unknown[]=[];
   let delegated=false;
@@ -152,6 +153,8 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await viewer.comparison('',publish)).ok,false);
   assert.equal((await viewer.comparison('',{action:'presets',id:run,cursor:null})).ok,true);
   assert.deepEqual(await viewer.comparison('',publish),{ok:true,published:preset});
+  assert.equal((await viewer.comparison('',analysis)).ok,true);
+  assert.equal((await viewer.comparison('',note)).ok,true);
   const download={action:'export',id:run};
   assert.deepEqual(await viewer.comparison('',download,async()=>undefined),{ok:true,exported:false});
   assert.equal(reports,0);
@@ -160,6 +163,24 @@ test('comparison saves only a matching same-project preview and verifies the ret
     const output=resolve(tmp,'report.json');
     assert.deepEqual(await viewer.comparison('',download,async()=>output),{ok:true,exported:true});
     assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),report);
+    // The export can be newer than a pending row, but must agree with a completed detail.
+    const completed=report.items[0]!;
+    const unsafe=resolve(tmp,'inconsistent.json');
+    for(const change of [{state:'failed' as const},{attempt_id:org},{output_sha256:null},
+      {artifacts_sha256:plan.input_sha256},{artifact_count:0},{notes:0}]) {
+      report.items[0]={...completed,...change};
+      const result=await viewer.comparison('',download,async()=>unsafe);
+      assert.deepEqual(result,{ok:false,error:'invalid_workbench_response'},Object.keys(change)[0]);
+      assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    }
+    report.items[0]=completed;
+    const cancelled=report.items[1]!;
+    for(const change of [{choices:1},{state:'succeeded' as const},{run_id:key},{attempt_id:revision}]) {
+      report.items[1]={...cancelled,...change};
+      assert.deepEqual(await viewer.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'});
+      assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    }
+    report.items[1]=cancelled;
     corrupt=true;
     assert.equal((await viewer.comparison('',download,async()=>resolve(tmp,'unsafe.json'))).ok,false);
     assert.throws(()=>readFileSync(resolve(tmp,'unsafe.json')),{code:'ENOENT'});

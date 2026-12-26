@@ -43,7 +43,9 @@ export function ComparisonReuse({deploymentId,saved,progress,open,denied,errorMe
         if(result.error==='sign_in_required' || (result.error==='access_denied' && (action.action==='export'||action.action==='presets'))) {
           denied();return;
         }
-        if(result.error==='comparison_changed') {
+        if(action.action==='export' && result.error==='invalid_workbench_response') {
+          setIssue('无法核对对比摘要，未保存文件。请重新打开这条对比记录，核对候选结果后再导出。');
+        } else if(result.error==='comparison_changed') {
           setIssue(action.action==='publish'?'预设版本冲突。刷新后选择当前版本再发布。':'原配置、输入或预算已变化，请重新预览副本。');
           setPreview(undefined);
         } else if(result.error==='history_not_found' && action.action==='copyPreview') {

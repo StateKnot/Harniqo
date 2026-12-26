@@ -702,13 +702,14 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+      {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase
+      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
         : {dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
@@ -1697,6 +1698,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+        ...(desktopRecovery && {desktopComparison:(project:string,id:string)=>
+          desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
         bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', bearer, () => server!.close());
       server = undefined;

@@ -1,6 +1,6 @@
 // Called from the HTTPS workbench integration test in a fresh process for each phase.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { setDefaultCACertificates } from 'node:tls';
@@ -10,7 +10,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, comparison, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   if (rerun) {
@@ -45,8 +45,58 @@ async function main() {
   }
   let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
     {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
-    approval || cancellation ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
+    approval || cancellation || comparison ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
   try {
+    if (comparison) {
+      const {id,project,output}=comparison;
+      const scope=organizationId+'/'+project;
+      const projects=await client.listWorkbenchProjects(undefined);
+      assert.ok(projects.ok && projects.projects.includes(scope),'missing comparison project');
+      const selected=client.switchProject(scope);
+      assert.ok(selected);
+      client=selected;
+      const directory=await client.comparison('',{action:'directory',cursor:null});
+      assert.ok(directory.ok && 'directory' in directory && directory.directory.items.some(item=>item.id===id));
+      const record=await client.comparison('',{action:'read',id});
+      assert.ok(record.ok && 'comparison' in record);
+      const progress=await client.comparison('',{action:'progress',id});
+      assert.ok(progress.ok && 'progress' in progress && !progress.progress.can_control);
+      const jobs=progress.progress.items;
+      assert.deepEqual(jobs.map(item=>item.state),['cancelled','failed']);
+      const failed=jobs[1]!;
+      const detail=await client.comparison('',{action:'result',id,runId:failed.run_id,before:null});
+      assert.ok(detail.ok && 'detail' in detail && detail.detail.input_matches);
+      assert.equal(detail.detail.error,'model_unavailable');
+      assert.equal(detail.detail.output_text,'partial reply');
+      assert.equal(detail.detail.artifacts.length,1);
+      const analysis=await client.comparison('',{action:'analysis',id,cursor:null});
+      assert.ok(analysis.ok && 'analysis' in analysis && analysis.analysis.can_review);
+      const choice={action:'review',key:randomUUID(),id,body:{kind:'choice',root_id:failed.root_id,
+        run_id:failed.run_id,snapshot_sha256:record.comparison.plan.snapshot_sha256,
+        task_scope:'partial file extraction',reason:'retain the partial artifact'}};
+      const receipt=await client.comparison('',choice);
+      assert.ok(receipt.ok && 'receipt' in receipt);
+      assert.deepEqual(await client.comparison('',choice),receipt);
+      const recent=await client.comparison('',{action:'analysis',id,cursor:null});
+      assert.ok(recent.ok && 'analysis' in recent && recent.analysis.items.some(r=>r.id===receipt.receipt.id));
+      assert.deepEqual(await client.comparison('',{action:'export',id},async()=>output),{ok:true,exported:true});
+      const raw=readFileSync(output,'utf8');
+      const report=JSON.parse(raw) as import('@harniqo/client/runtime').ComparisonReport;
+      assert.deepEqual(report.items.map(item=>[item.root_id,item.run_id,item.state]),
+        jobs.map(item=>[item.root_id,item.run_id,item.state]));
+      assert.deepEqual(report.items.map(item=>[item.choices,item.notes]),[[0,1],[3,0]]);
+      const result=report.items[1]!;
+      assert.equal(result.artifact_count,1);
+      assert.equal(result.artifacts_sha256,createHash('sha256').update(detail.detail.artifacts[0]!.sha256).digest('hex'));
+      assert.equal(result.output_sha256,createHash('sha256').update(detail.detail.output_text).digest('hex'));
+      assert.equal(result.metrics?.tool_starts,25);
+      assert.deepEqual(result.metrics?.model_cost,{precision:'unknown'});
+      assert.doesNotMatch(raw,/private-args|partial reply|report.txt|endpoint_ref|partial file extraction|retain the partial artifact/);
+      console.log(JSON.stringify({scope:'M5-06 desktop comparison',states:jobs.map(item=>item.state),
+        choices:result.choices,notes:report.items[0]!.notes,choiceReplay:true,artifacts:result.artifact_count,
+        toolStarts:result.metrics.tool_starts,modelCost:result.metrics.model_cost.precision}));
+      return;
+    }
     if (cancellation) {
       const {runId,phase}=cancellation;
       const tasks=await client.listTasks('all',runId);

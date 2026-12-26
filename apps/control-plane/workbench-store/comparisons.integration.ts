@@ -324,6 +324,7 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       assert.equal(operator.status,200);
       assert.equal((await operator.json() as ComparisonReview).author_id,viewer.rows[0].principal_id);
       assert.equal((await analysis(other)).items.length,3);
+      await env.desktopComparison?.(project,saved.id);
       const shared=await detail(other);
       assert.equal(shared.is_owner,false);
       assert.equal(shared.output_text,'partial reply');
