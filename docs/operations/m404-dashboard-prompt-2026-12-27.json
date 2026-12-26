@@ -1,0 +1,44 @@
+{
+  "task": "M4-04",
+  "criteria": [
+    "AC-16"
+  ],
+  "date": "2026-12-27",
+  "parent_status": "IMPLEMENTED",
+  "source": "48504ae07cb99c5a6fcffd1777901c6241b63b50",
+  "source_check": {
+    "commit": "48504ae07cb99c5a6fcffd1777901c6241b63b50",
+    "tree": "e6b4f1da2c77be1ef967c2c6540f36607a73c857",
+    "files": 1320,
+    "approved_for_distribution": false
+  },
+  "adapter_sha256": "5e3afa24d48ccb3f803fc9c4b4a01f2cba3eabc511eb7389463a66956b734c54",
+  "wheel_url": "https://files.pythonhosted.org/packages/99/8b/9281426b2e3d88c14f096ce5daaba764aced99b77e67f888710da94c3bd3/octop-1.0.3b1-py3-none-any.whl",
+  "native_reference": {
+    "wheel_sha256": "3801d38b586ff6e3c9aae48f95d3adf8042c8df9d514b3caa7005366aff2f454",
+    "turn_source_sha256": "b27f48bab833bedcb9b40f9100ccb46232aa234da5ede7295d785fd2b66b8eb4",
+    "whitespace": 29,
+    "compared": 64,
+    "scope": "Pinned wheel AST and Python strip vs adapter digest, no service startup"
+  },
+  "source_file": "octop/api/routers/chat/turn.py",
+  "environment": "macOS arm64, Node 24.22.1, CPython 3.12. Actual pinned wheel for static verification. Controlled HTTP and WebSocket frames, local SQLite. No paid inference.",
+  "reproduced": [
+    "Two correctly bound assistant snapshots became unknown after the service stripped whitespace. A conflicting model on a trimmed snapshot was ignored and the Run completed."
+  ],
+  "checks": [
+    "Read the verified wheel AST to confirm native text preparation and compared the JS prompt digest to Python strip on all 29 whitespace code points at the boundaries and inside the text plus six controls.",
+    "42 Octop connector tests passed. A matching snapshot verifies completion. A conflicting model fails without exposing reply content. Both survive reopen. Empty native prompts do not dispatch. Same-key edits to raw input are rejected.",
+    "Control plane and connector TypeScript checks, release support pins and preview notes verified."
+  ],
+  "private_log_sha256": {
+    "repro": "66fae336b578f3a576697059cd3335fd74df4c845c59ad8ec6115ee068384b69",
+    "final": "83ed92519d37bb25cc3e5a0d5254c2dad75993ed27a49ac29a11c91e00a5746d",
+    "wheel": "5d98ab616cb866daf1a6b72b3b0cee1b0ba5ccb59d58b4bb162ab50165a48e6c",
+    "pins": "691890943828460134c7d119209afbe4ed962fe84c9240f12e36bc7dc7dca007",
+    "source": "53c8067084a9dee5b50a5d1a2b939d29b33b3591945141dd74b839e51985fa64"
+  },
+  "remaining": [
+    "Full service in the designated environment, live model and installed client. Private test wheel does not replace the approved runtime image. The independent Harness SDK and ACP delegation still need their own identity, usage, cost and restart evidence."
+  ]
+}
