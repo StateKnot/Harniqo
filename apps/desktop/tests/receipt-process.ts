@@ -259,12 +259,13 @@ async function main() {
       assert.equal(result.artifact_count,1);
       assert.equal(result.artifacts_sha256,createHash('sha256').update(detail.detail.artifacts[0]!.sha256).digest('hex'));
       assert.equal(result.output_sha256,createHash('sha256').update(detail.detail.output_text).digest('hex'));
+      assert.deepEqual(report.items.map(item=>item.metrics),recent.analysis.metrics);
       assert.equal(result.metrics?.tool_starts,25);
       assert.deepEqual(result.metrics?.model_cost,{precision:'unknown'});
       assert.doesNotMatch(raw,/private-args|partial reply|report.txt|endpoint_ref|partial file extraction|retain the partial artifact/);
       console.log(JSON.stringify({scope:'M5-06 desktop comparison',states:jobs.map(item=>item.state),
         choices:result.choices,notes:report.items[0]!.notes,choiceReplay:true,artifacts:result.artifact_count,
-        toolStarts:result.metrics.tool_starts,modelCost:result.metrics.model_cost.precision}));
+        toolStarts:result.metrics.tool_starts,modelCost:result.metrics.model_cost.precision,metricsMatch:true}));
       return;
     }
     if (cancellation) {

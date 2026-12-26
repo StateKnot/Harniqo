@@ -109,6 +109,10 @@ test('comparison saves only a matching same-project preview and verifies the ret
   const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
   const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
   const preset=comparisonPreset(plan,run,revision);
+  const measured=comparisonAnalysis(plan,run,key,null);
+  const first=measured.metrics[0]!;
+  first.attempt_id=revision;
+  first.billing='awaiting_bill';
   const report:import('@harniqo/client/runtime').ComparisonReport={
     format:'harniqo.comparison.v1',report_id:revision,created_at:saved.created_at,organization_id:org,project_id:project,
     comparison_id:run,snapshot_sha256:plan.snapshot_sha256,input_sha256:plan.input_sha256,origin:null,
@@ -116,7 +120,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
       deployment_revision_id:c.deployment_revision_id,configuration_sha256:c.configuration_sha256,release_id:c.release_id,
       harness:c.harness,integration_mode:c.integration_mode,state:i?'cancelled':'succeeded',run_id:i?null:key,attempt_id:i?null:revision,
       output_sha256:i?null:createHash('sha256').update('answer from A').digest('hex'),artifact_count:i?0:1,
-      artifacts_sha256:i?null:createHash('sha256').update(plan.input_sha256).digest('hex'),choices:0,notes:i?0:1,metrics:null})),
+      artifacts_sha256:i?null:createHash('sha256').update(plan.input_sha256).digest('hex'),choices:0,notes:i?0:1,metrics:structuredClone(measured.metrics[i]!)})),
   };
   const posted:unknown[]=[];
   let delegated=false;
@@ -146,7 +150,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
         return Response.json({id:revision,created_at:saved.created_at,author_id:org,comparison_id:run,
           review:corrupt?{...review,reason:'different'}:review});
       }
-      return Response.json(comparisonAnalysis(plan,run,corrupt?revision:key,null));
+      return Response.json(corrupt?comparisonAnalysis(plan,run,revision,null):measured);
     }
     if(p===path.replace('/comparisons','/runs/'+key+'/artifacts')) {
       if(!canReadFiles) return new Response(null,{status:403});
@@ -247,6 +251,13 @@ test('comparison saves only a matching same-project preview and verifies the ret
     // The export can be newer than a pending row, but must agree with a completed detail.
     const completed=report.items[0]!;
     const unsafe=resolve(tmp,'inconsistent.json');
+    const withoutAnalysis=new DesktopWorkbench(origin,'fixture-reader',Date.now()+60_000,transport,build);
+    for(const req of [{action:'directory',cursor:null},{action:'read',id:run},{action:'progress',id:run},detail])
+      assert.equal((await withoutAnalysis.comparison('',req)).ok,true);
+    report.items[0]={...completed,metrics:{...first,tool_completions:0}};
+    assert.deepEqual(await withoutAnalysis.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'});
+    assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    report.items[0]=completed;
     for(const change of [{state:'failed' as const},{attempt_id:org},{output_sha256:null},
       {artifacts_sha256:plan.input_sha256},{artifact_count:0},{notes:0}]) {
       report.items[0]={...completed,...change};
@@ -262,6 +273,41 @@ test('comparison saves only a matching same-project preview and verifies the ret
       assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
     }
     report.items[1]=cancelled;
+    // A bill can arrive after the candidate was opened. Once seen, settled
+    // amounts and references must agree with the exported summary.
+    const billed={...first,billing:'settled' as const,
+      model_cost:{precision:'actual' as const,amount:'0.000000000001',currency:'CNY',settlement_id:org},
+      environment_cost:{precision:'actual' as const,amount:'0',currency:'CNY',settlement_id:org}};
+    completed.metrics=billed;
+    assert.deepEqual(await viewer.comparison('',download,async()=>resolve(tmp,'late.json')),{ok:true,exported:true});
+    measured.metrics[0]=billed;
+    assert.equal((await viewer.comparison('',analysis)).ok,true);
+    measured.metrics[0]=first;
+    assert.deepEqual(await viewer.comparison('',analysis),{ok:false,error:'invalid_workbench_response'});
+    measured.metrics[0]=billed;
+    for(const metrics of [null,first,{...billed,model_cost:{...billed.model_cost,amount:'0'}},
+      {...billed,environment_cost:{...billed.environment_cost,settlement_id:run}},
+      {...billed,decisions:0},{...billed,answers:null},{...billed,input_tokens:29},
+      {...billed,tool_starts:0},{...billed,tool_failures:0},{...billed,execution_ms:123}]) {
+      report.items[0]={...completed,metrics};
+      assert.deepEqual(await viewer.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'});
+      assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    }
+    report.items[0]={...completed,metrics:{...billed,events_pruned:true,tool_starts:0,tool_completions:0,tool_failures:0}};
+    assert.deepEqual(await viewer.comparison('',download,async()=>resolve(tmp,'pruned.json')),{ok:true,exported:true});
+    const corrected={...billed,
+      model_cost:{...billed.model_cost,settlement_id:project,amount:'0.24'},
+      environment_cost:{...billed.environment_cost,settlement_id:project}};
+    report.items[0]={...completed,metrics:corrected};
+    assert.deepEqual(await viewer.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'});
+    assert.throws(()=>readFileSync(unsafe),{code:'ENOENT'});
+    measured.metrics[0]={...billed,model_cost:corrected.model_cost};
+    assert.deepEqual(await viewer.comparison('',analysis),{ok:false,error:'invalid_workbench_response'});
+    measured.metrics[0]={...billed,model_cost:{...billed.model_cost,amount:'0.24'}};
+    assert.deepEqual(await viewer.comparison('',analysis),{ok:false,error:'invalid_workbench_response'});
+    measured.metrics[0]=corrected;
+    assert.deepEqual(await viewer.comparison('',analysis),{ok:true,analysis:measured});
+    assert.deepEqual(await viewer.comparison('',download,async()=>resolve(tmp,'corrected.json')),{ok:true,exported:true});
     corrupt=true;
     assert.equal((await viewer.comparison('',download,async()=>resolve(tmp,'unsafe.json'))).ok,false);
     assert.throws(()=>readFileSync(resolve(tmp,'unsafe.json')),{code:'ENOENT'});
