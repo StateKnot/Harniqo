@@ -1,0 +1,70 @@
+{
+  "task": "M5-05",
+  "acceptance": "AC-17",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "dbadfe55732972e965c7cd43518bdde4e09e9e86",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, local HTTPS workbench, disposable PostgreSQL 17.11, two fresh desktop main-process test clients sharing a private cursor directory, separate isolated Electron renderer.",
+  "regressions": [
+    "The original client lost the request key after restart. The receipt route returned 404 for a committed rerun.",
+    "Missing recovery controls after a lost response.",
+    "Rejecting a retry for budget exhaustion could discard the key of a still-pending request."
+  ],
+  "results": [
+    {
+      "scope": "M5-05 desktop process",
+      "phase": "submit",
+      "posts": 1,
+      "lookups": 0
+    },
+    {
+      "scope": "M5-05 desktop process",
+      "phase": "recover",
+      "posts": 0,
+      "lookups": 1
+    },
+    {
+      "scope": "M5-05 rerun receipt",
+      "pinned": 1,
+      "current": 3,
+      "newRun": true,
+      "newWorkspace": true,
+      "originalUnchanged": true,
+      "readOnlyLookup": true,
+      "sameKeyReplay": true,
+      "wrongSource": 404,
+      "unauthorized": 403
+    }
+  ],
+  "checks": {
+    "contracts": {
+      "status": "passed",
+      "fixture_count": 630,
+      "positive_fixtures": 292,
+      "negative_fixtures": 338,
+      "transition_cases": 15,
+      "paths": 106,
+      "operations": 126
+    },
+    "desktop": 56,
+    "https_and_monitor": 2,
+    "renderer": "Query, missing, explicit retry confirmation, recovery without duplicate submission.",
+    "types": "passed"
+  },
+  "limits": "Controlled candidates and budget. Rejected retry covered separately in desktop tests. No live model billing, designated-site upgrade, physical VM isolation or native installed-client qualification. SSH unavailable.",
+  "private_log_sha256": {
+    "m505-contract.log": "ea7513c6ab133421484b4a3bf1bd6728ca34de630cff7831eb484b1830a2d6bb",
+    "m505-desktop-final.log": "b720d6c03eef3f95bfeb3a3f8e84e15434a9cee0f9e5d6ec7b10d930671aed0f",
+    "m505-desktop-green.log": "709f97e13121db00ce91513b05bcc36f67725ef4dd31fbb229e2cfebec348085",
+    "m505-desktop-process.log": "1c5fcacf2ed1a41c5f0442b1088fbf9e46f58b2a9b3361f2c328211a8775e584",
+    "m505-desktop-red.log": "ff96ed797757e0dc31a8575067e342f94a2923a7a8636627751a1316f34965aa",
+    "m505-process.log": "fb978c97af0313c6921290bdd0e4b9714434a589d381b71c8a7ea04cf0a64c9c",
+    "m505-receipt-green.log": "e89875a7e82953b100c8e5d90391e0294006f0f8d76cb7a958ab46d5c8cdac46",
+    "m505-receipt-red.log": "f0c8f0b69ae22dd39bd3f9736f7ffa1613e5c62f4b8ed83798d745e088246944",
+    "m505-recovery-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m505-recovery-red.log": "2668c74dd6d9ba0d3ac958ec7305d531f18ccb9d6492d90d5625dc9c1af62689",
+    "m505-retry-red.log": "21cbe081f0f6efbbe84dcc3754f7681b7a06810964e31960c29017042585bd17",
+    "m505-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
