@@ -32,7 +32,7 @@ const loginErrors: Record<LoginError, string> = {
 
 type LoginState =
   | { status: 'signing_in' }
-  | { status: 'signed_out'; result: 'revoked' | 'local_only' | 'clear_failed' }
+  | { status: 'signed_out'; result: 'revoked' | 'local_only' | 'clear_failed'; completeAddress: boolean }
   | { status: 'signed_in'; account: SignedInAccount; identityOnly: boolean; error?: 'sign_out_failed' }
   | { status: 'signing_out'; account: SignedInAccount; identityOnly: boolean }
   | { status: 'error'; error: LoginError };
@@ -236,8 +236,7 @@ export function App() {
     setLogin({ ...login, status: 'signing_out' });
     try {
       const result = await window.harniqo.signOut();
-      setLogin({ status: 'signed_out', result });
-      if (login.identityOnly) requestAnimationFrame(() => document.getElementById('identity-api-origin')?.focus());
+      setLogin({ status: 'signed_out', result, completeAddress:login.identityOnly });
     } catch {
       setLogin({ ...login, error: 'sign_out_failed' });
     }
@@ -315,6 +314,7 @@ export function App() {
                 <div className="identity-api-origin">
                   <label htmlFor="identity-api-origin">业务接口地址（HTTPS，使用工作台必填）</label>
                   <input id="identity-api-origin" name="apiOrigin" defaultValue={selected?.apiOrigin} readOnly={!!selected?.apiOrigin} type="url" pattern="https://.+" maxLength={2048}
+                    autoFocus={login?.status==='signed_out' && login.completeAddress && !selected?.apiOrigin}
                     autoComplete="off" spellCheck={false} aria-describedby="identity-api-help" disabled={signingIn} />
                   <p id="identity-api-help">填写管理员提供的业务接口地址才能选择 Harness 和下发指令。留空仅登录账号。
                     {selected && !selected.apiOrigin && ' 补充地址后将建立新连接，原环境保留。'}</p>

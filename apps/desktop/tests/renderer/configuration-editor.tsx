@@ -3681,9 +3681,22 @@ async function switchEnvironment() {
   click('在浏览器登录');
   await until('login without business access',()=>textIncludes('已登录 登录测试')&&textIncludes('退出并补充业务地址'));
   if(root.querySelector('.workbench, .workbench-link')||deploymentReads) throw Error('identity-only workbench accessed');
-  click('退出并补充业务地址');
-  await until('fill only missing field',()=>document.activeElement===input('identity-api-origin')&&input('identity-issuer').value===first.issuer&&
-    input('identity-client-id').value===first.clientId&&input('identity-client-id').readOnly);
+  // Sign-out can resolve between frames. The replacement form must focus
+  // its missing field when mounted, even in a background window.
+  let focusedOnMount=false;
+  const mounted=new MutationObserver(()=>{
+    const field=input('identity-api-origin');
+    if(!field) return;
+    focusedOnMount=document.activeElement===field;
+    mounted.disconnect();
+  });
+  mounted.observe(root,{childList:true,subtree:true});
+  try {
+    click('退出并补充业务地址');
+    await until('fill only missing field',()=>document.activeElement===input('identity-api-origin')&&input('identity-issuer').value===first.issuer&&
+      input('identity-client-id').value===first.clientId&&input('identity-client-id').readOnly);
+    if(!focusedOnMount) throw Error('business address focus was not bound to form mount');
+  } finally {mounted.disconnect();}
   fill('identity-api-origin',first.apiOrigin);
   click('在浏览器登录');
   await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
