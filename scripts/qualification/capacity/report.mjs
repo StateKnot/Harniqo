@@ -51,13 +51,25 @@ export function analyze(samples,db,server,clock,hosts) {
     return rows[0];
   }
   assert.equal(byType('interrupted').length,0);
-  const {targets} = single('targets');
+  const {targets,dedicated=false} = single('targets');
+  assert.equal(typeof dedicated,'boolean');
   checkTargets(targets);
   const start = single('begin').at + warmup, end = start+steady;
   assert.ok(Number.isFinite(start) && single('end').at>=end);
-  const {startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs} = clock;
-  assert.ok([startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs].every(Number.isFinite));
-  assert.ok(uncertaintyMs>=0 && maxRttMs>=0 && steady+endOffsetMs>startOffsetMs);
+  const clocks = new Map();
+  if (dedicated) assert.equal(Object.keys(clock.byOrganization??{}).length,10);
+  else assert.ok(clock.byOrganization===undefined);
+  for (const {organization} of targets) {
+    if (clocks.has(organization)) continue;
+    const {startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs} = dedicated ? clock.byOrganization[organization] : clock;
+    assert.ok([startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs].every(Number.isFinite));
+    assert.ok(uncertaintyMs>=0 && maxRttMs>=0 && steady+endOffsetMs>startOffsetMs);
+    clocks.set(organization,{startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs});
+  }
+  const calibrations = [...clocks.values()];
+  const maxRttMs = Math.max(...calibrations.map(c=>c.maxRttMs));
+  const clockSummary = dedicated ? {primaries:clocks.size,maxRttMs,
+    uncertaintyMs:Math.max(...calibrations.map(c=>c.uncertaintyMs))} : calibrations[0];
   const capacity = hostReport(hosts,start);
   const requests = byType('request');
   assert.ok(requests.every(r=>categories.includes(r.category) && Number.isFinite(r.at)));
@@ -93,11 +105,12 @@ export function analyze(samples,db,server,clock,hosts) {
     assert.ok(seq>r.first && seq<=r.last && !index.has(seq));
     index.set(seq,id);
     // Offset is DB clock minus capture clock. Interpolate drift across the stable interval.
+    const {startOffsetMs,endOffsetMs,uncertaintyMs} = clocks.get(r.organization);
     const fraction = (commit-start-startOffsetMs)/(steady+endOffsetMs-startOffsetMs);
     const at = commit - (startOffsetMs+(endOffsetMs-startOffsetMs)*fraction);
     assert.ok(Number.isFinite(at));
     if (at>=start && at<end) {
-      measured.set(id,at);
+      measured.set(id,{at,uncertaintyMs});
       seconds[Math.floor((at-start)/1000)]++;
     }
   }
@@ -114,7 +127,7 @@ export function analyze(samples,db,server,clock,hosts) {
     const committed = measured.get(id);
     if (committed===undefined) continue;
     if (bytes>2048) oversized++;
-    const elapsed = at-committed+uncertaintyMs;
+    const elapsed = at-committed.at+committed.uncertaintyMs;
     assert.ok(elapsed>=0,'check clock calibration');
     delays.push(elapsed);
   }
@@ -135,7 +148,7 @@ export function analyze(samples,db,server,clock,hosts) {
   const eligible = capacity.withinTarget && maxRttMs<=100 && rate>=20 && !seconds.includes(0) && !oversized && !missing
     && latency.p95!==null && latency.p95<=1000 && replayMs<=5000 && replay.every(r=>r.bytes<=2048)
     && Object.values(api).every(r=>r.withinTarget && r.errors===0);
-  return {scope:'metadata_sse_host',capacity,eligibleForReview:eligible,api,clock:{startOffsetMs,endOffsetMs,uncertaintyMs,maxRttMs},
+  return {scope:'metadata_sse_host',capacity,eligibleForReview:eligible,api,clock:clockSummary,
     subscriptions:streams.size,stableSeconds:steady/1000,distinctEvents:measured.size,eventsPerSecond:rate,
     minimumPerSecond:Math.min(...seconds),maximumPerSecond:Math.max(...seconds),
     visibilityUpperMs:{...latency,missing,oversized},replayMs,replayMaxBytes:Math.max(...replay.map(r=>r.bytes))};
@@ -147,7 +160,8 @@ if (import.meta.main) {
     const load = name=>readFile(path.join(process.argv[2],name),'utf8');
     const rows = async name=>(await load(name)).trim().split(/\r?\n/).map(line=>JSON.parse(line));
     const clock=JSON.parse(await load('clock.json'));
-    assert.ok(Array.isArray(clock.hostOffsetsMs) && clock.hostOffsetsMs.length<=8);
+    // Eight is the active slot limit, not the number of dedicated hosts.
+    assert.ok(Array.isArray(clock.hostOffsetsMs) && clock.hostOffsetsMs.length>0);
     const hosts=await Promise.all(clock.hostOffsetsMs.map(async (offsetMs,i)=>({offsetMs, rows:await rows('host-'+i+'.jsonl')})));
     const report = analyze(await rows('samples.jsonl'),await rows('commits.jsonl'),
       await rows('timings.jsonl'),clock,hosts);

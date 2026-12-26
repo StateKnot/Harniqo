@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { checkConfig, categories, query, replay, warmup, steady } from './sample.mjs';
+import { checkConfig, cursorFiles, categories, query, replay, warmup, steady } from './sample.mjs';
 import { hostReport } from './hosts.mjs';
 import { analyze, apiReport } from './report.mjs';
 
@@ -21,6 +21,26 @@ test('require distinct organizations, projects, runs and private HTTPS service',
   for (const key of ['organization','project','token','run']) {
     assert.throws(()=>checkConfig({...config,targets:config.targets.map(t=>({...t,[key]:config.targets[0][key]}))}));
   }
+});
+
+test('dedicated sites route each token and export only that organization’s cursors',()=>{
+  const targets=sites();
+  const origins=Object.fromEntries(targets.map((t,i)=>[t.organization,'https://site-'+Math.floor(i/2)+'.invalid']));
+  const routed=checkConfig({origins,targets});
+  assert.deepEqual(routed.map(t=>t.origin),targets.map(t=>origins[t.organization]));
+  const csv=cursorFiles(routed,true);
+  assert.equal(csv.size,10);
+  for (const [org] of Object.entries(origins)) {
+    const own=targets.filter(t=>t.organization===org);
+    assert.equal(csv.get('targets-'+org+'.csv'),own.map(t=>[org,t.project,t.run,t.seq].join(',')+'\n').join(''));
+  }
+  assert.equal(cursorFiles(routed,false).size,1);
+  assert.throws(()=>checkConfig({origin:'https://default.invalid',origins,targets}));
+  const org=targets[0].organization;
+  for(const value of [undefined,'http://site.invalid','https://me@site.invalid',origins[targets[2].organization]]) {
+    assert.throws(()=>checkConfig({origins:{...origins,[org]:value},targets}));
+  }
+  assert.throws(()=>checkConfig({origins,targets:targets.map((t,i)=>i===0?{...t,token:targets[2].token}:t)}));
 });
 
 test('wire probe checks task shape and replays exactly 1000 SSE envelopes using the last cursor',async t=>{
@@ -94,6 +114,37 @@ test('unique commits, clock correction, full fan-out, sequence and replay eviden
   assert.equal(result.distinctEvents,18000);
   assert.equal(result.eventsPerSecond,20);
   assert.deepEqual(result.visibilityUpperMs,{count:90000,p95:1000,p99:1000,missing:0,oversized:0});
+  // Use a separate primary per organization. Correct opposite clock offsets
+  // before assigning events to seconds and measuring delivery.
+  samples[0].dedicated=true;
+  assert.throws(check);
+  const perOrg=Object.fromEntries(targets.map((t,i)=>{
+    const offset=i<2 ? 217 : -183;
+    return [t.organization,{startOffsetMs:offset,endOffsetMs:offset,uncertaintyMs:5,maxRttMs:100}];
+  }));
+  const clocks={byOrganization:perOrg};
+  const shifted=db.map(event=>{
+    if (!event.id) return event;
+    const org=db.find(t=>t.run===event.run).organization;
+    return {...event,commit:event.commit+perOrg[org].startOffsetMs-17};
+  });
+  const fleet=Array.from({length:10},(_,i)=>host(i<8 ? 1 : 0,start));
+  const dedicated=()=>analyze(samples,shifted,server,clocks,fleet);
+  const report=dedicated();
+  assert.equal(report.eligibleForReview,true);
+  assert.equal(report.clock.primaries,10);
+  assert.equal(report.capacity.hosts,10);
+  fleet[9]=host(1,start);
+  assert.equal(dedicated().eligibleForReview,false);
+  fleet[9]=host(0,start);
+  assert.deepEqual(report.visibilityUpperMs,result.visibilityUpperMs);
+  assert.ok(!JSON.stringify(report).includes(targets[0].organization));
+  const last=perOrg[targets.at(-1).organization];
+  last.maxRttMs=101;
+  assert.equal(dedicated().eligibleForReview,false);
+  delete perOrg[targets.at(-1).organization];
+  assert.throws(dedicated);
+  delete samples[0].dedicated;
   clock.uncertaintyMs=6;
   assert.equal(check().eligibleForReview,false);
   clock.uncertaintyMs=5;

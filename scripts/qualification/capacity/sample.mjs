@@ -23,13 +23,34 @@ export function checkTargets(targets) {
   assert.equal(new Set(targets.map(t=>t.run)).size,20);
 }
 
-export function checkConfig({origin,targets}) {
+export function checkConfig({origin,origins,targets}) {
   checkTargets(targets);
-  const url = new URL(origin);
-  assert.ok(url.protocol==='https:' && url.origin===origin);
-  for (const {token} of targets) assert.ok(typeof token==='string' && /^\S{1,16384}$/.test(token));
+  assert.ok((origin===undefined)!==(origins===undefined));
+  if (origins!==undefined) {
+    assert.ok(origins && Object.keys(origins).length===10 && new Set(Object.values(origins)).size===10);
+  }
+  const owners = new Map();
+  const routed = targets.map(t=>{
+    const endpoint = origins===undefined ? origin : origins[t.organization];
+    const url = new URL(endpoint);
+    assert.ok(url.protocol==='https:' && url.origin===endpoint);
+    assert.ok(typeof t.token==='string' && /^\S{1,16384}$/.test(t.token));
+    if (origins && owners.has(t.token)) assert.ok(owners.get(t.token)===t.organization);
+    owners.set(t.token,t.organization);
+    return {...t,origin:endpoint};
+  });
   // The database export additionally checks the actual principal IDs.
-  assert.ok(new Set(targets.map(t=>t.token)).size >= 10);
+  assert.ok(owners.size>=10);
+  return routed;
+}
+
+export function cursorFiles(cursors,dedicated) {
+  const files = new Map();
+  for (const t of cursors) {
+    const name = dedicated ? 'targets-'+t.organization+'.csv' : 'targets.csv';
+    files.set(name,(files.get(name)??'')+[t.organization,t.project,t.run,t.seq].join(',')+'\n');
+  }
+  return files;
 }
 
 function url(origin,t) {
@@ -89,14 +110,15 @@ export async function query(origin,t,category,log,signal) {
   log({type:'request',at,category,id,status,ok,clientMs:now()-at});
 }
 
-async function metadata(origin,targets,category,begin,signal,log) {
+async function metadata(targets,category,begin,signal,log) {
   const outstanding = new Set();
   try {
     for (let tick=0;tick<(warmup+steady)/500;tick++) {
       const due = begin + tick*500;
       while (now()<due) await delay(Math.max(1,due-now()),undefined,{signal});
       if (now()-due >= 500) throw new Error('sampler_lag');
-      const pending = query(origin,targets[tick % targets.length],category,log,signal);
+      const target = targets[tick % targets.length];
+      const pending = query(target.origin,target,category,log,signal);
       outstanding.add(pending);
       pending.then(()=>outstanding.delete(pending),()=>{});
       assert.ok(outstanding.size <= 24);
@@ -118,8 +140,8 @@ export async function replay(origin,t,last,log) {
 }
 
 async function sample(config,directory) {
-  const {origin,targets} = config;
-  checkConfig(config);
+  const targets = checkConfig(config);
+  const dedicated = config.origins!==undefined;
   await mkdir(directory,{mode:0o700});
   const fd = openSync(path.join(directory,'samples.jsonl'),'wx',0o600);
   const log = row=>appendFileSync(fd,JSON.stringify(row)+'\n');
@@ -139,14 +161,15 @@ async function sample(config,directory) {
     if ([...seen.values()].some(at=>now()-at>7000)) fail('silent_stream');
   },1000);
   try {
-    const cursors = await Promise.all(targets.map(t=>startCursor(origin,t)));
-    log({type:'targets',targets:cursors});
+    const cursors = await Promise.all(targets.map(t=>startCursor(t.origin,t)));
+    log({type:'targets',targets:cursors,dedicated});
     // Export only identifiers and start cursors, never credentials or event bodies.
-    await writeFile(path.join(directory,'targets.csv'),cursors.map(t=>
-      [t.organization,t.project,t.run,t.seq].join(',')+'\n').join(''),{flag:'wx',mode:0o600});
+    for (const [name,csv] of cursorFiles(cursors,dedicated)) {
+      await writeFile(path.join(directory,name),csv,{flag:'wx',mode:0o600});
+    }
     for (let channel=0;channel<targets.length*copies;channel++) {
       const i = Math.floor(channel/copies);
-      jobs.push(observe(origin,targets[i],cursors[i].seq,channel,stop.signal,log,()=>seen.set(channel,now()))
+      jobs.push(observe(targets[i].origin,targets[i],cursors[i].seq,channel,stop.signal,log,()=>seen.set(channel,now()))
         .catch(()=>fail('stream_'+channel)));
     }
     const deadline = now()+30_000;
@@ -156,17 +179,17 @@ async function sample(config,directory) {
     }
     const begin = now()+100;
     log({type:'begin',at:begin});
-    for (const category of categories) jobs.push(metadata(origin,targets,category,begin,stop.signal,log)
+    for (const category of categories) jobs.push(metadata(targets,category,begin,stop.signal,log)
       .catch(()=>fail('metadata_'+category)));
     await delay(begin-now()+warmup+steady+10_000,undefined,{signal:stop.signal});
     if (stop.signal.aborted) throw new Error('sampling_interrupted');
     log({type:'end',at:now()});
     stop.abort();
     await Promise.all(jobs);
-    const after = await Promise.all(targets.map(t=>startCursor(origin,t)));
+    const after = await Promise.all(targets.map(t=>startCursor(t.origin,t)));
     const index = after.findIndex((t,i)=>t.seq-cursors[i].seq>=1000);
     assert.ok(index>=0);
-    await replay(origin,targets[index],after[index].seq,log);
+    await replay(targets[index].origin,targets[index],after[index].seq,log);
   } finally {
     clearInterval(watcher);
     stop.abort();
