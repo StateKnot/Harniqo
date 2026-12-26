@@ -100,6 +100,7 @@ type Follow = {
   busy: boolean;
   run?: HarnessRun;
   frames?: AsyncGenerator<RunStreamFrame[]>;
+  reconnecting?: boolean;
   recent: Map<number, string>;
   resyncMinSeq?: number;
   replayThrough?: number;
@@ -4110,6 +4111,7 @@ export class DesktopWorkbench {
       try {
         const run = await this.nextUpdate(path, location, follow);
         follow.controller.signal.throwIfAborted();
+        delete follow.reconnecting;
         this.acknowledge(location);
         if (['succeeded', 'failed', 'cancelled'].includes(run.state)) {
           this.unfollow(key);
@@ -4122,7 +4124,9 @@ export class DesktopWorkbench {
           await follow.frames.return(undefined);
           delete follow.frames;
         }
-        if (error instanceof WorkbenchError && error.message !== 'business_unavailable' && this.follows.get(key) === follow) this.unfollow(key);
+        if (error instanceof WorkbenchError && error.message !== 'business_unavailable') {
+          if (this.follows.get(key) === follow) this.unfollow(key);
+        } else if (follow.run) follow.reconnecting = true;
         throw error;
       } finally {
         follow.busy = false;
@@ -4215,7 +4219,9 @@ export class DesktopWorkbench {
       }
       const batch = await follow.frames.next();
       if (batch.done) throw new WorkbenchError('business_unavailable');
-      let changed = false;
+      // A waiting run can stay idle indefinitely. Clear the renderer's
+      // offline state once the resumed stream catches up and sends a heartbeat.
+      let changed = !!follow.reconnecting && batch.value.length === 0;
       for (const frame of batch.value) {
         const { seq, envelope } = frame;
         const eventId = identifier(envelope.event_id);

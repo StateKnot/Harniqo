@@ -94,6 +94,31 @@ async function serve(metadata) {
   console.log('PASS external site published the registered issuer and client on HTTP and HTTPS');
 }
 
+// Cut a real HTTPS subscription immediately after the accepted event. No
+// worker runs here, so recovery must not depend on another state transition.
+function interruptSubscription() {
+  const cursors = [];
+  return {
+    cursors,
+    async open(url, init) {
+      cursors.push(new Headers(init.headers).get('last-event-id'));
+      const response = await fetch(url, { ...init, signal: AbortSignal.any([init.signal, AbortSignal.timeout(6000)]) });
+      if (cursors.length > 1) return response;
+      assert.equal(response.status, 200);
+      const reader = response.body.getReader();
+      let wire = '';
+      try {
+        while (!wire.includes('id: 1\n') || !wire.endsWith('\n\n')) {
+          const part = await reader.read();
+          assert.ok(!part.done && wire.length < 65536);
+          wire += Buffer.from(part.value).toString('latin1');
+        }
+      } finally { await reader.cancel(); }
+      return new Response(Buffer.from(wire, 'latin1'), { headers: response.headers });
+    },
+  };
+}
+
 let step = 'isolated schema';
 try {
   assert.ok(database.password && process.env.HARNIQO_TEST_SHORT_SESSION === '1');
@@ -164,7 +189,9 @@ try {
   if (external) {
     step = 'authorized HTTPS project directory';
     let replay;
+    const interruption = files ? undefined : interruptSubscription();
     const transport = (url, init) => {
+      if (interruption && url.pathname.endsWith('/stream')) return interruption.open(url, init);
       if (files && url.pathname.endsWith('/content') && (init.method ?? 'GET') === 'GET') return files.download(url, init);
       if (init.method === 'POST' && url.pathname.endsWith('/runs')) {
         assert.equal(url.origin, origin);
@@ -191,6 +218,19 @@ try {
     const repeated = await replay();
     assert.equal(repeated.status, 202);
     assert.equal((await repeated.json()).run_id, receipt.run.id);
+    if (interruption) {
+      step = 'idle subscription recovery';
+      const reader = randomUUID();
+      const read = () => client.follow(receipt.run.id, reader);
+      const accepted = await read();
+      assert.partialDeepStrictEqual(accepted, { ok: true, run: { state: 'accepted' } });
+      assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
+      const resumed = performance.now();
+      assert.deepEqual(await read(), accepted);
+      assert.deepEqual(interruption.cursors, ['0', '1']);
+      client.unfollow(reader);
+      console.log('PASS idle subscription recovered at cursor 1 after ' + Math.ceil(performance.now() - resumed) + ' ms without another event');
+    }
     step = 'active HTTPS subscription';
     const { openEventProbe } = await import('../workbench-stream.integration.ts');
     const streamUrl = origin + '/v1/organizations/' + organizationId + '/projects/' + projectId + '/runs/' + receipt.run.id + '/stream';

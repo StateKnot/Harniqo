@@ -196,6 +196,51 @@ test('live run renders deltas, reconnects at the validated sequence, and dedupli
   workbench.close();
 });
 
+test('a waiting run clears the offline notice once on a complete heartbeat, without advancing the cursor', async () => {
+  const cursors: string[] = [];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('waiting_approval', 3, 4, '已保存'));
+    cursors.push(url.search);
+    if (cursors.length === 1) return new Response(': connected\n\n: heartbeat\n\n', { headers });
+    if (cursors.length === 2) return new Response(': connected\n\n: heartbeat\n', { headers });
+    if (cursors.length === 3) return new Response(new ReadableStream({ start(controller) {
+      for (const chunk of [': connected\n\n: heart', 'beat\r\n\r\n', ': heartbeat\n\n']) {
+        controller.enqueue(new TextEncoder().encode(chunk));
+      }
+      controller.close();
+    } }), { headers });
+    return new Response(delta(5, '完成') + status(6, 'succeeded', 4), { headers });
+  });
+  const read = () => workbench.follow(runId, reader);
+  const waiting = await read();
+  assert.partialDeepStrictEqual(waiting, { ok: true, run: { state: 'waiting_approval', reply: '已保存' } });
+  const offline = { ok: false, error: 'business_unavailable' };
+  assert.deepEqual(await read(), offline);
+  assert.deepEqual(await read(), offline);
+  assert.deepEqual(await read(), waiting);
+  assert.deepEqual(await read(), offline);
+  assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'succeeded', reply: '已保存完成' } });
+  assert.deepEqual(cursors, Array(4).fill('?after=4'));
+  workbench.close();
+});
+
+test('reconnect heartbeats cannot publish a partial replay before the snapshot cursor', async () => {
+  const cursors: string[] = [];
+  const workbench = await fixture(url => {
+    if (url.pathname === path) return Response.json(snapshot('waiting_input', 3, 4));
+    cursors.push(url.search);
+    if (cursors.length === 1) return new Response(status(1, 'accepted', 1), { headers });
+    if (cursors.length === 2) return new Response(delta(2, '前') + ': heartbeat\n\n', { headers });
+    return new Response(delta(3, '后') + status(4, 'waiting_input', 3) + ': heartbeat\n\n', { headers });
+  });
+  const read = () => workbench.follow(runId, reader);
+  assert.ok((await read()).ok);
+  for (let attempt = 0; attempt < 2; attempt++) assert.deepEqual(await read(), { ok: false, error: 'business_unavailable' });
+  assert.partialDeepStrictEqual(await read(), { ok: true, run: { state: 'waiting_input', reply: '前后' } });
+  assert.deepEqual(cursors, ['?after=0', '?after=1', '?after=2']);
+  workbench.close();
+});
+
 test('a disconnect mid-character resumes at the last complete event without losing the reply', async () => {
   const prefix = delta(3, '开头');
   const tail = delta(4, '中文🙂结尾');
