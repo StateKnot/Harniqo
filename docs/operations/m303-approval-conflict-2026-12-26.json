@@ -1,0 +1,31 @@
+{
+  "task": "M3-03",
+  "case": "AC-10 / AC-03",
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "37c038407208b905f760d732cf40483c9b1c2ca4",
+  "result": "PASS (scoped)",
+  "environment": "macOS arm64, Node 24.22.1, PostgreSQL 17.11 in a disposable container, HTTPS, test JWT identities, independent API and worker, controlled Hermes gateway, registered file tool. Electron used a separate synthetic IPC fixture.",
+  "reproduced": [
+    "Conflict feedback did not identify the recorded decision.",
+    "After a forbidden response the desktop could still submit a sibling request to the server, which refused it."
+  ],
+  "observed": [
+    "Two authorized identities read the same pending request. Three POSTs overlapped at the locked run. Denial entered first, followed by the other identity's allow and a second denial. One 202, two 410. The other identity read back the recorded denial, received 410 on replay and 403 after revocation. Its inbox became empty.",
+    "Two API kills, pending approval and cursor recovered. Replay returned the original receipt. One native start. Denial prevented output. Changed content required a new decision, the previous answer was refused. The file tool wrote the expected 28 bytes after approval. Audit confirmed the rejected actor and both dispatched decisions.",
+    "Electron with synthetic IPC showed the recorded allow after a conflicting deny. Revocation removed sibling controls and content before the next read resolved. Main process tests rejected stale IPC after POST and GET permission loss without another network write.",
+    "Five TypeScript checks passed, 45 desktop workbench tests passed, hidden Electron regression passed, two integration tests passed without skips."
+  ],
+  "private_log_sha256": {
+    "ui-red": "7d1cb64f5376eee61ab87f56d51835f8e4a74d642de74529d2147ddec8871ed1",
+    "ipc-red": "de166f85a1889cda263c2ce7b88f8df833295c601cfb1ce5d5924b48f3713ce7",
+    "types-final": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ipc": "2fd01ee20b690f764663153ec2bb6d62e8609e3a0ba377ebc3e909117a8db90c",
+    "ui-final": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "two-responders-final": "3701bdb1ca5e775a4e21c7cdfea5c55c5c78cbcfa1f0a0c984dd6097c9684580"
+  },
+  "limits": [
+    "No live model, complete upstream Hermes environment, production isolation or signed installed clients. Server SSH unavailable on both routes. Installed-client and multi-Harness acceptance pending."
+  ]
+}
