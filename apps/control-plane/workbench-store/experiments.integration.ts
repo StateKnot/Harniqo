@@ -354,6 +354,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.ok(cancelled.items.filter(r=>r.final==='cancelled').every(r=>r.wait_ms!==null));
     assert.equal(cancelled.items[0]?.first_attempt_id,issued.attempt_id);
     assert.equal(cancelled.usage.admitted,1);
+    await env.desktopExperiment?.(project,draft.experiment_id,first.run_id,issued.attempt_id);
     assert.doesNotMatch(JSON.stringify(cancelled),/orders\.txt|East=|object_key|expected|secret_ref/);
     assert.equal((await command('start',4)).status,409);
     console.log(JSON.stringify({scope:'controlled experiment execution',reportDenominator:cancelled.summary.final.planned,planned:done.items.length,

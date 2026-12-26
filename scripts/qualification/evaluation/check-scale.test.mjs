@@ -126,6 +126,25 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   const faults=await generate(dir,'reliability-1.json',matrix('reliability'));
   const result=await checkScale(dir);
   assert.equal(result.baseline.final.planned,180);
+  const summaryOnly=structuredClone(original);
+  delete summaryOnly.report.ledger;
+  inspect(summaryOnly);
+  for(const mutate of [
+    r=>r.execution[144].run_id=r.execution[0].run_id,
+    r=>r.items[144].first_attempt_id=r.execution[144].attempt_id=r.items[0].first_attempt_id,
+    r=>r.execution[144].verification.id=r.execution[0].verification.id,
+    r=>r.totals.usage.attempts--,
+    r=>{
+      r.execution[144].attempt_id=null;
+      r.items[144].first_attempt_id=null;
+      r.totals.usage.attempts--;
+    },
+  ]) {
+    const bad=structuredClone(summaryOnly);
+    mutate(bad.report);
+    assert.ok(validExperimentExchange(bad));
+    assert.throws(()=>inspect(bad));
+  }
   assert.equal(result.rerun.final.passed,180);
   assert.equal(result.reliability[0].retries,1);
   assert.equal(result.reliability[0].grading.released,2);

@@ -1366,6 +1366,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/report') {
       const data=reportFixture(manifest);
       if(wrongGrade==='denominator') data.summary.final.planned=120;
+      // Trial 145 is outside the 30 bills embedded in the live report.
+      if(wrongGrade.startsWith('late')) {
+        const trial=data.progress.items[144]!;
+        trial.run_id=wrongGrade==='lateRun'?data.progress.items[0]!.run_id:org;
+        trial.session_id=wrongGrade==='lateSession'?data.progress.items[0]!.session_id:key;
+        data.items[144]!.first_attempt_id=wrongGrade==='lateAttempt'?data.progress.items[0]!.retry!.attempt_id:deployment;
+        data.usage.admitted++;
+        data.usage.billing.unpriced++;
+        if(wrongGrade!=='lateCount') data.usage.usage.attempts++;
+      }
       if(wrongGrade==='order') data.items[0]!.repetition=3;
       if(wrongGrade==='first') data.items[0]!.first='passed';
       if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
@@ -1646,7 +1656,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
   wrongGrade='pin';
   assert.equal((await client.experiment(drill)).ok,false);
-  for(wrongGrade of ['denominator','order','first','attempt','billAttempt','billGrade','billMissing','billAmounts']) {
+  wrongGrade='lateValid';
+  assert.equal((await client.experiment(reportAction)).ok,true,'released Attempt with no active attempt');
+  for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','first','attempt',
+    'billAttempt','billGrade','billMissing','billAmounts']) {
     assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
   }
   wrongGrade='';

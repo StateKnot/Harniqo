@@ -31,13 +31,38 @@ function unique(values) {
   check(ids.length===new Set(ids).size);
 }
 
+// A finished Run may have released its active Attempt. The report retains
+// the first Attempt and, for a retry, both the original and replacement IDs.
+function executionAttempts(row,status) {
+  const ids=[row.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
+  check((status.run_id||!ids.length)&&(!status.attempt_id||ids.at(-1)===status.attempt_id)&&
+    (!status.verification||(status.state==='succeeded'&&status.attempt_id))&&(!status.judge||status.verification)&&
+    (!status.retry||(row.first_attempt_id&&status.retry.first_attempt_id===row.first_attempt_id)));
+  return ids;
+}
+
+// Check all planned rows even when only the first page (or no ledger) is
+// available. Repeating an Attempt must not produce a second observation.
+export function reconcileExecution(items,execution,totals) {
+  check(items.length===execution.length);
+  unique(items.map(row=>row.trial_id));
+  unique(execution.map(status=>status.session_id??null));
+  const runs=execution.map(status=>status.run_id).filter(Boolean);
+  const attempts=execution.flatMap((status,i)=>executionAttempts(items[i],status));
+  const grades=execution.flatMap(status=>[status.verification?.id,status.judge?.id]).filter(Boolean);
+  unique(runs);
+  unique(attempts);
+  unique(grades);
+  check(runs.length===totals.admitted && attempts.length===totals.usage.attempts &&
+    execution.filter(status=>status.retry).length===totals.usage.retries);
+}
+
 // The report embeds only the first page. Use the same row-level rules for
 // a live drill-down and for every page of the final exported ledger.
 export function reconcileTrial(manifest,row,status,bill,fees) {
-  const ids=[row.first_attempt_id,status.retry?.attempt_id].filter(Boolean);
+  const ids=executionAttempts(row,status);
   check(bill.ordinal===row.ordinal&&status.ordinal===row.ordinal&&bill.run_id===status.run_id&&
-    (bill.billing==='no_run')===(status.run_id===null)&&(status.run_id||!ids.length)&&
-    (!status.attempt_id||ids.at(-1)===status.attempt_id)&&
+    (bill.billing==='no_run')===(status.run_id===null)&&
     isDeepStrictEqual(ids,bill.attempts.map(a=>a.attempt_id))&&bill.attempts.every((a,j)=>a.retry===(j>0)));
   const task=manifest.tasks[row.task-1];
   const seen=new Set();

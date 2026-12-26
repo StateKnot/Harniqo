@@ -147,7 +147,10 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const rows=candidate?items.filter(r=>r.candidate===candidate):items;
   const samples=new Map(report.reliability?.map(s=>[s.ordinal,s]));
   const counts=(key:string)=>rows.filter(r=>r.final===key).length;
+  const ungraded=(outcome:TrialOutcome)=>outcome!=='passed' && outcome!=='task_failed';
+  const excluded=filter==='ungradedFirst'?'first':filter==='ungradedFinal'?'final':undefined;
   const visible=rows.filter(r=>filter==='all'||filter===r.final||
+    (excluded && ungraded(r[excluded]))||
     (filter==='marked'&&samples.has(r.ordinal))||
     (filter==='unobserved'&&samples.has(r.ordinal)&&samples.get(r.ordinal)?.observation!=='observed')||
     (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
@@ -178,9 +181,13 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         <option value={0}>全部候选</option>
         {s.candidates.map(c=><option key={c.candidate} value={c.candidate}>{c.candidate} · {candidateName(c.candidate)}</option>)}
       </select></label>
-      <label>筛选最终结果<select value={filter} onChange={e=>{select(e.target.value);move(0);}}>
+      <label>筛选试验<select value={filter} onChange={e=>{select(e.target.value);move(0);}}>
         <option value="all">全部 {rows.length} 项</option>
+        <option value="ungradedFirst">首次未获有效评分 · {rows.filter(r=>ungraded(r.first)).length} 项</option>
+        <option value="ungradedFinal">最终未获有效评分 · {rows.filter(r=>ungraded(r.final)).length} 项</option>
+        <optgroup label="最终结果">
         {Object.entries(labels).map(([key,name])=><option key={key} value={key}>{name} · {counts(key)} 项</option>)}
+        </optgroup>
         {samples.size>0&&<><option value="marked">故障样本</option><option value="unobserved">尚未确认的故障样本</option></>}
         <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
         <option value="retry">发生重试</option>
@@ -189,6 +196,13 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
       <span>共 {visible.length} 项{visible.length>0&&' · 第 '+(offset/20+1)+' 页'}</span>
       <button type="button" disabled={offset+20>=visible.length} onClick={()=>move(offset+20)}>下一页结果</button>
     </div>
+    {excluded&&<p role="status">
+      {excluded==='first'?'首次':'最终'}评分统计中，{visible.length} 项未计入有效评分成功率，仍计入全部计划交付率和评分覆盖率的分母。
+      {Object.entries(labels).flatMap(([key,name])=>{
+        const count=visible.filter(r=>r[excluded]===key).length;
+        return count?[`${name} ${count} 项`]:[];
+      }).join(' · ')}
+    </p>}
     <p>当前筛选的累计耗时（毫秒，括号内为有记录的项数）</p>
     <div className="report-times">{times.map(k=>{
       const observed=visible.flatMap(i=>i[k]===null?[]:[i[k]]);

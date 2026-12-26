@@ -10,7 +10,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, comparison, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, comparison, experiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   if (rerun) {
@@ -45,8 +45,63 @@ async function main() {
   }
   let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
     {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
-    approval || cancellation || comparison ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
+    approval || cancellation || comparison || experiment ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
   try {
+    if (experiment) {
+      const {id,project,runId,attemptId,output,trace}=experiment;
+      const request={id,projectId:project};
+      const directory=await client.dataset({action:'projects',cursor:null});
+      assert.ok(directory.ok && 'directory' in directory && directory.directory.items.some(item=>item.project_id===project));
+      const opened=await client.experiment({...request,action:'read'});
+      assert.ok(opened.ok && 'experiment' in opened,opened.ok?'manifest':opened.error);
+      const {manifest}=opened.experiment;
+      assert.deepEqual([manifest.tasks.length,manifest.candidates.length,manifest.draft.repetitions],[20,3,3]);
+      assert.equal(manifest.draft.purpose,'exploratory');
+      const result=await client.experiment({...request,action:'report'});
+      assert.ok(result.ok && 'report' in result,result.ok?'report':result.error);
+      const {summary,items,usage}=result.report;
+      assert.deepEqual(summary.first,summary.final);
+      assert.deepEqual(summary.final,{planned:180,valid:0,passed:0,delivered:0,repeated:0,mixed:0});
+      assert.deepEqual(summary.candidates.map(item=>item.final.planned),[60,60,60]);
+      assert.equal(items.filter(item=>item.final==='cancelled').length,120);
+      assert.equal(items.filter(item=>item.final==='incompatible').length,60);
+      assert.equal(new Set(items.map(item=>item.trial_id)).size,180);
+      assert.equal(items[0]!.first_attempt_id,attemptId);
+      const [detail,bill]=await Promise.all([
+        client.experiment({...request,action:'trialRun',ordinal:1,runId}),
+        client.experiment({...request,action:'usage',after:0,reportAsOf:usage.as_of}),
+      ]);
+      assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);
+      assert.equal(detail.run.state,'cancelled');
+      assert.ok(bill.ok && 'usage' in bill,bill.ok?'usage':bill.error);
+      assert.equal(bill.usage.items[0]!.run_id,runId);
+      assert.equal(bill.usage.items[0]!.attempts[0]!.attempt_id,attemptId);
+      const source={...request,sha256:manifest.sha256,asOf:usage.as_of};
+      assert.deepEqual(await client.experiment({...source,action:'exportExperiment',ledger:true},async()=>output),
+        {ok:true,exported:true});
+      const raw=readFileSync(output,'utf8');
+      assert.doesNotMatch(raw,/orders\.txt|East=|object_key|secret_ref|endpoint_ref/);
+      const document=JSON.parse(raw);
+      assert.equal(document.manifest_sha256,manifest.sha256);
+      assert.deepEqual(document.report.summary,summary);
+      assert.deepEqual(document.report.items,items);
+      const pages:import('@harniqo/client/runtime').ExperimentUsage[]=document.report.ledger;
+      assert.equal(pages.length,6);
+      const bills=pages.flatMap(page=>page.items);
+      assert.deepEqual(bills.map(item=>item.ordinal),items.map(row=>row.ordinal));
+      assert.deepEqual(bills.flatMap(item=>item.attempts.map(a=>a.attempt_id)),[attemptId]);
+      assert.deepEqual(await client.experiment({...source,action:'exportTrace',ordinal:1,runId},async()=>trace),
+        {ok:true,exported:true});
+      const timeline=JSON.parse(readFileSync(trace,'utf8'));
+      assert.equal(timeline.run_id,runId);
+      assert.equal(timeline.trial_id,items[0]!.trial_id);
+      assert.equal(timeline.first_attempt_id,attemptId);
+      assert.equal(timeline.state,'cancelled');
+      assert.ok(timeline.events.length>0 && timeline.events.length===timeline.last_seq-timeline.pruned_through);
+      console.log(JSON.stringify({scope:'M6-06 desktop experiment',planned:summary.final.planned,valid:summary.final.valid,
+        cancelled:120,incompatible:60,ledgerPages:pages.length,bills:bills.length,traceEvents:timeline.events.length}));
+      return;
+    }
     if (comparison) {
       const {id,project,output}=comparison;
       const scope=organizationId+'/'+project;

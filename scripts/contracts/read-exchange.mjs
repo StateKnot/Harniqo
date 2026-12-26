@@ -1,7 +1,7 @@
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
-import {reconcileLedger} from '../../packages/client/experiment-ledger.mjs';
+import {reconcileExecution,reconcileLedger} from '../../packages/client/experiment-ledger.mjs';
 import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or
@@ -21,10 +21,10 @@ export function inspect(doc,trace) {
   const n=m.trials.length;
   const width=m.candidates.length*m.draft.repetitions;
   const rows=r.execution.map(v=>({...v,review_count:v.reviews}));
+  reconcileExecution(r.items,rows,r.totals);
   if(m.dataset.id!==m.draft.dataset_id||m.draft.session_ids.length!==m.candidates.length||
     m.tasks.length*width!==n||m.tasks.some((t,i)=>t.position!==i+1)||n!==r.items.length||n!==rows.length||
-    new Set(r.items.map(t=>t.trial_id)).size!==n||m.eligible!==m.trials.filter(t=>!t.issues.length).length||
-    r.totals.admitted!==rows.filter(t=>t.run_id).length||
+    m.eligible!==m.trials.filter(t=>!t.issues.length).length||
     !isDeepStrictEqual(r.summary,experimentSummary(r.items,{items:rows}))) throw Error();
   for(const [i,t] of m.trials.entries()) {
     const v=rows[i],item=r.items[i];
@@ -33,8 +33,7 @@ export function inspect(doc,trace) {
       t.repetition!==i%m.draft.repetitions+1||item.task!==t.task||item.candidate!==t.candidate||
       item.repetition!==t.repetition||!!t.issues.length!==(v.state==='incompatible')||
       item.final!==trialOutcome(v,item)||item.first!==(v.retry?'infrastructure_error':item.final)||
-      (v.retry&&(v.retry.first_attempt_id!==item.first_attempt_id||!m.draft.retry_undispatched||
-        (v.attempt_id&&v.retry.attempt_id!==v.attempt_id)))||
+      (v.retry&&!m.draft.retry_undispatched)||
       (item.delivery==='verified'&&item.final!=='passed')) throw Error();
   }
   if(m.draft.injections||r.reliability?.length) {

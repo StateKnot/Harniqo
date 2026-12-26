@@ -702,6 +702,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+      {experiment:{project:string;id:string;runId:string;attemptId:string;output:string;trace:string}} |
       {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
@@ -1698,7 +1699,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        ...(desktopRecovery && {desktopComparison:(project:string,id:string)=>
+        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string)=>
+          desktopPhase({experiment:{project,id,runId,attemptId,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
+          desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
         bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', bearer, () => server!.close());

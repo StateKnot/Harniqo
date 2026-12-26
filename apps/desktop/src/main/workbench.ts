@@ -9,7 +9,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
-import {reconcileLedger,reconcileTrial} from '@harniqo/client/experiment-ledger';
+import {reconcileExecution,reconcileLedger,reconcileTrial} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2549,22 +2549,19 @@ export class DesktopWorkbench {
             || (t.state==='incompatible' && (t.run_id||t.session_id)))) throw bad();
         if(report) {
           const {items,summary,usage}=report;
-          if(items.length!==progress.items.length||new Set(items.map(r=>r.trial_id)).size!==items.length||
-            usage.admitted!==progress.items.filter(x=>x.run_id).length || summary.retries!==usage.usage.retries) throw bad();
-          for(const [index,bill] of usage.items.entries()) {
-            try {
+          try {
+            reconcileExecution(items,progress.items,usage);
+            for(const [index,bill] of usage.items.entries()) {
               reconcileTrial(plan.manifest,items[index]!,progress.items[index]!,bill,
                 usage.grading.items.filter(f=>f.ordinal===bill.ordinal));
-            } catch {throw bad();}
-          }
+            }
+          } catch {throw bad();}
           for(const [i,r] of items.entries()) {
             const status=progress.items[i]!,task=plan.tasks[Math.floor(i/plan.width)]!;
             const needsFile=['artifact_sha256','file','code'].includes(task.verifier);
             if(r.ordinal!==i+1||r.task!==task.position||r.candidate!==Math.floor((i%plan.width)/plan.repetitions)+1||
               r.repetition!==i%plan.repetitions+1 || r.final!==trialOutcome(status,r) ||
               r.first!==(status.retry?'infrastructure_error':r.final) ||
-              (r.first_attempt_id && !status.run_id) || (status.retry && r.first_attempt_id!==status.retry.first_attempt_id) ||
-              (!status.retry && status.attempt_id && r.first_attempt_id!==status.attempt_id) ||
               (r.archived && !status.verification) || (r.delivery==='verified' && needsFile!==!!r.artifact_id)) throw bad();
           }
           if(!isDeepStrictEqual(summary,experimentSummary(items,progress))) throw bad();

@@ -2720,6 +2720,17 @@ async function configureDatasets() {
     && textIncludes('报告样本回复') && !root.querySelector('.report-detail table'));
   staleBill=false;
   const resultFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  resultFilter.value='ungradedFirst';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('first attempt excluded, retry still traceable',()=>textIncludes('首次评分统计中，180 项未计入')
+    && textIncludes('启动或基础设施异常 1 项') && enabled('查看试验 1') && !textIncludes('报告样本回复'));
+  resultFilter.value='ungradedFinal';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('successful retry is graded once',()=>textIncludes('最终评分统计中，179 项未计入')
+    && textIncludes('已取消 119 项') && textIncludes('不兼容 60 项') && !enabled('查看试验 1') && textIncludes('1 / 180'));
+  const reportCandidate=root.querySelector<HTMLSelectElement>('.experiment-report select')!;
+  reportCandidate.value='1';reportCandidate.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('candidate exclusions scoped to selection',()=>textIncludes('最终评分统计中，59 项未计入')
+    && textIncludes('已取消 59 项') && !textIncludes('不兼容 60 项') && textIncludes('1 / 180'));
+  reportCandidate.value='0';reportCandidate.dispatchEvent(new Event('change',{bubbles:true}));
   resultFilter.value='incompatible';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('report filter',()=>textIncludes('共 60 项') && !textIncludes('报告样本回复'));
   click('下一页结果');
