@@ -123,7 +123,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
     {run && <>
       <RunProgress run={run} label={labels[run.state]} disconnected={offline || !!issue}/>
       <div className="workbench-turn"><h4>下发指令</h4><p>{run.prompt ?? task.promptPreview}</p></div>
-      {!run.historyRemoved && !offline && !issue && <RunInputs key={run.id} runId={run.id} projectId={task.projectId} message={message}/>}
+      {!run.historyRemoved && !offline && !issue && <RunInputs onAccessLost={discard} key={run.id} runId={run.id} projectId={task.projectId} message={message}/>}
       {run.message && <p>{run.message}</p>}
       <RunActivity run={run} />
       {!issue && !offline && stopControls(run,task)}
@@ -133,7 +133,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
       {run.reply && <div className="workbench-turn workbench-reply"><h4>执行结果</h4><p>{run.reply}</p></div>}
       <RunTimeline key={run.id} run={run} labels={labels} />
       <RunUsage runId={run.id} terminal={!!terminal} failed={run.state==='failed'} />
-      <ArtifactList key={run.id+run.state} runId={run.id} projectId={task.projectId} message={message} baseline={baseline} pin={pin}/>
+      <ArtifactList onAccessLost={discard} key={run.id+run.state} runId={run.id} projectId={task.projectId} message={message} baseline={baseline} pin={pin}/>
       {terminal && task.preparationId && !issue && !offline &&
         <Resource key={task.preparationId} id={task.preparationId} task={task} changed={changed} message={message}/>}
     </>}

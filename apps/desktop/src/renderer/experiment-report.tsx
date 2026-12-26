@@ -111,7 +111,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
       <ExportFile report={report} row={row} opts={opts}/>
       <RunActivity run={run}/>
       <RunUsage runId={runId} terminal={['failed','succeeded','cancelled'].includes(run.state)}/>
-      <ArtifactList runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
+      <ArtifactList onAccessLost={denied} runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
     </>}
     {usage&&<><p>当前费用 · {new Date(usage.as_of).toLocaleString()}</p>
       <table><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>

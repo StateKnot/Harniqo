@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RunFile } from '../shared/interface';
 import { previewFormat, previewLimit } from '../shared/preview';
 import { ArtifactPreview, type Inspected } from './artifact-preview';
@@ -11,7 +11,7 @@ function supported(file: RunFile) {
   return !!format && file.sizeBytes <= previewLimit(format);
 }
 
-type Scope={runId:string;projectId:string;message:(error:string)=>string};
+type Scope={runId:string;projectId:string;message:(error:string)=>string;onAccessLost:(error:string)=>void};
 
 function inputReference(file:RunFile) {
   return 'snapshotId' in file ? {snapshotId:file.snapshotId,sha256:file.sha256} : undefined;
@@ -38,7 +38,14 @@ export function ArtifactList(props: FileListProps) {
   return <ScopedFiles key={scope} {...props}/>;
 }
 
-function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileListProps) {
+function ScopedFiles({runId, projectId, baseline, pin, message, inputs, onAccessLost}: FileListProps) {
+  // A picker or preview may finish after navigation. Never discard a different
+  // task, and do not refetch files when only the parent callback changes.
+  const discard = useRef<typeof onAccessLost | undefined>(undefined);
+  useLayoutEffect(() => {
+    discard.current = onAccessLost;
+    return () => { discard.current = undefined; };
+  }, [onAccessLost]);
   const title=inputs?'输入附件':'运行产物';
   const [artifacts, setArtifacts] = useState<RunFile[]>();
   const [origin, setOrigin] = useState<RunFile[]>();
@@ -63,27 +70,33 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileLis
           .catch(()=>({ok:false,error:'business_unavailable'}) as const);
         if (!active) return;
         if (result.ok) setArtifacts(result.files);
-        else setIssue(result.error);
+        else failed(result.error);
         return;
       }
       const list = (id: string) => window.harniqo.listHarnessArtifacts(id)
         .catch(() => ({ok:false,error:'business_unavailable'}) as const);
       const result = await list(runId);
       if (!active) return;
-      if (!result.ok) { setIssue(result.error); return; }
+      if (!result.ok) { failed(result.error); return; }
       setArtifacts(result.artifacts);
       if (!baseline || baseline.projectId !== projectId) return;
       const initial = baseline.runId === runId ? result : await list(baseline.runId);
       if (!active) return;
       if (!initial.ok || !initial.artifacts.some(f => f.id === baseline.id && f.sha256 === baseline.sha256)) {
-        setIssue(initial.ok ? 'history_not_found' : initial.error);
+        if (!initial.ok && (initial.error==='access_denied' || initial.error==='sign_in_required')) failed(initial.error);
+        else setIssue(initial.ok ? 'history_not_found' : initial.error);
       } else setOrigin(initial.artifacts);
     }
     void refresh();
     return () => { active = false; };
   }, [runId, projectId, baseline, attempt, inputs]);
 
-  function failed(error: string) {
+  function failed(error: string, comparing = false) {
+    // A missing baseline can belong to a different run. It doesn't invalidate
+    // the selected task. A project-level denial applies to both.
+    if (error==='access_denied' || error==='sign_in_required' || (!comparing && error==='history_not_found')) {
+      discard.current?.(error);
+    }
     setIssue(error);
     if (['access_denied', 'sign_in_required', 'history_not_found', 'invalid_workbench_response',
       'files_unavailable', 'download_integrity_failed', 'download_unavailable'].includes(error)) {
@@ -113,7 +126,7 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileLis
     const result = await window.harniqo.previewHarnessArtifact(file.runId, file.id, file.sha256, page, inputReference(file))
       .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
     setBusy('');
-    if (!result.ok) { failed(result.error); return; }
+    if (!result.ok) { failed(result.error,left); return; }
     const set = left ? setPrevious : setCurrent;
     set({file, page, result:result.preview});
   }

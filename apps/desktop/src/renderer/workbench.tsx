@@ -25,7 +25,7 @@ import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
 import { ProjectBudget } from './project-budget';
-import { ArtifactList, type Baseline } from './artifact-list';
+import { ArtifactList, RunInputs, type Baseline } from './artifact-list';
 import { RunHistory } from './run-history';
 import { ExecutionIdentity } from './run-identity';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
@@ -251,6 +251,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
   const [historyAttempt, setHistoryAttempt] = useState(0);
+  const historyGeneration = useRef(0);
   const [selection, setSelection] = useState<RunSelection>();
   const [trackedRun, setTrackedRun] = useState<RunSelection>();
   const [stops, setStops] = useState<Record<string, StopOperation>>({});
@@ -398,11 +399,11 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
 
   useEffect(() => {
     if (!deploymentId || !deployment) return;
-    let current = true;
+    const generation = ++historyGeneration.current;
     const timer = window.setTimeout(async () => {
       const page = await window.harniqo.listHarnessRuns(deploymentId, undefined, deployment.sessionId)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-      if (!current) return;
+      if (generation !== historyGeneration.current) return;
       if (!page.ok) {
         historyError(page.error);
         return;
@@ -411,7 +412,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       reconcileHistory(page.runs);
     }, 0);
     return () => {
-      current = false;
+      historyGeneration.current++;
       window.clearTimeout(timer);
     };
   }, [deploymentId, deployment?.sessionId, historyAttempt]);
@@ -504,6 +505,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   function historyError(error: string) {
     setHistory({ status: 'error', error });
     if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(error)) {
+      // A page requested before a file or detail denial cannot restore access.
+      historyGeneration.current++;
+      setBaseline(undefined);
       setSelection(undefined);
       setTrackedRun(undefined);
     }
@@ -953,6 +957,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
               {checks.nativeResume && run.state==='succeeded' && !run.historyRemoved ? '继续对话' : '返回输入框'}
             </button>}
           {run && stopControls(run,false)}
+          {run && !run.historyRemoved && !detail?.issue && <RunInputs key={'inputs/'+run.id+'/'+archiveVersion}
+            runId={run.id} projectId={deployment.projectId} message={errorMessage} onAccessLost={historyError}/>}
           {run && <RunRecoveryPanel key={run.id+'/'+run.revision} run={run} offline={!!detail?.issue} message={errorMessage}
             accepted={(id,acceptedAt)=>{
               const next:RunSelection={id,acceptedAt,state:'accepted',sessionId:selection.sessionId,promptPreview:run.prompt ?? selection.promptPreview};
@@ -968,7 +974,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           {run && !detail?.issue && <RunDiagnostic key={['diagnostic',run.id,run.revision,run.historyRemoved,run.eventsPruned,archiveVersion].join('/')} runId={run.id} message={errorMessage} onAccessLost={historyError}/>}
           {run && <RunTimeline key={'timeline-' + run.id + archiveVersion} run={run} labels={statusLabels} />}
           {run && <RunUsage key={'usage-' + run.id} runId={run.id} terminal={isTerminal(run.state)} failed={run.state === 'failed'} />}
-          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList key={run.id + run.state + archiveVersion} runId={run.id} projectId={deployment.projectId}
+          {run && deployment && (!detail?.issue || detail.issue === 'business_unavailable') && <ArtifactList onAccessLost={historyError} key={run.id + run.state + archiveVersion} runId={run.id} projectId={deployment.projectId}
             pin={setBaseline} baseline={baseline?.projectId === deployment.projectId ? baseline : undefined} message={errorMessage} />}
           {detail?.issue && <div className="workbench-notice">
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>

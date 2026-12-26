@@ -846,6 +846,10 @@ async function longHistory() {
   const reads: number[] = [];
   let live = 0, revoked = false, lost = false, failPage = -1;
   let recoveredReads = 0, submissions = 0;
+  const attachment = {id:crypto.randomUUID(),runId:runs[1]!.id,snapshotId:crypto.randomUUID(),
+    sha256:'e'.repeat(64),name:'历史附件.txt',sizeBytes:32,mediaType:'text/plain'};
+  let inputsRead=0, denyDownload=false, delayHistory=false;
+  let releasePage:(()=>void)|undefined;
   let liveReader: string | undefined;
   const waitingReaders=new Set<string>();
   const closedReaders = new Set<string>();
@@ -858,6 +862,7 @@ async function longHistory() {
       const start = Number(cursor ?? 0);
       reads.push(start);
       if (revoked) return denied;
+      if (delayHistory) await new Promise<void>(resolve=>{releasePage=resolve;});
       if (start === failPage) {
         failPage = -1;
         return {ok:false,error:'business_unavailable'};
@@ -890,6 +895,19 @@ async function longHistory() {
     },
     unfollowHarnessRun: async reader => { closedReaders.add(reader); },
     listHarnessArtifacts: async () => ({ok:true, artifacts:[]}),
+    listHarnessInputs:async id=>{
+      inputsRead++;
+      return {ok:true,files:id===attachment.runId?[attachment]:[]};
+    },
+    previewHarnessArtifact:async(id,file,sha,page,ref)=>{
+      if(id!==attachment.runId || file!==attachment.id || sha!==attachment.sha256 || ref?.snapshotId!==attachment.snapshotId || page!==1) throw Error('wrong attachment');
+      return {ok:true,preview:{kind:'text',label:'UTF-8',text:'历史输入内容',pages:1}};
+    },
+    saveHarnessArtifact:async(id,file,ref)=>{
+      if(id!==attachment.runId || file!==attachment.id || ref.sha256!==attachment.sha256 ||
+        !('snapshotId' in ref) || ref.snapshotId!==attachment.snapshotId) throw Error('wrong historical save');
+      return denyDownload ? denied : {ok:true,saved:true};
+    },
   };
   Object.assign(api, extra);
   const tree = createRoot(root);
@@ -910,10 +928,20 @@ async function longHistory() {
     || !saved.includes('写入产物需逐次审批') || !saved.includes('仅当前工作区保留笔记') || !saved.includes(option.mcp![0]!.tools[0]!) ||
     !saved.includes('工具与审批') || saved.includes(option.secret_ref) || saved.includes(option.endpoint_ref)
     || saved.includes('发布后，')) throw Error('wrong historical settings');
+  const inputs=()=>[...root.querySelectorAll<HTMLElement>('.workbench-run[data-run-id] summary')]
+    .find(s=>s.textContent==='查看输入附件');
+  if(inputsRead || !inputs()) throw Error('history must offer lazy attachment access');
+  inputs()!.click();
+  await until('original snapshot on historical instruction',()=>textIncludes(attachment.name)&&textIncludes(attachment.snapshotId));
+  click('预览');
+  await until('historical preview',()=>textIncludes('历史输入内容'));
+  click('保存文件');
+  await until('historical save',()=>textIncludes('文件已通过校验并保存'));
   click('返回当前会话');
   await until('current conversation selected',()=>row(0)?.getAttribute('aria-pressed')==='true' && !textIncludes('历史会话只读'));
   await until('legacy configuration does not inherit previous settings',()=>!!facts()?.textContent?.includes('未提供当时的设置明细')
     && !facts()!.open && !textIncludes('archived-model'));
+  if(textIncludes(attachment.name)||textIncludes('历史输入内容')||textIncludes('文件已通过校验并保存')) throw Error('old inputs survived navigation');
   row(1)!.click();
   await until('historical selection retains current run', () => textIncludes('历史回复') && textIncludes('查看当前运行'));
   last();
@@ -993,6 +1021,23 @@ async function longHistory() {
   revoked = true;
   last();
   await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));
+  revoked=false;
+  click('刷新历史');
+  await until('history granted again',()=>!!row(1));
+  row(1)!.click();
+  await until('reopened run',()=>textIncludes('archived-model') && !!inputs());
+  inputs()!.click();
+  await until('bound download reloaded',()=>textIncludes(attachment.name) && enabled('保存文件'));
+  delayHistory=true;
+  click('刷新历史');
+  await until('pending page',()=>!!releasePage);
+  denyDownload=true;
+  click('保存文件');
+  await until('download denial clears selection',()=>textIncludes('当前账号无权') && !root.querySelector('.workbench-run'));
+  releasePage!();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  if(row(0) || textIncludes('历史回复') || textIncludes(attachment.name) || enabled('下发指令') || submissions)
+    throw Error('stale history restored after download denial');
   tree.unmount();
   return true;
 }
@@ -1587,6 +1632,7 @@ async function compareArtifacts() {
   const active = '<script>alert(1)</script><a href="https://example.invalid/">外链</a>';
   let revoked = false;
   let pinned: Baseline | undefined;
+  const denials:string[]=[];
   const companion = {...after,id:crypto.randomUUID(),name:'summary.bin'};
   let saved = false;
   let saveError: 'download_unavailable' | 'invalid_workbench_response' | 'files_unavailable' | undefined;
@@ -1601,6 +1647,7 @@ async function compareArtifacts() {
       const file = id===before.id ? before : after;
       if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page < 1 || page > (office ? 2 : 1)) throw Error('artifact identity');
       if (defer) await new Promise<void>(resolve=>{release=resolve;});
+      if (revoked) return {ok:false,error:'access_denied'};
       if (office) return {ok:true,preview:{kind:'text',pages:2,label:'幻灯片文字',text:page===1?'':'后页数据'}};
       requests.push(id);
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
@@ -1614,7 +1661,7 @@ async function compareArtifacts() {
   };
   Object.assign(api,extra);
   function show(runId:string) {
-    tree.render(<ArtifactList key={runId} runId={runId} projectId={projectId} message={e=>e}
+    tree.render(<ArtifactList onAccessLost={error=>denials.push(error)} key={runId} runId={runId} projectId={projectId} message={e=>e}
       baseline={pinned} pin={value=>{pinned=value;show(runId);}}/>);
   }
   show(before.runId);
@@ -1670,12 +1717,24 @@ async function compareArtifacts() {
   release!();
   await new Promise(resolve=>setTimeout(resolve,50));
   if (textIncludes(active) || textIncludes('关闭预览') || textIncludes('正在校验')) throw Error('late preview leaked across baseline change');
+  release=undefined;
+  click('预览');
+  await until('second preview pending',()=>!!release);
+  show(before.runId);
+  await until('navigate before permission reply',()=>textIncludes(before.sha256));
+  revoked=true;
+  release!();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  if (denials.length || !textIncludes(before.sha256)) throw Error('late denial cleared another run');
   defer=false;
+  revoked=false;
+  show(after.runId);
+  await until('return after permission reply',()=>textIncludes(after.sha256));
   click('预览');
   await until('fresh preview without baseline',()=>textIncludes(active));
   revoked=true;
   click('刷新产物');
-  await until('revoke clears previews',()=>textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
+  await until('revoke clears previews',()=>denials.join()==='access_denied' && textIncludes('access_denied') && !textIncludes(active) && !textIncludes('旧文本'));
   tree.unmount();
   return true;
 }
@@ -1828,7 +1887,9 @@ async function taskCenter() {
   const delegated:string[]=[];
   const submitted={id:crypto.randomUUID(),runId:viewer.id,name:'项目说明.txt',sizeBytes:12,mediaType:'text/plain',
     snapshotId:crypto.randomUUID(),sha256:'f'.repeat(64)};
-  let canReadInputs=true, denyDetail=false, denyRead=false;
+  const output={id:crypto.randomUUID(),runId:viewer.id,attemptId:crypto.randomUUID(),publishedAt:new Date().toISOString(),
+    name:'共享结果.txt',sha256:'a'.repeat(64),sizeBytes:12,mediaType:'text/plain'};
+  let canReadInputs=true, denyDetail=false, denyRead=false, showOutput=false;
   let offline = false, revoked = false;
   const markers: string[] = [];
   const cleaning: string[] = [];
@@ -1941,8 +2002,11 @@ async function taskCenter() {
         ref?.snapshotId!==submitted.snapshotId || ref.sha256!==sha) throw Error('input mismatch');
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:'附件只读内容'}};
     },
-    saveHarnessArtifact:async(id,file,ref)=>({ok:true,saved:id===viewer.id&&file===submitted.id&&'snapshotId' in ref&&ref.snapshotId===submitted.snapshotId}),
-    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
+    saveHarnessArtifact:async(id,file,ref)=>{
+      if(id===viewer.id&&file===output.id) {offline=true;return {ok:false,error:'access_denied'};}
+      return {ok:true,saved:id===viewer.id&&file===submitted.id&&'snapshotId' in ref&&ref.snapshotId===submitted.snapshotId};
+    },
+    listHarnessArtifacts:async id=>({ok:true,artifacts:showOutput&&id===viewer.id?[output]:[]}),
     readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
     readDeploymentPreparation:async()=>({ok:true,preparation:cleaning.length ? {...prep,state:'cleaned',revision:5} : prep}),
     changeDeploymentPreparation:async(pid,did,id,action,revision,key)=>{
@@ -1960,7 +2024,7 @@ async function taskCenter() {
   choose('只读指令');
   await until('shared task',()=>textIncludes('项目共享 · 提交人') && textIncludes('下发指令'));
   if(textIncludes('代停运行') || textIncludes('取消运行') || textIncludes('会话数据 · 导出、归档与清理')) throw Error('unexpected shared action');
-  Array.from(root.querySelectorAll('summary')).find(node=>node.textContent==='查看输入附件')!.click();
+  Array.from(root.querySelectorAll<HTMLElement>('[aria-label="任务详情"] summary')).find(node=>node.textContent==='查看输入附件')!.click();
   await until('bound input visible',()=>textIncludes(submitted.name) && textIncludes(submitted.snapshotId));
   if(textIncludes('设为基准')) throw Error('input treated as output');
   click('预览');
@@ -1968,8 +2032,27 @@ async function taskCenter() {
   click('保存文件');
   await until('input saved',()=>textIncludes('文件已通过校验并保存'));
   canReadInputs=false;
+  offline=true;
   click('刷新附件');
-  await until('revoked input cleared',()=>!textIncludes('附件只读内容')&&!textIncludes(submitted.name));
+  const cleared=()=>textIncludes('连接中断') && textIncludes('当前账号无权') &&
+    !textIncludes('只读指令') && !textIncludes('项目共享 · 提交人') && !textIncludes('2 条未读') &&
+    !textIncludes('附件只读内容') && !textIncludes(submitted.name) && !textIncludes(output.name) &&
+    !root.querySelector('[aria-label="任务详情"]');
+  await until('denied attachment clears the entire cached task while offline',cleared);
+  offline=false;
+  canReadInputs=true;
+  showOutput=true;
+  click('重新连接任务中心');
+  await until('authorized task available for reopen',()=>textIncludes('只读指令'));
+  choose('只读指令');
+  await until('shared output after reopen',()=>textIncludes(output.name) && enabled('保存文件'));
+  click('保存文件');
+  await until('denied download discards the reopened task and file controls',cleared);
+  offline=false;
+  click('重新连接任务中心');
+  await until('authorized task reloaded',()=>textIncludes('只读指令'));
+  choose('只读指令');
+  await until('fresh shared detail',()=>textIncludes('项目共享 · 提交人') && enabled('刷新详情'));
   denyDetail=true;
   click('刷新详情');
   await until('denied detail clears cached task summaries before offline refresh',()=>textIncludes('连接中断')
