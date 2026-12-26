@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
-import {reconcileTrial} from '../../../packages/client/experiment-ledger.mjs';
+import {reconcilePlanBudget,reconcileTrial} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
 import {checkScale} from './check-scale.mjs';
 
@@ -46,6 +46,23 @@ test('a supplemental Judge bill cannot replace the primary grade, even at the sa
   status.judge=null;
   verify([judge]);
   assert.throws(()=>verify([primary,judge]));
+});
+
+test('reserve one primary grade per eligible run, plus only supplementary judges',()=>{
+  const plan={
+    draft:{max_runs:2,max_spend:'0.000000000007'},eligible:2,
+    tasks:[{verifier:'judge',judge:{}},{verifier:'exact_text',judge:{}}],
+    trials:[{task:1,issues:[]},{task:2,issues:[]},{task:2,issues:['files']}],
+    budget:{spend:{per_run_hold:'0.000000000002',per_verification_hold:'0.000000000001',
+      verification_count:3,planned_hold:'0.000000000007'}}
+  };
+  reconcilePlanBudget(plan);
+  plan.draft.max_spend='0.000000000006';
+  assert.throws(()=>reconcilePlanBudget(plan));
+  plan.blockers=['spend'];
+  reconcilePlanBudget(plan);
+  Object.assign(plan.budget.spend,{verification_count:4,planned_hold:'0.000000000008'});
+  assert.throws(()=>reconcilePlanBudget(plan));
 });
 
 function matrix(kind) {
@@ -129,6 +146,12 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   const summaryOnly=structuredClone(original);
   delete summaryOnly.report.ledger;
   inspect(summaryOnly);
+  for(const document of [summaryOnly,original]) {
+    const altered=structuredClone(document);
+    Object.assign(altered.manifest.budget.spend,{verification_count:179,planned_hold:'359'});
+    assert.ok(validExperimentExchange(altered));
+    assert.throws(()=>inspect(altered),'a consistent sum cannot hide a missing verification');
+  }
   for(const mutate of [
     r=>r.execution[144].run_id=r.execution[0].run_id,
     r=>r.items[144].first_attempt_id=r.execution[144].attempt_id=r.items[0].first_attempt_id,
@@ -145,6 +168,10 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
     assert.ok(validExperimentExchange(bad));
     assert.throws(()=>inspect(bad));
   }
+  const duplicate=structuredClone(summaryOnly);
+  duplicate.manifest.candidates[1].deployment_id=duplicate.manifest.candidates[0].deployment_id;
+  assert.ok(validExperimentExchange(duplicate));
+  assert.throws(()=>inspect(duplicate),'independent candidates must be different deployments');
   assert.equal(result.rerun.final.passed,180);
   assert.equal(result.reliability[0].retries,1);
   assert.equal(result.reliability[0].grading.released,2);

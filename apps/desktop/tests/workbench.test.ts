@@ -1569,11 +1569,21 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         replay.draft=proposal;
         if(wrongGrade==='drift'||wrongGrade==='blocked') replay.candidates[0]!.pin!.model='changed';
         if(wrongGrade==='blocked') replay.blockers=['source_candidates'];
+        if(wrongGrade==='loweredHold') Object.assign(replay.budget.spend!,{verification_count:119,planned_hold:'149.75'});
+        if(wrongGrade==='balance'||wrongGrade==='spendBlocker') replay.budget.spend!.remaining='149.999999999999';
+        if(wrongGrade==='spendBlocker') replay.blockers=['spend'];
         return Response.json(seal(replay));
       }
       manifest.draft=proposal;
       const altered=structuredClone(seal(manifest));
       if(wrongGrade==='changedInput') altered.tasks[0]!.input_sha256='b'.repeat(64);
+      if(wrongGrade==='unpricedGrades') {
+        const spend=altered.budget.spend!;
+        delete spend.verification_count;
+        delete spend.per_verification_hold;
+        spend.planned_hold='120';
+      }
+      if(wrongGrade==='hold') altered.budget.spend!.planned_hold='149.999999999999';
       if(wrongGrade==='duplicateTask') altered.tasks[19]!.id=altered.tasks[0]!.id;
       if(wrongGrade==='inconsistent') {
         altered.trials[1]!.issues=['files'];
@@ -1709,7 +1719,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(preview)).ok,false);
   assert.equal((await client.experiment(confirm)).ok,false);
   broken=false;
-  for(wrongGrade of ['changedInput','duplicateTask','inconsistent','reordered']) {
+  for(wrongGrade of ['changedInput','duplicateTask','inconsistent','reordered','hold','unpricedGrades']) {
     assert.deepEqual(await client.experiment(preview),{ok:false,error:'invalid_workbench_response'},wrongGrade);
     assert.equal((await client.experiment({...confirm,sha256:manifest.sha256})).ok,false);
   }
@@ -1948,8 +1958,14 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const rerun={...read,action:'rerunPreview',sha256:manifest.sha256};
   assert.equal((await client.experiment({...rerun,sha256:'0'.repeat(64)})).ok,false);
   assert.equal((await client.experiment({...preview,draft:{...draft,rerun_of:{experiment_id:read.id,sha256:manifest.sha256}}})).ok,false);
-  wrongGrade='drift';
-  assert.equal((await client.experiment(rerun)).ok,false);
+  for(wrongGrade of ['drift','loweredHold','balance']) {
+    assert.deepEqual(await client.experiment(rerun),{ok:false,error:'invalid_workbench_response'},wrongGrade);
+    assert.equal((await client.experiment({...confirm,sha256:replay!.sha256})).ok,false);
+  }
+  wrongGrade='spendBlocker';
+  const low=await client.experiment(rerun);
+  assert.ok(low.ok&&'manifest' in low&&low.manifest.blockers.includes('spend'));
+  assert.equal((await client.experiment({...confirm,sha256:low.manifest.sha256})).ok,false);
   wrongGrade='blocked';
   const drift=await client.experiment(rerun);
   assert.ok(drift.ok&&'manifest' in drift&&drift.manifest.blockers.includes('source_candidates'));

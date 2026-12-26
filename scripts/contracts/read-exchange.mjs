@@ -1,7 +1,7 @@
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
-import {reconcileExecution,reconcileLedger,reconcileTrace} from '../../packages/client/experiment-ledger.mjs';
+import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from '../../packages/client/experiment-ledger.mjs';
 import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or
@@ -23,8 +23,8 @@ export function inspect(doc,trace) {
   const rows=r.execution.map(v=>({...v,review_count:v.reviews}));
   reconcileExecution(r.items,rows,r.totals);
   if(m.dataset.id!==m.draft.dataset_id||m.draft.session_ids.length!==m.candidates.length||
+    new Set(m.candidates.map(c=>c.deployment_id)).size!==m.candidates.length||
     m.tasks.length*width!==n||m.tasks.some((t,i)=>t.position!==i+1)||n!==r.items.length||n!==rows.length||
-    m.eligible!==m.trials.filter(t=>!t.issues.length).length||
     !isDeepStrictEqual(r.summary,experimentSummary(r.items,{items:rows}))) throw Error();
   for(const [i,t] of m.trials.entries()) {
     const v=rows[i],item=r.items[i];
@@ -46,6 +46,7 @@ export function inspect(doc,trace) {
         observeFaults(m.draft.injections,r.items,{items:rows},transitions))) throw Error();
   } else if(m.draft.purpose!=='reliability'&&r.reliability) throw Error();
   if(r.ledger) reconcileLedger(doc);
+  else reconcilePlanBudget(m);
   if(trace!==undefined) {
     if(!validTrialTrace(trace)) throw Error();
     const t=r.items[trace.ordinal-1],v=rows[trace.ordinal-1];

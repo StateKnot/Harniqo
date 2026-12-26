@@ -9,7 +9,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
-import {reconcileExecution,reconcileLedger,reconcileTrace,reconcileTrial} from '@harniqo/client/experiment-ledger';
+import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace,reconcileTrial} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2316,9 +2316,13 @@ export class DesktopWorkbench {
       const scope=typeof request.projectId==='string'?this.evaluationScopes.get(request.projectId):undefined;
       if(!scope) throw invalid();
       const path=projectPath(scope)+'/experiments';
-      const matches=(m:ExperimentManifest)=>{
+      const matches=(m:ExperimentManifest,preview=false)=>{
         const {sha256,...body}=m;
         if(manifestHash(body)!==sha256) return false;
+        // Older saved plans may predate grading reservations. New priced
+        // experiments need a grade price or an explicit admission blocker.
+        if(preview&&!m.blockers.length&&m.eligible&&m.budget.spend&&!m.budget.spend.per_verification_hold) return false;
+        try {reconcilePlanBudget(m);} catch {return false;}
         const {draft,dataset,candidates,tasks,trials}=m;
         const width=candidates.length*draft.repetitions;
         if(!dataset.confidential && new Set(tasks.map(t=>t.id)).size!==tasks.length) return false;
@@ -2327,7 +2331,7 @@ export class DesktopWorkbench {
           && candidates.length===draft.session_ids.length && new Set(candidates.map(c=>c.deployment_id)).size===candidates.length
           && candidates.every((c,i)=>c.session_id===draft.session_ids[i] && (c.pin?
             c.pin.deployment_id===c.deployment_id && c.pin.session_id===c.session_id:c.issues.length>0))
-          && trials.length===tasks.length*width && m.eligible===trials.filter(t=>!t.issues.length).length
+          && trials.length===tasks.length*width
           && trials.every((t,i)=>t.ordinal===i+1 && t.task===Math.floor(i/width)+1
             && t.candidate===Math.floor((i%width)/draft.repetitions)+1 && t.repetition===i%draft.repetitions+1
             && candidates[t.candidate-1]!.issues.every(issue=>t.issues.includes(issue))
@@ -2690,7 +2694,7 @@ export class DesktopWorkbench {
         const draft:ExperimentDraft={...from.draft,experiment_id:randomUUID(),
           rerun_of:{experiment_id:from.draft.experiment_id,sha256:from.sha256}};
         const manifest=await post('/preview',draft,randomUUID());
-        if(!validExperimentManifest(manifest)||!matches(manifest)||!isDeepStrictEqual(manifest.draft,draft)) throw bad();
+        if(!validExperimentManifest(manifest)||!matches(manifest,true)||!isDeepStrictEqual(manifest.draft,draft)) throw bad();
         if(this.evaluationScopes.get(scope.project_id)!==scope||this.reviewedExperiments.get(from.draft.experiment_id)!==source) throw invalid();
         if(!manifest.blockers.length) {
           const pins=(m:ExperimentManifest)=>[m.platform_epoch,m.dataset,m.initial_memory,m.tasks,m.candidates,m.trials,
@@ -2708,7 +2712,7 @@ export class DesktopWorkbench {
         const targets=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id));
         if(targets.some(t=>!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope))) throw invalid();
         const manifest=await post('/preview',draft,randomUUID());
-        if(!validExperimentManifest(manifest)||!matches(manifest)||!isDeepStrictEqual(manifest.draft,draft)
+        if(!validExperimentManifest(manifest)||!matches(manifest,true)||!isDeepStrictEqual(manifest.draft,draft)
           ||manifest.candidates.some((c,i)=>c.deployment_id!==targets[i]!.id||
             (c.pin && (c.pin.harness!==targets[i]!.harness || c.pin.deployment_revision_id!==targets[i]!.deployment_revision_id
               || c.pin.configuration_revision_id!==targets[i]!.configuration_revision_id)))) throw bad();

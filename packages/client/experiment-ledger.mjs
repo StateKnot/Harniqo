@@ -11,6 +11,31 @@ function units(value) {
   check(fraction.length<=24);
   return BigInt(whole+fraction.padEnd(24,'0'));
 }
+// Derive reservations from the frozen matrix. Counting stated fees alone
+// would let a missing grade and an equally understated total agree.
+export function reconcilePlanBudget(m) {
+  const {draft,budget:{spend},eligible}=m;
+  const runnable=m.trials.filter(t=>!t.issues.length);
+  check(runnable.length===eligible);
+  const blocked=!!m.blockers?.length;
+  if(!blocked) check(eligible<=draft.max_runs&&(draft.max_spend===null||spend));
+  if(!spend) return;
+  let hold=BigInt(eligible)*units(spend.per_run_hold);
+  if(spend.per_verification_hold!=null) {
+    const supplemental=runnable.filter(t=>{
+      const task=m.tasks[t.task-1];
+      return task.verifier!=='judge'&&task.judge;
+    }).length;
+    const grades=eligible+supplemental;
+    check(spend.verification_count===grades);
+    hold+=BigInt(grades)*units(spend.per_verification_hold);
+  } else check(spend.verification_count==null);
+  check(units(spend.planned_hold)===hold);
+  // A blocked preview remains readable so the operator can correct it.
+  if(!blocked) check((spend.remaining==null||hold<=units(spend.remaining))&&
+    (draft.max_spend===null||hold<=units(draft.max_spend)));
+}
+
 function total(expected,values) {
   const known=values.filter(v=>v!==null);
   check(known.length?expected!==null&&units(expected)===known.reduce((n,v)=>n+units(v),0n):expected===null);
@@ -159,9 +184,9 @@ export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
     }
   }
   const spend=m.budget.spend;
-  if(spend?.per_verification_hold!=null) {
-    check(currency===spend.currency&&units(spend.planned_hold)===BigInt(m.eligible)*units(spend.per_run_hold)+
-      BigInt(spend.verification_count)*units(spend.per_verification_hold));
+  reconcilePlanBudget(m);
+  if(spend) {
+    check(currency===spend.currency);
     for(const t of runs) if(t.held!==null) check(units(t.held)===units(spend.per_run_hold));
     for(const t of grades) if(t.held!==null) check(units(t.held)===units(spend.per_verification_hold));
   }
