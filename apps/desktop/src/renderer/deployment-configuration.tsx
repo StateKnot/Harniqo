@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RolloutCommand, RolloutStatus } from '@harniqo/client/runtime';
 import { PageButtons, usePages } from './directory-pages';
+import { ConfigurationFacts, memorySummary, skillSummary, toolSummary } from './configuration-facts';
 import { PreparationPanel } from './deployment-preparations';
 import type { ModelSecretInfo, ModelCheck, DeploymentConfiguration, DeploymentConfigurationOption, WorkspaceResult } from '../shared/interface';
 
@@ -38,36 +39,11 @@ const outcomes: Record<ModelCheck['status'],string> = {
   passed: '模型连接验证通过。',
 };
 
-function memorySummary({ memory_policy: mode }: DeploymentConfigurationOption) {
-  if (mode === 'workspace') return '仅当前工作区保留笔记';
-  return mode === 'disabled' ? '已关闭工作区笔记' : '沿用原版本记忆设置';
-}
-
-function skillSummary({ skills }: DeploymentConfigurationOption) {
-  return skills?.map(s => s.name + '@' + s.version).join('、') ?? '未加载技能';
-}
-
-function toolSummary({ tool_policy: t }: DeploymentConfigurationOption) {
-  if (!t) return '沿用原版本工具设置';
-  return [t.read_inputs ? '可读取输入' : '禁止读取输入', t.clarify ? '可发起澄清' : '禁止发起澄清',
-    t.write_output === 'approval' ? '写入产物需逐次审批' : '禁止写入产物'].join(' · ');
-}
-
 function OptionFacts({ option }: { option: DeploymentConfigurationOption }) {
   const { limits } = option;
   return <dl className="configuration-facts">
     <dt>配置组合</dt><dd>{option.option_id}</dd>
-    <dt>模型</dt><dd>{option.model}</dd>
-    <dt>记忆策略</dt><dd>{memorySummary(option)}
-      {option.memory_policy === 'workspace' && <div>同一工作区可按需读写，重启后保留。每份笔记上限 4 KiB。</div>}
-      {option.memory_policy === 'disabled' && <div>仍可查看并续接已有对话。</div>}</dd>
-    <dt>预加载技能</dt><dd>{skillSummary(option)}
-      {option.skills?.map(s => <div key={s.name}><bdi>{s.name}</bdi> · SHA-256 <code>{s.sha256}</code></div>)}</dd>
-    <dt>MCP 工具</dt><dd>{!option.mcp && '未挂载'}{option.mcp?.map(pin => <div key={pin.installation_id}>
-      <bdi>{pin.name}</bdi> · {pin.version} · {pin.tools.join('、')}
-      <div>安装 ID <code>{pin.installation_id}</code></div><div>清单 SHA-256 <code>{pin.manifest_sha256}</code></div>
-    </div>)}{option.mcp && <strong>发布后，获准执行的成员可让助手直接调用上述工具。请先确认数据范围和写入权限。</strong>}</dd>
-    <dt>工具与审批</dt><dd>{toolSummary(option)}</dd>
+    <ConfigurationFacts option={option} />
     <dt>执行目标</dt><dd>{option.execution_target_id}</dd>
     <dt>模型端点引用</dt><dd>{option.endpoint_ref}</dd>
     <dt>凭据引用</dt><dd>{option.secret_ref}</dd>

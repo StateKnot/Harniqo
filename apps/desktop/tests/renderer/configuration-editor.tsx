@@ -851,7 +851,9 @@ async function longHistory() {
         recoveredReads++;
         await stalled;
       }
-      return {ok:true,run:{...item, deploymentId, prompt:item.promptPreview, ...(item.state==='succeeded' && {reply:'历史回复'})}};
+      const configuration={revisionId:item.id,deploymentRevisionId:deploymentId,sha256:'c'.repeat(64),
+        ...(item===runs[1] ? {summary:{...option,model:'archived-model'}} : {})};
+      return {ok:true,run:{...item, deploymentId, configuration, prompt:item.promptPreview, ...(item.state==='succeeded' && {reply:'历史回复'})}};
     },
     unfollowHarnessRun: async reader => { closedReaders.add(reader); },
     listHarnessArtifacts: async () => ({ok:true, artifacts:[]}),
@@ -866,8 +868,19 @@ async function longHistory() {
   row(1)!.click();
   await until('historical session cannot receive instructions',()=>textIncludes('历史会话只读')
     && root.querySelector<HTMLTextAreaElement>('#harness-input')!.disabled);
+  const facts=()=>[...root.querySelectorAll<HTMLDetailsElement>('.workbench-run details')]
+    .find(d=>d.querySelector('summary')?.textContent==='本次运行的配置');
+  await until('original configuration available',()=>!!facts()?.textContent?.includes('archived-model'));
+  facts()!.querySelector('summary')!.click();
+  const saved=facts()!.textContent!;
+  if (!facts()!.open || !saved.includes('配置模型') || !saved.includes('outline@1.2.0')
+    || !saved.includes('写入产物需逐次审批') || !saved.includes('仅当前工作区保留笔记') || !saved.includes(option.mcp![0]!.tools[0]!) ||
+    !saved.includes('工具与审批') || saved.includes(option.secret_ref) || saved.includes(option.endpoint_ref)
+    || saved.includes('发布后，')) throw Error('wrong historical settings');
   click('返回当前会话');
   await until('current conversation selected',()=>row(0)?.getAttribute('aria-pressed')==='true' && !textIncludes('历史会话只读'));
+  await until('legacy configuration does not inherit previous settings',()=>!!facts()?.textContent?.includes('未提供当时的设置明细')
+    && !facts()!.open && !textIncludes('archived-model'));
   row(1)!.click();
   await until('historical selection retains current run', () => textIncludes('历史回复') && textIncludes('查看当前运行'));
   last();

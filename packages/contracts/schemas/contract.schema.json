@@ -586,6 +586,41 @@
         },
         "configuration_sha256": {
           "$ref": "#/$defs/Sha256"
+        },
+        "configuration_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model"
+          ],
+          "properties": {
+            "model": {
+              "$ref": "#/$defs/ConfigurationOption/properties/model"
+            },
+            "tool_policy": {
+              "$ref": "#/$defs/ConfigurationOption/properties/tool_policy"
+            },
+            "memory_policy": {
+              "$ref": "#/$defs/ConfigurationOption/properties/memory_policy"
+            },
+            "skills": {
+              "$ref": "#/$defs/ConfigurationOption/properties/skills"
+            },
+            "mcp": {
+              "$ref": "#/$defs/ConfigurationOption/properties/mcp"
+            }
+          },
+          "dependentRequired": {
+            "memory_policy": [
+              "tool_policy"
+            ],
+            "skills": [
+              "tool_policy"
+            ],
+            "mcp": [
+              "tool_policy"
+            ]
+          }
         }
       },
       "required": [
@@ -677,7 +712,12 @@
             }
           }
         }
-      ]
+      ],
+      "dependentRequired": {
+        "configuration_summary": [
+          "configuration_sha256"
+        ]
+      }
     },
     "Attempt": {
       "type": "object",
@@ -3209,6 +3249,24 @@
                   "active_attempt_id": {
                     "type": "null"
                   }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "history_removed"
+            ]
+          },
+          "then": {
+            "properties": {
+              "run": {
+                "not": {
+                  "required": [
+                    "configuration_summary"
+                  ]
                 }
               }
             }

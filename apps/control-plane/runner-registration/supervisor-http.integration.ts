@@ -429,6 +429,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const gateway = new Pool({connectionString:env.gatewayUrl.href,max:4});
     try {
       // Capture the actual Run binding before publishing a different tool set.
+      const visibleSettings=(option:Record<string,unknown>)=>Object.fromEntries(
+        ['model','skills','memory_policy','mcp','tool_policy'].filter(k=>k in option).map(k=>[k,option[k]]));
       const original=async()=>{
         const {run,output}=await client(runUrl);
         const {rows}=await owner.query(`SELECT v.snapshot FROM harniqo.runs r
@@ -436,9 +438,26 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
             (organization_id,project_id,deployment_revision_id,configuration_revision_id,configuration_sha256)
           WHERE r.id=$1`,[run_id]);
         assert.equal(rows.length,1);
+        assert.deepEqual(run.configuration_summary,visibleSettings(published.option));
         return {id:run.configuration_revision_id,digest:run.configuration_sha256,option:rows[0].snapshot,text:output.text};
       };
       const prior=await original();
+      // Exercise the new read function under the actual control role, including
+      // a reused connection where only the Run, organization or reader changes.
+      const reader=await control.connect();
+      try {
+        await reader.query('BEGIN');
+        const read=async (organization:string,principal:string,selected:string)=>{
+          await reader.query(`SELECT set_config('app.organization_id',$1,true),
+            set_config('app.principal_id',$2,true),set_config('app.read_run_id',$3,true)`,
+            [organization,principal,selected]);
+          return (await reader.query('SELECT harniqo.run_configuration_summary($1) AS settings',[run_id])).rows[0].settings;
+        };
+        assert.deepEqual(await read(scope.organizationId,scope.principalId,run_id),visibleSettings(published.option));
+        assert.equal(await read(scope.organizationId,scope.principalId,randomUUID()),null);
+        assert.equal(await read(scope.organizationId,randomUUID(),run_id),null);
+        assert.equal(await read(randomUUID(),scope.principalId,run_id),null);
+      } finally {await reader.query('ROLLBACK');reader.release();}
       assert.deepEqual(prior,{id:published.configuration_revision_id,digest:published.configuration_sha256,option:published.option,text:answer});
       // Publish a VM-only tool set after the dedicated Runs. Keep both revisions readable.
       const {registerInstallation}=await import(new URL('../../../deploy/workbench/mcp.mjs',import.meta.url).href);
@@ -556,9 +575,13 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         capabilities:id=>client(env.projectUrl+'/sessions/'+id+'/capabilities'),
         deniedSubmission:(session,snapshot)=>submitVm(session,snapshot,422),
         submit:(session,snapshot)=>submitVm(session,snapshot,202),
-        history:id=>client(env.projectUrl+'/runs/'+id+'?include_output=true')});
+        history:async id=>{
+          const result=await client(env.projectUrl+'/runs/'+id+'?include_output=true');
+          assert.deepEqual(result.run.configuration_summary,visibleSettings(vm.option));
+          return result;
+        }});
       assert.deepEqual(await original(),prior);
-      console.log(JSON.stringify({scope:'M4-05 prior configuration',snapshotUnchanged:true,replyUnchanged:true,changedMcp:true,previousModelDenied:true}));
+      console.log(JSON.stringify({scope:'M4-05 prior configuration',snapshotUnchanged:true,publicSummaryChecked:true,deniedSummaryReads:3,replyUnchanged:true,changedMcp:true,previousModelDenied:true}));
     } finally { await Promise.all([gateway.end(),control.end()]); }
   } finally {
     shutdown.abort(); await running;

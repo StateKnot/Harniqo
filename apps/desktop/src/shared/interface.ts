@@ -516,11 +516,14 @@ export type RunRecovery = {
   lastEventAt?: string;
 };
 
+export type RunConfigurationSummary = Pick<DeploymentConfigurationOption,
+  'model' | 'skills' | 'tool_policy' | 'memory_policy' | 'mcp'>;
+
 export interface HarnessRun {
   failureHint?: typeof NATIVE_FAILURES[number];
   recovery?: RunRecovery;
   identity?: RunIdentity;
-  configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string };
+  configuration?: { revisionId: string; deploymentRevisionId: string; sha256: string; summary?: RunConfigurationSummary };
   id: string;
   deploymentId: string;
   state: typeof HARNESS_RUN_STATES[number];

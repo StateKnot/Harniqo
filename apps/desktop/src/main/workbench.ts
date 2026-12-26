@@ -30,7 +30,7 @@ import {validAuditPage,type AuditPage,validTeamChange,validTeamPage,validTeamRec
 import {validUsageLimits,validUsageLimitsChange,type UsageLimits} from '@harniqo/client/runtime';
 import { acceptsComponent, contractVersion, supportedPlatform, validRolloutCommand, validRolloutStatus, validDeploymentLifecycle, validMcpConsentResult, validMcpPins, validRuntimePage, validSessionCapabilities } from '@harniqo/client/runtime';
 import { MODEL_CHECK_STATES, type ModelCheck, canAuthorizeMcp, REQUIREMENTS, type RequiredCapability, NATIVE_FAILURES, RECOVERY_CATEGORIES, TASK_FILTERS, type TaskPage, type WorkTask, HARNESS_RUN_STATES, PREPARATION_STATES, PREPARATION_DIAGNOSTICS } from '../shared/interface';
-import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessInput, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { WorkQuestion, ToolApproval, BranchFile, BranchRef, SessionBranch, ChildUpdate, RunEvent, RunEventsPage, HarnessUploadProgress, DeploymentPreparation, DeploymentConfiguration, DeploymentConfigurationOption, RunConfigurationSummary, DeploymentAdmission, McpInstallation, ManagedDeployment, HarnessArtifact, HarnessInput, HarnessDeployment, HarnessRun, HarnessRunHistoryPage, HarnessStopReceipt, HarnessToolResult, HarnessEnvironmentUsage, RateEstimate, GatewayBudget, ProjectRunBudget, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const idempotencyKey = /^[A-Za-z0-9._:-]{16,128}$/u;
@@ -238,9 +238,7 @@ function mcpInstallation(value: unknown): McpInstallation {
   };
 }
 
-function configurationOption(value: unknown): DeploymentConfigurationOption {
-  const option = object(value);
-  const limits = object(option.limits);
+function configurationSettings(option: Record<string,unknown>): RunConfigurationSummary {
   let policy: DeploymentConfigurationOption['tool_policy'];
   if (option.tool_policy !== undefined) {
     const t = object(option.tool_policy);
@@ -264,12 +262,20 @@ function configurationOption(value: unknown): DeploymentConfigurationOption {
   return {
     ...(mcp ? {mcp} : {}), ...(memory ? {memory_policy:memory} : {}),
     ...(policy ? {tool_policy:policy} : {}), ...(skills ? {skills} : {}),
+    model,
+  };
+}
+
+function configurationOption(value: unknown): DeploymentConfigurationOption {
+  const option = object(value);
+  const limits = object(option.limits);
+  return {
+    ...configurationSettings(option),
     option_id: identifier(option.option_id),
     execution_target_id: identifier(option.execution_target_id),
     harness_release_id: identifier(option.harness_release_id),
     adapter_release_id: identifier(option.adapter_release_id),
     image_digest: configurationText(option.image_digest, /^sha256:[a-f0-9]{64}$/u),
-    model,
     endpoint_ref: identifier(option.endpoint_ref),
     secret_ref: identifier(option.secret_ref),
     budget_policy_id: identifier(option.budget_policy_id),
@@ -3705,12 +3711,19 @@ export class DesktopWorkbench {
     if (raw.workspace_id !== undefined || snapshot.execution !== undefined || raw.native_session != null) {
       run.identity = runIdentity(raw, snapshot.execution);
     }
-    if (raw.configuration_sha256 !== undefined) {
+    if (raw.configuration_sha256 !== undefined || raw.configuration_summary !== undefined) {
       if (typeof raw.configuration_sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.configuration_sha256)) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       run.configuration = { revisionId: identifier(raw.configuration_revision_id),
         deploymentRevisionId: location.deploymentRevisionId, sha256: raw.configuration_sha256 };
+      if (raw.configuration_summary !== undefined) {
+        const settings = object(raw.configuration_summary);
+        if (Object.keys(settings).some(k => !['model','skills','memory_policy','tool_policy','mcp'].includes(k))) {
+          throw new WorkbenchError('invalid_workbench_response');
+        }
+        run.configuration.summary = configurationSettings(settings);
+      }
     }
     if (snapshot.recovery !== undefined) {
       const info = object(snapshot.recovery);

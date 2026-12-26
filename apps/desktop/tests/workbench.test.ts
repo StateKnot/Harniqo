@@ -327,6 +327,11 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   const projectPath = `/v1/organizations/${org}/projects/${project}`;
   const sessionPath = `${projectPath}/sessions/${firstSession}`;
   const historicRevision = 'cc59f53d-1d9e-4f8a-ad26-26e7e19ac30a';
+  const summary = {model:'prior-model',memory_policy:'disabled',
+    skills:[{name:'prior-skill',version:'1.2.3',sha256:'a'.repeat(64)}],
+    mcp:[{installation_id:key,name:'reports',version:'1.0',manifest_sha256:'b'.repeat(64),tools:['lookup']}],
+    tool_policy:{read_inputs:true,clarify:false,write_output:'approval'}};
+  let details:unknown=summary;
   const offsets: string[] = [];
   let drop = true;
   const transport: typeof fetch = async (input, init) => {
@@ -348,7 +353,7 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
           session_id: otherSession, deployment_revision_id: historicRevision, prompt_preview: 'Original instruction' }], next_cursor: null });
       case `${projectPath}/runs/${run}`:
         assert.equal(url.searchParams.get('include_prompt'), 'true');
-        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: otherSession, configuration_revision_id: key, configuration_sha256: 'c'.repeat(64),
+        return Response.json({ prompt: 'Original instruction', last_seq: 5, run: { id: run, revision: 6, state: 'succeeded', session_id: otherSession, configuration_summary: details, configuration_revision_id: key, configuration_sha256: 'c'.repeat(64),
           scope: { organization_id: org, project_id: project }, deployment_revision_id: historicRevision } });
       case `${projectPath}/runs/${run}/events`: {
         const after = url.searchParams.get('after')!;
@@ -372,8 +377,16 @@ test('a fresh desktop reads authorized history and resumes a reply from its last
   assert.deepEqual(await workspace.read(run), { ok: false, error: 'business_unavailable' });
   assert.deepEqual(await workspace.read(run), { ok: true,
     run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', prompt: 'Original instruction', reply: 'original reply',
-      configuration: {revisionId: key, deploymentRevisionId: historicRevision, sha256: 'c'.repeat(64)} } });
+      configuration: {revisionId: key, deploymentRevisionId: historicRevision, sha256: 'c'.repeat(64),summary} } });
   assert.deepEqual(offsets, ['0', '4', '4']);
+  for (details of [{...summary,secret_ref:key},{...summary,tool_policy:undefined},
+    {...summary,model:'https://private.invalid'}, {...summary,memory_policy:'invalid'}]) {
+    assert.deepEqual(await workspace.read(run),{ok:false,error:'invalid_workbench_response'});
+  }
+  details=undefined;
+  const legacy=await workspace.read(run);
+  assert.ok(legacy.ok);
+  assert.deepEqual(legacy.run.configuration,{revisionId:key,deploymentRevisionId:historicRevision,sha256:'c'.repeat(64)});
 });
 
 function completedSnapshot(last = 5, runRevision = 6) {

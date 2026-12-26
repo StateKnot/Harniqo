@@ -59,7 +59,7 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 `kind=external` 表示由运维绑定的外部专用连接，提供固定的 `external_release_id` 和 `deployment_revision_id`。接单策略仅影响经 Harniqo 提交的新任务。外部连接不接受托管配置与实例准备请求，有管理权限的调用者会收到 422。客户端不得在类型未知时推断托管权限。
 
-管理员在托管部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 首次发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。
+管理员在托管部署的 `/configuration/options` 分页读取获准组合，`PUT /configuration/draft` 保存所选 `option_id`，`POST /configuration/revisions` 首次发布草稿。两种写入都携带 `expected_revision` 和 `Idempotency-Key`。回执对应原操作，`GET /configuration` 给出最新草稿、发布快照和绑定状态。端点和凭据通过 UUID 引用。旧 Run 保留原配置修订，使用已发布配置的 Run 在快照中另外返回 `configuration_sha256`。请求指令或输出时，仍保留历史的任务可同时返回 `run.configuration_summary`，按创建时的发布修订与摘要提供配置模型、技能、工具策略、记忆策略和 MCP 清单。该记录不表示实际模型回执或当前授权。省略端点、凭据及技能正文。缺少明细时不得回填当前部署配置。
 
 托管部署首次发布后，管理员通过 `GET /configuration/rollouts` 读取最近一次版本作业，使用 `POST /configuration/rollouts` 和独立的 `Idempotency-Key` 提交操作。同一键返回原回执，操作后重新读作业与配置。外部连接拒绝这些请求。
 

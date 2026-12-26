@@ -20,6 +20,7 @@ import { SessionBranches } from './session-branches';
 import { HARNESS_LABELS } from '../shared/interface';
 import type { RequiredCapability, BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
+import { ConfigurationFacts } from './configuration-facts';
 import { ProjectDeploymentManagement } from './project-deployments';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 import { RunUsage } from './run-usage';
@@ -887,9 +888,13 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           <h3 id="run-title" tabIndex={-1}>{deployment.name}</h3>
           <p className="workbench-run-id">运行编号 <bdi>{selection.id}</bdi></p>
           {run && <ExecutionIdentity key={run.id} run={run} />}
-          {run?.configuration && <details className="workbench-run-id">
+          {run?.configuration && <details key={run.id} className="workbench-run-id">
             <summary>本次运行的配置</summary>
-            <dl>
+            {run.configuration.summary
+              ? <p>以下是提交时的配置。实际调用请查看执行记录，工具权限以当前授权为准。</p>
+              : <p>平台仅返回版本和摘要，未提供当时的设置明细。</p>}
+            <dl className="configuration-facts">
+              {run.configuration.summary && <ConfigurationFacts option={run.configuration.summary} historical />}
               <dt>配置修订</dt><dd><code>{run.configuration.revisionId}</code></dd>
               <dt>部署修订</dt><dd><code>{run.configuration.deploymentRevisionId}</code></dd>
               <dt>配置摘要（SHA-256）</dt><dd><code>{run.configuration.sha256}</code></dd>

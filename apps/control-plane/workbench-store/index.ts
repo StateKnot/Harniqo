@@ -462,6 +462,8 @@ export function readRunSnapshot(db: Db, scope: ProjectPrincipal, runId: string,
           'id', r.id, 'scope', jsonb_build_object('organization_id', r.organization_id, 'project_id', r.project_id),
           'purpose', 'interactive', 'session_id', r.session_id, 'workspace_id', r.workspace_id,
           'configuration_revision_id', r.configuration_revision_id, 'configuration_sha256', r.configuration_sha256, 'input_snapshot_id', r.input_snapshot_id,
+          ${includePrompt || includeOutput ? sql`'configuration_summary', CASE WHEN r.configuration_sha256 IS NOT NULL
+            THEN harniqo.run_configuration_summary(r.id) END,` : sql``}
           'deployment_revision_id', r.deployment_revision_id, 'state', r.state, 'revision', r.revision,
           'accepted_at', to_char(r.accepted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'started_at', to_char(r.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
