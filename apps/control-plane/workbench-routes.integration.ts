@@ -702,13 +702,13 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
-      {rerun:{runId:string;revision:number;key:string}} |
+      {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase
+      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
         : {dir: desktopDir, certPath, bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
@@ -1675,6 +1675,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
             desktopPhase({rerun:{runId,revision,key:retryKey}})}) });
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
+          ...(desktopRecovery && {desktopCancellation:(runId:string,phase:'stop'|'reopen') =>
+            desktopPhase({cancellation:{runId,phase}})}),
           settlePendingStop: async () => {
           const worker = database(workerUrl);
           try {

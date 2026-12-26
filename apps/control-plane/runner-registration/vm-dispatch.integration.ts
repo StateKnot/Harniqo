@@ -14,6 +14,7 @@ import { recordVmStop } from './vm-authority.ts';
 
 type Setup = {
   tls:{cert:Buffer;key:Buffer};
+  desktopCancellation:((runId:string,phase:'stop'|'reopen')=>Promise<void>)|undefined;
   onReady():Promise<void>;
   previousModel:string; installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
@@ -29,7 +30,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({tls,onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,previousModel,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,previousModel,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -428,7 +429,8 @@ export async function verifyVmDispatch({tls,onReady,consent,deniedSubmission,cap
       const cancel=async()=>{assert.equal((await stop(run_id,before.run.revision)).stop_confirmed,false);};
       if (mode==='unknown') {
         // Native dispatch occurred, but the platform never received a start ACK.
-        const {input,elapsed}=await verifyStreamCancellation(tls,dispatch,assignment,published.option,cancel);
+        const {input,elapsed}=await verifyStreamCancellation(tls,dispatch,assignment,published.option,
+          desktopCancellation ? ()=>desktopCancellation(run_id,'stop') : cancel);
         pendingBudget={...limits,authorized_requests:1,confirmed_responses:0,
           reserved_output_tokens:1,reserved_input_tokens:input,authorized_tool_steps:1};
         assert.deepEqual((await readUsage(run_id)).gateway,pendingBudget);
@@ -459,7 +461,10 @@ export async function verifyVmDispatch({tls,onReady,consent,deniedSubmission,cap
     assert.equal((await owner.query('SELECT count(*)::int AS total FROM harniqo.hermes_attempts WHERE run_id=$1',[run_id])).rows[0].total,1);
     assert.equal(after.activity?.state,mode==='known'?'truncated':'unavailable');
     const {records,gateway:finalBudget}=await readUsage(run_id);
-    if (pendingBudget) assert.deepEqual(finalBudget,pendingBudget);
+    if (pendingBudget) {
+      assert.deepEqual(finalBudget,pendingBudget);
+      await desktopCancellation?.(run_id,'reopen');
+    }
     assert.equal(records.length,mode==='unknown'?0:1);
     if (mode!=='unknown') {
       assert.equal(records[0]?.source_id,native.native_run_id);

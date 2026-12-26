@@ -10,7 +10,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   if (rerun) {
@@ -45,8 +45,44 @@ async function main() {
   }
   let client = new DesktopWorkbench(origin, bearer, Date.now() + 60_000, fetch,
     {sourceCommit: 'a'.repeat(40), appVersion: '0.1.0'}, undefined, undefined,
-    approval ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
+    approval || cancellation ? undefined : {dir, origin, issuer, clientId, subject: 'authorized'});
   try {
+    if (cancellation) {
+      const {runId,phase}=cancellation;
+      const tasks=await client.listTasks('all',runId);
+      assert.ok(tasks.ok,tasks.ok?'':tasks.error);
+      const task=tasks.items.find(item=>item.id===runId && item.projectId===projectId);
+      assert.ok(task);
+      const status=await client.read(runId);
+      assert.ok(status.ok,status.ok?'':status.error);
+      if (phase==='stop') {
+        assert.equal(task.mayStop,true);
+        const result=await client.stop(runId,status.run.revision,randomUUID());
+        assert.ok(result.ok,result.ok?'':result.error);
+        assert.equal(result.receipt.runId,runId);
+        assert.equal(result.receipt.stopConfirmed,false);
+        assert.ok(['stopping','reconciling'].includes(result.receipt.state));
+        console.log(JSON.stringify({scope:'M2-05 desktop stop',state:result.receipt.state,confirmed:false}));
+      } else {
+        assert.equal(phase,'reopen');
+        assert.equal(status.run.state,'cancelled');
+        // The project grant remains. The terminal Run must block a second stop.
+        assert.equal(task.state,'cancelled');
+        assert.equal(task.mayStop,true);
+        assert.deepEqual(await client.stop(runId,status.run.revision,randomUUID()),
+          {ok:false,error:'run_already_terminal'});
+        const usage=await client.usage(runId,undefined);
+        assert.ok(usage.ok,usage.ok?'':usage.error);
+        assert.equal(usage.records.length,0);
+        assert.equal(usage.gateway?.authorizedRequests,1);
+        assert.equal(usage.gateway?.confirmedResponses,0);
+        assert.equal(usage.gateway?.reservedOutputTokens,1);
+        assert.equal(usage.gateway?.execution?.authorizedToolSteps,1);
+        assert.ok(usage.gateway?.execution && usage.gateway.execution.reservedInputTokens>0);
+        console.log(JSON.stringify({scope:'M2-05 desktop reopen',state:status.run.state,unconfirmed:1,modelRecords:0}));
+      }
+      return;
+    }
     if (approval) {
       const page = await client.listWorkbenchProjects(undefined);
       const scope = organizationId + '/' + projectId;
