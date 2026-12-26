@@ -264,6 +264,11 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .experiment-usage table, .experiment-matrix table {width:100%;border-collapse:collapse;text-align:left;font-size:.9rem;}
 .experiment-usage th,.experiment-usage td,.experiment-matrix th,.experiment-matrix td {padding:7px;border-bottom:1px solid #dce1e6;vertical-align:top;}
 .experiment-usage th,.experiment-matrix th {background:#eef3f2;}
+.matrix-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;}
+.matrix-filters label {display:grid;gap:5px;min-width:0;}
+.matrix-filters select {width:100%;min-width:0;box-sizing:border-box;}
+.matrix-match {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;}
+.experiment-matrix td {overflow-wrap:anywhere;}
 .experiment-matrix details {margin:10px 0;}
 .experiment-matrix pre {font-size:.88rem;background:#f5f6f8;padding:10px;}
 .trial-reviews {margin:14px 0;padding:12px 16px;border:1px solid #cedad8;border-radius:8px;}

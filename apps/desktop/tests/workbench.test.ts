@@ -1500,7 +1500,14 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let tracing=false;
   let replay:typeof manifest|undefined;
   const earlierId='fbefa23d-c8b0-49f1-90d2-5f14692db819';
-  const earlier=()=>({...manifest,sha256:'b'.repeat(64),draft:{...manifest.draft,experiment_id:earlierId}});
+  const seal=(m:typeof manifest)=>{
+    const {sha256:_,...body}=m;
+    const sorted=(v:unknown):unknown=>Array.isArray(v)?v.map(sorted)
+      :v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sorted(Reflect.get(v,k))])):v;
+    m.sha256=createHash('sha256').update(JSON.stringify(sorted(body))).digest('hex');
+    return m;
+  };
+  const earlier=()=>seal({...manifest,draft:{...manifest.draft,experiment_id:earlierId}});
   manifest.dataset.name='private-dataset';
   manifest.candidates[0]!.pin!.model='private-model';
   manifest.draft.retry_undispatched=true;
@@ -1533,24 +1540,33 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(proposal.rerun_of) {
         replay=structuredClone(manifest);
         replay.draft=proposal;
-        replay.sha256='f'.repeat(64);
         if(wrongGrade==='drift'||wrongGrade==='blocked') replay.candidates[0]!.pin!.model='changed';
         if(wrongGrade==='blocked') replay.blockers=['source_candidates'];
-        return Response.json(replay);
+        return Response.json(seal(replay));
       }
       manifest.draft=proposal;
-      return Response.json(broken?{...manifest,trials:manifest.trials.slice(1)}:manifest);
+      const altered=structuredClone(seal(manifest));
+      if(wrongGrade==='changedInput') altered.tasks[0]!.input_sha256='b'.repeat(64);
+      if(wrongGrade==='duplicateTask') altered.tasks[19]!.id=altered.tasks[0]!.id;
+      if(wrongGrade==='inconsistent') {
+        altered.trials[1]!.issues=['files'];
+        altered.eligible--;
+      }
+      if(wrongGrade==='reordered') [altered.trials[0],altered.trials[1]]=[altered.trials[1]!,altered.trials[0]!];
+      if(broken) altered.trials=altered.trials.slice(1);
+      return Response.json(wrongGrade==='changedInput'?altered:seal(altered));
     }
     if(p===path+'/'+earlierId) {
       const peer=earlier();
-      if(wrongGrade==='fault') peer.draft.purpose='reliability';
+      if(wrongGrade==='fault') {peer.draft.purpose='reliability';seal(peer);}
       return Response.json({...experiment,manifest:peer});
     }
     if(p===path+'/'+earlierId+'/report') {
       if(refuse) return Response.json({},{status:404});
       return Response.json(reportFixture(wrongGrade==='different'?manifest:earlier()));
     }
-    if(p===path+'/'+manifest.draft.experiment_id) return Response.json(experiment);
+    if(p===path+'/'+manifest.draft.experiment_id) return Response.json(wrongGrade==='changedBudget'
+      ?{...experiment,manifest:{...manifest,budget:{...manifest.budget,project_remaining:23}}}:experiment);
     const resultPath=path.slice(0,-'/experiments'.length)+'/runs/'+manifest.draft.experiment_id;
     if(p===path+'/'+manifest.draft.experiment_id+'/report') {
       const data=reportFixture(manifest);
@@ -1660,7 +1676,14 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(preview)).ok,false);
   assert.equal((await client.experiment(confirm)).ok,false);
   broken=false;
+  for(wrongGrade of ['changedInput','duplicateTask','inconsistent','reordered']) {
+    assert.deepEqual(await client.experiment(preview),{ok:false,error:'invalid_workbench_response'},wrongGrade);
+    assert.equal((await client.experiment({...confirm,sha256:manifest.sha256})).ok,false);
+  }
+  wrongGrade='';
   assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+  confirm.sha256=manifest.sha256;
+  assert.equal(new Set(manifest.trials.map(t=>[t.task,t.candidate,t.repetition].join('/'))).size,180);
   assert.equal((await client.experiment({...confirm,sha256:'0'.repeat(64)})).ok,false);
   assert.equal(keys.length,0);
   assert.equal((await client.experiment(confirm)).ok,false);
@@ -1669,6 +1692,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.deepEqual(bodies,Array(2).fill({draft:manifest.draft,sha256:manifest.sha256}));
   assert.equal((await client.experiment(confirm)).ok,false);
   const read={action:'progress',projectId:project,id:manifest.draft.experiment_id};
+  wrongGrade='changedBudget';
+  assert.deepEqual(await client.experiment({...read,action:'read'}),{ok:false,error:'invalid_workbench_response'});
+  wrongGrade='';
   const control={...read,action:'control',command:{action:'start',revision:0,sha256:manifest.sha256}};
   assert.deepEqual(await client.experiment(read),{ok:true,progress:executionFixture(manifest,'planned',0)});
   assert.equal((await client.experiment({...control,id:revision})).ok,false);
@@ -1863,7 +1889,6 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(usage)).ok,false);
   broken=false;
   const rerun={...read,action:'rerunPreview',sha256:manifest.sha256};
-  const rerunConfirm={...confirm,sha256:'f'.repeat(64)};
   assert.equal((await client.experiment({...rerun,sha256:'0'.repeat(64)})).ok,false);
   assert.equal((await client.experiment({...preview,draft:{...draft,rerun_of:{experiment_id:read.id,sha256:manifest.sha256}}})).ok,false);
   wrongGrade='drift';
@@ -1871,10 +1896,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   wrongGrade='blocked';
   const drift=await client.experiment(rerun);
   assert.ok(drift.ok&&'manifest' in drift&&drift.manifest.blockers.includes('source_candidates'));
-  assert.equal((await client.experiment(rerunConfirm)).ok,false);
+  assert.equal((await client.experiment({...confirm,sha256:drift.manifest.sha256})).ok,false);
   wrongGrade='';
   const next=await client.experiment(rerun);
   assert.ok(next.ok&&'manifest' in next);
+  const rerunConfirm={...confirm,sha256:next.manifest.sha256};
   assert.notEqual(next.manifest.draft.experiment_id,read.id);
   assert.deepEqual(next.manifest.draft.rerun_of,{experiment_id:read.id,sha256:manifest.sha256});
   assert.equal((await client.experiment(rerunConfirm)).ok,false);

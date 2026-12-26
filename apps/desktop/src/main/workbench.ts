@@ -2302,17 +2302,22 @@ export class DesktopWorkbench {
       if(!scope) throw invalid();
       const path=projectPath(scope)+'/experiments';
       const matches=(m:ExperimentManifest)=>{
+        const {sha256,...body}=m;
+        if(manifestHash(body)!==sha256) return false;
         const {draft,dataset,candidates,tasks,trials}=m;
         const width=candidates.length*draft.repetitions;
+        if(!dataset.confidential && new Set(tasks.map(t=>t.id)).size!==tasks.length) return false;
         return (!draft.injections||validFaultTargets(draft,trials))&&projectPath(dataset)===projectPath(scope) && draft.dataset_id===dataset.id && tasks.length===dataset.task_count
-          && tasks.every((t,i)=>t.position===i+1 && (!dataset.confidential||t.id===null))
+          && tasks.every((t,i)=>t.position===i+1 && dataset.confidential===(t.id===null))
           && candidates.length===draft.session_ids.length && new Set(candidates.map(c=>c.deployment_id)).size===candidates.length
           && candidates.every((c,i)=>c.session_id===draft.session_ids[i] && (c.pin?
             c.pin.deployment_id===c.deployment_id && c.pin.session_id===c.session_id:c.issues.length>0))
           && trials.length===tasks.length*width && m.eligible===trials.filter(t=>!t.issues.length).length
           && trials.every((t,i)=>t.ordinal===i+1 && t.task===Math.floor(i/width)+1
             && t.candidate===Math.floor((i%width)/draft.repetitions)+1 && t.repetition===i%draft.repetitions+1
-            && candidates[t.candidate-1]!.issues.every(issue=>t.issues.includes(issue)));
+            && candidates[t.candidate-1]!.issues.every(issue=>t.issues.includes(issue))
+            // A repeated trial has the same frozen task and candidate.
+            && (t.repetition===1 || isDeepStrictEqual(t.issues,trials[i-1]!.issues)));
       };
       if(request.action==='list') {
         const page=await this.request(path+'?'+directoryQuery(request.cursor??undefined),200);

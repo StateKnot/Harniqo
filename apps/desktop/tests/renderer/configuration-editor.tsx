@@ -2795,6 +2795,24 @@ async function configureDatasets() {
   filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
     && root.querySelector('.experiment-matrix tbody tr')?.textContent?.includes('执行配置不可用')===true);
+  const selectMatrix=(label:string,value:string)=>{
+    const field=root.querySelector<HTMLSelectElement>('.experiment-matrix select[aria-label="'+label+'"]');
+    if(!field) throw Error('missing matrix filter '+label);
+    field.value=value;
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  selectMatrix('筛选任务','20');
+  selectMatrix('筛选候选','3');
+  selectMatrix('筛选重复序号','3');
+  const visibleTrials=()=>[...root.querySelectorAll('.experiment-matrix tbody tr')].map(row=>row.firstElementChild?.textContent);
+  await until('locate incompatible trial 180',()=>textIncludes('匹配 1 / 180')&&visibleTrials().join()==='180');
+  selectMatrix('筛选候选','1');
+  await until('empty intersection',()=>textIncludes('匹配 0 / 180') && !visibleTrials().length);
+  filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('locate first candidate last repetition',()=>visibleTrials().join()==='174' &&
+    !!root.querySelector('.experiment-matrix tbody')?.textContent?.includes('Service A'));
+  click('清除明细筛选');
+  await until('restore all trials',()=>textIncludes('匹配 180 / 180')&&visibleTrials().length===30&&visibleTrials()[0]==='1');
   const all=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[3]!;
   all.click();
   await until('invalidate preview',()=>!textIncludes('确认保存实验'));

@@ -194,10 +194,19 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
   const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'>('all');
   const [page,setPage]=useState(0);
+  const [task,setTask]=useState(0);
+  const [candidate,setCandidate]=useState(0);
+  const [repetition,setRepetition]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
+  const taskName=(n:number)=>tasks[n-1]!.id??'保密任务 '+n;
+  const candidateName=(n:number)=>{
+    const c=candidates[n-1]!;
+    return c.pin?c.pin.name+' · '+c.pin.harness:c.deployment_id;
+  };
   const marks=sampleIndex(draft.injections);
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
-  const rows=trials.filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
+  const rows=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
+    && (!repetition||repetition===t.repetition)).filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
       .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
@@ -238,20 +247,39 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       <p>评审服务会收到成功条件、评审标准和候选回复。请确认项目已配置对应的评审模型。启用金额策略时，每次模型评审单独预留评分额度。</p>
     </div>}
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
+    <div className="matrix-filters">
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
       {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option></>}
       {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
+    <label>任务<select aria-label="筛选任务" value={task} onChange={e=>{setTask(Number(e.currentTarget.value));setPage(0);}}>
+      <option value="0">全部任务</option>
+      {tasks.map(t=><option key={t.position} value={t.position}>{t.position} · {taskName(t.position)}</option>)}
+    </select></label>
+    <label>候选<select aria-label="筛选候选" value={candidate} onChange={e=>{setCandidate(Number(e.currentTarget.value));setPage(0);}}>
+      <option value="0">全部候选</option>
+      {candidates.map((c,i)=><option key={c.session_id} value={i+1}>{i+1} · {candidateName(i+1)}</option>)}
+    </select></label>
+    <label>重复序号<select aria-label="筛选重复序号" value={repetition} onChange={e=>{setRepetition(Number(e.currentTarget.value));setPage(0);}}>
+      <option value="0">全部重复</option>
+      {Array.from({length:draft.repetitions},(_,i)=><option key={i} value={i+1}>第 {i+1} 次</option>)}
+    </select></label>
+    </div>
+    <div className="matrix-match">
+      <span role="status">匹配 {rows.length} / {trials.length} 项试验</span>
+      <button type="button" disabled={filter==='all'&&!task&&!candidate&&!repetition}
+        onClick={()=>{setFilter('all');setTask(0);setCandidate(0);setRepetition(0);setPage(0);}}>清除明细筛选</button>
+    </div>
     {!rows.length?<p>没有匹配项。</p>:<>
       {ranges.length>1 && <label>页码<select value={current} onChange={e=>setPage(Number(e.currentTarget.value))}>
         {ranges.map(i=><option key={i} value={i}>{i+1} / {ranges.length}</option>)}
       </select></label>}
       <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
         <tbody>{rows.slice(current*perPage,(current+1)*perPage).map(t=><tr key={t.ordinal}>
-          <td>{t.ordinal}{marks.has(t.ordinal)&&<div>{faultLabels[marks.get(t.ordinal)!]}</div>}</td><td>{tasks[t.task-1]!.id??'保密任务 '+t.task}</td>
-          <td>{t.candidate}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
+          <td>{t.ordinal}{marks.has(t.ordinal)&&<div>{faultLabels[marks.get(t.ordinal)!]}</div>}</td><td>{taskName(t.task)}</td>
+          <td>{t.candidate} · {candidateName(t.candidate)}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
           {approval(t.task)&&' · 需要审批'}</td>
           {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}
             archive={{id:draft.experiment_id,projectId:dataset.project_id,denied}}/>}

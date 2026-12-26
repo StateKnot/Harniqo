@@ -219,6 +219,22 @@ async function main() {
       assert.equal(items.filter(item=>item.final==='cancelled').length,120);
       assert.equal(items.filter(item=>item.final==='incompatible').length,60);
       assert.equal(new Set(items.map(item=>item.trial_id)).size,180);
+      const positions=new Set<string>();
+      for(const [index,item] of items.entries()) {
+        const trial=manifest.trials[index]!;
+        const {task,candidate,repetition,ordinal}=item;
+        assert.deepEqual([task,candidate,repetition,ordinal],[trial.task,trial.candidate,trial.repetition,trial.ordinal]);
+        assert.equal(task,1+Math.floor(index/9));
+        assert.equal(candidate,1+Math.floor(index/3)%3);
+        assert.equal(repetition,1+index%3);
+        assert.equal(trial.issues.length>0,candidate===3);
+        assert.equal(item.final==='incompatible',candidate===3);
+        positions.add([task,candidate,repetition].join('/'));
+      }
+      assert.equal(positions.size,180);
+      console.log(JSON.stringify({scope:'M6-02 desktop matrix',purpose:manifest.draft.purpose,positions:positions.size,
+        eligible:manifest.eligible,uniqueTrials:new Set(items.map(row=>row.trial_id)).size,
+        incompatible:items.filter(row=>row.final==='incompatible').length,reportMatches:true}));
       assert.equal(items[0]!.first_attempt_id,attemptId);
       const [detail,bill]=await Promise.all([
         client.experiment({...request,action:'trialRun',ordinal:1,runId}),
