@@ -971,8 +971,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         assert.equal(apiProcess.signalCode, 'SIGKILL');
         apiProcess = undefined;
       };
-      const approver = async (enabled: boolean) => sql`UPDATE harniqo.project_memberships SET can_approve=${enabled}
-        WHERE principal_id=${otherPrincipalId}::uuid AND project_id=${projectId}::uuid`.execute(owner);
+      const approver = async (enabled: boolean, actor = otherPrincipalId) => sql`UPDATE harniqo.project_memberships SET can_approve=${enabled}
+        WHERE principal_id=${actor}::uuid AND project_id=${projectId}::uuid`.execute(owner);
       const inbox = '/v1/workbench/approvals';
       await approver(true);
       startWorkerProcess();
@@ -1209,7 +1209,40 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         }
       });
       const keys = [randomUUID(), randomUUID()];
-      const responses = await Promise.all(keys.map(k => http(url, otherPrincipal, denial, k)));
+      await approver(true, principalId);
+      assert.partialDeepStrictEqual(await (await http(inbox, bearer)).json(),
+        { items: [{ request: firstApproval, delivery: 'waiting' }] });
+      // Hold the run while both actors submit. Queue denial first so the subsequent
+      // real tool retry is deterministic, independent of HTTP scheduling.
+      const rivalKey = randomUUID();
+      const allow = answer(firstApproval, 'allow');
+      const pendingResponses: Promise<Response>[] = [];
+      await owner.transaction().execute(async tx => {
+        await sql`SELECT id FROM harniqo.runs WHERE id=${receipt.run_id} FOR UPDATE`.execute(tx);
+        const deadline = Date.now() + 4000;
+        async function queue(response: Promise<Response>) {
+          pendingResponses.push(response);
+          for (;;) {
+            const waiting = await sql<{n:number}>`SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%decide_output%'`.execute(admin);
+            if (waiting.rows[0]?.n === pendingResponses.length) return;
+            assert.ok(Date.now() < deadline, 'approval requests did not overlap at the run lock');
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+        }
+        await queue(http(url, otherPrincipal, denial, keys[0]));
+        await queue(http(url, bearer, allow, rivalKey));
+        await queue(http(url, otherPrincipal, denial, keys[1]));
+      });
+      const [first, rival, duplicate] = await Promise.all(pendingResponses);
+      const responses = [first!, duplicate!];
+      assert.equal(rival!.status, 410);
+      assert.equal((await http(url, bearer, allow, rivalKey)).status, 410);
+      assert.partialDeepStrictEqual(await (await http(inbox, bearer)).json(),
+        { items: [{ request: { id:firstApproval.id }, delivery:'accepted', decision:'deny', decided_by:otherPrincipalId }] });
+      await approver(false, principalId);
+      assert.deepEqual(await (await http(inbox, bearer)).json(), { items: [] });
+      assert.equal((await http(url, bearer, allow, rivalKey)).status, 403);
       assert.deepEqual(responses.map(r => r.status).sort(), [202, 410]);
       const winner = responses.findIndex(r => r.status === 202);
       const decisionReceipt = await responses[winner]!.json();
@@ -1250,13 +1283,14 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         assert.deepEqual(audit.rows.filter(row=>row.action!=='rejected').map(row=>row.action),
           ['pending',action,'dispatched','received']);
         assert.ok(audit.rows.some(row=>row.action==='rejected' && row.actor===otherPrincipalId));
+        if (request === firstApproval) assert.ok(audit.rows.some(row => row.action === 'rejected' && row.actor === principalId));
         const command = audit.rows.at(-1)!.command_id;
         assert.ok(command);
         assert.ok(audit.rows.filter(row=>[action,'dispatched','received'].includes(row.action))
           .every(row=>row.command_id===command && row.actor===otherPrincipalId));
       }
       console.log(JSON.stringify({scope:'AC-10', tool:'harniqo_write_output', gateway:'controlled',
-        deniedFiles:0, stalePrompt:'conflict', expiredDecision:'invalid_input', staleResponse:stale.status, writtenBytes:outputBytes.length, auditedDecisions:2}));
+        concurrentActors:2, rivalAllow:rival!.status, revoked:403, deniedFiles:0, stalePrompt:'conflict', expiredDecision:'invalid_input', staleResponse:stale.status, writtenBytes:outputBytes.length, auditedDecisions:2}));
       assert.equal(starts,1);
       console.log(JSON.stringify({scope:'approval process recovery', apiKills:2, pendingRestored:true,
         cursorResumed:true, decisionReplayed:true, desktopApprover:desktopRecovery, starts, deliveries}));

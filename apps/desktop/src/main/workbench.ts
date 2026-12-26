@@ -1890,6 +1890,13 @@ export class DesktopWorkbench {
       const commandId = identifier(receipt.command_id);
       if (kind === 'question') this.questions.delete(entry.item.id);
       return { commandId };
+    } catch (error) {
+      if (kind === 'approval' && error instanceof WorkbenchError && error.message === 'access_denied') {
+        for (const [id, cached] of this.approvals) {
+          if (cached.item.projectId === entry.item.projectId) this.approvals.delete(id);
+        }
+      }
+      throw error;
     } finally {
       // A poll started before or during the POST can still contain the old waiting action.
       if (kind === 'approval') this.approvalRead++;
@@ -1943,7 +1950,13 @@ export class DesktopWorkbench {
     return this.result(async () => {
       const read = ++this.approvalRead;
       await this.negotiate();
-      const data = await this.request(this.directoryPath('/v1/workbench/approvals?' + directoryQuery(cursor)), 200);
+      const data = await this.request(this.directoryPath('/v1/workbench/approvals?' + directoryQuery(cursor)), 200)
+        .catch(error => {
+          if (read === this.approvalRead && error instanceof WorkbenchError && error.message === 'access_denied') {
+            this.approvals.clear();
+          }
+          throw error;
+        });
       if (!Array.isArray(data.items) || data.items.length > directoryLimit) throw new WorkbenchError('invalid_workbench_response');
       const page = new Map<string, ReturnType<typeof parseApproval>>();
       const items = data.items.map(raw => {

@@ -1,3 +1,4 @@
+import type { ToolApproval } from '../shared/interface';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 
 export type AnswerDraft = { text: string; selected: string[]; reason: string; key: string; deadline: number };
@@ -12,7 +13,8 @@ function useSubmission() {
 function useInteractions() {
   const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>({});
   const answer = useSubmission();
-  const approval = useSubmission();
+  const [conflict, setConflict] = useState<Pick<ToolApproval, 'id' | 'digest' | 'attemptId'>>();
+  const approval = { ...useSubmission(), conflict, setConflict };
   return { drafts, setDrafts, answer, approval };
 }
 

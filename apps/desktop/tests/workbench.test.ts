@@ -755,16 +755,19 @@ test('approval IPC only responds to a read, unexpired item and binds the exact d
   const digest = 'f'.repeat(64);
   const binding = { platform_epoch: revision, lease_generation: 7 };
   let posts = 0;
+  let revoked = false;
   const transport: typeof fetch = async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname === '/v1/handshakes') return Response.json({ platform_id: org, platform_epoch: revision,
       ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
-    if (pathname === '/v1/workbench/approvals') return Response.json({ items: [{ delivery: 'waiting', request: {
-      id: key, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
+    if (pathname === '/v1/workbench/approvals' && revoked) return Response.json({}, {status:403});
+    if (pathname === '/v1/workbench/approvals') return Response.json({ items: [key, otherSession].map(id => ({ delivery: 'waiting', request: {
+      id, run_id: run, scope: { organization_id: org, project_id: project }, attempt_id: firstSession, binding,
       revision: 1, runtime_instance_id: deployment, expires_at: new Date(Date.now() + 20_000).toISOString(),
       tool_name: 'harniqo_write_output', action_summary: '发布 result.txt', parameters_sha256: digest, state: 'pending',
-    } }] });
+    } })) });
     posts++;
+    if (posts >= 3) return Response.json({}, {status:403});
     assert.equal(pathname, '/v1/organizations/' + org + '/projects/' + project + '/approvals/' + key + '/responses');
     assert.equal(init?.method, 'POST');
     assert.ok(new Headers(init?.headers).get('idempotency-key'));
@@ -786,6 +789,15 @@ test('approval IPC only responds to a read, unexpired item and binds the exact d
   await client.listApprovals(undefined);
   assert.deepEqual(await client.respondApproval(key, digest, 'allow'), expired);
   assert.equal(posts, 2);
+  await client.listApprovals(undefined);
+  assert.deepEqual(await client.respondApproval(key, digest, 'allow'), { ok:false, error:'access_denied' });
+  assert.deepEqual(await client.respondApproval(otherSession, digest, 'deny'), expired);
+  assert.equal(posts, 3);
+  assert.ok((await client.listApprovals(undefined)).ok);
+  revoked = true;
+  assert.deepEqual(await client.listApprovals(undefined), { ok:false, error:'access_denied' });
+  assert.deepEqual(await client.respondApproval(otherSession, digest, 'deny'), expired);
+  assert.equal(posts, 3);
   client.close();
 });
 

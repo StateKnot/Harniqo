@@ -1237,7 +1237,10 @@ async function approveOutputs() {
       ] }
       : ({ ok: true, nextCursor: null, items: decisions.length === 0
       ? [{ ...pending, delivery: 'waiting' }]
-      : decisions.length === 1 ? [{ ...pending, id: sessionId, delivery: 'waiting' }] : [
+      : decisions.length === 1 ? [
+        { ...pending, delivery: 'accepted', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
+        { ...pending, id: sessionId, delivery: 'waiting' },
+      ] : [
         { ...pending, id: sessionId, delivery: 'received', decision: 'allow', decidedBy: member, decidedAt: new Date().toISOString() },
         { ...pending, id: priorSessionId, delivery: 'waiting', expiresAt: new Date(Date.now() - 5000).toISOString() },
       ] }),
@@ -1261,7 +1264,8 @@ async function approveOutputs() {
     throw Error('pending navigation did not focus the current approval');
   }
   click('拒绝');
-  await until('stale response refreshed', () => textIncludes('已过期或已被处理') && textIncludes('仅允许本次写入'));
+  await until('conflicting decision visible', () => textIncludes('本次提交未生效，已有决定为「允许一次」')
+    && textIncludes(member) && textIncludes('仅允许本次写入'));
   const previousInbox = root.querySelector('[aria-label="工具审批"]')!;
   click('仅允许本次写入');
   await until('approval in flight', () => textIncludes('正在提交决定') && decisions.join() === 'deny,allow');
@@ -1274,6 +1278,26 @@ async function approveOutputs() {
   await until('refreshed task list stays expanded', () => enabled('收起任务') && enabled('查看待办'));
   click('查看待办');
   await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
+  let revoked = false;
+  let finishRead!: () => void;
+  const delayedRead = new Promise<void>(resolve => { finishRead = resolve; });
+  const reload: DesktopInterface['listApprovals'] = async () => {
+    if (revoked) {
+      await delayedRead;
+      return { ok: true, nextCursor: null, items: [] };
+    }
+    return { ok: true, nextCursor: null, items: [
+      { ...pending, delivery: 'waiting' },
+      { ...pending, id: sessionId, summary:'保密附件', delivery: 'waiting' },
+    ] };
+  };
+  Object.assign(api, { listApprovals: reload, respondApproval: async () => { revoked = true; return {ok:false, error:'access_denied'}; } });
+  click('刷新审批');
+  await until('two pending writes', () => textIncludes('保密附件') && enabled('拒绝'));
+  click('拒绝');
+  await until('project access revoked', () => textIncludes('当前账号无权审批'));
+  if (textIncludes('保密附件') || textIncludes('仅允许本次写入')) throw Error('stale approval after permission loss');
+  finishRead();
   tree.unmount();
   return true;
 }

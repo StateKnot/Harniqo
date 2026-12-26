@@ -15,7 +15,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
   const [next, setNext] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [issue, setIssue] = useState(false);
-  const { notice, setNotice, sending, setSending, busy } = useProjectInteractions().approval;
+  const { notice, setNotice, sending, setSending, busy, conflict, setConflict } = useProjectInteractions().approval;
 
   useEffect(() => {
     if (sending) return;
@@ -45,24 +45,37 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
     if (busy.current || Date.parse(item.expiresAt) <= Date.now()) return;
     busy.current = true;
     setSending(true);
+    setConflict(undefined);
     setNotice('正在提交决定…');
     const response = await window.harniqo.respondApproval(item.id, item.digest, decision).catch(() => undefined);
+    const denied = !response?.ok && response?.error === 'access_denied';
+    const signedOut = !response?.ok && response?.error === 'sign_in_required';
+    if (!response?.ok && response?.error === 'approval_expired') {
+      setConflict({ id: item.id, digest: item.digest, attemptId: item.attemptId });
+    }
     setNotice(response?.ok ? '平台已接收决定。文件发布结果请查看运行产物。'
-      : response?.error === 'access_denied' ? '当前账号无权审批，已刷新权限。'
-      : response?.error === 'approval_expired' ? '请求已过期或已被处理，正在刷新。'
+      : denied ? '当前账号无权审批，已清除该项目的审批请求。'
+      : signedOut ? '登录已失效，请重新登录。'
+      : response?.error === 'approval_expired' ? '该请求已过期或已被处理，请查看最新审批记录。'
       : '未能确认提交结果，正在重新读取审批状态。');
-    setItems(previous => previous.filter(a => a.id !== item.id));
+    setItems(previous => signedOut ? [] : previous.filter(a => denied ? a.projectId !== item.projectId : a.id !== item.id));
+    if (denied || signedOut) setNext(null);
     busy.current = false;
     setSending(false);
   }
 
   if (!issue && !items.length && !notice && !waiting && !pages.cursor) return null;
   if (search && !sending) return null;
+  // Only attribute a decision to an exact request still visible to this account.
+  const resolved = conflict && items.find(a => a.id === conflict.id && a.digest === conflict.digest
+    && a.attemptId === conflict.attemptId && a.delivery !== 'waiting' && a.delivery !== 'invalidated');
   return <section className="tool-approvals" aria-label="工具审批">
     <div className="workbench-heading"><h3>工具审批</h3>
       <button type="button" disabled={sending} onClick={pages.reload}>刷新审批</button></div>
     {issue && <p role="alert">暂时无法读取工具审批，将自动重试。</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status">{resolved?.decision
+      ? '本次提交未生效，已有决定为「' + (resolved.decision === 'allow' ? '允许一次' : '拒绝') + '」。' + status[resolved.delivery] + '。'
+      : notice}</p>}
     {!issue && !items.length && waiting && <p>任务正在等待审批。此账号暂无可处理的请求，请由项目审批员或维护者处理。</p>}
     {items.map(item => {
       const seconds = Math.ceil((Date.parse(item.expiresAt) - now) / 1000);
