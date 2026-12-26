@@ -1,0 +1,25 @@
+{
+  "task": "M7-02",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "14d6ec8e11a02ff2edbcad270419aadea838a570",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-23"
+  ],
+  "environment": "macOS arm64, Python 3.12, two synthetic organizations, rollout with mocked database and status calls.",
+  "regression": "Full deployment previously ignored grading identities until rollout. Both staging paths accepted an identical issuer and audience across organizations. Eight invalid inputs reproduced.",
+  "checks": {
+    "fleet": "Initial deployment and rollout share validated workspace and grading identities. Missing, repeated, cross-role, cross-tenant, malformed and extra grading assignments fail before publication.",
+    "identity": "Shared issuers require distinct audiences during both control staging and full generation. Separate issuers can retain the same audience.",
+    "run": "9 passed, 1 skipped. Pinned Nginx image absent locally. Prior isolated nginx -t evidence retained after verification of identical generator, example and test sources plus original log digest.",
+    "prior_edge": "c29009c5289777898e4833487c7f5d45ef813241",
+    "prior_record": "m702-saas-edge-2026-12-21.json"
+  },
+  "limits": "Configuration validation only. No real OIDC tokens, live grade workers, cloud ingress, tenant isolation, load or failover exercise. SSH unavailable.",
+  "private_log_sha256": {
+    "m702-fleet-red-independent.log": "4fe106ab7656a69c16609a64d02cb5f88375185e9f5f0778bd61aa85da86f4b1",
+    "m702-fleet-final.log": "c9d2adb3354846e32a6a467c62df83fbc5162bf5429e2f543f65ca4dfede3ddb",
+    "m702-edge.log": "6f07eb06792b103bb747e6729ad95320349c3a8d4c334ff6c05273813c527feb"
+  }
+}
