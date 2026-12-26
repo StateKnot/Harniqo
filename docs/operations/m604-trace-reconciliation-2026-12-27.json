@@ -1,0 +1,46 @@
+{
+  "task": "M6-04",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "62d5645c8e1f2e24e7eb3d5bfeba7cb7843ff6df",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-18",
+    "AC-19"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, desktop main process, isolated Electron renderer, local HTTPS control plane, Harbor 0.30.0 and disposable PostgreSQL 17.11.",
+  "regression": "The reader accepted a tool completion reassigned to a different valid attempt. Check file-local links per attempt and event kind, source ownership, retained sequence and terminal state.",
+  "results": [
+    {
+      "scope": "Harbor Runner result",
+      "outputVerified": true,
+      "receipt": "ATIF-v1.8"
+    },
+    {
+      "scope": "Harbor terminal recovery",
+      "nativeAttempts": 1,
+      "reissued": 0,
+      "receipt": "confirmed"
+    },
+    {
+      "scope": "M6-04 desktop trace",
+      "recoveredReceipt": true,
+      "terminal": "cancelled",
+      "events": 4
+    }
+  ],
+  "checks": {
+    "desktop_focused": 1,
+    "https_and_monitor": 2,
+    "types": "passed",
+    "renderer": "Trial detail shows deployment, native version, input digest and the boundary between ATIF and platform events.",
+    "denial": "Cross-attempt and child/tool link reuse, missing link and conflicting terminal state rejected. Existing pruned history retained."
+  },
+  "limits": "An exploratory matrix cancelled before native start tested observer loss and the empty output digest. A separate controlled Runner result exercised output matching. No installed Linux or three live Harness baseline.",
+  "private_log_sha256": {
+    "m604-trace-red.log": "8cb745530d6c3597854cd71bed4a42fb7d35403b17f0bc79d59b4ef3d6001f0c",
+    "m604-trace-desktop.log": "df2308e11d2236464de042f79130904d931baf0f0dd5f3c846e224f5cf091b86",
+    "m604-trace-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m604-trace-https.log": "8dce79696200048c5bd9367d5196cc761c4189dc7bd61f4198d2aeaa6563dce1"
+  }
+}
