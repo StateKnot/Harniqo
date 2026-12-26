@@ -14,7 +14,7 @@ python3 -B apps/desktop/scripts/ubuntu-release.py --key "$FINGERPRINT" \\
   --email "$MAINTAINER_EMAIL" --revision "$REVISION" --output "$NEW_SNAPSHOT"
 ```
 
-`FINGERPRINT` 为获批主密钥的完整大写指纹。每次重新打包同一应用版本时递增正整数 `REVISION`，不替换同版本文件。输出目录必须尚不存在，父目录由构建账号独占。保存命令末行的安装包摘要、来源提交和 InRelease 摘要。构建会重新执行 Electron 编译与打包，生成根用户所有的 deb、桌面入口和仅匹配系统安装路径的 AppArmor 用户命名空间配置。禁止将安装路径授予普通用户写权限或以关闭沙箱应对启动失败。
+`FINGERPRINT` 为获批主密钥的完整大写指纹。每次重新打包同一应用版本时递增正整数 `REVISION`，不替换同版本文件。输出目录必须尚不存在，父目录由构建账号独占。保存命令末行的完整 JSON 回执。签名前脚本会解开 deb，复核 app.asar 及[四份分发材料](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)，将这些材料原样写入快照根目录。构建会重新执行 Electron 编译与打包，生成根用户所有的 deb、桌面入口和仅匹配系统安装路径的 AppArmor 用户命名空间配置。禁止将安装路径授予普通用户写权限或以关闭沙箱应对启动失败。
 
 开发检查用 `bash apps/desktop/scripts/test-ubuntu-release.sh`。它生成一次性密钥和独立 APT 状态，检查包内容、验签和篡改拒绝，退出时删除临时材料。请勿发布测试包或信任测试密钥。
 

@@ -8,6 +8,7 @@ import { arch as nativeArch } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { stageInventory, verifyInventory } from './distribution.mjs';
 
 const desktop = path.resolve(import.meta.dirname, '..');
 const artifacts = path.join(desktop, 'artifacts');
@@ -113,6 +114,7 @@ async function release(stage, signing) {
   assert.equal(verified.publisher, signing.publisher);
   assert.equal(verified.packageVersion, version);
   assert.equal(verified.asarSha256, asarHash);
+  const inventory = await verifyInventory(path.join(stage,'unpacked/resources'),info);
   assert.equal(verified.sha256, await sha256(pkg));
   clean();
   const result = { ...info, platform: 'win32', arch: 'x64', packageName, ...verified };
@@ -121,6 +123,7 @@ async function release(stage, signing) {
   assert.equal(verified.timestampVerified, true);
   const ready = path.join(stage, 'verified');
   await mkdir(ready);
+  await stageInventory(ready,inventory);
   await rename(pkg, path.join(ready, file));
   await writeFile(path.join(ready, 'receipt.json'), JSON.stringify({ ...result, file }, null, 2) + '\n');
   const out = path.join(artifacts, 'windows', info.version);

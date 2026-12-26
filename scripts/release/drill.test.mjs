@@ -14,13 +14,22 @@ const source='a'.repeat(40);
 const version='1.0.0';
 const approval={source,version,channel:'preview'};
 const common={appId:'org.harniqo.desktop',appName:'Harniqo',version,sourceCommit:source,sourceDirty:false,
-  sha256:hash('package'),sourceInputHash:hash('inputs'),noticeSha256:hash('notice'),sbomSha256:hash('sbom')};
+  sha256:hash('package'),sourceInputHash:hash('inputs'),noticeSha256:hash('notice')};
+
+async function materials(dir,target) {
+  const sbom=JSON.stringify({components:[{name:'electron',properties:[
+    {name:'harniqo:target',value:target},
+    {name:'harniqo:license-sha256',value:hash('license')},
+    {name:'harniqo:chromium-notice-sha256',value:hash('chromium')}
+  ]}]});
+  for (const [name,text] of Object.entries({'sbom.cdx.json':sbom,'NOTICE.txt':'notice',LICENSE:'license','LICENSES.chromium.html':'chromium'}))
+    await writeFile(join(dir,name),text);
+  return hash(sbom);
+}
 
 async function folder(t) {
   const dir=await mkdtemp(join(tmpdir(),'harniqo-release-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  await writeFile(join(dir,'NOTICE.txt'),'notice');
-  await writeFile(join(dir,'sbom.cdx.json'),'sbom');
   return dir;
 }
 
@@ -29,12 +38,13 @@ test('a read-back feed must match the approved receipt, channel, sequence, insta
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const updatePolicy={origin:'https://example.invalid',channel:'preview',
     publicKey:publicKey.export({format:'der',type:'spki'}).toString('base64')};
-  const receipt={...common,platform:'darwin',arch:'arm64',packageFormat:'pkg',updatePolicy,
+  const payload=join(dir,common.sha256);
+  await mkdir(payload);
+  const receipt={...common,sbomSha256:await materials(payload,'darwin-arm64'),platform:'darwin',arch:'arm64',packageFormat:'pkg',updatePolicy,
     appSubmission:randomUUID(),installerSubmission:randomUUID(),asarHash:hash('archive'),
     file:format.installerName('darwin','arm64',version)};
   const text=JSON.stringify(receipt);
   await writeFile(join(dir,'receipt.json'),text);
-  await mkdir(join(dir,receipt.sha256));
   const installer=join(dir,receipt.sha256,receipt.file);
   await writeFile(installer,'package');
   const manifest=async (sequence,key=privateKey)=>{
@@ -56,13 +66,16 @@ test('a read-back feed must match the approved receipt, channel, sequence, insta
   await writeFile(installer,'changed');
   await assert.rejects(run());
   await writeFile(installer,'package');
-  await writeFile(join(dir,'NOTICE.txt'),'changed');
+  await writeFile(join(payload,'LICENSES.chromium.html'),'substitute');
+  await assert.rejects(run(),/Distribution material changed/);
+  await writeFile(join(payload,'LICENSES.chromium.html'),'chromium');
+  await writeFile(join(payload,'NOTICE.txt'),'changed');
   await assert.rejects(run());
 });
 
 test('Ubuntu requires an exact signed snapshot receipt and a newer packaging revision',async t=>{
   const dir=await folder(t);
-  const receipt={...common,platform:'linux',arch:'x64',commit:source,packageFormat:'deb',asarSha256:hash('asar'),
+  const receipt={...common,sbomSha256:await materials(dir,'linux-x64'),platform:'linux',arch:'x64',commit:source,packageFormat:'deb',asarSha256:hash('asar'),
     package:'harniqo-desktop_1.0.0-4_amd64.deb',inReleaseSha256:hash('signed snapshot'),fingerprint:'A'.repeat(40)};
   const text=JSON.stringify(receipt);
   await writeFile(join(dir,'receipt.json'),text);
@@ -129,8 +142,6 @@ test('the CLI binds four desktop targets and three bundle kinds, without grantin
     const [platform,arch]=target.split('-');
     const path=join(dir,target);
     await mkdir(path);
-    await writeFile(join(path,'NOTICE.txt'),'notice');
-    await writeFile(join(path,'sbom.cdx.json'),'sbom');
     const receipt={...common,platform,arch,sha256:hash(target),asarSha256:hash('asar')};
     if (platform==='linux') {
       Object.assign(receipt,{commit:source,packageFormat:'deb',package:'harniqo-desktop_1.0.0-1_amd64.deb',
@@ -149,6 +160,7 @@ test('the CLI binds four desktop targets and three bundle kinds, without grantin
       await writeFile(join(path,'manifest.json'),JSON.stringify({
         payload:bytes.toString('base64'),signature:sign(null,bytes,privateKey).toString('base64')}));
     }
+    receipt.sbomSha256=await materials(platform==='linux'?path:join(path,receipt.sha256),target);
     const text=JSON.stringify(receipt);
     await writeFile(join(path,'receipt.json'),text);
     plan.desktop[target]={receipt_sha256:hash(text),previous_sequence:0};

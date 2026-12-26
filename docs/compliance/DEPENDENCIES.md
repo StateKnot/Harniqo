@@ -41,6 +41,10 @@ M6-04 于 2026-12-21 核对以下 PyPI wheel 的 METADATA 与许可文件。两�
 
 2026-12-26 核对[三端四份内部归档](../operations/m804-native-archives-2026-12-26.json)。Linux x64、Windows x64、macOS x64 和 arm64 使用同一组 142 个构建输入。各包包含 11 个 JavaScript 组件和 Electron 45.2.1 的清单记录。Windows 的 Chromium 声明较其余三包多出 Windows WebAuthn API 头文件与 Multimedia Redirection API 两个标题。发布时保留各架构实际归档的原文，核对其独立摘要。
 
+桌面发行目录包含四份材料。受信回执直接绑定 `NOTICE.txt` 和 `sbom.cdx.json`。清单中 Electron 组件的 `harniqo:license-sha256`、`harniqo:chromium-notice-sha256` 分别绑定 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`。Harniqo 自身的 MIT 正文保留在 NOTICE 和应用内。构建时使用上述四份归档已核对的摘要。调整 Electron 版本或增加平台须先重新核对对应原生归档，并更新生成器中的摘要。不得在更新渠道补用其他平台的文件或改写换行。
+
+原生打包、安装包解包与安装版检查核对实际放置的文件。macOS 从 `Contents/Resources/Electron-*` 取得两份原文，Windows 和 Ubuntu 从应用根目录取得。更新签名和发布回读使用与安装包相邻的四份材料。旧清单没有这两个原生声明摘要，需要从已复核输入重新构建。
+
 ## 1. 当前自有交付与第三方材料
 
 | 内容 | 当前来源与处理 | 后续准入要求 |

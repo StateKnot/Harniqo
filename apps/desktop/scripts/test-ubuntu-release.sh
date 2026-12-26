@@ -25,6 +25,12 @@ sh -n control/postinst
 sh -n control/postrm
 test -x extracted/opt/harniqo-desktop/Harniqo
 test -s extracted/opt/harniqo-desktop/resources/app.asar
+for name in LICENSE LICENSES.chromium.html; do
+    cmp "$repo/$name" "extracted/opt/harniqo-desktop/$name"
+done
+for name in NOTICE.txt sbom.cdx.json; do
+    cmp "$repo/$name" "extracted/opt/harniqo-desktop/resources/$name"
+done
 test -z "$(find extracted -perm /6000 -print)"
 desktop-file-validate extracted/usr/share/applications/org.harniqo.desktop.desktop
 echo "deb payload, launcher and maintainer scripts checked"

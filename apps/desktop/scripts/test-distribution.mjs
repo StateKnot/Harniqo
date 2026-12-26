@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { desktopInventory, includedPackages, notices, registryHashes, verifyInventory, writeInventory } from './distribution.mjs';
+import { desktopInventory, includedPackages, notices, registryHashes, stageInventory, verifyInventory, writeInventory } from './distribution.mjs';
 
 const directory = path.resolve(import.meta.dirname,'..');
 const info = {appId:'org.harniqo.desktop',appName:'Harniqo',version:'0.1.0',sourceCommit:'a'.repeat(40),
@@ -47,9 +47,31 @@ test('retain separate copyright and notice files, refuse missing or empty licens
 });
 
 test('inventory deduplicates across outputs, binds platform and refuses stale installed files',async t=>{
-  const folder=await temp(t);
+  const root=await temp(t);
+  const folder=path.join(root,'resources');
+  await mkdir(folder);
   const hashes=await writeInventory(folder,builds,info,version);
-  await verifyInventory(folder,hashes);
+  const native = name => process.platform==='darwin' ? path.join(folder,'Electron-'+name) : path.join(root,name);
+  for (const name of ['LICENSE','LICENSES.chromium.html']) {
+    const bytes=await readFile(path.join(directory,'node_modules/electron/dist',name));
+    await writeFile(native(name),bytes);
+  }
+  const material=await verifyInventory(folder,hashes);
+  const flat=await temp(t);
+  await stageInventory(flat,material);
+  const receipt={...hashes,platform:process.platform,arch:process.arch};
+  await verifyInventory(flat,receipt,'flat');
+  await assert.rejects(verifyInventory(flat,{...receipt,arch:'other'},'flat'),/Wrong native distribution target/);
+  await assert.rejects(stageInventory(flat,material),{code:'EEXIST'});
+  for (const name of ['LICENSE','LICENSES.chromium.html']) {
+    const file=native(name);
+    const bytes=await readFile(file);
+    await writeFile(file,Buffer.alloc(bytes.length,65));
+    await assert.rejects(verifyInventory(folder,hashes),/Distribution material changed/);
+    await rm(file);
+    await assert.rejects(verifyInventory(folder,hashes),{code:'ENOENT'});
+    await writeFile(file,bytes);
+  }
   const {sbom,notice}=await desktopInventory(builds,info,version);
   assert.equal(await readFile(path.join(folder,'sbom.cdx.json'),'utf8'),sbom);
   assert.ok(!sbom.includes(directory) && !notice.includes(directory));

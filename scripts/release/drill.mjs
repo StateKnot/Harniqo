@@ -28,7 +28,7 @@ export async function checkDesktop(dir,target,plan,pin) {
   const identity=releaseIdentity(receipt,platform,arch);
   assert.equal(identity.sourceCommit,plan.source);
   assert.equal(identity.version,plan.version);
-  await verifyInventory(dir,identity);
+  await verifyInventory(platform==='linux' ? dir : join(dir,receipt.sha256),identity,'flat');
   const result={receipt_sha256:pin.receipt_sha256,installer_sha256:receipt.sha256,
     sbom_sha256:identity.sbomSha256,notice_sha256:identity.noticeSha256};
   assert.ok(Number.isSafeInteger(pin.previous_sequence) && pin.previous_sequence>=0);

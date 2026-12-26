@@ -228,21 +228,38 @@ for (const platform of ['darwin','win32']) test('release CLI to desktop for ' + 
   const config = path.join(root,'config.json'), key = path.join(root,'key.pem');
   const receiptPath = path.join(root,'receipt.json'), output = path.join(root,'out');
   const team = 'ABCDEFGHIJ', cert = 'A'.repeat(64);
-  const receipt = {...host.runtime, sbomSha256:'d'.repeat(64), noticeSha256:'e'.repeat(64), updatePolicy:policy, ...release, file:filename, team, appSubmission:randomUUID(),
+  const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
+  const sbom=JSON.stringify({components:[{name:'electron',properties:[
+    {name:'harniqo:target',value:platform+'-'+host.runtime.arch},
+    {name:'harniqo:license-sha256',value:hash('license')},
+    {name:'harniqo:chromium-notice-sha256',value:hash('chromium')},
+  ]}]});
+  await writeFile(path.join(root,'sbom.cdx.json'),sbom);
+  await writeFile(path.join(root,'NOTICE.txt'),'notice');
+  await writeFile(path.join(root,'LICENSE'),'license');
+  await writeFile(path.join(root,'LICENSES.chromium.html'),'wrong');
+  const receipt = {...host.runtime, sbomSha256:hash(sbom), noticeSha256:hash('notice'), updatePolicy:policy, ...release, file:filename, team, appSubmission:randomUUID(),
     installerSubmission:randomUUID(), packageName:'StateKnot.Harniqo', packageVersion:release.version+'.0',
     checkOnly:false, timestampVerified:true, signerSha256:cert};
   await writeFile(config,JSON.stringify(policy));
   await writeFile(key,privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
   await writeFile(path.join(root,filename),binary);
-  const publish = () => spawnSync(process.execPath,['scripts/sign-update.mjs',receiptPath,'7',output],
+  const publish = (dir=output) => spawnSync(process.execPath,['scripts/sign-update.mjs',receiptPath,'7',dir],
     {env:{...process.env,HARNIQO_UPDATE_CONFIG:config,HARNIQO_UPDATE_KEY:key,HARNIQO_UPDATE_SIGNER:platform==='darwin'?team:cert}});
   await writeFile(receiptPath,JSON.stringify({...receipt, team:'0000000000', checkOnly:true}));
   assert.equal(publish().status,1);
   await writeFile(receiptPath,JSON.stringify({...receipt,sbomSha256:undefined}));
   assert.equal(publish().status,1);
   await writeFile(receiptPath,JSON.stringify(receipt));
+  const refused = path.join(root,'refused');
+  assert.equal(publish(refused).status,1);
+  await assert.rejects(readFile(path.join(refused,'manifest.json')),{code:'ENOENT'});
+  await writeFile(path.join(root,'LICENSES.chromium.html'),'chromium');
   const result = publish();
   assert.equal(result.status,0,result.stderr.toString());
+  for (const name of ['sbom.cdx.json','NOTICE.txt','LICENSE','LICENSES.chromium.html']) {
+    assert.deepEqual(await readFile(path.join(output,release.sha256,name)),await readFile(path.join(root,name)));
+  }
   state.manifest = await readFile(path.join(output,'manifest.json'),'utf8');
   state.bytes = await readFile(path.join(output,release.sha256,filename),'utf8');
   assert.equal(await check(),'opened');

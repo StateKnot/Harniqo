@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, readFile, writeFile, mkdir, copyFile, constants } from 'node:fs/promises';
 import path from 'node:path';
 import format from '../src/main/update-format.js';
+import { stageInventory, verifyInventory } from './distribution.mjs';
 
 // Only consume receipts transported directly from the trusted native signing jobs.
 async function publish(receiptPath, sequence, output) {
@@ -37,6 +38,7 @@ async function publish(receiptPath, sequence, output) {
     assert.equal(receipt.signerSha256, process.env.HARNIQO_UPDATE_SIGNER);
   }
 
+  const inventory = await verifyInventory(path.dirname(receiptPath),receipt,'flat');
   const keyPath = process.env.HARNIQO_UPDATE_KEY;
   const permissions = await lstat(keyPath);
   assert.ok(permissions.isFile() && permissions.uid === process.getuid() && !(permissions.mode & 0o077));
@@ -47,6 +49,7 @@ async function publish(receiptPath, sequence, output) {
   assert.ok(stat.isFile() && stat.size > 0 && stat.size <= format.maxBytes);
   await mkdir(output);
   await mkdir(path.join(output, sha256));
+  await stageInventory(path.join(output,sha256),inventory);
   const destination = path.join(output, sha256, file);
   await copyFile(source, destination, constants.COPYFILE_EXCL);
   const hash = createHash('sha256');
@@ -67,6 +70,6 @@ try {
   assert.equal(process.argv.length, 5);
   await publish(process.argv[2], Number(process.argv[3]), process.argv[4]);
 } catch {
-  console.error('Update signing failed. Check the trusted receipt, installer, channel, sequence, signing identity, key permissions and new output directory.');
+  console.error('Update signing failed. Check the trusted receipt, distribution materials, installer, channel, sequence, signing identity, key permissions and new output directory.');
   process.exitCode = 1;
 }

@@ -124,6 +124,11 @@ Description: Desktop client for managing Harniqo agent deployments
     deb = repo/f'{NAME}_{version}_amd64.deb'
     subprocess.run(['dpkg-deb','--root-owner-group','-Zxz','-z3','--threads-max=2','--build',root,deb],check=True)
     check(command('dpkg-deb','--field',deb,'Version')==version,'package version mismatch')
+    unpacked = root.parent/'expanded'
+    command('dpkg-deb','--extract',deb,unpacked)
+    resources = unpacked/'opt'/NAME/'resources'
+    check(sha(resources/'app.asar') == sha(bundle/'resources/app.asar'), 'application payload changed')
+    command('node','scripts/distribution.mjs',resources,APP/'artifacts/package.json',repo)
     return deb
 
 

@@ -115,12 +115,23 @@ export async function desktopInventory(outputs,info,electronVersion) {
   assert.equal(require('electron/package.json').version,electronVersion);
   const checksum = require('electron/checksums.json')[zip];
   assert.match(checksum,/^[a-f0-9]{64}$/);
+  // Reviewed against all four native archives in m804-native-archives-2026-12-26.
+  // Windows ships additional Chromium notices. Keep exact bytes including line endings.
+  assert.ok(electronVersion==='45.2.1' && ['darwin-arm64','darwin-x64','linux-x64','win32-x64'].includes(target),
+    'Review native license files before changing Electron or adding a target');
+  const nativeProperties = properties({
+    target,
+    'license-sha256':'5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d',
+    'chromium-notice-sha256':process.platform==='win32'
+      ? '7dac8267ac6da8d959cfe88f5f055b18a397f10230380b5329125e167bf5639b'
+      : '214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741',
+  });
   const ref = 'electron-'+target;
   const nativeNotices = process.platform==='darwin' ? 'Contents/Resources/Electron-' : '';
   notice += '\n===== Electron '+electronVersion+' and bundled Chromium components =====\n'
     +'See '+nativeNotices+'LICENSE and '+nativeNotices+'LICENSES.chromium.html in the installed distribution.\n';
   dependencies.push({type:'framework','bom-ref':ref,name:'electron',version:electronVersion,
-    licenses:[{license:{id:'MIT'}}],properties:properties({target}),
+    licenses:[{license:{id:'MIT'}}],properties:nativeProperties,
     externalReferences:[distribution('https://github.com/electron/electron/releases/download/v'+electronVersion+'/'+zip,'SHA-256',checksum)]});
   const app = {type:'application','bom-ref':info.appId,name:info.appName,version:info.version,licenses:[{license:{id:'MIT'}}],
     properties:properties({target,commit:info.sourceCommit,dirty:String(info.sourceDirty),'source-input-sha256':info.sourceInputHash,
@@ -139,10 +150,57 @@ export async function writeInventory(output,outputs,info,electronVersion) {
   return {noticeSha256:sha256(notice),sbomSha256:sha256(sbom)};
 }
 
-export async function verifyInventory(directory,info) {
+async function checkedFile(file,expected) {
+  assert.ok((await lstat(file)).isFile());
+  const bytes = await readFile(file);
+  assert.equal(sha256(bytes),expected,'Distribution material changed: '+path.basename(file));
+  return bytes;
+}
+
+// Before packaging only the generated documents exist.
+export async function verifyDocuments(directory,info) {
+  const files = {};
   for (const [name,key] of Object.entries(documents)) {
-    const file = path.join(directory,name);
-    assert.ok((await lstat(file)).isFile());
-    assert.equal(sha256(await readFile(file)),info[key],'Distribution material changed: '+name);
+    files[name] = await checkedFile(path.join(directory,name),info[key]);
   }
+  return files;
+}
+
+export async function verifyInventory(directory,info,layout='native') {
+  const files = await verifyDocuments(directory,info);
+  const {components} = JSON.parse(files['sbom.cdx.json']);
+  const matches = components.filter(c=>c.name==='electron');
+  assert.equal(matches.length,1,'Expected one Electron component');
+  const value = name => {
+    const entries = matches[0].properties.filter(p=>p.name==='harniqo:'+name);
+    assert.equal(entries.length,1,'Expected one Electron property: '+name);
+    return entries[0].value;
+  };
+  const flat = layout==='flat';
+  assert.ok(flat || layout==='native');
+  const platform = flat ? info.platform : process.platform;
+  const arch = flat ? info.arch : process.arch;
+  assert.equal(value('target'),platform+'-'+arch,'Wrong native distribution target');
+  const mac = !flat && platform==='darwin';
+  const file = name => mac ? path.join(directory,'Electron-'+name)
+    : path.join(directory,flat ? '.' : '..',name);
+  files.LICENSE = await checkedFile(file('LICENSE'),value('license-sha256'));
+  files['LICENSES.chromium.html'] = await checkedFile(file('LICENSES.chromium.html'),value('chromium-notice-sha256'));
+  return files;
+}
+
+// Write only the bytes verified above, without re-opening the inputs.
+export async function stageInventory(directory,files) {
+  for (const name of [...Object.keys(documents),'LICENSE','LICENSES.chromium.html']) {
+    await writeFile(path.join(directory,name),files[name],{flag:'wx'});
+  }
+}
+
+// Called by the Ubuntu release job on the expanded deb before signing.
+if (import.meta.main) {
+  assert.equal(process.platform,'linux');
+  assert.equal(process.argv.length,5);
+  const [resources,manifest,repository] = process.argv.slice(2);
+  const info = JSON.parse(await readFile(manifest,'utf8'));
+  await stageInventory(repository,await verifyInventory(resources,info));
 }

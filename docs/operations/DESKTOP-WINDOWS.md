@@ -28,7 +28,7 @@ node apps/desktop/scripts/windows-release.mjs --certificate $CertificateSha256 -
 
 [打包入口](../../apps/desktop/scripts/windows-release.mjs)在独立目录重新编译并检查应用内构建信息。[Windows 脚本](../../apps/desktop/scripts/windows-msix.ps1)先核对 PE 架构和产品版本，再签名可执行文件，用 [MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) 生成 MSIX 并签名安装包。按 [SignTool 签名要求](https://learn.microsoft.com/en-us/windows/msix/package/sign-app-package-using-signtool)使用 SHA-256，证书库选择器只用于定位已核准的证书。正式包必须验证信任链、时间戳、发布者及证书指纹。解包复查程序、清单和所有打包输入文件，逐一核对字节摘要。
 
-通过后在 `apps/desktop/artifacts/windows/<版本>/x64/` 输出 MSIX 和 `receipt.json`。原始回执留在受限发行目录。签名失败、清单不一致或解包后内容变化时停止发布。不要重新签名来源不明的临时产物。
+通过后在 `apps/desktop/artifacts/windows/<版本>/x64/` 输出 MSIX、`receipt.json` 和解包核对后的[四份分发材料](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)。原始回执留在受限发行目录。签名失败、清单不一致或解包后内容变化时停止发布。不要重新签名来源不明的临时产物。
 
 ## 安装、升级与卸载验收
 

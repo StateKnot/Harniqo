@@ -37,7 +37,7 @@
 }
 ~~~
 
-目录根放 `plan.json` 和 `Harniqo-<提交>.tar.gz`。每个平台用表中的键名作子目录，放可信 `receipt.json`、回读的 `NOTICE.txt` 与 `sbom.cdx.json`。macOS 和 Windows 另放回读的 `manifest.json` 及其对应的 `<安装包摘要>/<原文件名>`。Ubuntu 另放 `InRelease` 和 deb，回执使用构建命令末行原始 JSON。三个服务包各在同名子目录保存完整离线包，附加记录须在包外。
+目录根放 `plan.json` 和 `Harniqo-<提交>.tar.gz`。每个平台用表中的键名作子目录，放可信 `receipt.json`。macOS 和 Windows 另放回读的 `manifest.json` 及其对应的 `<安装包摘要>/<原文件名>`。Ubuntu 另放 `InRelease` 和 deb，回执使用构建命令末行原始 JSON。在各安装包所在目录保留从同一渠道回读的 `NOTICE.txt`、`sbom.cdx.json`、`LICENSE` 和 `LICENSES.chromium.html`。此处 `LICENSE` 是 Electron 的原文，保留各平台原始换行。三个服务包各在同名子目录保存完整离线包，附加记录须在包外。
 
 在可信检出根目录使用 Node 24.22.1 和 Python 3.12 运行。输出保存到新文件。退出码非零时保留失败现场，按目标重新拉取、修正来源后改用新目录复验。
 

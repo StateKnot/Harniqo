@@ -29,7 +29,7 @@ node apps/desktop/scripts/macos-release.mjs --team "$TEAM_ID" --profile "$NOTARY
 1. [发行脚本](../../apps/desktop/scripts/macos-release.mjs)拒绝 Rosetta、错误系统组合、缺失或歧义身份和脏工作区。核对嵌入的来源信息，随应用携带 Electron 与 Chromium 许可。应用签名要求 Hardened Runtime、时间戳、指定团队及应用身份。
 2. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)先提交应用 ZIP，收到 Accepted 后将票据附加到应用并通过 Gatekeeper 评估。随后构建并签名独立 pkg，再次公证、附票与核验。失败或超时后先用同一钥匙串配置查询原提交状态和日志，禁止把未确认的包投放更新渠道。
 3. 安装目标固定为系统卷的 `/Applications/Harniqo.app`。安装器要求关闭 Harniqo，禁止根据已有内部包重定位，按整包升级。展开最终 pkg 再次验证签名、安装脚本、内层应用票据与内容。每次发布须使用递增的三段数字版本。
-4. 只有校验通过才将 pkg 和 `receipt.json` 放入 `apps/desktop/artifacts/macos/<版本>/<Node 架构>/`。回执记录两个公证提交标识、团队、源码和安装包摘要，按受控发行证据保管。它不能直接用作签名更新清单。没有发布审批时不得上传到公共分发渠道。
+4. 只有校验通过才将 pkg、`receipt.json` 和解包核对后的[四份分发材料](../compliance/DEPENDENCIES.md#m8-04-桌面发行材料)放入 `apps/desktop/artifacts/macos/<版本>/<Node 架构>/`。回执记录两个公证提交标识、团队、源码和安装包摘要，按受控发行证据保管。它不能直接用作签名更新清单。没有发布审批时不得上传到公共分发渠道。
 
 ## 集中验收
 

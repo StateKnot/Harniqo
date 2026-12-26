@@ -1,4 +1,4 @@
-import { verifyInventory } from './distribution.mjs';
+import { stageInventory, verifyInventory } from './distribution.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -156,8 +156,8 @@ async function verifyPayload(stage, pkg, cpu, version, signing, asarHash, build)
   const app = path.join(component, 'Payload/Harniqo.app');
   verifyApp(app, cpu, version, signing);
   if (signing) assess(app, 'execute');
-  await verifyInventory(path.join(app,'Contents/Resources'), build);
   assert.equal(await digest(path.join(app, 'Contents/Resources/app.asar')), asarHash);
+  return verifyInventory(path.join(app,'Contents/Resources'), build);
 }
 
 async function build(stage, signing, cpu) {
@@ -207,7 +207,7 @@ async function build(stage, signing, cpu) {
   }
   const pkg = await installer(stage, cpu, info.version, signing);
   if (signing) installerSubmission = notarize(pkg, pkg, signing.profile);
-  await verifyPayload(stage, pkg, cpu, info.version, signing, asarHash, info);
+  const inventory = await verifyPayload(stage, pkg, cpu, info.version, signing, asarHash, info);
   if (!signing) return { checkOnly: true, notarized: false, cpu, asarHash, ...info };
   clean();
   assert.equal(run('/usr/bin/git', ['rev-parse', 'HEAD']), commit);
@@ -215,6 +215,7 @@ async function build(stage, signing, cpu) {
     appSubmission, installerSubmission, file: path.basename(pkg), sha256: await digest(pkg) };
   const result = path.join(stage, 'verified');
   await mkdir(result);
+  await stageInventory(result,inventory);
   await rename(pkg, path.join(result, receipt.file));
   await writeFile(path.join(result, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
   const output = path.join(artifacts, 'macos', info.version);

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
-import { documents, verifyInventory } from './distribution.mjs';
+import { documents, verifyDocuments, verifyInventory } from './distribution.mjs';
 import { buildPaths } from './build-paths.mjs';
 
 const require = createRequire(import.meta.url);
@@ -26,7 +26,7 @@ await mkdir(stage, { recursive: true });
 await cp(dist, path.join(stage, 'dist'), { recursive: true });
 await cp(path.resolve(directory, '../../LICENSE'), path.join(stage, 'LICENSE'));
 await writeFile(path.join(stage, 'package.json'), JSON.stringify({ name: pkg.name, productName: build.appName, version: pkg.version, description: pkg.description, author: pkg.author, license: pkg.license, type: 'commonjs', main: pkg.main }, null, 2) + '\n');
-await verifyInventory(dist,build);
+await verifyDocuments(dist,build);
 await cp(path.join(dist,'NOTICE.txt'),path.join(stage,'THIRD-PARTY-LICENSES.txt'));
 const bundles = await packager({
   dir: stage, out: path.join(artifacts, 'native'), name: 'Harniqo',
@@ -43,12 +43,12 @@ const bundleDirectory = path.resolve(bundles[0]);
 const appPath = process.platform === 'darwin' ? path.join(bundleDirectory, 'Harniqo.app') : bundleDirectory;
 const executablePath = process.platform === 'darwin' ? path.join(appPath, 'Contents/MacOS/Harniqo') : path.join(appPath, process.platform === 'win32' ? 'Harniqo.exe' : 'Harniqo');
 const resources = path.join(appPath,process.platform==='darwin' ? 'Contents/Resources' : 'resources');
-await verifyInventory(resources,build);
-for (const notice of ['LICENSE','LICENSES.chromium.html']) {
-  const source = path.join(bundleDirectory,notice);
-  if (!(await readFile(source)).length) throw new Error('Missing Electron notice: '+notice);
-  if (process.platform==='darwin') await cp(source,path.join(resources,'Electron-'+notice));
+if (process.platform==='darwin') {
+  for (const notice of ['LICENSE','LICENSES.chromium.html']) {
+    await cp(path.join(bundleDirectory,notice),path.join(resources,'Electron-'+notice));
+  }
 }
+await verifyInventory(resources,build);
 const manifest = { schemaVersion: 1, platform: process.platform, arch: process.arch, appPath, executablePath, bundleDirectory, signed: false, sourceSha: build.sourceCommit, ...build };
 await writeFile(path.join(artifacts, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
 await rm(stage, { recursive: true, force: true });
