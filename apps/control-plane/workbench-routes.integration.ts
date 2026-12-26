@@ -703,6 +703,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
     async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+      {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
       {experiment:{project:string;id:string;runId:string;attemptId:string;output:string;trace:string}} |
       {comparisonRerun:{id:string;expectedId:string|null}} |
@@ -714,8 +715,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
       child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
+        || ('datasetCheck' in phase && phase.datasetCheck.reader)
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
-        : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
+        : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase || 'datasetCheck' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
       const [code] = await once(child, 'close');
       assert.equal(code, 0, 'desktop receipt process failed');
@@ -1786,6 +1788,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string)=>
           desktopPhase({experiment:{project,id,runId,attemptId,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
           desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
+          desktopDataset:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>
+            desktopPhase({datasetCheck:{project,v1,v2,judged,reader}}),
           desktopComparisonRerun:(id:string,expectedId:string|null)=>desktopPhase({comparisonRerun:{id,expectedId}}),
           desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),

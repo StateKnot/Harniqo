@@ -102,7 +102,9 @@ export async function verifyDatasets(env:DedicatedEnvironment,project:string) {
   const judgeDetail=await read<DatasetDetail>(http(path+'/'+published.id,bearer));
   assert.deepEqual(judgeDetail.tasks?.map(t=>t.judge),[judge,judge]);
   assert.doesNotMatch(JSON.stringify(judgeDetail),/"expected"/);
+  await env.desktopDataset?.(project,v1.id,v2.id,published.id,false);
   return async()=>{
+    await env.desktopDataset?.(project,v1.id,v2.id,published.id,true);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+published.id,other))),/rubric|expected|profile_id/);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+frozen.id,other))),/"checks"|"expected"|"base64"/);
     assert.doesNotMatch(JSON.stringify(await read<DatasetDetail>(http(path+'/'+python.id,other))),/"cases"|"expected"|"stdin"/);

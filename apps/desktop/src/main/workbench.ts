@@ -95,6 +95,11 @@ export function httpsApiOrigin(input: unknown): string | undefined {
   return url?.protocol === 'https:' && url.hostname && url.pathname === '/' ? url.origin : undefined;
 }
 
+// Match the control plane's manifestHash: sort object keys, keep array order.
+const manifestHash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,(_,v:unknown)=>
+  v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest('hex');
+
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new WorkbenchError('invalid_workbench_response');
@@ -2495,8 +2500,7 @@ export class DesktopWorkbench {
           if(!validTrialReviewPage(reviews)||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
           const {evidence:e,evidence_sha256:digest,records,revision,next_before}=reviews;
           const latest=before===null?revision:before-1;
-          const hash=createHash('sha256').update(JSON.stringify(e,(_,v:unknown)=>v && typeof v==='object' && !Array.isArray(v)
-            ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest('hex');
+          const hash=manifestHash(e);
           if(e.experiment_id!==request.id||e.sha256!==plan.sha256||e.ordinal!==ordinal||e.agent_attempt_id!==trial.attempt_id
             ||e.run_id!==trial.run_id||!isDeepStrictEqual(e.verification,trial.verification)||!isDeepStrictEqual(e.judge,trial.judge)
             ||createHash('sha256').update(e.output).digest('hex')!==e.output_sha256||hash!==digest||latest>revision
@@ -2724,9 +2728,15 @@ export class DesktopWorkbench {
       if(request.action==='read') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const detail=await this.request(path+'/'+request.id,200);
-        if(!validDatasetDetail(detail)||!scoped(detail.version)||detail.version.id!==request.id
-          || (detail.tasks && (detail.tasks.length!==detail.version.task_count ||
-            (!scope.can_publish && (detail.version.confidential||detail.tasks.some(task=>task.judge)))))) throw bad();
+        if(this.evaluationScopes.get(scope.project_id)!==scope || !validDatasetDetail(detail)
+          || !scoped(detail.version)||detail.version.id!==request.id) throw bad();
+        const {tasks,version}=detail;
+        if(!scope.can_publish && version.confidential) {
+          if(tasks!==null) throw bad();
+        } else if(!tasks || tasks.length!==version.task_count || new Set(tasks.map(t=>t.id)).size!==tasks.length
+          || tasks.some(t=>t.input_sha256!==manifestHash([t.prompt,t.files])
+            || (t.judge ? !scope.can_publish || t.judge_sha256!==manifestHash([t.success_condition,t.judge])
+              : scope.can_publish && !!t.judge_sha256))) throw bad();
         return {detail};
       }
       if(!scope.can_publish) throw new WorkbenchError('access_denied');
@@ -2737,16 +2747,24 @@ export class DesktopWorkbench {
         if(typeof request.json!=='string'||Buffer.byteLength(request.json)>1048576) throw invalid();
         let dataset:unknown;
         try {dataset=JSON.parse(request.json);} catch {throw invalid();}
-        if(!validDatasetImport(dataset)) throw invalid();
+        if(!validDatasetImport(dataset) || new Set(dataset.tasks.map(t=>t.id)).size!==dataset.tasks.length) throw invalid();
+        for(const task of dataset.tasks) for(const file of task.files) {
+          const bytes=Buffer.from(file.base64,'base64');
+          if(bytes.length!==file.size_bytes || bytes.toString('base64')!==file.base64
+            || createHash('sha256').update(bytes).digest('hex')!==file.sha256) throw invalid();
+        }
         const preview=await post('/preview',dataset,randomUUID());
-        if(!validDatasetPreview(preview)||!scoped(preview)||preview.name!==dataset.name
+        if(!validDatasetPreview(preview)||!scoped(preview)||preview.name!==dataset.name||preview.sha256!==manifestHash(dataset)
           || preview.license!==dataset.license || preview.confidential!==dataset.confidential
           || preview.task_count!==dataset.tasks.length || preview.tasks.length!==dataset.tasks.length) throw bad();
         for(const [i,task] of dataset.tasks.entries()) {
           const {verifier,judge,files,...rest}=task;
-          const {input_sha256:_,verifier_sha256:__,judge_sha256,...sample}=preview.tasks[i]!;
-          if(!!judge_sha256!==!!(judge || (verifier.kind==='judge' && 'rubric' in verifier))) throw bad();
-          if(!isDeepStrictEqual(sample,{...rest,verifier:verifier.kind,files:files.map(({base64:_,...file})=>file)})) throw bad();
+          const inputs=files.map(({base64:_,...file})=>file);
+          const policy=verifier.kind==='judge' && 'rubric' in verifier ? verifier : judge;
+          if(!isDeepStrictEqual(preview.tasks[i],{...rest,verifier:verifier.kind,files:inputs,
+            input_sha256:manifestHash([task.prompt,inputs]),
+            verifier_sha256:manifestHash([task.success_condition,verifier]),
+            ...(policy?{judge_sha256:manifestHash([task.success_condition,policy])}:{})})) throw bad();
         }
         if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
         this.datasetDraft={preview,dataset,key:randomUUID()};

@@ -75,9 +75,47 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected,
-    approval, rerun, cancellation, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (datasetCheck) {
+    const {project:projectId,v1,v2,judged,reader}=datasetCheck;
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,fetch,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const directory=await client.dataset({action:'projects',cursor:null});
+      assert.ok(directory.ok && 'directory' in directory);
+      assert.equal(directory.directory.items.find(p=>p.project_id===projectId)?.can_publish,!reader);
+      const starter=JSON.parse(readFileSync(__dirname+'/../../src/renderer/dataset-starter.json','utf8'));
+      for(const [i,id] of [v1,v2].entries()) {
+        const detail=await client.dataset({action:'read',projectId,id});
+        assert.ok(detail.ok && 'detail' in detail);
+        const {tasks,version}=detail.detail;
+        assert.equal(version.version,i+1);
+        assert.equal(version.previous_id,i?v1:null);
+        assert.equal(version.confidential,!!i);
+        assert.equal(version.task_count,20);
+        if(reader && i) assert.equal(tasks,null);
+        else assert.equal(tasks?.length,20);
+        const preview=await client.dataset({action:'preview',projectId,json:JSON.stringify({...starter,confidential:!!i})});
+        if(reader) {
+          assert.deepEqual(preview,{ok:false,error:'access_denied'});
+          continue;
+        }
+        assert.ok(preview.ok && 'preview' in preview,preview.ok?'preview':preview.error);
+        assert.equal(preview.preview.existing_id,id);
+        assert.deepEqual(preview.preview.tasks,tasks);
+        assert.deepEqual(await client.dataset({action:'publish',projectId,digest:preview.preview.sha256}),
+          {ok:true,published:version});
+      }
+      const data=await client.dataset({action:'read',projectId,id:judged});
+      assert.ok(data.ok && 'detail' in data && data.detail.tasks?.length===2);
+      assert.ok(data.detail.tasks.every(t=>!!t.judge===!reader && t.judge_sha256));
+      console.log(JSON.stringify({scope:'M6-01 desktop datasets',reader,tasks:20,versions:2,
+        republished:reader?0:2,confidentialSamples:reader?0:20,judgePolicies:reader?0:2}));
+    } finally {client.close();}
+    return;
+  }
   if (comparisonRerun) {
     const {id,expectedId}=comparisonRerun;
     let posts=0,lookups=0;

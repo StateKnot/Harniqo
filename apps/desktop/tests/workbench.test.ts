@@ -1417,22 +1417,26 @@ test('dataset preview binds scope, content and retry key before publishing',asyn
   const task={id:'arithmetic',prompt:'2+3',require_approval:false,files:[],success_condition:'Only the sum'};
   const dataset={name:'Sums',license:'MIT',confidential:true,tasks:[{...task,verifier:{kind:'exact_text',expected:'5'}}]};
   const summary={name:dataset.name,license:dataset.license,confidential:true,organization_id:org,project_id:project,
-    version:1,previous_id:null,task_count:1,sha256:'f'.repeat(64)};
+    version:1,previous_id:null,task_count:1,sha256:'c80502632072c95db11e24259a54b7bb09ea6df7cd17927e4b16749713b8c8ec'};
   const v={...summary,id:revision,author_id:key,created_at:'2026-12-21T00:00:00.000Z'};
-  const taskSummary={...task,verifier:'exact_text',input_sha256:summary.sha256,verifier_sha256:summary.sha256};
+  const taskSummary={...task,verifier:'exact_text',
+    input_sha256:'b5eb43b978f401d309d3d4e39da4a0d4743e6a5dfb63457091d9732d8941a3f3',
+    verifier_sha256:'197ce65fdf3669505244003c542bbb2644888d209de95d853c759efd84f44f44'};
   const path='/v1/organizations/'+org+'/projects/'+project+'/datasets';
   const keys:string[]=[];
   const bodies:unknown[]=[];
-  let allowed=true,corrupt=false;
+  let allowed=true,corrupt=false,wrong='',previews=0;
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
       ...platformBuild, selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
     if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[
       {organization_id:org,project_id:project,can_submit:true,can_publish:allowed}],next_cursor:null});
+    if(p===path+'/preview') previews++;
+    const sample=wrong && wrong!=='sha256'?{...taskSummary,[wrong]:'b'.repeat(64)}:taskSummary;
     if(p===path+'/preview') return Response.json({...summary,existing_id:null,
-      tasks:[corrupt?{...taskSummary,prompt:'different'}:taskSummary]});
-    if(p===path+'/'+revision) return Response.json({version:v,tasks:allowed||corrupt?[taskSummary]:null});
+      ...(wrong==='sha256'?{sha256:'a'.repeat(64)}:{}),tasks:[corrupt?{...sample,prompt:'different'}:sample]});
+    if(p===path+'/'+revision) return Response.json({version:v,tasks:allowed||corrupt?[sample]:null});
     assert.equal(p,path);
     if(init?.method!=='POST') return Response.json({items:[corrupt?{...v,project_id:revision}:v],next_cursor:null});
     keys.push(new Headers(init.headers).get('idempotency-key')!);
@@ -1450,11 +1454,25 @@ test('dataset preview binds scope, content and retry key before publishing',asyn
   assert.equal((await client.dataset(list)).ok,true);
   assert.equal((await client.dataset({...preview,json:'{}'})).ok,false);
   assert.equal((await client.dataset({...preview,json:' '.repeat(1048577)})).ok,false);
+  const file={filename:'sample.txt',base64:'QQ==',size_bytes:1,sha256:createHash('sha256').update('A').digest('hex')};
+  const withFiles=[{...file,size_bytes:2},{...file,base64:'Qg=='},{...file,sha256:'b'.repeat(64)}];
+  for(const tasks of [[...dataset.tasks,...dataset.tasks],...withFiles.map(f=>[{...dataset.tasks[0],files:[f]}])]) {
+    const json=JSON.stringify({...dataset,tasks});
+    assert.deepEqual(await client.dataset({...preview,json}),{ok:false,error:'invalid_workbench_input'});
+  }
+  assert.equal(previews,0);
   assert.equal((await client.dataset(publish)).ok,false);
   corrupt=true;
   assert.equal((await client.dataset(list)).ok,false);
   assert.equal((await client.dataset(preview)).ok,false);
   corrupt=false;
+  for(wrong of ['sha256','input_sha256','verifier_sha256']) {
+    assert.deepEqual(await client.dataset(preview),{ok:false,error:'invalid_workbench_response'},wrong);
+    assert.deepEqual(await client.dataset(publish),{ok:false,error:'invalid_workbench_input'});
+    if(wrong==='input_sha256') assert.deepEqual(await client.dataset(read),{ok:false,error:'invalid_workbench_response'});
+  }
+  wrong='';
+  assert.equal((await client.dataset(read)).ok,true);
   assert.equal((await client.dataset(preview)).ok,true);
   assert.equal((await client.dataset({...publish,projectId:revision})).ok,false);
   assert.equal((await client.dataset({...publish,digest:'0'.repeat(64)})).ok,false);
