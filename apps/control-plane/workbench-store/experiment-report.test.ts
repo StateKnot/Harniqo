@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {experimentSummary,trialOutcome,type ExperimentReport,type ReportTrial} from '@harniqo/client/runtime';
+import {experimentSummary,observeFaults,trialOutcome,type ExperimentReport,type ReportTrial} from '@harniqo/client/runtime';
 import {ObjectStoreError} from '../workbench-assets/object-store.ts';
 import {checkDeliveryFile} from './experiment-report.ts';
 
@@ -24,6 +24,17 @@ test('only complete, digest-matched bytes establish file delivery',async()=>{
 const fixtures=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/cases.json',import.meta.url),'utf8'));
 const seed:ExperimentReport=fixtures.cases.find((c:{id:string})=>c.id==='experiment-report-delivered').instance;
 const status=seed.progress.items[0]!,row=seed.items[0]!;
+
+test('a cancellation sample needs execution, including a measured zero milliseconds',()=>{
+  const cancelled={...row,first:'cancelled' as const,final:'cancelled' as const};
+  const sample=(execution_ms:number|null,run_id:string|null,events:Record<number,number>={})=>observeFaults({run_cancel:[1]},
+    [{...cancelled,execution_ms}],{...seed.progress,items:[{...status,state:'cancelled',run_id}]},events)[0]!.observation;
+  assert.equal(sample(null,null),'not_observed');
+  assert.equal(sample(null,status.run_id),'not_observed');
+  assert.equal(sample(10,status.run_id),'unavailable');
+  assert.equal(sample(0,status.run_id,{1:4}),'observed');
+  assert.equal(sample(10,status.run_id,{1:4}),'observed');
+});
 
 test('missing evidence and failed execution are distinct from a graded task failure',()=>{
   const {verification,...plain}=status;

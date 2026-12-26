@@ -8,7 +8,7 @@ import { TrialReviews } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { ReportPanel } from './experiment-report';
 import { UsagePanel } from './experiment-usage';
-import type { ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
+import type { FaultPoint,ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
 type Props={projectId:string;errorMessage:(code:string)=>string;denied:()=>void};
@@ -91,6 +91,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     } finally {if(ticket===seq.current) setBusy(false);}
   }
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
+  const cancellations=plan.draft.injections?.run_cancel;
   const grading=progress?.items.some(t=>[t.verification,t.judge].some(v=>v?.state==='pending'||v?.state==='running'));
   useEffect(()=>{
     void load();
@@ -118,6 +119,9 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         {' · 未通过 '}{progress.items.filter(i=>i.judge?.state==='failed').length}
         {' · 评分异常 '}{progress.items.filter(i=>i.judge?.state==='verifier_error').length}
         {' · 待出分 '}{progress.items.filter(i=>i.judge?.state==='pending'||i.judge?.state==='running').length}</p>}
+      {progress&&cancellations&&(progress.state==='running'||progress.state==='paused')&&
+        <p>取消样本中正在运行 {cancellations.filter(n=>progress.items[n-1]?.state==='running').length} / {cancellations.length} 项。
+          在计划明细筛选「运行中取消」核对目标。取消实验会影响全部试验，尚未启动就取消的样本不计入运行中取消。</p>}
       {progress && <WaitSummary items={progress.items}/>}
       {notice&&!error&&<p role="status">{notice}</p>}
       {error&&<p role="alert">{error}</p>}
@@ -204,7 +208,7 @@ function TrialExecution({item,task,archive}:{item:TrialStatus;task:ExperimentMan
 
 function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|FaultPoint>('all');
   const [page,setPage]=useState(0);
   const [task,setTask]=useState(0);
   const [candidate,setCandidate]=useState(0);
@@ -218,7 +222,8 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   const marks=sampleIndex(draft.injections);
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
   const rows=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
-    && (!repetition||repetition===t.repetition)).filter(t=>filter==='all'||(filter==='incompatible'?t.issues.length>0:
+    && (!repetition||repetition===t.repetition)).filter(t=>filter==='all'||(filter in faultLabels?marks.get(t.ordinal)===filter:
+    filter==='incompatible'?t.issues.length>0:
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
       .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
@@ -262,6 +267,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <div className="matrix-filters">
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
+      {[...new Set(marks.values())].map(point=><option key={point} value={point}>{faultLabels[point]}</option>)}
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
       {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option></>}
       {progress && <option value="waiting">仅等待派发</option>}

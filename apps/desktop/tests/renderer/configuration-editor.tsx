@@ -2639,7 +2639,15 @@ async function configureDatasets() {
   const fault=crypto.randomUUID();
   const injected=structuredClone(experiment.manifest);
   injected.sha256='d'.repeat(64);
-  Object.assign(injected.draft,{experiment_id:fault,purpose:'reliability',injections:{runner_pre_dispatch:[1],run_cancel:[2]}});
+  Object.assign(injected.draft,{experiment_id:fault,purpose:'reliability',injections:{runner_pre_dispatch:[1],run_cancel:[2,3]}});
+  const completedFaults=reportFixture(injected);
+  const activeFaults=executionFixture(injected,'running',2);
+  activeFaults.items[0]=completedFaults.progress.items[0]!;
+  const cancellationRun=crypto.randomUUID();
+  Object.assign(activeFaults.items[1]!,{state:'queued',run_id:cancellationRun,session_id:crypto.randomUUID()});
+  Object.assign(completedFaults.progress.items[1]!,activeFaults.items[1],{state:'cancelled'});
+  completedFaults.items[1]!.execution_ms=0;
+  completedFaults.usage.admitted++;
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
   const runForApproval=crypto.randomUUID();
@@ -2654,10 +2662,11 @@ async function configureDatasets() {
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
       if(action.action==='read'&&action.id===fault) return {ok:true,experiment:{...experiment,manifest:injected}};
-      if(action.action==='progress'&&action.id===fault) return {ok:true,progress:reportFixture(injected).progress};
-      if(action.action==='report'&&action.id===fault) return {ok:true,report:{...reportFixture(injected),reliability:[
+      if(action.action==='progress'&&action.id===fault) return {ok:true,progress:structuredClone(activeFaults)};
+      if(action.action==='report'&&action.id===fault) return {ok:true,report:{...completedFaults,reliability:[
         {point:'runner_pre_dispatch',ordinal:1,observation:'observed',reconciliation_seq:null},
-        {point:'run_cancel',ordinal:2,observation:'not_observed',reconciliation_seq:null}]}};
+        {point:'run_cancel',ordinal:2,observation:'observed',started_seq:4,reconciliation_seq:null},
+        {point:'run_cancel',ordinal:3,observation:'not_observed',reconciliation_seq:null}]}};
       if(action.action==='rerunPreview') {
         if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
         return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
@@ -3102,12 +3111,27 @@ async function configureDatasets() {
   root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
   await until('reopen manifest',()=>root.querySelectorAll('.experiment-matrix').length===2);
   Array.from(root.querySelectorAll<HTMLButtonElement>('.datasets .comparison-history button')).find(b=>b.textContent.includes(fault))!.click();
-  await until('open marked manifest',()=>textIncludes('已保存实验清单 · '+fault));
+  await until('open marked manifest',()=>textIncludes('已保存实验清单 · '+fault)&&textIncludes('取消样本中正在运行 0 / 2 项'));
+  const markedFilter=root.querySelector<HTMLOptionElement>('.experiment-matrix option[value="run_cancel"]')!.closest('select')!;
+  const markedMatrix=markedFilter.closest('.experiment-matrix')!;
+  markedFilter.value='run_cancel';markedFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('find queued target',()=>markedMatrix.querySelectorAll('tbody tr').length===2&&
+    markedMatrix.textContent!.includes(cancellationRun)&&markedMatrix.textContent!.includes('排队中'));
+  activeFaults.items[1]!.state='running';
+  activeFaults.revision++;
+  click('刷新进度');
+  await until('same target running',()=>textIncludes('取消样本中正在运行 1 / 2 项')&&
+    markedMatrix.querySelector('tbody tr td:last-child')?.textContent?.startsWith('运行中')===true);
+  activeFaults.state='cancelled';
+  activeFaults.revision++;
+  activeFaults.items=completedFaults.progress.items;
+  click('刷新进度');
+  await until('sample stopped',()=>!textIncludes('取消样本中正在运行')&&markedMatrix.textContent!.includes('已取消'));
   click('查看实验报告');
-  await until('observations',()=>textIncludes('共标记 2 项')&&!!root.querySelector('table[aria-label="故障样本观察结果"]'));
+  await until('observations',()=>textIncludes('共标记 3 项')&&textIncludes('已观察到 · 启动事件 #4')&&!!root.querySelector('table[aria-label="故障样本观察结果"]'));
   const evidenceFilter=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   evidenceFilter.value='unobserved';evidenceFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('incomplete evidence',()=>textIncludes('共 1 项')&&textIncludes('未观察到'));
+  await until('incomplete evidence',()=>textIncludes('共 1 项')&&textIncludes('未观察到 · 未受理就已取消'));
   click('载入 20 项示例');
   await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
   click('校验并预览');

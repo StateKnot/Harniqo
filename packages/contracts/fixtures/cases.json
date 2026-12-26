@@ -13431,6 +13431,28 @@
           "point": "runner_after_start",
           "observation": "observed",
           "reconciliation_seq": 4
+        },
+        {
+          "ordinal": 2,
+          "point": "run_cancel",
+          "observation": "observed",
+          "started_seq": 3,
+          "reconciliation_seq": null
+        }
+      ]
+    },
+    {
+      "id": "reliability-invalid-start-sequence",
+      "schema": "ReliabilitySamples",
+      "valid": false,
+      "expected_keyword": "minimum",
+      "instance": [
+        {
+          "ordinal": 2,
+          "point": "run_cancel",
+          "observation": "observed",
+          "started_seq": 0,
+          "reconciliation_seq": null
         }
       ]
     },

@@ -224,7 +224,7 @@ export const validDatasetPreview=contractValidator<DatasetPreview>('DatasetPrevi
 export type FaultPoint='agent_execution'|'runner_pre_dispatch'|'runner_after_start'|'verifier_execution'|'run_cancel';
 export type FaultSamples=Partial<Record<FaultPoint,number[]>>;
 export type FaultObservation={ordinal:number;point:FaultPoint;observation:'observed'|'pending'|'not_observed'|'unavailable';
-  reconciliation_seq:number|null};
+  reconciliation_seq:number|null;started_seq?:number};
 
 // Older unmarked reliability plans remain readable. New plans must name
 // executable samples before they can be confirmed.
@@ -247,13 +247,18 @@ export function observeFaults(samples:FaultSamples|undefined,items:ReportTrial[]
   for(const point of Object.keys(samples??{}) as FaultPoint[]) for(const ordinal of samples![point]!) {
     const item=items[ordinal-1]!,t=progress.items[ordinal-1]!;
     const seq=point==='runner_after_start'?transitions[ordinal]??null:null;
+    // A terminal receipt can backfill started_at from authorization time.
+    // Only the retained running transition proves the platform observed execution.
+    const cancelled=point==='run_cancel'&&item.final==='cancelled'&&!!t.run_id;
+    const start=cancelled&&item.execution_ms!==null?transitions[ordinal]:undefined;
     const matched=point==='agent_execution'?item.final==='execution_error':
       point==='runner_pre_dispatch'?!!t.retry:
       point==='verifier_execution'?item.final==='verifier_error'&&item.archived:
-      point==='run_cancel'?item.final==='cancelled'&&!!t.run_id:seq!==null;
+      point==='run_cancel'?start!==undefined:seq!==null;
     const waiting=['pending','grading'].includes(item.final)||t.state==='reconciling';
-    const missing=(point==='runner_after_start'&&item.pruned)||['missing','unknown'].includes(item.final);
-    observations.push({ordinal,point,reconciliation_seq:seq,
+    const missing=(cancelled&&item.execution_ms!==null)||(point==='runner_after_start'&&item.pruned)||
+      ['missing','unknown'].includes(item.final);
+    observations.push({ordinal,point,reconciliation_seq:seq,...(start!==undefined&&{started_seq:start}),
       observation:matched?'observed':waiting?'pending':missing?'unavailable':'not_observed'});
   }
   return observations.sort((a,b)=>a.ordinal-b.ordinal);

@@ -5,7 +5,7 @@ export const faultLabels:Record<FaultPoint,string>={
   runner_pre_dispatch:'Runner 下发前中断与重试',
   runner_after_start:'Runner 启动后失联与核对',
   verifier_execution:'独立评分器异常',
-  run_cancel:'已受理运行取消',
+  run_cancel:'运行中取消',
 };
 const points=Object.keys(faultLabels) as FaultPoint[];
 export const observationLabels:Record<FaultObservation['observation'],string>={

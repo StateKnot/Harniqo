@@ -2349,7 +2349,7 @@ export class DesktopWorkbench {
     const trace={format:'harniqo.trace.v1',manifest_sha256:plan.sha256,experiment_id:plan.draft.experiment_id,
       trial_id:row.trial_id,ordinal,run_id:runId,first_attempt_id:row.first_attempt_id,attempt_id:status.attempt_id,
       pruned_through:pruned,last_seq:last,state:run.state,events};
-    try {reconcileTrace(row,status,trace);} catch {throw bad();}
+    try {reconcileTrace(row,status,trace,report.reliability?.find(s=>s.ordinal===ordinal));} catch {throw bad();}
     return trace;
   }
 
@@ -2708,9 +2708,11 @@ export class DesktopWorkbench {
           const {draft}=plan.manifest;
           if(draft.purpose==='reliability') {
             const transitions:Record<number,number>={};
-            for(const s of report.reliability??[]) if(s.reconciliation_seq!==null) {
+            for(const s of report.reliability??[]) {
+              const seq=s.started_seq??s.reconciliation_seq;
+              if(seq===null) continue;
               if(!progress.items[s.ordinal-1]?.run_id||items[s.ordinal-1]?.execution_ms===null) throw bad();
-              transitions[s.ordinal]=s.reconciliation_seq;
+              transitions[s.ordinal]=seq;
             }
             if(!isDeepStrictEqual(observeFaults(draft.injections,items,progress,transitions),report.reliability??[])) throw bad();
           } else if(report.reliability) throw bad();

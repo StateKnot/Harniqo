@@ -272,6 +272,9 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         <td>{labels[r.first]}</td><td>{labels[r.final]}
           {judgeError(r)&&<div>附加模型评审异常</div>}
           {samples.has(r.ordinal)&&<div>{faultLabels[samples.get(r.ordinal)!.point]} · {observationLabels[samples.get(r.ordinal)!.observation]}
+            {samples.get(r.ordinal)!.point==='run_cancel'&&r.final==='cancelled'&&
+              (samples.get(r.ordinal)!.started_seq?' · 启动事件 #'+samples.get(r.ordinal)!.started_seq:
+                report.progress.items[r.ordinal-1]!.run_id?' · 已受理，缺少启动事件':' · 未受理就已取消')}
             {samples.get(r.ordinal)!.reconciliation_seq&&' · 核对事件 #'+samples.get(r.ordinal)!.reconciliation_seq}</div>}</td><td>{delivery[r.delivery]}</td></tr>
       {expanded===r.ordinal&&<tr><td colSpan={5}><Detail row={r} report={report} opts={opts}/></td></tr>}
     </tbody>)}</table>

@@ -68,16 +68,21 @@ function executionAttempts(row,status) {
 
 // A start may have expired before its completion. Still bind every retained
 // link to exactly one attempt and one kind of activity.
-export function reconcileTrace(row,status,trace) {
+export function reconcileTrace(row,status,trace,sample) {
   const attempts=executionAttempts(row,status);
   const links=new Map();
   check(trace.events.length===trace.last_seq-trace.pruned_through);
-  let seq=trace.pruned_through;
+  let seq=trace.pruned_through,firstRunning,previousState;
   for(const event of trace.events) {
     const {attempt_id:attempt,type,state,link}=event;
     check(event.seq===++seq);
     if(type==='run.status_changed') {
       check(attempt===null&&state!==null&&link===null);
+      if(sample?.started_seq!=null) {
+        check(previousState!=='cancelled');
+        if(state==='running') firstRunning??=seq;
+        previousState=state;
+      }
       if(['succeeded','failed','cancelled'].includes(state)) check(state===trace.state);
       continue;
     }
@@ -89,6 +94,13 @@ export function reconcileTrace(row,status,trace) {
       if(owner) check(owner.attempt===attempt&&owner.kind===kind);
       else links.set(link,{attempt,kind});
     }
+  }
+  if(sample?.started_seq!=null) {
+    check(sample.ordinal===row.ordinal&&sample.started_seq===firstRunning&&previousState==='cancelled');
+  }
+  if(sample?.reconciliation_seq!=null) {
+    const event=trace.events[sample.reconciliation_seq-trace.pruned_through-1];
+    check(event?.type==='run.status_changed'&&event.state==='reconciling');
   }
 }
 

@@ -127,7 +127,7 @@ async function generate(dir,name,manifest,parent) {
   }
   const progress={items:r.execution};
   r.summary=experimentSummary(r.items,progress);
-  if(fault) r.reliability=observeFaults(m.draft.injections,r.items,progress,{3:2});
+  if(fault) r.reliability=observeFaults(m.draft.injections,r.items,progress,{3:2,5:1});
   assert.ok(validExperimentExchange(doc),JSON.stringify(validExperimentExchange.errors));
   inspect(doc);
   await writeFile(join(dir,name),JSON.stringify(doc));
@@ -189,6 +189,23 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
     await assert.rejects(checkScale(dir));
   }
   await writeFile(join(dir,'rerun.json'),JSON.stringify(replay));
+  const cancellation=join(dir,'harniqo-trace-'+faults.manifest.draft.experiment_id+'-5.json');
+  const trace=await read(cancellation);
+  const wrongEvent=structuredClone(faults);
+  wrongEvent.report.reliability[4].started_seq=2;
+  assert.throws(()=>inspect(wrongEvent,trace),'a terminal event cannot stand in for the start');
+  const noEvent=structuredClone(faults);
+  delete noEvent.report.reliability[4].started_seq;
+  assert.throws(()=>inspect(noEvent),'the presence of elapsed time cannot substitute for the running event');
+  for(const states of [['cancelled'],['running'],['cancelled','running'],['running','cancelled','running','cancelled']]) {
+    const events=states.map((state,i)=>({...trace.events[0],seq:i+1,state}));
+    await writeFile(cancellation,JSON.stringify({...trace,events,last_seq:events.length}));
+    await assert.rejects(checkScale(dir),/reliability trace #5/,states.join(' -> '));
+  }
+  await writeFile(cancellation,JSON.stringify(trace));
+  const neverStarted=structuredClone(faults);
+  neverStarted.report.items[4].execution_ms=null;
+  assert.throws(()=>inspect(neverStarted),'admission without start cannot establish a running cancellation');
   faults.report.reliability[2].reconciliation_seq=1;
   await writeFile(join(dir,'reliability-1.json'),JSON.stringify(faults));
   await assert.rejects(checkScale(dir));

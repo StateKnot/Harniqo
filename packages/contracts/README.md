@@ -379,7 +379,7 @@ node scripts/contracts/read-exchange.mjs report.json trace.json
 
 新建可靠性实验的 `draft.injections` 按注入位置列出从 1 开始的试验序号。序号按任务、候选和重复排序。每个样本须可执行且仅能属于一个位置。下发前中断要求启用确认未下发重试。基线和探索实验禁止带标记。旧版未标记可靠性实验可读，不能作为验收样本或直接确认新计划。
 
-`report.reliability` 按序号给出观察结果。启动后失联样本的 `reconciliation_seq` 对应保留的运行状态事件。待观察、未观察到、证据不足均不能计作命中。位置、判据与验收方法见[规模验收](../../scripts/qualification/evaluation/README.md)。
+`report.reliability` 按序号给出观察结果。启动后失联样本的 `reconciliation_seq` 对应保留的运行状态事件。运行中取消样本命中时，`started_seq` 指向该 Run 保留的首条 `running` 状态事件。取消终态和运行编号不能单独证明已启动。旧报告若将缺启动事件的样本记为命中，须升级控制面和客户端后重新读取，保留原报告。待观察、未观察到、证据不足均不能计作命中。位置、判据与验收方法见[规模验收](../../scripts/qualification/evaluation/README.md)。
 
 终态对账文件在 `report.ledger` 按每页 30 个计划试验保存完整 ExperimentUsage，含未执行项、各次 Attempt、评分、价目版本和结算编号。分页面独立记录采集时间。报告首页及试验详情按运行、首次与重试 Attempt、主评分及附加评审编号核对费用。详情可显示同一执行的最新结算，身份变化时隐藏费用并提示刷新。主进程与离线读取器[共用对账规则](../client/experiment-ledger.mjs)，逐笔复算全部分页的用量与费用，保留未知值和估算币种。各页重复的汇总只计算一次。主进程保存前重新检查读取权限，原始账务凭证仍须在平台侧复核。
 

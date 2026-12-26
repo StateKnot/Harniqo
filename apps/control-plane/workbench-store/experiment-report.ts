@@ -48,6 +48,14 @@ export async function experimentReport(db:Kysely<unknown>,scope:ProjectPrincipal
           AND v.platform#>>'{payload,previous_state}' IN ('running','waiting_input','waiting_approval','stopping')
           AND v.persisted_at>=r.started_at
         GROUP BY j.ordinal
+        UNION ALL
+        SELECT j.ordinal,min(v.seq)
+        FROM jsonb_array_elements_text(e.manifest#>'{draft,injections,run_cancel}') n(value)
+        JOIN harniqo.trial_jobs j ON j.experiment_id=e.id AND j.ordinal=n.value::integer
+        JOIN harniqo.runs r ON r.id=j.run_id AND r.state='cancelled'
+        JOIN harniqo.run_events v ON v.run_id=r.id AND v.seq>r.events_pruned_through
+        WHERE v.platform->>'type'='run.status_changed' AND v.platform#>>'{payload,state}'='running'
+        GROUP BY j.ordinal
       ) t),'{}'::jsonb) AS transitions
       FROM harniqo.experiment_manifests e
       WHERE (e.organization_id,e.project_id,e.author_id,e.id)=(${scope.organizationId},${pid},${scope.principalId},${id})`.execute(tx)).rows[0];

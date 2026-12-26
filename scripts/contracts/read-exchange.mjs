@@ -38,9 +38,11 @@ export function inspect(doc,trace) {
   }
   if(m.draft.injections||r.reliability?.length) {
     const transitions={};
-    for(const sample of r.reliability??[]) if(sample.reconciliation_seq!==null) {
-      if(!rows[sample.ordinal-1]?.run_id) throw Error();
-      transitions[sample.ordinal]=sample.reconciliation_seq;
+    for(const sample of r.reliability??[]) {
+      const seq=sample.started_seq??sample.reconciliation_seq;
+      if(seq===null) continue;
+      if(!rows[sample.ordinal-1]?.run_id||r.items[sample.ordinal-1]?.execution_ms===null) throw Error();
+      transitions[sample.ordinal]=seq;
     }
     if(!validFaultTargets(m.draft,m.trials)||!isDeepStrictEqual(r.reliability,
         observeFaults(m.draft.injections,r.items,{items:rows},transitions))) throw Error();
@@ -53,9 +55,7 @@ export function inspect(doc,trace) {
     if(!t||trace.manifest_sha256!==doc.manifest_sha256||trace.experiment_id!==m.draft.experiment_id||
       trace.trial_id!==t.trial_id||trace.run_id!==v.run_id||trace.state!==v.state||
       trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id) throw Error();
-    reconcileTrace(t,v,trace);
-    const seq=r.reliability?.find(s=>s.ordinal===trace.ordinal)?.reconciliation_seq;
-    if(seq!=null&&!trace.events.some(e=>e.seq===seq&&e.type==='run.status_changed'&&e.state==='reconciling')) throw Error();
+    reconcileTrace(t,v,trace,r.reliability?.find(s=>s.ordinal===trace.ordinal));
   }
   return {purpose:m.draft.purpose,first:r.summary.first,final:r.summary.final,
     ...(trace&&{events:trace.events.length,pruned_through:trace.pruned_through})};
