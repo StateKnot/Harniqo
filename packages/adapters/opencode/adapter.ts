@@ -9,7 +9,8 @@ import type { HermesApproval, HermesCompletedRun, HermesRun, HermesStartInput } 
 import { hash, list, object, OpenCodeServer, sessionId, uuid, workspace, type Json, type ServerOptions } from './server.ts';
 
 type Options=ServerOptions & {sensitive?:(text:string)=>boolean;stateDirectory:string;nativeSessionId:string;workspaceDirectory?:string};
-type Turn={id:string;message:string;prompt:string;accepted:number;outcome:string|null};
+type Turn={id:string;message:string;prompt:string;accepted:number;outcome:string|null;reply_digest:string|null};
+type Message={info:Json;parts:Json[]};
 const attemptId=(key:string)=>{
   if (!uuid.test(key)) throw Error('opencode_invalid_attempt');
   return 'run_'+key.replaceAll('-','');
@@ -36,6 +37,9 @@ function ledger(dir:string,owner:string) {
       db.prepare('INSERT INTO scope VALUES(?)').run(owner);
     }
     if (db.prepare('SELECT owner FROM scope').get()?.owner!==owner) throw Error('opencode_binding_mismatch');
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('turns') WHERE name='reply_digest'").get()) {
+      db.exec('ALTER TABLE turns ADD COLUMN reply_digest TEXT');
+    }
     db.exec('COMMIT');
     return db;
   } catch (error) {db.close();throw error;}
@@ -66,6 +70,19 @@ function visible(parts:Json[]) {
     if (typeof p.text!=='string') throw Error('opencode_invalid_text');
     return p.text;
   }).join('');
+}
+
+// Bind visible text and file operations to the actual assistant messages.
+// Do not retain tool arguments, tool results or a second copy of the transcript.
+function replyDigest(replies:Message[]) {
+  return hash(JSON.stringify(replies.map(({info,parts})=>[
+    info.id,info.parentID,info.providerID,info.modelID,info.agent,info.finish,!!info.error,!!info.summary,
+    object(info.path??{}).cwd,object(info.time??{}).completed,visible(parts),
+    parts.filter(p=>p.type==='tool').map(p=>{
+      const state=object(p.state),input=object(state.input??{});
+      return [p.id,p.callID,p.tool,state.status,input.filePath,input.content,state.output];
+    }),
+  ])));
 }
 
 function metering(assistants:Json[]) {
@@ -137,25 +154,39 @@ export class OpenCodeAdapter {
       return {info,parts};
     });
   }
+  async #matchesHistory(signal:AbortSignal,allowFresh:boolean) {
+    const prior=this.#db.prepare('SELECT * FROM turns WHERE accepted=1 OR outcome IS NULL ORDER BY rowid DESC LIMIT 1').get() as Turn|undefined;
+    const messages=await this.#messages(signal);
+    if (!prior) return allowFresh && messages.length===0;
+    if (!prior.accepted || !prior.outcome) return false;
+    const pos=messages.findLastIndex(m=>m.info.role==='user');
+    const user=messages[pos];
+    if (!user || user.info.id!==prior.message || hash(visible(user.parts))!==prior.prompt || user.info.agent!=='build') return false;
+    const model=object(user.info.model);
+    if (model.providerID!=='harniqo' || model.modelID!==this.model) return false;
+    const replies=messages.slice(pos+1);
+    if (prior.reply_digest) return replyDigest(replies)===prior.reply_digest;
+    // Pre-upgrade ledgers lack a digest. Check the stored reply and file grants
+    // against native history before allowing an existing conversation to continue.
+    const result=JSON.parse(prior.outcome) as HermesRun;
+    if (result.status!=='completed') return true;
+    const last=replies.at(-1);
+    return !!last && last.info.finish==='stop' && visible(last.parts)===result.output
+      && replies.every(({info,parts})=>info.role==='assistant' && info.parentID===prior.message && !info.summary
+        && !info.error && info.agent==='build' && info.providerID==='harniqo' && info.modelID===result.model
+        && object(info.path).cwd===workspace && !parts.some(p=>fileViolation(prior.id,p,this.#approvals)));
+  }
   async hasNativeSession(id:string,signal:AbortSignal) {
     this.#check(id);
     try {await this.ready(signal);}
     catch(error) {if (error instanceof Error && error.message==='opencode_not_found') return false;throw error;}
-    const prior=this.#db.prepare('SELECT message,prompt FROM turns WHERE accepted=1 ORDER BY rowid DESC LIMIT 1').get();
-    if (!prior) return false;
-    const user=(await this.#messages(signal)).findLast(m=>m.info.role==='user');
-    return user?.info.id===prior.message && !!user && hash(visible(user.parts))===prior.prompt;
+    return this.#matchesHistory(signal,false);
   }
   async attach(id:string,_title?:string,signal=AbortSignal.timeout(8000)) {
     this.#check(id);
     await this.ready(signal);
     if (await this.#busy(signal)) throw Error('opencode_session_busy');
-    const prior=this.#db.prepare('SELECT message,prompt,outcome FROM turns WHERE accepted=1 OR outcome IS NULL ORDER BY rowid DESC LIMIT 1').get();
-    const messages=await this.#messages(signal);
-    const last=messages.findLast(m=>m.info.role==='user');
-    if (prior?(!prior.outcome || !last || last.info.id!==prior.message || hash(visible(last.parts))!==prior.prompt):messages.length) {
-      throw Error('opencode_history_changed');
-    }
+    if (!await this.#matchesHistory(signal,true)) throw Error('opencode_history_changed');
     return {nativeSessionId:id};
   }
   async start(input:HermesStartInput,signal=AbortSignal.timeout(8000)) {
@@ -228,8 +259,9 @@ export class OpenCodeAdapter {
     if (!turn?.accepted) throw Error('opencode_unknown_turn');
     return turn;
   }
-  #save(result:HermesRun) {
-    this.#db.prepare('UPDATE turns SET outcome=? WHERE id=? AND outcome IS NULL').run(JSON.stringify(result),result.nativeRunId);
+  #save(result:HermesRun,replies?:Message[]) {
+    this.#db.prepare('UPDATE turns SET outcome=?,reply_digest=? WHERE id=? AND outcome IS NULL')
+      .run(JSON.stringify(result),replies?replyDigest(replies):null,result.nativeRunId);
     return JSON.parse(this.#turn(result.nativeRunId)!.outcome!) as HermesRun;
   }
   async inspect(id:string,session:string,signal=AbortSignal.timeout(8000)):Promise<HermesRun> {
@@ -278,7 +310,7 @@ export class OpenCodeAdapter {
       return typeof completed!=='number' || !Number.isSafeInteger(completed) || completed<=0;
     })) return {...identity,status:'unknown'};
     if (last.info.finish==='tool-calls' && this.#approvals?.deniedWrite(id,last)) {
-      return this.#save({...identity,status:'failed'});
+      return this.#save({...identity,status:'failed'},replies);
     }
     if (last.info.finish!=='stop') return {...identity,status:'unknown'};
     const output=visible(last.parts);
@@ -286,7 +318,7 @@ export class OpenCodeAdapter {
       return this.#save({...identity,status:'failed'});
     }
     if (this.#sensitive?.(output)) return this.#save({...identity,status:'failed',model:this.model,...metering(assistants)});
-    return this.#save({...identity,status:'completed',output,model:this.model,...metering(assistants)});
+    return this.#save({...identity,status:'completed',output,model:this.model,...metering(assistants)},replies);
   }
   followEvents(id:string,after:number|null,signal=AbortSignal.timeout(8000),onOpen?:()=>void) {
     this.#require(id,this.#session);

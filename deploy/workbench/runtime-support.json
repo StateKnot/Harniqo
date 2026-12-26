@@ -23,8 +23,8 @@
     ],
     "test": "apps/runner/hermes-connector/opencode.test.ts",
     "guide": "deploy/workbench/opencode.md",
-    "limitations": "专用服务。文件输出需另行审批，分支与强停止未开放。",
-    "adapter_sha256": "8bd941aa89599f71303cfe5910d00a57ee0501261001a7eb017addfec924c552",
+    "limitations": "专用服务。上轮已确认的回复或文件操作记录不一致时禁止续聊。文件输出需另行审批，分支与强停止未开放。",
+    "adapter_sha256": "9ef4b5b5ad1b4315485e3605e229795baa04fb0653ae6419f8cc5c272a8611a1",
     "adapter_version": "0.1.0"
   },
   {

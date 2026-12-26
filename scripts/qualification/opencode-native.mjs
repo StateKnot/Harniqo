@@ -61,13 +61,24 @@ const provider=createServer(async(req,res)=>{
   }
   res.end('data: [DONE]\n\n');
 });
-let posts=0,dropped=0;
+let posts=0,dropped=0,omitReply=false;
 const proxy=createServer((req,res)=>{
   const upstream=request({host,port:10076,path:req.url,method:req.method,headers:req.headers},reply=>{
     if(req.url.endsWith('/prompt_async') && ++posts===1 && reply.statusCode===204) {
       dropped++;
       reply.resume();
       res.destroy();
+      return;
+    }
+    if(omitReply && req.url.endsWith('/message?limit=100') && reply.statusCode===200) {
+      const chunks=[];
+      reply.on('data',chunk=>chunks.push(chunk));
+      reply.on('end',()=>{
+        const messages=JSON.parse(Buffer.concat(chunks));
+        assert.equal(messages.at(-1).info.role,'assistant');
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify(messages.slice(0,-1)));
+      });
       return;
     }
     res.writeHead(reply.statusCode,reply.headers);
@@ -134,6 +145,38 @@ async function writeOutput(decision) {
   console.log('native write '+decision+' verified with file and tool events');
 }
 
+async function startServer() {
+  const config=JSON.parse(await readFile('/opt/native.json','utf8'));
+  config.provider.harniqo.options.baseURL='http://127.0.0.1:10077/v1';
+  child=spawn('/usr/local/bin/opencode',['serve','--hostname',host,'--port','10076'],{cwd:workspace,
+    env:{
+        'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/data/opencode',
+        'XDG_DATA_HOME': '/data/opencode/data', 'XDG_STATE_HOME': '/data/opencode/state',
+        'XDG_CACHE_HOME': '/data/opencode/cache', 'XDG_CONFIG_HOME': '/opt/harniqo/config',
+        'OPENCODE_DISABLE_AUTOUPDATE': '1', 'OPENCODE_DISABLE_MODELS_FETCH': '1',
+        'OPENCODE_DISABLE_DEFAULT_PLUGINS': 'true', 'OPENCODE_DISABLE_EXTERNAL_SKILLS': 'true',
+        'OPENCODE_DISABLE_LSP_DOWNLOAD': 'true', 'OPENCODE_DISABLE_CLAUDE_CODE': 'true',
+        'OPENCODE_DISABLE_PROJECT_CONFIG': '1', 'OPENCODE_DISABLE_FFF': '1',
+        'OPENCODE_DISABLE_EMBEDDED_WEB_UI': 'true', 'OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX': '1024',
+      OPENCODE_CONFIG_CONTENT:JSON.stringify(config),OPENCODE_SERVER_USERNAME:'opencode',
+      OPENCODE_SERVER_PASSWORD:password,HARNIQO_MODEL_API_KEY:apiKey},stdio:'ignore'});
+  await waitFor('OpenCode 1.19.5',async()=>{
+    try {return await api.ready(signal);}
+    catch(error) {if(error.message!=='opencode_unavailable') throw error;}
+  });
+}
+
+async function restart() {
+  adapter.close();
+  adapter=undefined;
+  const exited=once(child,'exit');
+  assert.ok(child.kill('SIGKILL'));
+  await exited;
+  await startServer();
+  reopen();
+  assert.equal(await adapter.hasNativeSession(session,signal),true);
+}
+
 async function exercise() {
   session=await api.createSession(signal);
   await assert.rejects(new OpenCodeServer({...options,password:randomUUID()}).ready(signal),/auth_rejected/);
@@ -153,12 +196,19 @@ async function exercise() {
   assert.equal(requests.length,1);
   const events=await Array.fromAsync(adapter.followEvents(id,null,signal));
   assert.equal(events.map(x=>x.delta??'').join(''),firstReply);
-  reopen();
-  assert.equal(await adapter.hasNativeSession(session,signal),true);
+  await restart();
   assert.deepEqual(await Array.fromAsync(adapter.followEvents(id,events.at(-1).seq,signal)),[]);
   assert.deepEqual(await adapter.inspect(id,session,signal),initial);
   console.log('lost receipt recovered, one native POST, no duplicate events');
-  const next=await adapter.start(command(secondText),signal);
+  const follow=command(secondText);
+  omitReply=true;
+  assert.equal(await adapter.hasNativeSession(session,signal),false);
+  await assert.rejects(adapter.start(follow,signal),/opencode_history_changed/);
+  assert.equal(posts,1);
+  assert.equal(requests.length,1);
+  omitReply=false;
+  console.log('server restart recovered the original turn; incomplete history blocked before POST');
+  const next=await adapter.start(follow,signal);
   const result=await terminal(next.nativeRunId);
   assert.equal(result.status,'completed');
   assert.equal(result.output,secondReply);
@@ -167,6 +217,8 @@ async function exercise() {
   for(const part of [firstText,firstReply,secondText]) assert.ok(transcript.includes(part));
   console.log('native multi-turn history verified');
   await writeOutput('allow');
+  await restart();
+  console.log('approved write history verified after server restart');
   await writeOutput('deny');
   assert.equal(requests.length,5);
   const before=requests.length;
@@ -193,24 +245,7 @@ try {
     server.listen(port,host);
     await once(server,'listening');
   }
-  const config=JSON.parse(await readFile('/opt/native.json','utf8'));
-  config.provider.harniqo.options.baseURL='http://127.0.0.1:10077/v1';
-  child=spawn('/usr/local/bin/opencode',['serve','--hostname',host,'--port','10076'],{cwd:workspace,
-    env:{
-        'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/data/opencode',
-        'XDG_DATA_HOME': '/data/opencode/data', 'XDG_STATE_HOME': '/data/opencode/state',
-        'XDG_CACHE_HOME': '/data/opencode/cache', 'XDG_CONFIG_HOME': '/opt/harniqo/config',
-        'OPENCODE_DISABLE_AUTOUPDATE': '1', 'OPENCODE_DISABLE_MODELS_FETCH': '1',
-        'OPENCODE_DISABLE_DEFAULT_PLUGINS': 'true', 'OPENCODE_DISABLE_EXTERNAL_SKILLS': 'true',
-        'OPENCODE_DISABLE_LSP_DOWNLOAD': 'true', 'OPENCODE_DISABLE_CLAUDE_CODE': 'true',
-        'OPENCODE_DISABLE_PROJECT_CONFIG': '1', 'OPENCODE_DISABLE_FFF': '1',
-        'OPENCODE_DISABLE_EMBEDDED_WEB_UI': 'true', 'OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX': '1024',
-      OPENCODE_CONFIG_CONTENT:JSON.stringify(config),OPENCODE_SERVER_USERNAME:'opencode',
-      OPENCODE_SERVER_PASSWORD:password,HARNIQO_MODEL_API_KEY:apiKey},stdio:'ignore'});
-  await waitFor('OpenCode 1.19.5',async()=>{
-    try {return await api.ready(signal);}
-    catch(error) {if(error.message!=='opencode_unavailable') throw error;}
-  });
+  await startServer();
   await exercise();
 } finally {
   adapter?.close();

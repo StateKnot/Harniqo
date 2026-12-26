@@ -8,7 +8,7 @@ import { sql, type Kysely } from 'kysely';
 import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
 import { Transcript, token, model } from '../../runner/hermes-connector/openclaw.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { respondToOutput, targetFixture, publishTarget, verifyRefusedContinuation, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironment,approval=false) {
@@ -165,20 +165,7 @@ export async function verifyOpenClaw(owner:Kysely<unknown>,env:DedicatedEnvironm
     // Even identical prompts must not silently create a third native turn.
     gateway.messages.splice(2);
     gateway.inputs=[];
-    const follow=await send('继续上次任务',['native_resume']);
-    assert.equal(follow.status,202);
-    const refused=await follow.json() as {run_id:string};
-    const deadline=Date.now()+9000;
-    for (;;) {
-      const result=await (await http(path+'/runs/'+refused.run_id+'?include_output=true',bearer)).json() as {run:{state:string}};
-      if (result.run.state==='failed') {
-        assert.partialDeepStrictEqual(result,{continuation_refusal:'native_session_unavailable',
-          recovery:{category:'continuation',can_rerun:false},run:{active_attempt_id:null,native_session:null},output:{text:''}});
-        break;
-      }
-      assert.ok(!gateway.active && Date.now()<deadline,'stale native context did not fail closed');
-      await delay(50);
-    }
+    await verifyRefusedContinuation(env,path,await send('继续上次任务',['native_resume']),()=>gateway.active);
     assert.equal(retirements,1);
     assert.equal(gateway.calls.filter(c=>c==='sessions.create').length,1);
     assert.equal(gateway.calls.filter(c=>c==='chat.send').length,2);

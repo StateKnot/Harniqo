@@ -12,6 +12,22 @@ export type DedicatedEnvironment={
   workerDatabase:string;bearer:string;other:string;http:(path:string,token?:string,body?:unknown,key?:string)=>Promise<Response>;
 };
 
+export async function verifyRefusedContinuation({http,bearer}:DedicatedEnvironment,path:string,follow:Response,active:()=>boolean) {
+  assert.equal(follow.status,202);
+  const refused=await follow.json() as {run_id:string};
+  const deadline=Date.now()+9000;
+  for (;;) {
+    const result=await (await http(path+'/runs/'+refused.run_id+'?include_output=true',bearer)).json() as {run:{state:string}};
+    if (result.run.state==='failed') {
+      assert.partialDeepStrictEqual(result,{continuation_refusal:'native_session_unavailable',
+        recovery:{category:'continuation',can_rerun:false},run:{active_attempt_id:null,native_session:null},output:{text:''}});
+      break;
+    }
+    assert.ok(!active() && Date.now()<deadline,'stale native context did not fail closed');
+    await delay(50);
+  }
+}
+
 export function targetFixture({organizationId,principalId,epoch}:DedicatedEnvironment) {
   const projectId=randomUUID(),sid=randomUUID(),deployment=randomUUID();
   const b={organizationId,projectId,principalId,workspaceId:randomUUID(),executionTargetId:randomUUID(),
@@ -28,7 +44,7 @@ export async function publishTarget(owner:Kysely<unknown>,env:DedicatedEnvironme
   const {b,projectId,sid,deployment}=target;
   const {harness}=options;
   const approval=options.approval===true;
-  const turns=harness==='openclaw'?3:harness==='opencode' && !approval?5:4;
+  const turns=harness==='openclaw'?3:harness==='opencode'?(approval?5:6):4;
   const opencodeSessionId=options.harness==='opencode'?options.session:null;
   await owner.transaction().execute(async tx=>{
     const shared='sharedProject' in options && options.sharedProject;

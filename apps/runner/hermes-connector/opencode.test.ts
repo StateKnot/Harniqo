@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts';
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
@@ -81,6 +82,72 @@ test('lost acknowledgement binds to the exact stored message after restart and n
   const result=await client.inspect(id,server.id);
   assert.deepEqual(result,{nativeRunId:id,nativeSessionId:server.id,status:'completed',model:server.model,output:'完成',tokens:{total:21}});
   assert.deepEqual(await open().inspect(id,server.id),result);
+});
+
+test('resume checks the completed reply and approved tool history even if the prior prompt is intact',async t=>{
+  const {api,server,signal,input,open,relative}=await fixture(t,true);
+  await api.createSession(signal);
+  const client=open(),{nativeRunId:id}=await client.start(input);
+  server.requestWrite(relative+'result.txt','已审批');
+  const pending=await client.inspect(id,server.id);
+  assert.ok(pending.status==='waiting_for_approval' && pending.approval);
+  await client.respondApproval(id,server.id,pending.approval,'allow',Date.now()+5000,signal);
+  server.finish('完成',9);
+  const confirmed=await client.inspect(id,server.id);
+  assert.equal(confirmed.status,'completed');
+  const next=open();
+  const follow={...input,idempotencyKey:randomUUID()};
+  const original=structuredClone(server.messages);
+  for (const change of ['missing','reply','parent','model','agent','tool','content','message']) {
+    server.messages.splice(0,server.messages.length,...structuredClone(original));
+    const answer=server.messages.at(-1)!;
+    if (change==='missing') server.messages.pop();
+    if (change==='reply') answer.parts.at(-1)!.text='替换内容';
+    if (change==='parent') answer.info.parentID=randomUUID();
+    if (change==='model') answer.info.modelID='another-model';
+    if (change==='agent') answer.info.agent='another-agent';
+    if (change==='tool') server.messages.splice(1,1);
+    if (change==='content') {
+      const state=server.messages[1]!.parts[0]!.state as {input:{content:string}};
+      state.input.content='未批准';
+    }
+    if (change==='message') {
+      answer.info.id=randomUUID();
+      for (const part of answer.parts) part.messageID=answer.info.id;
+    }
+    assert.equal(await next.hasNativeSession(server.id,signal),false,change);
+    await assert.rejects(next.start(follow),/opencode_history_changed/u);
+    assert.deepEqual(await next.inspect(id,server.id),confirmed);
+    assert.equal(server.prompts.length,1);
+  }
+  server.messages.splice(0,server.messages.length,...original);
+  assert.equal(await next.hasNativeSession(server.id,signal),true);
+  assert.equal((await next.start(follow)).replayed,false);
+  assert.equal(server.prompts.length,2);
+  assert.equal(server.creates,1);
+  assert.deepEqual(server.decisions,['once']);
+});
+
+test('an upgraded OpenCode ledger requires the original reply without creating another session',async t=>{
+  const {api,server,signal,input,open,adapterOptions}=await fixture(t);
+  await api.createSession(signal);
+  const prior=new OpenCodeAdapter(adapterOptions);
+  try {
+    const {nativeRunId}=await prior.start(input);
+    server.finish('旧版回复',4);
+    assert.equal((await prior.inspect(nativeRunId,server.id)).status,'completed');
+  } finally { prior.close(); }
+  const db=new DatabaseSync(join(adapterOptions.stateDirectory,'opencode.sqlite'));
+  try { db.exec('ALTER TABLE turns DROP COLUMN reply_digest'); } finally { db.close(); }
+  const current=open();
+  assert.equal(await current.hasNativeSession(server.id,signal),true);
+  const reply=server.messages.pop()!;
+  assert.equal(await current.hasNativeSession(server.id,signal),false);
+  server.messages.push(reply);
+  reply.parts.at(-1)!.text='错误回复';
+  await assert.rejects(current.start({...input,idempotencyKey:randomUUID()}),/opencode_history_changed/u);
+  assert.equal(server.prompts.length,1);
+  assert.equal(server.creates,1);
 });
 
 test('a previous turn cannot abort a new command, and model substitution cannot produce a visible reply',async t=>{

@@ -57,7 +57,11 @@ For a locally cached official image use
 `--image postgres@sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28`.
 Only Node and OpenCode run. Container loopback ports 10075–10077 have no
 host mapping. The adapter must recover a dropped prompt acknowledgement
-without resubmitting, retain context and event cursors, handle both decisions
-on a native write, continue after denial and stop only the active request.
+without resubmitting and retain context and event cursors across a server
+restart. The proxy temporarily omits the last assistant reply and the
+adapter must refuse a follow-up before another native POST. With the full
+history restored, it must continue, allow a native write, recover across a
+second server restart, deny another write, continue after the denial and
+stop only the active request.
 The model stream is scripted. Keep this diagnostic separate from the release
 matrix, target model, production image, VM and installed desktop evidence.

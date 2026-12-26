@@ -10,7 +10,7 @@ import { OpenCodeAdapter } from '../../../packages/adapters/opencode/adapter.ts'
 import { OpenCodeServer } from '../../../packages/adapters/opencode/server.ts';
 import { OpenCodeFixture } from '../../runner/hermes-connector/opencode.fixture.ts';
 import { initializeConnectorState, openHermesConnector } from '../../runner/hermes-connector/index.ts';
-import { type HandoffSource, respondToOutput, targetFixture, publishTarget, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
+import { type HandoffSource, respondToOutput, targetFixture, publishTarget, verifyRefusedContinuation, type DedicatedEnvironment } from './dedicated-fixture.integration.ts';
 import { loadHermesWorker } from '../hermes-worker-runtime.ts';
 
 export async function verifyOpenCode(owner:Kysely<unknown>,env:DedicatedEnvironment,source:HandoffSource) {
@@ -44,7 +44,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
   initializeConnectorState(dir);
   const native=new OpenCodeAdapter({...options,...files,stateDirectory:dir,nativeSessionId:session});
   const cert=await readFile(env.certPath), key=await readFile(env.keyPath);
-  let rejectNext=false,retirements=0;
+  let rejectNext=false,retirements=0,missingReply=false;
   const grant=async()=>({expiresAt:Date.now()+30000});
   const connector=openHermesConnector({...files,tls:{cert,key,ca:cert},stateDirectory:dir,binding:b,harness:'opencode',hermes:native,
     controllerFingerprint256:new X509Certificate(cert).fingerprint256,authority:{
@@ -55,7 +55,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
         return grant();
       },
       retireUnstarted:async()=>{
-        assert.ok(rejectNext && !server.active);
+        assert.ok((rejectNext || missingReply) && !server.active);
         rejectNext=false;
         server.rejectAuth=false;
         retirements++;
@@ -249,6 +249,18 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(server.creates,1);
     assert.equal(server.prompts.length,2);
     assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
+    // Both sessions still exist and the user message is intact. Drop just the
+    // last reply and verify refusal before another prompt or tool is dispatched.
+    const finalReply=server.messages.pop()!;
+    assert.equal(finalReply.info.role,'assistant');
+    missingReply=true;
+    await verifyRefusedContinuation(env,path,await send('继续上次任务',['native_resume']),()=>server.active);
+    assert.equal(retirements,1);
+    assert.equal(server.prompts.length,2);
+    assert.equal(server.creates,1);
+    server.messages.push(finalReply);
+    missingReply=false;
+    console.info(JSON.stringify({scope:'M4-03 missing reply',external,approval,prompts:server.prompts.length,retirements}));
     const failures=approval?['model_authorization','file_boundary']
       :['native_authorization','model_mismatch',external?'external_read':'session_model'];
     for (const fault of failures) {
@@ -293,7 +305,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       assert.equal(history.events.at(-1)?.platform?.payload.reason,reason);
       assert.doesNotMatch(JSON.stringify(history),/private-bytes|private-key-error|private\.txt/u);
       assert.equal(server.prompts.length,previous+(reason==='native_authorization'?0:1));
-      if (reason==='native_authorization') assert.equal(retirements,1);
+      if (reason==='native_authorization') assert.equal(retirements,2);
       if (fault==='file_boundary') assert.equal(server.decisions.at(-1),'reject');
       assert.deepEqual(await (await http(run+'/artifacts',bearer)).json(),{artifacts:[]});
       console.info(JSON.stringify({scope:'M4-03 failure',external,approval,fault,reason,artifacts:0}));

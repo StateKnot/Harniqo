@@ -11,6 +11,12 @@ Keep `profile.outputApproval` absent for text-only operation. To use files, add 
 * A missing approval receipt prevents publication. After writer exit the connector verifies frozen file hashes against confirmed approvals before handing the bytes to the artifact publisher.
 * Visible message deltas and tool start and completion events are derived from the bound message history. The private SQLite ledger supplies replay cursors. Rewrites mark a gap. Tool arguments, internal reasoning and raw permission metadata stay out of these events.
 
+## Verify a continuation
+
+Harniqo checks the last accepted input and the final reply before sending a follow-up. New completed turns and confirmed write denials store a digest of the assistant messages and file operations in the same SQLite update as the outcome. Keep the connector ledger and the native session database together across upgrades. Existing ledgers gain a nullable digest column on first open. For older completed turns the connector checks the recorded reply, model and file grants against the native transcript.
+
+If the transcript is incomplete or has changed, restore the matching session and ledger or explicitly start a new conversation. The previous result stays available in history. Reconnection on its own does not establish that the previous context is available.
+
 ## Prepare a single target
 
 Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply all [bootstrap migrations](README.md) supplied with the selected release to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
