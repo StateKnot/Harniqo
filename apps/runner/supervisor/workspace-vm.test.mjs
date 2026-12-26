@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openState } from './state.mjs';
-import { coldOffer, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
+import { coldOffer, recoveryReceipt, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 
 function fixture() {
   const now=Math.floor(Date.now()/1000);
@@ -24,6 +24,24 @@ function fixture() {
   const stopped={...running,state:'stopped',signed_stop:proof};
   return {vm,slot:offer.vm_slot,a,launch,renewal,running,stopped,proof};
 }
+
+test('operator export requires a matching pending stop and never replaces a terminal reply',()=>{
+  const {a,slot,launch,renewal,proof}=fixture();
+  a.binding={platform_epoch:randomUUID(),lease_generation:1};
+  a.broker_lease={purpose:'renewal',claims:renewal};
+  const local={vmLaunch:launch,vmSlot:slot,stop:true,vmStopProof:proof};
+  assert.deepEqual(recoveryReceipt(a,local),{assignment_id:a.id,binding:a.binding,proof});
+  // The control renewal can be saved before the Broker receives it.
+  const earlier={...proof,generation:launch.generation};
+  assert.deepEqual(recoveryReceipt(a,{...local,vmStopProof:earlier}).proof,earlier);
+  for (const change of [{stop:false},{vmStopProof:null},{vmStopAcknowledged:true},{committed:true},{result:{state:'succeeded'}}])
+    assert.throws(()=>recoveryReceipt(a,{...local,...change}),/no_pending_vm_stop/);
+  for (const change of [{resource_id:randomUUID()},{attempt_id:randomUUID()},{workspace_id:randomUUID()},
+    {generation:launch.generation-1},{generation:renewal.generation+1},{recovery_generation:2},{extra:'private'}])
+    assert.throws(()=>recoveryReceipt(a,{...local,vmStopProof:{...proof,...change}}),/vm_stop_unconfirmed/);
+  assert.throws(()=>recoveryReceipt(a,{...local,startIntent:true,
+    vmStopProof:{...proof,method:'libvirt_absent_without_dispatch'}}),/vm_dispatch_contradiction/);
+});
 
 test('cold offer pins both template and deployment; renewed ticket cannot change workspace, Attempt, generation or deadline',()=>{
   const {a,slot,launch,renewal}=fixture();

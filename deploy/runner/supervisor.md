@@ -51,3 +51,15 @@ The native cursor counts private frames too. The source sequence counts only del
 When SQLite cannot grow the ledger, the Supervisor reports `supervisor_storage_full`, cancels local scheduling and exits with status 73. The supplied units exclude this status from automatic restarts. A storage failure cannot confirm a writer exit. Keep the independent Broker running and reconcile its signed stop evidence for outstanding VM leases. Pending claims or committed batches may already be known to the platform.
 
 Pause dispatch to the affected host. Stop any socket activation for a grading slot while recovering. Restore free space or quota on the same volume without deleting the database, WAL or shared memory files. Check the original directory ownership and deployment identity, then restart the original service with its configured sockets. Confirm the heartbeat, original claim IDs, event acknowledgements and VM status before resuming dispatch. A missing stop receipt remains pending reconciliation.
+
+## Export a pending VM stop
+
+When normal delivery is unavailable, fence the affected Runner and pause new dispatches. Check other assignments before stopping its Supervisor. As the dedicated service account on the original host, use the original configuration and the Run UUID shown in the workbench. Choose a new absolute output path in a private directory.
+
+```sh
+node apps/runner/supervisor/service.mjs "$RUNNER_CONFIG" --export-vm-stop "$RUN_ID" "$VM_STOP_JSON"
+```
+
+The command opens the existing SQLite ledger exclusively and keeps its assignments intact. It requires one matching pending stop, with no saved terminal result or platform acknowledgement. It rejects a busy ledger, a different deployment, a missing or inconsistent stop and an existing output file. It contacts neither the Broker nor the platform.
+
+The mode-0600 file contains only the assignment ID, binding and signed stop. Keep the original ledger private. Preserve any unreported native observations for reconciliation. Export does not confirm a stop or deliver a reply. Follow [control-plane verification](../workbench/runner-api.md#recover-a-stopped-vm-after-losing-its-runner) before considering the Run resolved.

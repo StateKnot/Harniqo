@@ -1,5 +1,5 @@
 import { randomUUID, X509Certificate } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,7 +10,7 @@ import { openState, privateFile, storageFull } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
 import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
-import { openBroker, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
+import { openBroker, recoveryReceipt, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 import { acceptsComponent, acceptsExecution, contractVersion, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
 import release from '../../../package.json' with {type:'json'};
 
@@ -303,6 +303,19 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
   }
 }
 
+async function exportVmStop(config,runId,path) {
+  if (config.verification || !uuid.test(runId) || !isAbsolute(path)) throw Error('invalid_export');
+  const state=await openState(config.stateDirectory,publicConfig(config),true);
+  try {
+    const found=state.assignments().filter(({assignment})=>assignment.owner?.run_id===runId);
+    if (found.length!==1) throw Error('missing_or_ambiguous_run');
+    const {assignment:a,local}=found[0];
+    trustedAssignment(a,config,[a.runtime_instance_id],true);
+    const receipt=recoveryReceipt(a,local);
+    await writeFile(path,JSON.stringify(receipt)+'\n',{flag:'wx',mode:0o600,flush:true});
+  } finally {state.close();}
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
   const shutdown=new AbortController();
@@ -310,7 +323,10 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.once('SIGINT',()=>shutdown.abort());
   try {
     const config=JSON.parse(await privateFile(process.argv[2],131072));
-    if(process.argv.length===5&&process.argv[3]==='--check-install') {
+    if (process.argv.length===6 && process.argv[3]==='--export-vm-stop') {
+      await exportVmStop(config,process.argv[4],process.argv[5]);
+      console.log('VM stop receipt exported. Control plane verification required.');
+    } else if(process.argv.length===5&&process.argv[3]==='--check-install') {
       await checkInstallation(config,process.argv[4]);
       console.log('Runner installation configuration checked. No enrollment attempted.');
     } else if(process.argv.length===4 && process.argv[3]==='--installed') {
@@ -321,7 +337,10 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     else throw Error('invalid_arguments');
   }
   catch (error) {
-    if (storageFull(error)) {
+    if (process.argv[3]==='--export-vm-stop') {
+      console.error('VM stop export failed. Check the offline ledger, pending receipt, Run ID and unused output path.');
+      process.exitCode=1;
+    } else if (storageFull(error)) {
       console.error('Harniqo Runner: supervisor_storage_full. Restore free space and restart with the same state directory.');
       process.exitCode=73;
     } else {

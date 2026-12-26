@@ -98,11 +98,17 @@ The route becomes available after the authorized Supervisor offers that exact sl
 
 Apply migration 033 and upgrade the Runner API before the Supervisor. Follow the drain procedure for migration 031 above when upgrading from an earlier release. The existing signed stop request remains valid. When a VM stops without a terminal result, the upgraded Supervisor reports a known native Session and Run together, or an unconfirmed start intent. PostgreSQL commits the matching start observation, signed host stop and final interruption state together. A replay has to agree with the first observation. An observed cancellation requires a stop command. Unexpected loss of the guest ends the Run as failed after proof. No new Attempt is scheduled automatically.
 
-If the original Runner identity is revoked or unavailable, obtain its original assignment identity, binding and Broker-signed stop proof from the trusted host. Place them under `assignment_id`, `binding` and `proof` in a mode-0600 JSON file. On the trusted API host, verify the receipt and resolve the original Run using the operator command. The CLI uses the same issuer manifest and exact resource checks as the Runner API. A missing or mismatched proof keeps the reservation.
+### Recover a stopped VM after losing its Runner
+
+Prefer the original Supervisor's normal receipt delivery. If the Runner is revoked or unavailable, first check that no result or native start receipt still needs delivery. To recover an interruption, use the original Run UUID and the [offline Supervisor export](../runner/supervisor.md#export-a-pending-vm-stop). Transfer only its mode-0600 JSON file through the trusted administration channel. If the Supervisor ledger is unavailable, the file requires the original `assignment_id`, `binding` and Broker-signed `proof` from the trusted host. Never substitute a guest acknowledgement or elapsed time for host evidence.
+
+On the trusted API host, configure `HARNIQO_VM_BROKER_KEYS_FILE` as for the Runner API. The command verifies the signature and exact assignment and resource before resolving the interruption. A missing or mismatched proof keeps the reservation.
 
 ```sh
 node deploy/workbench/bootstrap.mjs "$PRIVATE_DIRECTORY" runner-vm-recover "$VM_STOP_JSON"
 ```
+
+Check the returned Run and Attempt IDs against the affected task. Replaying the same file is safe. For a started Run, expect failure or cancellation according to the recorded stop request. The writer and concurrency slot are released. A pending invoice still holds funds. A late gateway response can clear the missing response alert but cannot settle a bill. Use [project reconciliation](README.md#project-spending-and-reconciliation) for actual charges.
 
 ## Live workbench events
 

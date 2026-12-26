@@ -74,7 +74,7 @@ Environment=HARNIQO_FILE_RETENTION=apply
 | 信号 | 核对与恢复 |
 | --- | --- |
 | 直连执行未确认就绪 | `harniqo_ops_direct_binding_unavailable` 统计仍占用写入权、原直连执行绑定已过期、停用或不再匹配的任务。持续两分钟触发执行待核对告警。按原工作区、实例代次和 Attempt 检查 Worker 与连接器，恢复原绑定后核对原生回执。就绪过期无法证明进程已停，保留写入权和预留额度。Runner 分配由下一项单独统计。 |
-| 失联、写入者不匹配、VM 待停止 | [Worker](../../apps/control-plane/workbench-worker/README.md)按原分配恢复原生回执。[Runner](../../apps/runner/supervisor/service.mjs)续约、观察并交回停止证明，[Broker watcher](../runner/README.md)按所有权核对宿主域与进程，回收失效租约的受管 VM。Runner API 每五秒核对数据库。对照原节点的本地日志和分配记录，恢复原连接，保留未知写入者。不得凭过期时间重启第二个写入者或清空日志。 |
+| 失联、写入者不匹配、VM 待停止 | [Worker](../../apps/control-plane/workbench-worker/README.md)按原分配恢复原生回执。[Runner](../../apps/runner/supervisor/service.mjs)续约、观察并交回停止证明，[Broker watcher](../runner/README.md)按所有权核对宿主域与进程，回收失效租约的受管 VM。Runner API 每五秒核对数据库。对照原节点的本地日志和分配记录，恢复原连接，保留未知写入者。若原 Runner 已撤销且签名停止证明留在原机，按任务 ID [导出待确认的停止证明](../runner/supervisor.md#export-a-pending-vm-stop)，再由[控制面核验并恢复](../workbench/runner-api.md#recover-a-stopped-vm-after-losing-its-runner)。不得凭过期时间重启第二个写入者或清空日志。 |
 | 模型回执超时、异常释放 | 核对五分钟以上未确认的供应商请求。已有尝试的终态费用保留待结算，按[账单](../workbench/README.md#project-spending-and-reconciliation)补录，巡检不会释放资金。评分 VM 单独核对。 |
 | 排队与容量 | 在线容量为有效注册报告的容量总数。检查批测组织、项目、模型池额度及交互预留。[调度器](../../apps/control-plane/workbench-store/087-provider-concurrency.sql)等待可用容量。[批测重试](../../apps/control-plane/workbench-store/088-trial-retries.sql)仅限能证明未派发或未授权、没有消耗证据并满足原策略的任务，至多一次。 |
 | 文件缺失、损坏、读取超时 | 暂停回收，按受控恢复流程核对存储凭据和恢复点。单轮检查最多 25 个发布对象，按实际流长度与 SHA-256 判断。正常对象每天复查，异常五分钟后重查。超时保留上次缺失或损坏结论。超过 25 小时未巡检时检查吞吐。 |

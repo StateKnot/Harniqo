@@ -52,16 +52,37 @@ export function openBroker(options) {
   };
 }
 
+function verifyStop(proof,launch) {
+  if (!validStop(proof) || scopeKeys.some(k=>proof[k]!==launch[k]) || proof.generation<launch.generation)
+    throw Error('vm_stop_unconfirmed');
+}
+
 function inspect(observation, launch) {
   if (!observation || observation.resource_id!==launch.resource_id || observation.recovery_generation!==launch.recovery_generation
     || !Number.isSafeInteger(observation.generation) || observation.generation<launch.generation
     || !['running','stopped','reconciling'].includes(observation.state)) throw Error('vm_broker_unconfirmed');
   if (observation.state==='stopped') {
     const proof=observation.signed_stop;
-    if (!validStop(proof) || scopeKeys.some(k=>proof[k]!==launch[k])
-      || proof.generation!==observation.generation) throw Error('vm_stop_unconfirmed');
+    verifyStop(proof,launch);
+    if (proof.generation!==observation.generation) throw Error('vm_stop_unconfirmed');
   }
   return observation;
+}
+
+// A fenced Runner may still have an unacknowledged signed stop on disk.
+// Export no other ledger data. The control plane verifies the signature.
+export function recoveryReceipt(a,local) {
+  const proof=local.vmStopProof, launch=local.vmLaunch;
+  if (!launch || !proof || local.stop!==true || local.vmStopAcknowledged || local.committed || local.result)
+    throw Error('no_pending_vm_stop');
+  const renewed=a.broker_lease?.purpose==='renewal';
+  const current=verifyVmLease(a,renewed?'renewal':'assignment',local.vmSlot,renewed?launch:undefined);
+  // A renewal may have reached disk but never reached the Broker.
+  verifyStop(proof,renewed?launch:current);
+  if (proof.generation>current.generation) throw Error('vm_stop_unconfirmed');
+  if (proof.method==='libvirt_absent_without_dispatch' && (local.vmRunning || local.startIntent || local.nativeRunId))
+    throw Error('vm_dispatch_contradiction');
+  return {assignment_id:a.id,binding:a.binding,proof};
 }
 
 // Retry this report from the durable journal. A native start is evidence of an

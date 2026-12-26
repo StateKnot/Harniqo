@@ -19,7 +19,7 @@ import {createServer} from 'node:http';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {publish} from './main-operations.ts';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {Kysely,PostgresDialect} from 'kysely';
@@ -170,6 +170,7 @@ try {
   assert.equal((await operate(db,store,false)).direct_binding_unavailable,0);
   await owner.query('UPDATE harniqo.hermes_execution_bindings SET ready_until=NULL');
   // Simulate loss after launch authority, without supplying any host stop proof.
+  const broker=randomBytes(32), issuer=createHash('sha256').update(broker).digest('hex');
   await owner.query(`
     INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,pool_id,platform_epoch,max_capacity,token_hash)
       SELECT organization_id,project_id,execution_target_id,gen_random_uuid(),platform_epoch,1,repeat('c',64) FROM harniqo.hermes_attempts;
@@ -178,7 +179,7 @@ try {
       FROM harniqo.runs r CROSS JOIN harniqo.runner_registrations g CROSS JOIN harniqo.hermes_attempts h;
     UPDATE harniqo.runs SET runner_route_id=(SELECT route_id FROM harniqo.runner_routes);
     INSERT INTO harniqo.runner_vm_slots(route_id,runner_id,resource_id,workspace_id,template_id,configuration_sha256,issuer_id,recovery_generation)
-      SELECT r.runner_route_id,g.runner_id,gen_random_uuid(),r.workspace_id,'fixture',repeat('a',64),repeat('b',64),1
+      SELECT r.runner_route_id,g.runner_id,gen_random_uuid(),r.workspace_id,'fixture',repeat('a',64),'${issuer}',1
       FROM harniqo.runs r CROSS JOIN harniqo.runner_registrations g;
     INSERT INTO harniqo.runner_assignments(runner_id,route_id,request_id,offered_proofs,run_id,attempt_id,expires_at)
       SELECT s.runner_id,s.route_id,gen_random_uuid(),'[]',r.id,r.active_attempt_id,clock_timestamp()+interval '2 seconds'
@@ -201,6 +202,104 @@ try {
   const ledger=await owner.query('SELECT state,reserved_output_tokens FROM harniqo.run_spend_holds JOIN harniqo.run_model_budgets USING(run_id)');
   assert.deepEqual(ledger.rows,[{state:'reserved',reserved_output_tokens:10}]);
   console.log('Expired synthetic VM assignment: no stop proof, writer and funds retained, model response outstanding, no second attempt');
+  // A revoked Runner cannot return its own result. Exercise the operator path
+  // with a signed fixture, then process a late model response as the gateway.
+  await owner.query('UPDATE harniqo.runner_registrations SET revoked_at=clock_timestamp()');
+  const row=(await owner.query(`SELECT a.id,a.vm_launch,h.run_id,h.attempt_id,h.platform_epoch,
+    h.lease_generation::int,m.request_id FROM harniqo.runner_assignments a
+    JOIN harniqo.hermes_attempts h USING(attempt_id,run_id)
+    JOIN harniqo.workspace_model_requests m USING(attempt_id,run_id)`)).rows[0];
+  const {issued_at,expires_at,...claims}=row.vm_launch;
+  const binding={platform_epoch:row.platform_epoch,lease_generation:row.lease_generation};
+  const sign=fields=>({...fields,signature:createHmac('sha256',broker)
+    .update('harniqo-resource-broker-v1\0stopped\0').update(JSON.stringify(fields,Object.keys(fields).sort())).digest('hex')});
+  const stopped={...claims,method:'libvirt_destroy_then_absent',confirmed_at:Math.floor(Date.now()/1000)};
+  const keyPath=dir+'/test-broker.key',manifest=dir+'/test-broker.json',receipt=dir+'/test-stop.json';
+  writeFileSync(keyPath,broker,{mode:0o600});
+  writeFileSync(manifest,JSON.stringify([keyPath]),{mode:0o600});
+  async function recover(proof) {
+    if (proof) writeFileSync(receipt,JSON.stringify({assignment_id:row.id,binding,proof}),{mode:0o600});
+    const result=await promisify(execFile)(process.execPath,
+      ['../../deploy/workbench/bootstrap.mjs',dir,'runner-vm-recover',proof ? receipt : exportPath],
+      {env:{...process.env,HARNIQO_VM_BROKER_KEYS_FILE:manifest},timeout:15000});
+    return JSON.parse(result.stdout);
+  }
+  await assert.rejects(recover({...sign(stopped),signature:'0'.repeat(64)}),e=>JSON.parse(e.stderr).code==='42501');
+  await assert.rejects(recover(sign({...stopped,resource_id:randomUUID()})),e=>JSON.parse(e.stderr).code==='HQ409');
+  const retained=await operate(db,store,false);
+  for (const k of ['vm_stop_pending','writers','reserved','model_pending','reconciling']) assert.equal(retained[k],1,k);
+  const validProof=sign(stopped);
+  // Export only one Run's stop receipt from the offline Supervisor. No broker
+  // secret, enrollment key, prompt, or general ledger dump may leave the host.
+  const {openState}=await import('../runner/supervisor/state.mjs');
+  const {signBrokerLease}=await import('./runner-registration/vm-authority.ts');
+  // The legacy seed has no published configuration. Use the contract sample
+  // for unrelated policy fields and the actual expired allocation for identity.
+  const {execution_target_id,runtime_instance_id,project_id}=(await owner.query(
+    'SELECT execution_target_id,runtime_instance_id,project_id FROM harniqo.hermes_attempts')).rows[0];
+  const assignment=JSON.parse(readFileSync('../../packages/contracts/fixtures/cases.json','utf8'))
+    .cases.find(c=>c.id==='valid-Assignment').instance;
+  const scope={organization_id:claims.organization_id,project_id},workspace_id=claims.workspace_id;
+  const target={kind:'agent_attempt',run_id:row.run_id,attempt_id:row.attempt_id};
+  const shared={scope,owner:target,workspace_id,runtime_instance_id,binding};
+  const lease_expires_at=new Date(expires_at*1000).toISOString();
+  Object.assign(assignment,shared,{id:row.id,resource_identity:claims.resource_id,lease_expires_at});
+  Object.assign(assignment.execution_grants[0],shared,{issued_at:new Date(issued_at*1000).toISOString(),expires_at:lease_expires_at});
+  assignment.broker_lease=signBrokerLease({issuer,purpose:'assignment',claims:row.vm_launch},new Map([[issuer,broker]]));
+  const stateDirectory=dir+'/supervisor',configPath=dir+'/supervisor.json',exportPath=dir+'/export.json';
+  mkdirSync(stateDirectory,{mode:0o700});
+  const config={platformOrigin:'https://127.0.0.1:10068',platformId:randomUUID(),platformEpoch:row.platform_epoch,
+    organizationId:assignment.scope.organization_id,projectId:assignment.scope.project_id,executionTargetId:execution_target_id,
+    targets:[],buildId:'test',stateDirectory,platformCaFile:dir+'/unused.pem',tokenFile:dir+'/unused.ticket'};
+  writeFileSync(configPath,JSON.stringify(config),{mode:0o600});
+  const pin=JSON.stringify([config.platformOrigin,config.platformId,config.platformEpoch,config.organizationId,
+    config.projectId,config.executionTargetId]);
+  const vmSlot={resource_id:claims.resource_id,template_id:claims.template_id,configuration_sha256:claims.configuration_sha256};
+  const local={vmSlot,vmLaunch:assignment.broker_lease.claims,vmStopProof:validProof,stop:true,
+    vmRunning:true,startIntent:true,startAcknowledged:true,prompt:'private test input'};
+  const exportStop=(id=row.run_id)=>promisify(execFile)(process.execPath,
+    ['../runner/supervisor/service.mjs',configPath,'--export-vm-stop',id,exportPath],{timeout:10000});
+  const ledgerState=await openState(stateDirectory,pin);
+  try {
+    ledgerState.save('identity',{key:'private runner material'});
+    ledgerState.accept(assignment,local);
+    await assert.rejects(exportStop());
+  } finally {ledgerState.close();}
+  await assert.rejects(exportStop(randomUUID()));
+  const exported=await exportStop();
+  assert.ok(!exported.stdout.includes('private') && !exported.stderr.includes('private'));
+  assert.equal(statSync(exportPath).mode & 0o777,0o600);
+  await assert.rejects(exportStop());
+  assert.deepEqual(JSON.parse(read('export.json')),{assignment_id:row.id,binding,proof:validProof});
+  const reopened=await openState(stateDirectory,pin,true);
+  try {
+    assert.deepEqual(reopened.assignments(),[{assignment,local}]);
+  } finally {reopened.close();}
+  console.log('Offline Supervisor export: busy, unrelated Run and overwrite refused. Exact recovery fields only, ledger retained');
+  for (let i=0;i<2;i++) {
+    assert.deepEqual(await recover(),{ok:true,run_id:row.run_id,attempt_id:row.attempt_id});
+    assert.equal(await reconcile(),0);
+  }
+  const ended=await operate(db,store,true);
+  for (const k of ['vm_open','vm_stop_pending','lost_assignments','reconciling','writers','reserved','retries','released_after_attempt'])
+    assert.equal(ended[k],0,k);
+  assert.equal(ended.model_pending,1);
+  assert.equal(ended.billing_pending,1);
+  assert.deepEqual((await owner.query(`SELECT r.state,u.precision,h.state AS hold FROM harniqo.runs r
+    JOIN harniqo.attempt_model_usage u ON u.run_id=r.id JOIN harniqo.run_spend_holds h ON h.run_id=r.id`)).rows,
+    [{state:'failed',precision:'unknown',hold:'awaiting_bill'}]);
+  const gateway=pool('model_gateway');
+  try {
+    for (const status of [200,429]) await gateway.query('SELECT harniqo.confirm_model_response($1,$2,$3,$4)',
+      [claims.resource_id,row.attempt_id,row.request_id,status]);
+  } finally { await gateway.end(); }
+  const late=await operate(db,store,true);
+  assert.equal(late.model_pending,0);
+  assert.equal(late.billing_pending,1);
+  assert.deepEqual((await owner.query(`SELECT upstream_status,confirmed_responses,reserved_output_tokens
+    FROM harniqo.workspace_model_requests JOIN harniqo.run_model_budgets USING(run_id)`)).rows,
+    [{upstream_status:200,confirmed_responses:1,reserved_output_tokens:10}]);
+  console.log('Revoked Runner: rejected invalid and foreign proofs, recovered once, late model response counted once, bill remains pending');
   console.log('PG17: owner gate, exclusion, preview, snapshot and writer protection, late ACK, corruption, unavailable, recovery and live reservation OK');
 } finally { await Promise.all([db.destroy(),app.destroy()]); }
 """
