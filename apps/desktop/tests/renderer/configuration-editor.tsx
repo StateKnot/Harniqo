@@ -372,13 +372,14 @@ async function run() {
   const questions = await answerInputs();
   const artifacts = await compareArtifacts();
   await recoverLostRerun();
+  await taskReconnect();
   const tasks = await taskCenter();
   const comparisons=await configureComparison();
   const datasets=await configureDatasets();
   await projectSwitch();
   await pagedProjectSwitch();
   await switchEnvironment();
-  return { switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
+  return { taskReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
 
@@ -1258,8 +1259,7 @@ async function approveOutputs() {
   releaseDecision();
   await until('native receipt and expiry', () => textIncludes('平台已接收决定') && textIncludes('执行端已接收决定') && textIncludes(member) && textIncludes('已过期'));
   if (textIncludes('仅允许本次写入') || decisions.join() !== 'deny,allow') throw Error('approval replay');
-  click('查看全部会话任务');
-  await until('refreshed task list', () => enabled('查看待办'));
+  await until('refreshed task list stays expanded', () => enabled('收起任务') && enabled('查看待办'));
   click('查看待办');
   await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
   tree.unmount();
@@ -1501,6 +1501,104 @@ async function recoverLostRerun() {
   await until('lost reply resolves through the source',()=>textIncludes(nextRunId) && textIncludes('已受理新运行'));
   if (calls.join()!==['rerun:'+run.id+':4','read:'+run.id].join() || textIncludes('再次执行') || textIncludes('重新确认原请求'))
     throw Error('duplicate rerun or wrong reconciliation');
+  tree.unmount();
+}
+
+async function taskReconnect() {
+  const tree=createRoot(root);
+  const id=crypto.randomUUID();
+  const task={id,deploymentId,deploymentName:'核对任务',harness:'hermes' as const,sessionId,projectId,
+    acceptedAt:new Date().toISOString(),unread:false,mayStop:true,promptPreview:'核对报表第二页'};
+  const cursor=crypto.randomUUID();
+  let directory:'online'|'offline'|'denied'='online';
+  let finished=false, detailOffline=false, reads=0, stops=0;
+  const background=crypto.randomUUID();
+  let completed=false;
+  const extra:Partial<DesktopInterface>={
+    listHarnessDeployments:async()=>directory==='online'?{ok:true,deployments:[]}:
+      {ok:false,error:directory==='offline'?'business_unavailable':'access_denied'},
+    listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
+    listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    listTasks:async(filter,query,after)=>{
+      const searched=filter==='all' && query==='核对报表';
+      const backgroundTask={...task,id:background,state:completed?'succeeded' as const:'running' as const,
+        revision:completed?6:5,promptPreview:'汇总完成情况'};
+      const items=filter==='active' && !completed ? [backgroundTask] :
+        filter==='all' && query===background ? [backgroundTask] : searched ? [after===cursor ? {...task,state:finished?'cancelled' as const:'running' as const,revision:finished?4:3}
+        : {...task,id:sessionId,state:'succeeded' as const,revision:2,promptPreview:'核对报表第一页'}] : [];
+      return {ok:true,items,notificationsAvailable:false,nextCursor:searched&&!after?cursor:null,unreadCount:0};
+    },
+    readHarnessRun:async runId=>{
+      if(runId===background) return {ok:true,run:{id:background,deploymentId,revision:completed?6:5,
+        state:completed?'succeeded':'running',...(completed?{reply:'汇总已完成'}:{message:'正在汇总'})}};
+      if(runId!==id) throw Error('wrong restored task');
+      reads++;
+      if(detailOffline) return {ok:false,error:'business_unavailable'};
+      return {ok:true,run:{id,deploymentId,revision:finished?4:3,state:finished?'cancelled':'running',
+        message:finished?'执行端确认取消报表':'报表运行中'}};
+    },
+    stopHarnessRun:async runId=>{
+      stops++;
+      return {ok:true,receipt:{runId,commandId:crypto.randomUUID(),state:'stopping',stopConfirmed:false}};
+    },
+    listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
+    readHarnessRunUsage:async()=>({ok:true,records:[],nextCursor:null}),
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  await until('open task center',()=>enabled('查看全部会话任务'));
+  click('查看全部会话任务');
+  const search=()=>root.querySelector<HTMLInputElement>('[aria-label="搜索任务"]');
+  await until('search tasks',()=>!!search());
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search(),'核对报表');
+  search()!.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('task search text',()=>search()?.value==='核对报表');
+  click('搜索任务');
+  await until('first page',()=>textIncludes('核对报表第一页'));
+  root.querySelector<HTMLButtonElement>('.task-center .workbench-history-pages button')!.click();
+  await until('second page',()=>textIncludes('核对报表第二页'));
+  root.querySelector<HTMLButtonElement>('[aria-label="跨会话任务"] button')!.click();
+  await until('active task',()=>textIncludes('报表运行中') && enabled('取消运行'));
+  click('取消运行');
+  await until('stop accepted',()=>textIncludes('取消请求已受理') && stops===1);
+  directory='offline';
+  click('刷新部署');
+  await until('hide results while project is unavailable',()=>textIncludes('部署读取失败') && !textIncludes('报表运行中'));
+  directory='online';
+  finished=true;
+  click('刷新部署');
+  await until('restore task search, page and selection after deployment refresh',()=>search()?.value==='核对报表'
+    && textIncludes('核对报表第二页') && textIncludes('执行端确认取消报表') && enabled('上一页'));
+  if (textIncludes('报表运行中') || enabled('取消运行') || stops!==1) throw Error('stale task or duplicate stop');
+  detailOffline=true;
+  click('刷新详情');
+  await until('only detail unavailable',()=>textIncludes('暂时无法访问业务接口'));
+  detailOffline=false;
+  const before=reads;
+  window.dispatchEvent(new Event('online'));
+  await until('retry failed detail even when list revision is unchanged',()=>reads>before && !textIncludes('暂时无法访问业务接口'));
+  click('重置筛选');
+  await until('unfiltered search',()=>search()?.value==='');
+  const filter=root.querySelector<HTMLSelectElement>('[aria-label="任务筛选"]')!;
+  filter.value='active';
+  filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('active task',()=>textIncludes('汇总完成情况'));
+  root.querySelector<HTMLButtonElement>('[aria-label="跨会话任务"] button')!.click();
+  await until('selected active task',()=>textIncludes('正在汇总'));
+  completed=true;
+  click('刷新任务');
+  await until('locate task that left the active filter',()=>enabled('查找原任务') && !textIncludes('正在汇总') && !enabled('取消运行'));
+  click('查找原任务');
+  await until('recover exact result by id',()=>search()?.value===background && textIncludes('汇总已完成'));
+  directory='denied';
+  click('刷新部署');
+  await until('project denied',()=>textIncludes('当前账号无权') && !search());
+  directory='online';
+  click('刷新部署');
+  await until('new grant starts with no task navigation',()=>enabled('查看全部会话任务'));
+  click('查看全部会话任务');
+  await until('new grant has no search or old detail',()=>search()?.value==='' && !textIncludes('执行端确认取消报表'));
+  if(stops!==1) throw Error('replayed stop');
   tree.unmount();
 }
 

@@ -720,12 +720,14 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           {directory.status === 'loaded' && <>
             <ComparisonHistory errorMessage={errorMessage}/>
             <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
-            <TaskCenter archiveVersion={archiveVersion} removed={dispositionChanged} stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
-              <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
-              <ToolApprovals waiting={run?.state === 'waiting_approval'} />
-            </TaskCenter>
-            <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!} onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />
           </>}
+          <TaskCenter ready={directory.status === 'loaded'} archiveVersion={archiveVersion} removed={dispositionChanged}
+            stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
+            <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
+            <ToolApprovals waiting={run?.state === 'waiting_approval'} />
+          </TaskCenter>
+          {directory.status === 'loaded' && <ProjectDeploymentManagement activeProjectId={project.split('/')[1]!}
+            onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />}
         </ProjectInteractions>}
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
       {catalog.status === 'error' && <p className="probe-error" role="alert">{errorMessage(catalog.error)}</p>}

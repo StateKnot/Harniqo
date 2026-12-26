@@ -90,20 +90,32 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
   const [attempt,setAttempt] = useState(0);
   const [baseline,pin] = useState<Baseline>();
   useEffect(() => {
+    if (offline) return;
     let active = true;
+    let timer: number | undefined;
+    const retry = () => setAttempt(n=>n+1);
     void window.harniqo.readHarnessRun(task.id).catch(unavailable).then(result => {
       if (!active) return;
       if (!result.ok && lostAccess(result.error)) { discard(result.error); return; }
       setIssue(result.ok ? '' : result.error);
       if (result.ok) setRun(result.run);
-      else if (result.error !== 'business_unavailable') setRun(undefined);
+      else if (result.error === 'business_unavailable') {
+        // A successful list refresh can carry the same revision indefinitely.
+        // Retry this read only, never the operation that led to it.
+        timer = window.setTimeout(retry, 5000);
+        window.addEventListener('online', retry, {once:true});
+      } else setRun(undefined);
     });
-    return () => { active=false; };
+    return () => {
+      active=false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retry);
+    };
   },[task.id,task.revision,attempt,offline,discard]);
   const terminal = run && ['succeeded','failed','cancelled'].includes(run.state);
   return <section className="workbench-run" aria-label="任务详情">
     <div className="workbench-heading"><h4>{HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi> · {task.id}</h4>
-      <button type="button" onClick={()=>setAttempt(n=>n+1)}>刷新详情</button></div>
+      <button type="button" disabled={offline} onClick={()=>setAttempt(n=>n+1)}>刷新详情</button></div>
     <p>项目 {task.projectId} · 会话 {task.sessionId}</p>
     {task.sharedBy && <p>项目共享 · 提交人 {task.sharedBy}</p>}
     {issue && <p role="alert">{message(issue)}</p>}
@@ -128,17 +140,36 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
   </section>;
 }
 
-export function TaskCenter({labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}: Actions & {
+type TaskCenterProps = Actions & {
   archiveVersion?:number; removed?:(action:string)=>void;
   labels:Labels; message:Message; children:ReactNode; changed:()=>void;
-}) {
+};
+
+// The project key owns navigation. Results and action handles must be fetched
+// again after a deployment refresh, even when the project is unchanged.
+function useTaskNavigation() {
   const [expanded,setExpanded] = useState(false);
   const [draft,setDraft] = useState('');
   const [text,setText] = useState('');
   const [filter,setFilter] = useState<TaskFilter>('all');
   const pages = usePages();
-  const [page,setPage] = useState<TaskPage>();
   const [selected,setSelected] = useState('');
+  // Keep a deliberate ID lookup selected only if the new page includes that exact Run.
+  useEffect(() => {
+    setSelected(id => filter==='all' && text===id && !pages.cursor ? id : '');
+  },[filter,text,pages.cursor]);
+  return {expanded,setExpanded,draft,setDraft,text,setText,filter,setFilter,pages,selected,setSelected};
+}
+
+export function TaskCenter({ready,...props}:TaskCenterProps & {ready:boolean}) {
+  const navigation=useTaskNavigation();
+  return ready ? <TaskResults {...props} navigation={navigation}/> : null;
+}
+
+function TaskResults({navigation,labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}:
+  TaskCenterProps & {navigation:ReturnType<typeof useTaskNavigation>}) {
+  const {expanded,setExpanded,draft,setDraft,text,setText,filter,setFilter,pages,selected,setSelected}=navigation;
+  const [page,setPage] = useState<TaskPage>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [last,setLast] = useState<number>();
@@ -158,7 +189,6 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
   const current = page?.items.find(item=>item.id===selected);
   useEffect(() => {
     setPage(undefined);
-    setSelected('');
     setNotice('');
     setLast(undefined);
   },[filter,text,pages.cursor]);
@@ -218,7 +248,19 @@ export function TaskCenter({labels,message,children,changed,stopControls,refresh
       {notice && <p role="status">{notice}</p>}
       {page && !page.notificationsAvailable && <p>系统通知不可用，仍可在任务中心查看更新。</p>}
       {!page && !error && <p>正在同步任务…</p>}
-      {page?.items.length===0 && <p>当前条件下没有任务。</p>}
+      {page && !error && selected && !current ? <div className="workbench-notice" role="status">
+        {filter==='all' && text===selected && !pages.cursor
+          ? <p>未找到原任务。请检查已归档任务或项目访问权限。</p>
+          : <>
+            <p>原任务已不在当前列表中，可按任务编号查找最新结果。</p>
+            <button type="button" onClick={()=>{
+              pages.first();
+              setFilter('all');
+              setDraft(selected);
+              setText(selected);
+            }}>查找原任务</button>
+          </>}
+      </div> : page?.items.length===0 && <p>当前条件下没有任务。</p>}
       {page && <><ul aria-label="跨会话任务">
         {page.items.map(task=><li key={task.id} tabIndex={-1}>
           <button type="button" aria-pressed={task.id===selected} onClick={()=>setSelected(task.id===selected?'':task.id)}>
