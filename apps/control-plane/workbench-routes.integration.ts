@@ -1747,9 +1747,12 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         pending_approvals: pending.pending_approvals, pending_inputs: pending.pending_inputs,
       });
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
-      await verifyConfigurationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId },
-        origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
-        bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert);
+      const rolloutWorker=database(workerUrl);
+      try {
+        await verifyConfigurationHttp(owner, rolloutWorker, { organizationId, projectId, principalId: otherPrincipalId },
+          origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
+          bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert);
+      } finally { await rolloutWorker.destroy(); }
       await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
         platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
         { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl,

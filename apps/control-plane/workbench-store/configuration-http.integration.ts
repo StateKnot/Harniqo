@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
+import { assignHermesJob, executeHermesAssignment } from '../workbench-execution/index.ts';
 import { registerFixture } from './runtime-catalog.integration.ts';
 import { Client, Pool } from 'pg';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,7 +13,7 @@ import { checkModel, dedicatedProvider, reconcileModelCheck } from '../workbench
 import type { ProjectPrincipal } from './index.ts';
 
 // Exercise the public routes against the same authenticated service used to submit real commands.
-export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: ProjectPrincipal,
+export async function verifyConfigurationHttp(owner: Kysely<unknown>, rolloutWorker: Kysely<unknown>, manager: ProjectPrincipal,
   projectUrl: string, deployment: string, originalSession: string, previousRun: string,
   readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL, temp: string, ca: Buffer) {
   const url = projectUrl + '/deployments/' + deployment + '/configuration';
@@ -594,6 +595,68 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const old=await admin.query('SELECT session_id,workspace_id,principal_id,deployment_revision_id FROM harniqo.run_targets WHERE session_id=$1 AND superseded',[source[0].session_id]);
     assert.deepEqual(old.rows,source);
     assert.notEqual((await snapshot())[0].workspace_id,source[0].workspace_id);
+    // A second principal joins before the incompatible upgrade. Neither
+    // claim order nor the order of a backup manifest identifies its owner.
+    const makeReady=async (lease:typeof fresh)=>{
+      await admin.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute',configuration_confirmed_until=now()+interval '1 minute' WHERE runtime_instance_id=$1",
+        [lease.binding.runtimeInstanceId]);
+      assert.equal(await finish(lease,'ready'),true);
+    };
+    await admin.query('UPDATE harniqo.project_memberships SET can_submit=true WHERE (organization_id,project_id,principal_id)=($1,$2,$3)',
+      [org,project,manager.principalId]);
+    const added=await getRequest(firstPath,{principal_id:manager.principalId,deployment_revision_id:done.job.target_revision_id},randomUUID());
+    const second=await claim();
+    assert.equal(second.preparation_id,added.preparation_id);
+    assert.equal(second.binding.principalId,manager.principalId);
+    assert.equal(await finish(second,'bind'),true);
+    await makeReady(second);
+    const originals=await snapshot();
+    assert.equal(originals.length,2);
+    // The other project's offline stop still holds its reservation. Allocate
+    // two more admissions and one concurrent slot for this isolated project.
+    await admin.query('UPDATE harniqo.workbench_organization_budgets SET run_limit=4,concurrent_limit=2 WHERE organization_id=$1',[org]);
+    const admission=await get(await request(path+'/admission',managerToken));
+    await get(await request(path+'/admission',managerToken,'PUT',{mode:'accepting',expected_revision:admission.revision},randomUUID()));
+    const memberProject=empty.slice(0,-'/deployments'.length);
+    const submit=async(principalId:string,token:string)=>{
+      const deployments=(await get(await request(catalog,token))).deployments;
+      const target=deployments.find((d:{id:string})=>d.id===created.deployment_id);
+      assert.equal(target.session_id,originals.find(row=>row.principal_id===principalId)!.session_id);
+      const {deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,session_id}=target;
+      const prompt='member instruction '+randomUUID();
+      const send=async(status:number)=>get(await request(memberProject+'/sessions/'+session_id+'/runs',token,'POST',
+        {deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,prompt,required_capabilities:[]},randomUUID()),status);
+      const {run_id,command_id}=await send(202);
+      const assignment={organizationId:org,projectId:project,principalId,runId:run_id,commandId:command_id};
+      assert.equal(await assignHermesJob(rolloutWorker,assignment),'assigned');
+      const runUrl=memberProject+'/runs/'+run_id;
+      const stop=async()=>{
+        await get(await request(runUrl+'/stop',token,'POST',{reason:'user_requested',expected_run_revision:2},randomUUID()),202);
+        assert.equal(await executeHermesAssignment(rolloutWorker,assignment,async()=>assert.fail('cancelled before start')),'terminal');
+      };
+      return {principalId,token,runUrl,run_id,session_id,deployment_revision_id,prompt,send,stop};
+    };
+    const firstCommand=await submit(readerId,readerToken);
+    await firstCommand.stop();
+    const active=await submit(manager.principalId,managerToken);
+    const verifyHistory=async()=>{
+      for(const command of [firstCommand,active]){
+        const {principalId,token,session_id,deployment_revision_id,run_id,runUrl,prompt}=command;
+        const deployments=(await get(await request(catalog,token))).deployments;
+        const own=deployments.filter((d:{id:string})=>d.id===created.deployment_id);
+        assert.equal(own.length,1);
+        assert.equal(own[0].session_id,(await snapshot()).find(row=>row.principal_id===principalId)!.session_id);
+        assert.equal(own[0].has_previous_sessions,true);
+        const list=memberProject+'/sessions/'+own[0].session_id+'/runs?include_deployment_history=true';
+        const {runs}=await get(await request(list,token));
+        assert.equal(runs.length,1);
+        assert.partialDeepStrictEqual(runs[0],{id:run_id,session_id});
+        assert.partialDeepStrictEqual(await get(await request(runUrl+'?include_prompt=true',token)),
+          {run:{id:run_id,session_id,deployment_revision_id,state:'cancelled'},prompt});
+        const other=command===active?firstCommand:active;
+        await get(await request(other.runUrl+'?include_prompt=true',token),404);
+      }
+    };
     await manageConfigurationOption(admin,['approve',org,project,created.deployment_id,'private'],async()=>JSON.stringify(binary));
     const head=await get(await request(base,managerToken));
     const saved=await get(await request(base+'/draft',managerToken,'PUT',
@@ -601,25 +664,50 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     const backupJob=(await getRequest(rollouts,{action:'start',expected_revision:saved.revision,option_id:binary.option_id},randomUUID())).job;
     const backupPlan=()=>manageRuntime(admin,['plan-backup',org,project,created.deployment_id,backupJob.id]);
     await assert.rejects(backupPlan(),/NOT_CHECKABLE/);
+    assert.equal((await advanceJob(backupJob.id,'draining',409)).code,'DEPLOYMENT_DRAINING');
+    assert.equal((await firstCommand.send(409)).code,'DEPLOYMENT_DRAINING');
+    assert.equal((await get(await request(active.runUrl,managerToken))).run.revision,2);
+    await active.stop();
     await advanceJob(backupJob.id,'draining');
     const {plan}=await backupPlan();
     assert.equal(plan.subject.source_id,done.job.target_revision_id);
-    assert.deepEqual(plan.sessions,[{principal_id:fresh.binding.principalId,session_id:fresh.binding.sessionId,
-      workspace_id:fresh.binding.workspaceId,input_snapshot_id:fresh.binding.inputSnapshotId,
-      runtime_instance_id:fresh.binding.runtimeInstanceId,preparation_id:fresh.preparation_id}]);
-    const {qualifyTransfer}=await import(new URL('../../../deploy/workbench/rollout-data.mjs',import.meta.url).href);
+    const members=[fresh,second].map(({preparation_id,binding:b})=>({
+      principal_id:b.principalId,session_id:b.sessionId,workspace_id:b.workspaceId,
+      input_snapshot_id:b.inputSnapshotId,runtime_instance_id:b.runtimeInstanceId,preparation_id,
+    })).sort((a,b)=>a.workspace_id.localeCompare(b.workspace_id));
+    assert.deepEqual(plan.sessions,members);
+    const {qualifyTransfer,copyRolloutData}=await import(new URL('../../../deploy/workbench/rollout-data.mjs',import.meta.url).href);
     const {nativeFormat,workspaceArchive}=await import(new URL('../../../deploy/workbench/rollout-export.mjs',import.meta.url).href);
-    const store=join(await realpath(temp),'transfers'),tree=join(store,'original');
+    const {installWorkspace}=await import(new URL('../../../deploy/workbench/managed-materialization.mjs',import.meta.url).href);
+    const stateRoot=await realpath(temp),store=join(stateRoot,'transfers');
     await mkdir(store,{mode:0o700});
-    await mkdir(tree,{mode:0o700});
-    for (const name of ['home','workspace']) await mkdir(join(tree,name),{mode:0o700});
-    await writeFile(join(tree,'home','state.db'),'controlled migration fixture');
-    const workspace_id=fresh.binding.workspaceId;
-    const file={workspace_id,...await workspaceArchive('pack',tree,join(store,workspace_id+'.bin'))};
+    const files:{workspace_id:string;sha256:string;bytes:number}[]=[];
+    for (const {workspace_id,principal_id,session_id} of members) {
+      const tree=join(store,workspace_id);
+      await mkdir(tree,{mode:0o700});
+      for (const name of ['home','workspace']) await mkdir(join(tree,name),{mode:0o700});
+      await writeFile(join(tree,'home','state.db'),session_id);
+      await writeFile(join(tree,'workspace','owner.txt'),principal_id);
+      files.push({workspace_id,...await workspaceArchive('pack',tree,join(store,workspace_id+'.bin'))});
+    }
     const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
     const backup=JSON.stringify({schema:'harniqo.workspace-export.v1',consistency:'application',
-      format_sha256:nativeFormat(plan.subject.releases.source),plan,files:[file]});
+      format_sha256:nativeFormat(plan.subject.releases.source),plan,files});
     await writeFile(join(store,'backup.json'),backup,{mode:0o600});
+    await copyRolloutData(['restore-copy',store,join(store,hash(backup)),hash(backup)],async()=>plan);
+    const install=async(lease:typeof fresh,procedure:'migration'|'restore',job_id:string)=>{
+      const {principalId,workspaceId}=lease.binding;
+      const member=members.find(m=>m.principal_id===principalId)!;
+      const archive=files.find(f=>f.workspace_id===member.workspace_id);
+      assert.partialDeepStrictEqual(lease.installation,{archive,job_id,principal_id:principalId,workspace_id:workspaceId,
+        source_revision_id:plan.subject.source_id,procedure,backup_sha256:hash(backup)});
+      const target=join(store,workspaceId);
+      await installWorkspace({stateRoot},lease,target,[],{binding:lease.binding},false);
+      assert.equal(await readFile(join(target,'workspace','owner.txt'),'utf8'),principalId);
+      const state=procedure==='restore'?'state.db':'sessions.db';
+      assert.equal(await readFile(join(target,'home',state),'utf8'),member.session_id);
+      await assert.rejects(readFile(join(target,'home',state==='state.db'?'sessions.db':'state.db')),{code:'ENOENT'});
+    };
     async function transaction(fn:(db:Client)=>Promise<unknown>) {
       await admin.query('BEGIN');
       try { const result=await fn(admin); await admin.query('COMMIT'); return result; }
@@ -653,20 +741,26 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     await verifyDraft(base,project,binary.option_id,saved.revision);
     await advanceJob(backupJob.id,'awaiting_data');
     await assert.rejects(backupPlan(),/NOT_CHECKABLE/);
-    const migrated=await claim();
-    assert.partialDeepStrictEqual(migrated.installation,{archive:file,job_id:backupJob.id,principal_id:plan.sessions[0].principal_id,
-      workspace_id:migrated.binding.workspaceId,procedure:'migration',moves:report.moves,backup_sha256:hash(backup)});
-    const bindData=async (receipt:object)=>(await worker.query('SELECT harniqo.bind_restored_workspace($1,$2,$3) AS ok',
-      [migrated.preparation_id,migrated.lease_token,receipt])).rows[0].ok;
-    assert.equal(await finish(migrated,'bind'),false);
-    assert.equal(await bindData({...migrated.installation,workspace_id:randomUUID()}),false);
-    await advanceJob(backupJob.id,'preparing',409);
-    assert.equal(await bindData(migrated.installation),true);
-    assert.equal(await bindData(migrated.installation),true);
-    await admin.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute',configuration_confirmed_until=now()+interval '1 minute' WHERE runtime_instance_id=$1",
-      [migrated.binding.runtimeInstanceId]);
-    assert.equal(await finish(migrated,'ready'),true);
-    await advanceJob(backupJob.id,'preparing');
+    const leases=[await claim(),await claim()];
+    const bindData=async (lease:typeof fresh,receipt:object)=>(await worker.query('SELECT harniqo.bind_restored_workspace($1,$2,$3) AS ok',
+      [lease.preparation_id,lease.lease_token,receipt])).rows[0].ok;
+    assert.notEqual(leases[0].binding.principalId,leases[1].binding.principalId);
+    for (const [i,migrated] of leases.entries()) {
+      assert.deepEqual(migrated.installation.moves,report.moves);
+      await install(migrated,'migration',backupJob.id);
+      assert.equal(await finish(migrated,'bind'),false);
+      assert.equal(await bindData(migrated,{...migrated.installation,workspace_id:randomUUID()}),false);
+      assert.equal(await bindData(migrated,leases[1-i].installation),false);
+      assert.equal(await bindData(migrated,{...migrated.installation,archive:leases[1-i].installation.archive}),false);
+      assert.partialDeepStrictEqual(await getJob(),{members:2,ready_members:i});
+      await advanceJob(backupJob.id,'preparing',409);
+      assert.equal(await bindData(migrated,migrated.installation),true);
+      assert.equal(await bindData(migrated,migrated.installation),true);
+      await makeReady(migrated);
+    }
+    assert.partialDeepStrictEqual((await advanceJob(backupJob.id,'preparing')).job,{state:'completed',members:2,ready_members:2});
+    const upgradedSessions=await snapshot();
+    await verifyHistory();
     const rollbackDraft=await get(await request(base+'/draft',managerToken,'PUT',
       {option_id:template.option_id,expected_revision:saved.revision+1},randomUUID()));
     const undo=(await getRequest(rollouts,{action:'start',expected_revision:rollbackDraft.revision,option_id:template.option_id},randomUUID())).job;
@@ -679,9 +773,17 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
     assert.equal((await qualify(reverse)).procedure,'restore');
     await verifyDraft(base,project,template.option_id,rollbackDraft.revision);
     await advanceJob(undo.id,'awaiting_data');
-    const restoreLease=await claim();
-    assert.partialDeepStrictEqual(restoreLease.installation,{procedure:'restore',archive:file,source_revision_id:plan.subject.source_id,
-      moves:[],job_id:undo.id,backup_sha256:hash(backup)});
+    const firstRestore=await claim(),restoreLease=await claim();
+    assert.notEqual(firstRestore.binding.principalId,restoreLease.binding.principalId);
+    for (const lease of [firstRestore,restoreLease]) {
+      assert.deepEqual(lease.installation.moves,[]);
+      await install(lease,'restore',undo.id);
+    }
+    assert.equal(await bindData(firstRestore,restoreLease.installation),false);
+    assert.equal(await bindData(firstRestore,firstRestore.installation),true);
+    await makeReady(firstRestore);
+    assert.partialDeepStrictEqual(await getJob(),{members:2,ready_members:1});
+    await advanceJob(undo.id,'preparing',409);
     assert.equal(await finish(restoreLease,'bind'),false);
     // Let the daemon reclaim this lease and return the receipt through its normal route.
     await admin.query("UPDATE harniqo.deployment_preparations SET lease_until=now()-interval '1 second' WHERE preparation_id=$1",
@@ -716,7 +818,17 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, manager: P
       const registered=JSON.parse(await readFile(join(directory,restoredId+'.json'),'utf8'));
       assert.equal(registered.binding.workspaceId,restoreLease.binding.workspaceId);
       assert.equal(registered.installation,undefined);
-      assert.equal((await advanceJob(undo.id,'preparing')).job.state,'completed');
+      assert.partialDeepStrictEqual((await advanceJob(undo.id,'preparing')).job,{state:'completed',members:2,ready_members:2});
+      const restored=await snapshot();
+      const retained=[...originals,...upgradedSessions];
+      const priorRows=await admin.query(`SELECT session_id,workspace_id,principal_id,deployment_revision_id FROM harniqo.run_targets
+        WHERE deployment_id=$1 AND session_id=ANY($2::uuid[]) AND superseded AND NOT enabled`,
+        [created.deployment_id,retained.map(r=>r.session_id)]);
+      assert.deepEqual(new Set(priorRows.rows),new Set(retained));
+      assert.equal(new Set([...retained,...restored].map(r=>r.workspace_id)).size,6);
+      await verifyHistory();
+      console.log(JSON.stringify({scope:'M4-06 member transfer',members:2,retained:priorRows.rowCount,workspaces:6,
+        migrationFiles:2,restoreFiles:2,assignedCommands:2,historyChecks:4,drainBlocked:true,partialCompletionBlocked:true,crossMemberReceiptsDenied:true}));
     } finally { await pool.end(); }
     assert.equal((await get(await request(path+'/admission',managerToken))).mode,'draining');
   } finally {

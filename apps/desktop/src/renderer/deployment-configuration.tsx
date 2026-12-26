@@ -144,6 +144,7 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
   const [pending, setPending] = useState<Command>();
   const [confirmRecovery, setConfirmRecovery] = useState<string>();
   const [rollout, setRollout] = useState<RolloutStatus>();
+  const [rolloutStale, setRolloutStale] = useState(false);
   const job = rollout?.job;
   const preparationBlocked = job?.state === 'preparing' && (job.dependency_blocked || job.ready_members < job.members);
   const openJob = job && job.state !== 'completed' && job.state !== 'cancelled';
@@ -207,7 +208,8 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
       return;
     }
     setConfirmRecovery(undefined);
-    setRollout(jobs.ok ? jobs.rollout : undefined);
+    setRolloutStale(!jobs.ok && !!openJob);
+    if (jobs.ok || !openJob) setRollout(jobs.ok ? jobs.rollout : undefined);
     setHead(configuration);
     setPage(options);
     setCursors(pages);
@@ -233,6 +235,35 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
     void synchronize([undefined]);
     return () => { ticket.current++; working.current = false; };
   }, [projectId, deploymentId]);
+
+  // Observe only the open job. Polling must never submit an advance,
+  // discard a selection, or overwrite a newer user-initiated operation.
+  useEffect(() => {
+    if (busy || pending || !current || !job || (job.state !== 'preparing' && job.state !== 'awaiting_data')) return;
+    const turn = ticket.current;
+    let active = true;
+    let timer = setTimeout(refresh, 2000);
+    async function refresh() {
+      const next = await window.harniqo.deploymentRollout(projectId, deploymentId).catch(unavailable);
+      if (!active || turn !== ticket.current) return;
+      if (!next.ok) {
+        setConfirmRecovery(undefined);
+        if (next.error === 'access_denied') { onPublished(); onLost(); return; }
+        setRolloutStale(true);
+      } else {
+        const fresh = next.rollout.job;
+        if (!fresh || fresh.id !== job?.id || fresh.state !== job.state) {
+          void synchronize(cursors);
+          return;
+        }
+        if (!fresh.dependency_blocked && fresh.ready_members === fresh.members) setConfirmRecovery(undefined);
+        setRolloutStale(false);
+        setRollout(next.rollout);
+      }
+      timer = setTimeout(refresh, 2000);
+    }
+    return () => { active = false; clearTimeout(timer); };
+  }, [projectId, deploymentId, busy, pending, current?.revision, job?.id, job?.state]);
 
   const check = current?.model_check;
   const [now, setNow] = useState(Date.now);
@@ -322,13 +353,14 @@ function ConfigurationEditor({ newlyCreated, projectId, deploymentId, onLost, on
         {job.resumed_from && <p>已取消回退，继续准备原作业 <code>{job.resumed_from}</code> 的版本。</p>}
         {job.rollback_revision_id && <p>回退依据 <code>{job.rollback_revision_id}</code></p>}
         {job.target_revision_id && <p>新版本 <code>{job.target_revision_id}</code></p>}
-        <p role="status">{job.state === 'draining' ? '已暂停接单。等待活动任务与执行资源排空。'
+        <p role="status">{rolloutStale ? '暂时无法核对进度。以下为上次读取的状态，重新连接前暂停操作。'
+          : job.state === 'draining' ? '已暂停接单。等待活动任务与执行资源排空。'
           : job.state === 'awaiting_data' ? job.data_checked ? '运维已核对数据兼容性。' : '等待运维核对数据兼容性和匹配的迁移或恢复记录。'
           : job.dependency_blocked ? '切换已暂停。请核对配置选项、固定的运行版本和 MCP 安装，恢复依赖后刷新，或回退到切换前版本。'
           : job.state === 'preparing' ? preparationBlocked ? '请在托管实例中处理未就绪的成员。' : '已发布新修订，可以核对并完成切换。'
           : job.state === 'completed' ? '切换已完成。请核对运行状态，按需恢复接单。' : '作业已取消。请按需恢复接单。'}</p>
         {job.state === 'preparing' && <p>成员就绪 {job.ready_members} / {job.members}</p>}
-        {openJob && <>
+        {openJob && !rolloutStale && <>
           <button type="button" disabled={busy || !!pending ||
             (job.state === 'preparing' ? preparationBlocked
               : job.state === 'awaiting_data' ? !job.data_checked || status !== 'passed'

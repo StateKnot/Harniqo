@@ -291,7 +291,10 @@ async function run() {
   head={...head,draft:next,revision:4};
   delete head.model_check;
   let job:import('@harniqo/client/runtime').RolloutStatus['job']=null;
+  let offline=false,rolloutWrites=0;
   const rolloutFixture:DesktopInterface['deploymentRollout']=async(_p,_d,cmd)=>{
+    if (cmd) rolloutWrites++;
+    else if (offline) return {ok:false,error:'business_unavailable'};
     if (cmd?.action==='start') {
       if (cmd.option_id!==next.option_id || cmd.expected_revision!==4) throw Error('wrong rollout draft');
       job={id:crypto.randomUUID(),state:'draining',source_revision_id:head.published!.deployment_revision_id,
@@ -329,11 +332,21 @@ async function run() {
   click('刷新配置与绑定状态');
   await until('partial upgrade',()=>textIncludes('成员就绪 1 / 2') && textIncludes('回退到切换前版本'));
   if (enabled('核对并完成切换')) throw Error('partial switch allowed');
+  const writesBeforeUpdate=rolloutWrites;
+  click('回退到切换前版本');
+  await until('pending recovery confirmation',()=>enabled('确认创建回退作业'));
+  job={...job,ready_members:2};
+  await until('both members ready without manual refresh',()=>textIncludes('成员就绪 2 / 2')
+    && enabled('核对并完成切换') && !textIncludes('确认创建回退作业'));
+  offline=true;
+  await until('retain counts but block stale completion',()=>textIncludes('成员就绪 2 / 2')
+    && textIncludes('上次读取的状态') && !enabled('核对并完成切换'));
   job={...job,members:0,ready_members:0,dependency_blocked:true};
-  click('刷新配置与绑定状态');
+  offline=false;
   await until('withdrawn dependency',()=>textIncludes('成员就绪 0 / 0')
     && textIncludes('请核对配置选项、固定的运行版本和 MCP 安装') && enabled('回退到切换前版本'));
-  if (enabled('核对并完成切换')) throw Error('withdrawn dependency allowed completion');
+  if (enabled('核对并完成切换') || textIncludes('上次读取的状态') || rolloutWrites!==writesBeforeUpdate)
+    throw Error('unsafe completion or unexpected mutation during observation');
   click('回退到切换前版本');
   await until('confirm recovery',()=>textIncludes('确认创建回退作业'));
   click('继续等待实例');
