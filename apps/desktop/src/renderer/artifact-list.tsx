@@ -85,7 +85,8 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileLis
 
   function failed(error: string) {
     setIssue(error);
-    if (['access_denied','sign_in_required','history_not_found','download_integrity_failed','download_unavailable'].includes(error)) {
+    if (['access_denied', 'sign_in_required', 'history_not_found', 'invalid_workbench_response',
+      'files_unavailable', 'download_integrity_failed', 'download_unavailable'].includes(error)) {
       setCurrent(undefined);
       setPrevious(undefined);
       setOrigin(undefined);
@@ -130,7 +131,6 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileLis
     </div>}
     {issue && <p role="alert">{message(issue)}</p>}
     {busy && <p role="status">{busy}</p>}
-    {saved && <p role="status">文件已通过校验并保存。</p>}
     {artifacts?.length === 0 && <p>{inputs?'本次任务没有输入附件。':'当前没有已发布的产物。'}</p>}
     {!!removed?.length && <p>仅基准任务有的文件 · {removed.map(f => <bdi key={f.id}>{f.name}　</bdi>)}</p>}
     {!!artifacts?.length && <>
@@ -156,6 +156,7 @@ function ScopedFiles({runId, projectId, baseline, pin, message, inputs}: FileLis
             {shown && base && base.id !== file.id && supported(base) && !previous &&
               <button type="button" disabled={!!busy} onClick={() => void load(base,1,true)}>与基准对比</button>}
           </div>
+          {saved === file.id && <p role="status"><bdi>{file.name}</bdi> · 文件已通过校验并保存。</p>}
           {shown && <ArtifactPreview current={current} previous={previous} load={load} busy={!!busy} />}
         </li>;
       })}</ul>

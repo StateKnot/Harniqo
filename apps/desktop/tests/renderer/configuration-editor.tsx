@@ -1446,14 +1446,16 @@ async function compareArtifacts() {
   const active = '<script>alert(1)</script><a href="https://example.invalid/">外链</a>';
   let revoked = false;
   let pinned: Baseline | undefined;
-  let saved = false, interrupted = false;
+  const companion = {...after,id:crypto.randomUUID(),name:'summary.bin'};
+  let saved = false;
+  let saveError: 'download_unavailable' | 'invalid_workbench_response' | 'files_unavailable' | undefined;
   let office = false;
   let release: (()=>void) | undefined;
   let defer = false;
   const requests: string[] = [];
   const extra: Partial<DesktopInterface> = {
     listHarnessArtifacts: async id => revoked ? {ok:false,error:'access_denied'} :
-      {ok:true,artifacts:id===before.runId ? [before,earlier] : [after]},
+      {ok:true,artifacts:id===before.runId ? [before,earlier] : [after,companion]},
     previewHarnessArtifact:async(runId,id,hash,page)=>{
       const file = id===before.id ? before : after;
       if (id !== file.id || file.runId !== runId || hash !== file.sha256 || page < 1 || page > (office ? 2 : 1)) throw Error('artifact identity');
@@ -1463,7 +1465,7 @@ async function compareArtifacts() {
       return {ok:true,preview:{kind:'text',pages:1,label:'UTF-8',text:file===after ? active : '旧文本'}};
     },
     saveHarnessArtifact:async(runId,id,ref)=>{
-      if (interrupted) return {ok:false,error:'download_unavailable'};
+      if (saveError) return {ok:false,error:saveError};
       saved = runId===after.runId && id===after.id && 'attemptId' in ref
         && ref.sha256===after.sha256 && ref.attemptId===after.attemptId && ref.name===after.name;
       return {ok:true,saved};
@@ -1489,17 +1491,22 @@ async function compareArtifacts() {
   if (requests.join()!==[after.id,before.id].join()) throw Error('wrong comparison');
   click('保存文件');
   await until('save complete',()=>saved && textIncludes('文件已通过校验并保存'));
-  interrupted=true;
-  click('保存文件');
-  await until('interrupted save clears stale previews and success',()=>textIncludes('download_unavailable')
-    && !textIncludes(active) && !textIncludes('旧文本') && !textIncludes('文件已通过校验并保存') && !textIncludes(after.sha256));
-  interrupted=false;
-  click('刷新产物');
-  await until('refresh reauthorizes both files',()=>textIncludes('已更改') && textIncludes(after.sha256));
-  click('预览');
-  await until('preview restored after verification',()=>textIncludes(active));
-  click('与基准对比');
-  await until('comparison restored after verification',()=>textIncludes('旧文本'));
+  const savedRow = root.querySelector('.workbench-artifacts li [role="status"]')?.closest('li');
+  if (!savedRow?.textContent.includes(after.name) || savedRow.textContent.includes(companion.name)) throw Error('unscoped save receipt');
+  for (const error of ['invalid_workbench_response','files_unavailable','download_unavailable'] as const) {
+    saveError = error;
+    click('保存文件');
+    await until('save failed ' + error, () => textIncludes(error));
+    if (textIncludes(active) || textIncludes('旧文本') || textIncludes('文件已通过校验并保存') || textIncludes(after.sha256))
+      throw Error('stale comparison after ' + error);
+    saveError = undefined;
+    click('刷新产物');
+    await until('refresh reauthorizes both files',()=>textIncludes('已更改') && textIncludes(after.sha256));
+    click('预览');
+    await until('preview restored after verification',()=>textIncludes(active));
+    click('与基准对比');
+    await until('comparison restored after verification',()=>textIncludes('旧文本'));
+  }
   click('关闭预览');
   await until('closed both previews',()=>!textIncludes(active));
   office=true;
