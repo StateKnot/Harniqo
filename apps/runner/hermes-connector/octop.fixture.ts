@@ -16,7 +16,7 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
   const request={pending_id:'ab01',action_requests:[{name:'write_file',args}],
     review_configs:[{action_name:'write_file',allowed_decisions:['approve','reject']}]};
   const settings={
-    args,usage:'normal',evidence:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
+    afterHistory:()=>{},paging:'offset',args,usage:'normal',evidence:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
     model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
     calls:[] as Json[],lines:[] as Json[],logins:0,revoked:false,creates:0,closed:0,delayed:false,hold:false,unreadable:false,cancels:0
   };
@@ -35,7 +35,8 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
       return send({user:{id:expert.userId},access_token:token,expires_in:3600});
     }
     if (settings.revoked || req.headers.authorization!=='Bearer '+token) return send({},403);
-    switch (req.url) {
+    const history='/api/agents/reviewer/threads/'+thread+'/history?limit=200';
+    switch (req.url?.startsWith(history+'&')?history:req.url) {
       case '/api/auth/me':return send({id:settings.wrongUser?8:7,username:'dedicated'});
       case '/api/agents/reviewer':return send({agent_id:'reviewer',kind:'expert',is_owner:settings.owned,
         user_id:7,is_shared:settings.shared,default_model:'primary/'+settings.model,
@@ -70,14 +71,23 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
         if (req.method!=='POST') break;
         settings.creates++;
         return send({thread_id:thread},201);
-      case '/api/agents/reviewer/threads/'+thread+'/history?limit=200':
+      case history: {
         if (settings.unreadable && settings.calls.length) return send({},503);
         if (settings.delayed && settings.calls.length) {
           settings.delayed=false;
           return send({thread_id:thread,history_loading:false,turn_active:false,has_more:false,hitl_pending:null,messages:[]});
         }
+        const params=new URLSearchParams(req.url!.slice(history.length));
+        const archive=settings.paging==='cursor';
+        if (params.has(archive?'offset':'cursor')) return send({},400);
+        const offset=Number(archive?params.get('cursor')?.slice(1)??0:params.get('offset'));
+        const end=settings.lines.length-offset;
+        settings.afterHistory();
         return send({thread_id:thread,history_loading:false,turn_active:settings.active,
-          has_more:false,hitl_pending:settings.pending?request:settings.paused?{}:null,messages:settings.lines});
+          has_more:end>200,limit:200,offset:settings.paging==='wrong' && offset?0:offset,
+          next_cursor:archive && end>200?'p'+(offset+200):null,
+          hitl_pending:settings.pending?request:settings.paused?{}:null,messages:settings.lines.slice(Math.max(0,end-200),end)});
+      }
     }
     return send({},404);
   });

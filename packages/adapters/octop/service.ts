@@ -197,7 +197,7 @@ export class OctopService {
     const path=this.#prefix+'/threads/'+requireId(thread)+'/history?limit=200';
     const lines:Line[]=[];
     const seen=new Set<string>();
-    let suffix='';
+    let suffix='',offset=0;
     for (;;) {
       const page=await this.#api(path+suffix,signal,token);
       if (page.thread_id!==thread || typeof page.has_more!=='boolean') throw invalid();
@@ -212,19 +212,36 @@ export class OctopService {
       }
       if (!suffix) paused?.(page.hitl_pending);
       const rows=list(page.messages).map(m=>line(m,!!this.#expert.outputApproval));
+      if (rows.length>200 || (suffix && !rows.length) ||
+        (offset && (page.offset!==offset || page.limit!==200 || page.next_cursor!==null))) throw invalid();
       lines.unshift(...rows);
       if (!page.has_more) {
-        if (afterLength===undefined || lines.length>afterLength+1) return lines;
+        if (afterLength===undefined || lines.length>afterLength+1) {
+          // Ownership, model or tool policy may have changed during paging or backfill.
+          await this.#authorize(signal,token);
+          return lines;
+        }
+        offset=0;
         lines.length=0;
         suffix='';
         seen.clear();
         await delay(300,undefined,{signal});
         continue;
       }
+      if (seen.size>=49) throw invalid();
       const key=page.next_cursor;
-      if (typeof key!=='string' || !key || key.length>2048 || seen.has(key) || seen.size>=49) throw invalid();
-      seen.add(key);
-      suffix='&cursor='+encodeURIComponent(key);
+      if (key===null) {
+        // 1.0.3b1 projected history uses newest-first offsets. Archived
+        // history uses opaque cursors. Never switch modes partway through.
+        if ((suffix && !offset) || page.offset!==offset || page.limit!==200 || rows.length!==200) throw invalid();
+        offset+=rows.length;
+        suffix='&offset='+offset;
+      } else {
+        if (typeof key!=='string' || !key || key.length>2048) throw invalid();
+        suffix='&cursor='+encodeURIComponent(key);
+      }
+      if (seen.has(suffix)) throw invalid();
+      seen.add(suffix);
     }
   }
   async checkpoint(thread:string,signal:AbortSignal) {
@@ -250,8 +267,6 @@ export class OctopService {
       reasoning_mode:'disabled'},signal,before.filter(l=>l.role==='user').length+1,observer);
     const readback=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
     const after=await this.#history(thread,token,readback,before.length);
-    // An administrator may have reassigned the expert while the turn was running.
-    await this.#authorize(readback,token);
     return answerFor(after,expected,promptDigest(input),model,token);
   }
   async pending(thread:string,expected:string,prompt:string,signal:AbortSignal) {

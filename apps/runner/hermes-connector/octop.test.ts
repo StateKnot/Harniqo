@@ -34,6 +34,32 @@ test('owned expert uses a single native thread across two commands and reconnect
     conversation_mode:'ask',reasoning_mode:'disabled'})));
 });
 
+test('a long Octop thread resumes across projection and archive pages without skipping a turn',async t=>{
+  const {settings:s,connect,signal}=await fixture(t);
+  for (let n=0;n<100;n++) s.lines.push(message('user','q'+n),message('assistant','a'+n));
+  const prior=await connect().checkpoint(thread,signal);
+  const first=await connect().command(thread,prior,'继续',signal);
+  assert.equal(first.output,'reply-1');
+  s.paging='cursor';
+  assert.equal(await connect().checkpoint(thread,signal),first.cursor);
+  const next=await connect().command(thread,first.cursor,'第二条',signal);
+  assert.equal(next.output,'reply-2');
+  s.paging='wrong';
+  await assert.rejects(connect().command(thread,next.cursor,'不要发送',signal),/invalid_response/u);
+  s.paging='offset';
+  s.lines[0]=message('user','changed');
+  await assert.rejects(connect().command(thread,next.cursor,'不要发送',signal),/history_changed/u);
+  assert.equal(s.calls.length,2);
+  assert.equal(s.creates,0);
+});
+
+test('a reassigned Octop expert cannot receive a command during history readback',async t=>{
+  const {settings:s,connect,signal}=await fixture(t);
+  s.afterHistory=()=>{s.shared=true;};
+  await assert.rejects(connect().command(thread,emptyThread,'不要发送',signal),/authorization_failed/u);
+  assert.equal(s.calls.length,0);
+});
+
 test('readiness revalidates access without resending credentials on every poll',async t=>{
   const {settings,connect,signal}=await fixture(t);
   const service=connect();
@@ -152,6 +178,20 @@ test('restart between WS completion and REST history recovers only the matching 
   assert.equal(s.calls.length,1);
 });
 
+test('reopening after a completion receipt checks the model again after history loads',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t);
+  s.unreadable=true;
+  const {nativeRunId:id}=await open().start(input);
+  await assert.rejects(observe(id),/request_failed/u);
+  open();
+  s.unreadable=false;
+  s.afterHistory=()=>{s.model='other';};
+  const result=await observe(id);
+  assert.equal(result.status,'failed');
+  assert.equal(result.diagnostic,'model_mismatch');
+  assert.equal(s.calls.length,1);
+});
+
 test('a lost socket cannot convert history into proof of model or resend an unknown turn',async t=>{
   const {settings:s,input,signal,open,observe}=await runtime(t);
   s.broken=true;
@@ -251,6 +291,19 @@ for (const mode of ['changed','outside','lost','disabled']) test('Octop fences a
   next.writerExited(id,session);
   assert.equal(next.approvedFile(input.idempotencyKey,{...prompt,sha256:prompt.contentSha256}),false);
   assert.equal(s.decisions.length,mode==='lost'?1:0);
+});
+
+test('Octop refuses to submit an approval if ownership changes during pending history lookup',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t,true);
+  const {nativeRunId:id}=await open().start(input);
+  const waiting=await observe(id);
+  assert.equal(waiting.status,'waiting_for_approval');
+  assert.ok(waiting.approval);
+  const client=open();
+  s.afterHistory=()=>{s.wrongUser=true;};
+  await assert.rejects(client.respondApproval(id,input.nativeSessionId,waiting.approval,'allow',Date.now()+4000),/authorization_failed/u);
+  assert.deepEqual(s.decisions,[]);
+  assert.equal(s.calls.length,1);
 });
 
 test('Octop refuses publication if the final native history changed the approved write',async t=>{
