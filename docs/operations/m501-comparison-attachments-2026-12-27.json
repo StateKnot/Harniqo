@@ -1,0 +1,31 @@
+{
+  "task": "M5-01",
+  "related": "M5-06",
+  "criteria": "AC-17",
+  "parent_status": "IMPLEMENTED",
+  "source": "f15d287db0eeb28f0e1b8046b9788810db599e6c",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, desktop main process with controlled transport and local files, Electron with controlled bridge.",
+  "initial_failures": [
+    "The preview accepted filename or size changes with identical file ID and digest. Saving after the directory was refreshed ignored revoked submit/upload access, a reserved session or a changed deployment revision.",
+    "The comparison form allowed preview with a peer lacking upload support and had no peer-specific explanation."
+  ],
+  "checks": [
+    "Type checks passed for main process, renderer and tests. Rechecked candidate authority before uploading, after preview and before saving. Compared ordered attachment IDs, filenames, sizes and digests. Changed receipts and revoked candidates did not save. Unchanged inputs reused one upload.",
+    "The initial sandbox pass failed one unrelated loopback consent case. The same compiled workbench and file tests with loopback access passed 63/63.",
+    "Electron regression passed after waiting for the permission refresh before clicking. It covers removing a read-only candidate, hiding a revoked preview, naming the affected approval candidate, budget errors and retrying a lost save response with the same key."
+  ],
+  "private_log_sha256": {
+    "red": "0f6b3007b6e877159ab0a95bf992ad22d7974524216687bdae14d35920f0f43f",
+    "ui-before": "4ed5f80ca5d3aa60b0944d03222ed361f1876fda52ca93342250500183facde1",
+    "ui": "019c9daa89de77441dbb6cd9a13aa7c8e8e6545772a4c6ebb905fc8c8e557a60",
+    "ui-final": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "suite": "c85c0d0dd41ff061a86505c899c87d098330ce53cf23a075415104f7f095d1fb",
+    "loopback": "39749e8202033cd19950e0c9a38c789d11afd7ee7d2cb7db179191632a4a4d63",
+    "source": "62aeac42734fce47b98bd0e732e32b357c10f2772ca9cd3b34849d1fc508a594"
+  },
+  "limits": [
+    "Client-side checks use the current local deployment directory. Server authorization and snapshot validation remain authoritative.",
+    "No installed client or designated server changed. No live model calls. M5-06 requires actual three-Harness file, code and approval runs plus evidence and billing reconciliation."
+  ]
+}
