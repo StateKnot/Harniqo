@@ -10,6 +10,11 @@ import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type Sel
 
 const reasons: Record<string,string> = {
   budget:'项目预算或并发上限不足。请减少候选或降低并发。',
+  project_quota:'项目剩余运行次数不足。请减少候选或增加项目额度。',
+  organization_quota:'组织剩余运行次数不足。请减少候选或增加组织额度。',
+  project_concurrency:'超过项目并发上限。请降低最大并发。',
+  organization_concurrency:'超过组织并发上限。请降低最大并发。',
+  spend:'扣除已预留和已结算费用后，可用金额不足。请减少候选或调整预算。',
   capability:'候选无法满足已发布的能力要求。',
   files:'有候选无法读取输入文件。',
   approval:'有候选无法执行所需的工具审批。',
@@ -31,8 +36,8 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
     <h3>{draft.mode==='harness'?'固定条件比较 Harness':'比较完整配置组合'}</h3>
     <p className="comparison-prompt"><bdi>{draft.prompt}</bdi></p>
     <p>{files.length ? files.map(f=>f.filename).join('、') : '无附件'} · 初始记忆为空 · {draft.require_approval?'要求工具审批':'沿用部署审批策略'}</p>
-    <p>计划运行 {budget.planned_runs} 次，项目上限 {budget.run_limit} 次 · 并发 {draft.concurrency} / {budget.concurrent_limit}
-      {budget.spend ? ` · 计划预留 ${budget.spend.planned_hold} / ${budget.spend.amount_limit} ${budget.spend.currency}` : ' · 未设置金额预算'}</p>
+    <p>计划运行 {budget.planned_runs} 次，项目上限 {budget.run_limit} 次 · 计划并发 {draft.concurrency}，项目并发上限 {budget.concurrent_limit}
+      {budget.spend ? ` · 计划预留 ${budget.spend.planned_hold}，金额上限 ${budget.spend.amount_limit} ${budget.spend.currency}` : ' · 未设置金额预算'}</p>
     {plan.differences.length>0 && <p>条件差异 · {plan.differences.map(k=>labels[k]??k).join('、')}</p>}
     {plan.blockers.map(k=><p key={k} role="alert">{reasons[k]??'该配置无法保存。'}</p>)}
     <div className="comparison-grid">{plan.candidates.map(c=><article key={c.session_id}>
@@ -212,6 +217,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     {issue && <p role="alert">{issue}</p>}
     {current && <>
       <Snapshot plan={current.plan}/>
+      <p>保存对比不会预留额度。开始对比和分派各候选时会再次核对预算。</p>
       <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
         onClick={()=>void act({action:'save',...(presetId?{presetId}:{}),digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
     </>}
@@ -258,6 +264,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [refresh,setRefresh]=useState(0);
+  const [budgetDenied,setBudgetDenied]=useState(false);
   const keys=useRef(new Map<string,string>());
   const sequence=useRef(0);
   const {id,plan}=saved;
@@ -268,6 +275,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
     let action:ComparisonAction={action:'progress',id};
     if(command) {
       setBusy(true);
+      if(command.action==='start') setBudgetDenied(false);
       const token=command.action==='start'?'start':command.root_id;
       const key=keys.current.get(token)??crypto.randomUUID();
       keys.current.set(token,key);
@@ -278,6 +286,11 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
       if(n!==sequence.current) return;
       if(!result.ok) {
         if(['access_denied','sign_in_required','history_not_found'].includes(result.error)) {denied();return;}
+        if(command?.action==='start' && result.error==='budget_exceeded') {
+          setBudgetDenied(true);
+          setIssue('');
+          return;
+        }
         setIssue(errorMessage(result.error));
       } else if('progress' in result) {
         setProgress(result.progress);
@@ -308,6 +321,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
     {expanded && <button type="button" onClick={()=>setExpanded(undefined)}>返回并排对比</button>}
     {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
     {progress && !progress.items.length && <>
+      {budgetDenied && <p role="alert">当前运行次数、并发上限或可用金额不足，未启动任何候选。请核对预算后重试。</p>}
       <p>尚未执行。每个候选使用独立工作区，最多同时运行 {plan.draft.concurrency} 个。</p>
       {progress.can_control && <button type="button" disabled={busy}
         onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}

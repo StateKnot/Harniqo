@@ -193,6 +193,21 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.deepEqual((await status()).items,[]);
     assert.equal((await http(execution,other,start,commandKey)).status,403);
     assert.equal((await http(execution,bearer,{...start,snapshot_sha256:'0'.repeat(64)},randomUUID())).status,409);
+    // Only live balances change. The stored terms, history and successful
+    // request-key replay survive, but a new submission cannot overcommit.
+    const projectUsage=(await db.query('SELECT admitted_runs FROM harniqo.workbench_project_budgets WHERE project_id=$1',[project])).rows[0].admitted_runs;
+    await db.query('UPDATE harniqo.workbench_project_budgets SET admitted_runs=run_limit-1 WHERE project_id=$1',[project]);
+    const insufficient=await send(combination.draft,200);
+    assert.deepEqual(insufficient.blockers,['project_quota']);
+    assert.equal((await create(insufficient)).status,422);
+    assert.equal((await create(combination)).status,409);
+    assert.deepEqual(await (await create(combination,key)).json(),saved);
+    const denied=await http(execution,bearer,start,commandKey);
+    assert.equal(denied.status,409);
+    assert.partialDeepStrictEqual(await denied.json(),{code:'BUDGET_EXCEEDED'});
+    assert.deepEqual((await status()).items,[]);
+    await db.query('UPDATE harniqo.workbench_project_budgets SET admitted_runs=$2 WHERE project_id=$1',[project,projectUsage]);
+    assert.deepEqual(await send(combination.draft,200),saved.plan);
     const starts=await Promise.all([commandKey,commandKey,randomUUID()].map(k=>http(execution,bearer,start,k)));
     for(const r of starts) assert.equal(r.status,200,await r.clone().text());
     const first=await wait(0);
@@ -357,6 +372,13 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       assert.equal((await http(execution,bearer,body,randomUUID())).status,200);
       return body;
     };
+    const orgPolicy=(await db.query('SELECT admitted_runs,concurrent_limit FROM harniqo.workbench_organization_budgets WHERE organization_id=$1',[organizationId])).rows[0];
+    await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=1,admitted_runs=run_limit-1 WHERE organization_id=$1',[organizationId]);
+    const constrained=await send({...combination.draft,concurrency:2,input_snapshot_id:null},200);
+    assert.deepEqual(new Set(constrained.blockers),new Set(['organization_quota','organization_concurrency']));
+    assert.equal((await create(constrained)).status,422);
+    await db.query('UPDATE harniqo.workbench_organization_budgets SET concurrent_limit=$2,admitted_runs=$3 WHERE organization_id=$1',
+      [organizationId,orgPolicy.concurrent_limit,orgPolicy.admitted_runs]);
     for(const provisionOne of provision.values()) await provisionOne();
     await launch(2);
     const left=await wait(0);
@@ -408,8 +430,12 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
     assert.equal((await status()).items[1]?.state,'cancelled');
     await finish(active.run_id);
     await provision.get(second.sid)!();
-    await db.query('UPDATE harniqo.workbench_project_budgets SET run_limit=admitted_runs WHERE project_id=$1',[project]);
+    // Another admission takes the last slots after preflight. Dispatch
+    // still has to check the locked counters before either Run is admitted.
+    await db.query('BEGIN');
+    await db.query('UPDATE harniqo.workbench_project_budgets SET admitted_runs=run_limit WHERE project_id=$1',[project]);
     await launch(2);
+    await db.query('COMMIT');
     assert.equal((await wait(1)).issue,'BUDGET_EXCEEDED');
     assert.ok((await status()).items.every(i=>!i.run_id));
     assert.equal((await http(reviews,other)).status,403);
@@ -465,6 +491,23 @@ export async function verifyComparison(env:DedicatedEnvironment,source:HandoffSo
       assert.equal(response.status,200,await response.clone().text());
       return await response.json() as import('@harniqo/client/runtime').ExperimentManifest;
     };
+    await db.query('UPDATE harniqo.workbench_project_budgets SET run_limit=admitted_runs+2 WHERE project_id=$1',[project]);
+    await db.query('UPDATE harniqo.workbench_organization_budgets SET run_limit=greatest(run_limit,admitted_runs+2) WHERE organization_id=$1',[organizationId]);
+    const costDraft={...combination.draft,input_snapshot_id:null};
+    const funded=await send(costDraft,200);
+    assert.deepEqual(funded.blockers,[]);
+    const hold=(amount:string)=>db.query('UPDATE harniqo.project_spend_accounts SET held=$2 WHERE project_id=$1',[project,amount]);
+    await hold('95.98');
+    assert.deepEqual(await send(costDraft,200),funded);
+    await hold('95.980000000001');
+    const over=await send(costDraft,200);
+    assert.deepEqual(over.blockers,['spend']);
+    assert.equal((await create(over)).status,422);
+    assert.equal((await create(funded)).status,409);
+    await hold('1.01');
+    assert.deepEqual(await (await http(path+'/'+saved.id,bearer)).json(),saved);
+    console.info(JSON.stringify({scope:'M5-01 comparison budget',candidates:2,project:true,organization:true,
+      organizationConcurrency:true,exactSpend:true,shortfall:'0.000000000001',unchangedSnapshot:true,dispatchRaceDenied:true}));
     const exact=await estimate('20');
     assert.equal(exact.budget.spend?.remaining,'96.97');
     assert.equal(exact.budget.spend?.planned_hold,'20');

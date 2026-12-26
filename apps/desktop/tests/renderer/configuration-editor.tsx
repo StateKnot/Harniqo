@@ -2082,7 +2082,7 @@ async function configureComparison() {
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
   const reads:string[]=[];
-  const commands:string[]=[];
+  const commands:string[]=[],startKeys:string[]=[];
   let interruptRead=false,changedSnapshot=false,invalidSummary=true;
   let delayPage=false,missingPage=false,pruned=false;
   let releasePage:(()=>void)|undefined;
@@ -2097,7 +2097,7 @@ async function configureComparison() {
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
-  let pinned=false;
+  let pinned=false,shortfall=true,denyFirstStart=true;
   const question={id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:run,attemptId:runtimeId,
     projectId,expiresAt:new Date(Date.now()+60000).toISOString(),choices:[],multiple:false,takeover:false,delivery:'waiting' as const};
   const extra:Partial<DesktopInterface>={
@@ -2113,7 +2113,10 @@ async function configureComparison() {
     }]}),
     saveHarnessArtifact:async(runId,fileId)=>({ok:true,saved:runId===run && fileId===run}),
     comparison:async(context,action)=>{
-      if(action.action==='command') commands.push(action.body.action);
+      if(action.action==='command') {
+        commands.push(action.body.action);
+        if(action.body.action==='start') startKeys.push(action.key);
+      }
       if(action.action==='read'){
         reads.push(context+'/'+action.id);
         if(interruptRead) return {ok:false,error:'business_unavailable'};
@@ -2184,12 +2187,17 @@ async function configureComparison() {
       if(action.action==='preview') {
         pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
+        if(shortfall && action.draft.mode==='configuration') plan.blockers=['project_quota','organization_quota','organization_concurrency','spend'];
         return {ok:true,plan};
       }
       if(action.action==='progress'||action.action==='command') {
         if(action.action==='command') {
           const body=action.body;
           if(body.snapshot_sha256!==plan.snapshot_sha256 || action.id!==id) throw Error('wrong comparison');
+          if(body.action==='start' && denyFirstStart) {
+            denyFirstStart=false;
+            return {ok:false,error:'budget_exceeded'};
+          }
           if(body.action==='start') started=true;
           else if(body.root_id===current.sessionId) cancelled=true;
           else throw Error('wrong candidate');
@@ -2231,7 +2239,12 @@ async function configureComparison() {
   selector.dispatchEvent(new Event('change',{bubbles:true}));
   await until('preset bound',()=>textIncludes('固定预设 My preset'));
   click('预览条件与预算');
-  await until('combination preview',()=>button('保存对比')?.disabled===false);
+  await until('budget preflight',()=>textIncludes('项目剩余运行次数不足') && textIncludes('组织剩余运行次数不足')
+    && textIncludes('超过组织并发上限') && textIncludes('可用金额不足') && button('保存对比')?.disabled===true);
+  if(keys.length || started) throw Error('over-budget comparison submitted');
+  shortfall=false;
+  click('预览条件与预算');
+  await until('combination preview',()=>button('保存对比')?.disabled===false && !textIncludes('可用金额不足'));
   render('edited');
   await until('input invalidates preview',()=>!button('保存对比'));
   click('预览条件与预算');
@@ -2243,7 +2256,11 @@ async function configureComparison() {
   if(keys.length!==2 || keys[0]!==keys[1]) throw Error('changed retry identity');
   await until('ready to execute',()=>!!button('开始对比'));
   click('开始对比');
+  await until('budget changed before start',()=>textIncludes('未启动任何候选') && enabled('开始对比'));
+  if(started || commands.join()!=='start') throw Error('over-budget start was retried automatically');
+  click('开始对比');
   await until('two independent candidates',()=>textIncludes(run) && textIncludes('等待调度') && textIncludes('执行中'));
+  if(startKeys.length!==2 || startKeys[0]!==startKeys[1] || textIncludes('未启动任何候选')) throw Error('budget retry');
   asking=true;
   click('刷新执行状态');
   await until('waiting comparison',()=>!!button('查看候选待办')&&textIncludes('上一次尝试的问题'));
@@ -2282,7 +2299,7 @@ async function configureComparison() {
   render('edited');
   await until('restore open deployment comparison after directory reload',()=>textIncludes(run)
     && textIncludes('正在停止') && textIncludes('等待调度') && !!root.querySelector('details.comparison[open]'));
-  if(reads.join()!==current.id+'/'+id || commands.join()!=='start,cancel') throw Error('deployment comparison replay');
+  if(reads.join()!==current.id+'/'+id || commands.join()!=='start,start,cancel') throw Error('deployment comparison replay');
   const showReuse=()=>root.querySelector<HTMLElement>('.comparison-reuse > summary')!.click();
   showReuse();
   await until('publish form',()=>!!button('发布预设'));
@@ -2331,7 +2348,7 @@ async function configureComparison() {
   window.dispatchEvent(new Event('online'));
   await until('restore both results after project reconnect',()=>textIncludes('partial result')&&textIncludes('answer from A')
     && !!root.querySelector('details.comparison[open]'));
-  if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,cancel') throw Error('history comparison replay');
+  if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,start,cancel') throw Error('history comparison replay');
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
@@ -2485,7 +2502,7 @@ async function configureComparison() {
   select.dispatchEvent(new Event('change',{bubbles:true}));
   await until('other project starts closed',()=>root.querySelector<HTMLSelectElement>('#workbench-project')?.value===alternate
     && closed());
-  if(commands.join()!=='start,cancel,cancel') throw Error('replayed comparison command');
+  if(commands.join()!=='start,start,cancel,cancel') throw Error('replayed comparison command');
   if(reads.length!==beforeGrant+1 || textIncludes('answer from A')) throw Error('comparison crossed projects');
   tree.unmount();
   Object.assign(api,original);

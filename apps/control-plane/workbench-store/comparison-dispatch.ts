@@ -11,6 +11,30 @@ type Tx=Transaction<unknown>;
 type Job={organization_id:string;project_id:string;principal_id:string;comparison_id:string;root_id:string};
 const terminal=new Set(['succeeded','failed','cancelled']);
 
+// Read both views in one statement. The budget policy is frozen, but the
+// available balance changes on every admission and settlement. Never put
+// those counters in the snapshot or subtract active holds a second time.
+export async function comparisonBudget(tx:Tx,project:string,count:number,concurrency:number) {
+  const result=await sql<{policy:ComparisonPlan['budget']|null;project_remaining:number;organization_remaining:number;
+    concurrent_limit:number;over_spend:boolean|null}>`WITH balances AS MATERIALIZED (
+      SELECT harniqo.experiment_budget(${project},${count}) AS live
+    ) SELECT harniqo.comparison_budget(${project},${count}) AS policy,
+      (live->>'project_remaining')::int AS project_remaining,
+      (live->>'organization_remaining')::int AS organization_remaining,
+      (live->>'concurrent_limit')::int AS concurrent_limit,
+      (live#>>'{spend,planned_hold}')::numeric > (live#>>'{spend,remaining}')::numeric AS over_spend
+    FROM balances WHERE live IS NOT NULL`.execute(tx);
+  const row=result.rows[0];
+  if (!row?.policy) throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
+  const blockers=new Set<string>();
+  if (count>row.project_remaining) blockers.add('project_quota');
+  if (count>row.organization_remaining) blockers.add('organization_quota');
+  if (concurrency>row.policy.concurrent_limit) blockers.add('project_concurrency');
+  else if (concurrency>row.concurrent_limit) blockers.add('organization_concurrency');
+  if (row.over_spend) blockers.add('spend');
+  return {budget:row.policy,blockers};
+}
+
 export function comparisonExecution(db:Db,scope:ProjectPrincipal,id:string,epoch:string,
   command?:{body:ComparisonCommand;key:string}) {
   return inScope(db,scope,async tx=>{
@@ -39,6 +63,9 @@ export function comparisonExecution(db:Db,scope:ProjectPrincipal,id:string,epoch
         const started=await sql`SELECT FROM harniqo.comparison_jobs WHERE comparison_id=${id} LIMIT 1`.execute(tx);
         if(!started.rows.length) {
           if(plan.platform_epoch!==epoch) throw new RunStoreError('REVISION_CONFLICT');
+          const current=await comparisonBudget(tx,pid,plan.candidates.length,plan.draft.concurrency);
+          if(!isDeepStrictEqual(current.budget,plan.budget)) throw new RunStoreError('REVISION_CONFLICT');
+          if(current.blockers.size) throw new RunStoreError('BUDGET_EXCEEDED');
           const snapshot=plan.draft.input_snapshot_id??randomUUID();
           if(!plan.draft.input_snapshot_id) await sql`INSERT INTO harniqo.input_snapshots(organization_id,project_id,principal_id,id)
             VALUES(${org},${pid},${actor},${snapshot})`.execute(tx);

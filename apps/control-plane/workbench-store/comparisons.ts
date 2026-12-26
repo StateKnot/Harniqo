@@ -2,7 +2,7 @@ import { executionRequirements,manifestHash as hash,snapshotFiles } from './exec
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { checkOrigin } from './comparison-reuse.ts';
-import { comparisonExecution } from './comparison-dispatch.ts';
+import { comparisonBudget, comparisonExecution } from './comparison-dispatch.ts';
 import type { ComparisonOrigin,Comparison, ComparisonCandidate, ComparisonDraft, ComparisonPlan } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPrincipal } from './index.ts';
@@ -23,15 +23,11 @@ async function planFor(tx:Transaction<unknown>,scope:ProjectPrincipal,input:Comp
   const files=draft.input_snapshot_id ? await snapshotFiles(tx,scope,draft.input_snapshot_id) : [];
   if(draft.input_snapshot_id&&!files.length) throw new RunStoreError('NOT_FOUND');
   const count=draft.session_ids.length;
-  const budget=(await sql<{value:ComparisonPlan['budget']}>`
-    SELECT harniqo.comparison_budget(${pid},${count}) AS value`.execute(tx)).rows[0]?.value;
-  if (!budget) throw new RunStoreError('CONFIGURATION_UNAVAILABLE');
+  const {budget,blockers}=await comparisonBudget(tx,pid,count,draft.concurrency);
   const sources=await sql<{source:Source|{error:RunStoreError['code']}|null}>`
     SELECT harniqo.comparison_source(${pid},s.id,${epoch}) AS source
     FROM unnest(${draft.session_ids}::uuid[]) WITH ORDINALITY s(id,n) ORDER BY s.n`.execute(tx);
   const candidates:ComparisonCandidate[]=[];
-  const blockers=new Set<string>();
-  if (budget.run_limit<count || budget.concurrent_limit<draft.concurrency) blockers.add('budget');
   for (const {source} of sources.rows) {
     if (!source) throw new RunStoreError('NOT_FOUND');
     if ('error' in source) throw new RunStoreError(source.error);

@@ -232,6 +232,8 @@ Under `/v1/organizations/{organization_id}/projects/{project_id}/comparisons`, P
 
 GET the collection with optional `cursor` and `limit` or GET `/{comparison_id}` to retrieve the immutable project record. Plans expose pinned IDs and policy facts without credentials. Preview and save do not reserve funds, start a Run or grant access to another member's files.
 
+Preview and save check the remaining project and organization Run allowances (`project_quota`, `organization_quota`), concurrency ceilings (`project_concurrency`, `organization_concurrency`) and available funds after holds and settlement (`spend`). The snapshot freezes policy terms. Changing balances alone leaves a valid plan unchanged as long as it still fits. The first start checks again. Changed frozen terms return `REVISION_CONFLICT`. Insufficient capacity returns `BUDGET_EXCEEDED` with no jobs created. After restoring capacity the caller can retry using the same key. Each candidate still checks its limits at admission, so later contention may prevent individual Runs.
+
 ### Execution and recovery
 
 GET `/{comparison_id}/execution` on the comparison collection returns `ComparisonProgress`. An empty list means the plan has never been started. Candidates remain in the original order. The root session identifies the candidate. The assigned session is an isolated workspace. A Run ID appears only after successful admission.
