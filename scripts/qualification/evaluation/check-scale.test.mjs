@@ -138,7 +138,10 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   const dir=await mkdtemp(join(tmpdir(),'harniqo-scale-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const m=matrix('baseline');
+  assert.equal(validExperimentExchange(null),false);
+  assert.ok(validExperimentExchange.errors?.length);
   const original=await generate(dir,'baseline.json',m);
+  assert.equal(validExperimentExchange.errors,null);
   const replay=await generate(dir,'rerun.json',m,original);
   const faults=await generate(dir,'reliability-1.json',matrix('reliability'));
   const result=await checkScale(dir);

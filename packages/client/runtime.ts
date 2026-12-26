@@ -1,5 +1,14 @@
 export { acceptsComponent, supportedPlatform, contractVersion } from '@harniqo/contracts/compatibility';
-import { contractValidator } from '@harniqo/contracts/validation';
+import { contractValidator as compileContract } from '@harniqo/contracts/validation';
+
+// A new desktop process may only need a single receipt. Compile each schema
+// when it first validates data, without retaining any payload or session.
+function contractValidator<T=unknown>(definition:Parameters<typeof compileContract>[0]) {
+  type Validator=ReturnType<typeof compileContract<T>>;
+  let validate:Validator | undefined;
+  const guard=(value:unknown):value is T => (validate ??= compileContract<T>(definition))(value);
+  return Object.defineProperty(guard,'errors',{get:()=>validate?.errors}) as typeof guard & Pick<Validator,'errors'>;
+}
 
 export type RequiredCapability='new_session'|'native_resume'|'tool_approval'|'clarification'|'files'|'strong_stop'|'usage'|'workspace_memory'|'mcp_tools';
 type FeatureName=Exclude<RequiredCapability,'strong_stop'>|'event_history'|'reliable_stop'|'artifacts'|'identity_attribution'
