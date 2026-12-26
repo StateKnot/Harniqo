@@ -1,0 +1,57 @@
+{
+  "task": "M6-05",
+  "related_tasks": [
+    "M6-06"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "56e975398c30d1e03946b5ccad8d1c4173290869",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-20",
+    "AC-21"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, desktop workbench and isolated Electron renderer.",
+  "regression": "A valid archive digest with a different trial ID was accepted. Compare trial IDs across materialized report, review and archive responses during the session.",
+  "checks": {
+    "desktop_selection": 6,
+    "types": "passed",
+    "renderer": "Filter conflicting grades within a candidate, display ordered checks and preserve the primary pass against a failing judge.",
+    "denial": "Rejected archive ID drift before and after opening the report and a changed report trial ID on refresh."
+  },
+  "reused_backend": {
+    "source": "62d5645c8e1f2e24e7eb3d5bfeba7cb7843ff6df",
+    "observation": {
+      "scope": "Independent built-in verification",
+      "gradingBudget": true,
+      "gradingCorrection": true,
+      "archiveReplay": true,
+      "archiveError": true,
+      "archiveJudge": true,
+      "judgeConflictPreserved": true,
+      "pairedReviewEvidence": true,
+      "judgeErrorSeparated": true,
+      "judgeUsageReplay": true,
+      "documentEvidence": true,
+      "controlledCodeReceipt": true,
+      "controlledBrowserReceipt": true,
+      "separateRunnerRole": true,
+      "mtls": true,
+      "brokerProof": "controlled",
+      "outcomes": [
+        "passed",
+        "failed",
+        "verifier_error"
+      ],
+      "results": 1,
+      "guestVM": false
+    }
+  },
+  "limits": "Controlled back-end result and separate client fixtures. No production VM isolation, guest tampering, live judge, site recovery or installed evidence export.",
+  "private_log_sha256": {
+    "m604-trace-https.log": "8dce79696200048c5bd9367d5196cc761c4189dc7bd61f4198d2aeaa6563dce1",
+    "m605-grade-red.log": "477a9855c43934c0c22ed990c12bee80129abc0b2955f849fdae7c726d6ef9bd",
+    "m605-grade-final.log": "5e4d918418acc1183dece0fe9b4cf7e0c2ece7ea565b75ae1aa2c708135d18d8",
+    "m605-grade-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  }
+}
