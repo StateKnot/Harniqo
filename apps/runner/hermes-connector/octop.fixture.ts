@@ -16,6 +16,7 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
   const request={pending_id:'ab01',action_requests:[{name:'write_file',args}],
     review_configs:[{action_name:'write_file',allowed_decisions:['approve','reject']}]};
   const settings={
+    snapshot:null as {prompt:string;model:string}|null,
     afterHistory:()=>{},paging:'offset',args,usage:'normal',evidence:'normal',decisions:[] as string[],approval:true,alterHistory:false,loseReceipt:false,pending:false,unsafe:false,owned:true,shared:false,wrongUser:false,tools:false,active:false,paused:false,changed:false,
     model:expert.model,served:expert.model,broken:false,unbound:false,err:false,omit:false,
     calls:[] as Json[],lines:[] as Json[],logins:0,revoked:false,creates:0,closed:0,delayed:false,hold:false,unreadable:false,cancels:0
@@ -122,6 +123,8 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
       if (settings.evidence==='delta') this.frame({type:'state_update',data:{messages:[
         {type:'ai',response_metadata:{model_name:settings.served,model:settings.served}}]}});
       const id='call-'+settings.calls.length;
+      if (settings.snapshot) this.frame({type:'state_snapshot',data:{messages:[
+        {type:'human',content:settings.snapshot.prompt},{type:'ai',id,response_metadata:{model_name:settings.snapshot.model}}]}});
       const usage=sample(id,10*settings.calls.length,2);
       if (settings.usage!=='missing') {
         this.frame(usage);
@@ -147,7 +150,7 @@ export async function openOctopFixture(workspace?:string,threadId=thread) {
         return;
       }
       if (settings.changed) settings.lines[0]=message('user','other');
-      settings.lines.push(message('user',data.text),{role:'assistant',id,content:[
+      settings.lines.push(message('user',settings.snapshot?.prompt??data.text),{role:'assistant',id,content:[
         {type:'thinking',thinking:'private'},{type:'text',text:'reply-'+settings.calls.length}]});
       this.frame({type:'done'});
     }

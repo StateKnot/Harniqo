@@ -322,6 +322,40 @@ test('Octop refuses publication if the final native history changed the approved
   assert.equal(client.approvedFile(input.idempotencyKey,{...waiting.approval,sha256:waiting.approval.contentSha256}),false);
 });
 
+test('Octop never issues an empty dashboard turn after stripping',async t=>{
+  const {settings,connect,signal}=await fixture(t);
+  await assert.rejects(connect().command(thread,emptyThread,'\u0085\u001f',signal),/invalid_response/u);
+  assert.equal(settings.calls.length,0);
+});
+
+for (const [name,outer,model] of [
+  ['pasted line breaks',' \r\n',expert.model],
+  ['conflicting model on a trimmed snapshot','\n','another-model'],
+  ['dashboard whitespace','\u0085\u001f',expert.model],
+] as const) test('Octop binds dashboard snapshots with '+name,async t=>{
+  const {settings,open,input,observe}=await runtime(t);
+  const prompt='第一行\n  第二行';
+  input.text=outer+prompt+outer;
+  settings.snapshot={prompt,model};
+  settings.usage='missing';
+  settings.omit=model===expert.model;
+  const {nativeRunId}=await open().start(input);
+  const result=await observe(nativeRunId);
+  if (model===expert.model) {
+    assert.equal(result.status,'completed');
+    assert.equal(result.output,'reply-1');
+  } else {
+    assert.equal(result.status,'failed');
+    assert.equal(result.diagnostic,'model_mismatch');
+    assert.ok(!('output' in result));
+  }
+  const recovered=open();
+  assert.deepEqual(await observe(nativeRunId),result);
+  assert.equal(settings.calls[0]!.text,prompt);
+  await assert.rejects(recovered.start({...input,text:prompt}),/attempt_conflict/u);
+  assert.equal(settings.calls.length,1);
+});
+
 test('Octop accepts matching assistant metadata on a native state update',async t=>{
   const {settings,open,input,observe}=await runtime(t);
   settings.omit=true;

@@ -76,7 +76,16 @@ function cursor(lines:Line[]) {
   return createHash('sha256').update(JSON.stringify(lines,(key,value)=>key==='call'?undefined:value)).digest('hex');
 }
 export const emptyThread=cursor([]);
-export const promptDigest=(input:string)=>createHash('sha256').update(input.trim()).digest('hex');
+// Octop 1.0.3b1 _turn_plain_text uses Python str.strip() before building
+// the user message. Preserve internal spacing and the original idempotency hash.
+function dashboardText(input:string) {
+  const space=/[\p{White_Space}\u001c-\u001f]/u;
+  let start=0,end=input.length;
+  while (start<end && space.test(input[start]!)) start++;
+  while (end>start && space.test(input[end-1]!)) end--;
+  return input.slice(start,end);
+}
+export const promptDigest=(input:string)=>cursorHash(dashboardText(input));
 function answerFor(after:Line[],expected:string,prompt:string,model:string,token:string) {
   const answer=after.at(-1);
   matchRequest(after.slice(0,-1),expected,prompt);
@@ -257,11 +266,13 @@ export class OctopService {
   }
   async command(thread:string,expected:string,input:string,signal:AbortSignal,observer?:TurnObserver) {
     if (!input.trim() || !input.isWellFormed() || input.includes('\0') || Buffer.byteLength(input)>65536) throw invalid();
+    const text=dashboardText(input);
+    if (!text) throw invalid();
     const token=await this.#authorize(signal);
     const before=await this.#history(thread,token,signal);
     if (cursor(before)!==expected) throw Error('octop_history_changed');
     const {provider,model}=this.#expert;
-    await this.#exchange(token,thread,{type:'user_turn',thread_id:thread,text:input,
+    await this.#exchange(token,thread,{type:'user_turn',thread_id:thread,text,
       default_model:provider+'/'+model,skills:[],mcp_servers:[],knowledge_base_ids:[],
       ...(this.#expert.outputApproval?{conversation_mode:'craft',hitl_policy:{mode:'ask',tools:[]}}:{conversation_mode:'ask'}),
       reasoning_mode:'disabled'},signal,before.filter(l=>l.role==='user').length+1,observer);
