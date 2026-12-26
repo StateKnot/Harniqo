@@ -110,6 +110,13 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
       assert.equal(item.retry.attempt_id,rows[0].ref.attempt_id);
       assert.equal(rows[0].finalized_at===null,rows[0].progress.state==='running');
       assert.ok(Number.isSafeInteger(item.retry.first_environment_ms));
+      const usage=(await c.query<{value:ExperimentUsage}>(
+        'SELECT harniqo.experiment_usage($1,$2,0) AS value',[project,eid])).rows[0]!.value;
+      const attempts=usage.items[0]!.attempts;
+      assert.deepEqual(attempts.map(a=>a.attempt_id),[item.retry.first_attempt_id,item.retry.attempt_id]);
+      assert.equal(attempts[0]!.environment_ms,item.retry.first_environment_ms);
+      if(item.state==='failed') console.log(JSON.stringify({scope:'M6-08 retry allocation',
+        reason:item.retry.reason,attempts:attempts.length,firstDurationMatched:true}));
       if(item.state==='failed' && item.retry.reason==='not_dispatched') await checkRetryCosts(c,org,project,id,eid);
       return item;
     } finally {await c.query('ROLLBACK');c.release();}

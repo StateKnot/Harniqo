@@ -178,6 +178,17 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   assert.equal(result.rerun.final.passed,180);
   assert.equal(result.reliability[0].retries,1);
   assert.equal(result.reliability[0].grading.released,2);
+  const swapped=structuredClone(faults);
+  const [first,retry]=swapped.report.ledger[0].items[1].attempts;
+  [first.environment_ms,retry.environment_ms]=[retry.environment_ms,first.environment_ms];
+  assert.ok(validExperimentExchange(swapped));
+  assert.throws(()=>inspect(swapped),'a matching total cannot move time between attempts');
+  const shifted=structuredClone(faults);
+  shifted.report.ledger[0].items[1].settlement_id=original.report.ledger[4].items[9].settlement_id;
+  inspect(shifted);
+  await writeFile(join(dir,'reliability-1.json'),JSON.stringify(shifted));
+  await assert.rejects(checkScale(dir),/duplicate execution settlement/);
+  await writeFile(join(dir,'reliability-1.json'),JSON.stringify(faults));
   for(const mutate of [
     v=>v.report.ledger.splice(1,1),
     v=>v.report.ledger[1].items[0].run_id=uuid(),

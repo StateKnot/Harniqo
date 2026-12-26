@@ -1749,6 +1749,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='order') data.items[0]!.repetition=3;
       if(wrongGrade==='first') data.items[0]!.first='passed';
       if(wrongGrade==='attempt') data.items[0]!.first_attempt_id=org;
+      if(wrongGrade==='billDuration') data.progress.items[0]!.retry!.first_environment_ms++;
       if(wrongGrade==='billAttempt') data.usage.items[0]!.attempts[1]!.attempt_id=org;
       if(wrongGrade==='billGrade') data.usage.grading.items[0]!.verification_id=org;
       if(wrongGrade==='billMissing') data.usage.grading.items=[];
@@ -1805,6 +1806,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(refuse) return Response.json({},{status:403});
       const report=usageFixture(manifest,Number(new URL(String(url)).searchParams.get('after')));
       if(wrongGrade==='ledgerTotal') report.usage.environment_ms='902';
+      if(wrongGrade==='liveDuration') {
+        const [first,second]=report.items[0]!.attempts;
+        [first!.environment_ms,second!.environment_ms]=[second!.environment_ms,first!.environment_ms];
+      }
       if(wrongGrade==='liveAttempt') report.items[0]!.attempts[1]!.attempt_id=org;
       if(wrongGrade==='liveGrade') report.grading.items[0]!.verification_id=org;
       if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
@@ -1950,7 +1955,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(inspectGrade)).ok,true);
   const cost={...read,action:'usage',after:0,reportAsOf:reportFixture(manifest).usage.as_of};
   assert.deepEqual(await client.experiment(cost),{ok:true,usage:usageFixture(manifest,0)});
-  for(wrongGrade of ['liveAttempt','liveGrade']) {
+  for(wrongGrade of ['liveDuration','liveAttempt','liveGrade']) {
     assert.equal((await client.experiment(cost)).ok,false,wrongGrade);
   }
   wrongGrade='';
@@ -2068,7 +2073,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   wrongGrade='lateValid';
   assert.equal((await client.experiment(reportAction)).ok,true,'released Attempt with no active attempt');
   for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','trialDrift','first','attempt',
-    'billAttempt','billGrade','billMissing','billAmounts']) {
+    'billDuration','billAttempt','billGrade','billMissing','billAmounts']) {
     assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
   }
   wrongGrade='';

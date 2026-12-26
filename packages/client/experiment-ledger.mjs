@@ -127,6 +127,9 @@ export function reconcileTrial(manifest,row,status,bill,fees) {
   check(bill.ordinal===row.ordinal&&status.ordinal===row.ordinal&&bill.run_id===status.run_id&&
     (bill.billing==='no_run')===(status.run_id===null)&&
     isDeepStrictEqual(ids,bill.attempts.map(a=>a.attempt_id))&&bill.attempts.every((a,j)=>a.retry===(j>0)));
+  // The retry receipt and the ledger use the same released allocation.
+  // The total alone cannot detect moving time to the replacement Attempt.
+  if(status.retry) check(bill.attempts[0].environment_ms===status.retry.first_environment_ms);
   const task=manifest.tasks[row.task-1];
   const seen=new Set();
   for(const fee of fees) {
