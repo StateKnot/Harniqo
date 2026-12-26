@@ -1,0 +1,53 @@
+{
+  "task": "M5-03",
+  "related_tasks": [
+    "M5-02",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-17",
+    "AC-25"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "8d93f68a6d4940da45fd4895a7d69ad1af9f1b8f",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1 hidden sandboxed renderer, controlled IPC. Desktop main process tests use a separate controlled HTTP transport.",
+  "before": [
+    {
+      "case": "Unmounting the deployment panel on a directory reload lost the active comparison and the pending and stopping candidates.",
+      "log_sha256": "9ba16cddc23c0e3d5b6be98d4eb01053e383bd44def39e18da51398b47b3ba44"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "Test selected the preceding React root before the workbench committed. Wait for the project selector and the comparison history summary.",
+      "log_sha256": "0b7c7e0e0cf3ab761459a487e37772d9119d8203e1d000b003fe6a2d3ab69270"
+    },
+    {
+      "case": "TypeScript narrowed a callback counter to a previous literal. Check the actual command sequence instead.",
+      "log_sha256": "5f26dc4d3c638b2117c33b4c22e55bcad2b680f6fe6c0484da44bda83193c242"
+    }
+  ],
+  "after": [
+    {
+      "case": "Electron configuration editor suite passed. Reopen both pending and stopping candidates in the same session. Restore two results including a failed candidate after a directory outage. Retry interrupted reads on online or manually. Observe only explicit start, cancel and delegated cancel. Do not restore after session change, project switch, comparison revocation, loss of project access or changed snapshot.",
+      "log_sha256": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9"
+    },
+    {
+      "case": "Two Node tests passed. After listing deployments and re-reading a comparison, require fresh progress for result access and discard the old review grant. No additional write. Check project selection boundaries.",
+      "log_sha256": "c4f6ab80861217e6ef6cdaffc2f7120e1521bee9fb9d12ba0b21192484b06b2b"
+    }
+  ],
+  "type_checks": [
+    "tsconfig.main.json",
+    "tsconfig.renderer.json",
+    "tsconfig.test.json"
+  ],
+  "limits": [
+    "In-memory bookmarks only for open views in the current signed-in workbench. No cross-process, sign-in or OS restart claim.",
+    "Designated host not reachable. No server update, installed application update, live model use or three-Harness qualification.",
+    "AC-17 and AC-25 remain open. Verify real parallel execution, failure, cancellation, rerun, identity and results on installed clients."
+  ]
+}
