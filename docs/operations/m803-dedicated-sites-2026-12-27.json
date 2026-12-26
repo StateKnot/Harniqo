@@ -1,0 +1,20 @@
+{
+  "task": "M8-03",
+  "phase": "consolidated_acceptance",
+  "source": "80a8e0ae7cc0931345272cffb00440253ddfdd74",
+  "parent_status": "TODO",
+  "environment": "本机 macOS arm64、Node 24.22.1。仅合成计数、事件和受控 HTTP 响应。",
+  "checks": [
+    "修复单一地址、单一主库时钟与 SaaS 独立站点的冲突。按组织绑定 HTTPS 入口、分开导出游标。独立站点配置拒绝缺项、重复地址和跨组织令牌复用。",
+    "旧报告器错误接受独立站点共用一份校时数据。修复后 10 组织、20 项目、两组相反时钟偏移、18000 事件、90000 次送达、10 宿主 8 活跃槽的合成统计通过。缺校时拒绝分析，任一组织 RTT 超标或占用第九槽均不通过初筛。",
+    "7 项 Node 回归和源码清单通过。保留共用入口与主库格式。"
+  ],
+  "remaining": [
+    "尚未连接 10 个实站、100 条真实订阅及 8 个活跃 VM。没有真实容量、性能或故障结论。"
+  ],
+  "private_report_sha256": {
+    "m803-per-clock-red.log": "79d6328926e568e4e3dff37d2b6ee820c790b139beecc1f765bc229f10840eba",
+    "m803-dedicated-final.log": "25515a162b25e63bca0c3f7634acf481adc18b7e8ef6b0909ab345dd70e58742",
+    "m803-dedicated-source.log": "84f0f28a4660de3b61b5df2771953f899bdd687bb0b6ed729b607921945fb678"
+  }
+}

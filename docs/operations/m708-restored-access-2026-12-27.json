@@ -1,0 +1,68 @@
+{
+  "task": "M7-08",
+  "phase": "consolidated_acceptance",
+  "source": "6a6ba1fdbed54e67624ef98b8bd4dbd58949bc63",
+  "parent_status": "TODO",
+  "environment": "本机 macOS arm64、Node 24.22.1、Python 3.12，Docker Linux amd64。使用 M1-02 已锁定的 PostgreSQL、SeaweedFS 镜像，临时回环 HTTPS 工作台、短期测试令牌、受控 Hermes 和合成文件。",
+  "checks": [
+    "误选私有恢复流程时，原实现触发对象读取，返回 restored_object_unavailable。修复后两种模式误选和 SaaS 代次不匹配均在读取前拒绝。",
+    "两次独立生成文件任务，SaaS 在备份前绑定组织、平台和代次。分别从 PostgreSQL 物理备份和对象冷卷恢复到新卷。新工作台重读原任务并核对快照、尝试、回复和文件摘要。",
+    "第一次修复后演练仅登记第二名成员，导致原用户失去登录资格。改用 initialize_team 和 team_apply 后重跑。未共享时两个接口返回 404，授权后完整和续传响应为 200 和 206。撤权后复用同一令牌与原 ETag，四个请求均返回 403 且无下载头，原用户仍可读取原任务。",
+    "控制面类型检查、脚本语法与源码清单通过。"
+  ],
+  "results": [
+    {
+      "scope": "restored file task",
+      "scan": {
+        "inputs": 1,
+        "artifacts": 1,
+        "bytes": "68"
+      },
+      "snapshot": true,
+      "attempt": true,
+      "mode": "private",
+      "wrongModeRejected": true,
+      "restoredHttpsHistoryAndFiles": true,
+      "otherPrincipalHttpsDenied": true,
+      "sharedDownloads": true,
+      "sharedResume": true,
+      "revokedDownloadsDenied": true,
+      "revokedResumeDenied": true,
+      "otherPrincipalDenied": true,
+      "maintenanceRoleRequired": true,
+      "bytesMatched": true
+    },
+    {
+      "scope": "restored file task",
+      "scan": {
+        "inputs": 1,
+        "artifacts": 1,
+        "bytes": "68"
+      },
+      "snapshot": true,
+      "attempt": true,
+      "mode": "saas",
+      "wrongModeRejected": true,
+      "restoredHttpsHistoryAndFiles": true,
+      "otherPrincipalHttpsDenied": true,
+      "sharedDownloads": true,
+      "sharedResume": true,
+      "revokedDownloadsDenied": true,
+      "revokedResumeDenied": true,
+      "otherPrincipalDenied": true,
+      "maintenanceRoleRequired": true,
+      "bytesMatched": true
+    }
+  ],
+  "remaining": [
+    "未在独立站点验证安装、原生登录、真实模型、断网、升级、故障切换、恢复时间和在途传输撤权时限。两套实站验收仍待 M6、M7 前置及实际资源。"
+  ],
+  "private_report_sha256": {
+    "m708-bound-red.log": "98253f2c8ce0e79a026ea8567d9eb5fc388714edc0017ef998ac4eec9939918e",
+    "m708-bound-green.log": "1b9d1e93063b39fcf6c6fd83d353151ed955da7f01bf10444d868a99bfa3c24a",
+    "m708-recovery-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m708-bound-team.log": "1cf21eb3e4471b0bb28a319708f881704db505f207becd91e4f898192f7af4c1",
+    "m708-private-team.log": "b83c909438b5d721c8a18cb0504d0f0ee8541522e7731f4b9b76c73f0779a166",
+    "m708-restored-source.log": "c26fe8bc23eebf04a8d65d0e0552fbeaa4065c4bdf83a8d790519ae06ae08ad3"
+  }
+}
