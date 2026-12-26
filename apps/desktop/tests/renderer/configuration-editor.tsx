@@ -2223,7 +2223,7 @@ async function configureComparison() {
   let interruptRead=false,changedSnapshot=false,invalidSummary=true;
   let delayPage=false,missingPage=false,pruned=false;
   let releasePage:(()=>void)|undefined;
-  let asking=false;
+  let approving=false,asking=false;
   let resumeLookup:(()=>void)|undefined;
   let holdLookup=true;
   let delegate=false,delegatedReason='';
@@ -2243,7 +2243,18 @@ async function configureComparison() {
   let releaseMetrics:(()=>void)|undefined;
   const question={id:crypto.randomUUID(),questionId:crypto.randomUUID(),runId:run,attemptId:runtimeId,
     projectId,expiresAt:new Date(Date.now()+60000).toISOString(),choices:[],multiple:false,takeover:false,delivery:'waiting' as const};
+  const write={id:crypto.randomUUID(),runId:run,attemptId:runtimeId,projectId,runtimeId,
+    digest:'b'.repeat(64),expiresAt:question.expiresAt,summary:'发布文件 report.txt',delivery:'waiting' as const};
+  const decisions:string[]=[];
   const extra:Partial<DesktopInterface>={
+    listApprovals:async()=>({ok:true,nextCursor:null,items:[
+      {...write,id:member,attemptId:sessionId},
+      decisions.length?{...write,delivery:'accepted',decision:'deny'}:write,
+    ]}),
+    respondApproval:async (request,digest,decision)=>{
+      decisions.push([request,digest,decision].join('/'));
+      return {ok:true,commandId:crypto.randomUUID()};
+    },
     listQuestions:async cursor=>{
       if(cursor===question.id && holdLookup) await new Promise<void>(resolve=>{resumeLookup=resolve;});
       return cursor===question.id
@@ -2388,7 +2399,7 @@ async function configureComparison() {
         return {ok:true,...(rerunPosts && action.id===id?{rerunTicket}:{}),
           progress:{comparison_id:action.id,snapshot_sha256:plan.snapshot_sha256,can_control:true,
           items:started?plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?null:runtimeId,issue:null,
-            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':stopped?'cancelled':cancelled?'stopping':asking?'waiting_input':'running'})):[]}};
+            session_id:i?null:runtimeId,run_id:i?null:run,state:i?'pending':stopped?'cancelled':cancelled?'stopping':approving?'waiting_approval':asking?'waiting_input':'running'})):[]}};
       }
       if(action.action==='save') {
         if(!pinned || action.presetId!==runtimeId) throw Error('missing preset');
@@ -2403,7 +2414,7 @@ async function configureComparison() {
   const render=(prompt:string,ready=true,attached=false,canSubmit=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,{...other,canSubmit},
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
     prompt={prompt} files={attached?[attachment]:[]} disabled={false} errorMessage={code=>code}/>}</ComparisonNavigation>
-    <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
+    <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
   render('task');
   await until('comparison entry',()=>textIncludes('单任务对比'));
   root.querySelector('summary')!.click();
@@ -2468,9 +2479,27 @@ async function configureComparison() {
   click('开始对比');
   await until('two independent candidates',()=>textIncludes(run) && textIncludes('等待调度') && textIncludes('执行中'));
   if(startKeys.length!==2 || startKeys[0]!==startKeys[1] || textIncludes('未启动任何候选')) throw Error('budget retry');
+  approving=true;
+  click('刷新执行状态');
+  await until('candidate waiting for file approval',()=>!!button('查看候选待办'));
+  click('查看候选待办');
+  const candidateName='对比候选 1 · Service A';
+  await until('matching candidate on approval',()=>document.activeElement?.matches('[aria-label="工具审批"] article')===true
+    && document.activeElement.textContent.includes(candidateName));
+  const card=document.activeElement as HTMLElement;
+  if (card.dataset.attempt!==runtimeId || root.querySelector('[aria-label="工具审批"] article')?.textContent.includes(candidateName))
+    throw Error('ambiguous approval target');
+  Array.from(card.querySelectorAll('button')).find(b=>b.textContent==='拒绝')!.click();
+  await until('only current candidate denied',()=>Array.from(root.querySelectorAll<HTMLElement>('[aria-label="工具审批"] article'))
+    .some(item=>item.dataset.attempt===runtimeId && item.textContent.includes(candidateName)
+      && item.textContent.includes('已拒绝 · 平台已接收')));
+  if(decisions.join()!==[write.id,write.digest,'deny'].join('/')) throw Error('wrong candidate approval');
+  click('返回原任务');
+  await until('leave approval context',()=>!textIncludes(candidateName) && document.activeElement===button('查看候选待办'));
+  approving=false;
   asking=true;
   click('刷新执行状态');
-  await until('waiting comparison',()=>!!button('查看候选待办')&&textIncludes('上一次尝试的问题'));
+  await until('waiting comparison',()=>!!button('查看候选待办')&&textIncludes('等待补充输入')&&textIncludes('上一次尝试的问题'));
   const answer=()=>root.querySelector<HTMLTextAreaElement>('[aria-label="回答内容"]')!;
   fill(answer(),'原有草稿');
   click('查看候选待办');
@@ -2484,7 +2513,8 @@ async function configureComparison() {
   if(textIncludes('当前候选的新问题') || answer()?.value!=='原有草稿') throw Error('late page took over after cancellation');
   click('查看候选待办');
   await until('question for matching attempt only',()=>!!document.activeElement?.matches('article')
-    && document.activeElement.textContent.includes('当前候选的新问题') && !answer().value);
+    && document.activeElement.textContent.includes('当前候选的新问题') && document.activeElement.textContent.includes(candidateName)
+    && !root.querySelector('[aria-label="工具审批"]')?.textContent.includes(candidateName) && !answer().value);
   click('返回原任务');
   await until('focus same candidate',()=>document.activeElement===button('查看候选待办'));
   root.querySelector<HTMLButtonElement>('.task-inbox .workbench-history-pages button')!.click();

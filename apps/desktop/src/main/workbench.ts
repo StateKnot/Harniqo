@@ -3117,7 +3117,8 @@ export class DesktopWorkbench {
           ||progress.snapshot_sha256!==saved.plan.snapshot_sha256
           ||(progress.items.length!==0 && progress.items.length!==roots.length)
           ||progress.items.some((item,i)=>item.root_id!==roots[i] || (item.session_id && roots.includes(item.session_id))
-            ||(item.run_id && !item.session_id) || (item.attempt_id && !item.run_id))) throw bad();
+            ||(item.run_id && !item.session_id) || (item.attempt_id && !item.run_id)
+            ||(['waiting_approval','waiting_input'].includes(item.state) && !item.attempt_id))) throw bad();
         for(const field of ['session_id','run_id','attempt_id'] as const) {
           const ids=progress.items.map(item=>item[field]).filter(Boolean);
           if(new Set(ids).size!==ids.length) throw bad();

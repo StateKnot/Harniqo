@@ -15,7 +15,7 @@ function draftKey(item: WorkQuestion) {
 
 export function QuestionInbox({ waiting }: { waiting: boolean }) {
   const { drafts, setDrafts, answer: { notice, setNotice, sending, setSending, busy } } = useProjectInteractions();
-  const {pages,search,advance,cursor} = useInboxPages('waiting_input');
+  const {pages,search,advance,candidateFor,cursor} = useInboxPages('waiting_input');
   const [items, setItems] = useState<WorkQuestion[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [issue, setIssue] = useState(false);
@@ -103,6 +103,7 @@ export function QuestionInbox({ waiting }: { waiting: boolean }) {
       const ready = (item.multiple ? draft.selected.length > 0 : !!draft.text.trim()) && (!item.takeover || !!draft.reason.trim());
       return <article key={scope} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
         data-pending-state={pending && seconds > 0 ? 'waiting_input' : undefined}>
+        {candidateFor(item)}
         <strong>{pending ? seconds > 0 ? '等待回答 · 剩余 ' + seconds + ' 秒' : '已过期' : status[item.delivery]}</strong>
         <p><bdi>{item.prompt}</bdi></p>
         <div>运行 {item.runId} · 项目 {item.projectId}</div>

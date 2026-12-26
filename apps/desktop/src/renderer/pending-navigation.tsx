@@ -2,7 +2,8 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, type Reac
 import { usePages } from './directory-pages';
 
 type Kind = 'waiting_approval' | 'waiting_input';
-type Target = { run: string; kind: Kind; attempt?: string | null | undefined };
+type Candidate = { position:number; name:string };
+type Target = { run: string; kind: Kind; attempt?: string | null | undefined; candidate?:Candidate | undefined };
 type Lookup = Target & {
   source: HTMLElement; trigger: HTMLButtonElement; status: 'searching' | 'found' | 'absent' | 'error';
   cursors: (string|null)[];
@@ -33,12 +34,12 @@ export function PendingNavigation({children}: {children:ReactNode}) {
   return <Navigation.Provider value={{inbox,lookup,update}}>{children}</Navigation.Provider>;
 }
 
-export function PendingLink({run,state,attempt,label='查看待办'}:{
-  run:string | null; state:string; attempt?:string | null | undefined; label?:string;
+export function PendingLink({run,state,attempt,candidate,label='查看待办'}:{
+  run:string | null; state:string; attempt?:string | null | undefined; label?:string; candidate?:Candidate;
 }) {
   const nav=useContext(Navigation);
-  if (!nav || !run || (state!=='waiting_approval' && state!=='waiting_input')) return null;
-  const target:Target={kind:state,run,attempt};
+  if (!nav || !run || (candidate && !attempt) || (state!=='waiting_approval' && state!=='waiting_input')) return null;
+  const target:Target={kind:state,run,attempt,candidate};
   return <button type="button" onClick={event=>{
     const trigger=event.currentTarget;
     const source=trigger.parentElement!;
@@ -90,5 +91,11 @@ export function useInboxPages(kind:Kind) {
     nav.update({...search,status:found?'found':'absent'});
     return !found;
   }
-  return {pages,search,advance,cursor:search ? search.cursors.at(-1) : pages.cursor};
+  function candidateFor(item:{runId:string;attemptId:string}) {
+    const lookup=nav?.lookup;
+    if (lookup?.status!=='found' || lookup.kind!==kind || !lookup.candidate ||
+        lookup.run!==item.runId || lookup.attempt!==item.attemptId) return null;
+    return <p>对比候选 {lookup.candidate.position} · <bdi>{lookup.candidate.name}</bdi></p>;
+  }
+  return {pages,search,advance,candidateFor,cursor:search ? search.cursors.at(-1) : pages.cursor};
 }

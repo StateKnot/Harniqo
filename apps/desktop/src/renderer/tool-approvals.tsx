@@ -10,7 +10,7 @@ const status = {
 };
 
 export function ToolApprovals({ waiting }: { waiting: boolean }) {
-  const {pages,search,advance,cursor} = useInboxPages('waiting_approval');
+  const {pages,search,advance,candidateFor,cursor} = useInboxPages('waiting_approval');
   const [items, setItems] = useState<ToolApproval[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -82,6 +82,7 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
       const pending = item.delivery === 'waiting';
       return <article key={item.id} tabIndex={-1} data-task-run={item.runId} data-attempt={item.attemptId} data-deadline={Date.parse(item.expiresAt)}
         data-pending-state={pending && seconds > 0 ? 'waiting_approval' : undefined}>
+        {candidateFor(item)}
         <strong>{pending ? seconds > 0 ? '待审批 · 剩余 ' + seconds + ' 秒' : '已过期'
           : (item.decision === 'allow' ? '允许一次 · ' : item.decision === 'deny' ? '已拒绝 · ' : '') + status[item.delivery]}</strong>
         <p><bdi>{item.summary}</bdi></p>

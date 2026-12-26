@@ -349,7 +349,8 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
       {progress.items.map((item,i)=><article key={item.root_id} tabIndex={-1} hidden={!!expanded && expanded!==item.root_id}
         className={expanded===item.root_id?'comparison-expanded':''}>
         <strong><bdi>{plan.candidates[i]?.name}</bdi> · {stateNames[item.state]}</strong>
-        <PendingLink run={item.run_id} state={item.state} attempt={item.attempt_id} label="查看候选待办"/>
+        <PendingLink run={item.run_id} state={item.state} attempt={item.attempt_id} label="查看候选待办"
+          candidate={{position:i+1,name:plan.candidates[i]!.name}}/>
         {item.issue && <p role="alert">{failures[item.issue]??item.issue}</p>}
         {measurements[i] && <Measurements metric={measurements[i]}/>}
         {analysis?.can_review && <ReviewEditor {...context} item={item} savedReview={savedReview}/>}

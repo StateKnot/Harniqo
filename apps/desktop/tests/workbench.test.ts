@@ -203,6 +203,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
   let delegated=false;
   let canReadFiles=true;
   let reports=0;
+  let missingAttempt='';
   let corrupt=false;
   const transport:typeof fetch=async(url,init)=>{
     const p=new URL(String(url)).pathname;
@@ -242,7 +243,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
       return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:!delegated,
         ...(delegated?{can_delegate_stop:true}:{}),
         items:draft.session_ids.map((root_id,i)=>({root_id,issue:null,session_id:i?(corrupt?revision:null):revision,
-          attempt_id:null,run_id:i?null:key,state:i?'pending':'running'}))});
+          attempt_id:null,run_id:i?null:key,state:i?'pending':missingAttempt||'running'}))});
     }
     if(p===path+'/'+run) return Response.json(saved);
     assert.equal(p,path);
@@ -267,6 +268,10 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await client.comparison(deployment,{...command,body:{...command.body,action:'cancel',root_id:org}})).ok,false);
   assert.equal((await client.comparison(deployment,command)).ok,true);
   assert.deepEqual(posted.slice(1),[command.body]);
+  for (missingAttempt of ['waiting_approval','waiting_input']) {
+    assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,false,missingAttempt);
+  }
+  missingAttempt='';
   assert.equal((await client.comparison(deployment,{action:'progress',id:run})).ok,true);
   const detail={action:'result',id:run,runId:key,before:null};
   const analysis={action:'analysis',id:run,cursor:null};
