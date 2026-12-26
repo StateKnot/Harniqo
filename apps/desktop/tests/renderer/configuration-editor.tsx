@@ -1123,7 +1123,24 @@ async function branchSession(reserve = false) {
     harness:reserve ? 'opencode' as const : 'hermes' as const, handoffMode:reserve ? 'fresh' as const : 'managed' as const };
   const sent:string[] = [];
   let ready = reserve, creations = 0, sentElsewhere = false;
+  const readCapabilities = api.readSessionCapabilities;
+  let acceptsFiles = !reserve;
+  let delaySource = false;
+  let resumeSource: (() => void) | undefined;
+  const targetCapabilities: DesktopInterface['readSessionCapabilities'] = async (id,sid) => {
+    const dest = id === target;
+    if (!dest && delaySource) await new Promise<void>(resolve => { resumeSource = resolve; });
+    if (dest && sid !== destination.sessionId && sid !== child) throw Error('wrong capability scope');
+    const release: RuntimeRelease = {...fixtureRelease, harness:dest ? destination.harness : 'hermes',
+      profile: dest && reserve ? 'external' : 'workspace_vm',
+      integration_mode: dest && reserve ? 'external_native' : 'managed_native',
+      stop_guarantee: dest && reserve ? 'logical_turn' : 'workspace_vm',
+      features:{...fixtureRelease.features, files: dest && !acceptsFiles ? unknown : yes}};
+    return {ok:true,capabilities:{release, deployment_revision_id:id, required_capabilities:['new_session'],
+      missing:[], disabled_by_policy:dest && reserve ? ['tool_approval'] : []}};
+  };
   const extra:Partial<DesktopInterface> = {
+    readSessionCapabilities:targetCapabilities,
     listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
     listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
       ? [{id:source,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
@@ -1163,11 +1180,42 @@ async function branchSession(reserve = false) {
   if (textIncludes('Foreign')) throw Error('foreign project target visible');
   choose('#harness-deployment',deploymentId);
   await until('branch from terminal run',()=>textIncludes('创建分支或切换 Harness'));
+  const requirement = (name:string) => Array.from(root.querySelectorAll('.runtime-checks label'))
+    .find(node=>node.textContent?.startsWith(name))!.querySelector('input')!;
+  if (reserve) {
+    await until('source accepts files',()=>enabled('添加文件'));
+    requirement('工具审批').click();
+    requirement('强停止').click();
+    await until('requested both',()=>requirement('工具审批').checked && requirement('强停止').checked);
+  }
   click('创建分支或切换 Harness');
   await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
   if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
+  if (reserve) {
+    await until('managed source meets approval and strong stop',()=>enabled('创建并打开分支'));
+    delaySource = true;
+    click('刷新目标能力');
+    await until('rechecking blocks reservation',()=>!!resumeSource && !enabled('创建并打开分支'));
+    delaySource = false;
+  }
   choose('.branch-create select',target);
   const checks = root.querySelectorAll<HTMLInputElement>('.branch-create input');
+  if (reserve) {
+    await until('fresh handoff selected',()=>textIncludes('预留并打开交接'));
+    if (!checks[1]!.disabled || enabled('预留并打开交接')) throw Error('unsupported target allowed file or reservation');
+    await until('destination blocks requirements',()=>textIncludes('目标未满足「工具审批、强停止」'));
+    resumeSource!();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if (enabled('预留并打开交接') || !checks[1]!.disabled || !textIncludes('目标未满足「工具审批、强停止」')) {
+      throw Error('late source response replaced target capabilities');
+    }
+    requirement('工具审批').click();
+    requirement('强停止').click();
+    await until('text-only handoff allowed',()=>enabled('预留并打开交接') && checks[1]!.disabled);
+    acceptsFiles = true;
+    click('刷新目标能力');
+  }
+  await until('target verified for file transfer',()=>!checks[1]!.disabled);
   checks[0]!.click();
   checks[1]!.click();
   const area = root.querySelector<HTMLTextAreaElement>('.branch-create textarea')!;
@@ -1175,12 +1223,12 @@ async function branchSession(reserve = false) {
   area.dispatchEvent(new Event('input',{bubbles:true}));
   await until('edited summary',()=>area.value==='交接');
   click(reserve ? '预留并打开交接' : '创建并打开分支');
-  const enabled = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
+  const canSend = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
   if (reserve) await until('fresh session',()=>textIncludes(child) && textIncludes('Hermes → OpenCode') && !textIncludes('返回主会话'));
-  else await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !enabled());
+  else await until('pending branch',()=>textIncludes(child) && textIncludes('等待准备') && !canSend());
   if (sent.length || creations!==1 || textIncludes('不带入') || !textIncludes(source)) throw Error('branch isolation '+JSON.stringify({reserve,sent:sent.length,creations,unexpectedFile:textIncludes('不带入'),source:textIncludes(source),creator:!!root.querySelector('.branch-create')}));
   if (!reserve) { ready=true; click('刷新分支状态'); }
-  await until('branch ready with editable content',()=>enabled() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
+  await until('branch ready with editable content',()=>canSend() && root.querySelector<HTMLTextAreaElement>('#harness-input')?.value==='交接\n\n原指令');
   if (sent.length) throw Error('unexpected automatic submission');
   click('下发指令');
   await until('confirmed branch target and files',()=>sent.join()===[target,child,'交接\n\n原指令',true].join('/'));
@@ -1199,6 +1247,14 @@ async function branchSession(reserve = false) {
     throw Error('stale first turn content or attachment');
   }
   sentElsewhere = false;
+  if (reserve) {
+    acceptsFiles = false;
+    click('刷新能力');
+    await until('file evidence withdrawn',()=>!enabled('添加文件') && textIncludes('此部署暂不支持文件输入'));
+    if (!root.querySelector<HTMLInputElement>('.command-form label input[type="checkbox"]')?.disabled) {
+      throw Error('unsupported inherited attachment allowed');
+    }
+  }
   tree.unmount();
   if (!reserve) {
     // Reopen the workbench with only the deployment ticket after loss of a branch receipt.
@@ -1240,24 +1296,24 @@ async function branchSession(reserve = false) {
       await until('pending receipt on default session',()=>history[0]===destination.sessionId && textIncludes('查询上次提交'));
       if (mode==='draft') {
         edit('主会话草稿');
-        await until('pending draft retained',()=>textIncludes('切换部署前请先提交') && !enabled());
+        await until('pending draft retained',()=>textIncludes('切换部署前请先提交') && !canSend());
       }
       click('查询上次提交');
       await until('recovered reply',()=>textIncludes('分支首轮回复') && !textIncludes('查询上次提交'));
       if (mode==='draft' || mode==='denied') {
-        if (!textIncludes('历史会话只读') || history.includes(child) || enabled()) throw Error('unexpected session switch');
+        if (!textIncludes('历史会话只读') || history.includes(child) || canSend()) throw Error('unexpected session switch');
         click('返回当前会话');
         await until('original target preserved',()=>!input().disabled && input().value===(mode==='draft'?'主会话草稿':''));
       } else {
         if (textIncludes('历史会话只读')) throw Error('confirmed branch receipt still points at default session');
         await until('restored branch history',()=>history.at(-1)===child && textIncludes('目标会话 '+child));
-        if (input().value || enabled() || followups.length) throw Error('replayed first-turn content');
+        if (input().value || canSend() || followups.length) throw Error('replayed first-turn content');
         if (mode==='resume') {
           edit('下一条指令');
-          await until('resumed composer ready',enabled);
+          await until('resumed composer ready',canSend);
           click('下发指令');
           await until('same branch without previous attachments',()=>followups.join()===[target,child,'下一条指令',0,false,''].join('/'));
-        } else if (!input().disabled || enabled() || !textIncludes('当前会话暂不可下发指令')) throw Error('read-only branch accepts input');
+        } else if (!input().disabled || canSend() || !textIncludes('当前会话暂不可下发指令')) throw Error('read-only branch accepts input');
       }
       reopened.unmount();
     }
@@ -1274,16 +1330,27 @@ async function branchSession(reserve = false) {
     };
     await until('fresh destination',()=>draft()?.disabled===false);
     edit('旧草稿');
-    await until('initial draft',enabled);
+    await until('initial draft',canSend);
     pending=true;
     click('刷新部署');
-    await until('stale draft editable but blocked',()=>textIncludes('此会话已预留') && draft()?.value==='旧草稿' && !draft()?.disabled && !enabled());
+    await until('stale draft editable but blocked',()=>textIncludes('此会话已预留') && draft()?.value==='旧草稿' && !draft()?.disabled && !canSend());
     edit('');
     await until('handoff unlocked',()=>Array.from(root.querySelectorAll('button')).some(b=>b.textContent==='打开待发送交接' && !b.disabled));
     click('打开待发送交接');
-    await until('restored without submitting',()=>draft()?.value==='交接\n\n原指令' && enabled() && sent.length===1);
+    const forwarded = () => root.querySelector<HTMLInputElement>('.command-form label input[type="checkbox"]')!;
+    await until('restored but blocked after file capability withdrawal',()=>draft()?.value==='交接\n\n原指令'
+      && forwarded().checked && !forwarded().disabled && !canSend()
+      && !!root.querySelector('.workbench-files')?.textContent.includes('未满足「文件输入」'));
+    forwarded().click();
+    await until('explicit text-only fallback',()=>canSend() && forwarded().disabled && !forwarded().checked);
+    acceptsFiles = true;
+    click('刷新能力');
+    await until('files available again without reselecting automatically',()=>!forwarded().disabled && !forwarded().checked);
+    forwarded().click();
+    await until('restored without submitting',()=>draft()?.value==='交接\n\n原指令' && forwarded().checked && canSend() && sent.length===1);
     stale.unmount();
   }
+  Object.assign(api,{readSessionCapabilities:readCapabilities});
   return true;
 }
 

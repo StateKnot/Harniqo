@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { HARNESS_LABELS } from '../shared/interface';
-import type { BranchFile, BranchRef, BranchRequest, HarnessDeployment, SessionBranch } from '../shared/interface';
+import { useTaskCapabilities } from './runtime-catalog';
+import type { RequiredCapability, BranchFile, BranchRef, BranchRequest, HarnessDeployment, SessionBranch } from '../shared/interface';
 import { PageButtons, usePages } from './directory-pages';
 import { labels, diagnostics } from './deployment-preparations';
 
 type Props = {
   root: HarnessDeployment; targets: HarnessDeployment[]; branch?: SessionBranch;
-  runId?: string; disabled: boolean; dirty: boolean;
+  runId?: string; disabled: boolean; dirty: boolean; chosen: RequiredCapability[];
   select: (id: string, sessionId?: string, request?: BranchRequest, key?: string) => Promise<string | undefined>;
   message: (code: string) => string;
 };
@@ -49,7 +50,7 @@ function Directory({ root, branch, select, disabled, message }: Props) {
   </div>;
 }
 
-function Creator({ root, targets, runId, select, disabled, message }: Props & {runId: string}) {
+function Creator({ root, targets, runId, select, disabled, message, chosen }: Props & {runId: string}) {
   const candidates = targets.filter(item => item.projectId === root.projectId);
   function reason(item: HarnessDeployment) {
     if (item.canSubmit === false) return '暂不可下发';
@@ -66,6 +67,8 @@ function Creator({ root, targets, runId, select, disabled, message }: Props & {r
   const last = useRef<{ body: string; key: string } | undefined>(undefined);
   const target = candidates.find(item => item.id === destination);
   const reserve = target?.handoffMode === 'fresh';
+  const eligible = target && !reason(target) ? target : undefined;
+  const checks = useTaskCapabilities(eligible, checked.length > 0, chosen);
   useEffect(() => {
     let active = true;
     void window.harniqo.readBranchInputs(runId).catch(unavailable).then(result => {
@@ -76,7 +79,7 @@ function Creator({ root, targets, runId, select, disabled, message }: Props & {r
     return () => { active = false; };
   }, [runId]);
   async function create() {
-    if (!target || reason(target) || !files) return;
+    if (disabled || !target || !checks.ready || !files) return;
     const input = { deploymentId: target.id, rootSessionId: target.sessionId, runId, includePrompt, summary, fileIds: checked, ...(reserve ? { reserveFresh: true as const } : {}) };
     const body = JSON.stringify(input);
     if (last.current?.body !== body) last.current = { body, key: window.crypto.randomUUID() };
@@ -86,7 +89,7 @@ function Creator({ root, targets, runId, select, disabled, message }: Props & {r
     <p>来源运行 <bdi>{runId}</bdi></p>
     <p>仅带入选中的内容。原会话记忆、工具状态和其他文件不会转移。打开后需确认下发。</p>
     <label>目标部署
-      <select value={destination} disabled={disabled} onChange={e => { setDestination(e.currentTarget.value); setChecked([]); }}>
+      <select value={destination} disabled={disabled} onChange={e => { setDestination(e.currentTarget.value); setChecked([]); setIssue(undefined); }}>
         {!target && <option value="" disabled>选择可用部署</option>}
         {candidates.map(item =>
           <option key={item.id} value={item.id} disabled={!!reason(item)}>{item.name} · {HARNESS_LABELS[item.harness]}{reason(item) && ' · ' + reason(item)}</option>)}
@@ -95,20 +98,25 @@ function Creator({ root, targets, runId, select, disabled, message }: Props & {r
     {!candidates.some(item => !reason(item)) && <p>本项目暂无可用目标。请选择允许新建分支的部署，或准备其他 Harness 的独立新会话。</p>}
     {target && !reason(target) && <p>{HARNESS_LABELS[root.harness]} → {HARNESS_LABELS[target.harness]} · {reserve
       ? '将预留该部署从未执行过的独立会话。预留后只能用于本次交接。' : '将新建独立工作区和会话。'}</p>}
+    {eligible && <>
+      {!checks.data ? <p role="status">正在核对目标能力…</p>
+        : !checks.data.ok ? <p role="alert">{message(checks.data.error)}</p>
+        : !checks.ready && <p role="alert">目标未满足「{checks.missingLabel}」。请核对任务要求或更换部署。</p>}
+      <button type="button" disabled={disabled || !checks.data} onClick={checks.refresh}>刷新目标能力</button>
+    </>}
     <label><input type="checkbox" checked={includePrompt} disabled={disabled}
       onChange={e => setIncludePrompt(e.currentTarget.checked)}/> 带入来源指令</label>
     <label>交接摘要（可选）
       <textarea rows={3} maxLength={8192} value={summary} disabled={disabled} onChange={e => setSummary(e.currentTarget.value)}/>
     </label>
     {files?.map(file => <label key={file.id}>
-      <input type="checkbox" disabled={disabled || !target?.canUpload} checked={checked.includes(file.id)}
+      <input type="checkbox" disabled={disabled || (!checks.canAttach && !checked.includes(file.id))} checked={checked.includes(file.id)}
         onChange={e => setChecked(e.currentTarget.checked ? [...checked, file.id] : checked.filter(id => id !== file.id))}/>
       <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节
     </label>)}
-    {!!files?.length && !target?.canUpload && <p>该目标不支持传递文件。</p>}
+    {!!files?.length && checks.data?.ok && !checks.canAttach && <p>该目标不支持传递文件。</p>}
     {issue && <p role="alert">{message(issue)}{last.current && ' 若回执未确认，可原样重试或查看目标部署的分支列表。'}</p>}
-    <button type="button" onClick={() => void create()} disabled={disabled || !target || !!reason(target) || !files
-      || (!!checked.length && !target.canUpload)}>{reserve ? '预留并打开交接' : '创建并打开分支'}</button>
+    <button type="button" onClick={() => void create()} disabled={disabled || !checks.ready || !files}>{reserve ? '预留并打开交接' : '创建并打开分支'}</button>
   </div>;
 }
 

@@ -662,7 +662,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   }
 
   async function chooseFiles() {
-    if (fileBusy || submitting || !deployment?.canUpload) return;
+    if (fileBusy || submitting || !deployment || !checks.canAttach || !canSubmit) return;
     setFileBusy(true);
     setFileError(undefined);
     const result = await window.harniqo.selectHarnessFiles(deployment.id)
@@ -836,7 +836,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             ? <p role="status">当前会话暂不可下发指令，仍可查看已获授权的历史记录。</p>
             : selection && <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
         </div>}
-        {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments}
+        {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments} chosen={checks.chosen}
           {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
           disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
         <form className="command-form" onSubmit={submit}>
@@ -845,22 +845,22 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
           {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
           {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}
-            disabled={switching || submitting || fileBusy || !!files.length || reviewing}
+            disabled={switching || submitting || fileBusy || !!files.length || reviewing || (!transfer && !checks.canAttach)}
             onChange={e => setTransfer(e.currentTarget.checked)}/> 本次附上带入的文件 · {branch.files.map(f => f.name).join('、')}</label>}
           <div className="workbench-files">
             <div className="command-actions">
-              <button type="button" onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !deployment?.canUpload || files.length >= 16}>添加文件</button>
+              <button type="button" onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !checks.canAttach || files.length >= 16}>添加文件</button>
               {deployment && <button type="button" onClick={()=>goTo('command-settings')}>任务能力与额度</button>}
               <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
             </div>
-            {deployment?.canUpload && <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>}
+            {checks.canAttach && <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>}
             {deployment && !checks.ready && <p role="status">
               {!checks.data ? '正在核对任务能力…' : !checks.data.ok ? errorMessage(checks.data.error)
-                : checks.busy ? '正在处理授权…' : '缺少必需能力，请在「任务能力与额度」中核对。'}
+                : checks.busy ? '正在处理授权…' : '未满足「'+checks.missingLabel+'」，请在「任务能力与额度」中核对。'}
             </p>}
             {admission.selected?.blockSubmit && <p role="status">接单状态暂不允许下发，请核对任务能力与额度。</p>}
             {history.status==='error' && deployment && <p role="alert">无法读取会话，请在运行历史中刷新后再下发。</p>}
-            {deployment && !deployment.canUpload && <p>此部署暂不支持文件输入。</p>}
+            {deployment && checks.data?.ok && !checks.canAttach && <p>此部署暂不支持文件输入。</p>}
             {fileBusy && <p role="status">正在准备文件…</p>}
             {fileError && <p role="alert">{errorMessage(fileError)}</p>}
             {files.length > 0 && <ul>{files.map(file => <li key={file.handle}>

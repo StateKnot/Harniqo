@@ -95,29 +95,13 @@ export function RuntimeCatalog({message}:{message:Message}) {
 }
 
 type Checks=WorkspaceResult<{capabilities:SessionCapabilities}>;
-export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean) {
+export function useTaskCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean,chosen:RequiredCapability[]) {
   const [result,setResult]=useState<{target:HarnessDeployment;data:Checks}>();
   const [refresh,setRefresh]=useState(0);
-  const [consent,setConsent]=useState<{target:HarnessDeployment;busy:boolean;text:string}>();
-  const busy=!!consent?.busy;
-  async function changeConsent(installation:string,grant:string|null) {
-    if(!deployment || busy) return;
-    setConsent({target:deployment,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
-    const result=await window.harniqo.changeMcpAuthorization(deployment.id,deployment.sessionId,installation,grant)
-      .catch(()=>({ok:false as const,error:'unavailable'}));
-    const text=result.ok ? result.status==='authorized' ? '授权已保存，请核对指令后下发。'
-      : result.status==='cleanup_pending' ? '已停止此授权的调用，上游凭据正在清理。' : '个人授权已撤销。'
-      : result.error==='mcp_consent_cancelled' ? '未完成授权，可重新发起。'
-      : '未能确认授权变更，已重新查询。请核对当前状态。';
-    setConsent({target:deployment,busy:false,text});
-    setResult(undefined);
-    setRefresh(n=>n+1);
-  }
-  const [chosen,setChosen]=useState<RequiredCapability[]>([]);
   useEffect(()=>{
+    setResult(undefined);
     if (!deployment) return;
     let live=true;
-    setResult(undefined);
     void window.harniqo.readSessionCapabilities(deployment.id,deployment.sessionId).catch(unavailable).then(data=>{
       if (live) setResult({target:deployment,data});
     });
@@ -134,15 +118,39 @@ export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:
   if (info?.memory_policy !== 'workspace') blocked.add('workspace_memory');
   function unavailableCapability(key:RequiredCapability) {
     if (!release || release.stage==='incompatible' || blocked.has(key) || info?.missing.includes(key)) return true;
-    if (key==='strong_stop') return !['process_tree','workspace_vm'].includes(release.stop_guarantee)
-      || release.features.reliable_stop.status!=='supported';
+    if (key==='strong_stop') return release.integration_mode!=='managed_native'
+      || release.features.reliable_stop.status!=='supported'
+      || !((release.stop_guarantee==='process_tree' && release.profile==='dedicated')
+        || (release.stop_guarantee==='workspace_vm' && release.profile==='workspace_vm'));
     return release.features[key]?.status!=='supported' || (key==='files' && !deployment?.canUpload);
   }
   const missing=required.filter(unavailableCapability);
-  return {data,release,required,missing,mandatory,blocked,chosen,setChosen,busy,changeConsent,unavailableCapability,
-    nativeResume:!unavailableCapability('native_resume'),
-    consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && !!info && missing.length===0,
-    refresh:()=>{setConsent(undefined);setRefresh(n=>n+1);}};
+  return {data,release,required,missing,mandatory,blocked,unavailableCapability,
+    missingLabel:missing.map(key=>names[key]).join('、'),
+    canAttach:!unavailableCapability('files'), nativeResume:!unavailableCapability('native_resume'),
+    ready:!!info && missing.length===0,refresh:()=>{setResult(undefined);setRefresh(n=>n+1);}};
+}
+
+export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean) {
+  const [chosen,setChosen]=useState<RequiredCapability[]>([]);
+  const checks=useTaskCapabilities(deployment,hasFiles,chosen);
+  const [consent,setConsent]=useState<{target:HarnessDeployment;busy:boolean;text:string}>();
+  const busy=!!consent?.busy;
+  async function changeConsent(installation:string,grant:string|null) {
+    if(!deployment || busy) return;
+    setConsent({target:deployment,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
+    const result=await window.harniqo.changeMcpAuthorization(deployment.id,deployment.sessionId,installation,grant)
+      .catch(()=>({ok:false as const,error:'unavailable'}));
+    const text=result.ok ? result.status==='authorized' ? '授权已保存，请核对指令后下发。'
+      : result.status==='cleanup_pending' ? '已停止此授权的调用，上游凭据正在清理。' : '个人授权已撤销。'
+      : result.error==='mcp_consent_cancelled' ? '未完成授权，可重新发起。'
+      : '未能确认授权变更，已重新查询。请核对当前状态。';
+    setConsent({target:deployment,busy:false,text});
+    checks.refresh();
+  }
+  return {...checks,chosen,setChosen,busy,changeConsent,
+    consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && checks.ready,
+    refresh:()=>{setConsent(undefined);checks.refresh();}};
 }
 
 export function CapabilityChecks({checks,disabled,message}:{
@@ -185,7 +193,7 @@ export function CapabilityChecks({checks,disabled,message}:{
           const checked=event.currentTarget.checked;
           setChosen(old=>checked?[...old,key]:old.filter(value=>value!==key));
         }}/>{names[key]}{blocked.has(key) && '（部署已禁用）'}</label>)}</div>
-      {!!missing.length && <p role="alert">无法下发，未满足「{missing.map(key=>names[key]).join('、')}」。{guidance}</p>}
+      {!!missing.length && <p role="alert">无法下发，未满足「{checks.missingLabel}」。{guidance}</p>}
     </>}
     <button type="button" onClick={checks.refresh}>刷新能力</button>
   </fieldset>;
