@@ -22,12 +22,66 @@ const { Pool } = require('pg');
 const root = process.argv[2];
 const data = JSON.parse(await readFile(join(root,'expected.json'),'utf8'));
 const { scope, run } = data;
+const mode = process.argv[3] ?? 'private';
+assert.ok(['private','saas'].includes(mode));
+assert.equal(data.config.access.admission ?? 'private',mode);
+const site = {organizationId:scope.organizationId,platformId:data.target.platform,platformEpoch:data.target.epoch};
 for (const [url, role] of [[data.owner,'harniqo_migrator'],[data.control,'harniqo_control']]) {
   const db = new URL(url);
   assert.equal(db.host,'127.0.0.1:10092');
   assert.equal(db.pathname,'/harniqo_workbench_route_test');
   assert.equal(db.username,role);
 }
+async function checkSharing(project, token) {
+  const files = [
+    ['/runs/'+run+'/inputs/'+data.inputFileId+'/content', data.input],
+    ['/artifacts/'+data.artifactId+'/content', data.output],
+  ];
+  const get = (path, etag) => fetch(project+path, {
+    headers: {authorization:'Bearer '+token, ...(etag ? {range:'bytes=2-', 'if-range':etag} : {})},
+    redirect:'error', signal:AbortSignal.timeout(5000),
+  });
+  const deny = async (path, status, etag) => {
+    const response = await get(path,etag);
+    assert.equal(response.status,status);
+    for (const header of ['content-disposition','content-range','etag','accept-ranges']) {
+      assert.equal(response.headers.get(header),null);
+    }
+    assert.partialDeepStrictEqual(await response.json(),{code:status===403 ? 'FORBIDDEN' : 'NOT_FOUND'});
+  };
+  for (const [path] of files) await deny(path,404);
+
+  // Only change the disposable restored database. Keep the very same token
+  // and ETags across the permission change, including on resume.
+  const owner = new Pool({connectionString:data.owner,max:1,onConnect:guardConnection});
+  const {organizationId,projectId} = scope;
+  const tags = new Map();
+  try {
+    await owner.query("SELECT harniqo.initialize_team($1,$2,'shared files')",[organizationId,scope.principalId]);
+    for (const [path, encoded] of files) {
+      const expected = Buffer.from(encoded,'base64');
+      const response = await get(path);
+      assert.equal(response.status,200);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()),expected);
+      const etag = response.headers.get('etag');
+      assert.ok(etag);
+      tags.set(path,etag);
+      const partial = await get(path,etag);
+      assert.equal(partial.status,206);
+      assert.equal(partial.headers.get('content-range'),`bytes 2-${expected.length-1}/${expected.length}`);
+      assert.deepEqual(Buffer.from(await partial.arrayBuffer()),expected.subarray(2));
+    }
+    await owner.query("SELECT harniqo.team_apply($1,$2,$3,'{}'::text[])",
+      [organizationId,projectId,data.otherPrincipalId]);
+    for (const [path,etag] of tags) {
+      await deny(path,403);
+      await deny(path,403,etag);
+    }
+  } finally {
+    await owner.end();
+  }
+}
+
 // Issue fresh test tokens after the source API, signer and volumes are gone.
 // Membership, scoped Run history and downloads all come from the restored services.
 async function replay() {
@@ -64,11 +118,8 @@ async function replay() {
     assert.deepEqual(await capture(target,{login}),proof);
     const other=await token('other-principal');
     const project=target.api+'/v1/organizations/'+target.organization+'/projects/'+target.project;
-    for(const path of ['/runs/'+run+'/inputs/'+data.inputFileId+'/content','/artifacts/'+data.artifactId+'/content']) {
-      const denied=await fetch(project+path,{headers:{authorization:'Bearer '+other},redirect:'error'});
-      assert.equal(denied.status,404);
-      await denied.body.cancel();
-    }
+    await checkSharing(project,other);
+    assert.deepEqual(await capture(target,{login}),proof);
   } finally {
     issuer.close();
     issuer.closeAllConnections();
@@ -82,7 +133,13 @@ const store = await loadS3ObjectStore(join(root,'assets.json'));
 const pool = new Pool({connectionString:data.control,max:1,onConnect:guardConnection});
 const db = new Kysely({dialect:new PostgresDialect({pool})});
 try {
-  const scan = await checkRestoredFiles(data.owner,store);
+  const scan = await checkRestoredFiles(data.owner,store,mode==='saas' ? site : undefined);
+  // The wrong restore procedure must fail before the first object read.
+  const noReads = {get() {assert.fail('unexpected storage read');}};
+  await assert.rejects(checkRestoredFiles(data.owner,noReads,mode==='saas' ? undefined : site),/RESTORED_SITE_MISMATCH/);
+  if (mode==='saas') {
+    await assert.rejects(checkRestoredFiles(data.owner,noReads,{...site,platformEpoch:run}),/RESTORED_SITE_MISMATCH/);
+  }
   const bytes = Buffer.byteLength(data.input,'base64') + Buffer.byteLength(data.output,'base64');
   assert.deepEqual(scan,{inputs:1,artifacts:1,bytes:String(bytes)});
   await assert.rejects(checkRestoredFiles(data.control,store), /asset_lifecycle_owner_required/);
@@ -109,7 +166,8 @@ try {
   await compare(await readArtifact(db,scope,artifact.id),data.output);
   await replay();
   console.log(JSON.stringify({scope:'restored file task',scan,snapshot:true,attempt:true,
-    restoredHttpsHistoryAndFiles:true,otherPrincipalHttpsDenied:true,
+    mode,wrongModeRejected:true,restoredHttpsHistoryAndFiles:true,otherPrincipalHttpsDenied:true,
+    sharedDownloads:true,sharedResume:true,revokedDownloadsDenied:true,revokedResumeDenied:true,
     otherPrincipalDenied:true,maintenanceRoleRequired:true,bytesMatched:true}));
 } finally {
   await db.destroy();

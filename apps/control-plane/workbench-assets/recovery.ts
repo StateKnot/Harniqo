@@ -18,6 +18,13 @@ export async function verifyRestoredAssets(db:Kysely<unknown>,store:ObjectStore,
       const bound = await sql`SELECT 1 FROM harniqo.saas_site WHERE organization_id=${site.organizationId}
         AND platform_id=${site.platformId} AND platform_epoch=${site.platformEpoch}`.execute(tx);
       if (bound.rows.length!==1) throw Error('RESTORED_SITE_MISMATCH');
+    } else {
+      // Private backups predating migration 104 have no site table. Once
+      // bound, the database must only be scanned with its SaaS identity.
+      const table = await sql<{installed:boolean}>`SELECT to_regclass('harniqo.saas_site') IS NOT NULL AS installed`.execute(tx);
+      if (table.rows[0]?.installed && (await sql`SELECT 1 FROM harniqo.saas_site`.execute(tx)).rows.length) {
+        throw Error('RESTORED_SITE_MISMATCH');
+      }
     }
     await sql`DECLARE restored_assets NO SCROLL CURSOR FOR
       WITH refs AS (

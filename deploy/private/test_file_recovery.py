@@ -1,4 +1,5 @@
 """Restore one real workbench file task into two new disposable Docker volumes."""
+import argparse
 import os
 from pathlib import Path
 import secrets
@@ -14,7 +15,7 @@ from database_backup import DATA, capture, restore
 from test_database_backup import query, stop
 
 
-def exercise(root):
+def exercise(root, mode):
     project = 'harniqo-m102-' + secrets.token_hex(8)
     site = {'objects': dict(port=10095, bucket='harniqo-test')}
     control.write(root/'profile.json', dict(organizationId=str(uuid4()), projectId=str(uuid4())))
@@ -52,6 +53,7 @@ def exercise(root):
         env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR', 'HARNIQO_TEST_HARBOR_PYTHON')
                if key in os.environ}
         env['HARNIQO_TEST_STORAGE_POINT'] = str(root)
+        env['HARNIQO_TEST_RESTORE_MODE'] = mode
         env['HARNIQO_TEST_POSTGRES_URL'] = ('postgresql://harniqo_admin:' + os.environ['POSTGRES_PASSWORD']
                                             + '@127.0.0.1:10092/harniqo_workbench_route_test')
         subprocess.run(['node', '--test', 'apps/control-plane/workbench-routes.integration.ts'],
@@ -76,7 +78,7 @@ def exercise(root):
         volumes['seaweed'] = volume
         try:
             start()
-            subprocess.run(['node', 'deploy/private/test_file_recovery.mjs', root], check=True, timeout=90)
+            subprocess.run(['node', 'deploy/private/test_file_recovery.mjs', root, mode], check=True, timeout=90)
         finally:
             shutdown()
     finally:
@@ -85,6 +87,9 @@ def exercise(root):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--mode', choices=['private', 'saas'], default='private')
+    args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(dir=Path.cwd()/'.state') as directory:
-        exercise(Path(directory))
+        exercise(Path(directory), args.mode)

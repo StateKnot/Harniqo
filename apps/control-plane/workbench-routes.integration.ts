@@ -1497,6 +1497,20 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       assert.equal(proof.session,sessionId);
       assert.equal(proof.inputs,1);
       assert.equal(proof.artifacts,1);
+      if (process.env.HARNIQO_TEST_RESTORE_MODE === 'saas') {
+        // The common route fixture also seeds an unrelated organization for
+        // negative checks. Retire only its two synthetic rows before binding.
+        await owner.transaction().execute(async tx => {
+          await sql`DELETE FROM harniqo.external_identities WHERE organization_id=${foreignOrg}
+            AND principal_id=${foreignMember}`.execute(tx);
+          await sql`DELETE FROM harniqo.project_memberships WHERE organization_id=${foreignOrg}
+            AND principal_id=${foreignMember} AND project_id=${projectId}`.execute(tx);
+          await sql`SELECT harniqo.change_organization_admission(${organizationId},'register',0,'restore-register',600,100)`.execute(tx);
+          await sql`SELECT harniqo.bind_saas_site(${organizationId},${target.platform},${epoch})`.execute(tx);
+          await sql`SELECT harniqo.change_organization_admission(${organizationId},'activate',1,'restore-activate',NULL,NULL)`.execute(tx);
+        });
+        config.access.admission='saas';
+      }
       await writeFile(join(recoveryRoot,'expected.json'),JSON.stringify({
         target,proof,config,discovery,
         owner:ownerUrl.href, control:runtimeUrl.href, scope:{organizationId,projectId,principalId},

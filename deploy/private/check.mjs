@@ -223,7 +223,7 @@ try {
       const store=await loadS3ObjectStore(join(dir,'assets.json'));
       try {verifiedFiles=await checkRestoredFiles(migrator,store);}
       catch(error) {
-        if(['restored_reference_mismatch','restored_object_unavailable','restored_object_missing',
+        if(['RESTORED_SITE_MISMATCH','restored_reference_mismatch','restored_object_unavailable','restored_object_missing',
             'restored_object_corrupt'].includes(error.message)) phase=error.message;
         throw error;
       } finally {store.close();}
