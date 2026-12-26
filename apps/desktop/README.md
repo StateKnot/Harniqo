@@ -367,6 +367,12 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 
 在「对比记录」打开一项对比，选择候选的「查看原始运行」。在「运行产物」中可预览、比较或保存文件。已启用团队共享的项目允许有读取权限的成员使用此入口。每次读取由服务端重新核对权限。仅能看到对比摘要时，文件仍可能因共享未启用、权限撤销或过期而无法下载。
 
+### 核对已结束的候选与导出摘要
+
+重新打开「对比记录」，点击候选概览中的名称，查看该候选的用量、错误和部分回复。失败或取消的候选可能已经消耗资源，未知费用不会按零计入小计。通过「查看原始运行」核对执行尝试与产物来源，尤其是多个候选生成同名文件时。
+
+展开「复用、重跑与导出」，点击「导出结果摘要」。用 JSON 中的 `run_id` 和 `attempt_id` 对应原始运行，再核对 `metrics` 和 `artifact_count`。未分配执行就取消的候选没有执行尝试。摘要只包含回复和产物的摘要值，文件需从原始运行另行保存。
+
 ## Distribution materials
 
 The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.

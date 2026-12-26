@@ -2380,6 +2380,8 @@ async function configureComparison() {
   const run=crypto.randomUUID();
   const id=crypto.randomUUID();
   const copyId=crypto.randomUUID(),rerunId=crypto.randomUUID();
+  const failedAttempt=crypto.randomUUID();
+  const savedRuns:string[]=[];
   const rerunTicket=crypto.randomUUID();
   let rerunPosts=0,rerunReads=0;
   let pinned=false,shortfall=true,denyFirstStart=true;
@@ -2411,10 +2413,13 @@ async function configureComparison() {
         : {ok:true,nextCursor:question.id,items:[{...question,id:priorSessionId,questionId:member,attemptId:sessionId,prompt:'上一次尝试的问题'}]};
     },
     listHarnessArtifacts:async runId=>({ok:true,artifacts:[{
-      id:runId,runId,name:'report.txt',attemptId:runtimeId,mediaType:'text/plain',
+      id:runId,runId,name:'report.txt',attemptId:runId===peer?failedAttempt:runtimeId,mediaType:'text/plain',
       sha256:plan.input_sha256,sizeBytes:12,publishedAt:new Date().toISOString(),
     }]}),
-    saveHarnessArtifact:async(runId,fileId)=>({ok:true,saved:runId===run && fileId===run}),
+    saveHarnessArtifact:async(runId,fileId)=>{
+      savedRuns.push(runId);
+      return {ok:true,saved:runId===fileId && (runId===peer || runId===run)};
+    },
     comparison:async(context,action)=>{
       if(action.action==='command') {
         commands.push(action.body.action);
@@ -2470,6 +2475,11 @@ async function configureComparison() {
           analysis.metrics[1]!.active_phase='waiting';
           if(delayMetrics) await new Promise<void>(resolve=>{releaseMetrics=resolve;});
         }
+        if(!context) {
+          analysis.metrics[0]!.attempt_id=runtimeId;
+          analysis.metrics[1]!.attempt_id=failedAttempt;
+          analysis.metrics[1]!.input_tokens=100;
+        }
         if(!context && settled) {
           const [a,b]=analysis.metrics;
           a!.model_cost={precision:'actual',amount:'0.000000000002',currency:'CNY',settlement_id:run};
@@ -2497,6 +2507,7 @@ async function configureComparison() {
         if(!context && i && missing) return {ok:false,error:'history_not_found'};
         if(!context && i && offline) return {ok:false,error:'interrupted'};
         const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
+        if(i) detail.attempt_id=detail.artifacts[0]!.attempt_id=failedAttempt;
         if(action.before===3) {
           if(i && missingPage) return {ok:false,error:'history_not_found'};
           if(i && delayPage) await new Promise<void>(resolve=>{releasePage=resolve;});
@@ -2519,7 +2530,7 @@ async function configureComparison() {
         if(revoked) return denied;
         return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:false,
           ...(delegate?{can_delegate_stop:true as const}:{}),
-          items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:null,issue:null,
+          items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?failedAttempt:runtimeId,issue:null,
             session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):'succeeded'}))}};
       }
       if(action.action==='preview') {
@@ -2769,7 +2780,7 @@ async function configureComparison() {
     && !!root.querySelector('details.comparison[open]'));
   if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,start,cancel') throw Error('history comparison replay');
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
-    textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 未知'));
+    textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 100 · 输出 未知'));
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
   await until('mixed result costs',()=>totals().includes('已对账 0.5 CNY') && totals().includes('估算 0.00123 CNY')
     && totals().includes('2 项费用未知') && !!overview()?.textContent?.includes('已结束 2 / 2'));
@@ -2786,12 +2797,21 @@ async function configureComparison() {
     && !totals().includes('估算') && totals().includes('已对账 0 USD') && !totals().includes('费用未知'));
   if(overview()!.scrollWidth>overview()!.clientWidth) throw Error('cost outside comparison panel');
   settled=false;
-  click('查看原始运行');
-  await until('reader artifact controls',()=>!!button('预览') && !!button('保存文件'));
-  click('保存文件');
-  await until('reader saves correct candidate',()=>textIncludes('文件已通过校验并保存'));
-  click('返回并排对比');
-  await until('reader back to results',()=>!button('保存文件'));
+  const failedCard=root.querySelectorAll<HTMLElement>('.comparison-execution > .comparison-grid > article')[1]!;
+  for(const [field,value] of Object.entries({run:peer,attempt:failedAttempt,error:'model_unavailable',
+    reply:'partial result',tokens:'输入 100 · 输出 未知',file:'report.txt'}))
+    if(!failedCard.textContent.includes(value)) throw Error('reopened failed candidate missing '+field);
+  for(const card of [failedCard,root.querySelector<HTMLElement>('.comparison-execution > .comparison-grid > article')!]) {
+    const target=card===failedCard?peer:run;
+    Array.from(card.querySelectorAll('button')).find(b=>b.textContent==='查看原始运行')!.click();
+    await until('reader artifact controls',()=>!!button('预览') && !!button('保存文件')
+      && !!card.querySelector('.workbench-artifacts')?.textContent.includes(target));
+    click('保存文件');
+    await until('reader saves correct candidate',()=>card.textContent.includes('文件已通过校验并保存'));
+    click('返回并排对比');
+    await until('reader back to results',()=>!button('保存文件'));
+  }
+  if(savedRuns.join()!==[peer,run].join()) throw Error('file saved from the wrong candidate');
   showReuse();
   await until('reader export',()=>button('导出结果摘要')?.disabled===false);
   click('导出结果摘要');

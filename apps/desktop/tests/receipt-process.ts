@@ -465,6 +465,13 @@ async function main() {
         jobs.map(item=>[item.root_id,item.run_id,item.state]));
       assert.deepEqual(report.items.map(item=>[item.choices,item.notes]),[[0,1],[3,0]]);
       const result=report.items[1]!;
+      assert.ok(failed.attempt_id);
+      assert.equal(failed.attempt_id,detail.detail.attempt_id);
+      assert.equal(failed.attempt_id,detail.detail.artifacts[0]!.attempt_id);
+      assert.equal(result.attempt_id,failed.attempt_id);
+      assert.equal(result.metrics?.attempt_id,failed.attempt_id);
+      assert.equal(result.metrics?.input_tokens,100);
+      assert.equal(result.metrics?.output_tokens,25);
       assert.equal(result.artifact_count,1);
       assert.equal(result.artifacts_sha256,createHash('sha256').update(detail.detail.artifacts[0]!.sha256).digest('hex'));
       assert.equal(result.output_sha256,createHash('sha256').update(detail.detail.output_text).digest('hex'));

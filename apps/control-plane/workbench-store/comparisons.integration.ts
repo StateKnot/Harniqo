@@ -316,6 +316,49 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal(recent.metrics[1]!.tool_starts,25);
     assert.equal(recent.metrics[1]!.startup_ms,null);
     assert.deepEqual(recent.metrics[0]!.model_cost,{precision:'unknown'});
+    // Controlled usage and pricing on a failed candidate before reconciliation.
+    const candidate=saved.plan.candidates[1]!;
+    await db.query(`INSERT INTO harniqo.hermes_attempts(organization_id,project_id,principal_id,run_id,attempt_id,workspace_id,
+      execution_target_id,deployment_revision_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,
+      native_session_id,native_run_id,start_authorized_at)
+      SELECT organization_id,project_id,principal_id,id,$2,workspace_id,execution_target_id,deployment_revision_id,
+        gen_random_uuid(),$3,$4,1,'controlled','run_'||repeat('c',32),now() FROM harniqo.runs WHERE id=$1`,
+      [next.run_id,attempt,candidate.harness_release_id,saved.plan.platform_epoch]);
+    await db.query(`UPDATE harniqo.hermes_attempts h SET released_at=e.allocated_at+interval '4 seconds'
+      FROM harniqo.attempt_environment_usage e WHERE e.attempt_id=h.attempt_id AND h.attempt_id=$1`,[attempt]);
+    await db.query(`UPDATE harniqo.runs r SET started_at=e.allocated_at+interval '1 second',ended_at=e.allocated_at+interval '3 seconds'
+      FROM harniqo.attempt_environment_usage e WHERE e.run_id=r.id AND r.id=$1`,[next.run_id]);
+    const unpriced=(await analysis()).metrics[1]!;
+    assert.equal(unpriced.startup_ms,1000);
+    assert.equal(unpriced.execution_ms,2000);
+    assert.equal(unpriced.environment_ms,4000);
+    assert.equal(unpriced.model_cost.precision,'unknown');
+    assert.deepEqual(unpriced.environment_cost,{precision:'unknown'});
+    await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
+      attempt_id,native_run_id,precision,source,served_model,input_tokens,output_tokens,total_tokens)
+      SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
+        'actual','opencode_message_usage','model-b',100,25,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+    const observed=(await analysis()).metrics[1]!;
+    assert.equal(observed.input_tokens,100);
+    assert.equal(observed.output_tokens,25);
+    // Reopen the original comparison after allocation and metering. A terminal
+    // Run no longer has an active lease, but its attempt still owns the bill.
+    const reopened=await status();
+    const failedDetail=await detail(bearer);
+    const summary=await (await http(reportPath,bearer)).json() as ComparisonReport;
+    assert.equal(reopened.items[0]!.attempt_id,null);
+    assert.equal(reopened.items[1]!.state,'failed');
+    assert.equal(failedDetail.error,'model_unavailable');
+    assert.equal(failedDetail.artifacts[0]!.attempt_id,attempt);
+    assert.equal(summary.items[1]!.artifact_count,failedDetail.artifacts.length);
+    assert.deepEqual(summary.items[1]!.metrics,observed);
+    for (const item of [failedDetail,observed,summary.items[1]!,reopened.items[1]!]) {
+      assert.equal(item.run_id,next.run_id);
+      assert.equal(item.attempt_id,attempt,'failed candidate must retain its billed attempt in every view');
+    }
+    console.info(JSON.stringify({scope:'D06 failed comparison',attemptMatched:true,artifactCount:failedDetail.artifacts.length,
+      inputTokens:observed.input_tokens,outputTokens:observed.output_tokens}));
+    assert.equal(observed.model_cost.precision,'unknown');
     const checkDatasetMember=await verifyDatasets(env,project);
     const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids,provision.get(source.target.sid)!);
     let chosenPreset:ComparisonPreset;
@@ -559,7 +602,9 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     const retained=(await status()).items[2]!;
     const result=path+'/'+comparison.id+'/runs/'+retained.run_id;
     assert.equal((await http(result,other)).status,403);
-    assert.partialDeepStrictEqual(await (await http(result,bearer)).json(),{output_text:output,input_matches:true});
+    assert.ok(retained.attempt_id);
+    assert.partialDeepStrictEqual(await (await http(result,bearer)).json(),
+      {output_text:output,input_matches:true,attempt_id:retained.attempt_id});
     console.info(JSON.stringify({scope:'M5-02 concurrent comparison',workspaces:3,sharedInput:true,
       controlledTerminals:['octop','opencode'],worker:'openclaw',sends:1,outputRetained:true,replay:true}));
     await provision.get(second.sid)!();
@@ -572,32 +617,6 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal((await wait(1)).issue,'BUDGET_EXCEEDED');
     assert.ok((await status()).items.every(i=>!i.run_id));
     assert.equal((await http(reviews,other)).status,403);
-    // Controlled usage and pricing on a failed candidate before reconciliation.
-    const candidate=saved.plan.candidates[1]!;
-    await db.query(`INSERT INTO harniqo.hermes_attempts(organization_id,project_id,principal_id,run_id,attempt_id,workspace_id,
-      execution_target_id,deployment_revision_id,runtime_instance_id,harness_release_id,platform_epoch,instance_generation,
-      native_session_id,native_run_id,start_authorized_at)
-      SELECT organization_id,project_id,principal_id,id,$2,workspace_id,execution_target_id,deployment_revision_id,
-        gen_random_uuid(),$3,$4,1,'controlled','run_'||repeat('c',32),now() FROM harniqo.runs WHERE id=$1`,
-      [next.run_id,attempt,candidate.harness_release_id,saved.plan.platform_epoch]);
-    await db.query(`UPDATE harniqo.hermes_attempts h SET released_at=e.allocated_at+interval '4 seconds'
-      FROM harniqo.attempt_environment_usage e WHERE e.attempt_id=h.attempt_id AND h.attempt_id=$1`,[attempt]);
-    await db.query(`UPDATE harniqo.runs r SET started_at=e.allocated_at+interval '1 second',ended_at=e.allocated_at+interval '3 seconds'
-      FROM harniqo.attempt_environment_usage e WHERE e.run_id=r.id AND r.id=$1`,[next.run_id]);
-    const unpriced=(await analysis()).metrics[1]!;
-    assert.equal(unpriced.startup_ms,1000);
-    assert.equal(unpriced.execution_ms,2000);
-    assert.equal(unpriced.environment_ms,4000);
-    assert.equal(unpriced.model_cost.precision,'unknown');
-    assert.deepEqual(unpriced.environment_cost,{precision:'unknown'});
-    await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
-      attempt_id,native_run_id,precision,source,served_model,input_tokens,output_tokens,total_tokens)
-      SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
-        'actual','opencode_message_usage','model-b',100,25,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
-    const observed=(await analysis()).metrics[1]!;
-    assert.equal(observed.input_tokens,100);
-    assert.equal(observed.output_tokens,25);
-    assert.equal(observed.model_cost.precision,'unknown');
     // Pre-bound deployments have no managed rate card. Exercise the exact production pricing
     // function with a typed price and the recorded allocation and usage, without publishing one.
     const price=async(model:string)=>(await db.query(`SELECT trim_scale(x.model)::text AS model,
