@@ -1,0 +1,62 @@
+{
+  "task": "M4-07",
+  "related": [
+    "M4-03"
+  ],
+  "criteria": [
+    "AC-15"
+  ],
+  "date": "2026-12-27",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "8abd8f6dd693e5d384026f0c86c39de4e6246a83",
+  "scope": "共享直连 Worker 的启动和响应故障隔离、原任务恢复与模型不符处理",
+  "result": "PASS",
+  "environment": "macOS arm64，Node 24.22.1，临时 PostgreSQL 17.11、pg-boss、HTTPS 工作台与 mTLS 连接器。使用 OpenClaw 和 OpenCode 项目适配器，测试程序模拟原生服务、身份和模型。",
+  "prior_ci_failure": "https://github.com/StateKnot/Harniqo/actions/runs/51973026129/job/160692040348",
+  "initial_failures": [
+    "同一 Worker 的一个 OpenClaw 请求等待时，第二个名额空闲，OpenCode 仍超过 5 秒未到达。",
+    "一份固定连接器 CA 缺失导致其他有效目标也无法启动。",
+    "上版 CI 和本机在 OpenCode 会话模型变更后都出现持续核对。原生健康检查抛错导致协议探测失败，已启动任务无法继续核对。",
+    "独立 Worker 回归沿用不完整迁移表，改用正式迁移和登记流程。"
+  ],
+  "observation": {
+    "scope": "M4-07 shared worker",
+    "openClawSends": 1,
+    "openCodeTurns": 2,
+    "reconciled": true,
+    "missingCaIsolated": true,
+    "distinctRuns": 3,
+    "sessionModel": {
+      "scope": "M4-03 failure",
+      "external": false,
+      "approval": false,
+      "fault": "session_model",
+      "reason": "model_mismatch",
+      "artifacts": 0
+    }
+  },
+  "checks": [
+    "启动时仅有效的 OpenCode 可选，补齐 OpenClaw CA 后自动恢复准入。",
+    "在同一 Worker 的两个名额中，阻塞 OpenClaw 首次 inspect，OpenCode 同一会话两轮完成。丢失该次读取后，OpenClaw 保留原 Attempt，核对后取回结果，无重发。三条指令均核对成员可见的任务、原生会话、结果、事件和历史。",
+    "会话模型变更时，等待部署退出接单列表后才返回结果。任务按模型不符失败，未泄漏测试内容或产物。",
+    "Worker 运行中停止、重启、队列回执和重复扫描 1 项，工作台 2 项，连接器 106 项，矩阵及托管目录 11 项，控制面类型及版本固定检查通过。"
+  ],
+  "private_log_sha256": {
+    "shared-red": "0e336be170074a86f07a18b1cceaf4a4401e0e3ab37e9c5e1b21b93a28bff951",
+    "shared-green": "a92a87de951ad23c728de4b0add874cdc82e2497812ea43d62642661e4cf1e58",
+    "cold-red-b": "c72f79a1aaeb7d0d6377c0cfc650248471e1485bdd89b47900ea0879e69e53e4",
+    "cold-green": "7cab6a42359b1b63b8aac341725a6345181011a590738d2720ba8b387b0fba0a",
+    "worker-base": "ef8395a0207a1c9b34bd907ef1371547f8e714061891ccc41237554b61df8669",
+    "worker-current": "4d5f1325009e68fd860a712de6d7e53f84cda0c9fd723e9b334c36eeb9a7a9b5",
+    "probe-red": "0bd419f6e846ae6cd694d8e2c0e94d05dbc2e51a7ed2a19aca3b29e90cc1622c",
+    "probe-green": "973ab7622574cad8ccac3f7dbe14081d48d5298cce5328a7a3f854e5bc7ca3b1",
+    "support": "37bc235c27b942147e67413c313d58c87904f141d8dca28eb2db12dcb6acbdb0",
+    "isolation-final": "93d6f1ace87fde2fbf8fe6c341c3b29ffb8ec771878826c291964536fd53347d"
+  },
+  "limits": [
+    "仅覆盖有可用名额的共享 Worker，一个并发名额仍串行。全部固定目标均加载失败且无托管目录时启动失败。",
+    "指定服务器两条 SSH 路径超时。常驻服务、安装版和镜像未更新。连接器源码已变，需在新执行镜像中复核。",
+    "不计入正式原生故障证据。至少三种正式 Harness、真实模型、跨实例隔离、安装版、所有可选能力和 Octop 分层结论仍待验。"
+  ]
+}
