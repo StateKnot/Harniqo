@@ -3149,8 +3149,9 @@ async function configureDatasets() {
 
 async function teamPanel() {
   const principal_id=crypto.randomUUID(), organization_id=crypto.randomUUID(), target=crypto.randomUUID();
-  let changed=0, accepted=false, member=false;
+  let changed=0, accepted=false, member=false, denied=false;
   const readTeam:DesktopInterface['readTeam']=async query=>{
+    if(denied) return {ok:false,error:'access_denied'};
     const base={name:'测试组织',organization_id,principal_id,authority:member?'member' as const:'owner' as const,
       revision:accepted?2:1,next:null};
     if(query.section==='members') return {ok:true,page:{...base,section:'members',project_id:query.project_id??null,
@@ -3186,6 +3187,16 @@ async function teamPanel() {
   click('项目成员');
   await until('project invite',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
   if(textIncludes('设为管理员')) throw Error('organization controls in project roster');
+  const toggle=()=>root.querySelector<HTMLElement>('.team-panel summary')!.click();
+  toggle();
+  await until('folding clears the reviewed roster',()=>!textIncludes(target)&&!textIncludes('邀请加入项目'));
+  denied=true;
+  toggle();
+  await until('reopening checks permissions',()=>textIncludes('当前身份没有此权限'));
+  if(textIncludes(target)||textIncludes('组织成员')||textIncludes('邀请加入项目')) throw Error('stale team controls');
+  denied=false;
+  click('刷新');
+  await until('access restored from a new roster',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
   for(const item of ['operator','approver']) root.querySelector<HTMLInputElement>('input[name="'+item+'"]')!.click();
   click('邀请加入项目');
   await until('committed invite refreshes lists',()=>changed===1&&accepted&&textIncludes('暂无待处理邀请'));

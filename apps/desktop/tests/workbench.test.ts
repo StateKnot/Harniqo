@@ -2102,7 +2102,8 @@ test('personal task archive requires the reviewed session and key, retries uncer
 });
 
 test('team mutation requires a current directory, explicit confirmation and exact subject binding', async () => {
-  let writes=0;
+  let writes=0, denied=false;
+  let pause:Promise<void>|undefined, started:(()=>void)|undefined;
   const workspace=new DesktopWorkbench(origin,'test-token',Date.now()+60000,async(url,init)=>{
     const u=new URL(String(url));
     if(u.pathname==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
@@ -2119,6 +2120,9 @@ test('team mutation requires a current directory, explicit confirmation and exac
       section:'projects',project_id:null,next:null,items:[{id:project,name:'Design',manage:true,roles:['maintainer']}],
     });
     assert.equal(u.searchParams.get('project_id'),project);
+    if (denied) return new Response(null,{status:403});
+    started?.();
+    await pause;
     return Response.json({name:'org',authority:'member',organization_id:org,principal_id:firstSession,revision:3,
       section:'members',project_id:project,next:null,items:[{id:key,authority:'member',roles:[]}]});
   },build);
@@ -2126,6 +2130,27 @@ test('team mutation requires a current directory, explicit confirmation and exac
     project_id:project,target_id:key,roles:['operator','approver']};
   assert.equal((await workspace.changeTeam(command,async()=>true)).ok,false);
   assert.equal((await workspace.readTeam({section:'members',project_id:project})).ok,true);
+  const roster={section:'members',project_id:project};
+  let confirmations=0;
+  const submit=()=>workspace.changeTeam(command,async()=>{confirmations++;return true;});
+  denied=true;
+  assert.deepEqual(await workspace.readTeam(roster),{ok:false,error:'access_denied'});
+  assert.deepEqual(await submit(),{ok:false,error:'team_changed'});
+  denied=false;
+  let release!:()=>void;
+  pause=new Promise<void>(resolve=>{release=resolve;});
+  const pending=new Promise<void>(resolve=>{started=resolve;});
+  const older=workspace.readTeam(roster);
+  await pending;
+  denied=true;
+  assert.deepEqual(await workspace.readTeam(roster),{ok:false,error:'access_denied'});
+  release();
+  assert.deepEqual(await older,{ok:false,error:'team_changed'});
+  assert.deepEqual(await submit(),{ok:false,error:'team_changed'});
+  assert.equal(confirmations,0);
+  assert.equal(writes,0);
+  denied=false;
+  assert.equal((await workspace.readTeam(roster)).ok,true);
   assert.equal((await workspace.readTeam({section:'navigation'})).ok,true);
   assert.equal((await workspace.readTeam({section:'navigation',project_id:project})).ok,false);
   for(const change of [{organization_id:run},{target_id:run},{roles:['owner']},{principal_id:run},{revision:2}])

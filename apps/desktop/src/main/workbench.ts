@@ -3326,6 +3326,7 @@ export class DesktopWorkbench {
   }
 
   private team:TeamPage|undefined;
+  private teamRead=0;
 
   readAudit(query:unknown):Promise<WorkspaceResult<{page:AuditPage}>> {
     return this.result(async()=>{
@@ -3377,12 +3378,16 @@ export class DesktopWorkbench {
           throw new WorkbenchError('invalid_workbench_input');
         params.set(k,v);
       }
+      // A failed refresh must not leave an older directory eligible for changes.
+      // Independent navigation labels never grant or replace a reviewed directory.
+      const ticket=navigation ? undefined : ++this.teamRead;
+      if (!navigation) this.team=undefined;
       const page=await this.request('/v1/workbench/team?'+params.toString(),200);
+      if (ticket!==undefined && ticket!==this.teamRead) throw new WorkbenchError('team_changed');
       if(!validTeamPage(page)||page.section!==section || page.project_id!==params.get('project_id')
         || (page.next!==null && page.next!==page.items.at(-1)?.id)
         || page.items.some((item,i)=>item.id<=(page.items[i-1]?.id??params.get('after')??'')))
         throw new WorkbenchError('invalid_workbench_response');
-      // Label reads must not replace the reviewed directory used for membership changes.
       if (!navigation) this.team=page;
       return {page};
     });

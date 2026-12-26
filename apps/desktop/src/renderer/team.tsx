@@ -1,5 +1,5 @@
 import { AuditTrail } from './audit';
-import {useState,type FormEvent} from 'react';
+import {useRef,useState,type FormEvent} from 'react';
 import type {TeamAction, TeamMember, TeamPage, TeamQuery, ProjectRole} from '@harniqo/client/runtime';
 
 const roles={owner:'所有者',admin:'组织管理员',member:'普通成员',guest:'待加入',maintainer:'项目管理',
@@ -71,34 +71,52 @@ function Directory({page,commit}:{page:Extract<TeamPage,{section:'members'}>;com
 export function TeamPanel({subject,changed}:{subject:string;changed:()=>void}) {
   const [page,setPage]=useState<TeamPage>();
   const [query,setQuery]=useState<TeamQuery>({section:'projects'});
-  const [busy,setBusy]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [loading,setLoading]=useState(false);
+  const busy=saving||loading;
   const [status,setStatus]=useState('');
+  const panel=useRef<HTMLDetailsElement>(null);
+  const read=useRef(0);
   const manager=page?.authority==='admin'||page?.authority==='owner';
   async function load(next:TeamQuery,notice='') {
-    setBusy(true); setStatus(notice); setQuery(next); setPage(undefined);
+    const ticket=++read.current;
+    setLoading(true); setStatus(notice); setQuery(next); setPage(undefined);
     try {
       const result=await window.harniqo.readTeam(next);
+      if(ticket!==read.current) return;
       if(result.ok) setPage(result.page);
       else setStatus(notice+(errors[result.error]??'无法读取团队，请检查平台连接后刷新。'));
-    } catch { setStatus(notice+'无法读取团队。'); }
-    finally { setBusy(false); }
+    } catch { if(ticket===read.current) setStatus(notice+'无法读取团队。'); }
+    finally { if(ticket===read.current) setLoading(false); }
   }
   async function commit(command:TeamAction) {
     if (!page||busy) return;
-    setBusy(true); setStatus('');
+    const reviewed=read.current;
+    setSaving(true); setStatus('');
     try {
       const response=await window.harniqo.changeTeam({...command,principal_id:page.principal_id,
         organization_id:page.organization_id,revision:page.revision});
-      if(!response.ok && response.error==='cancelled') { setStatus('已取消。'); return; }
+      if(!response.ok && response.error==='cancelled') {
+        if(reviewed===read.current) setStatus('已取消。');
+        else if(panel.current?.open) void load(query,'已取消。');
+        return;
+      }
       const notice=response.ok?'已保存。':errors[response.error]??'提交结果未确认，请核对列表后再操作。';
       if(response.ok) changed();
-      await load(command.action==='accept'||command.action==='transfer'?{section:'projects'}
+      if(!panel.current?.open) return;
+      void load(command.action==='accept'||command.action==='transfer'?{section:'projects'}
         :command.action.startsWith('invite_')?{section:'invitations'}:query,notice);
     } catch { setPage(undefined); setStatus('提交结果未确认，请刷新检查。'); }
-    finally { setBusy(false); }
+    finally { setSaving(false); }
   }
-  return <details className="team-panel" onToggle={event=>{
-    if(event.currentTarget.open&&!page&&!busy) void load(query);
+  return <details ref={panel} className="team-panel" onToggle={event=>{
+    if(event.target!==event.currentTarget) return;
+    if(!event.currentTarget.open) {
+      read.current++;
+      setPage(undefined);
+      setStatus('');
+      setLoading(false);
+    } else if(!saving) void load(query);
   }}>
     <summary>组织、项目与邀请</summary>
     <p>我的 OIDC 身份标识　<bdi>{subject}</bdi></p>
