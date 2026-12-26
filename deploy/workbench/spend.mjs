@@ -68,9 +68,8 @@ async function settle(client,spec,adjusting) {
     throw Error('INVALID_SPEND_SETTLEMENT');
   const charges=spec.attempts.toSorted((a,b)=>a.attempt_id.localeCompare(b.attempt_id,'en'));
   const keys=[spec.organization_id,spec.project_id,spec.run_id,spec.currency];
-  const hold=(await client.query(`SELECT h.*,v.per_run_hold,s.amount AS prior_amount FROM harniqo.run_spend_holds h
+  const hold=(await client.query(`SELECT h.state,h.settlement_id,v.per_run_hold FROM harniqo.run_spend_holds h
     JOIN harniqo.project_spend_revisions v USING(revision_id)
-    LEFT JOIN harniqo.run_spend_statements s ON s.settlement_id=h.settlement_id
     WHERE v.organization_id=$1 AND v.project_id=$2 AND h.run_id=$3 AND v.currency=$4 FOR UPDATE OF h`,keys)).rows[0];
   const receipt={runId:spec.run_id,settlementId:spec.settlement_id};
   if (!hold || !['awaiting_bill','settled'].includes(hold.state)) throw Error('SPEND_NOT_FINAL');
@@ -96,9 +95,13 @@ async function settle(client,spec,adjusting) {
   if (!inserted.rowCount) throw Error('SPEND_SETTLEMENT_CONFLICT');
   await client.query(`UPDATE harniqo.run_spend_holds SET state='settled',settlement_id=$2 WHERE run_id=$1`,
     [spec.run_id,spec.settlement_id]);
+  // A lock wait can advance the hold to a settlement invisible to the
+  // locking SELECT's snapshot. Read that immutable amount in this statement.
   const result=await client.query(`UPDATE harniqo.project_spend_accounts
-    SET held=held-$3,settled=settled+$4-$5,awaiting_bills=awaiting_bills-$6 WHERE organization_id=$1 AND project_id=$2`,
-    [...keys.slice(0,2),adjusting?'0':hold.per_run_hold,inserted.rows[0].amount,hold.prior_amount??'0',adjusting?0:1]);
+    SET held=held-$3,settled=settled+$4-CASE WHEN $5::uuid IS NULL THEN 0 ELSE
+      (SELECT amount FROM harniqo.run_spend_statements WHERE settlement_id=$5) END,
+      awaiting_bills=awaiting_bills-$6 WHERE organization_id=$1 AND project_id=$2`,
+    [...keys.slice(0,2),adjusting?'0':hold.per_run_hold,inserted.rows[0].amount,previous,adjusting?0:1]);
   if (result.rowCount!==1) throw Error('SPEND_SETTLEMENT_CONFLICT');
   return receipt;
 }

@@ -14,6 +14,54 @@ from test_recovery_authority import SEED,STARTED,execute
 from test_recovery_plan import exercise
 
 
+CORRECTION_RACE=r"""
+// Reproduce a correction queued behind an uncommitted earlier correction.
+// Wait for PostgreSQL to confirm the lock dependency, not a fixed sleep.
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {Client} from 'pg';
+import {guardConnection} from './release-schema.ts';
+import {manageSpend} from '../../deploy/workbench/spend.mjs';
+const [first,second]=JSON.parse(readFileSync(0,'utf8'));
+const connectionString=readFileSync(process.argv[1]+'/migrator.database-url','utf8').trim();
+const connect=()=>new Client({connectionString,statement_timeout:10000});
+// A worker exits after posting the correction, before COMMIT. The replacement
+// must still see the original receipt and be able to post the same file.
+const lost=connect();
+try {
+  await lost.connect();
+  await guardConnection(lost);
+  await lost.query('BEGIN');
+  await manageSpend(lost,'adjust',first);
+} finally { await lost.end(); }
+const clients=[connect(),connect()];
+const [a,b]=clients;
+try {
+  for (const client of clients) {
+    await client.connect();
+    await guardConnection(client);
+    await client.query('BEGIN');
+  }
+  const original=await a.query('SELECT settlement_id FROM harniqo.run_spend_holds WHERE run_id=$1 FOR UPDATE',[first.run_id]);
+  if (original.rows[0].settlement_id!==first.previous_settlement_id) throw Error('uncommitted receipt survived disconnect');
+  console.log('Interrupted correction rolled back before replay');
+  await manageSpend(a,'adjust',first);
+  const pending=manageSpend(b,'adjust',second).then(()=>null,error=>error);
+  const deadline=Date.now()+5000;
+  while (!(await a.query('SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting',[b.processID])).rows[0].waiting) {
+    if (Date.now()>deadline) throw Error('correction did not wait for the first transaction');
+    await delay(10);
+  }
+  await a.query('COMMIT');
+  const failure=await pending;
+  if (failure) throw failure;
+  await b.query('COMMIT');
+} finally {
+  await Promise.all(clients.map(c=>c.end()));
+}
+"""
+
+
 def check(config,server):
     def spend(action,data,denial=None):
         path=config/'spend.json'
@@ -59,13 +107,20 @@ def check(config,server):
     settled=report()
     require(settled['available']=='-0.000000000001' and settled['alerts']==['over_limit']
             and settled['settled_count']=='1' and settled['held']=='0','overrun and duplicate')
-    adjusted=dict(bill,settlement_id=str(uuid4()),previous_settlement_id=bill['settlement_id'],
+    adjusted=dict(bill,settlement_id=str(uuid4()),evidence_sha256='d'*64,previous_settlement_id=bill['settlement_id'],
                   attempts=[dict(attempt_id=attempt,model='0.123456789012',environment='0.4')])
-    spend('adjust',adjusted)
+    interim=dict(adjusted,settlement_id=str(uuid4()),evidence_sha256='c'*64,attempts=[dict(attempt_id=attempt,model='3',environment='1')])
+    adjusted['previous_settlement_id']=interim['settlement_id']
+    subprocess.run(['node','--input-type=module','-e',CORRECTION_RACE,config],cwd=ROOT/'apps/control-plane',
+                   input=json.dumps([interim,adjusted]).encode(),check=True,timeout=20)
+    spend('adjust',dict(interim,settlement_id=str(uuid4())),'SPEND_SETTLEMENT_CONFLICT')
+    spend('adjust',interim)
     spend('adjust',adjusted)
     spend('settle',bill)
     current=report()
-    require(current['model']=='0.123456789012' and current['environment']=='0.4'
+    print('Concurrent corrections after replay', {k:current[k] for k in ('settled','billed','settled_delta')})
+    require(current['settled_delta']=='0' and current['billed']==current['settled']
+            and current['model']=='0.123456789012' and current['environment']=='0.4'
             and current['settled']=='0.523456789012' and current['corrected_count']=='1'
             and current['retry_included']=='0' and current['grading']=='0' and not current['alerts'],'correction')
     require(current['storage'] is None,'unpriced storage reported as free')

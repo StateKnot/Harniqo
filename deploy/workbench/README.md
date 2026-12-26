@@ -338,6 +338,13 @@ Reconcile each Attempt against the final upstream statement and the confirmed ex
 
 Replay the same file after a lost response. For a correction, use **adjust** with a new settlement_id, the previous_settlement_id from the latest receipt, the new evidence digest and the entire corrected list of charges. The ledger retains earlier statements and applies only the difference. A repeated historical receipt cannot roll the account back. The desktop displays the current settlement under 本次用量 and project balances under 项目运行额度. No operator evidence identifier or external statement is exposed there.
 
+If two corrections for one Run overlapped on an older installation, run
+`spend-budget reconcile` for the affected project and currency. Compare
+`settled`, `billed` and `settled_delta` before raising limits. The upgrade
+prevents overlapping imports from recording the previous amount twice.
+It leaves existing discrepancies intact for investigation. Preserve the
+statements and receipts if the report flags `account_mismatch`.
+
 ## Outbound Linux Runner
 
 Register a remote execution host, assign a dedicated Hermes Session to its authorized pool and send instructions through the workbench. [Runner API and operator commands](runner-api.md)
