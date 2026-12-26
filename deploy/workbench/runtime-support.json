@@ -51,7 +51,7 @@
     "test": "apps/runner/hermes-connector/octop.test.ts",
     "guide": "deploy/workbench/octop.md",
     "limitations": "完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。",
-    "adapter_sha256": "5e3afa24d48ccb3f803fc9c4b4a01f2cba3eabc511eb7389463a66956b734c54",
+    "adapter_sha256": "bd27351179208086835242ec737821782ff8e01ae5adde14462365fe6e3d1363",
     "adapter_version": "0.1.0"
   },
   {
@@ -61,9 +61,9 @@
     "models": [
       "qwen3.8-flash"
     ],
-    "test": "scripts/qualification/test_octop_native_components.py",
+    "test": "scripts/qualification/test_octop_sdk_restart.py",
     "guide": "research/octop-native-qualification.md",
-    "limitations": "独立 SDK 与 SQLite 历史实验。无完整服务授权结论。",
+    "limitations": "独立 SDK 实验。受控模型下重启后可读历史并续聊。恢复审批时缺失原用户，禁止跨进程沿用审批。",
     "experiment": "SDK"
   },
   {

@@ -71,6 +71,7 @@ function matchRequest(lines:Line[],expected:string,prompt:string) {
   const index=lines.findLastIndex(l=>l.role==='user');
   if (index<0 || cursor(lines.slice(0,index))!==expected || promptDigest(lines[index]!.text)!==prompt
     || lines.slice(index+1).some(l=>l.role!=='internal')) throw Error('octop_reply_unconfirmed');
+  return index;
 }
 function cursor(lines:Line[]) {
   return createHash('sha256').update(JSON.stringify(lines,(key,value)=>key==='call'?undefined:value)).digest('hex');
@@ -88,11 +89,10 @@ function dashboardText(input:string) {
 export const promptDigest=(input:string)=>cursorHash(dashboardText(input));
 function answerFor(after:Line[],expected:string,prompt:string,model:string,token:string) {
   const answer=after.at(-1);
-  matchRequest(after.slice(0,-1),expected,prompt);
+  const index=matchRequest(after.slice(0,-1),expected,prompt);
   if (answer?.role!=='assistant' || !answer.text.trim() || !answer.text.isWellFormed()
       || answer.text.includes('\0') || Buffer.byteLength(answer.text)>262144) throw Error('octop_reply_unconfirmed');
   if (answer.text.includes(token)) denied();
-  const index=after.findLastIndex(l=>l.role==='user');
   const prior=new Set(after.slice(0,index).map(l=>l.call));
   const turn=after.slice(index);
   const writes=turn.flatMap(l=>l.writes??[]);
@@ -285,8 +285,8 @@ export class OctopService {
     const token=await this.#authorize(signal);
     let request:unknown;
     const lines=await this.#history(thread,token,signal,undefined,value=>{request=value;});
-    matchRequest(lines,expected,prompt);
-    return request;
+    const turn=lines.slice(matchRequest(lines,expected,prompt));
+    return {request,writes:turn.flatMap(l=>l.writes??[])};
   }
   async resume(thread:string,id:string,decision:'allow'|'deny',signal:AbortSignal,meter:OctopMeter,accepted:()=>void,confirmed:()=>void) {
     if (!this.#expert.outputApproval || !this.#login) throw invalid();

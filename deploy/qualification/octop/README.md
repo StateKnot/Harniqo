@@ -10,6 +10,12 @@
 
 官方 source archive 从固定 codeload commit 获取，必须保存到 `images/sources/octop/`。Harness archive SHA-256 为 `75fcfd10b9d7a654e3092a875d931deb935177f577195f339f895210f09db9e8`；固定源码的 uv.lock SHA-256 为 `1766085847229271984a3f3080fd9d2c7958f843f84c4a185b32ab4240d1c992`。完整服务的部分下载文件不是合格源码，不得用于构建。
 
+## SDK 进程重启诊断
+
+在下述锁定的 SDK 1.0.5 环境中，将 `scripts/qualification/test_octop_sdk_restart.py` 与 `probe_octop.py` 置于同一只读目录。停用容器网络，提供空的可写临时目录，不挂载凭据。执行 `python test_octop_sdk_restart.py`。仅模型由脚本驱动，SDK、审批、工具、取消、SQLite 和三个依次启动的进程均实际运行。
+
+退出码 0 表示复现了固定版本的行为。必须同时读取末行的 `restart_approval`。在 1.0.5 中，同进程审批保留用户，进程重启后恢复的工具和模型调用缺失原用户。合成写入仍可发生，因此跨进程审批标为 `blocked`。不得从会话可读、合成文件存在或调用成功推断恢复授权。完整服务和 ACP 各自另验。
+
 ## Harness 构建
 
 指定 Linux amd64 服务器已缓存官方 Python3.14.10 镜像，完整 digest 为 `sha256:faf7953db05ee8e060aa9fda8a389e5779cdba26a22e1363379861023e910830`。所有依赖与容器 archive 保存在 `images/`；临时 context/cache 位于 `.state/qualification/octop/`；报告和完整日志位于 `.private/qualification/octop/`。

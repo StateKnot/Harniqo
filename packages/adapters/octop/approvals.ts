@@ -72,11 +72,10 @@ export class OctopApprovals {
   waiting(turn:string) {
     return !!this.#db.prepare('SELECT 1 FROM output_requests WHERE turn=? AND decision IS NULL').get(turn);
   }
-  async check(turn:string,value:unknown) {
-    const pending=decode(turn,value);
-    const {id,prompt}=pending;
-    const row=this.#db.prepare('SELECT parameters FROM output_requests WHERE turn=? AND id=? AND decision IS NULL').get(turn,id);
-    if (row?.parameters!==prompt.parametersSha256) refuse();
+  async check(turn:string,history:{request:unknown;writes:string[]}) {
+    const pending=decode(turn,history.request);
+    const {prompt}=pending;
+    this.verifyHistory(turn,history.writes,pending);
     const dir=join(this.#directory,'harniqo-run-'+prompt.attemptId,'outputs');
     if (await realpath(dir)!==dir || await lstat(join(dir,prompt.filename)).catch(error=>{
       if (error.code!=='ENOENT') throw error;
@@ -94,10 +93,18 @@ export class OctopApprovals {
   receipt(turn:string,id:string) {
     this.#db.prepare('UPDATE output_requests SET received=1 WHERE turn=? AND id=? AND decision IS NOT NULL').run(turn,id);
   }
-  verifyHistory(turn:string,writes:string[]) {
-    const rows=this.#db.prepare('SELECT parameters,received FROM output_requests WHERE turn=? ORDER BY rowid').all(turn);
-    if (rows.length!==writes.length || rows.some((r,i)=>!r.received
-      || writes[i]!==r.parameters)) refuse();
+  verifyHistory(turn:string,writes:string[],pending?:Pending) {
+    const rows=this.#db.prepare('SELECT id,parameters,decision,received FROM output_requests WHERE turn=? ORDER BY rowid').all(turn);
+    if (rows.length!==writes.length || (pending && !rows.length)) refuse();
+    for (const [i,row] of rows.entries()) {
+      if (writes[i]!==row.parameters) refuse();
+      // Before resume only the final write may be pending. Bind both the
+      // native history and the still-visible approval card to that row.
+      if (pending && i===rows.length-1) {
+        if (row.decision!==null || row.received || row.id!==pending.id
+          || row.parameters!==pending.prompt.parametersSha256) refuse();
+      } else if (!row.received || row.decision===null) refuse();
+    }
   }
   approvedFile(attemptId:string,file:{filename:string;mediaType:string;byteSize:number;sha256:string}) {
     const parameters=hash(JSON.stringify([attemptId,file.filename,file.mediaType,file.byteSize,file.sha256]));

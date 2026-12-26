@@ -306,6 +306,27 @@ test('Octop refuses to submit an approval if ownership changes during pending hi
   assert.equal(s.calls.length,1);
 });
 
+for (const change of ['missing','different','extra'] as const) test('Octop blocks '+change+' write history before approval',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t,true);
+  const {nativeRunId:id}=await open().start(input);
+  const waiting=await observe(id);
+  assert.equal(waiting.status,'waiting_for_approval');
+  assert.ok(waiting.approval);
+  // The pending card still matches. Only the tool history changes while the connector reopens.
+  if (change==='missing') s.lines.pop();
+  if (change==='different') s.lines[1]={role:'assistant',content:[
+    {type:'tool_use',name:'write_file',id:'call',input:{...s.args,content:'other'}}]};
+  if (change==='extra') s.lines.push(s.lines[1]!);
+  const client=open();
+  await assert.rejects(client.respondApproval(id,input.nativeSessionId,waiting.approval,'allow',Date.now()+4000),
+    /octop_write_refused/u);
+  assert.deepEqual(s.decisions,[]);
+  const result=await observe(id);
+  assert.equal(result.status,'failed');
+  assert.equal(result.diagnostic,'file_boundary');
+  assert.equal(s.calls.length,1);
+});
+
 test('Octop refuses publication if the final native history changed the approved write',async t=>{
   const {settings:s,open,input,observe}=await runtime(t,true);
   s.alterHistory=true;
