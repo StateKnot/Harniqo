@@ -27,11 +27,21 @@ function scenario(ctx,mode='',age=900000) {
   Object.assign(history.run,{state:'succeeded',ended_at:history.snapshot_at,active_attempt_id:null});
   history.output={through_seq:history.last_seq,text:'private reply'};
   Object.assign(artifact.file,{size_bytes:4,sha256:sha('file')});
+  const inputs=sample('RunInputs');
+  inputs.run_id=history.run.id;
+  inputs.snapshot.id=history.run.input_snapshot_id;
+  const artifacts=[artifact];
+  const extra=new Map();
+  const input=inputs.snapshot.files[0];
+  Object.assign(input,{sha256:sha('input'),size_bytes:5});
   const t={api:'https://drill.example.invalid:10051',epoch:a.epoch,issuer:discovery.issuer,clientId:discovery.client_id,
     organization:history.run.scope.organization_id,project:history.run.scope.project_id,run:history.run.id,
     session:history.run.session_id,artifact:artifact.id,bytes:4,replySha256:sha(history.output.text),fileSha256:sha('file'),
     dataset:randomUUID(),datasetSha256:'a'.repeat(64),root:randomUUID(),deployment:randomUUID(),
     configurationSha256:'a'.repeat(64),subjectSha256:sha('test-user'),maxSpend:null};
+  t.filesSha256=sha(JSON.stringify([t.organization,t.project,t.run,inputs.snapshot.id,
+    [[input.file_object_id,5,sha('input'),input.media_type,input.filename]],
+    [[artifact.id,artifact.owner.attempt_id,artifact.file.file_object_id,4,sha('file'),artifact.file.media_type,artifact.display_name]]]));
   const meta={...sample('PlatformMetadata'),platform_epoch:a.epoch,platform_id:a.platform,build_id:receipt.revision};
   if(mode==='old') meta.platform_epoch=receipt.epoch;
   if(mode==='foreign') artifact.owner.run_id=randomUUID();
@@ -61,10 +71,13 @@ function scenario(ctx,mode='',age=900000) {
     }
     const m=experiment?.manifest;
     const route=path+'/'+m?.draft.experiment_id;
+    if(extra.has(url.slice(t.api.length))) return new Response(extra.get(url.slice(t.api.length)));
     switch(url.slice(t.api.length)) {
       case '/v1/meta': return Response.json(meta);
       case project+'/runs/'+t.run+'?include_output=true':return Response.json(history);
-      case project+'/runs/'+t.run+'/artifacts':return Response.json({artifacts:[artifact]});
+      case project+'/runs/'+t.run+'/inputs':return Response.json(inputs);
+      case project+'/runs/'+t.run+'/inputs/'+input.file_object_id+'/content':return new Response(inputBytes);
+      case project+'/runs/'+t.run+'/artifacts':return Response.json({artifacts});
       case project+'/artifacts/'+t.artifact+'/content':return new Response(mode==='corrupt'?'f1le':'file');
       case path+'/preview': {
         const draft=JSON.parse(body);
@@ -109,8 +122,20 @@ function scenario(ctx,mode='',age=900000) {
       default: throw Error();
     }
   };
+  let inputBytes='input';
   const verifyWithSeal=key=>verify(dir,key,a,t,impact,{login,request,now:()=>time,wait:async ms=>{time+=ms;}});
-  return {run:()=>verifyWithSeal(seal),t,a,impact,dir,verifyWithSeal,starts:()=>starts,reads:()=>reads,keys};
+  const capture=async()=>{
+    const {capture}=await import('./recovery-drill.mjs');
+    return capture({...t,platform:receipt.platform,epoch:receipt.epoch,revision:receipt.revision},
+      {login,now:()=>time,request:async(url,options)=>{
+        assert.equal(options.body,undefined);
+        if(url===t.api+'/v1/meta') return Response.json({...meta,platform_epoch:receipt.epoch});
+        return request(url,options);
+      }});
+  };
+  return {run:()=>verifyWithSeal(seal),t,a,impact,dir,verifyWithSeal,starts:()=>starts,reads:()=>reads,keys,
+    capture,inputs,artifact,artifacts,extra,project,changeInput:value=>{inputBytes=value;}};
+
 }
 
 test('recovery checks actual file bytes and waits for a linked score after execution',async ctx=>{
@@ -168,4 +193,77 @@ test('monthly operator handoff verifies the exact ledger file bytes, including w
   await assert.rejects(f.run(),/authority/);
   assert.equal(f.starts(),0);
   assert.equal((await f.verifyWithSeal(sha(serialized))).rtoMs,3604000);
+});
+
+test('a missing original attachment cannot be hidden by intact reply and output',async ctx=>{
+  const f=scenario(ctx);
+  f.inputs.snapshot.files=[];
+  await assert.rejects(f.run(),/file/);
+  assert.equal(f.starts(),0);
+});
+
+test('read-only pre-disaster capture pins the same files without recording names or content',async ctx=>{
+  const f=scenario(ctx);
+  const proof=await f.capture();
+  assert.equal(f.starts(),0);
+  assert.equal(proof.filesSha256,f.t.filesSha256);
+  assert.doesNotMatch(JSON.stringify(proof),/private reply|input.txt|result.txt|opaque-secret|test-user/);
+  const report=await f.run();
+  assert.equal(report.filesSha256,proof.filesSha256);
+  assert.equal(report.inputs,1);
+  assert.equal(report.artifacts,1);
+});
+
+for(const [name,damage] of Object.entries({
+  'other snapshot':f=>f.inputs.snapshot.id=randomUUID(),
+  'other project':f=>f.inputs.scope.project_id=randomUUID(),
+  'other run':f=>f.inputs.run_id=randomUUID(),
+  'truncated input':f=>f.changeInput('inpu'),
+  'oversized input':f=>f.changeInput('inputs'),
+  'corrupt input':f=>f.changeInput('inpUt'),
+  'renamed input':f=>f.inputs.snapshot.files[0].filename='other.txt',
+  'substituted upload':f=>f.inputs.snapshot.files[0].file_object_id=randomUUID(),
+  'different producing attempt':f=>f.artifact.owner.attempt_id=randomUUID(),
+  'replaced file and metadata':f=>{f.changeInput('other');f.inputs.snapshot.files[0].sha256=sha('other');},
+})) test('blocks replay before spending for '+name,async ctx=>{
+  const f=scenario(ctx);
+  const baseline=await f.capture();
+  Object.assign(f.t,baseline);
+  damage(f);
+  await assert.rejects(f.run(),/file/);
+  assert.equal(f.keys.size,0);
+  assert.equal(f.starts(),0);
+  assert.ok(!readdirSync(f.dir).includes('report.json'));
+});
+
+test('checks the remaining attachments and secondary output as well as the selected probe',async ctx=>{
+  const f=scenario(ctx);
+  const secondInput={...f.inputs.snapshot.files[0],file_object_id:randomUUID(),filename:'second.bin'};
+  f.inputs.snapshot.files.push(secondInput);
+  const second=structuredClone(f.artifact);
+  second.file.file_object_id=second.id=randomUUID();
+  second.display_name='second.dat';
+  f.artifacts.push(second);
+  f.extra.set(f.project+'/runs/'+f.t.run+'/inputs/'+secondInput.file_object_id+'/content','input');
+  const path=f.project+'/artifacts/'+second.id+'/content';
+  f.extra.set(path,'file');
+  const baseline=await f.capture();
+  assert.equal(baseline.inputs,2);
+  assert.equal(baseline.artifacts,2);
+  Object.assign(f.t,baseline);
+  f.extra.set(path,'bad!');
+  await assert.rejects(f.run(),/file/);
+  f.extra.set(path,'file');
+  f.inputs.snapshot.files.reverse();
+  await assert.rejects(f.run(),/file/);
+  assert.equal(f.keys.size,0);
+  f.inputs.snapshot.files.reverse();
+  assert.equal((await f.run()).filesSha256,baseline.filesSha256);
+});
+
+test('a manual single-file checksum cannot replace a missing pre-disaster inventory',async ctx=>{
+  const f=scenario(ctx);
+  delete f.t.filesSha256;
+  await assert.rejects(f.run(),/authority/);
+  assert.equal(f.starts(),0);
 });

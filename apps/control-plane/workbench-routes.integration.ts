@@ -261,7 +261,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     await writeFile(urlPath, unsafeDatabaseUrl.href, { mode: 0o600 });
     await writeFile(configPath, JSON.stringify({
       access: { organizationId, issuer, jwksUri: issuer + '/jwks', audience, desktopClientId, accessTokenProfile: 'keycloak', algorithm: 'RS256' },
-      platform: { platform_id: randomUUID(), platform_epoch: epoch, build_id: 'qualification', software_version: '0.1.0',
+      platform: { platform_id: randomUUID(), platform_epoch: epoch, build_id: recoveryRoot ? 'b'.repeat(40) : 'qualification', software_version: '0.1.0',
         selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'], feature_flags: [],
         minimum_component_versions: { desktop: '0.1.0', runner: '0.1.0', execution_agent: '0.1.0' } },
     }));
@@ -1479,7 +1479,17 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       harness:'hermes',state:'succeeded',releaseId:release.id});
     if (recoveryRoot) {
       // Stop at the first completed task, before later suites synthesize objects.
+      const {capture}=await import(new URL('../desktop/scripts/recovery-drill.mjs',import.meta.url).href);
+      const config=JSON.parse(await readFile(configPath,'utf8'));
+      const target={api:origin,issuer,clientId:desktopClientId,subjectSha256:createHash('sha256').update('authorized').digest('hex'),
+        platform:config.platform.platform_id,epoch,revision:config.platform.build_id,organization:organizationId,
+        project:projectId,run:receipt.run_id,artifact:artifactId};
+      const proof=await capture(target,{login:async()=>({account:{issuer,subject:'authorized'},accessToken:bearer,expiresAt:Date.now()+60000})});
+      assert.equal(proof.session,sessionId);
+      assert.equal(proof.inputs,1);
+      assert.equal(proof.artifacts,1);
       await writeFile(join(recoveryRoot,'expected.json'),JSON.stringify({
+        target,proof,config,discovery,
         owner:ownerUrl.href, control:runtimeUrl.href, scope:{organizationId,projectId,principalId},
         otherPrincipalId, run:receipt.run_id, attempt:recoveredAttemptId, snapshot:submission.input_snapshot_id,
         inputFileId, artifactId,

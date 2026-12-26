@@ -77,4 +77,5 @@ jobs:
           HARNIQO_TEST_DESKTOP_RECOVERY: '1'
         run: |
           apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
+          node --test apps/desktop/scripts/test-recovery-drill.mjs
           node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts

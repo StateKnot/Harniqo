@@ -63,7 +63,7 @@ function target(d,a,t,impact,now) {
   const api=new URL(t.api);
   check(api.protocol==='https:' && api.origin===t.api && t.epoch===a.epoch && digest(t.subjectSha256)
     && [t.organization,t.project,t.run,t.session,t.artifact,t.dataset,t.root,t.deployment].every(v=>id(v))
-    && [t.replySha256,t.fileSha256,t.datasetSha256,t.configurationSha256].every(digest)
+    && [t.replySha256,t.fileSha256,t.filesSha256,t.datasetSha256,t.configurationSha256].every(digest)
     && t.root!==t.session && Number.isSafeInteger(t.bytes) && t.bytes>0 && t.bytes<=8*1024*1024);
   check(impact.point===r.point && impact.fault===d.fault && digest(impact.inventorySha256)
     && Array.isArray(impact.affected) && impact.affected.every(v=>typeof v==='string'&&v.trim()&&v.length<=256));
@@ -110,6 +110,98 @@ function score(archive,item,m,t,created) {
     archiveSha256:archive.sha256,score:e.score};
 }
 
+async function json(response,contract) {
+  const value=JSON.parse((await bytes(response,2*1024*1024)).toString('utf8'));
+  check(contractValidator(contract)(value));
+  return value;
+}
+
+async function connect(t,platform,revision,{login,request,now},experiment) {
+  const api=new URL(t.api);
+  check(api.protocol==='https:' && api.origin===t.api && digest(t.subjectSha256)
+    && [platform,t.epoch,t.organization,t.project,t.run].every(v=>id(v)) && /^[a-f0-9]{40}$/.test(revision));
+  let session;
+  async function send(route,body,key) {
+    const headers={};
+    if(session) {
+      check(session.expiresAt>now());
+      headers.authorization='Bearer '+session.accessToken;
+    }
+    const options={headers,redirect:'error',signal:AbortSignal.timeout(20000)};
+    if(body) {
+      check(experiment && key);
+      headers['content-type']='application/json';
+      headers['idempotency-key']=experiment+':'+key;
+      options.method='POST';
+      options.body=JSON.stringify(body);
+    }
+    return request(t.api+route,options);
+  }
+  const call=async(route,contract,body,key)=>json(await send(route,body,key),contract);
+  const metadata=parseAuthenticationDiscovery(await call('/v1/auth/discovery','AuthenticationDiscovery'));
+  check(metadata.issuer===t.issuer && metadata.client_id===t.clientId);
+  session=await login(metadata);
+  check(session.account.issuer===t.issuer && sha(session.account.subject)===t.subjectSha256);
+  const meta=await call('/v1/meta','PlatformMetadata');
+  check(meta.platform_epoch===t.epoch && meta.platform_id===platform && meta.build_id===revision);
+  return {call,get:route=>send(route),expiresAt:session.expiresAt};
+}
+
+async function content(response,file) {
+  check(response.status===200 && response.body && file.size_bytes<=64*1024*1024);
+  const hash=createHash('sha256');
+  let size=0;
+  for await(const chunk of response.body) {
+    size+=chunk.byteLength;
+    check(size<=file.size_bytes);
+    hash.update(chunk);
+  }
+  check(size===file.size_bytes && hash.digest('hex')===file.sha256);
+  return [file.file_object_id,size,file.sha256,file.media_type];
+}
+
+// Use the same authenticated Run paths before backup and after restore. Only
+// identifiers and digests leave this function, never filenames or contents.
+export async function inspectTask(get,t,onHistory=()=>{}) {
+  const scope={organization_id:t.organization,project_id:t.project};
+  const project='/v1/organizations/'+t.organization+'/projects/'+t.project;
+  const history=project+'/runs/'+t.run;
+  const {run,last_seq,output}=await json(await get(history+'?include_output=true'),'RunSnapshot');
+  check(run.state==='succeeded' && equal(run.scope,scope) && run.id===t.run
+    && run.purpose==='interactive' && output?.text && output.through_seq===last_seq);
+  const replySha256=sha(output.text);
+  onHistory(run.session_id,replySha256);
+  const inputs=await json(await get(history+'/inputs'),'RunInputs');
+  const {snapshot}=inputs;
+  check(inputs.run_id===t.run && equal(inputs.scope,scope) && snapshot.id===run.input_snapshot_id
+    && snapshot.files.some(f=>f.size_bytes>0)
+    && new Set(snapshot.files.map(f=>f.file_object_id)).size===snapshot.files.length);
+  const originals=[];
+  for(const file of snapshot.files) {
+    const fields=await content(await get(history+'/inputs/'+file.file_object_id+'/content'),file);
+    originals.push([...fields,file.filename]);
+  }
+  const {artifacts}=await json(await get(history+'/artifacts'),'ArtifactList');
+  const probe=artifacts.find(f=>f.id===t.artifact);
+  check(probe && probe.file.size_bytes>0 && probe.file.size_bytes<=8*1024*1024
+    && new Set(artifacts.map(f=>f.id)).size===artifacts.length);
+  const results=[];
+  for(const f of artifacts) {
+    check(f.state==='ready' && equal(f.scope,scope) && f.owner.kind==='agent_attempt' && f.owner.run_id===t.run);
+    const fields=await content(await get(project+'/artifacts/'+f.id+'/content'),f.file);
+    results.push([f.id,f.owner.attempt_id,...fields,f.display_name]);
+  }
+  const filesSha256=sha(JSON.stringify([t.organization,t.project,t.run,snapshot.id,originals,results]));
+  return {run:t.run,session:run.session_id,replySha256,artifact:probe.id,bytes:probe.file.size_bytes,
+    fileSha256:probe.file.sha256,filesSha256,inputs:originals.length,artifacts:results.length};
+}
+
+export async function capture(t,{login,request=fetch,now=Date.now}) {
+  check(id(t.artifact));
+  const {get}=await connect(t,t.platform,t.revision,{login,request,now});
+  return inspectTask(get,t);
+}
+
 export async function verify(dir,seal,a,t,impact,{login,request=fetch,now=Date.now,wait=delay}) {
   privatePath(dir,true);
   let stage='authority',last=now();
@@ -126,53 +218,18 @@ export async function verify(dir,seal,a,t,impact,{login,request=fetch,now=Date.n
     checkDeclaration(d,last);
     target(d,a,t,impact,last);
     const r=d.receipt;
-    const scope={organization_id:t.organization,project_id:t.project};
     const project='/v1/organizations/'+t.organization+'/projects/'+t.project;
     const experiments=project+'/experiments',path=experiments+'/'+d.experiment;
-    let session;
-    async function call(route,contract,body,key) {
-      const headers={};
-      if(session) {
-        check(session.expiresAt>now());
-        headers.authorization='Bearer '+session.accessToken;
-      }
-      const options={headers,redirect:'error',signal:AbortSignal.timeout(20000)};
-      if(body) {
-        headers['content-type']='application/json';
-        headers['idempotency-key']=d.experiment+':'+key;
-        options.method='POST';
-        options.body=JSON.stringify(body);
-      }
-      const response=await request(t.api+route,options);
-      const buffer=await bytes(response,contract?2*1024*1024:t.bytes);
-      if(!contract) return buffer;
-      const value=JSON.parse(buffer.toString('utf8'));
-      check(contractValidator(contract)(value));
-      return value;
-    }
     stage='login';
-    const metadata=parseAuthenticationDiscovery(await call('/v1/auth/discovery','AuthenticationDiscovery'));
-    check(metadata.issuer===t.issuer && metadata.client_id===t.clientId);
-    session=await login(metadata);
-    check(session.account.issuer===t.issuer && sha(session.account.subject)===t.subjectSha256);
-    const meta=await call('/v1/meta','PlatformMetadata');
-    check(meta.platform_epoch===a.epoch && meta.platform_id===r.platform && meta.build_id===r.revision);
+    const {call,get,expiresAt}=await connect(t,r.platform,r.revision,{login,request,now},d.experiment);
     mark(stage);
-
     stage='history';
-    const history=project+'/runs/'+t.run;
-    const {run,last_seq,output}=await call(history+'?include_output=true','RunSnapshot');
-    check(run.state==='succeeded' && equal(run.scope,scope) && run.session_id===t.session && run.id===t.run
-      && run.purpose==='interactive' && output?.text && output.through_seq===last_seq && sha(output.text)===t.replySha256);
-    mark(stage);
-    stage='file';
-    const {artifacts}=await call(history+'/artifacts','ArtifactList');
-    const matches=artifacts.filter(f=>f.id===t.artifact);
-    const file=matches[0];
-    check(matches.length===1 && file.state==='ready' && equal(file.scope,scope) && file.owner.run_id===t.run
-      && file.file.sha256===t.fileSha256 && file.file.size_bytes===t.bytes);
-    const content=await call(project+'/artifacts/'+t.artifact+'/content');
-    check(content.length===t.bytes && sha(content)===t.fileSha256);
+    const proof=await inspectTask(get,t,(session,replySha256)=>{
+      check(session===t.session && replySha256===t.replySha256);
+      mark(stage);
+      stage='file';
+    });
+    check(proof.filesSha256===t.filesSha256 && proof.bytes===t.bytes && proof.fileSha256===t.fileSha256);
     mark(stage);
 
     stage='plan';
@@ -211,7 +268,7 @@ export async function verify(dir,seal,a,t,impact,{login,request=fetch,now=Date.n
     check(['running','finished'].includes(p.state));
     mark(stage);
     stage='run';
-    const deadline=Math.min(last+900000,session.expiresAt);
+    const deadline=Math.min(last+900000,expiresAt);
     for(;;) {
       const item=p.items[0];
       check(['running','finished'].includes(p.state) && !item.retry && !item.judge
@@ -234,6 +291,7 @@ export async function verify(dir,seal,a,t,impact,{login,request=fetch,now=Date.n
           const report={businessVerified:true,seal,point:r.point,snapshot:r.snapshot,platform:r.platform,
             epoch:t.epoch,generation:a.generation,started:r.started,fault:d.fault,declared:d.declared,stages,
             history:t.run,replySha256:t.replySha256,artifact:t.artifact,fileSha256:t.fileSha256,
+            filesSha256:proof.filesSha256,inputs:proof.inputs,artifacts:proof.artifacts,
             deployment:t.deployment,experiment:d.experiment,manifest:sha256,...result,
             impact:{inventorySha256:impact.inventorySha256,affected:impact.affected,
               firstMissing:impact.firstMissing,lastMissing:impact.lastMissing},
@@ -265,7 +323,8 @@ if(import.meta.main) {
   process.umask(0o077);
   const [action,dir,...args]=process.argv.slice(2);
   try {
-    if(action==='declare' && args.length===2) console.log(declare(dir,read(args[0]),args[1]));
+    if(action==='capture' && args.length===0) console.log(JSON.stringify(await capture(read(dir),{login})));
+    else if(action==='declare' && args.length===2) console.log(declare(dir,read(args[0]),args[1]));
     else if(action==='verify' && args.length===4) {
       const report=await verify(dir,args[0],read(args[1]),read(args[2]),read(args[3]),{login});
       console.log(JSON.stringify({businessVerified:true,timeTargetsMet:report.timeTargetsMet,rpoMs:report.rpoMs,rtoMs:report.rtoMs}));
