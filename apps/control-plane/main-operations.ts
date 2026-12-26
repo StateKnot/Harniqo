@@ -12,7 +12,7 @@ import { operate } from './workbench-assets/operations.ts';
 const gauges = {
   queued:'待执行任务',queue_seconds:'最长等待（秒）',capacity_wait:'批测等待容量',online_capacity:'在线注册容量',
   writers:'未释放写入者',retries:'重试执行中',reconciling:'执行待核对',unmatched_writers:'写入者与任务不符',
-  lost_assignments:'失联或过期分配',vm_open:'未收到停止证明的 VM',vm_stop_pending:'等待 VM 停止证明',
+  direct_binding_unavailable:'直连执行未确认就绪',lost_assignments:'失联或过期分配',vm_open:'未收到停止证明的 VM',vm_stop_pending:'等待 VM 停止证明',
   grading_stop_pending:'评分 VM 停止待确认',model_pending:'模型回执超时',released_after_attempt:'有执行记录却已释放金额',
   reserved:'未结算运行预留',billing_pending:'运行待账单',grading_pending:'评分待账单',
   checked:'本轮检查文件',missing:'文件缺失',corrupt:'文件内容不符',unavailable:'读取未确认',overdue:'文件巡检逾期',
@@ -26,7 +26,7 @@ const gauges = {
 };
 type Key=keyof typeof gauges;
 const limits:Partial<Record<Key,number>>={
-  queue_seconds:300,capacity_wait:1,reconciling:1,unmatched_writers:1,lost_assignments:1,vm_stop_pending:1,
+  queue_seconds:300,capacity_wait:1,reconciling:1,unmatched_writers:1,direct_binding_unavailable:1,lost_assignments:1,vm_stop_pending:1,
   grading_stop_pending:1,model_pending:1,released_after_attempt:1,
   missing:1,corrupt:1,unavailable:1,overdue:1,failed_deletes:1,deletion_pending:1,backlog:1,
 };

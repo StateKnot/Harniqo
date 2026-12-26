@@ -156,6 +156,19 @@ try {
     assert.equal(gets.length,2);
     console.log('CLI: private dashboard, alerts, redaction, signed HTTP GET and fail-closed options OK');
   } finally { server.close(); }
+  // The direct Worker has no Runner assignment. An expired binding must still be visible.
+  await owner.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=clock_timestamp()-interval '1 second'");
+  const offlineWorker=await operate(db,store,true);
+  assert.equal(offlineWorker.direct_binding_unavailable,1,'missing direct Worker readiness alert');
+  assert.equal(offlineWorker.lost_assignments,0);
+  assert.equal(offlineWorker.writers,1);
+  assert.equal(offlineWorker.reserved,1);
+  assert.ok((await publish(output,offlineWorker)).includes('direct_binding_unavailable'));
+  assert.match(read('ops/harniqo.prom'),/^harniqo_ops_direct_binding_unavailable 1$/m);
+  assert.deepEqual((await owner.query('SELECT state FROM harniqo.run_spend_holds')).rows,[{state:'reserved'}]);
+  await owner.query("UPDATE harniqo.hermes_execution_bindings SET ready_until=clock_timestamp()+interval '1 minute'");
+  assert.equal((await operate(db,store,false)).direct_binding_unavailable,0);
+  await owner.query('UPDATE harniqo.hermes_execution_bindings SET ready_until=NULL');
   // Simulate loss after launch authority, without supplying any host stop proof.
   await owner.query(`
     INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,pool_id,platform_epoch,max_capacity,token_hash)
@@ -184,6 +197,7 @@ try {
   for (const k of ['lost_assignments','reconciling','vm_open','vm_stop_pending','writers','model_pending','reserved'])
     assert.equal(loss[k],1,k);
   assert.equal(loss.retries,0);
+  assert.equal(loss.direct_binding_unavailable,0,'Runner must not be counted as a direct Worker');
   const ledger=await owner.query('SELECT state,reserved_output_tokens FROM harniqo.run_spend_holds JOIN harniqo.run_model_budgets USING(run_id)');
   assert.deepEqual(ledger.rows,[{state:'reserved',reserved_output_tokens:10}]);
   console.log('Expired synthetic VM assignment: no stop proof, writer and funds retained, model response outstanding, no second attempt');

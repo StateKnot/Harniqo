@@ -41,7 +41,7 @@ async function inspect(db: DB, store: ObjectStore) {
 
 async function snapshot(db: DB) {
   const {rows}=await sql<Record<string,number>>`
-    WITH live AS (SELECT id,state,active_attempt_id,accepted_at FROM harniqo.runs WHERE ended_at IS NULL),
+    WITH live AS (SELECT id,state,active_attempt_id,accepted_at,runner_route_id FROM harniqo.runs WHERE ended_at IS NULL),
     pending AS (SELECT a.*,reg.heartbeat_until,reg.revoked_at FROM harniqo.runner_assignments a
       JOIN harniqo.runner_registrations reg USING(runner_id) WHERE a.terminal_result IS NULL),
     due AS MATERIALIZED (
@@ -71,6 +71,16 @@ async function snapshot(db: DB) {
       (SELECT count(*)::int FROM harniqo.hermes_attempts WHERE retry_of IS NOT NULL AND released_at IS NULL) AS retries,
       (SELECT count(*)::int FROM harniqo.hermes_attempts h LEFT JOIN live l ON l.id=h.run_id
         WHERE h.released_at IS NULL AND l.active_attempt_id IS DISTINCT FROM h.attempt_id) AS unmatched_writers,
+      -- Direct Workers have no runner_assignments row. Check the same binding as readAttempt.
+      (SELECT count(*)::int FROM live l JOIN harniqo.hermes_attempts h
+        ON h.run_id=l.id AND h.attempt_id=l.active_attempt_id
+        WHERE l.runner_route_id IS NULL AND h.released_at IS NULL AND NOT EXISTS (
+          SELECT FROM harniqo.hermes_execution_bindings b WHERE b.enabled AND b.ready_until>statement_timestamp()
+            AND (b.organization_id,b.project_id,b.principal_id,b.execution_target_id,b.deployment_revision_id,
+              b.workspace_id,b.runtime_instance_id,b.harness_release_id,b.platform_epoch,b.instance_generation)=
+              (h.organization_id,h.project_id,h.principal_id,h.execution_target_id,h.deployment_revision_id,
+              h.workspace_id,h.runtime_instance_id,h.harness_release_id,h.platform_epoch,h.instance_generation)
+        )) AS direct_binding_unavailable,
       (SELECT count(*)::int FROM pending WHERE heartbeat_until IS NULL OR heartbeat_until<=statement_timestamp()
         OR revoked_at IS NOT NULL OR expires_at<=statement_timestamp()) AS lost_assignments,
       (SELECT count(*)::int FROM pending WHERE vm_launch IS NOT NULL AND vm_stop IS NULL) AS vm_open,

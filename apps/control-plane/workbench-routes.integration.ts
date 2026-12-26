@@ -25,6 +25,7 @@ import { loadHermesWorker } from './hermes-worker-runtime.ts';
 import { loadWorkbench } from './workbench-runtime.ts';
 import { downloadProbe } from './workbench-assets/download.integration.ts';
 import { reconcileAssets } from './workbench-assets/lifecycle.ts';
+import { operate } from './workbench-assets/operations.ts';
 import { openEventProbe, verifyStreamShutdown } from './workbench-stream.integration.ts';
 import { verifyRunUsage } from './workbench-usage/usage.integration.ts';
 import { verifyConnectionScope } from './workbench-store/connection-scope.integration.ts';
@@ -1005,10 +1006,6 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       assert.deepEqual(await (await http(inputInbox+selectedProject,bearer)).json(),{items:await getQuestions(bearer)});
       assert.deepEqual(await (await http(taskUrl+excludedProject,bearer)).json(),emptyTasks);
       await stopWorkerProcess('SIGKILL');
-      await server.close();
-      server = undefined;
-      await startApi();
-      assert.deepEqual((await getQuestions(bearer))[0],current);
       const q=current.request;
       const linked=bindings.filter(d=>d.run_id===receipt.run_id);
       assert.equal(linked.length,1);
@@ -1017,6 +1014,43 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         runtime_instance_id:runtimeInstanceId});
       console.log(JSON.stringify({scope:'command diagnostics',serverRequestId:true,receiptLookup:true,
         attemptAndRuntime:true,exactFields:true}));
+      if(desktopRecovery&&!recoveryRoot) {
+        // The native file tool is a separate live process. Expire only the Worker's readiness
+        // by waiting through the real renewal window, without changing a timestamp in SQL.
+        assert.equal(workerProcess?.signalCode,'SIGKILL');
+        const checkWriter=async(ready:boolean)=>{
+          const deadline=Date.now()+15_000;
+          for(;;) {
+            const result=await sql<{ready:boolean}>`SELECT coalesce(enabled AND ready_until>clock_timestamp(),false) AS ready
+              FROM harniqo.hermes_execution_bindings WHERE runtime_instance_id=${runtimeInstanceId}`.execute(owner);
+            if(result.rows[0]?.ready===ready) break;
+            assert.ok(Date.now()<deadline,'binding readiness did not change');
+            await new Promise(resolve=>setTimeout(resolve,100));
+          }
+          const report=await operate(owner,workbench!.assets!,false);
+          assert.partialDeepStrictEqual(report,{direct_binding_unavailable:ready?0:1,
+            lost_assignments:0,unmatched_writers:0,writers:1,reserved:1});
+          const attempts=await sql`SELECT attempt_id,native_run_id,workspace_id,released_at
+            FROM harniqo.hermes_attempts WHERE run_id=${receipt.run_id}`.execute(owner);
+          assert.deepEqual(attempts.rows,[{attempt_id:q.attempt_id,native_run_id:nativeRunId,
+            workspace_id:workspaceId,released_at:null}]);
+          assert.ok(outputTool&&outputTool.exitCode===null&&outputTool.signalCode===null);
+          assert.equal(starts,1);
+          await checkBudget(bearer,1,1);
+          assert.deepEqual((await getQuestions(bearer))[0],current);
+        };
+        await checkWriter(false);
+        startWorkerProcess();
+        await checkWriter(true);
+        // Leave the original API restart scenario with no Worker delivering decisions.
+        await stopWorkerProcess('SIGKILL');
+        console.log(JSON.stringify({scope:'M7-06 direct Worker loss',naturalExpiry:true,toolAlive:true,
+          heartbeatRecovered:true,activeWriters:1,activeReservations:1,starts}));
+      }
+      await server.close();
+      server = undefined;
+      await startApi();
+      assert.deepEqual((await getQuestions(bearer))[0],current);
       assert.equal(current.takeover,false);
       assert.deepEqual(await getQuestions(otherPrincipal),[]);
       assert.partialDeepStrictEqual(await (await http(runPath(receipt.run_id), bearer)).json(),

@@ -14,12 +14,12 @@ groups:
         expr: |
           (harniqo_ops_reconciling > 0) or (harniqo_ops_lost_assignments > 0)
           or (harniqo_ops_unmatched_writers > 0) or (harniqo_ops_vm_stop_pending > 0)
-          or (harniqo_ops_grading_stop_pending > 0)
+          or (harniqo_ops_direct_binding_unavailable > 0) or (harniqo_ops_grading_stop_pending > 0)
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "执行或停止未确认，核对原宿主和 Broker，保留写入占用"
+          summary: "执行或停止未确认，核对直连 Worker、原宿主和 Broker，保留写入占用"
       - alert: HarniqoSpendReview
         expr: (harniqo_ops_model_pending > 0) or (harniqo_ops_released_after_attempt > 0)
         labels:
