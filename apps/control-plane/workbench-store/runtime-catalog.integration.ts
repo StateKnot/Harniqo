@@ -38,7 +38,10 @@ export async function registerFixture(ownerUrl:URL, option:{memory_policy?:strin
     await manageRuntime(client,['import','/fixture/release.json'],load);
     const matrix=await manageRuntime(client,['matrix','/fixture'],load);
     const row=matrix.releases.find((r:{id:string})=>r.id===doc.id);
-    assert.equal(row.evidence,'checked');
+    const stored=await client.query('SELECT manifest FROM harniqo.runtime_releases WHERE id=$1',[doc.id]);
+    assert.deepEqual(await verifyRelease(stored.rows[0].manifest,load),doc);
+    assert.equal(row.evidence,'unavailable_or_invalid','a valid fixture has no native cases');
+    assert.equal(row.capabilities.new_session.verified,false);
     assert.equal(row.eligible,false,'protocol fixtures never qualify a real release');
     assert.ok(row.missing_faults.includes('fault_isolated'));
     assert.deepEqual(matrix.qualified,[]);
