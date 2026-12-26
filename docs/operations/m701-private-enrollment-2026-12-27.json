@@ -1,0 +1,25 @@
+{
+  "task": "M7-01",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "1443771c7facda043128af307f8cd8113b395b4d",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-23",
+    "AC-26"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, Python 3.12, ephemeral PostgreSQL 17.11 and local TLS Runner API.",
+  "regression": "Private installers previously had to transcribe platform and target identities. A raw ticket alone could not detect a divergent trust bundle, release or capacity during preparation.",
+  "checks": {
+    "profiles": "Ten tests passed including standalone and external OIDC configuration, private enrollment with a database stub, legacy ticket input, planning failures and rendered service inputs.",
+    "api": "Control plane compilation and one database integration passed. The private operator action issued a credential used for enrollment, certificate rotation, capacity checks and live revocation.",
+    "docs": "Seven shell fragments parsed. Ran the plan generator in a temporary folder, checked permissions and exclusive creation. Confirmed bundle source selection."
+  },
+  "limits": "No new Linux package build or clean restricted-network install. No live identity provider, installed desktop, real conversation or experiment exercised here. Both SSH routes timed out.",
+  "private_log_sha256": {
+    "m701-handoff-red.log": "6dc0212da9a8bc9ecb637421e4b7ef0c937e53efd04442f61c4f4c3d175f2059",
+    "m701-handoff-profiles.log": "d41e019b7f0ae8834263679612e8482ad33c4b4b73abf039c37957e07f6f9ce3",
+    "m701-handoff-api.log": "d1c82d35b2930a13d6f899fa42b1d5f59c76dc9aef7cb925b7e168e0883e0fa4",
+    "m701-handoff-docs.log": "1f2bbf9a783460291f7dda6f47e95ad9ba1c72ee1ec39c3fcaf0c1858571de9c"
+  }
+}
