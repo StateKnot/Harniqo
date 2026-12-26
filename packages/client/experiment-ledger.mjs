@@ -41,6 +41,32 @@ function executionAttempts(row,status) {
   return ids;
 }
 
+// A start may have expired before its completion. Still bind every retained
+// link to exactly one attempt and one kind of activity.
+export function reconcileTrace(row,status,trace) {
+  const attempts=executionAttempts(row,status);
+  const links=new Map();
+  check(trace.events.length===trace.last_seq-trace.pruned_through);
+  let seq=trace.pruned_through;
+  for(const event of trace.events) {
+    const {attempt_id:attempt,type,state,link}=event;
+    check(event.seq===++seq);
+    if(type==='run.status_changed') {
+      check(attempt===null&&state!==null&&link===null);
+      if(['succeeded','failed','cancelled'].includes(state)) check(state===trace.state);
+      continue;
+    }
+    check(attempts.includes(attempt)&&state===null);
+    const kind=type==='subtask.updated'?'child':type==='tool.started'||type==='tool.completed'?'tool':null;
+    check((kind===null)===(link===null));
+    if(kind) {
+      const owner=links.get(link);
+      if(owner) check(owner.attempt===attempt&&owner.kind===kind);
+      else links.set(link,{attempt,kind});
+    }
+  }
+}
+
 // Check all planned rows even when only the first page (or no ledger) is
 // available. Repeating an Attempt must not produce a second observation.
 export function reconcileExecution(items,execution,totals) {

@@ -706,7 +706,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
       {pauseExperiment:{project:string;id:string;runId:string}} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
-      {experiment:{project:string;id:string;runId:string;attemptId:string;output:string;trace:string}} |
+      {experiment:{project:string;id:string;runId:string;attemptId:string;receipt:unknown;output:string;trace:string}} |
       {comparisonRerun:{id:string;expectedId:string|null}} |
       {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
@@ -1786,8 +1786,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:otherPrincipal,http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string)=>
-          desktopPhase({experiment:{project,id,runId,attemptId,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
+        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown)=>
+          desktopPhase({experiment:{project,id,runId,attemptId,receipt,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
           desktopPauseExperiment:(project:string,id:string,runId:string)=>desktopPhase({pauseExperiment:{project,id,runId}}),
           desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
           desktopDataset:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>

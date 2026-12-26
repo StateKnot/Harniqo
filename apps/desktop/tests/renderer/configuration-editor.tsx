@@ -2970,7 +2970,8 @@ async function configureDatasets() {
   await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
   click('查看试验 1');
   await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
-    && textIncludes('首次已确认未下发') && textIncludes('当前费用'));
+    && textIncludes('首次已确认未下发') && textIncludes('当前费用')
+    && textIncludes('执行来源与轨迹') && textIncludes('输入 SHA-256') && textIncludes('Harbor') && textIncludes('ATIF'));
   click('导出脱敏轨迹');
   await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
   click('收起试验 1');

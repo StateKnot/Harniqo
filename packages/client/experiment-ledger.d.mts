@@ -1,5 +1,9 @@
 import type { ExperimentManifest, ExperimentProgress, ExperimentUsage, ExperimentTrialUsage, ReportTrial, VerificationCharge } from './runtime.ts';
 
+export function reconcileTrace(row:ReportTrial,status:ExperimentProgress['items'][number],
+  trace:{last_seq:number;pruned_through:number;state:string;events:Array<{
+    seq:number;type:string;state:string|null;attempt_id:string|null;link:number|null
+  }>}):void;
 export function reconcileExecution(items:ReportTrial[],execution:ExperimentProgress['items'],
   totals:Pick<ExperimentUsage,'admitted'|'usage'>):void;
 export function reconcileTrial(manifest:ExperimentManifest,row:ReportTrial,status:ExperimentProgress['items'][number],

@@ -1,7 +1,7 @@
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
-import {reconcileExecution,reconcileLedger} from '../../packages/client/experiment-ledger.mjs';
+import {reconcileExecution,reconcileLedger,reconcileTrace} from '../../packages/client/experiment-ledger.mjs';
 import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from '../../packages/client/runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or
@@ -51,9 +51,8 @@ export function inspect(doc,trace) {
     const t=r.items[trace.ordinal-1],v=rows[trace.ordinal-1];
     if(!t||trace.manifest_sha256!==doc.manifest_sha256||trace.experiment_id!==m.draft.experiment_id||
       trace.trial_id!==t.trial_id||trace.run_id!==v.run_id||trace.state!==v.state||
-      trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id||
-      trace.events.length!==trace.last_seq-trace.pruned_through||trace.events.some((e,i)=>
-        e.seq!==trace.pruned_through+i+1||(e.attempt_id!==null&&e.attempt_id!==(v.attempt_id??v.retry?.attempt_id)&&e.attempt_id!==t.first_attempt_id))) throw Error();
+      trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id) throw Error();
+    reconcileTrace(t,v,trace);
     const seq=r.reliability?.find(s=>s.ordinal===trace.ordinal)?.reconciliation_seq;
     if(seq!=null&&!trace.events.some(e=>e.seq===seq&&e.type==='run.status_changed'&&e.state==='reconciling')) throw Error();
   }

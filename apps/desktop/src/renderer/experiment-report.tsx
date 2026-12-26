@@ -118,6 +118,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
 function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
   const {plan,states,reasons,gradeReasons,projectId,denied}=opts;
   const task=plan.tasks[row.task-1]!;
+  const candidate=plan.candidates[row.candidate-1]?.pin;
   const status=report.progress.items[row.ordinal-1]!;
   return <section className="report-detail" aria-label="试验记录">
     <h5>试验 {row.ordinal} · {task.id??'任务 '+row.task} · 候选 {row.candidate} · 第 {row.repetition} 次</h5>
@@ -128,6 +129,13 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
     {status.run_id&&<p>Run · {status.run_id}</p>}
     {row.first_attempt_id&&<p>首次 Attempt · {row.first_attempt_id}</p>}
     {status.retry&&<p>首次{status.retry.reason==='not_dispatched'?'已确认未下发':'未获启动授权'} · 重试 Attempt · {status.retry.attempt_id}</p>}
+    {status.run_id&&candidate&&<details>
+      <summary>执行来源与轨迹</summary>
+      <p>计划部署 · {candidate.name} · {candidate.harness} {candidate.harness_version}</p>
+      <p>输入 SHA-256 · <code>{task.input_sha256}</code></p>
+      <p>Harbor 通过引用传递任务，适配器将原始指令交给 Harness。ATIF 仅记录指令和最终输出，工具调用与审批请查看平台时间线。</p>
+      {!row.first_attempt_id&&<p>采样时尚无执行尝试。</p>}
+    </details>}
     {row.pruned&&<p>部分早期事件已过保留期。</p>}
     {row.artifact_id&&<p>评分产物 · {row.artifact_id}</p>}
     {[status.verification,status.judge].map((v,i)=>v&&<div key={v.id}>

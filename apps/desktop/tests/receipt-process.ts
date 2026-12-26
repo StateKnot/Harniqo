@@ -299,12 +299,25 @@ async function main() {
       assert.deepEqual(bills.flatMap(item=>item.attempts.map(a=>a.attempt_id)),[attemptId]);
       assert.deepEqual(await client.experiment({...source,action:'exportTrace',ordinal:1,runId},async()=>trace),
         {ok:true,exported:true});
-      const timeline=JSON.parse(readFileSync(trace,'utf8'));
+      const content=readFileSync(trace,'utf8');
+      assert.doesNotMatch(content,/orders\.txt|East=|object_key|secret_ref|endpoint_ref|tool_call_id|payload/);
+      const timeline=JSON.parse(content);
       assert.equal(timeline.run_id,runId);
       assert.equal(timeline.trial_id,items[0]!.trial_id);
       assert.equal(timeline.first_attempt_id,attemptId);
       assert.equal(timeline.state,'cancelled');
       assert.ok(timeline.events.length>0 && timeline.events.length===timeline.last_seq-timeline.pruned_through);
+      const trial=items[0]!,pin=manifest.candidates[trial.candidate-1]!.pin!;
+      // This assignment was cancelled before native start. Compare with the
+      // recovered durable receipt, independently of the desktop report path.
+      assert.deepEqual(experiment.receipt,{
+        experiment_id:timeline.experiment_id,ordinal:timeline.ordinal,run_id:timeline.run_id,
+        attempt_id:timeline.attempt_id??result.report.progress.items[0]!.retry?.attempt_id??timeline.first_attempt_id,
+        input_sha256:manifest.tasks[trial.task-1]!.input_sha256,harness:pin.harness,release:pin.harness_version,
+        state:timeline.state,last_seq:timeline.last_seq,output_sha256:createHash('sha256').update('').digest('hex'),
+        schema_version:'ATIF-v1.8',executor_version:'0.30.0'
+      });
+      console.log(JSON.stringify({scope:'M6-04 desktop trace',recoveredReceipt:true,terminal:timeline.state,events:timeline.events.length}));
       console.log(JSON.stringify({scope:'M6-06 desktop experiment',planned:summary.final.planned,valid:summary.final.valid,
         cancelled:120,incompatible:60,ledgerPages:pages.length,bills:bills.length,traceEvents:timeline.events.length}));
       return;

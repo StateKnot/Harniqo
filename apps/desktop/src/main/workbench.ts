@@ -9,7 +9,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
-import {reconcileExecution,reconcileLedger,reconcileTrial} from '@harniqo/client/experiment-ledger';
+import {reconcileExecution,reconcileLedger,reconcileTrace,reconcileTrial} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2288,9 +2288,11 @@ export class DesktopWorkbench {
         events.push(project(event));
       }
     }
-    return {format:'harniqo.trace.v1',manifest_sha256:plan.sha256,experiment_id:plan.draft.experiment_id,
+    const trace={format:'harniqo.trace.v1',manifest_sha256:plan.sha256,experiment_id:plan.draft.experiment_id,
       trial_id:row.trial_id,ordinal,run_id:runId,first_attempt_id:row.first_attempt_id,attempt_id:status.attempt_id,
       pruned_through:pruned,last_seq:last,state:run.state,events};
+    try {reconcileTrace(row,status,trace);} catch {throw bad();}
+    return trace;
   }
 
   experiment(value:unknown,picker?:(name:string)=>Promise<string|undefined>):Promise<WorkspaceResult<ExperimentResult>> {

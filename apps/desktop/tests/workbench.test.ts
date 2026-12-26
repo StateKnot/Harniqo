@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
@@ -1625,6 +1625,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       const run_id=manifest.draft.experiment_id;
       const events=Array.from({length:limit},(_,i)=>{
         const seq=after+i+1;
+        if(seq===4 && wrongGrade==='terminalMismatch') return {
+          event_id:'a0000000-0000-4000-8000-000000000004',run_id,seq,persisted_at:'2026-12-21T00:00:00.000Z',
+          platform:{type:'run.status_changed',payload:{state:'failed'}}};
         const type=seq===3?'tool.started':seq===19?'tool.completed':seq===4?'private.event':'text.delta';
         return {event_id:'a0000000-0000-4000-8000-'+String(seq).padStart(12,'0'),run_id,seq,
           persisted_at:'2026-12-21T00:00:00.000Z',source:{type,scope:{organization_id:org,project_id:project},run_id,
@@ -1890,6 +1893,17 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(offline.final,exported.report.summary.final);
     assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
+    // The two valid attempts must not share a call link. A child is not a tool either.
+    for(const change of [{attempt_id:data.first_attempt_id},{type:'subtask.updated',outcome:'completed',elapsed_ms:null},
+      {link:null},{type:'run.status_changed',state:'failed',attempt_id:null,link:null,outcome:null,elapsed_ms:null}]) {
+      const altered=structuredClone(data);
+      Object.assign(altered.events.at(-1),change);
+      writeFileSync(timeline,JSON.stringify(altered));
+      assert.throws(()=>execFileSync(process.execPath,[reader,file,timeline],{stdio:'pipe'}),JSON.stringify(change));
+    }
+    wrongGrade='terminalMismatch';
+    assert.equal((await client.experiment(trace,saveTrace)).ok,false);
+    wrongGrade='';
     tracing=false;
   } finally {rmSync(files,{recursive:true,force:true});}
   assert.equal((await client.experiment({...drill,ordinal:2})).ok,false);
