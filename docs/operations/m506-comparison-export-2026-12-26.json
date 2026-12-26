@@ -1,0 +1,69 @@
+{
+  "task": "M5-06",
+  "related_tasks": [
+    "M5-03",
+    "M5-04",
+    "M5-05"
+  ],
+  "cases": [
+    "AC-17"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "71587031d8a2a72dbc6a98a5eb9490963ce9dee2",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, temporary PostgreSQL 17.11, loopback HTTPS, generated identities. Electron 45.2.1 hidden sandboxed renderer checked separately using controlled IPC.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "command": "HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts",
+  "before": [
+    {
+      "case": "An otherwise schema-valid report changed the terminal state of an observed Run and was still written.",
+      "log_sha256": "bdd1a47c39fd877c531628f2c534e4de16b8f61c550e6dae6a384f6a21a93c6e"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "The comparison regression passed. A separate MCP loopback callback did not complete inside the sandbox. Retried with loopback access.",
+      "log_sha256": "1e01105b25c80c3f9a38f795a316079ec8f2befa9d8cae74fce55b7374dbc648"
+    }
+  ],
+  "after": [
+    {
+      "case": "Desktop business code in another process used project selection, history, detail, analysis, a replayed choice and a JSON file export. The stored report matched both jobs, counts, output and artifact hashes, tool starts and unknown cost. Excluded text, arguments, filenames and review content.",
+      "log_sha256": "5f14a33b5cae31ac73f38a747f785dcff36095a51827b7ae6d7bdb1ed9d0d084"
+    },
+    {
+      "case": "44 workbench tests passed with loopback access. Invalid state, attempt, output, file count or digest, lost note, impossible choice, success without Run and repeated identities do not create a file.",
+      "log_sha256": "994e65c902559a04be6051339087b88efd9ccc1056e65763f67cba347b3d3316"
+    },
+    {
+      "case": "An invalid summary displays a warning. Successful retry clears the warning.",
+      "log_sha256": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9"
+    }
+  ],
+  "desktop": {
+    "scope": "M5-06 desktop comparison",
+    "states": [
+      "cancelled",
+      "failed"
+    ],
+    "choices": 3,
+    "notes": 1,
+    "choiceReplay": true,
+    "artifacts": 1,
+    "toolStarts": 25,
+    "modelCost": "unknown"
+  },
+  "type_checks": [
+    "control-plane",
+    "desktop main",
+    "desktop renderer",
+    "desktop tests"
+  ],
+  "limits": [
+    "Terminal outcomes and artifact metadata were controlled in the test database. No real models, three-way live comparison, byte-level download proof, production billing, or installed clients.",
+    "The desktop compares only observed facts. Paged reviews give a lower bound, not a global count. Partial artifact lists cannot verify the complete digest.",
+    "AC-17 still requires three qualified candidates, physical isolation, a successful survivor and rerun with changed preset. File, code and approval workflows on the installed clients remain pending."
+  ]
+}
