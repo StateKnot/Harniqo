@@ -53,7 +53,11 @@ With `registry` set to the Worker's private managed targets directory, publish t
 node deploy/workbench/opencode-provision.mjs publish "$private" "$registry"
 ```
 
-The worker checks target identity and readiness. Each command uses the original Session. The adapter commits a message ID before sending the prompt. A lost acknowledgement can be reconciled against the matching native input. Missing evidence must never trigger automatic resubmission or Session replacement. Stop requests use native abort where possible and require host-side writer exit. Missing native token totals stay unknown.
+The worker checks target identity and readiness. Each command uses the original Session. The adapter commits a message ID before sending the prompt. A lost acknowledgement can be reconciled against the matching native input. Missing evidence must never trigger automatic resubmission or Session replacement.
+
+Before resuming, the adapter follows the original Session's message cursors back to the first recorded turn. It compares user messages in order and checks each stored reply digest, including approved writes. Older completed turns without a digest retain the text, model, parent and file checks. A missing earlier turn blocks the next prompt even when the latest answer is present. Check the native history and the original ledger together before retrying. Polling an active turn reads back only as far as its own user message.
+
+Stop requests use native abort where possible and require host-side writer exit. Missing native token totals stay unknown.
 
 ## Failure handling and consolidated checks
 

@@ -150,6 +150,80 @@ test('an upgraded OpenCode ledger requires the original reply without creating a
   assert.equal(server.creates,1);
 });
 
+test('resume verifies every retained turn and refuses missing, replaced or foreign context before dispatch',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  for(const text of ['first','second','third']) {
+    const {nativeRunId}=await client.start({...input,text,idempotencyKey:randomUUID()});
+    server.finish(text+' reply',1);
+    assert.equal((await client.inspect(nativeRunId,server.id)).status,'completed');
+  }
+  const restored=open();
+  const history=structuredClone(server.messages);
+  const reset=()=>server.messages.splice(0,server.messages.length,...structuredClone(history));
+  for(const change of ['remove','replace','drop-turn','reorder','insert']) {
+    reset();
+    if(change==='remove') server.messages.splice(1,1);
+    if(change==='replace') server.messages[1]!.parts.at(-1)!.text='changed';
+    if(change==='drop-turn') server.messages.splice(0,2);
+    if(change==='reorder') server.messages.splice(2,0,...server.messages.splice(0,2));
+    if(change==='insert') {
+      const extra=structuredClone(history[0]!);
+      extra.info.id='msg_'+'a'.repeat(26);
+      for(const part of extra.parts) part.messageID=extra.info.id;
+      server.messages.unshift(extra);
+    }
+    assert.equal(await restored.hasNativeSession(server.id,signal),false,change);
+    await assert.rejects(restored.start(input),/opencode_history_changed/u);
+    assert.equal(server.prompts.length,3);
+  }
+  reset();
+  server.pageSize=3;
+  server.pages.length=0;
+  assert.equal(await restored.hasNativeSession(server.id,signal),true);
+  assert.deepEqual(server.pages,[6,3]);
+  server.messages[1]!.parts.at(-1)!.text='changed';
+  await assert.rejects(restored.start(input),/opencode_history_changed/u);
+  assert.equal(server.prompts.length,3);
+  reset();
+  server.pageSize=1;
+  server.repeatCursor=true;
+  await assert.rejects(restored.start(input),/opencode_invalid_page/u);
+  server.repeatCursor=false;
+  const next=await restored.start(input);
+  server.finish('fourth',1);
+  server.pages.length=0;
+  assert.equal((await restored.inspect(next.nativeRunId,server.id)).status,'completed');
+  assert.deepEqual(server.pages,[8,7]);
+  assert.equal(server.prompts.length,4);
+  assert.equal(await open().hasNativeSession(server.id,signal),true);
+});
+
+test('a single turn longer than the native page still yields one complete receipt',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  const {nativeRunId:id}=await client.start(input);
+  for(let i=0;i<100;i++) {
+    server.finish('',1);
+    server.messages.at(-1)!.info.finish='tool-calls';
+  }
+  server.finish('last answer',7);
+  server.pages.length=0;
+  const result=await client.inspect(id,server.id,signal);
+  assert.equal(result.status,'completed');
+  assert.equal(result.output,'last answer');
+  assert.deepEqual(result.tokens,{total:107});
+  assert.deepEqual(server.pages,[102,2]);
+  const restored=open();
+  assert.equal(await restored.hasNativeSession(server.id,signal),true);
+  assert.deepEqual(await restored.inspect(id,server.id,signal),result);
+  server.messages.splice(1,1);
+  assert.equal(await restored.hasNativeSession(server.id,signal),false);
+  assert.equal(server.prompts.length,1);
+});
+
 test('a previous turn cannot abort a new command, and model substitution cannot produce a visible reply',async t=>{
   const {server,api,open,signal,input}=await fixture(t);
   await api.createSession(signal);

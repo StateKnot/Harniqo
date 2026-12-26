@@ -8,6 +8,9 @@ export class OpenCodeFixture {
   readonly model='fixture-model';
   readonly messages:{info:Json;parts:Json[]}[]=[];
   readonly prompts:Json[]=[];
+  pageSize=100;
+  repeatCursor=false;
+  readonly pages:number[]=[];
   version='1.19.5';
   session?:Json;
   pending?:Json;
@@ -38,6 +41,14 @@ export class OpenCodeFixture {
       if (this.loseApproval) {res.destroy();return;}
       return reply(true);
     }
+    if(req.method==='GET' && req.url?.startsWith(path+'/message?limit=100')) {
+      const before=new URL(req.url,'http://localhost').searchParams.get('before');
+      const end=before===null?this.messages.length:Number(before);
+      const start=Math.max(0,end-this.pageSize);
+      this.pages.push(end);
+      if(start) res.setHeader('x-next-cursor',this.repeatCursor?'2':String(start));
+      return reply(this.messages.slice(start,end));
+    }
     switch (req.method+' '+req.url) {
       case 'GET /permission':return reply(this.pending?[this.pending]:[]);
       case 'GET /global/health':return reply({healthy:true,version:this.version});
@@ -48,7 +59,6 @@ export class OpenCodeFixture {
         return reply(this.session);
       case 'GET '+path:return this.session?reply(this.session):reply({},404);
       case 'GET /session/status':return reply(this.active?{[this.id]:{type:'busy'}}:{});
-      case 'GET '+path+'/message?limit=100':return reply(this.messages);
       case 'POST '+path+'/prompt_async':
         if (this.rejectPrompt) return reply({message:'private-rejection'},403);
         this.prompts.push(body);

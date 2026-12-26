@@ -61,23 +61,30 @@ const provider=createServer(async(req,res)=>{
   }
   res.end('data: [DONE]\n\n');
 });
-let posts=0,dropped=0,omitReply=false;
+let posts=0,dropped=0,omitReply=false,omitEarlier=false,shortPages=false,pages=0;
 const proxy=createServer((req,res)=>{
-  const upstream=request({host,port:10076,path:req.url,method:req.method,headers:req.headers},reply=>{
+  const page=shortPages && req.url.includes('/message?limit=100');
+  const path=page?req.url.replace('limit=100','limit=1'):req.url;
+  const upstream=request({host,port:10076,path,method:req.method,headers:req.headers},reply=>{
+    if(page) {
+      pages++;
+      console.log('native page '+pages+' cursor '+!!reply.headers['x-next-cursor']+' link '+!!reply.headers.link);
+    }
     if(req.url.endsWith('/prompt_async') && ++posts===1 && reply.statusCode===204) {
       dropped++;
       reply.resume();
       res.destroy();
       return;
     }
-    if(omitReply && req.url.endsWith('/message?limit=100') && reply.statusCode===200) {
+    if((omitReply || omitEarlier) && req.url.endsWith('/message?limit=100') && reply.statusCode===200) {
       const chunks=[];
       reply.on('data',chunk=>chunks.push(chunk));
       reply.on('end',()=>{
         const messages=JSON.parse(Buffer.concat(chunks));
         assert.equal(messages.at(-1).info.role,'assistant');
         res.writeHead(200,{'content-type':'application/json'});
-        res.end(JSON.stringify(messages.slice(0,-1)));
+        if(omitEarlier) assert.equal(messages[1].info.role,'assistant');
+        res.end(JSON.stringify(omitEarlier?messages.filter((_,i)=>i!==1):messages.slice(0,-1)));
       });
       return;
     }
@@ -216,6 +223,19 @@ async function exercise() {
   const transcript=JSON.stringify(requests[1].messages);
   for(const part of [firstText,firstReply,secondText]) assert.ok(transcript.includes(part));
   console.log('native multi-turn history verified');
+  reopen();
+  shortPages=true;
+  const complete=await adapter.hasNativeSession(session,signal);
+  shortPages=false;
+  omitEarlier=true;
+  const missing=await adapter.hasNativeSession(session,signal);
+  assert.equal(missing,false,'earlier assistant reply was removed');
+  await assert.rejects(adapter.start(command('blocked'),signal),/opencode_history_changed/);
+  assert.equal(posts,2);
+  assert.equal(requests.length,2);
+  omitEarlier=false;
+  assert.ok(complete && pages>=4,'reconstruct all turns from short native pages');
+  console.log('prior reply required even with an intact latest turn; paged history verified');
   await writeOutput('allow');
   await restart();
   console.log('approved write history verified after server restart');

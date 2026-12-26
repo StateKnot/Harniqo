@@ -257,18 +257,20 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     assert.equal(server.prompts.length,2);
     assert.notEqual(server.prompts[0]?.messageID,server.prompts[1]?.messageID);
     await stalled?.recover(healthy);
-    // Both sessions still exist and the user message is intact. Drop just the
-    // last reply and verify refusal before another prompt or tool is dispatched.
-    const finalReply=server.messages.pop()!;
-    assert.equal(finalReply.info.role,'assistant');
+    // Keep both user prompts. On the external target leave the latest turn
+    // intact and remove only the first reply, one native page further back.
+    const index=external?1:server.messages.length-1;
+    if(external) server.pageSize=2;
+    const removed=server.messages.splice(index,1)[0]!;
+    assert.equal(removed.info.role,'assistant');
     missingReply=true;
     await verifyRefusedContinuation(env,path,await send('继续上次任务',['native_resume']),()=>server.active);
     assert.equal(retirements,1);
     assert.equal(server.prompts.length,2);
     assert.equal(server.creates,1);
-    server.messages.push(finalReply);
+    server.messages.splice(index,0,removed);
     missingReply=false;
-    console.info(JSON.stringify({scope:'M4-03 missing reply',external,approval,prompts:server.prompts.length,retirements}));
+    console.info(JSON.stringify({scope:'M4-03 missing reply',external,approval,earlier:external,prompts:server.prompts.length,retirements}));
     const failures=approval?['model_authorization','file_boundary']
       :['native_authorization','model_mismatch',external?'external_read':'session_model'];
     for (const fault of failures) {

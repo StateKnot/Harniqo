@@ -142,33 +142,44 @@ export class OpenCodeAdapter {
     if (type!=='busy' && type!=='retry' && type!=='idle') throw Error('opencode_unknown_state');
     return type!=='idle';
   }
-  async #messages(signal:AbortSignal) {
-    const rows=list(await this.#server.call(this.#path('/message?limit=100'),signal));
+  // Read backwards so that polling an active command stops at its user
+  // message. Attachment checks walk the same stream all the way to the start.
+  async *#messages(signal:AbortSignal) {
     const seen=new Set<string>();
-    return rows.map(row=>{
-      const info=object(row.info),parts=list(row.parts);
-      if (typeof info.id!=='string' || seen.has(info.id) || info.sessionID!==this.#session
-        || (info.role!=='assistant' && info.role!=='user')
-        || parts.some(p=>p.messageID!==info.id || p.sessionID!==this.#session)) throw Error('opencode_message_mismatch');
-      seen.add(info.id);
-      return {info,parts};
-    });
+    for await (const page of this.#server.messagePages(this.#session,signal)) {
+      for (const row of page.reverse()) {
+        const info=object(row.info),parts=list(row.parts);
+        if (typeof info.id!=='string' || seen.has(info.id) || info.sessionID!==this.#session
+          || (info.role!=='assistant' && info.role!=='user')
+          || parts.some(p=>p.messageID!==info.id || p.sessionID!==this.#session)) throw Error('opencode_message_mismatch');
+        seen.add(info.id);
+        yield {info,parts};
+      }
+    }
   }
   async #matchesHistory(signal:AbortSignal,allowFresh:boolean) {
-    const prior=this.#db.prepare('SELECT * FROM turns WHERE accepted=1 OR outcome IS NULL ORDER BY rowid DESC LIMIT 1').get() as Turn|undefined;
-    const messages=await this.#messages(signal);
-    if (!prior) return allowFresh && messages.length===0;
-    if (!prior.accepted || !prior.outcome) return false;
-    const pos=messages.findLastIndex(m=>m.info.role==='user');
-    const user=messages[pos];
-    if (!user || user.info.id!==prior.message || hash(visible(user.parts))!==prior.prompt || user.info.agent!=='build') return false;
+    const previous=this.#db.prepare('SELECT rowid AS seq,* FROM turns WHERE rowid<? AND (accepted=1 OR outcome IS NULL) ORDER BY rowid DESC LIMIT 1');
+    const before=(seq:number)=>previous.get(seq) as (Turn & {seq:number})|undefined;
+    let prior=before(Number.MAX_SAFE_INTEGER);
+    if (!prior && !allowFresh) return false;
+    const replies:Message[]=[];
+    for await (const message of this.#messages(signal)) {
+      if (!prior?.accepted || !prior.outcome) return false;
+      if (message.info.role==='assistant') {replies.push(message);continue;}
+      if (!this.#matchesTurn(prior,message,replies.reverse())) return false;
+      replies.length=0;
+      prior=before(prior.seq);
+    }
+    return !prior && !replies.length;
+  }
+  #matchesTurn(prior:Turn,user:Message,replies:Message[]) {
+    if (user.info.id!==prior.message || hash(visible(user.parts))!==prior.prompt || user.info.agent!=='build') return false;
     const model=object(user.info.model);
     if (model.providerID!=='harniqo' || model.modelID!==this.model) return false;
-    const replies=messages.slice(pos+1);
     if (prior.reply_digest) return replyDigest(replies)===prior.reply_digest;
     // Pre-upgrade ledgers lack a digest. Check the stored reply and file grants
     // against native history before allowing an existing conversation to continue.
-    const result=JSON.parse(prior.outcome) as HermesRun;
+    const result=JSON.parse(prior.outcome!) as HermesRun;
     if (result.status!=='completed') return true;
     const last=replies.at(-1);
     return !!last && last.info.finish==='stop' && visible(last.parts)===result.output
@@ -222,15 +233,18 @@ export class OpenCodeAdapter {
     return {nativeRunId:id,replayed:false};
   }
   async #history(turn:Turn,signal:AbortSignal) {
-    const messages=await this.#messages(signal);
-    const pos=messages.findLastIndex(m=>m.info.role==='user');
-    const user=messages[pos];
+    const replies:Message[]=[];
+    let user:Message|undefined;
+    for await (const message of this.#messages(signal)) {
+      if (message.info.role==='user') {user=message;break;}
+      replies.push(message);
+    }
     if (!user || user.info.id!==turn.message) return;
     const model=object(user.info.model);
     if (model.providerID!=='harniqo' || model.modelID!==this.model) throw new NativeFault('model_mismatch','opencode_input_mismatch');
     if (hash(visible(user.parts))!==turn.prompt
       || user.info.agent!=='build') throw Error('opencode_input_mismatch');
-    const replies=messages.slice(pos+1);
+    replies.reverse();
     if (replies.some(m=>m.info.role!=='assistant' || m.info.parentID!==turn.message || m.info.summary)) {
       throw Error('opencode_parent_mismatch');
     }

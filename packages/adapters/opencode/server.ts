@@ -55,7 +55,7 @@ export class OpenCodeServer {
     const url=new URL(path,this.#origin);
     if (url.origin!==this.#origin) throw Error('opencode_invalid_origin');
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
-    return new Promise<{status:number;data:unknown}>((resolve,reject)=>{
+    return new Promise<{status:number;data:unknown;cursor?:string|string[]|undefined}>((resolve,reject)=>{
       const fail=()=>reject(Error('opencode_unavailable'));
       const req=request(url,{method:body?'POST':'GET',agent:false,signal:deadline,maxHeaderSize:16384,
         headers:{Accept:'application/json',...(auth?{Authorization:auth}:{}),
@@ -78,7 +78,7 @@ export class OpenCodeServer {
         res.once('end',()=>{
           try {
             const raw=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
-            resolve({status,data:JSON.parse(raw)});
+            resolve({status,data:JSON.parse(raw),cursor:res.headers['x-next-cursor']});
           } catch { reject(Error('opencode_invalid_response')); }
         });
       });
@@ -87,12 +87,39 @@ export class OpenCodeServer {
     });
   }
 
-  async call(path:string,signal:AbortSignal,body?:Json,expected=200) {
-    const {status,data}=await this.#request(path,signal,body);
+  async #checked(path:string,signal:AbortSignal,body?:Json,expected=200) {
+    const response=await this.#request(path,signal,body);
+    const {status}=response;
     if (status===401 || status===403) throw new NativeFault('native_authorization','opencode_auth_rejected');
     if (status===404) throw Error('opencode_not_found');
     if (status!==expected) throw Error('opencode_unexpected_status');
-    return data;
+    return response;
+  }
+
+  async call(path:string,signal:AbortSignal,body?:Json,expected=200) {
+    return (await this.#checked(path,signal,body,expected)).data;
+  }
+
+  // Pages arrive newest first, with each page in chronological order. Only
+  // send the opaque cursor to this exact Session, never follow a Link URL.
+  async *messagePages(session:string,signal:AbortSignal) {
+    if (!sessionId.test(session)) throw Error('opencode_invalid_session');
+    const path='/session/'+session+'/message?limit=100';
+    const seen=new Set<string>();
+    let suffix='';
+    for (;;) {
+      const {data,cursor}=await this.#checked(path+suffix,signal);
+      const page=list(data);
+      if (page.length>100 || (!page.length && (suffix || cursor!==undefined))) throw Error('opencode_invalid_page');
+      if (cursor!==undefined) {
+        if (typeof cursor!=='string' || !/^[A-Za-z0-9_+=/-]{1,1024}$/u.test(cursor) || seen.has(cursor))
+          throw Error('opencode_invalid_page');
+        seen.add(cursor);
+        suffix='&before='+encodeURIComponent(cursor);
+      }
+      yield page;
+      if (cursor===undefined) return;
+    }
   }
 
   async ready(signal:AbortSignal) {
