@@ -1,0 +1,54 @@
+{
+  "task": "M4-05",
+  "criteria": [
+    "PR-01",
+    "AC-03"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "7aabfcef020a8cc2bc1617c010e1737e52c569cf",
+  "scope": "任务详情按历史配置修订显示提交时的模型、记忆、技能、MCP 和工具审批策略",
+  "result": "PASS",
+  "environment": "macOS arm64，Node 24.22.1，临时 PostgreSQL 17.11，HTTPS 工作台、测试身份、受控 OAuth 与执行回执。隔离 Electron 渲染测试使用模拟桌面接口。",
+  "migration": "133-run-configuration-summary.sql",
+  "observation": {
+    "scope": "M4-05 prior configuration",
+    "snapshotUnchanged": true,
+    "publicSummaryChecked": true,
+    "deniedSummaryReads": 3,
+    "replyUnchanged": true,
+    "changedMcp": true,
+    "previousModelDenied": true
+  },
+  "checks": [
+    "工作台集成 2 项通过。部署发布新模型和 MCP 工具前后，以及撤销个人授权与安装后，原任务仍按其修订、摘要取得原模型和策略。新任务返回新发布的配置。两种响应逐字段核对，未返回凭据、端点或技能正文。",
+    "同一 harniqo_control 连接按授权身份读取成功。更换指定 Run、用户或组织时，三次读取均得到空值。",
+    "桌面 61 项通过。能回读历史任务，拒绝夹带凭据引用、无工具策略的技能和不合法的模型、记忆配置，兼容只提供摘要的服务。Electron 展开历史配置，切换回无明细的当前任务时不残留旧值。",
+    "630 个契约样例通过，OpenAPI 重新生成。控制面、桌面主进程、渲染进程、测试与契约类型检查通过。"
+  ],
+  "initial_failures": [
+    "新增桌面用例先复现丢弃历史明细。首次集成在新契约写入前启动，读取详情返回 500。契约更新后同一测试及新增权限测试通过。",
+    "修正 TypeScript 返回类型和界面用例定位的折叠栏。沙箱内回环授权测试失败，允许本机回环后通过。"
+  ],
+  "private_log_sha256": {
+    "m405-summary-contract.json": "e6abd6086265b521841264e7b00a6fb95b9de4d090e6acb7d57afe33a23574a7",
+    "m405-summary-contract.log": "3e1e4dd11e099c1466e83b48e0c30fef528d4455f1c07860946ff2054ccf13df",
+    "m405-summary-desktop-b.log": "765fdc50b922ef823bd4005c65ea800e6e0960c02cb256843bc5d1be761b16e6",
+    "m405-summary-desktop.log": "9d473c9a6eebac25ede94b4112c7e656c354bdef953fb11d77cc4214bf70e960",
+    "m405-summary-final-types.log": "dc237511eb806ac7c3065510e90169b4185ce9cb1d356c3a52f02f1f1c544bbb",
+    "m405-summary-green-b.log": "4be99711940bef72c5e6b66bd563a970b252fb70ae7c5a1749b588592b26fd3f",
+    "m405-summary-green.log": "6d9dee0e82d4e9bff3154414fa002ec84e444a1c6038a626b7a41458ee4b432c",
+    "m405-summary-red.log": "0a3cbc03a542c17ccc65b69ea5ed3a955b6a63643b9f9a5d53fd3abd88e46a7d",
+    "m405-summary-route-b.log": "2cdd2add298063c478e11f27db057d1a2f6207072dfae0ecfc3eeba6e65089a4",
+    "m405-summary-route.log": "df73455b994c39afb662c2e58b9d19dac260345cae73a1386266656007ac7a50",
+    "m405-summary-scope.log": "c34d353198abf393f8e381d9df08dedb4758ea425c7364c4fb7e5166d9b2e496",
+    "m405-summary-ui-a.log": "a0463e7d348f850ad4e97347f5145d65c46b18f9f089b3135039e446c5d14687",
+    "m405-summary-ui-b.log": "0d4c474519271be5a039913db15b3b2e29e321d29a2f7a866b457e43d509d0cc",
+    "m405-summary-ui-c.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  },
+  "limits": [
+    "仅显示提交时的发布设置，不能证明实际执行模型或当前工具授权。旧版未提供明细时不补用当前配置。",
+    "指定服务器局域网和转发 SSH 超时，未升级常驻数据库、服务或安装版。指定环境、真实目标模型、OpenBao、VM 和三端安装版继续待验。"
+  ]
+}
