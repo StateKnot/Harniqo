@@ -846,7 +846,12 @@ async function longHistory() {
   }));
   const reads: number[] = [];
   let live = 0, revoked = false, lost = false, failPage = -1;
-  let recoveredReads = 0, submissions = 0;
+  let recoveredReads = 0, submissions = 0, drift = false, expired = false;
+  const removed = new Set<string>();
+  function removeHistory(index:number) {
+    removed.add(runs[index]!.id);
+    runs[index] = {...runs[index]!,promptPreview:'〔运行历史已清理〕'};
+  }
   const attachment = {id:crypto.randomUUID(),runId:runs[1]!.id,snapshotId:crypto.randomUUID(),
     sha256:'e'.repeat(64),name:'历史附件.txt',sizeBytes:32,mediaType:'text/plain'};
   let inputsRead=0, denyDownload=false, delayHistory=false;
@@ -864,6 +869,14 @@ async function longHistory() {
       reads.push(start);
       if (revoked) return denied;
       if (delayHistory) await new Promise<void>(resolve=>{releasePage=resolve;});
+      if (expired && cursor) {
+        expired = false;
+        return {ok:false,error:'cursor_expired'};
+      }
+      if (drift && !cursor) {
+        drift = false;
+        return {ok:true,runs:runs.slice(1,21),nextCursor:'21'};
+      }
       if (start === failPage) {
         failPage = -1;
         return {ok:false,error:'business_unavailable'};
@@ -877,6 +890,8 @@ async function longHistory() {
     startHarnessRun: async () => { submissions++; return denied; },
     followHarnessRun: async (id, reader) => {
       const item = runs.find(run => run.id === id)!;
+      if (removed.has(item.id)) return {ok:true,run:{...item,deploymentId,historyRemoved:true,
+        prompt:item.promptPreview,message:'原指令和回复已清理，执行状态与用量记录保留。'}};
       if (item.state === 'running' && live++) {
         liveReader = reader;
         return new Promise(() => {});
@@ -979,6 +994,45 @@ async function longHistory() {
   if (reads.slice(-4).join() !== '80,80,60,60') throw Error('retry changed cursors ' + reads.join());
   click('回到最新');
   await until('latest restored with selection preserved', () => !!row(0) && textIncludes('历史回复'));
+  failPage = 20;
+  click('较早记录');
+  await until('failed page waits for connection',()=>textIncludes('重试加载'));
+  window.dispatchEvent(new Event('online'));
+  await until('reconnect retries the same page',()=>!!row(20) && reads.slice(-2).join()==='20,20');
+  for (const start of [40,60]) {
+    click('较早记录');
+    await until('evict first page '+start,()=>!!row(start));
+  }
+  row(60)!.click();
+  const detailIncludes = (value:string) => !!root.querySelector('.workbench-run')?.textContent?.includes(value);
+  await until('deep detail',()=>detailIncludes('历史指令-60') && detailIncludes('历史回复'));
+  // Refreshing an older page must also invalidate a previously selected reply.
+  for (const start of [80,100,120]) {
+    click('较早记录');
+    await until('evict selected row '+start,()=>!!row(start));
+  }
+  removeHistory(60);
+  click('较新记录');
+  await until('returning page refreshes selected detail',()=>!!row(60) && detailIncludes('原指令和回复已清理')
+    && !detailIncludes('历史回复'));
+  row(61)!.click();
+  await until('next deep detail',()=>detailIncludes('历史指令-61') && detailIncludes('历史回复'));
+  for (const start of [40,20]) {
+    click('较新记录');
+    await until('return to page '+start,()=>!!row(start));
+  }
+  removeHistory(61);
+  drift = true;
+  click('较新记录');
+  await until('overlapping pages resync and check evicted detail',()=>!!row(0)
+    && textIncludes('已重新加载最新记录') && detailIncludes('原指令和回复已清理')
+    && !textIncludes('历史指令-61') && !detailIncludes('历史回复'));
+  if (reads.slice(-2).join()!=='0,0' || live!==2) throw Error('drift restarted the live reader or lost the first page');
+  const beforeExpiry = list();
+  expired = true;
+  click('较早记录');
+  await until('expired cursor resets to newest page',()=>list()!==beforeExpiry && !!row(0)
+    && reads.slice(-2).join()==='20,0' && detailIncludes('原指令和回复已清理'));
   click('查看当前运行');
   await until('live detail restored', () => row(0)?.getAttribute('aria-pressed') === 'true' && !textIncludes('历史回复'));
   failPage = 20;
@@ -1019,6 +1073,15 @@ async function longHistory() {
   click('刷新历史');
   await until('refresh after successful recovery', () => list() !== previousList && !!row(0) && enabled('下发指令'));
   if (recoveredReads !== 1 || live !== 2 || submissions) throw Error('unexpected reader restart or submission');
+  failPage = 0;
+  click('刷新历史');
+  await until('offline refresh retains the last known reply',()=>textIncludes('暂时无法访问业务接口')
+    && detailIncludes('历史回复') && !enabled('下发指令'));
+  removeHistory(0);
+  window.dispatchEvent(new Event('online'));
+  await until('remote cleanup replaces tracked detail',()=>!!row(0) && detailIncludes('原指令和回复已清理')
+    && !textIncludes('历史指令-0') && !detailIncludes('历史回复') && enabled('下发指令'));
+  if (input.value!==draft || submissions) throw Error('history recovery changed or submitted the draft');
   revoked = true;
   last();
   await until('revocation clears history and detail', () => textIncludes('当前账号无权') && !row(0) && !root.querySelector('.workbench-run'));

@@ -267,6 +267,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
   const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [resyncedSession, setResyncedSession] = useState<string>();
   const historyGeneration = useRef(0);
   const [selection, setSelection] = useState<RunSelection>();
   const [trackedRun, setTrackedRun] = useState<RunSelection>();
@@ -401,7 +402,32 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
 
   // Compare each new page once with the latest stream state. A stalled
   // reader can miss a question or approval as well as the final reply.
+  // A terminal reader no longer receives events. Replace its selection to hide
+  // stale content immediately and read the authoritative snapshot. A preview
+  // (even the retention placeholder) cannot establish deletion by itself.
+  function reconcileDetails(items: HarnessRunHistoryItem[], first = false) {
+    function update(previous: RunSelection | undefined) {
+      if (!previous) return;
+      const latest = items.find(item => item.id === previous.id && item.sessionId === previous.sessionId);
+      if (latest) {
+        if (isTerminal(latest.state) && (latest.promptPreview !== previous.promptPreview
+          || latest.promptPreview === '〔运行历史已清理〕')) return {...latest};
+      } else if (first) {
+        const observed = previous.id === active.detail?.run?.id ? active.detail.run :
+          previous.id === run?.id ? run : undefined;
+        if (isTerminal(observed?.state ?? previous.state)) {
+          const {submitted: _, ...item} = previous;
+          return {...item, promptPreview:'正在刷新历史…'};
+        }
+      }
+      return previous;
+    }
+    setSelection(update);
+    setTrackedRun(update);
+  }
+
   const reconcileHistory = useEffectEvent((runs: HarnessRunHistoryItem[]) => {
+    reconcileDetails(runs, true);
     const outstanding = runs.find(item => !isTerminal(item.state));
     if (outstanding && outstanding.id !== trackedRun?.id) {
       setTrackedRun(outstanding);
@@ -550,7 +576,14 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     }
   }
 
+  useEffect(() => {
+    if (history.status !== 'error' || history.error !== 'business_unavailable') return;
+    window.addEventListener('online', refreshHistory);
+    return () => window.removeEventListener('online', refreshHistory);
+  }, [history]);
+
   function refreshHistory() {
+    setResyncedSession(undefined);
     setHistory({ status: 'loading' });
     setHistoryAttempt(attempt => attempt + 1);
   }
@@ -923,10 +956,17 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </div>
           {history.status === 'loading' && <p role="status">正在读取运行历史…</p>}
           {history.status === 'error' && <p className="probe-error" role="alert">{errorMessage(history.error)}</p>}
+          {history.status === 'loaded' && resyncedSession === deployment.sessionId &&
+            <p role="status">运行历史已变化，已重新加载最新记录。</p>}
           {history.status === 'loaded' && (history.runs.length > 0 ?
             <RunHistory sessionId={deployment.sessionId} key={deployment.sessionId + '/' + historyAttempt} deploymentId={deployment.id} first={history}
               selected={selection?.id} active={active.detail?.run} labels={statusLabels} onSelect={setSelection}
-              onReset={refreshHistory} onDenied={historyError} errorMessage={errorMessage} />
+              onPage={items => { setResyncedSession(undefined); reconcileDetails(items); }}
+              onReset={expired => {
+                refreshHistory();
+                if (expired) setResyncedSession(deployment.sessionId);
+                if (document.activeElement?.closest('.workbench-history')) goTo('history-title');
+              }} onDenied={historyError} errorMessage={errorMessage} />
             : <p>此页没有运行记录。</p>)}
         </section>
         {selection && <section className="workbench-run" aria-labelledby="run-title"

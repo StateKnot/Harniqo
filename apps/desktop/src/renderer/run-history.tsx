@@ -16,14 +16,15 @@ type Props = {
   active: HarnessRun | undefined;
   labels: Record<HarnessRun['state'], string>;
   onSelect: (item: HarnessRunHistoryItem) => void;
-  onReset: () => void;
+  onPage: (runs: HarnessRunHistoryItem[]) => void;
+  onReset: (expired: boolean) => void;
   onDenied: (error: string) => void;
   errorMessage: (error: string) => string;
 };
 
 // Keep a moving window of three pages. Earlier positions are opaque
 // cursors, so scrolling back through evicted pages rechecks server authority.
-export function RunHistory({ deploymentId, sessionId, first, selected, active, labels, onSelect, onReset, onDenied, errorMessage }: Props) {
+export function RunHistory({ deploymentId, sessionId, first, selected, active, labels, onSelect, onPage, onReset, onDenied, errorMessage }: Props) {
   const [pages, setPages] = useState<Page[]>(() => [{...first, cursor: null}]);
   const previous = useRef<(string | null)[]>([]);
   const list = useRef<HTMLUListElement>(null);
@@ -61,6 +62,13 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     }
   });
 
+  useLayoutEffect(() => {
+    if (issue?.error !== 'business_unavailable') return;
+    const resume = () => void load(issue.direction, issue.navigation);
+    window.addEventListener('online', resume);
+    return () => window.removeEventListener('online', resume);
+  }, [issue]);
+
   async function load(direction: Direction, navigation: Navigation = 'scroll') {
     const jump = navigation !== 'scroll';
     const focus = navigation === 'keyboard';
@@ -78,6 +86,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     setBusy(false);
     if (!result.ok) {
       if (['sign_in_required','deployment_changed','access_denied','history_not_found'].includes(result.error)) onDenied(result.error);
+      else if (result.error === 'cursor_expired') onReset(true);
       else setIssue({direction, navigation, error:result.error});
       return;
     }
@@ -89,7 +98,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     if (!page.runs.length || page.runs.some(item => ids.has(item.id))
       || (!older && page.nextCursor !== pages[0]!.cursor)
       || (older && page.nextCursor && (pages.some(p => p.cursor === page.nextCursor) || previous.current.includes(page.nextCursor)))) {
-      setIssue({direction, navigation, error:'cursor_expired'});
+      onReset(true);
       return;
     }
     const updated = older ? [...pages, page] : [page, ...pages];
@@ -110,6 +119,7 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     reposition.current = Math.max(0, top);
     setViewport({top:reposition.current, height:node.clientHeight});
     setPages(updated);
+    onPage(page.runs);
   }
 
   function move(index: number) {
@@ -157,12 +167,12 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
     {busy && <p role="status">正在读取更多记录…</p>}
     {issue && <p className="probe-error" role="alert">{errorMessage(issue.error)}</p>}
     <div className="workbench-history-pages">
-      {issue && issue.error !== 'cursor_expired' &&
+      {issue &&
         <button type="button" onClick={() => void load(issue.direction, issue.navigation)}>重试加载</button>}
       {!issue && previous.current.length > 0 &&
         <button type="button" disabled={busy} onClick={() => void load('newer', 'button')}>较新记录</button>}
       {!issue && next && <button type="button" disabled={busy} onClick={() => void load('older', 'button')}>较早记录</button>}
-      {(issue || viewport.top > 0 || previous.current.length > 0) && <button type="button" onClick={onReset}>回到最新</button>}
+      {(issue || viewport.top > 0 || previous.current.length > 0) && <button type="button" onClick={() => onReset(false)}>回到最新</button>}
     </div>
   </>;
 }
