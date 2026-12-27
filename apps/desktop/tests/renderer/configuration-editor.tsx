@@ -1816,7 +1816,14 @@ async function recoverLostRerun() {
   const run={id:crypto.randomUUID(),deploymentId,revision:4,state:'failed' as const,recovery:{canRerun:true}};
   const nextRunId=crypto.randomUUID();
   const calls:string[]=[];
+  let reads=0;
   const extra:Partial<DesktopInterface>={
+    readHarnessRunUsage:async id=>{
+      if(id!==run.id) throw Error('wrong run for rerun usage');
+      if(++reads===2) return {ok:false,error:'business_unavailable'};
+      return {ok:true,records:[],nextCursor:null,gateway:{maxRequests:3,authorizedRequests:3,
+        confirmedResponses:reads===1 ? 1 : 3,maxOutputTokens:12,reservedOutputTokens:9,maxRequestTokens:4}};
+    },
     rerunHarnessRun:async(id,revision,key)=>{
       calls.push(key);
       return {ok:false,error:'business_unavailable'};
@@ -1830,7 +1837,19 @@ async function recoverLostRerun() {
   tree.render(<RunRecoveryPanel run={run} offline={false} message={e=>e} accepted={()=>{calls.push('unexpected receipt');}}/>);
   await until('explicit repeat available',()=>textIncludes('再次执行'));
   click('再次执行');
-  await until('repeat confirmation',()=>textIncludes('确认再次执行'));
+  await until('repeat confirmation',()=>enabled('确认再次执行'));
+  if (!textIncludes('原任务有 2 次模型请求尚未确认响应') || !textIncludes('仍可能产生费用'))
+    throw Error('missing pending provider warning before rerun');
+  click('返回');
+  await until('back to source',()=>enabled('再次执行'));
+  click('再次执行');
+  await until('unavailable usage stays unknown',()=>enabled('确认再次执行') && textIncludes('无法核对原任务的模型响应'));
+  click('返回');
+  await until('back after unavailable usage',()=>enabled('再次执行'));
+  click('再次执行');
+  await until('fresh provider receipt',()=>enabled('确认再次执行') && reads===3);
+  if (calls.length || textIncludes('尚未确认响应') || textIncludes('无法核对原任务的模型响应'))
+    throw Error('stale provider warning or unsolicited rerun');
   const confirm=Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认再次执行')!;
   confirm.click();
   confirm.click();
@@ -2336,7 +2355,7 @@ async function taskCenter() {
   choose('报表任务');
   await until('detail available after regrant',()=>textIncludes('模型请求受到限流'));
   click('再次执行');
-  await until('warn about external effects',()=>textIncludes('可能重复写入'));
+  await until('warn about external effects',()=>enabled('确认再次执行') && textIncludes('可能重复写入') && textIncludes('无受管网关记录'));
   if (attempts.length) throw Error('unconfirmed rerun');
   click('确认再次执行');
   await until('ambiguous receipt',()=>textIncludes('提交回执未确认') && textIncludes('重新确认原请求'));

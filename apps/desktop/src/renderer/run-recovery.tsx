@@ -22,6 +22,43 @@ type Props = {
   accepted:(runId:string,acceptedAt:string)=>void;
 };
 
+function RerunConfirmation({id, sending, uncertain, execute, back}:{
+  id:string; sending:boolean; uncertain:boolean; execute:()=>void; back:()=>void;
+}) {
+  const [notice,setNotice]=useState<string>();
+  useEffect(()=>{
+    // Reconcile a lost command receipt with its original key. It is not a new
+    // decision to start another run, so don't gate it on a usage lookup.
+    if (uncertain) return;
+    let current=true;
+    const unavailable='无法核对原任务的模型响应，可能仍有未结费用。请先查看本次用量。';
+    void window.harniqo.readHarnessRunUsage(id).then(result=>{
+      if (!current) return;
+      if (!result.ok) {
+        setNotice(unavailable);
+        return;
+      }
+      if (!result.gateway) {
+        setNotice('原任务无受管网关记录，无法确认模型请求是否全部返回。');
+        return;
+      }
+      const count=result.gateway.authorizedRequests-result.gateway.confirmedResponses;
+      setNotice(count>0 ? `原任务有 ${count} 次模型请求尚未确认响应，仍可能产生费用。建议先核对原任务用量。` : '');
+    }).catch(()=>{
+      if (current) setNotice(unavailable);
+    });
+    return ()=>{ current=false; };
+  },[id,uncertain]);
+  const loading=!uncertain && notice===undefined;
+  return <>
+    {loading && <p role="status">正在核对原任务的模型响应…</p>}
+    {!uncertain && notice && <p role="alert">{notice}</p>}
+    <p>将以原指令、配置和文件快照在当前会话创建新运行，启动新的执行尝试（Attempt）。可能重复写入或外部操作，并产生新费用。旧审批不会沿用。</p>
+    <button type="button" disabled={sending || loading} onClick={execute}>{uncertain ? '重新确认原请求' : '确认再次执行'}</button>
+    {!uncertain && <button type="button" disabled={sending} onClick={back}>返回</button>}
+  </>;
+}
+
 export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
   const [info,setInfo]=useState(run.recovery);
   const [error,setError]=useState('');
@@ -105,11 +142,9 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
             ? '请等待连接恢复或刷新诊断，暂勿另行下发。'
             : '尚未查到新运行。重新确认将沿用原请求编号。'}</p>}
           {!offline && !sending && !checking && <button type="button" onClick={()=>setRefresh(n=>n+1)}>刷新诊断</button>}
-          {info?.canRerun && run.revision && !offline && !error && !checking && (confirming ? <>
-            <p>将以原指令、配置和文件快照在当前会话创建新运行，启动新的执行尝试（Attempt）。可能重复写入或外部操作，并产生新费用。旧审批不会沿用。</p>
-            <button type="button" disabled={sending} onClick={()=>void execute()}>{uncertain ? '重新确认原请求' : '确认再次执行'}</button>
-            {!uncertain && <button type="button" disabled={sending} onClick={()=>setPending(undefined)}>返回</button>}
-          </> : <button type="button" onClick={()=>setPending('confirm')}>再次执行</button>)}
+          {info?.canRerun && run.revision && !offline && !error && !checking && (confirming ?
+            <RerunConfirmation id={run.id} sending={sending} uncertain={!!uncertain} execute={()=>void execute()} back={()=>setPending(undefined)}/>
+          : <button type="button" onClick={()=>setPending('confirm')}>再次执行</button>)}
           {!uncertain && !info?.canRerun && !offline && !error && !checking && <p>此记录当前无法直接重跑。请核对最新会话、部署和提交权限，或创建分支。</p>}
         </>}
     </>}

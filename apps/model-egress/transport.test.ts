@@ -383,7 +383,7 @@ const guestToken = 'fixture-execution-token';
 const guestBody = Buffer.from('{"model":"fixed","messages":[]}');
 
 function guestRequest(path: string, headers: Record<string, string | string[]> = {}, body = guestBody) {
-  return new Promise<{ status: number | undefined; body: Buffer }>((resolve, reject) => {
+  return new Promise<{ status: number | undefined; body: Buffer; retryAfter: string | undefined }>((resolve, reject) => {
     const request = httpsRequest({
       hostname: '127.0.0.1', port: guestPort, servername: 'localhost', ca, agent: false,
       method: 'POST', path, headers: { 'content-type': 'application/json', ...headers },
@@ -391,7 +391,7 @@ function guestRequest(path: string, headers: Record<string, string | string[]> =
       const chunks: Buffer[] = [];
       response.on('data', chunk => chunks.push(Buffer.from(chunk)));
       response.on('error', reject);
-      response.once('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+      response.once('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks), retryAfter: response.headers['retry-after'] }));
     });
     request.setTimeout(4000, () => request.destroy(new Error('guest test timed out')));
     request.on('error', reject);
@@ -479,6 +479,28 @@ test('chat caps reach the TLS upstream and denied requests never produce a trans
   assert.equal((await invoke({})).status,403);
   assert.equal(seen.length-start,4);
   assert.deepEqual(received,[200,200,200,429]);
+});
+
+test('guest keeps provider backoff and never confirms or repeats an unanswered model request', async t => {
+  const start = seen.length;
+  const authorized: string[] = [];
+  const received: [string, number | null][] = [];
+  const ingress = await guestIngress(async ({path,credential}) => credential !== guestToken ? null : {
+    routeId: 'fixture', expiresAtMs: Date.now() + 5000, revoked: new AbortController().signal,
+    confirmCurrent: async () => { authorized.push(path); return true; },
+    responseReceived: async status => { received.push([path, status]); },
+  });
+  t.after(() => ingress.close());
+  const headers = { authorization:'Bearer ' + guestToken };
+  const limited = await guestRequest('/error', headers);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.retryAfter, '3');
+  assert.equal((await guestRequest('/idle', headers)).status, 502);
+  assert.equal((await guestRequest('/ok', headers)).status, 200);
+  await ingress.close();
+  assert.deepEqual(authorized, ['/error','/idle','/ok']);
+  assert.deepEqual(seen.slice(start).map(r => r.path), authorized);
+  assert.deepEqual(received, [['/error',429],['/ok',200]]);
 });
 
 test('guest ingress fails closed on expired permits and current authority failures', async t => {
