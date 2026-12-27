@@ -1,0 +1,89 @@
+{
+  "task": "M6-03",
+  "related": [
+    "M8-03",
+    "AC-13"
+  ],
+  "scheduler_source": "6963da661bd28da34d4a50d89c2fabaf50c21c20",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "related_status": {
+    "M8-03": "TODO"
+  },
+  "environment": "macOS arm64，Node 24.22.1，临时 PostgreSQL 17.11，HTTPS 控制面、Runner 协议、独立评分入口。仅在本机运行，无真实模型或执行 VM。",
+  "before": "原调度器只考察一个队首任务，取得行锁后遇到实验事务锁就返回空。独立数据库连接持有甲组织三个实验的锁时，乙组织还有可运行的试验却拿不到任务。跨组织额度用例首次还因缺少 Hermes 会话和版本绑定被拒绝，补齐受控环境配置后重跑。",
+  "change": "迁移 135 保留组织、项目和实验的轮转顺序，先按实验跳过忙碌的锁，获得锁后重新确认控制命令、并发和候选额度。只锁定选中的任务行。",
+  "remaining": [
+    "指定服务器局域网与转发 SSH 超时，未更新服务器。部署前核对同源版本和恢复点，按升级流程迁移至 135。",
+    "此处仅验证调度、预留、回收和评分路径。未在真实负载下验证 10 个组织、8 个 VM 槽、排空曲线、告警或账单。未执行完整的 180 项真实模型实验，未获发行批准。"
+  ],
+  "source": "18b0b75385cdbecf9606ac0c52723313d38dcfa5",
+  "checks": [
+    "两个数据库连接、两个组织、三个项目、四个实验。甲的三个实验被锁，乙依次获得八份不同的领取凭证，第九次无任务。解锁后甲先派发，独立核对原有八次轮转。",
+    "共享额度为 2，保留 1 个交互名额。甲通过数据库准备一份未派发试验并走实际预算预留。乙通过 HTTPS 提交交互指令，按现有测试将受理的 Run 关联冻结 Trial，使用受控原生结果和独立评分 Runner 授权及本机评分程序验证结果。没有再次启动模型。",
+    "甲的下一项在预留期间无法领取，释放后领取到原计划第 2 项，再次轮询没有重复领取。未提交的观察事务用于防止后台进程抢先派发。",
+    "独立 PostgreSQL 17.11、工作台路由与 Runner 集成回归、控制面类型及源码清单检查通过。180 项矩阵为分母与取消路径回归。"
+  ],
+  "controlled_results": [
+    {
+      "scope": "M8-03 provider isolation",
+      "organizations": 2,
+      "batchHeld": 1,
+      "interactive": 1,
+      "verificationCompleted": true,
+      "freeSlots": [
+        1,
+        0,
+        1,
+        2
+      ],
+      "resumedOrdinal": 2,
+      "duplicateClaims": 0
+    },
+    {
+      "scope": "Harbor Runner result",
+      "outputVerified": true,
+      "receipt": "ATIF-v1.8"
+    },
+    {
+      "scope": "M6-03 contention",
+      "busyExperiments": 3,
+      "otherClaims": 8,
+      "overflow": false,
+      "resumedFirst": true,
+      "organizations": 2,
+      "projects": 3,
+      "rotation": 8
+    },
+    {
+      "scope": "controlled trial capacity",
+      "organizations": 2,
+      "projects": 3,
+      "plans": 4,
+      "fairTurns": 8,
+      "sharedEndpoints": 2,
+      "heldUntilFinalized": true
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "private_report_sha256": {
+    "m803-contended-red.log": "f70fff1c33952048c11fa9c5a0338e4433f1cfae2af511227dcaf35bff03a183",
+    "m803-contended.log": "1716ae4fba649d655eaecf4818279ff796fcb786a2a3fcb67a20d065ce18c205",
+    "m803-lock-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-pool-progress.log": "331479bb0e9f1e73cbfa5ebab3831a1ebf42d26e0b6a9a78619930e9a5066417",
+    "m803-pool-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-pool-bound.log": "1fbfa4cd436ad0643e0fb119890b986f81f87c00eed8811d49c64b7ad1f8b34e",
+    "m803-pool-bound-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-pool-resume.log": "ec361da396c126c260d8572245e5c89f242a179aa4a1a095a981436facb1da6d",
+    "m803-pool-resume-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-fair-source.log": "c2fb43f04c3ceaae6e3331a8932da21e8f936f143e191961db7e714fdf98f10d"
+  }
+}
