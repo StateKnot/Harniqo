@@ -3418,6 +3418,8 @@ async function configureDatasets() {
   const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false,holdPreview=false;
+  const saveRequests:string[]=[],saveReads:string[]=[];
+  let recoveringSave=false;
   let releasePreview:(()=>void)|undefined;
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
@@ -3477,6 +3479,13 @@ async function configureDatasets() {
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='read' && recoveringSave) {
+        saveReads.push([action.projectId,action.id,action.sha256].join('/'));
+        if(saveReads.length===1) return {ok:false,error:'business_unavailable'};
+        if(saveReads.length===3) return {ok:false,error:'experiment_changed'};
+        recoveringSave=false;
+        return {ok:true,experiment:action.id===replay.draft.experiment_id?{...experiment,manifest:replay}:experiment};
+      }
       if(action.action==='read') {
         experimentReads.push(action.id);
         if(historyReply==='offline') return {ok:false,error:'business_unavailable'};
@@ -3492,7 +3501,11 @@ async function configureDatasets() {
         if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
         return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
       }
-      if(action.action==='confirm'&&action.sha256===replay.sha256) return {ok:true,experiment:{...experiment,manifest:replay}};
+      if(action.action==='confirm'&&action.sha256===replay.sha256) {
+        saveRequests.push(action.sha256);
+        recoveringSave=true;
+        return {ok:false,error:'invalid_workbench_response'};
+      }
       if(action.action==='progress'&&action.id===replay.draft.experiment_id) return {ok:true,progress:executionFixture(replay,'planned',0)};
       if(action.action==='reference') {
         if(action.id!==earlier.draft.experiment_id||action.sha256!==earlier.sha256||
@@ -3634,7 +3647,9 @@ async function configureDatasets() {
       if(action.action==='confirm') {
         if(action.sha256!==experiment.manifest.sha256) throw Error('wrong manifest digest');
         confirmed=true;
-        return {ok:true,experiment};
+        saveRequests.push(action.sha256);
+        recoveringSave=true;
+        throw Error('lost IPC reply after commit');
       }
       if(action.action==='list') return {ok:true,page:{items:[{id:experiment.manifest.draft.experiment_id,
         created_at:experiment.created_at,dataset_id:runtimeId,sha256:experiment.manifest.sha256,
@@ -3816,7 +3831,13 @@ async function configureDatasets() {
   click('预检实验');
   await until('fresh matrix',()=>textIncludes('确认保存实验'));
   click('确认保存实验');
+  await until('lost experiment receipt offers a read-only check',()=>enabled('核对保存结果'));
+  if(enabled('确认保存实验') || controlPosts.length) throw Error('unconfirmed save permits a second submission');
+  window.dispatchEvent(new Event('online'));
   await until('experiment receipt',()=>confirmed && textIncludes('已保存实验清单') && !textIncludes('确认保存实验'));
+  const saveIdentity=(m:typeof experiment.manifest)=>[projectId,m.draft.experiment_id,m.sha256].join('/');
+  if(saveReads.join()!==[saveIdentity(experiment.manifest),saveIdentity(experiment.manifest)].join()||
+    saveRequests.join()!==experiment.manifest.sha256||controlPosts.length) throw Error('reconnect repeated or changed save');
   await until('start available',()=>textIncludes('启动实验'));
   click('启动实验');
   await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
@@ -4109,10 +4130,17 @@ async function configureDatasets() {
   incompatible=false;
   click('预检固定版本重跑');
   await until('frozen rerun preview',()=>textIncludes('重跑来源 · '+experiment.manifest.draft.experiment_id));
+  const beforeReplay=controlPosts.length;
   click('确认保存重跑实验');
+  await until('mismatched replay never replaces source',()=>textIncludes('保存结果与预检清单不一致')&&
+    textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id)&&enabled('核对保存结果'));
+  click('核对保存结果');
   await until('new run remains planned',()=>textIncludes('已保存实验清单 · '+replay.draft.experiment_id)&&textIncludes('未启动'));
   click('查看项目实验');
   await until('listed experiment',()=>textIncludes('可执行 120/180'));
+  if(saveReads.slice(2).join()!==[saveIdentity(replay),saveIdentity(replay)].join()||
+    saveRequests.join()!==[experiment.manifest.sha256,replay.sha256].join()||controlPosts.length!==beforeReplay)
+    throw Error('recovery must only read the new experiment');
   const openOriginal=()=>root.querySelector<HTMLButtonElement>('.datasets .comparison-history button:nth-child(2)')!.click();
   const initialControls=controlPosts.length;
   historyReply='offline';

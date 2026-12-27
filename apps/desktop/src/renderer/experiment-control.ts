@@ -17,3 +17,26 @@ export async function experimentProgress(send:DesktopInterface['experiment'],req
   }
   return {result:await send({action:'progress',id,projectId}),checked:true};
 }
+
+export type SaveLookup=Extract<ExperimentAction,{action:'read'}>;
+
+// The service may have committed before a transport or IPC failure. The saved
+// identity comes from the frozen preview, never the latest entry in the list.
+export async function experimentSave(send:DesktopInterface['experiment'],lookup:SaveLookup,mode:'confirm'|'read') {
+  const {id,projectId,sha256}=lookup;
+  const matches=(result:Awaited<ReturnType<typeof send>>)=>result.ok && 'experiment' in result &&
+    result.experiment.manifest.draft.experiment_id===id && result.experiment.manifest.sha256===sha256;
+  if(mode==='confirm') {
+    try {
+      const result=await send({action:'confirm',projectId,sha256});
+      if(result.ok?matches(result):!['business_unavailable','invalid_workbench_response'].includes(result.error))
+        return {result,checked:false};
+    } catch {
+      // A missing IPC reply is ambiguous too.
+    }
+  }
+  const read={action:'read' as const,projectId,id,sha256};
+  const result=await send(read).catch(()=>({ok:false,error:'business_unavailable'} as const));
+  if(result.ok&&!matches(result)) return {result:{ok:false,error:'experiment_changed'} as const,checked:true};
+  return {result,checked:true};
+}

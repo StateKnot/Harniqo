@@ -10,7 +10,7 @@ import type { RuntimeRelease } from '../src/shared/interface';
 import { reportFixture,archiveFixture, comparisonAnalysis, comparisonPlan, comparisonPreset, comparisonRun, experimentFixture, executionFixture, usageFixture } from './comparison-fixture';
 import { DesktopWorkbench } from '../src/main/workbench';
 import { SmokeSubmissions } from '../src/main/smoke';
-import {experimentProgress} from '../src/renderer/experiment-control';
+import {experimentProgress,experimentSave} from '../src/renderer/experiment-control';
 
 const org = 'bce7ba01-295e-4ff4-9636-4f1f62368a03';
 const project = 'c21d7d9b-5cb4-4c66-baea-dd6728e609af';
@@ -1798,6 +1798,46 @@ test('experiment control reads once on an ambiguous response and stops immediate
   },request);
   assert.equal(reads,1);
   assert.deepEqual(denied,{checked:true,result:{ok:false,error:'business_unavailable'}});
+});
+
+test('experiment receipt recovery reads only the exact preview and respects definitive failures',async()=>{
+  const experiment=experimentFixture(org,project,revision,run,[firstSession,otherSession,revision],[deployment,key,org]);
+  const {sha256}=experiment.manifest;
+  const lookup={action:'read' as const,projectId:project,id:run,sha256};
+  const submit={action:'confirm' as const,projectId:project,sha256};
+  for(const error of ['access_denied','sign_in_required','experiment_changed','budget_exceeded']) {
+    const calls:unknown[]=[];
+    const outcome=await experimentSave(async action=>{
+      calls.push(action);
+      return {ok:false,error};
+    },lookup,'confirm');
+    assert.deepEqual(calls,[submit]);
+    assert.deepEqual(outcome,{checked:false,result:{ok:false,error}});
+  }
+  for(const field of ['id','digest','match']) {
+    const other=structuredClone(experiment);
+    if(field==='id') other.manifest.draft.experiment_id=otherSession;
+    if(field==='digest') other.manifest.sha256=(sha256.startsWith('0')?'1':'0')+sha256.slice(1);
+    const calls:unknown[]=[];
+    const outcome=await experimentSave(async action=>{
+      calls.push(action);
+      return {ok:true,experiment:other};
+    },lookup,'confirm');
+    if(field==='match') {
+      assert.deepEqual(calls,[submit]);
+      assert.deepEqual(outcome,{checked:false,result:{ok:true,experiment}});
+    } else {
+      assert.deepEqual(calls,[submit,lookup]);
+      assert.deepEqual(outcome,{checked:true,result:{ok:false,error:'experiment_changed'}});
+    }
+  }
+  const calls:unknown[]=[];
+  const missing=await experimentSave(async action=>{
+    calls.push(action);
+    return {ok:false,error:'history_not_found'};
+  },lookup,'read');
+  assert.deepEqual(calls,[lookup]);
+  assert.deepEqual(missing,{checked:true,result:{ok:false,error:'history_not_found'}});
 });
 
 test('experiment creation requires an intact reviewed matrix and retries the original confirmation',async()=>{

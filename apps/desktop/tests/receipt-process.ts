@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
-import {experimentProgress} from '../src/renderer/experiment-control';
+import {experimentProgress,experimentSave} from '../src/renderer/experiment-control';
 
 async function checkFixedExperiment(origin:string,bearer:string,
   {project:projectId,id,blocked}:{project:string;id:string;blocked:boolean}) {
@@ -52,7 +52,13 @@ async function checkFixedExperiment(origin:string,bearer:string,
     assert.deepEqual(plan.blockers,[]);
     for(const field of ['dataset','platform_epoch','initial_memory','tasks','candidates','trials'] as const)
       assert.deepEqual(plan[field],parent[field]);
-    assert.deepEqual(await confirm(),{ok:false,error:'business_unavailable'});
+    const lookup={action:'read' as const,projectId,id:next,sha256:plan.sha256};
+    const recovered=await experimentSave(action=>client.experiment(action),lookup,'confirm');
+    assert.ok(recovered.checked && recovered.result.ok && 'experiment' in recovered.result);
+    assert.deepEqual(recovered.result.experiment.manifest,plan);
+    assert.equal(saves.length,1);
+    console.log(JSON.stringify({scope:'M6-07 committed rerun recovery',writes:saves.length,matched:true}));
+    // Independently exercise the explicit idempotent retry against that same save.
     const saved=await confirm();
     assert.ok(saved.ok&&'experiment' in saved,saved.ok?'save':saved.error);
     assert.deepEqual(saved.experiment.manifest,plan);

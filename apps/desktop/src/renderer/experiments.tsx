@@ -1,6 +1,6 @@
 import {approvalRequirement} from '@harniqo/client/execution-requirements';
 import {experimentBudgetGaps} from '../shared/experiment-budget';
-import {experimentProgress} from './experiment-control';
+import {experimentProgress,experimentSave,type SaveLookup} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
@@ -351,8 +351,11 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
   const [saved,setSaved]=useState<ExperimentManifest>();
   const [page,setPage]=useState<ExperimentPage>();
   const interrupted=useRef<Extract<ExperimentAction,{action:'list'|'read'}>|undefined>(undefined);
+  const [pendingSave,setPendingSave]=useState<SaveLookup>();
   const reconnect=useEffectEvent(()=>{
-    if(interrupted.current) void act(interrupted.current);
+    if(busy) return;
+    if(pendingSave) void act(pendingSave);
+    else if(interrupted.current) void act(interrupted.current);
   });
   useEffect(()=>{
     window.addEventListener('online',reconnect);
@@ -366,7 +369,10 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
     setPreview(p=>p?.draft.rerun_of?p:undefined);
   },[directoryKey]);
   async function act(action:ExperimentAction) {
-    if(busy||projectId!==action.projectId) return;
+    if(busy||projectId!==action.projectId||(pendingSave&&action!==pendingSave)) return;
+    const lookup:SaveLookup|undefined=action.action==='confirm'&&preview?.sha256===action.sha256?
+      {action:'read',projectId,id:preview.draft.experiment_id,sha256:action.sha256}:pendingSave;
+    if(action.action==='confirm'&&!lookup) return;
     const request=generation.current;
     interrupted.current=undefined;
     const offline=()=>{
@@ -376,12 +382,26 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
       } else setIssue('未收到回执，保持原内容重试可找回本次提交。');
     };
     setBusy(true);setIssue('');
-    if(action.action!=='confirm') setPreview(undefined);
-    if(action.action!=='confirm'&&action.action!=='rerunPreview') setSaved(undefined);
+    if(!lookup) {
+      setPreview(undefined);
+      if(action.action!=='rerunPreview') setSaved(undefined);
+    }
     try {
-      const result=await window.harniqo.experiment(action);
+      const {result,checked}=lookup
+        ?await experimentSave(window.harniqo.experiment,lookup,action.action==='confirm'?'confirm':'read')
+        :{result:await window.harniqo.experiment(action),checked:false};
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        if(checked && lookup) {
+          if(result.error==='history_not_found') {
+            setPendingSave(undefined);
+            setIssue('暂未查到实验 '+lookup.id+'。请在项目实验中核对，或再次确认原预检清单。');
+          } else {
+            setPendingSave(lookup);
+            if(result.error==='experiment_changed') setIssue('保存结果与预检清单不一致，已停止打开。');
+          }
+          return;
+        }
         if(result.error==='business_unavailable' && (action.action==='read'||action.action==='list')) {
           offline();
         } else if(result.error==='experiment_changed' && action.action==='read') {
@@ -396,30 +416,35 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
       } else if('page' in result) setPage(result.page);
       else if(action.action==='preview'&&request!==generation.current) setIssue('候选已变化，请重新预检。');
       else if('manifest' in result) setPreview(result.manifest);
-      else if('experiment' in result) {setPreview(undefined);setSaved(result.experiment.manifest);}
-    } catch {offline();}
+      else if('experiment' in result) {setPendingSave(undefined);setPreview(undefined);setSaved(result.experiment.manifest);}
+    } catch {if(lookup) setPendingSave(lookup); else offline();}
     finally {setBusy(false);}
   }
   const feedback=<>
     {issue&&<p role="alert">{issue}</p>}
     {busy&&<p role="status">正在核对实验…</p>}
+    {pendingSave&&!busy&&<div>
+      <p role="status">保存待核对 · {pendingSave.id}。联网后只读取该实验，不会自动重发或启动。</p>
+      <button type="button" onClick={()=>void act(pendingSave)}>核对保存结果</button>
+      <button type="button" onClick={()=>{setPendingSave(undefined);setPreview(undefined);setIssue('已停止核对。如已保存，可从项目实验中查看。');}}>停止核对</button>
+    </div>}
     {saved&&<><p role="status">已保存实验清单 · {saved.draft.experiment_id}</p>
       {canSubmit&&<section className="experiment-rerun">
-        <button type="button" disabled={busy} onClick={()=>void act({action:'rerunPreview',projectId,
+        <button type="button" disabled={busy||!!pendingSave} onClick={()=>void act({action:'rerunPreview',projectId,
           id:saved.draft.experiment_id,sha256:saved.sha256})}>预检固定版本重跑</button>
         {preview?.draft.rerun_of&&<>
           <h4>重跑预检 · 新实验</h4>
           <p>复用原任务、部署版本、评分规则与运行条件，重新检查剩余额度。模型回复可能不同。</p>
           <Matrix key={preview.sha256} plan={preview}/>
           <p>确认后单独保存新实验，保留原结果。启动仍需另行确认。</p>
-          <button type="button" disabled={busy||preview.blockers.length>0} onClick={()=>void act({
+          <button type="button" disabled={busy||!!pendingSave||preview.blockers.length>0} onClick={()=>void act({
             action:'confirm',projectId,sha256:preview.sha256})}>确认保存重跑实验</button>
-          <button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>取消重跑预检</button>
+          <button type="button" disabled={busy||!!pendingSave} onClick={()=>setPreview(undefined)}>取消重跑预检</button>
         </>}
       </section>}
       <SavedExperiment key={saved.sha256} plan={saved} projectId={projectId} denied={denied} errorMessage={errorMessage}/></>}
   </>;
-  return {act,busy,preview,page,feedback,reset:()=>{setIssue('');setPreview(undefined);setSaved(undefined);}};
+  return {act,busy:busy||!!pendingSave,preview,page,feedback,reset:()=>{setIssue('');setPreview(undefined);setSaved(undefined);}};
 }
 
 export function ExperimentHistory(props:Props & {canSubmit:boolean}) {
