@@ -1,0 +1,29 @@
+{
+  "task": "M8-03",
+  "related": [
+    "AC-13",
+    "M2-08",
+    "M3-07"
+  ],
+  "source": "546fc75f46ef3d83f65ae007ee521d4654a481ab",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64、Node 24.22.1，Electron 隐藏窗口使用受控工作台接口。模型出口单独连接本机 HTTPS 测试上游。",
+  "before": "原任务有 3 次已授权请求、1 份完整响应。再次执行仅有通用风险说明，缺少 2 次待确认请求的提示。Electron 回归首次失败。",
+  "change": "在会话与任务中心共用的再次执行确认区读取原任务用量。分别显示未确认请求数、网关缺失和读取失败。仅在显式确认后提交。重新确认丢失回执仍沿用原命令键。",
+  "checks": [
+    "Electron 回归通过。返回后再进入会重新读取用量，响应补齐后清除提示。读取失败与无网关保留未知状态。连续确认只提交一次，回执丢失后查找原任务的后继。",
+    "模型出口 24 项通过。受控上游返回 429 时，执行端收到 3 秒 Retry-After。第二次请求已到上游但无响应，出口返回 502，未重试或记录完整回执。第三次独立请求返回 200。上游总计收到 3 次，回执状态依次为 429 和 200。",
+    "桌面、模型出口类型检查和源码清单通过。"
+  ],
+  "remaining": [
+    "两个受控场景独立执行。未验证真实供应商、Harness 自身的退避、跨组织配额或正式账单。桌面当前安装包未替换。服务器 SSH 不可达，未部署。未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m803-provider.log": "056043a3da7fb20099196363f49451e4558beca0924a8434fbd9182c5ac443e4",
+    "m803-rerun-warning-red.log": "e541db84bd36ead8c8407de62714ec5eeebcf51ee6329146c2288bf204971dcf",
+    "m803-rerun-warning.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m803-rerun-warning-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-rerun-warning-source.log": "aae26870d267b885c1a57d4bdee2b79f325e2a32898436bb85ed83d5c8da8090"
+  }
+}
