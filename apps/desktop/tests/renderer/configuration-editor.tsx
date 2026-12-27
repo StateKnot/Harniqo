@@ -643,6 +643,9 @@ async function limitsPanel() {
 async function interruptedUpload() {
   const handle = crypto.randomUUID();
   const files = [{handle,name:'sample.txt',sizeBytes:12}];
+  const other={handle:crypto.randomUUID(),name:'second.txt',sizeBytes:24};
+  let picks=0,removals=0;
+  let finishSelection!:()=>void;
   const keys:string[]=[];
   let budgetReads=0;
   const extra:Partial<DesktopInterface>={
@@ -659,7 +662,15 @@ async function interruptedUpload() {
     listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
     readDeploymentAdmission:async()=>denied,
     clearHarnessFiles:async()=>({ok:true,files:[]}),
-    selectHarnessFiles:async()=>({ok:true,files}),
+    selectHarnessFiles:async()=>{
+      await new Promise<void>(resolve=>{finishSelection=resolve;});
+      return {ok:true,files:++picks===1?[other,...files]:files};
+    },
+    removeHarnessFile:async key=>{
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if (++removals===1) return denied;
+      return {ok:true,files:key===other.handle?files:[]};
+    },
     startHarnessRun:async(id,text,key,handles,expected,_transfer,required)=>{
       if (!required?.includes('files') || !required.includes('new_session')) throw Error('file requirements lost');
       if (expected!==sessionId) throw Error('session not bound');
@@ -685,9 +696,33 @@ async function interruptedUpload() {
   click('刷新额度');
   await until('budget revoked',()=>textIncludes('当前账号无权查看项目额度') && !textIncludes('项目剩余次数'));
   if (keys.at(0)!==undefined) throw Error('reading a budget submitted a command');
-  click('添加文件');
-  await until('selected file',()=>textIncludes('sample.txt'));
+  const add=Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='添加文件')!;
+  const remove=()=>Array.from(root.querySelectorAll<HTMLButtonElement>('.workbench-files li button'));
   const input = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  add.focus();
+  add.click();
+  await until('file selection pending',()=>add.disabled);
+  finishSelection();
+  await until('selected files',()=>remove().length===2);
+  if(document.activeElement!==add) throw Error('picker did not return focus');
+  if(!remove()[0]?.ariaLabel?.includes('second.txt') || !remove()[1]?.ariaLabel?.includes('sample.txt'))
+    throw Error('remove action did not identify its attachment');
+  remove()[0]!.focus();
+  remove()[0]!.click();
+  await until('failed removal',()=>removals===1 && !!root.querySelector('.workbench-files [role=alert]'));
+  if(document.activeElement!==remove()[0] || remove().length!==2) throw Error('failed removal lost retry focus');
+  remove()[0]!.click();
+  await until('removed first file',()=>remove().length===1 && textIncludes('sample.txt'));
+  if(document.activeElement!==remove()[0]) throw Error('did not focus next attachment');
+  remove()[0]!.click();
+  await until('removed last file',()=>remove().length===0);
+  if(document.activeElement!==add) throw Error('last removal lost add action');
+  add.click();
+  await until('file dialog pending',()=>add.disabled);
+  input.focus();
+  finishSelection();
+  await until('selected file',()=>textIncludes('sample.txt'));
+  if(document.activeElement!==input) throw Error('picker stole focus from command');
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'分析附件');
   input.dispatchEvent(new Event('input',{bubbles:true}));
   await until('input ready',()=>enabled('下发指令'));

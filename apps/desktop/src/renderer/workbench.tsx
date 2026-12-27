@@ -263,6 +263,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [draftSession, setDraftSession] = useState<string>();
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
+  const addFile = useRef<HTMLButtonElement>(null);
+  const attachmentList = useRef<HTMLUListElement>(null);
+  const attachmentFocus = useRef<number | 'add' | undefined>(undefined);
   const [fileError, setFileError] = useState<string>();
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
@@ -312,6 +315,19 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const recoveryResult = recovery?.ticket === pending ? recovery : undefined;
   const canSubmit = !pending && !root?.recoveryUnavailable && !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
 
+
+  // Disabling the active button during a native file operation blurs it.
+  useLayoutEffect(() => {
+    const target = attachmentFocus.current;
+    if (fileBusy || target === undefined) return;
+    attachmentFocus.current = undefined;
+    if (document.activeElement !== document.body) return;
+    const actions = attachmentList.current?.querySelectorAll('button');
+    if (actions?.length && (target !== 'add' || addFile.current?.disabled)) {
+      actions[target === 'add' ? 0 : Math.min(target, actions.length - 1)]?.focus();
+    } else if (addFile.current && !addFile.current.disabled) addFile.current.focus();
+    else goTo('harness-input');
+  }, [fileBusy, files]);
 
   useLayoutEffect(() => {
     // A background history refresh must never take focus from a draft or an approval.
@@ -728,6 +744,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
 
   async function chooseFiles() {
     if (fileBusy || submitting || !deployment || !checks.canAttach || !canSubmit) return;
+    if (document.activeElement === addFile.current) attachmentFocus.current = 'add';
     setFileBusy(true);
     setFileError(undefined);
     const result = await window.harniqo.selectHarnessFiles(deployment.id)
@@ -739,8 +756,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     setFileBusy(false);
   }
 
-  async function removeFile(handle: string) {
+  async function removeFile(handle: string, index: number) {
     if (fileBusy || submitting) return;
+    if (attachmentList.current?.contains(document.activeElement)) attachmentFocus.current = index;
     setFileBusy(true);
     const result = await window.harniqo.removeHarnessFile(handle)
       .catch(() => ({ ok: false, error: 'file_read_failed' }) as const);
@@ -917,7 +935,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             onChange={e => setTransfer(e.currentTarget.checked)}/> 本次附上带入的文件 · {branch.files.map(f => f.name).join('、')}</label>}
           <div className="workbench-files">
             <div className="command-actions">
-              <button type="button" onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !checks.canAttach || files.length >= 16}>添加文件</button>
+              <button type="button" ref={addFile} onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !checks.canAttach || files.length >= 16}>添加文件</button>
               {deployment && <button type="button" onClick={()=>goTo('command-settings')}>任务能力与额度</button>}
               <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
             </div>
@@ -931,9 +949,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             {deployment && checks.data?.ok && !checks.canAttach && <p>此部署暂不支持文件输入。</p>}
             {fileBusy && <p role="status">正在准备文件…</p>}
             {fileError && <p role="alert">{errorMessage(fileError)}</p>}
-            {files.length > 0 && <ul>{files.map(file => <li key={file.handle}>
+            {files.length > 0 && <ul ref={attachmentList}>{files.map((file,index) => <li key={file.handle}>
               <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节{' '}
-              <button type="button" disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle)}>移除</button>
+              <button type="button" aria-label={'移除附件 '+file.name} disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle,index)}>移除</button>
             </li>)}</ul>}
           </div>
         </form>
