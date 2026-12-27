@@ -282,6 +282,16 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [transfer, setTransfer] = useState(false);
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
+  // Directory updates can replace the root session without a deployment picker
+  // change. Drop the old page before rendering children or enabling submission.
+  const [historySession, setHistorySession] = useState<string>();
+  if (historySession !== deployment?.sessionId) {
+    setHistorySession(deployment?.sessionId);
+    setHistory({ status: 'loading' });
+    setResyncedSession(undefined);
+    if (selection?.sessionId !== deployment?.sessionId) setSelection(undefined);
+    if (trackedRun?.sessionId !== deployment?.sessionId) setTrackedRun(undefined);
+  }
   const admission = useDeploymentAdmission(deployment?.id, fresh => {
     // The main process replaced all targets, including removed and newly eligible peers.
     setDirectory(current => current.status === 'loaded' ? {status:'loaded', ...fresh} : current);

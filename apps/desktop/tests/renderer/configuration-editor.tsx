@@ -387,6 +387,7 @@ async function run() {
   const timeline = await inspectTimeline();
   const sessionRefresh = await replaceSession();
   await switchAdmissionTarget();
+  await resumeAcrossDeployments();
   const branch = await branchSession() && await branchSession(true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
@@ -1139,6 +1140,94 @@ async function executionIdentity() {
   if (calls!==3) throw Error('redundant identity request');
   tree.unmount();
   return true;
+}
+
+async function resumeAcrossDeployments() {
+  const tree=createRoot(root);
+  const first={organizationId,projectId,id:deploymentId,sessionId,name:'助手甲',harness:'hermes' as const};
+  const second={...first,id:crypto.randomUUID(),sessionId:crypto.randomUUID(),name:'助手乙',harness:'opencode' as const};
+  const replacement={...first,sessionId:crypto.randomUUID()};
+  let targets=[first,second];
+  let restored=false;
+  const turns:{id:string;deploymentId:string;sessionId:string;prompt:string}[]=[];
+  let releaseHistory:(()=>void)|undefined;
+  const extra:Partial<DesktopInterface>={
+    listHarnessDeployments:async()=>({ok:true,deployments:targets}),
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    readSessionCapabilities:async id=>({ok:true,capabilities:{
+      release:{...fixtureRelease,harness:id===first.id?'hermes':'opencode',features:{...fixtureRelease.features,native_resume:yes},
+        evidence:[{...fixtureRelease.evidence[0]!,passed:['new_session','native_resume']}]},
+      deployment_revision_id:id,required_capabilities:['new_session'],missing:[],disabled_by_policy:[],
+    }}),
+    listHarnessRuns:async (id,_,session)=>{
+      if(session===replacement.sessionId&&!restored) {
+        await new Promise<void>(resolve=>{releaseHistory=resolve;});
+        return denied;
+      }
+      return {ok:true,nextCursor:null,runs:turns.filter(t=>t.deploymentId===id&&(t.sessionId===session||restored)).reverse()
+        .map(t=>({id:t.id,sessionId:t.sessionId,state:'succeeded' as const,promptPreview:t.prompt,acceptedAt:new Date().toISOString()}))};
+    },
+    startHarnessRun:async(id,prompt,_key,_files,session)=>{
+      const turn={id:crypto.randomUUID(),deploymentId:id,sessionId:session!,prompt};
+      turns.push(turn);
+      return {ok:true,run:{...turn,state:'accepted'}};
+    },
+    followHarnessRun:async id=>{
+      const turn=turns.find(t=>t.id===id);
+      return turn?{ok:true,run:{...turn,state:'succeeded',reply:'回复-'+turn.prompt}}:denied;
+    },
+    unfollowHarnessRun:async()=>{},
+  };
+  const previous={...api};
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  const selector=()=>root.querySelector<HTMLSelectElement>('#harness-deployment')!;
+  const input=()=>root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  function draft(prompt:string) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input(),prompt);
+    input().dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  for(const [target,prompt] of [[first,'甲01'],[second,'乙02'],[first,'甲03']] as const) {
+    await until('can select '+prompt,()=>!!selector()&&!selector().disabled);
+    selector().value=target.id;
+    selector().dispatchEvent(new Event('change',{bubbles:true}));
+    await until('switched to '+prompt,()=>textIncludes(target.sessionId)&&!input().disabled&&enabled('刷新历史'));
+    if(target===first&&turns.length) {
+      await until('original session restored',()=>textIncludes('回复-甲01')&&!textIncludes('回复-乙02'));
+    }
+    draft(prompt);
+    await until('ready '+prompt,()=>enabled('下发指令'));
+    click('下发指令');
+    await until('reply '+prompt,()=>textIncludes('回复-'+prompt)&&!input().value&&enabled('刷新历史'));
+    if(turns.at(-1)?.sessionId!==target.sessionId||turns.at(-1)?.deploymentId!==target.id) throw Error('wrong destination');
+  }
+  draft('尚未发送');
+  await until('draft on original session',()=>enabled('下发指令'));
+  targets=[replacement,second];
+  click('刷新部署');
+  await until('waiting on new session history',()=>!!releaseHistory&&textIncludes(replacement.sessionId));
+  if(textIncludes('回复-甲03')||textIncludes('甲01')||!textIncludes('正在读取运行历史'))
+    throw Error('previous history exposed during replacement');
+  click('将草稿和附件用于当前会话');
+  await until('draft retained on replacement',()=>!input().disabled&&input().value==='尚未发送');
+  if(enabled('下发指令')) throw Error('used prior history to authorize submission');
+  releaseHistory!();
+  await until('history refused',()=>textIncludes('当前账号无权执行此操作')&&!enabled('下发指令'));
+  if(turns.length!==3||textIncludes('回复-甲03')) throw Error('stale response or repeated command');
+  restored=true;
+  click('刷新历史');
+  const oldTurn=()=>root.querySelector<HTMLButtonElement>('[data-history-run-id="'+turns[0]!.id+'"]');
+  await until('authorized older history',()=>!!oldTurn()&&enabled('下发指令'));
+  oldTurn()!.click();
+  await until('history is read only',()=>textIncludes('回复-甲01')&&enabled('返回当前会话')&&!enabled('下发指令'));
+  click('返回当前会话');
+  await until('restored to new session',()=>!textIncludes('回复-甲01')&&enabled('下发指令')&&input().value==='尚未发送');
+  click('下发指令');
+  await until('send once after restoration',()=>textIncludes('回复-尚未发送')&&enabled('刷新历史'));
+  if(turns.map(t=>t.sessionId).join()!==[first.sessionId,second.sessionId,first.sessionId,replacement.sessionId].join())
+    throw Error('unexpected session after restoration');
+  tree.unmount();
+  Object.assign(api,previous);
 }
 
 async function switchAdmissionTarget() {
