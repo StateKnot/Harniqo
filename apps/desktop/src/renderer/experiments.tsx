@@ -2,7 +2,7 @@ import {experimentProgress} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
-import { useEffect,useEffectEvent,useRef,useState } from 'react';
+import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react';
 import { GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
@@ -321,7 +321,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   </section>;
 }
 
-function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {canSubmit?:boolean}) {
+function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {canSubmit?:boolean},directoryKey?:string) {
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
   const [saved,setSaved]=useState<ExperimentManifest>();
@@ -335,8 +335,15 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
     return ()=>window.removeEventListener('online',reconnect);
   },[]);
   const [preview,setPreview]=useState<ExperimentManifest>();
+  const generation=useRef(0);
+  useLayoutEffect(()=>{
+    generation.current++;
+    // A fixed rerun uses its saved pins, independent of the draft selection.
+    setPreview(p=>p?.draft.rerun_of?p:undefined);
+  },[directoryKey]);
   async function act(action:ExperimentAction) {
     if(busy||projectId!==action.projectId) return;
+    const request=generation.current;
     interrupted.current=undefined;
     const offline=()=>{
       if(action.action==='read'||action.action==='list') {
@@ -363,6 +370,7 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
           setIssue('故障样本必须对应可执行的试验。请核对序号、候选能力和重试设置。');
         } else setIssue(result.error==='invalid_workbench_input'?'请检查候选、任务数量、预算和预估参数。':errorMessage(result.error));
       } else if('page' in result) setPage(result.page);
+      else if(action.action==='preview'&&request!==generation.current) setIssue('候选已变化，请重新预检。');
       else if('manifest' in result) setPreview(result.manifest);
       else if('experiment' in result) {setPreview(undefined);setSaved(result.experiment.manifest);}
     } catch {offline();}
@@ -406,10 +414,10 @@ export function ExperimentHistory(props:Props & {canSubmit:boolean}) {
 
 export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:HarnessDeployment[]}) {
   const {version,targets,projectId}=props;
-  const {act,busy,preview,feedback,reset}=useExperiment(props);
-  const [selected,select]=useState<string[]>([]);
+  const [selected,select]=useState<Pick<HarnessDeployment,'id'|'sessionId'>[]>([]);
   const [repetitions,repeat]=useState(3);
   const [sampleText,editSamples]=useState<SampleText>({});
+  const [sampleLayout,setSampleLayout]=useState<string>();
   const [purpose,choose]=useState<ExperimentDraft['purpose']>('exploratory');
   const [approval,requireAll]=useState(false);
   const [retry,setRetry]=useState(false);
@@ -420,7 +428,13 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const [tokensOut,setOut]=useState('');
   const [seconds,setTime]=useState('');
   const options=targets.filter(t=>t.projectId===projectId&&t.canSubmit!==false&&t.handoffMode!=='reserved');
-  const sessions=selected.filter(s=>options.some(t=>t.sessionId===s));
+  const chosen=selected.map(p=>options.find(t=>t.id===p.id&&t.sessionId===p.sessionId));
+  const missing=chosen.filter(t=>!t).length;
+  const sessions=selected.map(p=>p.sessionId);
+  const directoryKey=JSON.stringify(chosen.map(t=>t&&[t.id,t.sessionId,t.harness,t.name,t.canSubmit,t.handoffMode,t.canUpload]));
+  const {act,busy,preview,feedback,reset}=useExperiment(props,directoryKey);
+  const layout=JSON.stringify([selected,repetitions]);
+  const reviewSamples=purpose==='reliability'&&sampleLayout!==undefined&&sampleLayout!==layout;
   const count=version.task_count*sessions.length*repetitions;
   const samples=purpose==='reliability'?parseSamples(sampleText,count,retry):undefined;
   const maxRuns=runs?Number(runs):count;
@@ -431,23 +445,34 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
     && (!amount||(/^[0-9]{1,24}(\.[0-9]{1,12})?$/.test(amount)&&Number(amount)>0))
     && (!estimate||(assumptions.every(s=>/^\d+$/.test(s))&&estimate.seconds>0&&estimate.seconds<=31536000
       &&estimate.input_tokens<=100000000&&estimate.output_tokens<=100000000));
-  const current=preview&&!preview.draft.rerun_of&&preview.draft.session_ids.join()===sessions.join()?preview:undefined;
+  const current=!missing&&preview&&!preview.draft.rerun_of&&preview.draft.session_ids.join()===sessions.join()?preview:undefined;
   return <section className="experiment-editor">
     <h4>新建实验</h4>
     <fieldset disabled={busy} onChange={reset}>
       <legend>选择 1 至 16 个个人部署</legend>
       {!options.length&&<p>请先在该项目配置可提交任务的部署。</p>}
-      {options.map(t=><label key={t.sessionId}>
-        <input type="checkbox" checked={sessions.includes(t.sessionId)} disabled={sessions.length>=16&&!sessions.includes(t.sessionId)}
-          onChange={e=>select(e.currentTarget.checked?[...sessions,t.sessionId]:sessions.filter(s=>s!==t.sessionId))}/>
-        {t.name} · {t.harness}
+      {!!missing&&<div role="alert">
+        {missing} 个候选暂不可用或已更换会话。计划仍保留原顺序，请等待恢复或移除后重新预检。
+        <button type="button" onClick={()=>{select(selected.filter((_,i)=>chosen[i]));reset();}}>移除失效候选</button>
+      </div>}
+      {options.map(t=><label key={t.id}>
+        <input type="checkbox" checked={chosen.includes(t)} disabled={!!missing||(sessions.length>=16&&!chosen.includes(t))}
+          onChange={e=>select(e.currentTarget.checked?[...selected,{id:t.id,sessionId:t.sessionId}]:selected.filter(p=>p.id!==t.id))}/>
+        {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {t.harness}
       </label>)}
       <label>实验用途<select value={purpose} onChange={e=>choose(e.currentTarget.value as typeof purpose)}>
         <option value="exploratory">探索实验</option><option value="baseline">正式基线（仅稳定集成）</option>
         <option value="reliability">可靠性实验（单独统计）</option>
       </select></label>
-      {purpose==='reliability'&&<SampleEditor value={sampleText} edit={editSamples} error={samples?.error}
-        count={count} width={sessions.length*repetitions} repetitions={repetitions}/>}
+      {purpose==='reliability'&&<SampleEditor value={sampleText} edit={value=>{
+        editSamples(value);
+        setSampleLayout(original=>Object.values(value).some(s=>s.trim())?original??layout:undefined);
+      }} error={samples?.error} count={count} width={sessions.length*repetitions} repetitions={repetitions}/>}
+      {reviewSamples&&<div role="alert">
+        候选顺序或重复次数已变化，故障样本序号可能指向其他试验。请核对任务、候选和重复序号。
+        <button type="button" disabled={!!missing||!valid}
+          onClick={()=>setSampleLayout(layout)}>确认新的样本对应关系</button>
+      </div>}
       <label><input type="checkbox" checked={approval} onChange={e=>requireAll(e.currentTarget.checked)}/> 所有任务都要求支持人工审批</label>
       <p>默认保留任务自身的审批要求，工具调用不会自动批准。</p>
       <label><input type="checkbox" checked={retry} onChange={e=>setRetry(e.currentTarget.checked)}/> 确认未下发时自动重试一次</label>
@@ -470,7 +495,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
     <p>{version.task_count} 项任务 × {sessions.length} 个候选 × {repetitions} 次重复 · 计划 {count} 项</p>
     {count>4096&&<p role="alert">每份清单最多 4096 项，请减少候选或重复次数。</p>}
     {!valid&&!samples?.error&&sessions.length>0&&count<=4096&&<p role="alert">请检查次数、金额或填写完整的估算参数。</p>}
-    <button type="button" disabled={!valid||busy} onClick={()=>void act({action:'preview',projectId,draft:{
+    <button type="button" disabled={!valid||busy||!!missing||reviewSamples} onClick={()=>void act({action:'preview',projectId,draft:{
       dataset_id:version.id,session_ids:sessions,repetitions,concurrency,purpose,require_approval:approval,
       ...(samples?.injections&&{injections:samples.injections}),...(retry?{retry_undispatched:true}:{}),max_runs:maxRuns,max_spend:amount||null,estimate}})}>预检实验</button>
     {current&&<>

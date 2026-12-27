@@ -3281,7 +3281,8 @@ async function configureDatasets() {
   const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
   const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
     harness:i?'octop' as const:'hermes' as const}));
-  let confirmed=false;
+  let confirmed=false,holdPreview=false;
+  let releasePreview:(()=>void)|undefined;
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false;
@@ -3462,6 +3463,7 @@ async function configureDatasets() {
       if(action.action==='preview') {
         if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
           ||action.draft.max_runs!==180 || !action.draft.retry_undispatched) throw Error('wrong experiment draft');
+        if(holdPreview) await new Promise<void>(resolve=>{releasePreview=resolve;});
         return {ok:true,manifest:experiment.manifest};
       }
       if(action.action==='confirm') {
@@ -3497,8 +3499,10 @@ async function configureDatasets() {
     },
   };
   Object.assign(api,extra);
-  tree.render(<PendingNavigation><Datasets errorMessage={code=>code} targets={targets}/>
+  const renderCandidates=(paused=-1)=>tree.render(<PendingNavigation><Datasets errorMessage={code=>code}
+    targets={targets.map((t,i)=>({...t,canSubmit:i!==paused}))}/>
     <PendingInbox><ProjectInteractions><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
+  renderCandidates();
   await until('dataset panel',()=>textIncludes('批量评测 · 任务集'));
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
@@ -3542,6 +3546,18 @@ async function configureDatasets() {
   await until('overlap',()=>textIncludes('试验 1 已标记'));
   enterFault(1,'2');
   await until('preview sample',()=>textIncludes('#2 · 任务 1 / 候选 1 / 重复 2')&&!textIncludes('试验 1 已标记'));
+  enterFault(1,'7');
+  await until('marker on third candidate',()=>textIncludes('#7 · 任务 1 / 候选 3 / 重复 1'));
+  const lastCandidate=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[2]!;
+  lastCandidate.click();
+  await until('changed marker needs review',()=>textIncludes('#7 · 任务 2 / 候选 1 / 重复 1')
+    &&enabled('确认新的样本对应关系')&&!enabled('预检实验'));
+  click('确认新的样本对应关系');
+  await until('marker accepted',()=>enabled('预检实验'));
+  lastCandidate.click();
+  await until('restoring width also moves markers',()=>enabled('确认新的样本对应关系')&&!enabled('预检实验'));
+  click('确认新的样本对应关系');
+  await until('marker restored',()=>enabled('预检实验')&&textIncludes('#7 · 任务 1 / 候选 3 / 重复 1'));
   purpose.value='exploratory';purpose.dispatchEvent(new Event('change',{bubbles:true}));
   await until('markers hidden',()=>!root.querySelector('.experiment-samples'));
   click('预检实验');
@@ -3576,6 +3592,32 @@ async function configureDatasets() {
   all.click();
   click('预检实验');
   await until('ready to confirm',()=>textIncludes('确认保存实验'));
+  renderCandidates(1);
+  await until('paused candidate preserves the full draft',()=>textIncludes('计划 180 项')&&enabled('移除失效候选')
+    &&!enabled('预检实验')&&!textIncludes('确认保存实验'));
+  renderCandidates();
+  await until('restoration requires a new preview',()=>enabled('预检实验')&&!textIncludes('确认保存实验')&&textIncludes('计划 180 项'));
+  holdPreview=true;
+  click('预检实验');
+  await until('pending matrix',()=>!!releasePreview);
+  renderCandidates(2);
+  await until('pause while previewing',()=>textIncludes('移除失效候选')&&textIncludes('计划 180 项'));
+  renderCandidates();
+  await until('restore before reply',()=>!textIncludes('移除失效候选'));
+  holdPreview=false;
+  releasePreview!();
+  await until('late preview discarded',()=>textIncludes('候选已变化，请重新预检。')&&enabled('预检实验')&&!textIncludes('确认保存实验'));
+  renderCandidates(2);
+  await until('remove third candidate explicitly',()=>enabled('移除失效候选'));
+  click('移除失效候选');
+  await until('only explicit removal shrinks plan',()=>textIncludes('计划 120 项')&&enabled('预检实验'));
+  renderCandidates();
+  await until('restored candidate stays unselected',()=>textIncludes('Candidate 2')&&textIncludes('计划 120 项'));
+  root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[2]!.click();
+  await until('third candidate reselected',()=>textIncludes('计划 180 项')&&enabled('预检实验'));
+  if(confirmed||controlPosts.length) throw Error('candidate refresh submitted an experiment');
+  click('预检实验');
+  await until('fresh matrix',()=>textIncludes('确认保存实验'));
   click('确认保存实验');
   await until('experiment receipt',()=>confirmed && textIncludes('已保存实验清单') && !textIncludes('确认保存实验'));
   await until('start available',()=>textIncludes('启动实验'));

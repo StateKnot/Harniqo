@@ -1809,6 +1809,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const keys:string[]=[];
   const bodies:unknown[]=[];
   let broken=false,allowed=true;
+  let candidateChange:Record<string,unknown>={};
+  let delayPreview:(()=>Promise<void>)|undefined;
   const commandKeys:string[]=[];
   const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async(url,init)=>{
     const p=new URL(String(url)).pathname;
@@ -1819,6 +1821,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p==='/v1/workbench/deployments') return Response.json({deployments:roots.map((session_id,i)=>({
       id:ids[i],session_id,organization_id:org,project_id:project,harness:i?'octop':'hermes',name:'Test '+i,
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
+      ...(i===1 ? candidateChange : {}),
     }))});
     if(p===path+'/preview') {
       const proposal=JSON.parse(String(init?.body));
@@ -1849,6 +1852,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       }
       if(wrongGrade==='reordered') [altered.trials[0],altered.trials[1]]=[altered.trials[1]!,altered.trials[0]!];
       if(broken) altered.trials=altered.trials.slice(1);
+      if(delayPreview) await delayPreview();
       return Response.json(wrongGrade==='changedInput'?altered:seal(altered));
     }
     if(p===path+'/'+earlierId) {
@@ -1999,7 +2003,31 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal((await client.experiment({...confirm,sha256:manifest.sha256})).ok,false);
   }
   wrongGrade='';
+  for (const change of [{can_submit:false},{session_id:org},{deployment_revision_id:run},{handoff_mode:'reserved'}]) {
+    assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+    candidateChange=change;
+    assert.equal((await client.list()).ok,true);
+    candidateChange={};
+    assert.equal((await client.list()).ok,true);
+    assert.deepEqual(await client.experiment({...confirm,sha256:manifest.sha256}),{ok:false,error:'experiment_changed'});
+    assert.equal(keys.length,0,'expired matrix posted a confirmation');
+  }
+  let release!:()=>void;
+  const pending=new Promise<void>(started=>{
+    delayPreview=()=>new Promise<void>(resume=>{release=resume;started();});
+  });
+  const late=client.experiment(preview);
+  await pending;
+  delayPreview=undefined;
+  candidateChange={configuration_revision_id:run};
+  assert.equal((await client.list()).ok,true);
+  candidateChange={};
+  assert.equal((await client.list()).ok,true);
+  release();
+  assert.deepEqual(await late,{ok:false,error:'experiment_changed'});
+  assert.deepEqual(await client.experiment({...confirm,sha256:manifest.sha256}),{ok:false,error:'experiment_changed'});
   assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+  assert.equal((await client.list()).ok,true);
   confirm.sha256=manifest.sha256;
   assert.equal(new Set(manifest.trials.map(t=>[t.task,t.candidate,t.repetition].join('/'))).size,180);
   assert.equal((await client.experiment({...confirm,sha256:'0'.repeat(64)})).ok,false);

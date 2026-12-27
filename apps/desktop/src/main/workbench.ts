@@ -926,7 +926,7 @@ export class DesktopWorkbench {
     if(previous?.sha256===next.sha256) next.trialIds=previous.trialIds;
     this.reviewedExperiments.set(plan.draft.experiment_id,next);
   }
-  private experimentPreview:{manifest:ExperimentManifest;key:string}|undefined;
+  private experimentPreview:{manifest?:ExperimentManifest;key:string;targets?:Target[]}|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
@@ -1350,9 +1350,9 @@ export class DesktopWorkbench {
       const indexed = new Map(targets.map(target => [target.id, target]));
       // Once a candidate changes, returning to its original state cannot
       // revive an earlier confirmation or an outstanding preview request.
-      if (this.comparisonPreview?.targets.some(t=>!isDeepStrictEqual(indexed.get(t.id),t))) {
-        this.comparisonPreview=undefined;
-      }
+      const changed=(t:Target)=>!isDeepStrictEqual(indexed.get(t.id),t);
+      if (this.comparisonPreview?.targets.some(changed)) this.comparisonPreview=undefined;
+      if (this.experimentPreview?.targets?.some(changed)) this.experimentPreview=undefined;
       this.targets = indexed;
       for (const [session, { target }] of this.branches) {
         const root = indexed.get(target.id);
@@ -2790,7 +2790,9 @@ export class DesktopWorkbench {
         const from=source.manifest;
         const draft:ExperimentDraft={...from.draft,experiment_id:randomUUID(),
           rerun_of:{experiment_id:from.draft.experiment_id,sha256:from.sha256}};
+        const review=this.experimentPreview={key:randomUUID()};
         const manifest=await post('/preview',draft,randomUUID());
+        if(this.experimentPreview!==review) throw new WorkbenchError('experiment_changed');
         if(!validExperimentManifest(manifest)||!matches(manifest,true)||!isDeepStrictEqual(manifest.draft,draft)) throw bad();
         if(this.evaluationScopes.get(scope.project_id)!==scope||this.reviewedExperiments.get(from.draft.experiment_id)!==source) throw invalid();
         if(!manifest.blockers.length) {
@@ -2798,7 +2800,7 @@ export class DesktopWorkbench {
             m.budget.budget_policy_id,m.budget.spend?.revision_id,m.budget.spend?.currency,
             m.budget.spend?.per_run_hold,m.budget.spend?.per_verification_hold];
           if(!isDeepStrictEqual(pins(from),pins(manifest))) throw bad();
-          this.experimentPreview={manifest,key:randomUUID()};
+          this.experimentPreview.manifest=manifest;
         }
         return {manifest};
       }
@@ -2806,19 +2808,26 @@ export class DesktopWorkbench {
         this.experimentPreview=undefined;
         const draft:unknown={...object(request.draft),experiment_id:randomUUID()};
         if(!validExperimentDraft(draft)||draft.rerun_of||(draft.purpose==='reliability'&&!draft.injections)) throw invalid();
-        const targets=draft.session_ids.map(id=>[...this.targets.values()].find(t=>t.session_id===id));
-        if(targets.some(t=>!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope))) throw invalid();
+        const targets=draft.session_ids.map(id=>{
+          const t=[...this.targets.values()].find(t=>t.session_id===id);
+          if(!t || t.canSubmit===false || t.handoffMode==='reserved' || projectPath(t)!==projectPath(scope)) throw invalid();
+          return t;
+        });
+        const review=this.experimentPreview={key:randomUUID(),targets};
         const manifest=await post('/preview',draft,randomUUID());
+        if(this.experimentPreview!==review) throw new WorkbenchError('experiment_changed');
         if(!validExperimentManifest(manifest)||!matches(manifest,true)||!isDeepStrictEqual(manifest.draft,draft)
           ||manifest.candidates.some((c,i)=>c.deployment_id!==targets[i]!.id||
             (c.pin && (c.pin.harness!==targets[i]!.harness || c.pin.deployment_revision_id!==targets[i]!.deployment_revision_id
               || c.pin.configuration_revision_id!==targets[i]!.configuration_revision_id)))) throw bad();
         if(this.evaluationScopes.get(scope.project_id)!==scope) throw invalid();
-        this.experimentPreview={manifest,key:randomUUID()};
+        this.experimentPreview.manifest=manifest;
         return {manifest};
       }
       const current=this.experimentPreview;
-      if(request.action!=='confirm'||!current||current.manifest.blockers.length||current.manifest.sha256!==request.sha256
+      if(request.action!=='confirm') throw invalid();
+      if(!current?.manifest) throw new WorkbenchError('experiment_changed');
+      if(current.manifest.blockers.length||current.manifest.sha256!==request.sha256
         || projectPath(current.manifest.dataset)!==projectPath(scope)) throw invalid();
       const experiment=await post('',{draft:current.manifest.draft,sha256:current.manifest.sha256},current.key);
       if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)||
