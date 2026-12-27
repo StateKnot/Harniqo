@@ -173,12 +173,17 @@ def operate(records,expected,action,org,*,token=None,receipt=None):
     require(org==plan['order'][state['index']],'wrong organization or unfinished earlier stage')
     entry=plan['sites'][org]
     revision=state['revision']
-    if action=='halt':
+    handoff=records/'handoff.json'
+    # The create-only handoff can survive a crash before progress.json is replaced.
+    if action=='halt' or os.path.lexists(handoff):
         state.update(halted=True,organization=org)
-        save(records/'handoff.json',dict(progress=state,source=plan['source'],candidate=plan['candidate'],
-            unstarted=plan['order'][state['index']+1:]))
-        checkpoint(records,state)
-        return state
+        receipt_state=dict(progress=state,source=plan['source'],candidate=plan['candidate'],
+                           unstarted=plan['order'][state['index']+1:])
+        if action=='halt':
+            save(handoff,receipt_state)
+            checkpoint(records,state)
+            return state
+        require(read(handoff)==receipt_state,'conflicting halt handoff')
     if action=='status':
         return dict(progress=state,actual=gate(records,plan,org,'status','-'))
     require(not state.get('halted'),'rollout halted')

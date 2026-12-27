@@ -114,7 +114,7 @@ class Rollout(unittest.TestCase):
         if action in ('drain','seal','resume'):
             gate.update(previous=rev,revision=str(uuid4()),
                         mode=dict(drain='draining',seal='sealed',resume='accepting')[action])
-        if self.lost:
+        if self.lost is True or self.lost==action:
             self.lost=False
             raise TimeoutError()
         return gate
@@ -220,6 +220,49 @@ class Rollout(unittest.TestCase):
             state=self.step(action,self.second)
         self.assertEqual(state['phase'],'complete')
         self.assertEqual(set(state['completed']),set(self.db))
+
+    def test_handoff_survives_interrupted_progress_write(self):
+        # The handoff is already durable when progress publication fails.
+        with patch.object(rollout,'checkpoint',side_effect=OSError('storage interrupted')):
+            with self.assertRaisesRegex(OSError,'interrupted'):
+                self.step('halt')
+        handoff=load(self.records/'handoff.json')
+        self.assertTrue(handoff['progress']['halted'])
+        with self.assertRaisesRegex(ValueError,'halted'):
+            self.step('drain')
+        self.assertEqual(self.db[self.first]['mode'],'accepting')
+        self.assertEqual(self.step('status')['progress'],handoff['progress'])
+        self.assertEqual(self.step('halt'),handoff['progress'])
+        self.assertEqual(load(self.records/'progress.json'),handoff['progress'])
+        self.assertEqual(load(self.records/'handoff.json'),handoff)
+
+    def test_halt_freezes_pending_transition_without_replaying_it(self):
+        self.step('drain')
+        sealed=self.step('seal')
+        self.step('migrate',receipt=self.proof(self.first,sealed))
+        self.step('tickets')
+        self.step('verify')
+        self.lost='resume'
+        with self.assertRaises(TimeoutError):
+            self.step('promote')
+        with patch.object(rollout,'checkpoint',side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.step('halt')
+        status=self.step('status')
+        self.assertTrue(status['progress']['halted'])
+        self.assertEqual(status['progress']['intent'],'promote')
+        self.assertEqual(status['actual']['gate']['mode'],'accepting')
+        with self.assertRaisesRegex(ValueError,'halted'):
+            self.step('reconcile')
+        with self.assertRaisesRegex(ValueError,'wrong organization'):
+            self.step('drain',self.second)
+        self.assertEqual(self.db[self.second]['mode'],'accepting')
+        handoff=self.records/'handoff.json'
+        changed=load(handoff)
+        changed['unstarted']=[]
+        save(handoff,changed,replace=True)
+        with self.assertRaisesRegex(ValueError,'conflicting halt handoff'):
+            self.step('finish')
 
     def test_halt(self):
         path=self.records/'release'/self.first/'control-west/api/workbench.json'
