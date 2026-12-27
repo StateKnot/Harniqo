@@ -84,6 +84,30 @@ test('a cold or changed execution agent cannot receive input before negotiation;
   }
 });
 
+for (const kind of ['approval','question']) test('a delayed '+kind+' cannot resume a writer after its lease expires',async t=>{
+  const now=Date.now();
+  const clock=t.mock.method(Date,'now',()=>now);
+  const runtimeInstanceId=randomUUID(),attemptId=randomUUID();
+  const a={runtime_instance_id:runtimeInstanceId,lease_expires_at:new Date(now+2000).toISOString()};
+  const local={identity:{attemptId,nativeSessionId:'harniqo_'+randomUUID()},nativeRunId:'run_'+'a'.repeat(32),startAcknowledged:true};
+  const prompt={attemptId,promptId:randomUUID(),generation:1,parametersSha256:'d'.repeat(64)};
+  const dispatch={...prompt,expiresAtMs:now+10000,decision:'approve',answer:'continue',commandId:randomUUID()};
+  let delivered=0;
+  const send=async()=>{delivered++;return {resolved:false};};
+  const connector=Object.assign(async()=>({hermes:{
+    inspect:async()=>({status:kind==='approval'?'waiting_for_approval':'running',[kind]:prompt}),
+    respondApproval:send,answerQuestion:send,
+  }}),{ready:async()=>({binding:{runtimeInstanceId}})});
+  const ctx={config:{},a,local,connector,save:()=>{},signal:new AbortController().signal,
+    [kind]:async()=>{clock.mock.mockImplementation(()=>now+2000);return dispatch;}};
+  await assert.rejects(stepHermes(ctx),/assignment_lease_expired/);
+  assert.equal(delivered,0);
+  assert.equal(JSON.stringify(local).includes(dispatch.commandId),false);
+  a.lease_expires_at=new Date(now+8000).toISOString();
+  await stepHermes(ctx);
+  assert.equal(delivered,1);
+});
+
 test('recover lost native start receipt without a duplicate start and publish only a stopped writer',async t=>{
   const dir=await directory(t);
   let db=await openState(dir,'test');
@@ -95,7 +119,8 @@ test('recover lost native start receipt without a duplicate start and publish on
   const session=randomUUID();
   const i={...binding,commandId:randomUUID(),runId:randomUUID(),attemptId:randomUUID(),inputSnapshotId:randomUUID(),
     nativeSessionId:'harniqo_'+session,configurationSha256:'b'.repeat(64),leaseGeneration:1};
-  const a={id:randomUUID(),owner:{kind:'agent_attempt',run_id:i.runId,attempt_id:i.attemptId},scope:{organization_id:i.organizationId,
+  const a={id:randomUUID(),lease_expires_at:new Date(Date.now()+60000).toISOString(),
+    owner:{kind:'agent_attempt',run_id:i.runId,attempt_id:i.attemptId},scope:{organization_id:i.organizationId,
     project_id:i.projectId},runtime_instance_id:i.runtimeInstanceId,workspace_id:i.workspaceId,resource_identity:randomUUID(),
     configuration_revision_id:i.configurationRevisionId,configuration_sha256:i.configurationSha256,
     deployment_revision_id:i.deploymentRevisionId,input_snapshot_id:i.inputSnapshotId,binding:{platform_epoch:i.platformEpoch,
@@ -111,6 +136,18 @@ test('recover lost native start receipt without a duplicate start and publish on
     started:async()=>{acks++; return {run_id:i.runId,native_run_id:native};},save:l=>db.update(a,l)});
   try {
     db.accept(a);
+    // A synchronous ledger write can outlive the timeout without giving the
+    // event loop an opportunity to deliver its abort notification.
+    const clock=t.mock.method(Date,'now',Date.now);
+    try {
+      await assert.rejects(stepHermes({config,platform,a,local:db.assignments()[0].local,connector,
+        signal:new AbortController().signal,input,save:l=>{
+          db.update(a,l);
+          if(l.startIntent) clock.mock.mockImplementation(()=>Date.parse(a.lease_expires_at));
+        }}),/assignment_lease_expired/);
+      assert.equal(starts,0);
+      assert.equal(db.assignments()[0].local.startIntent,undefined);
+    } finally {clock.mock.restore();}
     await assert.rejects(step(),/lost_native_receipt/);
     // A restart into an older build must not prevent lookup and retirement
     // of the writer that already took the command.

@@ -16,6 +16,18 @@ export function coldOffer(id, vm) {
   return {runtime_instance_id:id,configuration_sha256:vm.configurationSha256,vm_slot:slot};
 }
 
+export function dispatchDeadline(a) {
+  const assignment=Date.parse(a.lease_expires_at);
+  return a.broker_lease ? Math.min(assignment,a.broker_lease.claims.expires_at*1000) : assignment;
+}
+
+// An event loop timeout may not have fired after a slow journal write or
+// broker reply. Check wall time at dispatch, never on the stop/proof path.
+export function assertDispatchLease(a,signal) {
+  signal.throwIfAborted();
+  if (!(Date.now()<dispatchDeadline(a))) throw Error(a.broker_lease?'vm_lease_expired':'assignment_lease_expired');
+}
+
 export function verifyVmLease(a, purpose, slot, launch) {
   const lease=a.broker_lease, c=lease?.claims;
   if (!c || lease.purpose!==purpose || !slot || a.resource_identity!==slot.resource_id || c.resource_id!==slot.resource_id
@@ -135,6 +147,7 @@ export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,sto
   }
   if (!authorized) return;
   if (!local.vmRunning) {
+    assertDispatchLease(a,signal);
     // Duplicate ensure is safe before the first renewal is delivered; after that point
     // the saved vmRunning flag sends recovery through renew/observe exclusively.
     let observation;
@@ -146,7 +159,7 @@ export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,sto
     save(local);
   }
   const renewal=a.broker_lease.claims;
-  if (renewal.expires_at*1000<=Date.now()) throw Error('vm_lease_expired');
+  assertDispatchLease(a,signal);
   let current;
   try { current=await call('renew',renewal); }
   catch {
@@ -156,5 +169,6 @@ export async function stepWorkspaceVm({a,local,broker,save,signal,authorized,sto
   }
   if (current.state==='stopped') {stopped(current); return;}
   if (current.state!=='running' || current.generation!==renewal.generation) throw Error('vm_renew_unconfirmed');
+  assertDispatchLease(a,signal);
   await run();
 }

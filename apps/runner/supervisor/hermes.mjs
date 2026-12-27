@@ -7,7 +7,7 @@ import { readableArtifacts } from '../../control-plane/workbench-execution/read-
 import { validManifest, validArtifacts, artifactManifest } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { flushProgress, followProgress, followSummary } from './events.mjs';
 import { acceptsExecution } from '../../../packages/contracts/compatibility.ts';
-import { coldOffer } from './workspace-vm.mjs';
+import { assertDispatchLease, coldOffer } from './workspace-vm.mjs';
 
 export async function openTargets(config) {
   const targets = new Map();
@@ -138,6 +138,7 @@ export async function stepHermes({config, platform, a, local, save, input, readI
     local.startAcknowledged=true;
     save(local);
   }
+  if (!stopping) assertDispatchLease(a,signal);
   const execution = await connector(id,signal);
   if (!execution) throw Error('runtime_unavailable');
   if (!local.nativeRunId) {
@@ -163,9 +164,18 @@ export async function stepHermes({config, platform, a, local, save, input, readI
     }),signal);
     const attached = await execution.hermes.attach(id.nativeSessionId,undefined,signal);
     if (attached.nativeSessionId !== id.nativeSessionId || !await execution.assertLive(signal)) throw Error('native_binding_changed');
-    signal.throwIfAborted();
+    assertDispatchLease(a,signal);
     local.startIntent = true;
     save(local);
+    try {
+      assertDispatchLease(a,signal);
+    } catch (error) {
+      // Only this window is known not to have reached the connector. After
+      // invoking start, even a timeout requires read-only receipt recovery.
+      delete local.startIntent;
+      save(local);
+      throw error;
+    }
     const receipt=await execution.hermes.start({nativeSessionId:id.nativeSessionId,text:value.prompt,idempotencyKey:id.attemptId},signal);
     if (!/^run_[0-9a-f]{32}$/u.test(receipt.nativeRunId)) throw Error('native_start_unconfirmed');
     local.nativeRunId=receipt.nativeRunId;
@@ -210,6 +220,7 @@ export async function stepHermes({config, platform, a, local, save, input, readI
     if (dispatch.promptId!==prompt.promptId || dispatch.generation!==prompt.generation ||
         dispatch.parametersSha256!==prompt.parametersSha256 || prompt.attemptId!==id.attemptId ||
         Date.now()>=dispatch.expiresAtMs) throw Error('invalid_approval_ack');
+    assertDispatchLease(a,signal);
     const result=await execution.hermes.respondApproval(local.nativeRunId,id.nativeSessionId,prompt,
       dispatch.decision,dispatch.expiresAtMs,signal);
     if (result.resolved) await approval(local.nativeRunId,undefined,dispatch.commandId);
@@ -229,6 +240,7 @@ export async function stepHermes({config, platform, a, local, save, input, readI
     if (!dispatch) return;
     if (dispatch.promptId!==prompt.promptId || dispatch.generation!==prompt.generation ||
         Date.now()>=dispatch.expiresAtMs) throw Error('invalid_question_ack');
+    assertDispatchLease(a,signal);
     const result=await execution.hermes.answerQuestion(local.nativeRunId,id.nativeSessionId,prompt,
       dispatch.answer,dispatch.expiresAtMs,signal);
     if (result.resolved) await question(local.nativeRunId,undefined,dispatch.commandId);

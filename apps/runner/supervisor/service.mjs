@@ -10,7 +10,7 @@ import { openState, privateFile, storageFull } from './state.mjs';
 import { acknowledgePublishedArtifacts, observeTarget, openTargets, stepHermes } from './hermes.mjs';
 import { gradingConfiguration, gradingPool } from './grading.mjs';
 import { managedReader } from './managed-vm.mjs';
-import { openBroker, recoveryReceipt, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
+import { dispatchDeadline, openBroker, recoveryReceipt, stepWorkspaceVm, verifyVmLease, vmStopReport } from './workspace-vm.mjs';
 import { acceptsComponent, acceptsExecution, contractVersion, supportedPlatform } from '../../../packages/contracts/compatibility.ts';
 import release from '../../../package.json' with {type:'json'};
 
@@ -133,7 +133,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
       }
       return;
     }
-    const remaining= Math.min(Date.parse(a.lease_expires_at), vmLaunch ? a.broker_lease.claims.expires_at*1000 : Infinity)-Date.now();
+    const remaining=dispatchDeadline(a)-Date.now();
     const op = stopping ? short(signal,10000) : short(signal, Math.max(1,Math.min(15000,remaining)));
     const run=async()=>{
       if (!target?.connector) throw Error('restore_assigned_connector');
@@ -200,7 +200,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
   const diagnostics=new Set(['native_start_unconfirmed','native_reply_unconfirmed','unconfirmed_writer','native_binding_changed',
     'input_binding_mismatch','progress_ack_unconfirmed','artifact_ack_unconfirmed','runtime_unavailable','restore_assigned_connector','unexpected_platform','version_incompatible','unexpected_runner_identity',
     'invalid_assignment','invalid_runner_certificate','connector_scope_changed','unoffered_assignment',
-    'vm_lease_mismatch','restore_vm_broker','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
+    'vm_lease_mismatch','restore_vm_broker','assignment_lease_expired','vm_lease_expired','vm_provisioning','vm_stop_unconfirmed','vm_broker_unconfirmed','vm_renew_unconfirmed']);
   const scheduled = err => {
     if (!signal.aborted) onIssue(err?.status ? 'platform_request_'+err.status
       : diagnostics.has(err?.message) ? err.message : 'operation_unconfirmed',err);

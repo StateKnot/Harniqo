@@ -126,6 +126,30 @@ test('expired unstarted lease requires a matching signed stop, and stale renewab
   assert.deepEqual(local.vmStopProof,proof);
 });
 
+for (const lost of [false,true]) test('a late '+(lost?'observed':'renewed')+' running VM cannot receive input at lease expiry',async t=>{
+  const {a,launch,renewal,running,stopped,proof}=fixture();
+  a.broker_lease={purpose:'renewal',claims:renewal};
+  a.lease_expires_at=new Date((renewal.expires_at+10)*1000).toISOString();
+  const local={vmLaunch:launch,vmRunning:true};
+  const clock=t.mock.method(Date,'now',()=>renewal.issued_at*1000);
+  let starts=0;
+  const calls=[];
+  const ctx={a,local,authorized:true,stopping:false,save:()=>{},signal:new AbortController().signal,
+    run:async()=>{starts++;},broker:async op=>{
+      calls.push(op);
+      if (op==='revoke') return stopped;
+      if (lost && op==='renew') throw Error('lost renewal receipt');
+      clock.mock.mockImplementation(()=>renewal.expires_at*1000);
+      return running;
+    }};
+  await assert.rejects(stepWorkspaceVm(ctx),/vm_lease_expired/);
+  assert.equal(starts,0);
+  assert.equal(local.vmStopProof,undefined);
+  await stepWorkspaceVm({...ctx,authorized:false,stopping:true});
+  assert.deepEqual(calls,lost?['renew','observe','revoke']:['renew','revoke']);
+  assert.deepEqual(local.vmStopProof,proof);
+});
+
 test('interrupted VM preserves the exact native receipt across shutdown and does not reissue start', async t=>{
   const dir=await realpath(await mkdtemp(join(tmpdir(),'harniqo-vm-stop-')));
   t.after(()=>rm(dir,{recursive:true,force:true}));
