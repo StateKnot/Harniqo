@@ -1,0 +1,55 @@
+{
+  "task": "M2-07",
+  "cases": [
+    "AC-11",
+    "AC-31"
+  ],
+  "date": "2026-12-27",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "b4b4d46ab22a53dc4beca94845dc51c06d4a17d5",
+  "environment": "macOS arm64, Node 24.22.1, DesktopWorkbench, loopback HTTPS fixture with process-only trust, isolated Electron renderer with fixture IPC.",
+  "before": "A typed NOT_FOUND on the resumed input GET was reported as business_unavailable. The renderer retained the previous preview.",
+  "after": "Full and resumed reads both report history_not_found. The previous preview and history selection are withdrawn, without editing the draft or submitting it.",
+  "checks": [
+    "TypeScript main, renderer and tests",
+    "19 workbench file tests including both preview and save on loss of the input",
+    "Electron configuration-editor history, including refresh after loss and denial during a pending page read"
+  ],
+  "wire_case": "For each save, destroy the connection after 65000 bytes. Answer the Range request with typed HTTP 404 or HTTP 206 with the exact remainder. Check the previous destination and absence of staging files on failure, then compare all downloaded bytes on success.",
+  "wire_result": {
+    "calls": [
+      [
+        "lost",
+        "full"
+      ],
+      [
+        "lost",
+        "bytes=65000-"
+      ],
+      [
+        "available",
+        "full"
+      ],
+      [
+        "available",
+        "bytes=65000-"
+      ]
+    ],
+    "missing": {
+      "ok": false,
+      "error": "history_not_found"
+    },
+    "unchanged": true,
+    "verified": 458752
+  },
+  "private_log_sha256": {
+    "red": "736c3c10700a5d9b835576a441fbe4b7e0ed46453f90bd00daf1ec18c9d5c12e",
+    "green": "caed52d02c86e207838ac33920d28bf52863e8f73e58d9af9947539a7e688dfb",
+    "renderer": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "wire": "d3257c43f37204f768c95372719515382ed0cb008da43fd4c3b5f2bcef16d7ea"
+  },
+  "remaining": [
+    "Designated host, real storage, VM and installed clients, provider-produced files. No deployment or model call."
+  ]
+}
