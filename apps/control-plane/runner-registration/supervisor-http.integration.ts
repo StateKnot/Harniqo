@@ -438,7 +438,7 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         });
         requestHttp.on('error',reject).end(JSON.stringify(body));
       })};
-    await verifyDispatchRecovery({owner,runner,grading,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
+    await verifyDispatchRecovery({owner,runner,grading,endpoint:published.option.endpoint_ref,scope,poolId,runtimeInstanceId,configurationSha256:published.configuration_sha256,sessionId,
       fresh:async()=>{
         const sid=randomUUID(),runtime=randomUUID(),snapshot=randomUUID();
         await provision(sid,runtime,snapshot);

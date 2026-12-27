@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {holdBatchCapacity} from '../workbench-store/trial-capacity.integration.ts';
 import {verifyGrading} from '../workbench-store/verification.integration.ts';
 import { manifestHash } from '../workbench-store/execution-manifest.ts';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
@@ -125,6 +126,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
 
 type Setup = {
   grading: Parameters<typeof verifyGrading>[4];
+  endpoint:string;
   owner: Pool; runner: Pool; scope: { organizationId: string; projectId: string; executionTargetId: string; platformEpoch: string };
   poolId: string; runtimeInstanceId: string; configurationSha256: string; sessionId: string;
   fresh():Promise<{runtime:string;submit():Promise<{run_id:string}>}>;
@@ -219,7 +221,9 @@ export async function verifyDispatchRecovery(env: Setup) {
   const fresh=await env.fresh();
   const offer=()=>claimAssignment(...args,randomUUID(),[{runtime_instance_id:fresh.runtime,configuration_sha256:configurationSha256}]);
   assert.equal(await offer(),null);
+  const batch=await holdBatchCapacity(owner,env.endpoint,epoch);
   const successful=await fresh.submit();
+  await batch.admitted(successful.run_id);
   await retryFixture(owner,successful.run_id,epoch);
   const assignment=await offer();
   assert.ok(assignment);
@@ -242,5 +246,6 @@ export async function verifyDispatchRecovery(env: Setup) {
   assert.equal((await env.history(bound.runId)).output?.text,output);
   assert.doesNotMatch(JSON.stringify(receipt),/已完成/);
   await verifyGrading(owner,bound.runId,bound.attemptId,{runner,fp,epoch,build,policy},env.grading);
+  await batch.release();
   console.log(JSON.stringify({scope:'Harbor Runner result',outputVerified:true,receipt:receipt.schema_version}));
 }
