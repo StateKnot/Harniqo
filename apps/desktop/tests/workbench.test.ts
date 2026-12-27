@@ -1838,6 +1838,24 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       }
       manifest.draft=proposal;
       const altered=structuredClone(seal(manifest));
+      if(['needsApproval','noWriter','noFileAccess','approvedWriter'].includes(wrongGrade)) {
+        altered.tasks[0]!.verifier='file';
+        for(const [i,candidate] of altered.candidates.entries()) {
+          if(!candidate.pin) continue;
+          candidate.accepts_files=i!==0||wrongGrade!=='noFileAccess';
+          candidate.pin.capabilities.push('files','tool_approval');
+          candidate.pin.approval_enabled=i!==0||wrongGrade!=='needsApproval';
+          candidate.pin.tool_policy={read_inputs:true,clarify:false,
+            write_output:i===0&&wrongGrade==='noWriter'?'disabled':'approval'};
+        }
+      }
+      if(wrongGrade==='deploymentApproval') altered.candidates[1]!.pin!.required_capabilities=['tool_approval'];
+      if(wrongGrade==='taskApproval'||wrongGrade==='excludedApproval') altered.tasks[1]!.require_approval=true;
+      if(wrongGrade==='excludedApproval') {
+        for(const t of altered.trials) if(t.task===2 && t.candidate!==3) t.issues=['approval'];
+        altered.eligible=114;
+        Object.assign(altered.budget.spend!,{verification_count:114,planned_hold:'142.5'});
+      }
       if(wrongGrade==='changedInput') altered.tasks[0]!.input_sha256='b'.repeat(64);
       if(wrongGrade==='unpricedGrades') {
         const spend=altered.budget.spend!;
@@ -2023,10 +2041,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(preview)).ok,false);
   assert.equal((await client.experiment(confirm)).ok,false);
   broken=false;
-  for(wrongGrade of ['projectLimit','orgLimit','maskedSpend','changedInput','duplicateTask','inconsistent','reordered','hold','unpricedGrades']) {
+  for(wrongGrade of ['needsApproval','noWriter','noFileAccess','deploymentApproval','taskApproval',
+      'projectLimit','orgLimit','maskedSpend','changedInput','duplicateTask','inconsistent','reordered','hold','unpricedGrades']) {
     assert.deepEqual(await client.experiment(preview),{ok:false,error:'invalid_workbench_response'},wrongGrade);
     assert.equal((await client.experiment({...confirm,sha256:manifest.sha256})).ok,false);
   }
+  wrongGrade='excludedApproval';
+  const excluded=await client.experiment(preview);
+  assert.ok(excluded.ok&&'manifest' in excluded&&excluded.manifest.eligible===114);
+  wrongGrade='approvedWriter';
+  assert.ok((await client.experiment(preview)).ok);
   wrongGrade='noConcurrencyBlock';
   assert.deepEqual(await client.experiment({...preview,draft:{...draft,concurrency:2}}),{ok:false,error:'invalid_workbench_response'});
   wrongGrade='limited';

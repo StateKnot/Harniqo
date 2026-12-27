@@ -1,7 +1,10 @@
+import { executionRequirements } from '@harniqo/client/execution-requirements';
 import { createHash } from 'node:crypto';
 import { sql,type Transaction } from 'kysely';
 import type { ComparisonCandidate,ComparisonPlan,ExperimentTask } from '@harniqo/client/runtime';
 import { acceptRun,RunStoreError,type ProjectPrincipal,type ReserveAndEnqueue,type SubmitRun } from './index.ts';
+
+export { executionRequirements };
 
 // Comparison and Trial owners allocate isolated sessions and retain their own
 // identities. This is the common frozen input to one logical Agent Run.
@@ -32,30 +35,6 @@ export async function snapshotFiles(tx:Transaction<unknown>,scope:ProjectPrincip
     ORDER BY f.ordinal`.execute(tx);
   if(rows.some(f=>!f.ready)) throw new RunStoreError('NOT_FOUND');
   return rows.map(({ready:_,...file})=>file);
-}
-
-// Input access and output delivery are independent. A verifier that consumes
-// an artifact needs a writer even for a prompt with no input files.
-export function executionRequirements(c:ComparisonCandidate,hasInputs:boolean,requireApproval:boolean,
-  verifier?:ExperimentTask['verifier']) {
-  const writes=verifier==='artifact_sha256'||verifier==='file'||verifier==='code';
-  const requirements=new Set(c.required_capabilities);
-  const issues=new Set<'files'|'approval'|'capability'>();
-  requirements.add('new_session');
-  if(hasInputs || writes) requirements.add('files');
-  if(requireApproval || (writes && c.tool_policy?.write_output==='approval')) requirements.add('tool_approval');
-  if((hasInputs && c.tool_policy?.read_inputs===false) || (writes && c.tool_policy?.write_output==='disabled'))
-    issues.add('files');
-  if(requirements.has('tool_approval') && !c.approval_enabled) issues.add('approval');
-  if(c.stage==='incompatible') issues.add('capability');
-  for(const cap of requirements) {
-    const supported=cap==='strong_stop'
-      ? c.capabilities.includes('reliable_stop') && ['process_tree','workspace_vm'].includes(c.stop_guarantee)
-      : c.capabilities.includes(cap);
-    if(!supported || c.disabled_by_policy.includes(cap))
-      issues.add(cap==='files'?'files':cap==='tool_approval'?'approval':'capability');
-  }
-  return {requirements,issues};
 }
 
 export function runFromManifest(entry:ExecutionManifest,epoch:string,observed:ComparisonPlan['files']):SubmitRun {

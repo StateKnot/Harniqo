@@ -1,3 +1,4 @@
+import {trialCapabilityIssues} from '@harniqo/client/execution-requirements';
 import { comparisonRerunCursor, submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
 import { ComparisonExport } from './comparison-export';
@@ -2440,7 +2441,10 @@ export class DesktopWorkbench {
             && t.candidate===Math.floor((i%width)/draft.repetitions)+1 && t.repetition===i%draft.repetitions+1
             && candidates[t.candidate-1]!.issues.every(issue=>t.issues.includes(issue))
             // A repeated trial has the same frozen task and candidate.
-            && (t.repetition===1 || isDeepStrictEqual(t.issues,trials[i-1]!.issues)));
+            && (t.repetition===1
+              ? !preview || trialCapabilityIssues(tasks[t.task-1]!,candidates[t.candidate-1]!,draft.require_approval)
+                  .every(issue=>t.issues.includes(issue))
+              : isDeepStrictEqual(t.issues,trials[i-1]!.issues)));
       };
       if(request.action==='list') {
         const page=await this.request(path+'?'+directoryQuery(request.cursor??undefined),200);

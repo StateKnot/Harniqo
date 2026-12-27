@@ -3368,6 +3368,10 @@ async function configureDatasets() {
   const roots=[sessionId,crypto.randomUUID(),crypto.randomUUID()];
   const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
   const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
+  const withApproval=experiment.manifest.candidates[0]!.pin!;
+  withApproval.approval_enabled=true;
+  withApproval.capabilities.push('tool_approval');
+  withApproval.required_capabilities=['tool_approval'];
   const targets=roots.map((sessionId,i)=>({sessionId,id:ids[i]!,name:'Candidate '+i,projectId,
     harness:i?'octop' as const:'hermes' as const}));
   let confirmed=false,holdPreview=false;
@@ -3562,7 +3566,14 @@ async function configureDatasets() {
       if(action.action==='preview'&&action.draft.purpose==='baseline') {
         const manifest=structuredClone(experiment.manifest);
         Object.assign(manifest.draft,action.draft);
-        manifest.candidates[0]!.pin!.stage='stable';
+        const writer=manifest.candidates[0]!;
+        writer.accepts_files=true;
+        writer.pin!.required_capabilities=[];
+        Object.assign(writer.pin!,{stage:'stable',approval_enabled:true,capabilities:['new_session','files','tool_approval'],
+          tool_policy:{read_inputs:true,write_output:'approval',clarify:false}});
+        manifest.tasks[0]!.verifier='file';
+        manifest.candidates[1]!.accepts_files=true;
+        manifest.candidates[1]!.pin!.capabilities.push('files');
         manifest.candidates[1]!.issues=['release'];
         for(const t of manifest.trials) if(t.candidate===2) t.issues=['release'];
         manifest.eligible=60;
@@ -3686,6 +3697,10 @@ async function configureDatasets() {
     textIncludes('平台并发上限还差 2 个名额')&&textIncludes('项目可用余额还差 0.000000000001 USD')&&
     textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
   const issue=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  issue.value='approval';issue.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('only the writer needs output approval on task one',()=>textIncludes('要求审批 3')&&textIncludes('匹配 3 / 180')&&
+    [...root.querySelectorAll('.experiment-matrix tbody tr')].map(row=>row.firstElementChild?.textContent).join() === '1,2,3'&&
+    textIncludes('写入产物需审批'));
   issue.value='issue-release';issue.dispatchEvent(new Event('change',{bubbles:true}));
   await until('find excluded preview release',()=>textIncludes('发布阶段不匹配 · 60 项')&&textIncludes('匹配 60 / 180')&&
     root.querySelector('.experiment-matrix tbody tr')?.firstElementChild?.textContent==='4');
@@ -3701,6 +3716,9 @@ async function configureDatasets() {
   if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
     throw Error('experiment release scope');
   const filter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  filter.value='approval';filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('all repeats of the deployment requiring approval',()=>textIncludes('要求审批 60')&&
+    textIncludes('匹配 60 / 180')&&textIncludes('部署要求审批能力'));
   filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
     && root.querySelector('.experiment-matrix tbody tr')?.textContent?.includes('执行配置不可用')===true);

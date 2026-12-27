@@ -5,7 +5,8 @@ import type { ComparisonCandidate,CreateExperiment,DatasetVersion,Experiment,Exp
 import { validFaultTargets } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { datasetFields } from './datasets.ts';
-import { executionRequirements,manifestHash } from './execution-manifest.ts';
+import { trialCapabilityIssues } from '@harniqo/client/execution-requirements';
+import { manifestHash } from './execution-manifest.ts';
 import { checkMembership,inScope,RunStoreError,type ProjectPrincipal } from './index.ts';
 
 type Db=Kysely<unknown>;
@@ -20,7 +21,6 @@ const projection=sql`author_id,manifest,to_char(created_at AT TIME ZONE 'UTC','Y
 
 function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   const issues=new Set(c.issues);
-  const pin=c.pin;
   // Inline algorithms receive a platform release pin at plan time. External
   // grading packages remain ineligible until a project release is authorized.
   const known=task.verifier==='judge' ? !!task.judge && task.version_id===task.judge.version_id &&
@@ -31,11 +31,7 @@ function issuesFor(task:ExperimentTask,c:ExperimentCandidate,approval:boolean) {
   if(!task.version_id||!task.version_sha256||!known||
     (task.judge && task.judge.version_id!=='0e977841-e69f-4674-a490-8c76298e4fda'))
     issues.add('verifier');
-  if(pin) {
-    const check=executionRequirements(pin,!!task.files,task.require_approval||approval,task.verifier);
-    if(check.requirements.has('files') && !c.accepts_files) issues.add('files');
-    for(const issue of check.issues) issues.add(issue);
-  }
+  for(const issue of trialCapabilityIssues(task,c,approval)) issues.add(issue);
   return [...issues];
 }
 

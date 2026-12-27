@@ -1,3 +1,4 @@
+import {approvalRequirement} from '@harniqo/client/execution-requirements';
 import {experimentBudgetGaps} from '../shared/experiment-budget';
 import {experimentProgress} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
@@ -235,7 +236,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     return c.pin?c.pin.name+' · '+c.pin.harness:c.deployment_id;
   };
   const marks=sampleIndex(draft.injections);
-  const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
+  const approval=(t:ExperimentManifest['trials'][number])=>{
+    const task=tasks[t.task-1]!;
+    const reason=approvalRequirement(candidates[t.candidate-1]!.pin,draft.require_approval||task.require_approval,task.verifier);
+    if(reason==='output') return '写入产物需审批';
+    if(reason==='deployment') return '部署要求审批能力';
+    if(reason==='requested') return '任务要求审批能力';
+  };
   const subset=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
     && (!repetition||repetition===t.repetition));
   const issues=[...new Set(trials.flatMap(t=>t.issues))];
@@ -245,13 +252,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     filter==='missingScore'?progress && missingScore(progress.items[t.ordinal-1]!):
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
       .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
-    filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t.task)));
+    filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
   const current=Math.max(0,Math.min(page,ranges.length-1));
   return <section className="experiment-matrix">
     <h4>{dataset.name} · v{dataset.version} · {purposes[draft.purpose]}</h4>
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
-    <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(t=>approval(t.task)).length}</p>
+    <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(approval).length}</p>
     <p>实验 ID · {draft.experiment_id}</p>
     {draft.rerun_of&&<p>重跑来源 · {draft.rerun_of.experiment_id}<br/>原清单 SHA-256 · {draft.rerun_of.sha256}</p>}
     <p>清单 SHA-256 · {plan.sha256}</p>
@@ -327,7 +334,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         <tbody>{rows.slice(current*perPage,(current+1)*perPage).map(t=><tr key={t.ordinal}>
           <td>{t.ordinal}{marks.has(t.ordinal)&&<div>{faultLabels[marks.get(t.ordinal)!]}</div>}</td><td>{taskName(t.task)}</td>
           <td>{t.candidate} · {candidateName(t.candidate)}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}
-          {approval(t.task)&&' · 需要审批'}</td>
+          {approval(t)&&' · '+approval(t)}</td>
           {progress&&<TrialExecution task={tasks[t.task-1]!} item={progress.items[t.ordinal-1]!}
             candidate={{position:t.candidate,name:candidateName(t.candidate),
               trial:{ordinal:t.ordinal,repetition:t.repetition,retried:!!progress.items[t.ordinal-1]!.retry}}}
