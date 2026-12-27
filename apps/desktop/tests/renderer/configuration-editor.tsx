@@ -3406,6 +3406,7 @@ async function configureDatasets() {
   completedFaults.usage.admitted++;
   const assessments:import('@harniqo/client/runtime').TrialReview[]=[];
   let savedKey='';
+  let holdReviews=false,releaseReviews:(()=>void)|undefined;
   const runForApproval=crypto.randomUUID();
   const trialDecisions:string[]=[];
   let offlineProgress=false;
@@ -3497,12 +3498,18 @@ async function configureDatasets() {
       if(action.action==='reviews') {
         const item=execution.items[action.ordinal-1]!;
         if(!item.verification) throw Error('ungraded');
+        if(holdReviews) await new Promise<void>(resolve=>{releaseReviews=resolve;});
         return {ok:true,reviews:{evidence_sha256:digest,revision:assessments.length,next_before:null,records:[...assessments],
           evidence:{experiment_id:action.id,sha256:execution.sha256,ordinal:item.ordinal,trial_id:runtimeId,run_id:item.run_id!,
             agent_attempt_id:item.attempt_id!,verification:item.verification,prompt:'核对导出结果',success_condition:'内容完整',
             output:'合成复核回复 <script>1</script>',output_sha256:digest,artifact_sha256:null}}};
       }
       if(action.action==='review') {
+        if(action.body.revision===1 && action.key!==savedKey && assessments.length===1) {
+          assessments.unshift({...action.body,id:crypto.randomUUID(),revision:2,author_id:member,created_at:'2026-12-21T01:10:00.000Z'});
+          execution.items[action.body.ordinal-1]!.review_count=2;
+          throw Error('lost after commit');
+        }
         if(!savedKey) {savedKey=action.key;throw Error('lost receipt');}
         if(action.key!==savedKey||action.body.decision!=='uncertain'||action.body.reason!=='需要补充材料') throw Error('changed review');
         const review={...action.body,id:crypto.randomUUID(),revision:1,author_id:member,created_at:'2026-12-21T01:00:00.000Z'};
@@ -3735,11 +3742,29 @@ async function configureDatasets() {
   await until('review ready',()=>!!root.querySelector('.trial-reviews fieldset button:enabled'));
   click('保存人审意见');
   await until('uncertain receipt',()=>textIncludes('保留原意见重试'));
+  click('刷新人审记录');
+  await until('unchanged read preserves pending request',()=>!textIncludes('保留原意见重试')&&comment.value==='需要补充材料'&&!comment.matches(':disabled'));
   click('保存人审意见');
   await until('review retained',()=>textIncludes('已人审 1 次')&&textIncludes('原评分已保留')&&textIncludes('第 1 条 · 无法判断'));
+  assessment.value='fail';
+  assessment.dispatchEvent(new Event('change',{bubbles:true}));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(comment,'补充材料后仍未通过');
+  comment.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('append without refresh',()=>enabled('保存人审意见'));
+  click('保存人审意见');
+  await until('uncertain after commit',()=>textIncludes('保留原意见重试'));
   click('刷新人审记录');
-  await until('review read back',()=>textIncludes('需要补充材料')&&!textIncludes('人审意见已保存'));
-  click('返回抽样');
+  await until('check newer record before appending',()=>textIncludes('第 2 条 · 未通过')&&!textIncludes('人审意见已保存'));
+  if(!comment.matches(':disabled')||comment.value!=='补充材料后仍未通过'||assessments.length!==2)
+    throw Error('stale draft silently rebased');
+  holdReviews=true;
+  click('刷新人审记录');
+  await until('block editing during refresh',()=>!!releaseReviews&&!enabled('核对后继续编辑'));
+  releaseReviews!();
+  await until('unchanged second refresh keeps conflict',()=>enabled('核对后继续编辑'));
+  click('核对后继续编辑');
+  await until('explicit draft reconciliation',()=>!comment.matches(':disabled')&&comment.value==='补充材料后仍未通过');
+  click('放弃草稿并返回抽样');
   await until('remaining samples',()=>textIncludes('未复核 2 项'));
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   waitFilter.value='failedScore';

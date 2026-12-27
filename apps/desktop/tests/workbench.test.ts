@@ -1780,6 +1780,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let wrongGrade='',retryProgress:ReturnType<typeof executionFixture>|undefined;
   const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
   let evidenceDigest='';
+  const reviewWrites:string[]=[];
   // Trial 145 finished without a grade. Its charge is on page five, not
   // embedded in the report. The first trial still has both billed attempts.
   function missingGradeUsage(page:ReturnType<typeof usageFixture>) {
@@ -1933,9 +1934,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     }
     if(p===path+'/'+manifest.draft.experiment_id+'/reviews') {
       if(init?.method==='POST') {
-        assert.equal(new Headers(init.headers).get('idempotency-key'),key);
         const data=JSON.parse(String(init.body));
-        return Response.json({...data,id:org,author_id:project,revision:broken?3:1,created_at:'2026-12-21T00:00:00.000Z'});
+        reviewWrites.push(new Headers(init.headers).get('idempotency-key')!);
+        return Response.json({...data,id:data.revision?revision:org,author_id:project,revision:broken?3:data.revision+1,created_at:'2026-12-21T00:00:00.000Z'});
       }
       const ordinal=Number(new URL(String(url)).searchParams.get('ordinal'));
       const evidence={agent_attempt_id:broken?revision:key,artifact_sha256:null,experiment_id:manifest.draft.experiment_id,
@@ -2109,6 +2110,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(review)).ok,false);
   broken=false;
   assert.equal((await client.experiment(review)).ok,true);
+  // Losing the IPC receipt must still allow an authorized replay, but not
+  // a different review based on the previous version.
+  assert.equal((await client.experiment(review)).ok,true);
+  const second={...review,key:revision,body:{...body,revision:1,reason:'second opinion'}};
+  assert.deepEqual(await client.experiment(sample),{ok:false,error:'experiment_changed'},'a delayed version zero page cannot rewind the reviewer');
+  assert.equal((await client.experiment(second)).ok,true,'append immediately after the first receipt');
+  assert.equal((await client.experiment({...second,body:{...second.body,reason:'changed'}})).ok,false);
+  assert.equal((await client.experiment({...second,key:org})).ok,false);
+  assert.equal((await client.experiment(review)).ok,false);
+  assert.deepEqual(reviewWrites,[key,key,key,revision]);
   retryProgress.can_review=false;
   assert.equal((await client.experiment(read)).ok,true);
   assert.equal((await client.experiment(review)).ok,false);

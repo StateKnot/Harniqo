@@ -18,6 +18,7 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
   const [requestKey,rotate]=useState(()=>crypto.randomUUID());
   const [confirmed,confirm]=useState(false);
   const [stale,setStale]=useState(false);
+  const [needsCheck,setNeedsCheck]=useState(false);
   const id=progress.experiment_id,projectId=plan.dataset.project_id;
   const ready=progress.items.filter(t=>t.verification && terminal(t.verification) && (!t.judge||terminal(t.judge)));
   const unreviewed=ready.filter(t=>!t.review_count);
@@ -47,13 +48,17 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
         }
         show({...page,records:[...page.records,...result.records],next_before:result.next_before});
       } else {
-        setStale(false);show(result);edit();
+        // A read alone must not turn an uncertain write into a new opinion.
+        // Refreshing an unchanged page preserves the original retry key.
+        if(page && (page.revision!==result.revision || page.evidence_sha256!==result.evidence_sha256)
+          && (decision || reason)) setNeedsCheck(true);
+        setStale(false);show(result);confirm(false);
       }
     } catch {setIssue('未能读取人审证据，请重试。');}
     finally {setBusy(false);}
   }
   async function save() {
-    if(!page||!decision||!reason.trim()||busy||stale) return;
+    if(!page||!decision||!reason.trim()||busy||stale||needsCheck) return;
     setBusy(true);setIssue('');
     try {
       const response=await window.harniqo.experiment({action:'review',projectId,id,key:requestKey,
@@ -105,7 +110,11 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
         <p>{new Date(r.created_at).toLocaleString()} · {r.author_id}</p><pre>{r.reason}</pre>
       </div>)}
       {page.next_before && <button disabled={busy} onClick={()=>void open(e.ordinal,page.next_before)}>加载更早意见</button>}
-      <fieldset disabled={busy||stale}>
+      {needsCheck && <>
+        <p role="alert">人审记录或评分证据已更新。请核对最新记录，若原意见已保存，可放弃草稿并返回抽样。</p>
+        <button type="button" disabled={busy||stale} onClick={()=>{edit();setNeedsCheck(false);}}>核对后继续编辑</button>
+      </>}
+      <fieldset disabled={busy||stale||needsCheck}>
         <legend>追加人审意见，保留原评分</legend>
         <label>结论<select value={decision} onChange={event=>{edit();decide(event.currentTarget.value as typeof decision);}}>
           <option value="">请选择</option>
@@ -117,7 +126,7 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
       {confirmed && <p role="status">人审意见已保存，原评分已保留。</p>}
       <button type="button" disabled={busy} onClick={()=>void open(e.ordinal)}>刷新人审记录</button>
       <button type="button" disabled={busy} onClick={()=>{
-        show(undefined);decide('');explain('');setIssue('');setStale(false);edit();
+        show(undefined);decide('');explain('');setIssue('');setStale(false);setNeedsCheck(false);edit();
       }}>{reason||decision?'放弃草稿并返回抽样':'返回抽样'}</button>
     </article>}
     {issue && <p role="alert">{issue}</p>}

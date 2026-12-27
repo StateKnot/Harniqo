@@ -904,7 +904,7 @@ function parseAlert(value: unknown) {
 
 type ReviewedExperiment={manifest:ExperimentManifest;sha256:string;project:string;retry:boolean;currency:string|null;eligible:boolean[];
     tasks:ExperimentManifest['tasks'];candidates:ExperimentManifest['candidates'];policy:string;width:number;repetitions:number;
-    trialIds:string[];progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number};
+    trialIds:string[];progress?:ExperimentProgress;opened?:{ordinal:number;digest:string;revision:number;lastRequest?:string};
     judges:({primary:boolean;count:number}|null)[]};
 
 export class DesktopWorkbench {
@@ -2613,13 +2613,19 @@ export class DesktopWorkbench {
             const {body,key}=request;
             const opened=plan.opened;
             if(!opened||typeof key!=='string'||!idempotencyKey.test(key)||!validTrialReviewDraft(body)
-              ||body.ordinal!==opened.ordinal||body.revision!==opened.revision||body.evidence_sha256!==opened.digest
-              ||body.reason.trim()!==body.reason) throw invalid();
+              ||body.ordinal!==opened.ordinal||body.evidence_sha256!==opened.digest||body.reason.trim()!==body.reason) throw invalid();
+            // Only replay the exact previous request if IPC lost an accepted receipt.
+            // The server still authorizes the replay and checks the idempotency key.
+            const fingerprint=manifestHash([key,body]);
+            if(body.revision!==opened.revision && fingerprint!==opened.lastRequest) throw invalid();
             const review=await this.request(url,200,{method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
               body:JSON.stringify(body)});
             if(this.evaluationScopes.get(scope.project_id)!==scope||!validTrialReview(review)||review.ordinal!==body.ordinal
               ||review.revision!==body.revision+1||review.reason!==body.reason||review.decision!==body.decision
               ||review.evidence_sha256!==body.evidence_sha256) throw bad();
+            if(this.reviewedExperiments.get(request.id)!==plan||plan.opened!==opened||!plan.progress?.can_review)
+              throw new WorkbenchError('experiment_changed');
+            plan.opened={ordinal:opened.ordinal,digest:opened.digest,revision:review.revision,lastRequest:fingerprint};
             return {review};
           }
           const {ordinal,before}=request;
@@ -2627,9 +2633,13 @@ export class DesktopWorkbench {
             (before!==null && (typeof before!=='number'||!Number.isInteger(before)||before<1))) throw invalid();
           const trial=plan.progress.items[ordinal-1];
           if(!trial?.verification||[trial.verification,trial.judge].some(v=>v?.state==='pending'||v?.state==='running')) throw invalid();
+          const opened=plan.opened;
           const reviews=await this.request(url+'?ordinal='+ordinal+(before===null?'':'&before='+before),200);
           if(!validTrialReviewPage(reviews)||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+          if(this.reviewedExperiments.get(request.id)!==plan||plan.opened!==opened||!plan.progress?.can_review)
+            throw new WorkbenchError('experiment_changed');
           const {evidence:e,evidence_sha256:digest,records,revision,next_before}=reviews;
+          if(opened?.ordinal===ordinal&&revision<opened.revision) throw new WorkbenchError('experiment_changed');
           const latest=before===null?revision:before-1;
           const hash=manifestHash(e);
           if((plan.trialIds[ordinal-1]&&e.trial_id!==plan.trialIds[ordinal-1])||e.experiment_id!==request.id||
