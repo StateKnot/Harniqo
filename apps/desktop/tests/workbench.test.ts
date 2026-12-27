@@ -37,6 +37,7 @@ test('comparison binds attachment metadata and checks every current deployment b
   const stored={...file,file_object_id:key,media_type:'application/octet-stream'};
   const path='/v1/organizations/'+org+'/projects/'+project;
   let peer:Record<string,unknown>={},change:Partial<typeof file>={},uploads=0,saves=0;
+  let delayPreview:(()=>Promise<void>)|undefined;
   const transport:typeof fetch=async(url,init)=>{
     const p=new URL(String(url)).pathname;
     if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
@@ -57,7 +58,10 @@ test('comparison binds attachment metadata and checks every current deployment b
     }
     if(p===path+'/uploads/'+revision+'/complete') return Response.json({file:stored,upload_id:revision,state:'ready',verified_at:new Date().toISOString()});
     if(p===path+'/input-snapshots') return Response.json({id:org,files:[stored]},{status:201});
-    if(p===path+'/comparisons/preview') return Response.json({...plan,files:[{...file,...change}]});
+    if(p===path+'/comparisons/preview') {
+      await delayPreview?.();
+      return Response.json({...plan,files:[{...file,...change}]});
+    }
     assert.equal(p,path+'/comparisons');
     saves++;
     return Response.json({id:run,created_at:new Date().toISOString(),plan});
@@ -78,14 +82,19 @@ test('comparison binds attachment metadata and checks every current deployment b
   change={};
   assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
   assert.equal(uploads,1);
-  for(const restriction of [{can_submit:false},{handoff_mode:'reserved'},{can_upload:false},{deployment_revision_id:key}])
+  for(const restriction of [{can_submit:false},{handoff_mode:'reserved'},{can_upload:false},{deployment_revision_id:key},
+    {configuration_revision_id:key},{session_id:key}])
     await t.test(JSON.stringify(restriction),async()=>{
       await refresh({});
       assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
       await refresh(restriction);
       assert.equal((await client.comparison(deployment,save)).ok,false);
       assert.equal(saves,0);
-      if(!('deployment_revision_id' in restriction)) {
+      await refresh({});
+      assert.deepEqual(await client.comparison(deployment,save),{ok:false,error:'comparison_changed'});
+      assert.equal(saves,0,'restoring a candidate should require a new preview');
+      if('can_submit' in restriction || 'handoff_mode' in restriction || 'can_upload' in restriction) {
+        await refresh(restriction);
         const next=await client.chooseFiles(deployment,async()=>[source]);
         assert.ok(next.ok);
         assert.equal((await client.comparison(deployment,{...preview,handles:[next.files.at(-1)!.handle]})).ok,false);
@@ -93,8 +102,27 @@ test('comparison binds attachment metadata and checks every current deployment b
       }
     });
   await refresh({});
-  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  for(const action of ['restore','replace']) await t.test('late preview after '+action,async()=>{
+    let entered!:()=>void, release!:()=>void;
+    const started=new Promise<void>(resolve=>{entered=resolve;});
+    delayPreview=()=>new Promise<void>(resolve=>{release=resolve;entered();});
+    const late=client.comparison(deployment,preview);
+    await started;
+    delayPreview=undefined;
+    if(action==='restore') {
+      await refresh({can_submit:false});
+      await refresh({});
+    } else {
+      assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+    }
+    release();
+    assert.deepEqual(await late,{ok:false,error:'comparison_changed'});
+    if(action==='restore') assert.deepEqual(await client.comparison(deployment,save),{ok:false,error:'comparison_changed'});
+    assert.equal(saves,0);
+  });
+  await refresh({});
   assert.equal((await client.comparison(deployment,save)).ok,true);
+  assert.equal(uploads,1);
   assert.equal(saves,1);
 });
 

@@ -142,26 +142,40 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
   const [presetId,setPresetId]=useState('');
   const preset=presets?.items.find(p=>p.id===presetId);
   const options=targets.filter(t=>t.projectId===target.projectId && t.id!==target.id);
-  const others=selected.filter(id=>options.some(t=>t.sessionId===id));
-  const sessions=[target.sessionId,...others];
+  const identity=(t:HarnessDeployment)=>t.id+'/'+t.sessionId;
+  const others=selected.map(key=>options.find(t=>identity(t)===key)).filter(t=>t!==undefined);
+  const missing=others.length!==selected.length;
+  const candidates=[target,...others];
+  const sessions=candidates.map(t=>t.sessionId);
   const concurrency=Math.min(limit,sessions.length);
   const handles=files.map(f=>f.handle);
-  const signature=JSON.stringify([sessions,combination,approval,concurrency,prompt,handles,presetId]);
-  const unavailable=[target,...options.filter(t=>others.includes(t.sessionId))].flatMap(t=>{
+  const signature=JSON.stringify([candidates.map(t=>[identity(t),t.harness,t.name,t.canSubmit,t.handoffMode,t.canUpload]),
+    missing,combination,approval,concurrency,prompt,handles,presetId]);
+  const generation=useRef(0);
+  useLayoutEffect(()=>{
+    generation.current++;
+    setPreview(undefined);
+  },[signature]);
+  const unavailable=candidates.flatMap(t=>{
     const blocked=t.canSubmit===false?'无提交权限':t.handoffMode==='reserved'?'已被会话交接预留':'';
     if(blocked) return [{target:t,reason:blocked,files:false}];
     return handles.length && !t.canUpload?[{target:t,reason:'暂不支持接收附件',files:true}]:[];
   });
-  const current=!unavailable.length && preview?.signature===signature ? preview : undefined;
+  const current=!missing && !unavailable.length && preview?.signature===signature ? preview : undefined;
   const blocked=busy || disabled;
   async function act(action:ComparisonAction) {
     if (busy || resume) return;
+    const request=generation.current;
     clearFailure();
     setBusy(true);
     setIssue('');
     if (action.action==='preview') { setPreview(undefined); setSaved(undefined); }
     try {
       const result=await window.harniqo.comparison(target.id,action);
+      if(action.action==='preview' && request!==generation.current) {
+        setIssue('候选或输入已变化，请重新预览。');
+        return;
+      }
       if (!result.ok) {
         setIssue(errorMessage(result.error));
         if(['comparison_changed','deployment_changed','access_denied','files_unavailable'].includes(result.error)) setPreview(undefined);
@@ -187,18 +201,18 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       <button type="button" onClick={()=>void act({action:'presets',cursor:null})}>查看项目预设</button>
       {presets && <>
         {!presets.items.length && <p>暂无项目预设。</p>}
-        <label>复用已发布候选<select value={presetId} onChange={e=>{
+        <label>复用已发布候选<select disabled={missing} value={presetId} onChange={e=>{
           const id=e.currentTarget.value;
           setPresetId(id);
           const pin=presets.items.find(p=>p.id===id);
           const candidate=options.find(t=>t.id===pin?.deployment_id);
-          if(candidate && !others.includes(candidate.sessionId)) setSelected([...others,candidate.sessionId]);
+          if(candidate && !others.includes(candidate)) setSelected([...selected,identity(candidate)]);
         }}>
           <option value="">不使用预设</option>
           {presets.items.map(p=>{
             const t=targets.find(t=>t.projectId===target.projectId && t.id===p.deployment_id);
             return <option key={p.id} value={p.id} disabled={!t||t.canSubmit===false||t.handoffMode==='reserved'
-              ||(t.id!==target.id && others.length>=15 && !others.includes(t.sessionId))}>
+              ||(t.id!==target.id && others.length>=15 && !others.includes(t))}>
               {p.source.name} · v{p.version} · {t?.name??'缺少个人部署'} · {p.configuration_sha256.slice(0,12)}</option>;
           })}
         </select></label>
@@ -206,9 +220,16 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         {preset && <p>固定预设 {preset.source.name} · v{preset.version}，发布版本变化时将阻止保存。</p>}
       </>}
       <label><input type="checkbox" checked disabled/> {target.name} · {HARNESS_LABELS[target.harness]}（当前）</label>
-      {options.map(t=><label key={t.sessionId}><input type="checkbox" checked={others.includes(t.sessionId)}
-        disabled={t.id===preset?.deployment_id || (!others.includes(t.sessionId) && (t.canSubmit===false || t.handoffMode==='reserved' || others.length>=15))}
-        onChange={e=>setSelected(e.currentTarget.checked?[...others,t.sessionId]:others.filter(id=>id!==t.sessionId))}/>
+      {missing && <div role="alert">
+        <p>有 {selected.length-others.length} 个候选已不可用或更换了会话。请移除失效候选，重新选择后再预览。</p>
+        <button type="button" onClick={()=>{
+          setSelected(others.map(identity));
+          if(preset && !candidates.some(t=>t.id===preset.deployment_id)) setPresetId('');
+        }}>移除失效候选</button>
+      </div>}
+      {options.map(t=><label key={identity(t)}><input type="checkbox" checked={others.includes(t)}
+        disabled={missing || t.id===preset?.deployment_id || (!others.includes(t) && (t.canSubmit===false || t.handoffMode==='reserved' || others.length>=15))}
+        onChange={e=>setSelected(e.currentTarget.checked?[...selected,identity(t)]:selected.filter(key=>key!==identity(t)))}/>
         {' '}{t.name} · {HARNESS_LABELS[t.harness]}</label>)}
       {!options.length && <p>此项目还需要一个已发布的部署。</p>}
       <label>比较方式 <select value={combination?'configuration':'harness'} onChange={e=>setCombination(e.currentTarget.value==='configuration')}>
@@ -222,7 +243,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         <bdi>{t.name}</bdi> {reason}。{t.id===target.id?'请切换当前部署':t.id===preset?.deployment_id?'请切换预设后移除此候选':'请移除此候选'}
         {missingFiles?'或移除附件。':'。'}
       </p>)}
-      <button type="button" disabled={!!unavailable.length || !others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
+      <button type="button" disabled={missing || !!unavailable.length || !others.length || !prompt.trim()} onClick={()=>void act({action:'preview',handles,...(presetId?{presetId}:{}),
         draft:{mode:combination?'configuration':'harness',prompt,session_ids:sessions,concurrency,require_approval:approval,input_snapshot_id:null}})}>
         预览条件与预算</button>
     </fieldset>

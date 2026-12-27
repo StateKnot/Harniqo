@@ -2606,6 +2606,7 @@ async function configureComparison() {
   const rerunTicket=crypto.randomUUID();
   let rerunPosts=0,rerunReads=0;
   let pinned=false,shortfall=true,denyFirstStart=true;
+  let holdPreview=false,returnPreview:(()=>void)|undefined;
   let stopped=false,delayMetrics=false;
   let settled=false;
   let releaseMetrics:(()=>void)|undefined;
@@ -2755,6 +2756,7 @@ async function configureComparison() {
             session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):'succeeded'}))}};
       }
       if(action.action==='preview') {
+        if (holdPreview) await new Promise<void>(resolve=>{returnPreview=resolve;});
         pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
         if(action.draft.require_approval) {
@@ -2792,7 +2794,9 @@ async function configureComparison() {
   };
   Object.assign(api,extra);
   const attachment={handle:crypto.randomUUID(),name:'orders.txt',sizeBytes:3};
-  const render=(prompt:string,ready=true,attached=false,canSubmit=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,{...other,canSubmit},
+  let peerSession=other.sessionId,includeThird=false;
+  const third={...other,id:crypto.randomUUID(),sessionId:crypto.randomUUID(),name:'Third candidate'};
+  const render=(prompt:string,ready=true,attached=false,canSubmit=true)=>tree.render(<PendingNavigation><ComparisonNavigation enabled>{ready&&<ComparisonPanel target={current} targets={[current,{...other,sessionId:peerSession,canSubmit},...(includeThird?[third]:[]),
     {...other,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Wrong project'}]}
     prompt={prompt} files={attached?[attachment]:[]} disabled={false} errorMessage={code=>code}/>}</ComparisonNavigation>
     <PendingInbox><ProjectInteractions><QuestionInbox waiting={false}/><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);
@@ -2844,6 +2848,47 @@ async function configureComparison() {
   await until('combination preview',()=>button('保存对比')?.disabled===false && !textIncludes('可用金额不足'));
   render('task',true,false,false);
   await until('cannot save a revoked preview',()=>textIncludes('B 无提交权限') && !button('保存对比'));
+  render('task');
+  await until('availability restored',()=>!textIncludes('B 无提交权限'));
+  if(button('保存对比') || !enabled('预览条件与预算')) throw Error('old preview revived after admission changed');
+  click('预览条件与预算');
+  await until('preview again after pause',()=>enabled('保存对比'));
+  holdPreview=true;
+  click('预览条件与预算');
+  await until('pending candidate preflight',()=>!!returnPreview);
+  render('task',true,false,false);
+  await until('peer paused while requesting a plan',()=>textIncludes('B 无提交权限'));
+  render('task');
+  await until('peer restored before response',()=>!textIncludes('B 无提交权限'));
+  holdPreview=false;
+  returnPreview!();
+  await until('stale response stays invalid',()=>textIncludes('候选或输入已变化') && !button('保存对比'));
+  includeThird=true;
+  render('task');
+  await until('additional peer available',()=>textIncludes('Third candidate'));
+  const thirdInput=root.querySelectorAll<HTMLInputElement>('input')[2]!;
+  thirdInput.click();
+  await until('three selected',()=>thirdInput.checked && !!root.querySelector('option[value="3"]'));
+  peerSession=crypto.randomUUID();
+  render('task');
+  await until('lost preset session needs explicit removal',()=>enabled('移除失效候选') && !button('保存对比')
+    && !enabled('预览条件与预算'));
+  click('移除失效候选');
+  await until('stale preset detached and independent selection retained',()=>!textIncludes('固定预设 My preset')
+    && enabled('预览条件与预算') && thirdInput.checked);
+  thirdInput.click();
+  await until('return to current only',()=>!enabled('预览条件与预算'));
+  includeThird=false;
+  const replaced = root.querySelectorAll<HTMLInputElement>('input')[1]!;
+  peerSession=other.sessionId;
+  render('task');
+  await until('old session cannot reselect itself',()=>!replaced.isConnected && !button('移除失效候选') && !enabled('预览条件与预算'));
+  if (keys.length || started) throw Error('candidate refresh dispatched a command');
+  selector.value=runtimeId;
+  selector.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('preset can be explicitly selected again',()=>textIncludes('固定预设 My preset') && enabled('预览条件与预算'));
+  click('预览条件与预算');
+  await until('reselected preview ready',()=>enabled('保存对比'));
   render('edited');
   await until('input invalidates preview',()=>!button('保存对比') && button('预览条件与预算')?.disabled===false);
   click('预览条件与预算');

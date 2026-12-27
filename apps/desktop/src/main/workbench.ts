@@ -931,8 +931,7 @@ export class DesktopWorkbench {
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
   private openedComparisons=new Map<string,{saved:Comparison;summary:ComparisonExport;progress?:ComparisonProgress;missingTicket?:string;ackRerun?:()=>void;canReview?:boolean;canPublish?:boolean;copy?:ComparisonPlan}>();
-  private comparisonPreview:ComparisonPlan|undefined;
-  private comparisonPin:Extract<ComparisonOrigin,{kind:'preset'}>|undefined;
+  private comparisonPreview:{targets:Target[];plan?:ComparisonPlan;origin?:Extract<ComparisonOrigin,{kind:'preset'}>}|undefined;
   private presetPage=new Map<string,ComparisonPreset[]>();
   private comparisonInputs:Submission|undefined;
   private targets = new Map<string, Target>();
@@ -1049,7 +1048,6 @@ export class DesktopWorkbench {
     this.datasetDraft=undefined;
     this.comparisonScopes.clear();
     this.presetPage.clear();
-    this.comparisonPin=undefined;
     this.comparisonPreview=undefined;
     this.comparisonInputs=undefined;
     this.selectable.clear();
@@ -1350,6 +1348,11 @@ export class DesktopWorkbench {
       const targets = legacy ? rows.filter(row => org + '/' + row.project_id === this.project) : rows;
       for (const target of targets) this.checkProject(target);
       const indexed = new Map(targets.map(target => [target.id, target]));
+      // Once a candidate changes, returning to its original state cannot
+      // revive an earlier confirmation or an outstanding preview request.
+      if (this.comparisonPreview?.targets.some(t=>!isDeepStrictEqual(indexed.get(t.id),t))) {
+        this.comparisonPreview=undefined;
+      }
       this.targets = indexed;
       for (const [session, { target }] of this.branches) {
         const root = indexed.get(target.id);
@@ -3180,11 +3183,12 @@ export class DesktopWorkbench {
           return candidate;
         });
       if(request.action==='save') {
-        const plan=this.comparisonPreview;
-        if(!plan || !scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
+        const plan=this.comparisonPreview?.plan;
+        if(!plan) throw new WorkbenchError('comparison_changed');
+        if(!scoped(plan) || plan.draft.session_ids[0]!==target.session_id || plan.blockers.length
           || request.digest!==plan.snapshot_sha256 || typeof request.key!=='string'||!idempotencyKey.test(request.key)) throw invalid();
         checkCandidates(plan.draft.session_ids,plan.files.length>0,plan);
-        const origin=this.comparisonPin;
+        const origin=this.comparisonPreview?.origin;
         if(request.presetId!==origin?.preset_id) throw invalid();
         const comparison=await post('',{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256,origin},request.key);
         if(!validComparison(comparison)||!isDeepStrictEqual(comparison.plan,plan)||!isDeepStrictEqual(comparison.origin,origin)) throw bad();
@@ -3200,15 +3204,18 @@ export class DesktopWorkbench {
         || handles.some(h=>typeof h!=='string'||!uuid.test(h))||new Set(handles).size!==handles.length) throw invalid();
       this.comparisonPreview=undefined;
       const candidates=checkCandidates(draft.session_ids,handles.length>0);
+      const preview=this.comparisonPreview={targets:candidates};
       const files=handles.map(handle=>this.files.get(handle,target.id+projectPath(target)));
       const previous=this.comparisonInputs;
       const submission:Submission=previous?.target.session_id===target.session_id && isDeepStrictEqual(previous.handles,handles)
         ? previous : {target,input:'',requirements:[],sending:true,transfer:false,handles,
           uploads:files.map(file=>({file,key:randomUUID()})),snapshotKey:randomUUID()};
       if(handles.length && !submission.snapshotId) await this.prepareInputs(submission);
+      if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');
       this.comparisonInputs=handles.length ? submission : undefined;
       const body={...draft,input_snapshot_id:submission.snapshotId??null};
       const plan=await post('/preview',body,randomUUID());
+      if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');
       if(!validComparisonPlan(plan)||!scoped(plan)||!isDeepStrictEqual(plan.draft,body)
         ||plan.files.length!==handles.length||plan.files.some((f,i)=>{
           const upload=submission.uploads[i];
@@ -3219,9 +3226,9 @@ export class DesktopWorkbench {
       if(preset && !plan.candidates.some(c=>c.deployment_id===preset.deployment_id
         &&c.configuration_sha256===preset.configuration_sha256&&c.release_id===preset.release_id
         &&c.deployment_revision_id===preset.deployment_revision_id)) throw new WorkbenchError('comparison_changed');
-      this.comparisonPin=preset?{kind:'preset',comparison_id:preset.source.comparison_id,
-        snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id}:undefined;
-      this.comparisonPreview=plan;
+      if(preset) this.comparisonPreview.origin={kind:'preset',comparison_id:preset.source.comparison_id,
+        snapshot_sha256:preset.source.snapshot_sha256,preset_id:preset.id};
+      this.comparisonPreview.plan=plan;
       return {plan};
     });
   }
