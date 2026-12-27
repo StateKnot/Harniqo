@@ -1,0 +1,65 @@
+{
+  "task": "M8-03",
+  "related": [
+    "AC-04",
+    "M2-05"
+  ],
+  "source": "97c31076f6203fc90ddb2ad0d82a83ba2298f396",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64，Node 24.22.1、临时 PostgreSQL 17.11、HTTPS 控制面、独立桌面主进程。受控执行端，不使用外部模型。",
+  "before": "连接池的错误监听只覆盖空闲连接。提交前断开正在使用的数据库连接时，回滚期间出现未捕获的连接错误，集成测试失败。初版测试计数查询也缺少结果类型。",
+  "change": "连接借出时安装错误监听，归还时移除。已知连接异常返回 503 与幂等传输重试提示。故障注入仅在一次性路由库的受控桌面回归中执行，延迟触发器只中断当前测试事务自身的后端连接。",
+  "checks": [
+    "断线后桌面先查原命令，再用原键和输入恢复提交。首次提交的命令、运行、事件、作业与预留全部回滚。再次提交后单独丢弃 HTTPS 回执，核对查询恢复和异内容冲突。",
+    "路由、监控 2 项通过。控制面及桌面测试编译、源码清单通过。"
+  ],
+  "controlled_results": [
+    {
+      "scope": "AC-04",
+      "lostReply": true,
+      "lookupBeforeRetry": true,
+      "conflict": 409,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "scope": "M8-03 precommit disconnect",
+      "beforeRetry": [
+        {
+          "status": 503,
+          "code": "UPSTREAM_UNAVAILABLE",
+          "retry_class": "idempotent_transport",
+          "commands": 0,
+          "runs": 0,
+          "events": 0,
+          "jobs": 0,
+          "holds": 0
+        },
+        {
+          "lookup": 404
+        }
+      ],
+      "committed": {
+        "commands": 1,
+        "runs": 1,
+        "events": 1,
+        "jobs": 1,
+        "holds": 1
+      }
+    }
+  ],
+  "remaining": [
+    "同一 API 进程在数据库断线后继续响应。仍需在指令提交前后分别中止并重启 API 进程。指定执行机的局域网与转发 SSH 均超时，现场版本尚未核对。真实负载、跨组织对照、告警和部署验收待执行，未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m803-db-disconnect-red.log": "3f4338cb3469fb5b73fd436382c3471472f3cc01e4d413a0228f4520d62722ac",
+    "m803-db-disconnect.log": "e4ecefedcbe93780389323258608cd1b241bfd8a0f8e6fd5246abf597aaf4756",
+    "m803-db-source.log": "9111bda834aa76e76633cb5d2da2dc00dce3f8823ad9e9e8197091a166f884ef",
+    "m803-db-types-red.log": "228cf6a9e659e429b44853f42af939c0b6d91fac49a1ce6c46b1b78dae241811",
+    "m803-db-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
