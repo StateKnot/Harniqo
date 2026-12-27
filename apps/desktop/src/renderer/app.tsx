@@ -31,7 +31,7 @@ const loginErrors: Record<LoginError, string> = {
 };
 
 type LoginState =
-  | { status: 'signing_in' }
+  | { status: 'signing_in' | 'cancelling' | 'cancel_failed'; pending: Promise<SignInResult> }
   | { status: 'signed_out'; result: 'revoked' | 'local_only' | 'clear_failed'; completeAddress: boolean }
   | { status: 'signed_in'; account: SignedInAccount; identityOnly: boolean; error?: 'sign_out_failed' }
   | { status: 'signing_out'; account: SignedInAccount; identityOnly: boolean }
@@ -95,7 +95,7 @@ export function App() {
   const identityOnly = login && 'identityOnly' in login && login.identityOnly;
   const showWorkspace = login?.status === 'signed_in' && !login.identityOnly;
   const loginError = login && 'error' in login ? login.error : undefined;
-  const signingIn = login?.status === 'signing_in';
+  const signingIn = login?.status === 'signing_in' || login?.status === 'cancelling' || login?.status === 'cancel_failed';
   const signingOut = login?.status === 'signing_out';
   useEffect(() => {
     if (login?.status === 'signed_in') {
@@ -208,10 +208,10 @@ export function App() {
       clientId: String(fields.get('clientId') ?? '').trim(),
       ...(apiOrigin && { apiOrigin }),
     } : undefined;
-    const attempt = { status: 'signing_in' } as const;
+    const attempt = { status: 'signing_in', pending: window.harniqo.signIn(connection.origin, confirmation) } as const;
     setLogin(attempt);
     try {
-      const result = await window.harniqo.signIn(connection.origin, confirmation);
+      const result = await attempt.pending;
       const next: LoginState = 'account' in result
         ? { status: 'signed_in', account: result.account, identityOnly:platform.requiresIdentityConfirmation && !confirmation?.apiOrigin }
         : { status: 'error', error: result.error };
@@ -222,13 +222,14 @@ export function App() {
   }
 
   async function cancelSignIn() {
-    if (!signingIn) return;
-    try {
-      await window.harniqo.signOut();
-      setLogin({ status: 'error', error: 'login_cancelled' });
-    } catch {
-      setLogin({ status: 'error', error: 'login_failed' });
-    }
+    if (login?.status !== 'signing_in' && login?.status !== 'cancel_failed') return;
+    // Retire the attempt immediately. Neither IPC reply alone unlocks a new login.
+    const {pending} = login;
+    setLogin({ status: 'cancelling', pending });
+    const [, result] = await Promise.allSettled([pending, window.harniqo.signOut()]);
+    if (result.status === 'rejected') setLogin({ status: 'cancel_failed', pending });
+    else if (result.value === 'clear_failed') setLogin({ status: 'signed_out', result: result.value, completeAddress: false });
+    else setLogin({ status: 'error', error: 'login_cancelled' });
   }
 
   async function signOut() {
@@ -324,14 +325,16 @@ export function App() {
             <button id="platform-sign-in" type="submit" disabled={platformLocked}>在浏览器登录</button>
           </form>}
           <div className="login-result" role="status" aria-live="polite" aria-atomic="true">
-            {signingIn && <p>请在系统浏览器完成登录。</p>}
+            {login?.status === 'signing_in' && <p>请在系统浏览器完成登录。</p>}
+            {login?.status === 'cancelling' && <p>正在取消登录…</p>}
+            {login?.status === 'cancel_failed' && <p className="probe-error">取消未完成，请重试取消登录。</p>}
             {account && <p>已登录 <bdi>{account.displayName}</bdi></p>}
             {login?.status === 'signed_out' && <p>已退出此客户端。{login.result === 'revoked' ? '身份服务已确认撤销请求。'
               : login.result === 'local_only' ? '身份服务未确认撤销，请在身份服务中检查会话。'
               : '设备上的登录记录未能删除，请在身份服务中撤销会话。'}</p>}
             {loginError && <p className="probe-error" data-login-error={loginError}>{loginErrors[loginError]}</p>}
           </div>
-          {signingIn && <button type="button" onClick={() => void cancelSignIn()}>取消登录</button>}
+          {signingIn && <button type="button" disabled={login.status === 'cancelling'} onClick={() => void cancelSignIn()}>取消登录</button>}
           {identityOnly && <div className="identity-fields">
             <h2 id="complete-connection" tabIndex={-1}>还需业务地址才能下发指令</h2>
             <p>当前仅完成账号登录。退出后填写管理员提供的 HTTPS 业务接口地址，再登录即可进入工作台。</p>

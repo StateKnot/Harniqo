@@ -4137,6 +4137,9 @@ async function switchEnvironment() {
   const old={name:'仅身份',id:'3'.repeat(64),origin:first.origin,issuer:first.issuer,clientId:first.clientId};
   let saved:import('../../src/shared/interface').SavedEnvironment[]=[second,old];
   let drift=true, leaves=0, logins=0, identityOnly=false, deploymentReads=0;
+  let pendingLogin:(()=>void)|undefined, pendingCancel:(()=>void)|undefined;
+  let cancelOrder:'loginFirst'|'cancelFirst'|undefined;
+  let rejectCancel=true;
   const turns:{id:string; prompt:string; key:string}[]=[];
   const reconnectReaders:string[]=[];
   let interruptedHistoryReads=0;
@@ -4178,10 +4181,22 @@ async function switchEnvironment() {
       if(identityOnly||item===first&&confirmation?.savedId||item.issuer!==confirmation?.issuer || confirmation.clientId!==item.clientId ||
         (item===first&&confirmation.apiOrigin!==item.apiOrigin) || (item===second&&confirmation.savedId!==item.id))
         throw Error('mixed identities');
+      if(cancelOrder) {
+        await new Promise<void>(resolve=>{pendingLogin=resolve;});
+        return {account:{issuer:item.issuer,subject:'ignored',displayName:'已取消账号',expiresAt:Date.now()+300000}};
+      }
       logins++;
       return {account:{issuer:item.issuer,subject:'same-subject',displayName:item.name+'用户',expiresAt:Date.now()+300000}};
     },
-    signOut:async()=>{identityOnly=false;return 'revoked';},
+    signOut:async()=>{
+      if(cancelOrder) {
+        await new Promise<void>(resolve=>{pendingCancel=resolve;});
+        if(rejectCancel) {rejectCancel=false; throw Error('cancel IPC interrupted');}
+        if(cancelOrder==='cancelFirst') return 'clear_failed';
+      }
+      identityOnly=false;
+      return 'revoked';
+    },
     readSessionCapabilities:async()=>({ok:true,capabilities:{
       release:{...fixtureRelease,features:{...fixtureRelease.features,native_resume:yes},
         evidence:[{...fixtureRelease.evidence[0]!,passed:['new_session','native_resume']}]},
@@ -4341,6 +4356,33 @@ async function switchEnvironment() {
   drift=false;
   click('测试连接');
   await until('verified cloud',()=>!!input('platform-sign-in')&&!input('identity-issuer'));
+  const readsBeforeCancel=deploymentReads;
+  for(const order of ['loginFirst','cancelFirst'] as const) {
+    cancelOrder=order;
+    pendingLogin=pendingCancel=undefined;
+    click('在浏览器登录');
+    await until('browser pending',()=>!!pendingLogin&&enabled('取消登录'));
+    click('取消登录');
+    await until('cancellation sent',()=>!!pendingCancel);
+    const [firstReply,lastReply]=order==='loginFirst'?[pendingLogin!,pendingCancel!]:[pendingCancel!,pendingLogin!];
+    firstReply();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(enabled('取消登录')||enabled('在浏览器登录')||!input('saved-environment')?.disabled
+      ||textIncludes('已取消账号')||deploymentReads!==readsBeforeCancel) throw Error('premature unlock or session after '+order);
+    lastReply();
+    if(order==='loginFirst') {
+      await until('cancel can be retried',()=>enabled('取消登录')&&!enabled('在浏览器登录')&&textIncludes('取消未完成'));
+      pendingCancel=undefined;
+      click('取消登录');
+      await until('retry sent',()=>!!pendingCancel);
+      pendingCancel!();
+      await until('cancel completed',()=>textIncludes('已取消登录。')&&enabled('在浏览器登录'));
+    } else {
+      await until('storage failure visible',()=>textIncludes('设备上的登录记录未能删除')&&enabled('在浏览器登录'));
+    }
+    if(deploymentReads!==readsBeforeCancel) throw Error('cancelled identity opened the workbench');
+  }
+  cancelOrder=undefined;
   click('在浏览器登录');
   await until('new workspace without stale draft',()=>textIncludes('乙环境部署')&&!textIncludes('甲环境部署')
     &&input('harness-input')?.value===''&&logins===2);
