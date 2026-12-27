@@ -1,0 +1,83 @@
+{
+  "date_local": "2026-12-27",
+  "task": "M1-01",
+  "related": [
+    "M0-07",
+    "M8-01"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "source": "d5d7fd8ed58e053e09271069d0d6d368371418a0",
+  "pr_merge": "b2fa319004a035bf63f1874e0c76c53aea40eb47",
+  "tree": "acfca39a8cd33ed9fd537a3cf19eb013d59ff192",
+  "source_input_hash": "5c51b13633c83cf37591333f5770c275ee10eeb9428893089a0eb811f5617cea",
+  "workflow_run": 52050507306,
+  "development_only": true,
+  "release_accepted": false,
+  "failed_install": {
+    "id": 160939131761,
+    "source": "fb94a81adbc929699595ee4b095a98c6bff13206",
+    "inputs": "b8b6d51db5e9e3ce0699df560a8fc05db4be5de750478d36863f6fd40407f63d",
+    "branch_head": "f8184fb8dc1759cf2e4e61d223bf6a1962f1e887",
+    "reason": "dpkg 安装后普通用户访问 /opt/harniqo-desktop/Harniqo 被拒绝，结束时清除测试包。打包只规范化子项，copytree 保留了目录自身的访问模式。",
+    "reproduction": "以 0700 目录作为输入，在本机调用实际打包函数至首个 Ubuntu 专用工具前。修复前目录为 0700、二进制为 0755。修复后安装目录和二进制均为 0755，原始目录仍为 0700。",
+    "fix": "c7c116b8aec3d6144134e1c9273bad1c89d45058"
+  },
+  "native": [
+    {
+      "job_id": 160940258829,
+      "task": "M1-01",
+      "source": "b2fa319004a035bf63f1874e0c76c53aea40eb47",
+      "version": "0.1.0-1",
+      "installerSha256": "0c45282922794170a3e0abb6d593e7e554dc3c0239cb2ef855ecf92d7a9cbff6",
+      "asarSha256": "69bbc8fa4fc6a6e27a1a4da4c583735f37b97cb96e18b1ce6f1aae8ff41bdaac",
+      "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+      "purged": true,
+      "testKey": true,
+      "releaseAccepted": false
+    },
+    {
+      "job_id": 160940258384,
+      "scope": "macos-x64-user-bundle-install",
+      "osVersion": "15.8.3",
+      "osBuild": "24H241",
+      "source": "b2fa319004a035bf63f1874e0c76c53aea40eb47",
+      "asar": "0cbd63f57b673f39585361e230e39b61192df7457ee3d48f3edfc097407527fd",
+      "signing": "ad-hoc-local",
+      "rendered": true,
+      "sandbox": true
+    },
+    {
+      "job_id": 160940258768,
+      "scope": "macos-arm64-user-bundle-install",
+      "osVersion": "26.7.3",
+      "osBuild": "25G342",
+      "source": "b2fa319004a035bf63f1874e0c76c53aea40eb47",
+      "asar": "021f0ce324021bc6a69385c5492f4b4fc513d4e29b35635bded2a92bb4ae5500",
+      "signing": "ad-hoc-local",
+      "rendered": true,
+      "sandbox": true
+    },
+    {
+      "job_id": 160940258691,
+      "scope": "windows-server-2025-x64-packaged-launch-only",
+      "installation_verified": false
+    }
+  ],
+  "checks": [
+    "PR 合并提交与分支头的 Git tree 相同。核对实际作业源提交、应用输入摘要及安装回执。",
+    "Ubuntu 24.04 amd64 临时机使用独立 APT 配置和一次性签名密钥。dpkg 安装后复核目录和启动程序为 root:root 0755，非特权用户从系统路径在 Xvfb 下启动并核对分发材料、安装摘要、渲染及隔离。清除包后未发现软件包登记、安装目录、桌面入口、图标或 AppArmor 配置。篡改的软件包和索引都被拒绝。",
+    "macOS 15 Intel 与 macOS 26 arm64 GitHub 托管原生主机在用户 Applications 下安装内测副本，核对实际架构、ad-hoc 封签、应用归档摘要和分发材料，直接从已安装路径启动并核对 React 渲染和隔离。未使用 Developer ID 或正式安装器。",
+    "本机 macOS 26.6.2 arm64，Node 24.22.1。六项安装回执回归、脚本语法、工作流解析与来源检查通过。只读检查显示该源码未获发行批准。"
+  ],
+  "remaining": [
+    "尚缺 Windows 11 25H2 原生实装。Windows Server 结果仅覆盖构建、打包与启动。",
+    "真实桌面交互、密钥链与 Secret Service、指定服务器登录、持续对话、文件和通知、签名发行、升级及故障回退仍按原任务验收。指定执行环境本轮直连与转发均超时，未改动服务器或用户现有安装。"
+  ],
+  "private_report_sha256": {
+    "m101-ubuntu-mode-before.log": "3150273b1eb07600c56835b26f667ee0b7773828f814d2ab0bda216e714ce4bf",
+    "m101-ubuntu-mode-after.log": "2ab9aab1637242ca235ddab00cca74d27bfed79c5add7876990cb315a665a0b7",
+    "m101-both.log": "939dfb4ed67723c2d4f4deaf12dc5f0cd29f3944651ee65951b608251ebc285e",
+    "m101-native-source.log": "da0677e876026a0faa0450ce26ebb874c52722460f4f675ad17a51c589dd53f7"
+  }
+}

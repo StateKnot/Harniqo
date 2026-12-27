@@ -86,9 +86,9 @@
 
 | 资源 | 当前证据状态 | 解除条件 / 受影响阶段 |
 | --- | --- | --- |
-| macOS arm64/x64 原生构建与真实设备 | 两组合原生 CI 通过。本机 macOS 26.6.2 arm64 [内部安装及启动通过](m101-macos-arm64-install-2026-11-06.json) | OS-MAC-I 登记可安装的 Intel Mac 并记录其系统 build。完整流程、Keychain、升级及正式签名按 M1/M8 |
+| macOS arm64/x64 原生构建与真实设备 | 两组合原生 CI 通过。本机 macOS 26.6.2 arm64 [内部安装及启动通过](m101-macos-arm64-install-2026-11-06.json)，托管 arm64 临时机 26.7.3（25G342）完成同源安装 | OS-MAC-I 已登记[原生临时机内部安装](m101-native-install-2026-12-27.json)，macOS 15.8.3，build 24H241。仍需完整图形会话、Keychain、升级及正式签名，按 M1/M8 验收 |
 | Windows 原生 CI 与 Windows11 25H2 安装设备 | Windows Server 2025 x64 原生构建与打包启动通过；Windows11 验收设备未登记 | 登记可操作的 Windows11 25H2 x64 测试环境与 GUI 安装权限，取得 OS build 和冒烟记录；M1/M8 |
-| Linux 桌面验收与安全 keyring | Ubuntu 24.04 x64 原生构建与打包启动通过；桌面验收会话未登记 | 登记 Ubuntu24.04 x64 实际桌面会话与安装权限，分别验证有、无 Secret Service；M1/M8 |
+| Linux 桌面验收与安全 keyring | Ubuntu 24.04 x64 原生构建、[测试 deb 安装、普通用户启动与卸载](m101-native-install-2026-12-27.json)通过。使用临时主机与 Xvfb，桌面验收会话未登记 | 登记 Ubuntu24.04 x64 实际桌面会话与安装权限，分别验证有、无 Secret Service；M1/M8 |
 | Apple Developer 身份、Developer ID、notarization | 本机可见的有效代码签名身份为 0，未取得项目签名权限证据 | 发行负责人在受控 CI 提供 Developer ID Application、按发行包类型提供 Installer 权限及公证凭据，核验签名、公证、staple 与 Gatekeeper；M8 |
 | Windows 代码签名身份/时间戳服务 | 未取得项目签名权限证据 | 发行负责人登记证书或托管签名服务、CI 权限与时间戳策略，验收签名及失败恢复；M8 |
 | 发行包更新来源、TLS、域名与签名密钥 | 11 月归档保留期已过。[当前四组合构建](m007-component-builds-2026-12-22.json)已核对归档与保留时间。上批本机 arm64 临时包已清理 | M1 可按固定源与归档摘要复用内部产物。M7/M8 登记正式入口、签名权限及回退版本，并验证升级完整性 |

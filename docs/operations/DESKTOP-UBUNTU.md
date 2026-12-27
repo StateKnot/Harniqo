@@ -18,6 +18,12 @@ python3 -B apps/desktop/scripts/ubuntu-release.py --key "$FINGERPRINT" \\
 
 开发检查用 `bash apps/desktop/scripts/test-ubuntu-release.sh`。它生成一次性密钥和独立 APT 状态，检查包内容、验签和篡改拒绝，退出时删除临时材料。请勿发布测试包或信任测试密钥。
 
+## 内部安装检查
+
+[原生桌面工作流](../../.github/workflows/desktop.yml)在仓库内部变更的 Ubuntu 24.04 托管临时主机上，额外检查一次性 APT 快照下载的 deb。先拒绝已有同名安装，再通过 dpkg 安装。应用目录及启动程序须归 root 所有、权限为 0755，整个应用树不得有特权位或组、其他用户写权限。测试以普通用户从系统路径启动，在 Xvfb 下核对实际渲染、沙箱、分发材料、源码和安装包摘要，最后清除包和系统入口并检查残留。
+
+检查回执为 `ubuntu-test-release.json`、`ubuntu-installed.json` 和 `ubuntu-install-purge.json`，随内部构建证据归档。仅使用隔离的临时 APT 配置，系统信任库和系统软件源中不添加测试密钥或测试源。桌面会话、系统凭据、正式签名和渠道更新仍按原基线验收。
+
 ## 分发与升级
 
 1. 经发布审批后将整个快照上传至受控 HTTPS 静态站点的唯一版本目录，先验证预览渠道。保留前一份健康快照和其签名记录，核对远端字节后才原子切换稳定渠道。索引签发后 14 天过期，过期前按相同审批程序刷新签名与有效期并验证。不发布半份目录。
