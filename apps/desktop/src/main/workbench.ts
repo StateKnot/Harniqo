@@ -1,4 +1,4 @@
-import {trialCapabilityIssues} from '@harniqo/client/execution-requirements';
+import {executionRequirements,trialCapabilityIssues} from '@harniqo/client/execution-requirements';
 import { comparisonRerunCursor, submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
 import { ComparisonExport } from './comparison-export';
@@ -123,6 +123,22 @@ export function httpsApiOrigin(input: unknown): string | undefined {
 const manifestHash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,(_,v:unknown)=>
   v && typeof v==='object' && !Array.isArray(v)
     ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)) : v)).digest('hex');
+
+function intactComparison({snapshot_sha256,...plan}:ComparisonPlan) {
+  return plan.input_sha256===manifestHash([plan.draft.prompt,plan.files]) &&
+    snapshot_sha256===manifestHash(plan);
+}
+
+function checkedPreview(plan:unknown):plan is ComparisonPlan {
+  if(!validComparisonPlan(plan)||!intactComparison(plan)) return false;
+  // The server can have additional restrictions, but cannot omit a blocker
+  // visible in the frozen candidate. Historical plans retain their own rules.
+  for(const candidate of plan.candidates) {
+    const {issues}=executionRequirements(candidate,!!plan.files.length,plan.draft.require_approval);
+    for(const issue of issues) if(!plan.blockers.includes(issue)) return false;
+  }
+  return true;
+}
 
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -3020,7 +3036,7 @@ export class DesktopWorkbench {
             t && projectPath(t)===projectPath(scope) ? t.session_id : plan.draft.session_ids[i]!);
           const draft={...plan.draft,prompt,concurrency,session_ids:sessions};
           const copy=await post('/preview',draft,randomUUID());
-          if(!validComparisonPlan(copy)||!scoped(copy)||!isDeepStrictEqual(copy.draft,draft)
+          if(!checkedPreview(copy)||!scoped(copy)||!isDeepStrictEqual(copy.draft,draft)
             || !isDeepStrictEqual(copy.files,plan.files)
             || copy.candidates.some((c,i)=>c.deployment_id!==plan.candidates[i]?.deployment_id)) throw bad();
           opened.copy=copy;
@@ -3201,7 +3217,7 @@ export class DesktopWorkbench {
       if(request.action==='read') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const comparison=await this.request(path+'/'+request.id,200);
-        if(!validComparison(comparison)||comparison.id!==request.id||!scoped(comparison.plan)) throw bad();
+        if(!validComparison(comparison)||comparison.id!==request.id||!scoped(comparison.plan)||!intactComparison(comparison.plan)) throw bad();
         this.openedComparisons.set(deploymentId,{saved:comparison,summary:new ComparisonExport()});
         return {comparison};
       }
@@ -3254,7 +3270,7 @@ export class DesktopWorkbench {
       const body={...draft,input_snapshot_id:submission.snapshotId??null};
       const plan=await post('/preview',body,randomUUID());
       if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');
-      if(!validComparisonPlan(plan)||!scoped(plan)||!isDeepStrictEqual(plan.draft,body)
+      if(!checkedPreview(plan)||!scoped(plan)||!isDeepStrictEqual(plan.draft,body)
         ||plan.files.length!==handles.length||plan.files.some((f,i)=>{
           const upload=submission.uploads[i];
           return !upload || f.id!==upload.fileId || f.sha256!==upload.file.sha256

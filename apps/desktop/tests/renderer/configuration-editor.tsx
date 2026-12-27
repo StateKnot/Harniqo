@@ -2848,6 +2848,11 @@ async function configureComparison() {
         if (holdPreview) await new Promise<void>(resolve=>{returnPreview=resolve;});
         pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
+        if(action.draft.mode==='harness'&&!action.draft.require_approval) {
+          plan.candidates[0]!.required_capabilities=['tool_approval'];
+          plan.candidates[1]!.required_capabilities=['files'];
+          plan.blockers.push('approval','files');
+        }
         if(action.draft.require_approval) {
           plan.candidates[0]!.approval_enabled=true;
           plan.candidates[0]!.capabilities.push('tool_approval');
@@ -2908,6 +2913,9 @@ async function configureComparison() {
   await until('preview after reselect',()=>button('预览条件与预算')?.disabled===false);
   click('预览条件与预算');
   await until('blocked comparison',()=>textIncludes('受管原生') && textIncludes('委派组合') && !!button('保存对比')?.disabled);
+  if(!textIncludes('Service A 不满足工具审批要求')||textIncludes('Service B 不满足工具审批要求')||
+    !textIncludes('Service B 不满足文件要求')||textIncludes('Service A 不满足文件要求'))
+    throw Error('deployment-specific approval and file restrictions are not attributed to their candidate');
   if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
     throw Error('comparison release scope');
   const approval=root.querySelectorAll<HTMLInputElement>('input')[2]!;

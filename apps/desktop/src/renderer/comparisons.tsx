@@ -1,3 +1,4 @@
+import { executionRequirements } from '@harniqo/client/execution-requirements';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
@@ -32,9 +33,7 @@ const labels: Record<string,string> = {
 
 function Snapshot({plan}:{plan:ComparisonPlan}) {
   const {draft, budget, files} = plan;
-  const approvalBlocked=plan.blockers.includes('approval') && draft.require_approval
-    ? plan.candidates.filter(c=>!c.approval_enabled || !c.capabilities.includes('tool_approval') || c.disabled_by_policy.includes('tool_approval'))
-    : [];
+  const restrictions=plan.candidates.map(c=>executionRequirements(c,!!files.length,draft.require_approval).issues);
   return <section aria-label="对比快照">
     <h3>{draft.mode==='harness'?'固定条件比较 Harness':'比较完整配置组合'}</h3>
     <p className="comparison-prompt"><bdi>{draft.prompt}</bdi></p>
@@ -43,10 +42,13 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
       {budget.spend ? ` · 计划预留 ${budget.spend.planned_hold}，金额上限 ${budget.spend.amount_limit} ${budget.spend.currency}` : ' · 未设置金额预算'}</p>
     {plan.differences.length>0 && <p>条件差异 · {plan.differences.map(k=>labels[k]??k).join('、')}</p>}
     {plan.blockers.map(k=><p key={k} role="alert">{reasons[k]??'该配置无法保存。'}</p>)}
-    <div className="comparison-grid">{plan.candidates.map(c=><article key={c.session_id}>
+    <div className="comparison-grid">{plan.candidates.map((c,i)=><article key={c.session_id}>
       <strong><bdi>{c.name}</bdi></strong>
       <CandidateVersion item={c}/>
-      {approvalBlocked.includes(c) && <p role="alert"><bdi>{c.name}</bdi> 不满足工具审批要求，请更换候选或调整部署策略。</p>}
+      {plan.blockers.includes('approval') && restrictions[i]!.has('approval') &&
+        <p role="alert"><bdi>{c.name}</bdi> 不满足工具审批要求，请更换候选或调整部署策略。</p>}
+      {plan.blockers.includes('files') && restrictions[i]!.has('files') &&
+        <p role="alert"><bdi>{c.name}</bdi> 不满足文件要求，请检查文件能力和输入读取权限。</p>}
       <p>{c.model} · {c.endpoint_ref}</p>
       <p>{c.limits.vcpus} vCPU · {c.limits.memory_mib} MiB 内存 · {c.limits.wall_time_seconds} 秒</p>
       <p>{c.memory_policy==='workspace'?'工作区记忆':'记忆关闭'} · {c.approval_enabled?'已启用审批':'未启用审批'}</p>

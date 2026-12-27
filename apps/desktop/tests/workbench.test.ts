@@ -23,6 +23,19 @@ const key = '1886d637-5303-4786-9da6-74a4dbcdc698';
 const origin = 'https://platform.example.invalid:10051';
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
 
+function fixtureDigest(value:unknown):string {
+  const sorted=(v:unknown):unknown=>Array.isArray(v)?v.map(sorted)
+    :v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sorted(Reflect.get(v,k))])):v;
+  return createHash('sha256').update(JSON.stringify(sorted(value))).digest('hex');
+}
+
+function sealComparison(plan:ReturnType<typeof comparisonPlan>) {
+  plan.input_sha256=fixtureDigest([plan.draft.prompt,plan.files]);
+  const {snapshot_sha256:_,...body}=plan;
+  plan.snapshot_sha256=fixtureDigest(body);
+  return plan;
+}
+
 test('comparison binds attachment metadata and checks every current deployment before upload and save',async t=>{
   const dir=mkdtempSync(resolve(tmpdir(),'harniqo-comparison-'));
   const source=resolve(dir,'orders.txt'),bytes='abc';
@@ -34,6 +47,7 @@ test('comparison binds attachment metadata and checks every current deployment b
   const file={id:key,filename:'orders.txt',size_bytes:3,sha256:createHash('sha256').update(bytes).digest('hex')};
   plan.files=[file];
   for(const candidate of plan.candidates) candidate.capabilities.push('files');
+  sealComparison(plan);
   const stored={...file,file_object_id:key,media_type:'application/octet-stream'};
   const path='/v1/organizations/'+org+'/projects/'+project;
   let peer:Record<string,unknown>={},change:Partial<typeof file>={},uploads=0,saves=0;
@@ -60,7 +74,7 @@ test('comparison binds attachment metadata and checks every current deployment b
     if(p===path+'/input-snapshots') return Response.json({id:org,files:[stored]},{status:201});
     if(p===path+'/comparisons/preview') {
       await delayPreview?.();
-      return Response.json({...plan,files:[{...file,...change}]});
+      return Response.json(sealComparison({...plan,files:[{...file,...change}]}));
     }
     assert.equal(p,path+'/comparisons');
     saves++;
@@ -80,6 +94,17 @@ test('comparison binds attachment metadata and checks every current deployment b
     assert.equal((await client.comparison(deployment,save)).ok,false);
   });
   change={};
+  const peerPin=plan.candidates[1]!;
+  peerPin.disabled_by_policy=['files'];
+  sealComparison(plan);
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'invalid_workbench_response'});
+  plan.blockers=['files'];
+  sealComparison(plan);
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal((await client.comparison(deployment,{...save,digest:plan.snapshot_sha256})).ok,false);
+  peerPin.disabled_by_policy=[];
+  plan.blockers=[];
+  sealComparison(plan);
   assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
   assert.equal(uploads,1);
   for(const restriction of [{can_submit:false},{handoff_mode:'reserved'},{can_upload:false},{deployment_revision_id:key},
@@ -131,7 +156,7 @@ test('lost comparison rerun receipt survives restart and is recovered by read wi
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const draft={mode:'configuration' as const,prompt:'PRIVATE_TASK',session_ids:[firstSession,otherSession],
     input_snapshot_id:null,concurrency:1,require_approval:false};
-  const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
+  const plan=sealComparison(comparisonPlan(draft,org,project,revision,[deployment,run]));
   const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
   const fresh={...saved,id:key,origin:{kind:'rerun',comparison_id:run,snapshot_sha256:plan.snapshot_sha256}};
   const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
@@ -210,7 +235,7 @@ test('lost comparison rerun receipt survives restart and is recovered by read wi
 test('comparison saves only a matching same-project preview and verifies the returned snapshot',async()=>{
   const draft={mode:'configuration' as const,prompt:'test',session_ids:[firstSession,otherSession],
     input_snapshot_id:null,concurrency:1,require_approval:false};
-  const plan=comparisonPlan(draft,org,project,revision,[deployment,run]);
+  const plan=sealComparison(comparisonPlan(draft,org,project,revision,[deployment,run]));
   const saved={id:run,created_at:'2026-10-01T10:00:00.000Z',plan};
   const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
   const preset=comparisonPreset(plan,run,revision);
@@ -227,6 +252,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
       output_sha256:i?null:createHash('sha256').update('answer from A').digest('hex'),artifact_count:i?0:1,
       artifacts_sha256:i?null:createHash('sha256').update(plan.input_sha256).digest('hex'),choices:0,notes:i?0:1,metrics:structuredClone(measured.metrics[i]!)})),
   };
+  let alteredPlan:typeof plan|undefined;
   const posted:unknown[]=[];
   let delegated=false;
   let canReadFiles=true;
@@ -265,7 +291,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
         file:{file_object_id:revision,sha256:plan.input_sha256,size_bytes:12,media_type:'text/plain'}}]});
     }
     if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
-    if(p===path+'/preview') return Response.json({...plan,project_id:corrupt?revision:project});
+    if(p===path+'/preview') return Response.json(alteredPlan??{...plan,project_id:corrupt?revision:project});
     if(p===path+'/'+run+'/execution') {
       if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
       return Response.json({comparison_id:run,snapshot_sha256:plan.snapshot_sha256,can_control:!delegated,
@@ -273,7 +299,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
         items:draft.session_ids.map((root_id,i)=>({root_id,issue:null,session_id:i?(corrupt?revision:null):revision,
           attempt_id:null,run_id:i?null:key,state:i?'pending':missingAttempt||'running'}))});
     }
-    if(p===path+'/'+run) return Response.json(saved);
+    if(p===path+'/'+run) return Response.json(alteredPlan?{...saved,plan:alteredPlan}:saved);
     assert.equal(p,path);
     const submission=JSON.parse(String(init?.body));
     posted.push(submission);
@@ -284,6 +310,12 @@ test('comparison saves only a matching same-project preview and verifies the ret
   assert.equal((await client.list()).ok,true);
   const preview={action:'preview',draft,handles:[]};
   const save={action:'save',digest:plan.snapshot_sha256,key};
+  alteredPlan=structuredClone(plan);
+  alteredPlan.candidates[1]!.model='unexpected-model';
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'invalid_workbench_response'});
+  assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:false,error:'invalid_workbench_response'});
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  alteredPlan=undefined;
   assert.equal((await client.comparison(deployment,save)).ok,false);
   assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
   assert.equal((await client.comparison(deployment,{...save,digest:'f'.repeat(64)})).ok,false);
@@ -444,7 +476,18 @@ test('comparison saves only a matching same-project preview and verifies the ret
   } finally {rmSync(tmp,{recursive:true,force:true});}
   const derive={action:'derive',kind:'copy',id:run,key,digest:plan.snapshot_sha256};
   assert.equal((await viewer.comparison('',derive)).ok,false);
-  assert.equal((await viewer.comparison('',{action:'copyPreview',id:run,prompt:draft.prompt,concurrency:1})).ok,true);
+  const copy={action:'copyPreview',id:run,prompt:draft.prompt,concurrency:1};
+  const {snapshot_sha256:_,...otherInput}={...plan,input_sha256:'b'.repeat(64)};
+  alteredPlan={...otherInput,snapshot_sha256:fixtureDigest(otherInput)};
+  assert.deepEqual(await viewer.comparison('',copy),{ok:false,error:'invalid_workbench_response'});
+  assert.equal((await viewer.comparison('',{...derive,digest:alteredPlan.snapshot_sha256})).ok,false);
+  alteredPlan=structuredClone(plan);
+  alteredPlan.candidates[1]!.required_capabilities=['tool_approval'];
+  sealComparison(alteredPlan);
+  assert.deepEqual(await viewer.comparison('',copy),{ok:false,error:'invalid_workbench_response'});
+  assert.equal((await viewer.comparison('',{...derive,digest:alteredPlan.snapshot_sha256})).ok,false);
+  alteredPlan=undefined;
+  assert.equal((await viewer.comparison('',copy)).ok,true);
   corrupt=true;
   assert.equal((await viewer.comparison('',derive)).ok,false);
   corrupt=false;
@@ -1767,9 +1810,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const earlierId='fbefa23d-c8b0-49f1-90d2-5f14692db819';
   const seal=(m:typeof manifest)=>{
     const {sha256:_,...body}=m;
-    const sorted=(v:unknown):unknown=>Array.isArray(v)?v.map(sorted)
-      :v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sorted(Reflect.get(v,k))])):v;
-    m.sha256=createHash('sha256').update(JSON.stringify(sorted(body))).digest('hex');
+    m.sha256=fixtureDigest(body);
     return m;
   };
   const earlier=()=>seal({...manifest,draft:{...manifest.draft,experiment_id:earlierId}});
