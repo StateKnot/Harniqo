@@ -328,7 +328,7 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 - `harniqo.trace.v1` 对应 [TrialTrace](schemas/contract.schema.json#/$defs/TrialTrace)。按实验 ID、清单摘要、试验序号与 ID、Run、首次和最终 Attempt 关联报告。事件序号从 `pruned_through + 1` 到 `last_seq` 连续，已过期的前缀不可恢复。重复调用编号按 Attempt 隔离，`link` 只在本文件内连接工具开始与完成、子任务更新。未知事件映射为 `other`。单条轨迹最多 25 万个保留事件，单文件上限 64 MiB，超限会拒绝保存。
 - 两份文件均为 UTF-8 JSON。省略指令、回复、上传文件、名称、端点、工具参数、原生调用标识、自由文本、人审意见和凭证。保留的内部 ID、摘要、费用和时间仍可能敏感，按项目数据规则分享。Harbor 的 ATIF 回执包含原文，不能当作本格式发布。导出文件供离线分析，无法直接导入执行。
 
-在已安装工作区依赖的仓库根目录，用 Node 24.22.1 运行[离线读取示例](../../scripts/contracts/read-exchange.mjs)。第二个文件可选。程序以封闭契约验证结构，核对固定分母、首次与最终统计、运行归属及轨迹连续性，输出汇总。核对失败返回非零，不请求平台或模型。统计一致不代表文件来源可信。
+在已安装工作区依赖的仓库根目录，用 Node 24.22.1 运行[离线读取示例](../../scripts/contracts/read-exchange.mjs)。第二个文件可选。程序以封闭契约验证结构，核对固定分母、候选限制、重复试验的不兼容原因、首次与最终统计、运行归属及轨迹连续性，输出汇总。核对失败返回非零，不请求平台或模型。统计一致不代表文件来源可信。
 
 ```sh
 node scripts/contracts/read-exchange.mjs report.json trace.json
