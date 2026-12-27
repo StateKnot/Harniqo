@@ -1,0 +1,82 @@
+{
+  "task": "M8-03",
+  "related": [
+    "AC-04",
+    "M2-05",
+    "M2-06"
+  ],
+  "source": "91692d6d47630bfe4b33322a667d16213d960c0e",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64、Node 24.22.1、一次性 PostgreSQL 17.11、独立 HTTPS API 子进程和桌面主进程，受控执行端。",
+  "procedure": "HARNIQO_TEST_API_CRASH=1。使用同一临时库、会话、请求键和已冻结输入。分别在入队写入完成尚未提交、提交已对独立读者可见但尚未发送响应头时中止子进程。故障注入只在测试入口执行。",
+  "checks": [
+    "两次请求均未取得响应。每次重启先查询原命令，首次查无记录并核对五类计数为零。第二次查回原回执，空白桌面进程通过新令牌从任务列表取回同一条指令，核对会话、原文与状态。",
+    "重发同键同内容返回相同回执，改内容被拒绝。核对重启前后完整首个事件页、命令、任务、预算预留和队列。后续受控审批流程只启动一次。",
+    "监控与工作台集成 2 项通过。控制面与桌面测试类型检查、源码清单通过。"
+  ],
+  "controlled_results": [
+    {
+      "scope": "M8-03 API crash",
+      "killed": [
+        "before_commit",
+        "before_reply"
+      ],
+      "lostReplies": 2,
+      "lookup": [
+        404,
+        200
+      ],
+      "rolledBack": {
+        "commands": 0,
+        "runs": 0,
+        "events": 0,
+        "jobs": 0,
+        "holds": 0
+      },
+      "committed": {
+        "commands": 1,
+        "runs": 1,
+        "events": 1,
+        "jobs": 1,
+        "holds": 1
+      },
+      "replay": 202,
+      "conflict": 409,
+      "identicalEvents": true,
+      "desktop": "accepted"
+    },
+    {
+      "scope": "AC-04",
+      "lostReply": true,
+      "lookupBeforeRetry": true,
+      "conflict": 409,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "scope": "approval process recovery",
+      "apiKills": 2,
+      "pendingRestored": true,
+      "cursorResumed": true,
+      "decisionReplayed": true,
+      "desktopApprover": false,
+      "starts": 1,
+      "deliveries": [
+        "deny",
+        "allow"
+      ]
+    }
+  ],
+  "remaining": [
+    "本机受控进程恢复与数据库断线证据共同覆盖提交边界。未包括安装包界面、真实模型、跨组织负载、执行 VM 与站点故障。指定服务器局域网与转发 SSH 均超时，未部署或验收。未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m803-api-crash.log": "95212143852d81bb751f105b088b867261b75d14f794da5af6eda76469e5a605",
+    "m803-api-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-api-source.log": "83290215b13164444ba4043a0eba0c7aae8b1bc6f6b52022b9d0e352100d1fc8"
+  }
+}
