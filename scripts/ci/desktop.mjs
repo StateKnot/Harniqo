@@ -1,4 +1,4 @@
-// Native build evidence only. This does not certify installation or release signing.
+// Native build and isolated Ubuntu install checks. No production signing or publication.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, realpathSync, statSync, statfsSync, writeFileSync } from 'node:fs';
@@ -96,7 +96,7 @@ async function environment() {
       freeBytes,
       requiredBytes: minimum,
       assessment: ci
-        ? 'Fresh ephemeral runner; one native package and one archive; no cache copy or persistent build cache; require 4 GiB before installation.'
+        ? 'Fresh ephemeral runner; native archive and Linux test snapshot; no persistent build cache; require 4 GiB before installation.'
         : process.env.HARNIQO_DISK_ASSESSMENT ?? null,
     },
     limitations: ['Unsigned internal build archive', 'Native packaged launch does not certify OS installation or a supported release', 'Windows Server runner does not establish Windows 11 desktop support'],
@@ -143,6 +143,44 @@ async function linuxSandbox() {
   writeJson('linux-sandbox.json', { method: 'Electron Chromium setuid sandbox helper', uid: stat.uid, mode: '4755', sandboxDisabled: false });
 }
 
+function verifySmoke(smoke, manifest, pkg) {
+  assert.equal(smoke.status, 'passed');
+  assert.equal(smoke.sourceCommit, manifest.sourceCommit);
+  assert.equal(smoke.sourceDirty, manifest.sourceDirty);
+  assert.equal(smoke.sourceInputHash, manifest.sourceInputHash);
+  assert.equal(smoke.rendered, true);
+  assert.equal(smoke.runtime.isPackaged, true);
+  assert.equal(smoke.runtime.platform, process.platform);
+  assert.equal(smoke.runtime.arch, process.arch);
+  assert.equal(smoke.runtime.electron, pkg.devDependencies.electron);
+  assert.equal(smoke.runtime.appVersion, pkg.version);
+  assert.equal(smoke.security.sandbox, true);
+  assert.equal(smoke.security.contextIsolation, true);
+  assert.equal(smoke.security.nodeIntegration, false);
+  assert.equal(smoke.security.webSecurity, true);
+  assert.equal(smoke.security.requireUnavailable, true);
+  assert.equal(smoke.security.processUnavailable, true);
+}
+
+// Deliberately separate from the unsigned build archive and production release receipts.
+function ubuntuInstalled() {
+  const smoke = readJson(path.join(evidence, 'ubuntu-installed.json'));
+  const pkg = readJson(path.join(root, 'apps', 'desktop', 'package.json'));
+  const manifest = readJson(path.join(evidence, 'package.json'));
+  verifySmoke(smoke, manifest, pkg);
+  assert.equal(smoke.sourceCommit, process.env.GITHUB_SHA);
+  assert.equal(smoke.runtime.packageFormat, 'deb');
+  assert.equal(smoke.runtime.platform, 'linux');
+  assert.equal(process.argv[3], pkg.version + '-1');
+  const testRelease = readJson(path.join(evidence, 'ubuntu-test-release.json'));
+  assert.equal(smoke.installed.installerSha256, testRelease.sha256);
+  assert.equal(smoke.installed.asarSha256, testRelease.asarSha256);
+  const result = { task: 'M1-01', source: smoke.sourceCommit, version: process.argv[3], ...smoke.installed,
+    scope: 'ubuntu-24.04-amd64-dpkg-xvfb', purged: true, testKey: true, releaseAccepted: false };
+  writeJson('ubuntu-install-purge.json', result);
+  console.log(JSON.stringify(result));
+}
+
 async function summary() {
   const checks = Object.fromEntries(outcomes.map((name) => [name.toLowerCase(), process.env[`HARNIQO_${name}_OUTCOME`] ?? 'not-recorded']));
   const report = { schemaVersion: 1, task: 'M1-01', passed: false, checks, recordedAt: new Date().toISOString() };
@@ -167,22 +205,7 @@ async function summary() {
       assert.ok(relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative), 'Build input escapes repository');
       assert.equal(digest(readFileSync(input)), hash, `Build input changed: ${file}`);
     }
-    assert.equal(smoke.status, 'passed');
-    assert.equal(smoke.sourceCommit, manifest.sourceCommit);
-    assert.equal(smoke.sourceDirty, manifest.sourceDirty);
-    assert.equal(smoke.sourceInputHash, manifest.sourceInputHash);
-    assert.equal(smoke.rendered, true);
-    assert.equal(smoke.runtime.isPackaged, true);
-    assert.equal(smoke.runtime.platform, process.platform);
-    assert.equal(smoke.runtime.arch, process.arch);
-    assert.equal(smoke.runtime.electron, pkg.devDependencies.electron);
-    assert.equal(smoke.runtime.appVersion, pkg.version);
-    assert.equal(smoke.security.sandbox, true);
-    assert.equal(smoke.security.contextIsolation, true);
-    assert.equal(smoke.security.nodeIntegration, false);
-    assert.equal(smoke.security.webSecurity, true);
-    assert.equal(smoke.security.requireUnavailable, true);
-    assert.equal(smoke.security.processUnavailable, true);
+    verifySmoke(smoke, manifest, pkg);
     assert.equal(archive.sha256, await fileSha256(path.join(evidence, archive.name)));
     writeJson('package.json', manifest);
     writeJson('source-inputs.json', buildInputs);
@@ -195,6 +218,6 @@ async function summary() {
   console.log(JSON.stringify(report, null, 2));
 }
 
-const commands = { environment, archive, summary, 'linux-sandbox': linuxSandbox };
-assert.ok(Object.hasOwn(commands, process.argv[2]), 'Expected environment, archive, summary or linux-sandbox');
+const commands = { environment, archive, summary, 'ubuntu-installed': ubuntuInstalled, 'linux-sandbox': linuxSandbox };
+assert.ok(Object.hasOwn(commands, process.argv[2]), 'Expected environment, archive, summary, ubuntu-installed or linux-sandbox');
 await commands[process.argv[2]]();

@@ -1,7 +1,13 @@
 #!/bin/bash
-# Local qualification only. No sudo, installation, publication or persistent signing keys.
+# Default qualification never installs anything. Only the hosted CI job opts in.
 set -euo pipefail
 test "$(id -u)" != 0
+if [ "$#" -gt 0 ]; then
+    test "$#" = 1
+    test "$1" = --hosted-install
+    test "${GITHUB_ACTIONS:-}" = true
+    test "${HARNIQO_RUNNER_ENVIRONMENT:-}" = github-hosted
+fi
 df -k .
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
@@ -15,7 +21,7 @@ trap cleanup EXIT
 gpg --batch --passphrase '' --quick-generate-key 'Harniqo packaging test <test@example.invalid>' ed25519 sign 1d
 key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10;exit}')
 repo="$work/repo"
-python3 -B scripts/ubuntu-release.py --key "$key" --email test@example.invalid --revision 1 --output "$repo"
+python3 -B scripts/ubuntu-release.py --key "$key" --email test@example.invalid --revision 1 --output "$repo" | tee "$work/build.log"
 cd "$work"
 deb=$(basename "$repo"/*.deb)
 version=$(dpkg-deb -f "$repo/$deb" Version)
@@ -56,6 +62,10 @@ mkdir downloads
 (cd downloads && apt-get download "harniqo-desktop=$version")
 cmp "$repo/$deb" "downloads/$deb"
 echo "signed APT index and exact package download OK"
+if [ "${1:-}" = --hosted-install ]; then
+    tail -1 build.log >release.json
+    bash "$GITHUB_WORKSPACE/scripts/ci/ubuntu-install.sh" "$work/downloads/$deb" "$work/release.json"
+fi
 mkdir corrupt
 printf x >>"$repo/$deb"
 if (cd corrupt && apt-get download "harniqo-desktop=$version") >deb-error 2>&1; then

@@ -3,9 +3,9 @@ name: Desktop native build
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
       windows_msix:
@@ -167,6 +167,16 @@ jobs:
           HARNIQO_SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           HARNIQO_ARCHIVE_OUTCOME: ${{ steps.archive.outcome }}
         run: node scripts/ci/desktop.mjs summary
+      - name: Install, render and purge the test-signed Ubuntu package
+        if: >-
+          success() && runner.os == 'Linux' && runner.environment == 'github-hosted' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          HARNIQO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          df -h .
+          sudo -n apt-get install --no-install-recommends -y apparmor apt-utils desktop-file-utils xdg-utils
+          bash apps/desktop/scripts/test-ubuntu-release.sh --hosted-install
       - name: Retain bounded native evidence and internal archive
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
