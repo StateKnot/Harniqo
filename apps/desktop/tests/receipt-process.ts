@@ -74,13 +74,64 @@ async function checkFixedExperiment(origin:string,bearer:string,
   } finally {client.close();}
 }
 
+async function checkLongStream(origin:string,bearer:string,{runId,lastSeq}:{runId:string;lastSeq:number}) {
+  const cursors:number[]=[];
+  const transport:typeof fetch=async(url,init)=>{
+    const endpoint=new URL(String(url));
+    assert.ok((init?.method??'GET')==='GET'||(init?.method==='POST' &&
+      ['/v1/handshakes','/v1/workbench/tasks/search'].includes(endpoint.pathname)));
+    const response=await fetch(url,init);
+    if(!endpoint.pathname.endsWith('/stream')) return response;
+    assert.equal(response.status,200);
+    assert.ok(endpoint.pathname.endsWith('/runs/'+runId+'/stream'));
+    const cursor=new Headers(init?.headers).get('last-event-id');
+    assert.ok(cursor && cursor===endpoint.searchParams.get('after'));
+    cursors.push(Number(cursor));
+    if(cursors.length>1) return response;
+    // End the first transport mid-codepoint in preview #1. Never manufacture
+    // a frame, sequence number or reply on either connection.
+    const reader=response.body!.getReader();
+    const marker=Buffer.from('界1|');
+    let bytes:Buffer=Buffer.alloc(0);
+    try {
+      while(bytes.indexOf(marker)<0) {
+        const chunk=await reader.read();
+        assert.ok(!chunk.done && bytes.length<128*1024);
+        bytes=Buffer.concat([bytes,chunk.value]);
+      }
+      return new Response(new Uint8Array(bytes.subarray(0,bytes.indexOf(marker)+1)),{headers:response.headers});
+    } finally {await reader.cancel();}
+  };
+  const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,transport,
+    {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+  try {
+    const tasks=await client.listTasks('all',runId);
+    assert.ok(tasks.ok&&tasks.items.some(t=>t.id===runId),tasks.ok?'long task missing':tasks.error);
+    const key=randomUUID();
+    const pull=()=>client.follow(runId,key);
+    const snapshot=await pull();
+    assert.ok(snapshot.ok && snapshot.run.state==='running');
+    assert.deepEqual(await pull(),{ok:false,error:'business_unavailable'});
+    const start=performance.now();
+    const recovered=await pull();
+    const elapsedMs=Math.round(performance.now()-start);
+    assert.deepEqual(cursors,[0,lastSeq-1000]);
+    assert.ok(recovered.ok && recovered.run.state==='running',recovered.ok?'state':recovered.error);
+    assert.equal(recovered.run.preview,Array.from({length:1001},(_,i)=>'界'+i+'|').join(''));
+    assert.equal(recovered.run.reply,undefined);
+    console.log(JSON.stringify({scope:'M8-03 desktop stream',cursors,lastSeq,elapsedMs,previews:1001,replayed:1000}));
+    assert.ok(elapsedMs<=5000,'1000-event resume exceeded 5 seconds');
+  } finally {client.close();}
+}
+
 async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history,
-    approval, rerun, cancellation, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, stream, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if(stream) return checkLongStream(origin,bearer,stream);
   if (history) {
     // New process, fresh bearer, no local profile or command key. All run
     // identifiers used by the client must come from server-side discovery.

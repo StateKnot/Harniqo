@@ -67,8 +67,10 @@ async function removeDisposableRuntime(directory: string): Promise<void> {
 }
 
 const recoveryRoot = process.env.HARNIQO_TEST_STORAGE_POINT;
+const longStream = process.env.HARNIQO_TEST_LONG_STREAM==='1';
+if(longStream) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1');
 test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
-  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: 120_000 }, async () => {
+  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: longStream ? 180_000 : 120_000 }, async () => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
   if (recoveryRoot) {
     assert.ok(!liveCredentials && isAbsolute(recoveryRoot));
@@ -556,7 +558,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       targets: [{ binding, origin: 'https://127.0.0.1:10076', caFile: certPath, certFile: certPath, keyFile: keyPath }],
       concurrency: 1, pollIntervalMs: 100,
     }));
-    const jwt = (sub: string, typ = 'Bearer', expires = '2 minutes') => new SignJWT({ typ, azp: desktopClientId })
+    const jwt = (sub: string, typ = 'Bearer', expires = longStream ? '3 minutes' : '2 minutes') => new SignJWT({ typ, azp: desktopClientId })
       .setProtectedHeader({ kid: 'fixture', alg: 'RS256', typ: 'JWT' })
       .setIssuer(issuer).setAudience(audience).setSubject(sub).setIssuedAt().setExpirationTime(expires).sign(privateKey);
     const bearer = await jwt('authorized');
@@ -712,12 +714,13 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       {comparisonRerun:{id:string;expectedId:string|null}} |
       {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
+      {stream:{runId:string;lastSeq:number}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
+      child.stdin.end(JSON.stringify('stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         || ('datasetCheck' in phase && phase.datasetCheck.reader)
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
         : 'history' in phase
@@ -1791,7 +1794,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       try {
         await verifyConfigurationHttp(owner, rolloutWorker, { organizationId, projectId, principalId: otherPrincipalId },
           origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
-          bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert);
+          bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert, longStream);
       } finally { await rolloutWorker.destroy(); }
       await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
         platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
@@ -1800,6 +1803,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
             desktopPhase({rerun:{runId,revision,key:retryKey}})}) });
       await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
         executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
+          ...(longStream && {desktopStream:(runId:string,lastSeq:number)=>desktopPhase({stream:{runId,lastSeq}})}),
           ...(desktopRecovery && {desktopCancellation:(runId:string,phase:'stop'|'reopen') =>
             desktopPhase({cancellation:{runId,phase}})}),
           settlePendingStop: async () => {

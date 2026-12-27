@@ -3841,6 +3841,10 @@ async function switchEnvironment() {
   let saved:import('../../src/shared/interface').SavedEnvironment[]=[second,old];
   let drift=true, leaves=0, logins=0, identityOnly=false, deploymentReads=0;
   const turns:{id:string; prompt:string; key:string}[]=[];
+  const reconnectReaders:string[]=[];
+  let interruptedHistoryReads=0;
+  let releaseRetry!:()=>void;
+  const stalledRetry=new Promise<void>(resolve=>{releaseRetry=resolve;});
   let release!:()=>void;
   const leaving=new Promise<void>(resolve=>{release=resolve;});
   let updateChecks=0;
@@ -3886,18 +3890,28 @@ async function switchEnvironment() {
         evidence:[{...fixtureRelease.evidence[0]!,passed:['new_session','native_resume']}]},
       deployment_revision_id:deploymentId,required_capabilities:['new_session'],missing:[],disabled_by_policy:[],
     }}),
-    listHarnessRuns:async()=>({ok:true,nextCursor:null,runs:(logins===1?turns:[]).map(({id,prompt})=>({
-      id,sessionId,state:'succeeded' as const,promptPreview:prompt,acceptedAt:'2026-12-10T00:00:00Z',
-    })).reverse()}),
+    listHarnessRuns:async()=>{
+      if(reconnectReaders.length===2) interruptedHistoryReads++;
+      return {ok:true,nextCursor:null,runs:(logins===1?turns:[]).map(({id,prompt},i)=>({
+        id,sessionId,state:i===1&&reconnectReaders.length<4?'running' as const:'succeeded' as const,
+        promptPreview:prompt,acceptedAt:'2026-12-10T00:00:00Z',
+      })).reverse()};
+    },
     startHarnessRun:async(target,prompt,key,_files,session)=>{
       if(target!==deploymentId || session!==sessionId || logins!==1) throw Error('wrong conversation');
       const id=crypto.randomUUID();
       turns.push({id,prompt,key});
-      return {ok:true,run:{id,deploymentId,state:'accepted',prompt}};
+      return {ok:true,run:{id,deploymentId,state:turns.length===2?'running':'accepted',prompt}};
     },
-    followHarnessRun:async id=>{
+    followHarnessRun:async (id,reader)=>{
       const turn=turns.find(t=>t.id===id);
       if(!turn) return denied;
+      if(turn===turns[1]) {
+        reconnectReaders.push(reader);
+        if(reconnectReaders.length===1) return {ok:true,run:{id,deploymentId,state:'running',prompt:turn.prompt,preview:'已收到的上半段'}};
+        if(reconnectReaders.length<=3) return {ok:false,error:'business_unavailable'};
+        await stalledRetry;
+      }
       return {ok:true,run:{id,deploymentId,state:'succeeded',prompt:turn.prompt,reply:'收到'+turn.prompt}};
     },
     listHarnessDeployments:async()=>{deploymentReads++;return {ok:true,deployments:[{organizationId,projectId,sessionId,id:deploymentId,
@@ -3985,6 +3999,22 @@ async function switchEnvironment() {
   fill('harness-input','第二轮');
   await until('follow-up enabled',()=>enabled('下发指令'));
   click('下发指令');
+  await until('interrupted stream retains preview',()=>enabled('立即查看状态') && textIncludes('已收到的上半段'));
+  await until('history available during interruption',()=>enabled('刷新历史'));
+  const readsBeforeRefresh=interruptedHistoryReads;
+  click('刷新历史');
+  await until('refresh same running task',()=>interruptedHistoryReads>readsBeforeRefresh&&enabled('刷新历史'));
+  if(reconnectReaders.length!==2) throw Error('history refresh replaced a disconnected reader');
+  window.dispatchEvent(new Event('online'));
+  if(Number(reconnectReaders.length)!==3) throw Error('online ignored the pending reconnect');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  click('立即查看状态');
+  window.dispatchEvent(new Event('online'));
+  click('立即查看状态');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(Number(reconnectReaders.length)!==4 || new Set(reconnectReaders).size!==1 || !textIncludes('已收到的上半段'))
+    throw Error('retry replaced the cursor, dropped the preview or started a second pull');
+  releaseRetry();
   await until('follow-up reply in view',()=>reply()?.textContent?.includes('收到第二轮')===true && inView(reply()));
   if(turns.length!==2 || turns[0]!.key===turns[1]!.key) throw Error('two turns require two distinct commands');
   root.querySelector<HTMLAnchorElement>('.workbench-link')!.click();

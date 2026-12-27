@@ -89,6 +89,8 @@ apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
 HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.integration.ts
 ```
 
+要复现长任务断流，在上述桌面恢复命令前再设置 `HARNIQO_TEST_LONG_STREAM=1`。仅用于一次性数据库和受控原生执行端。该模式为测试部署设置 32 KiB 输出额度，桌面主进程读取 Runner 持久化的 1,001 段带编号的中文预览。首次 HTTPS 订阅在第二段的第一个汉字中途断开，重连请求中的游标与 Last-Event-ID 必须相同。测试核对剩余 1,000 条在 5 秒内补齐、完整文本逐段相符，并继续走原任务的取消和费用核对。仅计从再次读取到预览恢复的时间，正式负载参见[容量与故障用例](../../scripts/qualification/capacity/README.md)。
+
 ## 后台 Hermes Worker
 
 使用独立的 `harniqo_worker` 数据库登录角色运行 Worker。将它的连接字符串保存到权限为 `0600` 的文件，设置 `HARNIQO_WORKER_DATABASE_URL_FILE`。直连 Worker 还需设置 `HARNIQO_WORKBENCH_FILE`，读取与同一控制面一致的 `platform` 对象（可单独导出仅含此字段的只读 JSON）。配置变更后同步重启 Worker。缺少平台信息时不启动。Worker 配置文件由管理员维护，通过 `HARNIQO_WORKER_FILE` 指定，包含 `targets` 数组、`concurrency`（1–8）和 `pollIntervalMs`（100–60000）。

@@ -16,7 +16,7 @@ import { claimAssignment } from './dispatch.ts';
 import { loadRunnerAuthority } from './authority.ts';
 import { mintEnrollment, revokeRunner } from './store.ts';
 type Scope = { organizationId:string; projectId:string; principalId:string; deploymentId:string; executionTargetId:string; platformEpoch:string };
-type Env = {desktopCancellation?:(runId:string,phase:'stop'|'reopen')=>Promise<void>;settlePendingStop:()=>Promise<void>;projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;runtimeUrl:URL;
+type Env = {desktopStream?:(runId:string,lastSeq:number)=>Promise<void>;desktopCancellation?:(runId:string,phase:'stop'|'reopen')=>Promise<void>;settlePendingStop:()=>Promise<void>;projectUrl:string;token:string;temp:string;certPath:string;keyPath:string;ownerUrl:URL;runnerUrl:URL;operatorUrl:URL;gatewayUrl:URL;runtimeUrl:URL;
   platform:Parameters<typeof createRunnerApi>[0]['platform']};
 
 export async function verifySupervisorHttp(scope:Scope,env:Env) {
@@ -145,7 +145,13 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
         }
         starts++;return {nativeRunId:starts===1?nativeId:cancellableId,replayed:false};},
         async *followEvents(id,after) {
-          if (id===cancellableId) return;
+          if (id===cancellableId) {
+            if(env.desktopStream) {
+              for(let seq=(after??-1)+1;seq<=1000;seq++)
+                yield {run_id:id,seq,event:'message.delta',delta:'界'+seq+'|'};
+            }
+            return;
+          }
           cursors.push(after);
           if (after===null) {
             yield {run_id:id,seq:0,event:'message.delta',delta:'Reading attachment'};
@@ -354,6 +360,20 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       return true;
     });
     assert.equal(starts,2);
+    if(env.desktopStream) {
+      // Only the native peer is controlled. Follow the real connector pages,
+      // Supervisor spool, committed receipts and workbench authorization.
+      await progress('all native previews committed',async()=>{
+        const snapshot=await client(secondUrl);
+        observed=snapshot.run.state+' seq='+snapshot.last_seq;
+        assert.equal(snapshot.run.state,'running');
+        return snapshot.last_seq>=1001 && (await client(secondUrl+'/events?after='+(snapshot.last_seq-1)))
+          .events[0]?.source?.payload?.text==='界1000|';
+      },50_000);
+      const snapshot=await client(secondUrl);
+      await env.desktopStream(second.run_id,snapshot.last_seq);
+      assert.equal(snapshot.run.revision,observedRevision);
+    }
     stopRequested=true;
     const stopReceipt=await client(secondUrl+'/stop',{reason:'user_requested',expected_run_revision:observedRevision},202);
     assert.equal(stopReceipt.stop_confirmed,false);

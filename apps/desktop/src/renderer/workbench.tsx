@@ -139,6 +139,7 @@ function errorMessage(error: string): string {
 
 function useRunDetail(selection: RunSelection | undefined) {
   const [detail, setDetail] = useState<RunDetail>();
+  const reconnect = useRef<() => void>(undefined);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -147,9 +148,20 @@ function useRunDetail(selection: RunSelection | undefined) {
     const reader = window.crypto.randomUUID();
     let current = true;
     let interval = initialReconnectInterval;
-    let timer = window.setTimeout(() => void read(), 0);
+    let timer: number | undefined = window.setTimeout(() => void read(), 0);
+
+    // A reader owns the validated SSE cursor. Wake its scheduled retry once,
+    // without cancelling a pull in flight or replaying the whole Run.
+    function resume() {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      void read();
+    }
+    reconnect.current = resume;
+    window.addEventListener('online', resume);
 
     async function read() {
+      timer = undefined;
       const result = await window.harniqo.followHarnessRun(selected.id, reader)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!current) return;
@@ -173,12 +185,16 @@ function useRunDetail(selection: RunSelection | undefined) {
 
     return () => {
       current = false;
+      reconnect.current = undefined;
+      window.removeEventListener('online', resume);
       window.clearTimeout(timer);
       void window.harniqo.unfollowHarnessRun(reader).catch(() => {});
     };
   }, [selection, attempt]);
 
-  return { detail: detail?.selection === selection ? detail : undefined, retry: () => setAttempt(value => value + 1) };
+  const visible = detail?.selection === selection ? detail : undefined;
+  const retry = () => setAttempt(value => value + 1);
+  return { detail: visible, retry, retryRead: visible?.issue === 'business_unavailable' ? () => reconnect.current?.() : retry };
 }
 
 function UploadStatus({ command, files }: { command: Command; files: SelectedFile[] }) {
@@ -272,7 +288,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
   const active = useRunDetail(trackedRun);
   const historical = useRunDetail(selectedIsTracked ? undefined : selection);
-  const { detail, retry } = selectedIsTracked ? active : historical;
+  const { detail, retry, retryRead } = selectedIsTracked ? active : historical;
   const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
@@ -392,7 +408,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     } else if (trackedRun && activeRun) {
       const latest = runs.find(item => item.id === trackedRun.id && item.sessionId === trackedRun.sessionId);
       const observed = active.detail?.run?.state ?? trackedRun.state;
-      if (latest && (latest.state !== observed || active.detail?.issue)) setTrackedRun({ ...latest });
+      const issue = active.detail?.issue;
+      if (latest && (latest.state !== observed || (issue && issue !== 'business_unavailable'))) setTrackedRun({ ...latest });
     }
     setSelection(previous => previous ?? outstanding ?? runs.find(item => item.sessionId === deployment?.sessionId));
   });
@@ -980,7 +997,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <p role={detail.issue === 'business_unavailable' ? 'status' : 'alert'}>
               {detail.issue === 'business_unavailable' ? '事件流暂时中断，正在重新读取运行状态。云端任务可能仍在执行。' : errorMessage(detail.issue)}
             </p>
-            <button type="button" onClick={retry}>立即查看状态</button>
+            <button type="button" onClick={retryRead}>立即查看状态</button>
           </div>}
         </section>}
       </div>}

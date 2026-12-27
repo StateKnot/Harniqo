@@ -15,7 +15,7 @@ import type { ProjectPrincipal } from './index.ts';
 // Exercise the public routes against the same authenticated service used to submit real commands.
 export async function verifyConfigurationHttp(owner: Kysely<unknown>, rolloutWorker: Kysely<unknown>, manager: ProjectPrincipal,
   projectUrl: string, deployment: string, originalSession: string, previousRun: string,
-  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL, temp: string, ca: Buffer) {
+  readerToken: string, managerToken: string, readerId: string, platformEpoch: string, ownerUrl: URL, provisionerUrl: URL, temp: string, ca: Buffer, longStream=false) {
   const url = projectUrl + '/deployments/' + deployment + '/configuration';
   const request = (url: string, token: string, method = 'GET', body?: object, key?: string) => fetch(url, {
     method, headers: { authorization: 'Bearer ' + token, ...(key && { 'idempotency-key': key }),
@@ -27,6 +27,9 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, rolloutWor
     assert.equal(response.status, status, result.code);
     return result;
   };
+  // The Supervisor retains at most a quarter of this allowance for previews.
+  // 1,001 numbered Unicode deltas occupy 6,898 bytes before recovery.
+  const outputBytes = longStream ? 32768 : 2048;
   const optionId = randomUUID();
   await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=true
     WHERE (organization_id,project_id,principal_id)=(${manager.organizationId},${manager.projectId},${manager.principalId})`.execute(owner);
@@ -37,7 +40,7 @@ export async function verifyConfigurationHttp(owner: Kysely<unknown>, rolloutWor
     (organization_id,project_id,deployment_id,option_id,execution_target_id,harness_release_id,adapter_release_id,
      image_digest,model,endpoint_ref,secret_ref,budget_policy_id,vcpus,memory_mib,disk_mib,wall_time_seconds,max_output_bytes,tool_policy,memory_policy)
     SELECT organization_id,project_id,deployment_id,${optionId},execution_target_id,gen_random_uuid(),gen_random_uuid(),
-      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,2048,
+      ${'sha256:' + 'a'.repeat(64)},'example/model',gen_random_uuid(),gen_random_uuid(),budget_policy_id,1,1024,8192,60,${outputBytes},
       '{"read_inputs":true,"write_output":"approval","clarify":false}'::jsonb,'workspace'
     FROM harniqo.run_targets WHERE session_id=${originalSession}`.execute(owner);
   const options = await get(await request(url + '/options?limit=1', managerToken));
