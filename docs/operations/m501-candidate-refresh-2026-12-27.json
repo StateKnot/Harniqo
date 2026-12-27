@@ -1,0 +1,61 @@
+{
+  "task": "M5-01 / M5-06 / M6-02 / M6-08",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "parent_status": {
+    "M5-01": "IMPLEMENTED",
+    "M5-06": "IN_PROGRESS",
+    "M6-02": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "coverage": [
+    "AC-17",
+    "AC-18"
+  ],
+  "source": "fa52e3ab536bbd2a411e91499cccf05e3579636c",
+  "comparison_source": "2407ac470d02d60e53c62cf250cc98a302d69665",
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron window with a controlled bridge and desktop main-process tests with controlled transport.",
+  "regression": [
+    "A pause and restoration of a selected deployment allowed an old confirmation to reach the transport. A replaced session could silently drop out of a draft.",
+    "The experiment editor filtered candidates on refresh. Changing the width of the matrix could also silently move fault markers between trials."
+  ],
+  "results": [
+    "M5: A replacement in a three-candidate draft requires explicit removal. Retain the other choices. Discard late previews and require fresh review after a permission or session change.",
+    "M6: Pausing a candidate retains the 20 x 3 x 3 draft and disables preview. Only explicit removal reduced it to 120. Restoration alone did not reselect a removed candidate. The fixture preview distinguished 120 eligible from 60 incompatible.",
+    "M6: Trial 7 moved from task 1 candidate 3 repetition 1 to task 2 candidate 1 repetition 1. Both changing and restoring this mapping required review after acknowledging the previous layout.",
+    "M6: A restored directory cannot revive a late preview or an expired confirmation. An unchanged selection still supports retrying a lost confirmation receipt with the same key and body."
+  ],
+  "checks": [
+    "Desktop main, renderer and test TypeScript passed.",
+    "61/61 workbench tests passed. Controlled Electron flow passed, including delayed responses, project boundaries and fixed reruns.",
+    "Source inventory passed for the combined revision. Distribution approval remains false."
+  ],
+  "limits": [
+    "Controlled preflight and workflow only. No real 180-trial baseline or injected failures, paid calls, installed builds, VM or server deployment in this check. AC-17 and AC-18 remain open.",
+    "The test bundle emitted the existing Vite size warning. Intermediate failing checks, including a JSX syntax error corrected before the final run, are indexed for diagnosis."
+  ],
+  "private_log_sha256": {
+    "m501-restore-red.log": "6ee96caf259910823ef1e86ea15ff226aad4dd98e08ea60a7528b8049d29bb88",
+    "m501-restore-fixed.log": "ffe07a988c133e4a9d0ef945a754ad84c1e8f2ffeabfa6401e4fe1f92521ae95",
+    "m501-restore-ui-red.log": "6459780bda9e3bca1b985f87d4d04ae9a7451fbbb8eb5fbfc03f8a2dfff4ef68",
+    "m501-restore-ui-green.log": "bf873d15549af2d5d3793b96a5ba0906fc6d9661316d98642dc93a5fcc6fe9ad",
+    "m501-restore-ui-reselect.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m501-restore-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m501-delayed-previews.log": "507ea7824851ac3c000fec274e305280478175f9a939409c9ebaeb5ba2f0e0b0",
+    "m501-three-candidates.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m501-review-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m501-workbench.log": "a1fa3aa4cf322d38d1fb69ba006fb3e3502c468a76a3823c4588d932934a4980",
+    "m602-directory-red.log": "1849454bff90a063d837b5a1ff807dc6a17941892547ce6721ae1e229fd16db1",
+    "m602-directory-fixed.log": "77bf369f218f27ed3332854cd2a307de614e4a4fa989638b21439e6a3c5bcd15",
+    "m602-editor-red.log": "871232c7b5d4a35e7d8a9ee70a164ac630cc4aad8ca23881ba4ea9a28fcf51ea",
+    "m602-ordinal-red.log": "d19c58118ed70e92e2d3654be46adcf01bfdf07051cd790f9c5e68325ec2813c",
+    "m602-types.log": "3053f7ae187ce72065a43f6ea1c1f478d3904fcf5b668118a1a0f17e428620b3",
+    "m602-editor-guard.log": "e70f3794f09ee0db650e387dc2f17eed7497b05abca7a8e26d11b79d8db43fe3",
+    "m602-draft-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m602-editor-fixed.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m602-delayed-editor.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m602-final-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m602-workbench.log": "a83480d433216a8345545fa35475135f33cc279b41a81a06acb1c397ae74c959",
+    "m602-matrix-source.log": "6f2269658e258adc3cac5c2dfa510a5635b079c734c6d1b689049c7a22a32c2a"
+  }
+}
