@@ -127,10 +127,27 @@ async function checkLongStream(origin:string,bearer:string,{runId,lastSeq}:{runI
 async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history,
+  const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history, apiRecovery,
     approval, rerun, cancellation, stream, disconnect, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
+  if (apiRecovery) {
+    assert.equal(dir, undefined);
+    const client = new DesktopWorkbench('https://127.0.0.1:10087', bearer, Date.now()+60_000, fetch,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const tasks = await client.listTasks('all', apiRecovery);
+      assert.ok(tasks.ok, tasks.ok ? '' : tasks.error);
+      assert.equal(tasks.items.filter(t => t.id === apiRecovery).length, 1);
+      const result = await client.read(apiRecovery);
+      assert.ok(result.ok, result.ok ? '' : result.error);
+      assert.equal(result.run.id, apiRecovery);
+      assert.equal(result.run.state, 'accepted');
+      assert.equal(result.run.prompt, prompt);
+      assert.equal(result.run.identity?.sessionId, sessionId);
+    } finally { client.close(); }
+    return;
+  }
   if(stream) return checkLongStream(origin,bearer,stream);
   if (history) {
     // New process, fresh bearer, no local profile or command key. All run

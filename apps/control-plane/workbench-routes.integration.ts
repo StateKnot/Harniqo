@@ -67,6 +67,8 @@ async function removeDisposableRuntime(directory: string): Promise<void> {
 }
 
 const recoveryRoot = process.env.HARNIQO_TEST_STORAGE_POINT;
+const apiCrash = process.env.HARNIQO_TEST_API_CRASH === '1';
+if (apiCrash) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY !== '1');
 const longStream = process.env.HARNIQO_TEST_LONG_STREAM==='1';
 if(longStream) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1');
 test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
@@ -580,7 +582,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const bearer = await jwt('authorized');
     const denied = await jwt('no-project');
     const otherPrincipal = await jwt('other-principal');
-    const http = (path: string, token?: string, input?: unknown, key?: string) => fetch(origin + path, {
+    const http = (path: string, token?: string, input?: unknown, key?: string, base = origin) => fetch(base + path, {
       method: input === undefined ? 'GET' : 'POST',
       headers: {
         'x-request-id': injectedId, 'request-id': injectedId,
@@ -720,7 +722,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     }
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
-    async function desktopPhase(phase: {key: string; quota?:true; disconnect?:boolean} | {expected: {id: string; reply: string}} |
+    async function desktopPhase(phase: {apiRecovery:string} | {key: string; quota?:true; disconnect?:boolean} | {expected: {id: string; reply: string}} |
       {history:{runId:string;attemptId:string} & ({state:'waiting_input';question:string} |
         {state:'waiting_approval'} | {state:'succeeded';reply:string;nativeRunId:string;nativeSessionId:string})} |
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
@@ -739,7 +741,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       child.stdin.end(JSON.stringify('stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         || ('datasetCheck' in phase && phase.datasetCheck.reader)
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
-        : 'history' in phase
+        : 'history' in phase || 'apiRecovery' in phase
         ? {certPath,bearer:await jwt('authorized'),sessionId,prompt:submission.prompt,...phase}
         : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase || 'datasetCheck' in phase || 'pauseExperiment' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
@@ -756,9 +758,79 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     assert.equal((await http(sessionPath + '/runs', bearer, submission, key)).status, 503);
     assert.equal((await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key)).status, 404);
     await sql`UPDATE harniqo.hermes_execution_bindings SET platform_epoch = ${epoch}`.execute(owner);
+    async function verifySubmitRestart() {
+      const base = 'https://127.0.0.1:10087';
+      const lookup = () => http(sessionPath + '/run-submissions:lookup', bearer, undefined, key, base);
+      const send = (body = submission) => http(sessionPath + '/runs', bearer, body, key, base);
+      const empty = { commands: 0, runs: 0, events: 0, jobs: 0, holds: 0 };
+      const single = { commands: 1, runs: 1, events: 1, jobs: 1, holds: 1 };
+      let aborted: string | undefined;
+      let receipt: {run_id:string; command_id:string} | undefined;
+      let committedPage: unknown;
+      for (const phase of ['before', 'after', 'restart'] as const) {
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./workbench-submit-crash.integration.ts', import.meta.url))], {
+          stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: certPath },
+        });
+        const message = async () => (await once(child, 'message', {signal:AbortSignal.timeout(10_000)}))[0];
+        try {
+          const ready = message();
+          child.send({ phase, discovery, configPath, urlPath, assetsFile, temp, certPath, keyPath });
+          assert.equal(await ready, 'ready');
+          if (phase === 'restart') {
+            assert.ok(receipt);
+            const found = await lookup();
+            assert.equal(found.status, 200);
+            assert.deepEqual(await found.json(), receipt);
+            await desktopPhase({apiRecovery:receipt.run_id});
+            const replay = await send();
+            assert.equal(replay.status, 202);
+            assert.deepEqual(await replay.json(), receipt);
+            const conflict = await send({...submission, prompt:'different instruction'});
+            assert.equal(conflict.status, 409);
+            assert.partialDeepStrictEqual(await conflict.json(), {code:'IDEMPOTENCY_CONFLICT'});
+            const events = await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=4', bearer, undefined, undefined, base);
+            assert.equal(events.status, 200);
+            assert.deepEqual(await events.json(), committedPage);
+            assert.deepEqual(await submissionCounts(), single);
+            continue;
+          }
+          if (phase === 'after') {
+            assert.equal((await lookup()).status, 404);
+            assert.deepEqual(await submissionCounts(), empty);
+          }
+          const boundary = message();
+          const result = send().then(r => r.status, e => e instanceof TypeError ? 'dropped' : 'unexpected');
+          const marker = await boundary;
+          assert.equal(marker.phase, phase);
+          if (phase === 'before') {
+            aborted = marker.runId;
+            assert.ok(aborted);
+            assert.deepEqual(await submissionCounts(), empty);
+          } else {
+            receipt = marker.receipt;
+            assert.ok(receipt?.command_id && receipt.run_id);
+            assert.notEqual(receipt.run_id, aborted);
+            assert.deepEqual(await submissionCounts(), single);
+            // Independent reader proves durability before the response leaves the child.
+            const page = await http(projectPath + '/runs/' + receipt.run_id + '/events?after=0&limit=4', bearer);
+            assert.equal(page.status, 200);
+            committedPage = await page.json();
+            assert.partialDeepStrictEqual(committedPage, {run_id:receipt.run_id, next_after:1,
+              events:[{seq:1, platform:{type:'run.status_changed', payload:{state:'accepted'}}}]});
+          }
+          await stopChild(child, 'SIGKILL');
+          assert.equal(child.signalCode, 'SIGKILL');
+          assert.equal(await result, 'dropped');
+        } finally {
+          await stopChild(child, 'SIGTERM');
+        }
+      }
+      console.log(JSON.stringify({scope:'M8-03 API crash', killed:['before_commit','before_reply'], lostReplies:2,
+        lookup:[404,200], rolledBack:empty, committed:single, replay:202, conflict:409, identicalEvents:true, desktop:'accepted'}));
+    }
     let recovered: unknown;
     if (!liveCredentials) {
-      dropSubmission = key;
+      if (!apiCrash) dropSubmission = key;
       if (desktopRecovery) {
         await mkdir(desktopDir, {mode: 0o700});
         await writeFile(join(desktopDir,'input.txt'), inputBytes);
@@ -803,7 +875,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
             await sql`DROP SEQUENCE harniqo.disconnect_fixture`.execute(owner);
           }
         } else await desktopPhase({key});
-      } else await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
+      } else if (apiCrash) await verifySubmitRestart();
+      else await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
       assert.equal(dropSubmission, undefined);
       const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
       assert.equal(lookup.status, 200);

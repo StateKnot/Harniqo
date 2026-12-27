@@ -93,6 +93,14 @@ HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.
 
 生产环境收到 503 时，先用原请求键查询该会话的提交回执。收到回执就打开原运行，确认查无记录时才以同键同内容重试。无法查询时保留原请求键和输入快照，以免重复执行。
 
+要单独验证指令提交时 API 进程中止，在同一套一次性路由测试环境中取消设置 `HARNIQO_TEST_DESKTOP_RECOVERY`、`HARNIQO_TEST_LONG_STREAM`，执行以下命令。先编译上面的桌面测试进程，保留临时数据库和受控网关配置。
+
+```sh
+HARNIQO_TEST_API_CRASH=1 node --test apps/control-plane/workbench-routes.integration.ts
+```
+
+测试另占用 `127.0.0.1:10087`。它分别在入队尚未提交、提交后尚未返回回执时中止独立 API 子进程。每次重启后先查原命令。第二次重启后，空白桌面进程先从任务列表找回原指令，再核对同键重放、内容冲突、已提交事件和预算记录。此模式与真实模型、存储恢复点模式互斥。
+
 要复现长任务断流，在上述桌面恢复命令前再设置 `HARNIQO_TEST_LONG_STREAM=1`。仅用于一次性数据库和受控原生执行端。该模式为测试部署设置 32 KiB 输出额度，桌面主进程读取 Runner 持久化的 1,001 段带编号的中文预览。首次 HTTPS 订阅在第二段的第一个汉字中途断开，重连请求中的游标与 Last-Event-ID 必须相同。测试核对剩余 1,000 条在 5 秒内补齐、完整文本逐段相符，并继续走原任务的取消和费用核对。仅计从再次读取到预览恢复的时间，正式负载参见[容量与故障用例](../../scripts/qualification/capacity/README.md)。
 
 ## 后台 Hermes Worker
