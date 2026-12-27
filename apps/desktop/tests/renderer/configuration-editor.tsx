@@ -1128,6 +1128,34 @@ async function longHistory() {
   await until('history granted again',()=>!!row(1));
   row(1)!.click();
   await until('reopened run',()=>textIncludes('archived-model') && !!inputs());
+  let timelineReads=0;
+  const {listTasks,readHarnessRun,readHarnessRunEvents}=window.harniqo;
+  const duplicate:Partial<DesktopInterface>={
+    listTasks:async()=>timelineReads>=2 ? {ok:false,error:'business_unavailable'} :
+      {ok:true,items:[{...runs[1]!,deploymentId,deploymentName:'同步任务',harness:'hermes',projectId,
+        state:'succeeded',revision:3,unread:false}],unreadCount:0,nextCursor:null,notificationsAvailable:false},
+    readHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',reply:'同一任务结果'}}),
+  };
+  Object.assign(api,duplicate);
+  click('查看全部会话任务');
+  const taskButton=()=>root.querySelector<HTMLButtonElement>('[aria-label="跨会话任务"] button');
+  await until('same run listed in task center',()=>!!taskButton()?.textContent?.includes('同步任务'));
+  taskButton()!.click();
+  await until('same run open in both views',()=>textIncludes('同一任务结果') && detailIncludes('历史回复'));
+  Object.assign(api,{readHarnessRunEvents:async()=>++timelineReads===1?
+    {ok:false,error:'business_unavailable'}:{ok:false,error:'history_not_found'}});
+  root.querySelector<HTMLElement>('.workbench-run .run-timeline summary')!.click();
+  await until('temporary timeline outage retains selected reply',()=>enabled('重新读取事件') && detailIncludes('历史回复'));
+  click('重新读取事件');
+  await until('denied timeline invalidates historical run and pages',()=>textIncludes('此记录已不可用')
+    && !row(1) && !textIncludes('archived-model') && !root.querySelector('.workbench-run') && !enabled('下发指令'));
+  if(textIncludes('同一任务结果') || textIncludes('同步任务')) throw Error('denied run remained in task center');
+  Object.assign(api,{listTasks,readHarnessRun,readHarnessRunEvents});
+  if(input.value!==draft || submissions) throw Error('timeline denial changed or sent the local draft');
+  click('刷新历史');
+  await until('history granted after timeline denial',()=>!!row(1));
+  row(1)!.click();
+  await until('reopened after timeline denial',()=>textIncludes('archived-model') && !!inputs());
   inputs()!.click();
   await until('bound download reloaded',()=>textIncludes(attachment.name) && enabled('保存文件'));
   delayHistory=true;
@@ -2451,6 +2479,17 @@ async function taskCenter() {
   await until('authorized task available for reopen',()=>textIncludes('只读指令'));
   choose('只读指令');
   await until('shared output after reopen',()=>textIncludes(output.name) && enabled('保存文件'));
+  const usage=extra.readHarnessRunUsage!;
+  Object.assign(api,{readHarnessRunUsage:async(id:string)=>id===viewer.id?denied:usage(id)});
+  offline=true;
+  root.querySelector<HTMLElement>('[aria-label="任务详情"] .run-usage summary')!.click();
+  await until('usage denial drops cached shared task and output before directory reconnect',cleared);
+  Object.assign(api,{readHarnessRunUsage:usage});
+  offline=false;
+  click('重新连接任务中心');
+  await until('shared task restored after permission check',()=>textIncludes('只读指令'));
+  choose('只读指令');
+  await until('output after usage denial',()=>textIncludes(output.name) && enabled('保存文件'));
   click('保存文件');
   await until('denied download discards the reopened task and file controls',cleared);
   offline=false;
@@ -4212,6 +4251,20 @@ async function configureDatasets() {
   await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
   click('校验并预览');
   await until('repeat import',()=>textIncludes('无需重复发布') && !publish());
+  openOriginal();
+  await until('original before trial revocation',()=>textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id)
+    && enabled('查看实验报告'));
+  click('查看实验报告');
+  await until('original trial available',()=>enabled('查看试验 1'));
+  click('查看试验 1');
+  await until('original trial visible',()=>textIncludes('报告样本回复') && textIncludes('当前费用'));
+  const originalEvents=window.harniqo.readHarnessRunEvents;
+  Object.assign(api,{readHarnessRunEvents:async()=>({ok:false,error:'sign_in_required'})});
+  root.querySelector<HTMLElement>('.report-detail .run-timeline summary')!.click();
+  await until('trial access loss hides saved run and report even if project still listed',()=>
+    !!root.querySelector('.datasets select') && !root.querySelector('.report-detail')
+    && !textIncludes('报告样本回复') && !textIncludes('当前费用') && !textIncludes('已保存实验清单'));
+  Object.assign(api,{readHarnessRunEvents:originalEvents});
   const project=root.querySelector<HTMLSelectElement>('.datasets select')!;
   project.value=other;
   project.dispatchEvent(new Event('change',{bubbles:true}));

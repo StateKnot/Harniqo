@@ -3612,7 +3612,7 @@ export class DesktopWorkbench {
   }
 
   events(runId: unknown, cursor: unknown): Promise<WorkspaceResult<RunEventsPage>> {
-    return this.result(async () => {
+    return this.taskResult(runId, async () => {
       if (typeof runId !== 'string' || !uuid.test(runId)
         || (cursor !== undefined && (typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 0))) {
         throw new WorkbenchError('invalid_workbench_input');
@@ -3646,7 +3646,7 @@ export class DesktopWorkbench {
   }
 
   usage(runId: unknown, cursor: unknown): Promise<WorkspaceResult<HarnessUsagePage>> {
-    return this.result(async () => {
+    return this.taskResult(runId, async () => {
       if (typeof runId !== 'string' || !uuid.test(runId)
         || (cursor !== undefined && (typeof cursor !== 'string' || !uuid.test(cursor)))) {
         throw new WorkbenchError('invalid_workbench_input');

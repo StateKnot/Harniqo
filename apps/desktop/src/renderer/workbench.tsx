@@ -1,3 +1,4 @@
+import { useRunWithdrawal } from './use-run-page';
 import { PendingLink, PendingNavigation } from './pending-navigation';
 import { projectDirectory, projectLabels } from '../shared/workbench-projects';
 import type { DesktopVersionRequirement, ListedDeployment } from '../shared/interface';
@@ -571,6 +572,11 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       setSwitching(false);
     }
   }
+
+  useRunWithdrawal((id,error) => {
+    if (selection?.id===id || trackedRun?.id===id ||
+        (history.status==='loaded' && history.runs.some(item=>item.id===id))) historyError(error);
+  });
 
   function historyError(error: string) {
     setHistory({ status: 'error', error });

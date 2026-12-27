@@ -1,5 +1,6 @@
+import { useRunPage } from './use-run-page';
 import { useEffect, useState } from 'react';
-import type { GatewayBudget, HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord, WorkspaceResult } from '../shared/interface';
+import type { GatewayBudget, HarnessEnvironmentUsage, HarnessUsagePage, HarnessUsageRecord } from '../shared/interface';
 
 const counts = new Intl.NumberFormat('zh-CN');
 const recordedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -129,14 +130,8 @@ const issues: Record<string, string> = {
 function UsagePage({ runId, cursor, terminal, next, trial }: {
   runId: string; cursor: string | null; terminal: boolean; next: (cursor: string) => void; trial: TrialUsage | undefined;
 }) {
-  const [page, setPage] = useState<WorkspaceResult<HarnessUsagePage>>();
-  useEffect(() => {
-    let current = true;
-    void window.harniqo.readHarnessRunUsage(runId, cursor ?? undefined)
-      .catch(() => ({ ok: false, error: 'business_unavailable' }) as const)
-      .then(result => { if (current) setPage(result); });
-    return () => { current = false; };
-  }, [runId, cursor]);
+  const page = useRunPage<HarnessUsagePage>(runId, cursor,
+    () => window.harniqo.readHarnessRunUsage(runId, cursor ?? undefined));
   if (!page) return <p role="status">正在读取用量…</p>;
   if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
   // A retry is allowed only before dispatch or start authorization. The

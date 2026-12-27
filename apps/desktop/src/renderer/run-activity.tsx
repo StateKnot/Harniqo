@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import type { HarnessRun, RunEvent, RunEventsPage, WorkspaceResult } from '../shared/interface';
+import { useState } from 'react';
+import { useRunPage } from './use-run-page';
+import type { HarnessRun, RunEvent, RunEventsPage } from '../shared/interface';
 
 const toolOutcomes = { succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消' } as const;
 const captureIssues = {
@@ -97,19 +98,12 @@ function NativeRecords({events}: {events:RunEvent[]}) {
 }
 
 function EventWindow({runId, labels}: {runId:string; labels:StateNames}) {
-  const [page,setPage] = useState<WorkspaceResult<RunEventsPage>>();
   const [request,setRequest] = useState<{after:number | undefined}>({after:undefined});
+  const page = useRunPage<RunEventsPage>(runId, request,
+    () => window.harniqo.readHarnessRunEvents(runId,request.after));
   function fetchPage(after?:number) {
-    setPage(undefined);
     setRequest({after});
   }
-  useEffect(() => {
-    let current = true;
-    void window.harniqo.readHarnessRunEvents(runId,request.after)
-      .catch(() => ({ok:false,error:'business_unavailable'} as const))
-      .then(result => { if (current) setPage(result); });
-    return () => { current=false; };
-  },[runId,request]);
 
   if (!page) return <p role="status">正在读取事件…</p>;
   if (!page.ok) return <>

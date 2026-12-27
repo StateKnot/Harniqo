@@ -1,3 +1,4 @@
+import { useRunWithdrawal } from './use-run-page';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { HarnessRun, HarnessRunHistoryItem, HarnessRunHistoryPage } from '../shared/interface';
 
@@ -35,6 +36,12 @@ export function RunHistory({ deploymentId, sessionId, first, selected, active, l
   const reposition = useRef<number | undefined>(undefined);
   const keyboard = useRef<string | undefined>(undefined);
   const runs = pages.flatMap(page => page.runs);
+  // The workbench owns the first page and the selected/active run. Later
+  // pages may also show a command whose access was withdrawn in another view.
+  useRunWithdrawal((id,error) => {
+    if (id!==selected && id!==active?.id &&
+        pages.some(page=>page.cursor!==null && page.runs.some(item=>item.id===id))) onDenied(error);
+  });
   const next = pages.at(-1)!.nextCursor;
   const start = Math.max(0, Math.floor(viewport.top / rowHeight) - overscan);
   const end = Math.min(runs.length, Math.ceil((viewport.top + viewport.height) / rowHeight) + overscan);

@@ -1,3 +1,4 @@
+import { lostAccess, useRunWithdrawal } from './use-run-page';
 import { PendingLink, PendingInbox } from './pending-navigation';
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { HARNESS_LABELS, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
@@ -78,7 +79,6 @@ function Resource({task, id, changed, message}: {task: WorkTask; id:string; chan
 }
 
 type Actions = {stopControls:(run:HarnessRun,task:WorkTask)=>ReactNode; refreshHistory:()=>void};
-const lostAccess = (error: string) => ['access_denied','history_not_found','sign_in_required'].includes(error);
 
 function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHistory,archiveChanged,discard}: Actions & {
   discard:(error:string)=>void;
@@ -215,6 +215,9 @@ function TaskResults({navigation,projectId,labels,message,children,changed,stopC
   },[message,setSelected]);
   const offline = error === 'business_unavailable';
   const current = page?.items.find(item=>item.id===selected);
+  useRunWithdrawal((id,error) => {
+    if (page?.items.some(item=>item.id===id)) discard(error);
+  });
   useEffect(() => {
     setPage(undefined);
     setNotice('');

@@ -1443,6 +1443,7 @@ test('task denial discards stale polls, read actions and notices while transport
       reads++;
       return Response.json({code:'NOT_FOUND'},{status:404});
     }
+    if(path.endsWith('/runs/'+run+'/usage')) return Response.json({code:'NOT_FOUND'},{status:404});
     assert.ok(path.endsWith('/runs/'+run));
     return Response.json({code:'FORBIDDEN'},{status:403});
   },build,{available:()=>true,show:body=>{shown=body;},close:()=>{shown='';}});
@@ -1468,6 +1469,14 @@ test('task denial discards stale polls, read actions and notices while transport
     assert.equal(shown,'');
     assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
     assert.equal(reads,1);
+    for (const panel of ['events','usage'] as const) {
+      alerts[0]!.revision++;
+      assert.ok((await client.listTasks('all','')).ok && shown);
+      assert.deepEqual(await client[panel](run,undefined),{ok:false,error:panel==='events'?'access_denied':'history_not_found'});
+      assert.equal(shown,'',panel+' denial must also withdraw the task notification');
+      assert.deepEqual(await client.markTaskRead(run,3),{ok:false,error:'task_changed'});
+      assert.equal(reads,1);
+    }
     alerts[0]!.revision++;
     assert.ok((await client.listTasks('all','')).ok && shown);
     mode='empty';

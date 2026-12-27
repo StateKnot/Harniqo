@@ -1,3 +1,4 @@
+import { useRunWithdrawal } from './use-run-page';
 import {useReportRemoved} from './report-removal';
 import {Fragment,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
@@ -77,6 +78,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
   const [error,setError]=useState('');
   const status=report.progress.items[row.ordinal-1]!;
   const runId=status.run_id!;
+  useRunWithdrawal(id => { if (id===runId) denied(); });
   const id=report.progress.experiment_id;
   useEffect(()=>{
     let active=true;
