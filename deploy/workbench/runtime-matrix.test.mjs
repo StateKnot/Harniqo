@@ -1,3 +1,9 @@
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {manifestHash} from '../../apps/control-plane/workbench-store/execution-manifest.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,7 +15,7 @@ import { releaseMatrix } from './runtime-matrix.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 function fixture() {
   const files=new Map(), rows=[];
-  function add(harness,{stage='stable',delegated=false,missing='',suite='harniqo.native.v1',blocked=[],approval=false}={}) {
+  function add(harness,{stage='stable',delegated=false,missing='',suite='harniqo.native.v1',blocked=[],approval=false,inputs=false}={}) {
     const url='https://example.invalid/fixture';
     const subject={id:randomUUID(),harness,harness_release_id:randomUUID(),harness_version:'test',
       harness_source:url,adapter_release_id:randomUUID(),adapter_version:'test',adapter_source:url,
@@ -17,7 +23,7 @@ function fixture() {
       integration_mode:delegated?'delegated_composition':'managed_native',
       stop_guarantee:'logical_turn',configuration_schema:'ConfigurationOption'};
     const passed=['new_session','event_history','reliable_stop','artifacts','identity_attribution','model_configuration',
-      ...(approval?['tool_approval']:[])];
+      ...(approval?['tool_approval']:[]),...(inputs?['files']:[])];
     const cases=[...passed,'authorization_denied','wrong_model_rejected','foreign_session_denied',
       'disconnect_no_duplicate','restart_reconciled','fault_isolated','external_management_denied',
       ...(approval?['approval_denied','approval_expired','approval_revoked','approval_replay_denied']:['approval_required_blocked'])]
@@ -144,6 +150,28 @@ test('release support cannot combine a model with another model’s fault eviden
   assert.equal(together.releases[0].report_sha256.length,2);
 });
 
+test('comparison support preserves both configuration digests only with a consistent platform binding',async()=>{
+  const f=nativeFixture();
+  const field='platform_configuration_sha256';
+  const first=structuredClone(f.report);
+  first.support[field]=hash('deployed option');
+  const second={...structuredClone(first),id:randomUUID()};
+  f.save([first,second]);
+  const [verified]=(await f.run()).releases;
+  assert.equal(verified.configuration_sha256,hash('settings'));
+  assert.equal(verified[field],hash('deployed option'));
+  for(const value of [hash('other option'),undefined,'bad']) {
+    second.support[field]=value;
+    f.save([first,second]);
+    const [row]=(await f.run()).releases;
+    assert.equal(row[field],undefined);
+  }
+  f.save([f.report]);
+  const [legacy]=(await f.run()).releases;
+  assert.equal(legacy.eligible,true);
+  assert.equal(legacy[field],undefined);
+});
+
 test('a passing report cannot hide contradictory native observations in its own support scope',async()=>{
   const f=nativeFixture();
   for (const corrupt of [
@@ -215,28 +243,33 @@ test('separate configurations, stale builds, unknown models and unconfirmed serv
   assert.deepEqual((await f.run()).qualified,[]);
 });
 
-test('release notes require three distinct pinned integrations and publish only the checked scope',async()=>{
-  const {releaseNotes}=await import('../../scripts/release/support.mjs');
+async function pinnedMatrix(source) {
   const {default:pins}=await import('./runtime-support.json',{with:{type:'json'}});
   const f=fixture();
   for (const harness of ['hermes','hermes','opencode','openclaw']) {
     const pin=pins.find(p=>p.harness===harness);
-    const id=f.add(harness);
+    const id=f.add(harness,{approval:true,inputs:true});
     const doc=f.rows.at(-1).manifest;
     const r=JSON.parse(f.files.get(id));
     for (const name of ['harness_version','adapter_version','image_digest']) doc[name]=r.subject[name]=pin[name];
     r.support={source,model:'qwen3.8-flash',served_model:'qwen3.8-flash',configuration_sha256:hash('model'),
-      adapter_sha256:pin.adapter_sha256};
+      adapter_sha256:pin.adapter_sha256,platform_configuration_sha256:hash(doc.id)};
     const text=JSON.stringify(r);
     doc.evidence[0].report_sha256=hash(text);
     f.files.set(id,text);
   }
-  const result=await manageRuntime({query:async()=>({rows:f.rows})},['matrix','/reports',source],
+  return manageRuntime({query:async()=>({rows:f.rows})},['matrix','/reports',source],
     path=>f.files.get(path.slice(9,-5)));
+}
+
+test('release notes require three distinct pinned integrations and publish only the checked scope',async()=>{
+  const {releaseNotes}=await import('../../scripts/release/support.mjs');
+  const result=await pinnedMatrix(source);
   assert.equal(result.minimum_distinct_met,true);
   const text=releaseNotes(result,source);
   assert.match(text,/qwen3\.8-flash/);
   assert.ok(text.includes(hash('model')));
+  assert.ok(!text.includes(result.releases[0].platform_configuration_sha256));
   assert.doesNotMatch(text,/example.invalid|trace_sha256|harness_release_id/);
   assert.throws(()=>releaseNotes(result,'c'.repeat(40)),/SOURCE/);
   const changed=structuredClone(result);
@@ -244,4 +277,117 @@ test('release notes require three distinct pinned integrations and publish only 
   assert.throws(()=>releaseNotes(changed,source),/UNPINNED/);
   result.releases.pop();
   assert.throws(()=>releaseNotes(result,source),/MINIMUM/);
+});
+
+async function comparisonFiles(t,name='approval') {
+  const directory=realpathSync(mkdtempSync(join(tmpdir(),'harniqo-comparison-')));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const root=fileURLToPath(new URL('../../',import.meta.url));
+  const source=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
+  const support=await pinnedMatrix(source);
+  const candidates=support.releases.slice(1).map(row=>{
+    const pin={};
+    for(const key of ['harness','harness_version','adapter_version','harness_release_id','adapter_release_id',
+      'integration_mode','image_digest','model','profile','stage','stop_guarantee']) pin[key]=row[key];
+    return {...pin,name:'private-fixture',release_id:row.id,configuration_sha256:row.platform_configuration_sha256,
+      session_id:randomUUID(),deployment_id:randomUUID(),configuration_revision_id:randomUUID(),deployment_revision_id:randomUUID(),
+      execution_target_id:randomUUID(),endpoint_ref:randomUUID(),limits:{vcpus:1,memory_mib:1024,disk_mib:4096,
+        wall_time_seconds:60,max_output_bytes:2000},tool_policy:{write_output:'approval',read_inputs:true,clarify:false},
+      skills:[],mcp:null,memory_policy:'disabled',rate_version:null,environment_sha256:hash('env'),
+      parameters_sha256:hash('args'),network_sha256:hash('net'),approval_enabled:true,required_capabilities:[],
+      capabilities:['new_session','files','tool_approval'],disabled_by_policy:[]};
+  });
+  const {default:{tasks}}=await import('../../examples/evaluation/comparison/tasks.json',{with:{type:'json'}});
+  const task=tasks.find(v=>v.id===name);
+  const files=task.files.map(f=>({...f,id:randomUUID()}));
+  const draft={mode:'configuration',session_ids:candidates.map(c=>c.session_id),prompt:task.prompt,input_snapshot_id:files.length?randomUUID():null,
+    concurrency:3,require_approval:task.require_approval};
+  const plan={draft,candidates,organization_id:randomUUID(),project_id:randomUUID(),platform_epoch:randomUUID(),
+    input_sha256:manifestHash([task.prompt,files]),initial_memory:'empty',files,differences:[],blockers:[],
+    budget:{budget_policy_id:randomUUID(),run_limit:3,concurrent_limit:3,planned_runs:3,spend:null}};
+  const id=randomUUID(),at='2026-10-01T00:00:00.000Z';
+  const write=(file,doc)=>writeFileSync(join(directory,file+'.json'),JSON.stringify(doc),{mode:0o600});
+  const run=(mode='preflight',digest=hash(JSON.stringify(support)))=>{
+    write('support',support);
+    write('comparison',{id,created_at:at,plan:{...plan,snapshot_sha256:manifestHash(plan)}});
+    const args=mode==='match'?[join(directory,'comparison.json'),join(directory,'report.json')]:[directory,digest];
+    const result=spawnSync(process.execPath,['scripts/qualification/comparison-cases.mjs',mode,name,...args],
+      {cwd:root,encoding:'utf8'});
+    assert.doesNotMatch(result.stdout+result.stderr,/private-fixture|receipt\.txt|qwen3/);
+    return result;
+  };
+  return {plan,support,run,write,id,at};
+}
+
+test('only the attachment case requires input access',async t=>{
+  for(const name of ['file','code']) {
+    const {plan,run}=await comparisonFiles(t,name);
+    const ok=run();
+    assert.equal(ok.status,0,ok.stderr);
+    plan.candidates[0].tool_policy.read_inputs=false;
+    assert.equal(run().status,name==='file'?1:0);
+  }
+});
+
+test('comparison preflight requires the reviewed build and exactly the selected native configurations',async t=>{
+  const {plan,run,support}=await comparisonFiles(t);
+  const ok=run();
+  assert.equal(ok.status,0,ok.stderr);
+  assert.equal(run('preflight',hash('other')).status,1);
+  const peer=plan.candidates[1];
+  for(const change of [{integration_mode:'delegated_composition'},{model:'other'},{release_id:randomUUID()},
+    {configuration_sha256:hash('model')},{adapter_release_id:randomUUID()},{approval_enabled:false},
+    {disabled_by_policy:['files']},{tool_policy:{...peer.tool_policy,write_output:'disabled'}}]) {
+    plan.candidates[1]={...peer,...change};
+    assert.equal(run().status,1,JSON.stringify(change));
+  }
+  plan.candidates[1]=peer;
+  const original=support.source;
+  support.source='0'.repeat(40);
+  assert.equal(run().status,1);
+  support.source=original;
+  delete support.releases[2].platform_configuration_sha256;
+  assert.equal(run().status,1);
+});
+
+test('formal comparison binds the three independent executions to actual models, inputs and exported results',async t=>{
+  const {plan,run,write,id,at}=await comparisonFiles(t);
+  const snapshot_sha256=manifestHash(plan);
+  const details=plan.candidates.map(c=>{
+    const attempt_id=randomUUID();
+    return {comparison_id:id,root_id:c.session_id,session_id:randomUUID(),workspace_id:randomUUID(),run_id:randomUUID(),
+      deployment_revision_id:c.deployment_revision_id,configuration_revision_id:c.configuration_revision_id,snapshot_sha256,
+      input_snapshot_id:randomUUID(),input_sha256:plan.input_sha256,input_matches:true,is_owner:false,state:'succeeded',
+      revision:3,accepted_at:at,started_at:at,ended_at:at,attempt_id,served_model:c.model,output_text:'sent',
+      preview:null,error:null,events:[],pruned_through:0,next_before:null,more_artifacts:false,
+      artifacts:[{id:randomUUID(),attempt_id,filename:'receipt.txt',size_bytes:6,sha256:hash('READY\n')}]};
+  });
+  const items=details.map((d,i)=>{
+    const c=plan.candidates[i];
+    const {root_id,run_id,attempt_id,state}=d;
+    return {root_id,run_id,attempt_id,state,deployment_id:c.deployment_id,deployment_revision_id:c.deployment_revision_id,
+      configuration_sha256:c.configuration_sha256,release_id:c.release_id,harness:c.harness,integration_mode:c.integration_mode,
+      output_sha256:hash(d.output_text),artifact_count:1,artifacts_sha256:hash(d.artifacts[0].sha256),choices:i?0:1,notes:0,
+      metrics:{root_id,run_id,attempt_id,wait_ms:0,startup_ms:0,execution_ms:0,active_phase:null,tool_starts:1,
+        tool_completions:1,tool_failures:0,events_pruned:false,decisions:1,answers:0,input_tokens:2,output_tokens:2,
+        environment_ms:1,model_cost:{precision:'unknown'},environment_cost:{precision:'unknown'},billing:'released'}};
+  });
+  const report={format:'harniqo.comparison.v1',comparison_id:id,report_id:randomUUID(),created_at:at,origin:null,
+    organization_id:plan.organization_id,project_id:plan.project_id,input_sha256:plan.input_sha256,snapshot_sha256,items};
+  write('report',report);
+  details.forEach((d,i)=>write('run-'+(i+1),d));
+  assert.equal(run('match').status,0);
+  const ok=run('verify');
+  assert.equal(ok.status,0,ok.stderr);
+  const first=details[0],peer=details[1];
+  for(const change of [{session_id:first.session_id},{workspace_id:first.workspace_id},{served_model:null},
+      {served_model:'other'},{input_matches:false},{attempt_id:first.attempt_id},{output_text:'changed'},
+      {artifacts:[{...peer.artifacts[0],sha256:hash('other')}]},{more_artifacts:true}]) {
+    write('run-2',{...peer,...change});
+    assert.equal(run('verify').status,1,JSON.stringify(change));
+  }
+  write('run-2',peer);
+  items[1].metrics.attempt_id=first.attempt_id;
+  write('report',report);
+  assert.equal(run('verify').status,1);
 });

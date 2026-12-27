@@ -12,6 +12,21 @@ node scripts/qualification/comparison-cases.mjs match file "$private/comparison.
 
 `check` 检查附件字节和三份草稿的契约。`preview` 使用单独上传 orders.txt 得到的输入快照 ID 和三个部署的个人根会话 ID，生成对应 `POST /comparisons/preview` 的请求体，供核对桌面端发送的内容。代码和审批任务均不带附件。
 
+## 核对三种正式集成
+
+每次对比使用独立私有目录（绝对真实路径、0700，文件 0600）。先按[版本支持](../../../scripts/release/README.md#版本支持)核对原生报告中的两种配置摘要。将同一源码提交生成、经独立审核的私有矩阵原件存为 `support.json`，从审核记录取得其原始字节 SHA-256。不要从待验目录自行生成预期值。
+
+1. 桌面保存对比后，启动前将项目下 `GET /comparisons/{id}` 的响应存为 `comparison.json`。运行 `preflight`，逐个核对选中的三个稳定原生版本、镜像、适配器、模型、平台配置和任务所需能力。委派预览或仅有其他组合的合格记录无法通过。
+2. 运行结束并选择候选后，把桌面导出保存为 `report.json`。按原 `plan.candidates` 顺序，将项目下 `GET /comparisons/{id}/runs/{run_id}` 的最新完整详情依次存为 `run-1.json`、`run-2.json`、`run-3.json`。运行 `verify`，复核上一步及各自的会话、工作区、尝试、实际模型、输入、输出和产物摘要。缺少实际模型、未开始执行或产物列表截断时无法据此确认三方实跑。启动前取消等故障用例仍可单独用 `match` 核对导出身份。
+
+```sh
+node scripts/qualification/comparison-cases.mjs preflight file "$private" "$reviewed_sha256"
+# 完成该场对比并封存各项记录后
+node scripts/qualification/comparison-cases.mjs verify file "$private" "$reviewed_sha256"
+```
+
+代码和审批分别用 `code` 和 `approval` 替换 `file`。这些命令只核对记录的一致性。物理隔离、审批先后、产物实际字节、独立评分、费用和界面仍按下文实测。
+
 ## 定位候选审批
 
 人工审批任务进入等待后，在候选栏点击「查看候选待办」。核对卡片上的候选序号和名称，展开「查看执行身份和参数摘要」，按运行编号、执行尝试和参数摘要区分同名文件。批准或拒绝后，核对该请求的决定与执行端回执，点击「返回原任务」回到原候选。平台已接收决定与执行端已接收决定分别记录。等待状态缺少执行尝试编号时，客户端拒绝这份进度，不按运行编号猜测审批对象。

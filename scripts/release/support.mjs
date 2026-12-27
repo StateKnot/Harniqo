@@ -58,9 +58,7 @@ function checkPins() {
   }
 }
 
-// Only emit reviewed pin data, enumerated labels and digests. Never copy the
-// report body, private paths, deployment IDs or credentials to release notes.
-export function releaseNotes(report,source) {
+export function verifiedSupport(report,source) {
   checkPins();
   const releases=report?.releases??[];
   if (report) {
@@ -68,7 +66,7 @@ export function releaseNotes(report,source) {
       /^[a-f0-9]{40}$/u.test(source),'INVALID_SUPPORT_SOURCE');
   }
   const qualified=new Set();
-  const details=[];
+  const combinations=[];
   for (const row of releases.filter(r=>r.eligible===true)) {
     const pin=pins.find(p=>!p.experiment && p.harness===row.harness && p.harness_version===row.harness_version
       && p.image_digest===row.image_digest && p.adapter_sha256===row.adapter_sha256 && p.adapter_version===row.adapter_version
@@ -83,6 +81,21 @@ export function releaseNotes(report,source) {
     const verified=capabilities.filter(name=>row.capabilities[name]?.verified===true);
     assert.ok(core.every(name=>verified.includes(name)),'MISSING_SUPPORT_CASES');
     qualified.add(pin.harness);
+    combinations.push({pin,row,verified});
+  }
+  if (report) {
+    assert.ok(qualified.size>=3 && report.minimum_distinct_met===true,'MINIMUM_DISTINCT_NOT_MET');
+    assert.ok(JSON.stringify([...qualified].sort())===JSON.stringify(report.qualified),'INCONSISTENT_QUALIFICATION');
+  }
+  return {qualified,combinations};
+}
+
+// Only emit reviewed pin data, enumerated labels and digests. Never copy the
+// report body, private paths, deployment IDs or credentials to release notes.
+export function releaseNotes(report,source) {
+  const {qualified,combinations}=verifiedSupport(report,source);
+  const details=[];
+  for (const {pin,row,verified} of combinations) {
     details.push([
       '### '+pin.harness+' · '+row.model+' · '+row.profile,
       '集成方式 `'+row.integration_mode+'`，停止保证 `'+row.stop_guarantee+'`。',
@@ -90,10 +103,6 @@ export function releaseNotes(report,source) {
       '配置 SHA-256 `'+row.configuration_sha256+'`。',
       '原生报告 SHA-256 '+row.report_sha256.map(d=>'`'+d+'`').join('、')+'。',
     ].join('\n\n'));
-  }
-  if (report) {
-    assert.ok(qualified.size>=3 && report.minimum_distinct_met===true,'MINIMUM_DISTINCT_NOT_MET');
-    assert.ok(JSON.stringify([...qualified].sort())===JSON.stringify(report.qualified),'INCONSISTENT_QUALIFICATION');
   }
   const lines=[
     '# Harniqo '+version+' 版本说明与支持矩阵','',

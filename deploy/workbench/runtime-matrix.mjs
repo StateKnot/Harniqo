@@ -96,7 +96,14 @@ async function evaluate(row,readReport,target) {
   if (!groups.size) return [assess(row,new Map(),pin?'missing_model_evidence':'unpinned_release')];
   return [...groups].map(([key,reports])=>{
     const [model,configuration_sha256]=JSON.parse(key);
-    return {...assessNative(row,reports),model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
+    const assessment=assessNative(row,reports);
+    // A private effective configuration and a published platform option have
+    // different digests. Never infer the second from the first or from a subset.
+    const published=new Set([...reports.values()].map(r=>r.support.platform_configuration_sha256));
+    const [digest]=published;
+    const linked=assessment.eligible && published.size===1 && typeof digest==='string' && /^[a-f0-9]{64}$/u.test(digest);
+    return {...assessment,model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
+      ...(linked?{platform_configuration_sha256:digest}:{}),
       report_sha256:doc.evidence.filter(e=>reports.has(e.id)).map(e=>e.report_sha256).sort()};
   });
 }
