@@ -1846,6 +1846,26 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         spend.planned_hold='120';
       }
       if(wrongGrade==='hold') altered.budget.spend!.planned_hold='149.999999999999';
+      if(wrongGrade==='stableBaseline') {
+        const [first,second,third]=altered.candidates;
+        first!.pin!.stage='stable';
+        second!.pin!.stage='stable';
+        third!.pin={...second!.pin!,session_id:third!.session_id,deployment_id:third!.deployment_id};
+        third!.issues=[];
+        for(const task of altered.tasks) Object.assign(task,{version_id:revision,version_sha256:hash('exact_text')});
+        for(const trial of altered.trials) trial.issues=[];
+        altered.eligible=180;
+        Object.assign(altered.budget,{project_remaining:180,organization_remaining:180});
+        Object.assign(altered.budget.spend!,{verification_count:180,planned_hold:'225',remaining:'225'});
+      }
+      if(wrongGrade==='projectLimit') altered.budget.project_remaining=119;
+      if(wrongGrade==='orgLimit') altered.budget.organization_remaining=119;
+      if(wrongGrade==='noConcurrencyBlock') altered.budget.concurrent_limit=1;
+      if(wrongGrade==='maskedSpend'||wrongGrade==='limited') {
+        altered.budget.project_remaining=119;
+        altered.budget.spend!.remaining='149.999999999999';
+        altered.blockers=wrongGrade==='limited'?['quota','spend']:['quota'];
+      }
       if(wrongGrade==='duplicateTask') altered.tasks[19]!.id=altered.tasks[0]!.id;
       if(wrongGrade==='inconsistent') {
         altered.trials[1]!.issues=['files'];
@@ -2003,11 +2023,25 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.equal((await client.experiment(preview)).ok,false);
   assert.equal((await client.experiment(confirm)).ok,false);
   broken=false;
-  for(wrongGrade of ['changedInput','duplicateTask','inconsistent','reordered','hold','unpricedGrades']) {
+  for(wrongGrade of ['projectLimit','orgLimit','maskedSpend','changedInput','duplicateTask','inconsistent','reordered','hold','unpricedGrades']) {
     assert.deepEqual(await client.experiment(preview),{ok:false,error:'invalid_workbench_response'},wrongGrade);
     assert.equal((await client.experiment({...confirm,sha256:manifest.sha256})).ok,false);
   }
+  wrongGrade='noConcurrencyBlock';
+  assert.deepEqual(await client.experiment({...preview,draft:{...draft,concurrency:2}}),{ok:false,error:'invalid_workbench_response'});
+  wrongGrade='limited';
+  const limited=await client.experiment(preview);
+  assert.ok(limited.ok&&'manifest' in limited&&limited.manifest.blockers.includes('quota'));
+  assert.equal((await client.experiment({...confirm,sha256:limited.manifest.sha256})).ok,false);
   wrongGrade='';
+  // All eligible candidates are preview releases. A baseline may show them
+  // as incompatible, but must never dispatch them.
+  assert.deepEqual(await client.experiment({...preview,draft:{...draft,purpose:'baseline'}}),{ok:false,error:'invalid_workbench_response'});
+  wrongGrade='stableBaseline';
+  const exact=await client.experiment({...preview,draft:{...draft,purpose:'baseline',concurrency:4,max_spend:'225.000000000000'}});
+  assert.ok(exact.ok&&'manifest' in exact&&exact.manifest.eligible===180&&!exact.manifest.blockers.length);
+  wrongGrade='';
+  assert.equal(keys.length,0);
   for (const change of [{can_submit:false},{session_id:org},{deployment_revision_id:run},{handoff_mode:'reserved'}]) {
     assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
     candidateChange=change;

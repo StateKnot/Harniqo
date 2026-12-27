@@ -3559,6 +3559,18 @@ async function configureDatasets() {
         if(c.action==='cancel'&&!c.administrator_reason) return {ok:false,error:'invalid_workbench_response'};
         return {ok:true,progress:execution};
       }
+      if(action.action==='preview'&&action.draft.purpose==='baseline') {
+        const manifest=structuredClone(experiment.manifest);
+        Object.assign(manifest.draft,action.draft);
+        manifest.candidates[0]!.pin!.stage='stable';
+        manifest.candidates[1]!.issues=['release'];
+        for(const t of manifest.trials) if(t.candidate===2) t.issues=['release'];
+        manifest.eligible=60;
+        Object.assign(manifest.budget,{project_remaining:56,organization_remaining:58,concurrent_limit:1});
+        Object.assign(manifest.budget.spend!,{planned_hold:'75',remaining:'74.999999999999',verification_count:60});
+        manifest.blockers=['quota','max_runs','concurrency','spend'];
+        return {ok:true,manifest};
+      }
       if(action.action==='preview') {
         if(action.draft.dataset_id!==runtimeId||action.draft.session_ids.join()!==roots.join()||action.draft.repetitions!==3
           ||action.draft.max_runs!==180 || !action.draft.retry_undispatched) throw Error('wrong experiment draft');
@@ -3657,6 +3669,31 @@ async function configureDatasets() {
   await until('restoring width also moves markers',()=>enabled('确认新的样本对应关系')&&!enabled('预检实验'));
   click('确认新的样本对应关系');
   await until('marker restored',()=>enabled('预检实验')&&textIncludes('#7 · 任务 1 / 候选 3 / 重复 1'));
+  purpose.value='baseline';purpose.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('prepare baseline',()=>!root.querySelector('.experiment-samples')&&enabled('预检实验'));
+  const limits=(concurrency:string,runs:string,cap:string)=>{
+    for(const [name,value] of [['最大并发',concurrency],['运行次数上限',runs],['金额上限',cap]] as const) {
+      const input=[...root.querySelectorAll<HTMLInputElement>('.experiment-editor input')]
+        .find(node=>node.closest('label')?.textContent?.startsWith(name))!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  };
+  limits('3','59','72.5');
+  click('预检实验');
+  await until('separate baseline limits',()=>textIncludes('可执行 60 · 不兼容 120')&&
+    textIncludes('项目剩余次数还差 4 次')&&textIncludes('组织剩余次数还差 2 次')&&textIncludes('实验运行次数上限还差 1 次')&&
+    textIncludes('平台并发上限还差 2 个名额')&&textIncludes('项目可用余额还差 0.000000000001 USD')&&
+    textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
+  const issue=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  issue.value='issue-release';issue.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('find excluded preview release',()=>textIncludes('发布阶段不匹配 · 60 项')&&textIncludes('匹配 60 / 180')&&
+    root.querySelector('.experiment-matrix tbody tr')?.firstElementChild?.textContent==='4');
+  const onlyFirst=root.querySelector<HTMLSelectElement>('.experiment-matrix select[aria-label="筛选候选"]')!;
+  onlyFirst.value='1';onlyFirst.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('exclusion follows candidate filter',()=>textIncludes('发布阶段不匹配 · 0 项')&&textIncludes('没有匹配项。'));
+  if(confirmed||controlPosts.length) throw Error('a blocked preflight must not create or start an experiment');
+  limits('1','','');
   purpose.value='exploratory';purpose.dispatchEvent(new Event('change',{bubbles:true}));
   await until('markers hidden',()=>!root.querySelector('.experiment-samples'));
   click('预检实验');

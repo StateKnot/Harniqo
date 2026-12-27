@@ -1,3 +1,4 @@
+import {experimentBudgetGaps} from '../shared/experiment-budget';
 import {experimentProgress} from './experiment-control';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
@@ -22,6 +23,8 @@ const blockers:Record<ExperimentManifest['blockers'][number],string>={
   no_eligible:'没有可执行的试验',concurrency:'并发超过平台上限',quota:'项目或组织剩余次数不足',
   max_runs:'实验运行次数上限不足',spend:'预留金额超出可用金额或实验上限',unpriced_budget:'请先配置项目金额策略和单次评分预留额度',
 };
+const limitNames={project:'项目剩余次数',organization:'组织剩余次数',runs:'实验运行次数上限',
+  parallel:'平台并发上限',balance:'项目可用余额',cap:'实验金额上限'};
 const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
 const perPage=30;
 
@@ -218,12 +221,14 @@ function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:Exp
 
 function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|'missingScore'|FaultPoint>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|'missingScore'|FaultPoint|`issue-${TrialIssue}`>('all');
   const [page,setPage]=useState(0);
   const [task,setTask]=useState(0);
   const [candidate,setCandidate]=useState(0);
   const [repetition,setRepetition]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
+  const gaps=experimentBudgetGaps(plan);
+  const otherBlockers=plan.blockers.filter(b=>!gaps.some(g=>g.blocker===b));
   const taskName=(n:number)=>tasks[n-1]!.id??'保密任务 '+n;
   const candidateName=(n:number)=>{
     const c=candidates[n-1]!;
@@ -231,8 +236,11 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   };
   const marks=sampleIndex(draft.injections);
   const approval=(i:number)=>draft.require_approval||tasks[i-1]!.require_approval;
-  const rows=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
-    && (!repetition||repetition===t.repetition)).filter(t=>filter==='all'||(filter in faultLabels?marks.get(t.ordinal)===filter:
+  const subset=trials.filter(t=>(!task||task===t.task) && (!candidate||candidate===t.candidate)
+    && (!repetition||repetition===t.repetition));
+  const issues=[...new Set(trials.flatMap(t=>t.issues))];
+  const rows=subset.filter(t=>filter==='all'||(filter in faultLabels?marks.get(t.ordinal)===filter:
+    filter.startsWith('issue-')?t.issues.some(issue=>filter==='issue-'+issue):
     filter==='incompatible'?t.issues.length>0:
     filter==='missingScore'?progress && missingScore(progress.items[t.ordinal-1]!):
     filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
@@ -255,7 +263,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       {' · 实验金额上限 '+(draft.max_spend??'沿用项目预算')}。预留金额不代表最终账单。</p>:<p>项目未设置金额预留。实际费用未知。</p>}
     {budget.spend?.per_verification_hold && <p>预计预留含 {budget.spend.verification_count} 次独立评分，每次 {budget.spend.per_verification_hold} {budget.spend.currency}。客观评分和模型评审分别占用额度。</p>}
     {draft.estimate && <p>按每次运行输入 {draft.estimate.input_tokens}、输出 {draft.estimate.output_tokens} 个 token 和环境 {draft.estimate.seconds} 秒估算。评分与重试费用另计。</p>}
-    {plan.blockers.length>0 && <p role="alert">{plan.blockers.map(b=>blockers[b]).join('，')}。请调整条件后重新预检。</p>}
+    {plan.blockers.length>0 && <div role="alert">
+      <p>请调整以下条件后重新预检。</p>
+      <ul>
+        {gaps.map(g=><li key={g.scope}>{limitNames[g.scope]}还差 {g.shortBy}{g.blocker==='quota'||g.blocker==='max_runs'?' 次':g.blocker==='concurrency'?' 个名额':''}</li>)}
+        {otherBlockers.map(b=><li key={b}>{blockers[b]}</li>)}
+      </ul>
+    </div>}
     {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{
       const count=trials.filter(t=>t.candidate===i+1&&!t.issues.length).length;
       return <details key={session_id}>
@@ -278,6 +292,9 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <div className="matrix-filters">
     <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
+      {issues.length>0&&<optgroup label="不兼容原因">{issues.map(issue=>
+        <option key={issue} value={'issue-'+issue}>{labels[issue]} · {subset.filter(t=>t.issues.includes(issue)).length} 项</option>
+      )}</optgroup>}
       {[...new Set(marks.values())].map(point=><option key={point} value={point}>{faultLabels[point]}</option>)}
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
       {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option>

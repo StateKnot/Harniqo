@@ -13,6 +13,7 @@ import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileProgress
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
+import { experimentBudgetGaps } from '../shared/experiment-budget';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
@@ -2416,9 +2417,17 @@ export class DesktopWorkbench {
         if(manifestHash(body)!==sha256) return false;
         // Older saved plans may predate grading reservations. New priced
         // experiments need a grade price or an explicit admission blocker.
-        if(preview&&!m.blockers.length&&m.eligible&&m.budget.spend&&!m.budget.spend.per_verification_hold) return false;
         try {reconcilePlanBudget(m);} catch {return false;}
         const {draft,dataset,candidates,tasks,trials}=m;
+        if(preview) {
+          if(!m.eligible&&!m.blockers.includes('no_eligible')) return false;
+          if(experimentBudgetGaps(m).some(gap=>!m.blockers.includes(gap.blocker))) return false;
+          const unpriced=(draft.max_spend!==null&&!m.budget.spend)||
+            (m.eligible&&m.budget.spend&&!m.budget.spend.per_verification_hold);
+          if(unpriced&&!m.blockers.includes('unpriced_budget')) return false;
+          if(candidates.some(c=>c.pin && (c.pin.stage==='incompatible'||(draft.purpose==='baseline'&&c.pin.stage!=='stable'))
+            && !c.issues.includes('release'))) return false;
+        }
         const width=candidates.length*draft.repetitions;
         if(!dataset.confidential && new Set(tasks.map(t=>t.id)).size!==tasks.length) return false;
         return (!draft.injections||validFaultTargets(draft,trials))&&projectPath(dataset)===projectPath(scope) && draft.dataset_id===dataset.id && tasks.length===dataset.task_count
