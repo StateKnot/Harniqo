@@ -2,7 +2,7 @@
 
 Before updating an existing site, check the [component version window and database migration plan](upgrade.md).
 
-Apply migrations in order through `134-comparison-terminal-attempt.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `135-trial-lock-fairness.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -605,7 +605,7 @@ Use the real endpoint references from approved deployment options or pinned dedi
 
 The command replaces the full endpoint set and returns the new revision. Use 0 for creation, then supply the last returned revision for changes. An exact retry returns the original receipt. An empty endpoint set detaches the pool. Review affected routes before detaching or moving a reference. Existing active reservations count under the current mapping. Lowering a limit blocks additional admissions until usage drops. It never stops an existing Run. A stop request, lease expiry or an unknown execution outcome keeps the slot until the original reservation is finalized.
 
-Trials rotate among eligible organizations, then projects, then experiments using their latest persisted dispatch times. The desktop lists the current constraint and can filter the matrix to waiting items. The scheduler skips saturated candidates and rechecks capacity inside the shared admission transaction. Provider membership and other tenants' utilization stay private.
+Trials rotate among eligible organizations, then projects, then experiments using their latest persisted dispatch times. The desktop lists the current constraint and can filter the matrix to waiting items. The scheduler skips saturated candidates and rechecks capacity inside the shared admission transaction. Migration 135 skips experiments locked by another dispatcher or a pending command. It preserves their last turn and rechecks eligibility after acquiring the experiment lock. Provider membership and other tenants' utilization stay private.
 
 ### Trial retries
 

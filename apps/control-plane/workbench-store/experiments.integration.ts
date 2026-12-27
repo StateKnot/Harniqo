@@ -218,7 +218,7 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.equal((await http(execution,other)).status,403);
     assert.equal((await http(execution.replace(project,randomUUID()),bearer)).status,403);
     assert.equal((await command('resume',0)).status,409);
-    const pool=await checkPool(db,m);
+    const pool=await checkPool(db,m,env.ownerUrl);
     const [textOnly,isolated]=[await provision(),await provision()].sort();
     await db.query('UPDATE harniqo.run_targets SET accepts_files=false WHERE session_id=$1',[textOnly]);
     const startKey=randomUUID();
