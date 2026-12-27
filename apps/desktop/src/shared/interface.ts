@@ -246,7 +246,9 @@ export type ToolApproval = {
 };
 
 export type DesktopVersionRequirement = { current: string; minimum: string; platform: string };
-export type WorkspaceResult<T> = ({ ok: true } & T) | { ok: false; error: string; version?: DesktopVersionRequirement };
+export type WorkspaceResult<T> = ({ ok: true } & T) | {
+  ok: false; error: string; version?: DesktopVersionRequirement; duplicateName?: string;
+};
 
 export interface DeploymentConfigurationOption {
   mcp?: import('@harniqo/client/runtime').McpPin[];

@@ -10,6 +10,9 @@ export const maxFiles = 16;
 export const maxFileBytes = 64 * 1024 * 1024;
 export const maxTotalBytes = 256 * 1024 * 1024;
 export class FileInputError extends Error {}
+export class DuplicateFileName extends FileInputError {
+  constructor(readonly duplicateName: string) { super('duplicate_file_name'); }
+}
 export type FrozenFile = SelectedFile & { path: string; sha256: string; mediaType: 'application/octet-stream'; scope: string };
 const sameFile = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size
   && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
@@ -50,6 +53,17 @@ export class FrozenFileStore {
     const added: FrozenFile[] = [];
     try {
       signal.throwIfAborted();
+      // Match the control plane's input snapshot rule before copying any bytes.
+      const key = (name: string) => name.normalize('NFC').toLowerCase();
+      const names = new Set(this.list().map(file => key(file.name)));
+      const selections = paths.map(source => {
+        const name = path.basename(source);
+        if (!path.isAbsolute(source) || !safeFilename(name)) throw new FileInputError('invalid_file_name');
+        const normalized = key(name);
+        if (names.has(normalized)) throw new DuplicateFileName(name);
+        names.add(normalized);
+        return { source, name };
+      });
       if (!this.directory) {
         const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-input-'));
         if (this.closed) { await rm(directory, { recursive: true, force: true }); throw new FileInputError('file_selection_changed'); }
@@ -57,10 +71,8 @@ export class FrozenFileStore {
         await chmod(directory, 0o700);
       }
       let total = [...this.files.values()].reduce((sum, file) => sum + file.sizeBytes, 0);
-      for (const source of paths) {
+      for (const { source, name } of selections) {
         signal.throwIfAborted();
-        const name = path.basename(source);
-        if (!path.isAbsolute(source) || !safeFilename(name)) throw new FileInputError('invalid_file_name');
         const initial = await lstat(source, { bigint: true });
         if (!initial.isFile() || initial.isSymbolicLink()) throw new FileInputError('file_type_rejected');
         const sizeBytes = Number(initial.size);

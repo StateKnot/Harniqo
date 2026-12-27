@@ -20,7 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { FileInputError, FrozenFileStore, maxFiles, maxFileBytes, validFileLabel, saveVerifiedDownload, verifiedContent } from './files';
+import { DuplicateFileName, FileInputError, FrozenFileStore, maxFiles, maxFileBytes, validFileLabel, saveVerifiedDownload, verifiedContent } from './files';
 import { previewFormat, previewLimit, type Format, type Preview } from '../shared/preview';
 import type { FrozenFile } from './files';
 import { runStreamFrames, WorkbenchError, type RunStreamFrame } from './run-stream';
@@ -1271,6 +1271,9 @@ export class DesktopWorkbench {
     } catch (error) {
       if (!this.signal.signal.aborted && error instanceof DesktopUpgradeRequired) {
         return { ok: false, error: error.message, version: error.version };
+      }
+      if (!this.signal.signal.aborted && error instanceof DuplicateFileName) {
+        return { ok: false, error: error.message, duplicateName: error.duplicateName };
       }
       return {
         ok: false,
@@ -3265,17 +3268,30 @@ export class DesktopWorkbench {
         || !draft.prompt.trim()||draft.prompt.length>16384||draft.session_ids[0]!==target.session_id
         || draft.concurrency>draft.session_ids.length||!Array.isArray(handles)||handles.length>maxFiles
         || handles.some(h=>typeof h!=='string'||!uuid.test(h))||new Set(handles).size!==handles.length) throw invalid();
+      const previous=this.comparisonInputs;
+      if(previous?.sending) throw new WorkbenchError('file_selection_busy');
       this.comparisonPreview=undefined;
       const candidates=checkCandidates(draft.session_ids,handles.length>0);
       const preview=this.comparisonPreview={targets:candidates};
       const files=handles.map(handle=>this.files.get(handle,target.id+projectPath(target)));
-      const previous=this.comparisonInputs;
-      const submission:Submission=previous?.target.session_id===target.session_id && isDeepStrictEqual(previous.handles,handles)
-        ? previous : {target,input:'',requirements:[],sending:true,transfer:false,handles,
+      const submission:Submission=previous?.target.id===target.id && previous.target.session_id===target.session_id
+        && projectPath(previous.target)===projectPath(target) && isDeepStrictEqual(previous.handles,handles)
+        ? previous : {target,input:'',requirements:[],sending:false,transfer:false,handles:[...handles],
           uploads:files.map(file=>({file,key:randomUUID()})),snapshotKey:randomUUID()};
-      if(handles.length && !submission.snapshotId) await this.prepareInputs(submission);
-      if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');
+      // Reserve the keys before the first request. A lost upload or snapshot
+      // response must not restart the entire transfer on the next preview.
       this.comparisonInputs=handles.length ? submission : undefined;
+      if(handles.length && !submission.snapshotId) {
+        submission.sending=true;
+        try {
+          await this.prepareInputs(submission);
+        } catch(error) {
+          if(error instanceof WorkbenchError && ['upload_expired','upload_integrity_failed','idempotency_conflict'].includes(error.message)
+            && this.comparisonInputs===submission) this.comparisonInputs=undefined;
+          throw error;
+        } finally { submission.sending=false; }
+      }
+      if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');
       const body={...draft,input_snapshot_id:submission.snapshotId??null};
       const plan=await post('/preview',body,randomUUID());
       if(this.comparisonPreview!==preview) throw new WorkbenchError('comparison_changed');

@@ -51,6 +51,11 @@ test('comparison binds attachment metadata and checks every current deployment b
   const stored={...file,file_object_id:key,media_type:'application/octet-stream'};
   const path='/v1/organizations/'+org+'/projects/'+project;
   let peer:Record<string,unknown>={},change:Partial<typeof file>={},uploads=0,saves=0;
+  const uploadKeys:string[]=[],snapshotKeys:string[]=[];
+  let puts=0;
+  let enterUpload!:()=>void, releaseUpload!:()=>void;
+  const entered=new Promise<void>(resolve=>{enterUpload=resolve;});
+  const released=new Promise<void>(resolve=>{releaseUpload=resolve;});
   let delayPreview:(()=>Promise<void>)|undefined;
   const transport:typeof fetch=async(url,init)=>{
     const p=new URL(String(url)).pathname;
@@ -62,16 +67,27 @@ test('comparison binds attachment metadata and checks every current deployment b
       can_submit:true,can_upload:true,...(i?peer:{}),
     }))});
     if(p===path+'/uploads') {
+      uploadKeys.push(new Headers(init?.headers).get('idempotency-key')!);
+      if (uploadKeys.length===1) {
+        enterUpload();
+        await released;
+        throw Error('lost prepare response');
+      }
       uploads++;
       return Response.json({upload_id:revision,upload_path:'/v1/transfer/uploads/'+revision+'/content',
         expires_at:new Date(Date.now()+60000).toISOString(),maximum_size_bytes:99},{status:201});
     }
     if(p==='/v1/transfer/uploads/'+revision+'/content') {
+      puts++;
       assert.equal(await new Response(init?.body).text(),bytes);
       return new Response(null,{status:204});
     }
     if(p===path+'/uploads/'+revision+'/complete') return Response.json({file:stored,upload_id:revision,state:'ready',verified_at:new Date().toISOString()});
-    if(p===path+'/input-snapshots') return Response.json({id:org,files:[stored]},{status:201});
+    if(p===path+'/input-snapshots') {
+      snapshotKeys.push(new Headers(init?.headers).get('idempotency-key')!);
+      if (snapshotKeys.length===1) throw Error('lost snapshot response after commit');
+      return Response.json({id:org,files:[stored]},{status:201});
+    }
     if(p===path+'/comparisons/preview') {
       await delayPreview?.();
       return Response.json(sealComparison({...plan,files:[{...file,...change}]}));
@@ -88,6 +104,24 @@ test('comparison binds attachment metadata and checks every current deployment b
   assert.ok(picked.ok);
   const preview={action:'preview',draft,handles:[picked.files[0]!.handle]};
   const save={action:'save',digest:plan.snapshot_sha256,key};
+  const first=client.comparison(deployment,preview);
+  await entered;
+  try {
+    assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'file_selection_busy'});
+  } finally { releaseUpload(); }
+  assert.deepEqual(await first,{ok:false,error:'business_unavailable'});
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'business_unavailable'});
+  assert.ok(uploadKeys[0]);
+  assert.deepEqual(uploadKeys,[uploadKeys[0],uploadKeys[0]]);
+  await refresh({can_upload:false});
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'files_unavailable'});
+  assert.equal(snapshotKeys.length,1);
+  await refresh({});
+  assert.equal((await client.comparison(deployment,save)).ok,false);
+  assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  assert.equal(puts,1,'recovery must not re-upload a verified attachment');
+  assert.ok(snapshotKeys[0]);
+  assert.deepEqual(snapshotKeys,[snapshotKeys[0],snapshotKeys[0]]);
   for(const mismatch of [{filename:'other.txt'},{size_bytes:4}]) await t.test(JSON.stringify(mismatch),async()=>{
     change=mismatch;
     assert.deepEqual(await client.comparison(deployment,preview),{ok:false,error:'invalid_workbench_response'});
@@ -120,7 +154,9 @@ test('comparison binds attachment metadata and checks every current deployment b
       assert.equal(saves,0,'restoring a candidate should require a new preview');
       if('can_submit' in restriction || 'handoff_mode' in restriction || 'can_upload' in restriction) {
         await refresh(restriction);
-        const next=await client.chooseFiles(deployment,async()=>[source]);
+        const fresh=resolve(dir,Object.keys(restriction)[0]+'.txt');
+        writeFileSync(fresh,bytes);
+        const next=await client.chooseFiles(deployment,async()=>[fresh]);
         assert.ok(next.ok);
         assert.equal((await client.comparison(deployment,{...preview,handles:[next.files.at(-1)!.handle]})).ok,false);
         assert.equal(uploads,1);

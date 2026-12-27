@@ -664,7 +664,8 @@ async function interruptedUpload() {
     clearHarnessFiles:async()=>({ok:true,files:[]}),
     selectHarnessFiles:async()=>{
       await new Promise<void>(resolve=>{finishSelection=resolve;});
-      return {ok:true,files:++picks===1?[other,...files]:files};
+      if (++picks===2) return {ok:false,error:'duplicate_file_name',duplicateName:'SAMPLE.txt'};
+      return {ok:true,files:picks===1?[other,...files]:files};
     },
     removeHarnessFile:async key=>{
       await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -707,13 +708,19 @@ async function interruptedUpload() {
   if(document.activeElement!==add) throw Error('picker did not return focus');
   if(!remove()[0]?.ariaLabel?.includes('second.txt') || !remove()[1]?.ariaLabel?.includes('sample.txt'))
     throw Error('remove action did not identify its attachment');
+  add.click();
+  await until('duplicate picker pending',()=>add.disabled);
+  finishSelection();
+  await until('duplicate identified before upload',()=>textIncludes('附件重名「SAMPLE.txt」') && !add.disabled);
+  if (document.activeElement!==add || remove().length!==2 || !textIncludes('sample.txt') || !textIncludes('second.txt') || keys.length)
+    throw Error('duplicate selection changed the existing attachments or dispatched a command');
   remove()[0]!.focus();
   remove()[0]!.click();
   await until('failed removal',()=>removals===1 && !!root.querySelector('.workbench-files [role=alert]'));
   if(document.activeElement!==remove()[0] || remove().length!==2) throw Error('failed removal lost retry focus');
   remove()[0]!.click();
   await until('removed first file',()=>remove().length===1 && textIncludes('sample.txt'));
-  if(document.activeElement!==remove()[0]) throw Error('did not focus next attachment');
+  if(textIncludes('附件重名') || document.activeElement!==remove()[0]) throw Error('removal did not clear the conflict or focus next attachment');
   remove()[0]!.click();
   await until('removed last file',()=>remove().length===0);
   if(document.activeElement!==add) throw Error('last removal lost add action');

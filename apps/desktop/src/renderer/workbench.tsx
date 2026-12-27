@@ -267,7 +267,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const addFile = useRef<HTMLButtonElement>(null);
   const attachmentList = useRef<HTMLUListElement>(null);
   const attachmentFocus = useRef<number | 'add' | undefined>(undefined);
-  const [fileError, setFileError] = useState<string>();
+  const [fileError, setFileError] = useState<string | { duplicateName: string }>();
+  const fileMessage = typeof fileError === 'string' ? errorMessage(fileError) : fileError &&
+    <>附件重名「<bdi>{fileError.duplicateName}</bdi>」。文件名不区分大小写。本次选择未添加，请重命名或移除同名附件后再选。</>;
   const [execution, setExecution] = useState<Execution>({ status: 'idle' });
   const [history, setHistory] = useState<HistoryPage>({ status: 'loading' });
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -774,6 +776,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     if (result.ok) {
       setDraftSession(deployment.sessionId);
       setFiles(result.files);
+    } else if (result.error === 'duplicate_file_name' && 'duplicateName' in result && result.duplicateName) {
+      setFileError({ duplicateName: result.duplicateName });
     } else setFileError(result.error);
     setFileBusy(false);
   }
@@ -893,7 +897,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           {hasDraft && projects.size > 1 && <small>切换项目前请先提交或清空草稿和附件。</small>}
         </>}
       </div>
-      {fileError && !deployment && !hasDraft && <p role="alert">{errorMessage(fileError)}</p>}
+      {fileError && !deployment && !hasDraft && <p role="alert">{fileMessage}</p>}
       <PendingNavigation key={project}>
       <ComparisonNavigation enabled={projectAvailable}>
       {catalog.status === 'loading' && <p role="status">正在读取可用部署…</p>}
@@ -907,7 +911,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
         <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
         {files.map(file => <bdi key={file.handle}>{file.name}</bdi>)}
-        {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+        {fileError && <p role="alert">{fileMessage}</p>}
         <button type="button" disabled={switching || fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
       </div>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form" key={project}>
@@ -970,7 +974,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             {history.status==='error' && deployment && <p role="alert">无法读取会话，请在运行历史中刷新后再下发。</p>}
             {deployment && checks.data?.ok && !checks.canAttach && <p>此部署暂不支持文件输入。</p>}
             {fileBusy && <p role="status">正在准备文件…</p>}
-            {fileError && <p role="alert">{errorMessage(fileError)}</p>}
+            {fileError && <p role="alert">{fileMessage}</p>}
             {files.length > 0 && <ul ref={attachmentList}>{files.map((file,index) => <li key={file.handle}>
               <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节{' '}
               <button type="button" aria-label={'移除附件 '+file.name} disabled={switching || submitting || fileBusy} onClick={() => void removeFile(file.handle,index)}>移除</button>

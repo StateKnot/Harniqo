@@ -235,6 +235,38 @@ test('artifact identity is checked before save; download reauthorizes and stores
   } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('attachment names must be unique within a snapshot before any file is read or uploaded', async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),'harniqo-names-'));
+  const workspace=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async input=>{
+    if (String(input).endsWith('/v1/handshakes')) return Response.json(handshake);
+    assert.equal(new URL(String(input)).pathname,'/v1/workbench/deployments');
+    return Response.json({deployments:[target]});
+  },build);
+  t.after(async()=>{workspace.close();await rm(dir,{recursive:true,force:true});});
+  const first=path.join(dir,'Café.TXT');
+  const second=path.join(dir,'other','cafe\u0301.txt');
+  const other=path.join(dir,'new.txt');
+  await fs.promises.mkdir(path.dirname(second));
+  await writeFile(first,'first');
+  await writeFile(second,'second');
+  await writeFile(other,'other');
+  assert.ok((await workspace.list()).ok);
+  const pick=(...paths:string[])=>workspace.chooseFiles(deployment,async()=>paths);
+  const conflict={ok:false,error:'duplicate_file_name',duplicateName:path.basename(second)};
+  assert.deepEqual(await pick(first,second),conflict);
+  assert.deepEqual(await pick(),{ok:true,files:[]});
+  const kept=await pick(first);
+  assert.ok(kept.ok);
+  assert.deepEqual(await pick(first),{...conflict,duplicateName:path.basename(first)});
+  assert.deepEqual(await pick(other,second),conflict);
+  assert.deepEqual(await pick(path.join(dir,'not-read.txt'),second),conflict);
+  assert.deepEqual(await pick(),kept);
+  assert.deepEqual(await workspace.removeFile(kept.files[0]!.handle),{ok:true,files:[]});
+  const retry=await pick(other,second);
+  assert.ok(retry.ok);
+  assert.deepEqual(retry.files.map(f=>f.name),[path.basename(other),path.basename(second)]);
+});
+
 test('directory changes retire an open picker without losing already selected files',async t=>{
   const directory=await mkdtemp(path.join(tmpdir(),'harniqo-picker-'));
   const existing=path.join(directory,'已有 文件.txt');
