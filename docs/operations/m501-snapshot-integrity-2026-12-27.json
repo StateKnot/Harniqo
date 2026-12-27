@@ -1,0 +1,43 @@
+{
+  "task": "M5-01",
+  "related_tasks": [
+    "M5-06"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "cfe81d55a74d361104e50b8d07d134bf5d99bf14",
+  "parent_status": {
+    "M5-01": "IMPLEMENTED",
+    "M5-06": "IN_PROGRESS"
+  },
+  "criteria": [
+    "AC-15",
+    "AC-17",
+    "AC-22"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, Electron, temporary PostgreSQL 17.11, local HTTPS with controlled test identities and execution.",
+  "regressions": [
+    "变更候选模型且保持旧摘要，桌面曾接受这份预览。重新计算摘要但漏报文件禁用策略和部署审批要求时，新建或复制仍可预览。",
+    "即使服务端指出审批和文件限制，界面仍缺少对受影响部署的说明。"
+  ],
+  "checks": [
+    "工作台、权限及部署 87 项通过。桌面对初次预览、复制与历史核对完整快照及指令与文件摘要。保持旧摘要的模型变更及输入摘要不匹配的复制遭拒。文件策略阻塞被正确标明时允许查看，不可保存。",
+    "隐藏 Electron 受控窗口按候选标明部署要求的审批与文件能力，任务要求审批时只标记缺项的候选。仍有 Vite 包体提示。",
+    "本机临时 PostgreSQL 与 HTTPS 工作台联调通过。桌面进程读回取消与失败、3 次选择、1 条标注、1 个产物和未知模型费用。独立的并发用例保留 3 个工作区和同一输入。重跑使用新运行与工作区，原记录保留。",
+    "同次受控探索实验保留 180 项，120 取消、60 不兼容、有效评分 0。"
+  ],
+  "limits": [
+    "快照摘要用于数据一致性检查。受控测试没有验证三个正式集成的真实模型、安装版操作或正式批测。",
+    "未更改指定服务器、常驻部署、用户安装版或网络设置。"
+  ],
+  "private_log_sha256": {
+    "m501-digest-desktop.log": "b139f5515b4110acac0346952ffc4e8c8c9b9057e2c40b95f83ac139bf778588",
+    "m501-digest-green.log": "f51e017dd7185375699c3ad549bec801876a2c3b7d0e3dbfe65756e531d87d8e",
+    "m501-digest-policies-green.log": "29de085856929a3dd69f37088e638a0e60ad3ebf2d2afe28be6ed7e39a80042d",
+    "m501-digest-policies-red.log": "333260408253d9fbb42d664b2936aabf0dbc14d08c03a24b355225616e55cfa1",
+    "m501-digest-red.log": "1e9a348d901bec163a1456dbcfe638dcb1627bfcdbd5068d0e640aec1716b020",
+    "m501-digest-routes.log": "68510f732fe2f0a27ea49efa5d9eccb990095400817c135ebbb35e27ed46dcc8",
+    "m501-digest-ui-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m501-digest-ui-red.log": "cfa2bd1b3f358b1e33d4fda3e873f08bdf57e8ed863c629735b4a5f80b32438e"
+  }
+}
