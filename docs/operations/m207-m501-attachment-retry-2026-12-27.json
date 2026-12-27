@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-27",
+  "tasks": [
+    "M2-07",
+    "M5-01"
+  ],
+  "cases": [
+    "AC-11",
+    "AC-17"
+  ],
+  "scope": "Desktop input selection and single-task comparison preview only",
+  "status": "IMPLEMENTED",
+  "source": {
+    "commit": "6023131548bc06e6dfb19284ef67baa1a932a52e",
+    "tree": "f5c336a851ac520e5e8c0c8f775daf6ecf4d93dd",
+    "files": 1383,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1, temporary local files, isolated Electron renderer and controlled transport",
+  "before": [
+    "The desktop accepted two different files with basenames equivalent under NFC plus lowercase. The control plane rejects this at snapshot creation after upload (apps/control-plane/workbench-assets/store.ts).",
+    "Dropping the snapshot acknowledgement after commit caused two content PUTs for a single verified attachment on the next preview."
+  ],
+  "checks": [
+    "Desktop main, renderer and test TypeScript projects passed. 102 tests passed across files, workbench-files, workbench, workbench-projects and submission-recovery.",
+    "Real temporary files: same batch and later selections reject name conflicts before reading any content, report the basename only and preserve earlier handles. Removing the conflicting file allows a fresh selection.",
+    "Electron renderer with controlled picker: duplicate notice identifies the basename and retains both previous files and keyboard focus, without dispatch. The removal and interrupted upload flow passed.",
+    "Controlled comparison transport: one content PUT after losing both prepare and snapshot replies. Each retry reuses its corresponding key. A concurrent preview is refused. The client checks candidate permissions before continuing an interrupted preview. Invalidated confirmations cannot be saved after permission restoration."
+  ],
+  "limitations": [
+    "Comparison retry progress is in memory for the same selected files and session. No guarantee across application restart.",
+    "Both SSH routes to the designated server timed out. No deployment or live model execution. Real three-Harness comparison, isolated mounts, platform file dialogs and network fault acceptance remain open."
+  ],
+  "log_sha256": {
+    "m207-name-repro": "47b4dc39bb19e2907a53acc7af1e8992697284cdbe62b427206f8cc233d5d7c8",
+    "m207-name-ui": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m501-attachment-repro": "aa50f767f9b50e01d8d31094db52fad2d952f37afa68136962ff98881e53fb51",
+    "m207-m501-verified": "82dea6208db47ad11fb87536faed24b67ac7594e93b0b1409e857d9380bc95d7"
+  }
+}
