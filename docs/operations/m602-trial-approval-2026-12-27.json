@@ -1,0 +1,40 @@
+{
+  "task": "M6-02",
+  "related_tasks": [
+    "M6-08"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "33b9212bc24cff578dc07875cc89ae8f23bd1da4",
+  "parent_status": {
+    "M6-02": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "criteria": [
+    "AC-18"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, controlled Electron window, desktop main process and control-plane checks",
+  "regressions": [
+    "任务未额外要求审批时，写产物须审批的候选被漏出筛选。",
+    "清单摘要有效但未报告写入审批不可用时，桌面曾接受可执行 120 项的预检。"
+  ],
+  "checks": [
+    "首个候选写入文件任务需审批，筛选精确命中第 1 至 3 项。部署要求审批时，切换计划后筛选到该部署 20 个任务的 60 项试验。审批能力要求与正在等待人工决定分开。",
+    "桌面拒绝漏报任务或部署审批、写入审批、禁写及文件不可用的预检。允许满足写入要求的候选，正确排除 6 项后的可执行数为 114，计划分母仍为 180。",
+    "客户端共享规则、控制面、桌面主进程、渲染器及测试类型检查通过。控制面 8 项通过。桌面 87 项中 86 项首次通过，MCP 回调用例首次失败，开放本机回调后单独通过。Electron 受控窗口通过，仍有 Vite 包体提示。"
+  ],
+  "limits": [
+    "未更新指定部署或安装版。没有调用模型。尚未在三个正式集成运行基线、重跑或故障实验。",
+    "正式准入要核对原生证据和目标配置。历史 Hermes 未报告服务模型，OpenClaw 的受控模型用例不满足本次条件。"
+  ],
+  "private_log_sha256": {
+    "m602-approval-checks.log": "02fe255c0c0758ae6d77250ad25c852ceb1d212113b68baee7e5e536a24bbe6c",
+    "m602-approval-loopback.log": "3680e3e20dd3d03c5a6ffd2923b689fba5e9d1a8c24d9c13dfd750b25520cc4b",
+    "m602-approval-preview-green.log": "e22b6a044e6c0b9206e345508383b0c4acf073d9d16a830d640415a8408f77fa",
+    "m602-approval-preview-red.log": "953cc84da2d2784c50b4477c5c2c865be90aa094255aca5eebee65230209045b",
+    "m602-approval-source.log": "67183c96bfc07a7aa56cd54ebbd5636780c896638e9c7fac79835805eb78d045",
+    "m602-approval-window-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m602-approval-window-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m602-approval-window-red.log": "38fac9521fcbb4dd3235b0449e53d056a635ff8ae9e321653566b49e99891b57"
+  }
+}
