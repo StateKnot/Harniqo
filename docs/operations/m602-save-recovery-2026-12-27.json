@@ -1,0 +1,69 @@
+{
+  "task": "M6-02",
+  "related": [
+    "M6-07",
+    "M6-08",
+    "M8-02 D07"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "29655ed0724c295f205ac944f67dc2ca3493b341",
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, isolated Electron renderer, desktop process, local HTTPS control plane, disposable PostgreSQL 17.11.",
+  "before": "After a missing confirmation reply the editor offered no read-only receipt check. A lost IPC response can outlive the active preview in the main process.",
+  "checks": [
+    "Type checks passed for main, renderer and tests. Three experiment tests cover confirmation, recovery, denials, mismatch and command handling.",
+    "Controlled renderer verified new experiment reconnect, failed first lookup, fixed rerun mismatch, preservation of source and successful manual lookup. No new control command or automatic second write.",
+    "The HTTPS transport discarded a successful fixed-rerun POST response after commit. Recovery matched the preview using one save and a GET. A separate explicit second POST checked the original idempotency key and body."
+  ],
+  "results": [
+    {
+      "scope": "M6-07 desktop drift",
+      "fileSupportChanged": true,
+      "saves": 0
+    },
+    {
+      "scope": "M6-07 committed rerun recovery",
+      "writes": 1,
+      "matched": true
+    },
+    {
+      "scope": "M6-07 desktop fixed rerun",
+      "saves": 2,
+      "sameKeyAndBody": true,
+      "distinctTrials": 360,
+      "priorUnchanged": true,
+      "state": "planned",
+      "admitted": 0
+    },
+    {
+      "scope": "M6-02 desktop matrix",
+      "purpose": "exploratory",
+      "positions": 180,
+      "eligible": 120,
+      "uniqueTrials": 180,
+      "incompatible": 60,
+      "reportMatches": true
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "limits": [
+    "Pending lookup is held in the open editor. After reopening, use project experiment history. Native installation and interruption checks still required.",
+    "This is a controlled matrix with 60 incompatible trials. No live model or baseline run. Three stable integrations, real 180-trial execution, separate reliability runs and settlement evidence remain open."
+  ],
+  "private_sha256": {
+    "save-recovery-red": "46eaa815da5026a4aa395363f261929ce33d9aacde10c0db7b52620c3d612b0b",
+    "receipt-types-final": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "receipt-ui-final": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "save-main": "fab73cb624ffb321a82ff982ec4f558519d692147bc97378628d55af120db3f1",
+    "save-read-https": "b39111f2e15e210ce370a60eb32ea6af1007bd92e6c9f4ffe085bb5fcde98573"
+  }
+}
