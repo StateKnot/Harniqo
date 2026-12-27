@@ -1,0 +1,41 @@
+{
+  "task": "M1-04",
+  "cases": [
+    "AC-02",
+    "AC-03"
+  ],
+  "source": "16d8ced6bae929882c7edc4c8acb3f388bf6db6e",
+  "tree": "8b3e1ba4414bd338d55e69e84b52de73eda61adb",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "date": "2026-12-27",
+  "environment": "macOS 26.6.2 arm64，Node 24.22.1，Electron 隐藏窗口与受控桌面接口。主进程使用受控 HTTP 响应与通知回调。",
+  "failures": [
+    "时间线读取返回记录不存在后，原对话仍能显示旧指令、回复和历史配置。首次只清除当前入口时，同时打开的任务中心仍保留同一运行。",
+    "主进程原有详情拒绝处理没有覆盖时间线和用量。在任务列表仍缓存该运行时，时间线读权限被拒后旧通知没有撤下。"
+  ],
+  "changes": [
+    "在已挂载的时间线或用量页收到访问被拒、登录失效或运行记录不存在时，按运行 ID 通知本窗口的对话、历史分页、任务列表与试验详情。忽略已卸载或已被替换的读取。普通网络错误与游标过期单独处理。",
+    "主进程复用任务撤权处理，使匹配运行的通知、列表缓存、进行中的旧轮询及已读操作失效。"
+  ],
+  "checks": [
+    "对话与任务中心同时显示同一已结束运行。首次时间线读取短时不可用时保留历史回复，重读返回不可访问后两处内容一同消失。保留未发草稿，没有提交新指令。恢复授权并重新加载后可打开历史。",
+    "共享任务的用量被拒且目录离线时清除旧结果和附件入口。实验报告内的时间线要求重新登录时，即使项目仍在列表也隐藏旧试验指令、结果和费用。",
+    "主进程时间线读快照返回 403、用量读取返回明确 NOT_FOUND 后撤下通知，旧已读动作未发送。回环授权在受限环境先有一项失败，允许本机回环后五组桌面测试共 99 项通过。主进程、渲染器和测试类型检查、Electron 回归和来源检查通过。打包工具仍提示大于 500 kB 的分块。"
+  ],
+  "remaining": [
+    "本次验证由当前页面读取结果触发，不证明全局实时撤权时限，也未在真实站点进行授权修改。双组织、登录撤销、订阅和传输中失权、三端安装版仍须集中验收。",
+    "指定服务器内网与转发 SSH 均超时。未升级常驻服务或用户安装版。"
+  ],
+  "private_report_sha256": {
+    "m104-run-withdrawal-before.log": "5b0ca181a56f00676645ee9463b9e057c7dec29b05208c6b76e9070addfd5860",
+    "m104-denied-main-before.log": "903b953e7a0804643fbcc4688c4fa91d1b2318cff525c90c9d7d44a7b709cdd0",
+    "m104-linked-task-before.log": "f4c536a982ce0d00c87034c00c68a5f8c8ff1d5ac2cf5180e487f19ebf95c889",
+    "m104-withdrawal-all.log": "8e31b6f734654433f0d94c5ac1f28c6397b81edadeecb829ee7d060063eeaa60",
+    "m104-withdrawal-loopback.log": "4ce1fd854df853440c7843a7482d0a22d7926ab4c50b645d05023af56990301a",
+    "m104-withdrawal-types-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m104-linked-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m104-linked-source.log": "6bcd412c6d4db6cb4490e6d044af763bd4d3708dd25b8f648ac34a46a35ca5e6"
+  }
+}
