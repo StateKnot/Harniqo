@@ -3934,11 +3934,13 @@ export class DesktopWorkbench {
     }
   }
 
-  recoverSubmission(deploymentId: unknown, ticket: unknown, discard: unknown, confirm: () => Promise<boolean>):
+  recoverSubmission(deploymentId: unknown, ticket: unknown, discard: unknown, confirm: () => Promise<boolean>, draftKey?: unknown):
     Promise<WorkspaceResult<SubmissionRecovery>> {
     return this.result(async (): Promise<SubmissionRecovery> => {
       if (typeof deploymentId !== 'string' || typeof ticket !== 'string' || !uuid.test(ticket)
-        || typeof discard !== 'boolean') throw new WorkbenchError('invalid_workbench_input');
+        || typeof discard !== 'boolean' || (draftKey !== undefined && (typeof draftKey !== 'string' || !uuid.test(draftKey)))) {
+        throw new WorkbenchError('invalid_workbench_input');
+      }
       const target = this.targets.get(deploymentId);
       if (!target) throw new WorkbenchError('deployment_changed');
       const cursor = this.cursor(target);
@@ -3984,7 +3986,15 @@ export class DesktopWorkbench {
       check();
       this.rememberRun(id, prior, record.revision, record.key);
       this.submissions.delete(record.key);
-      return { item: { id, sessionId: record.session, state: run.state, acceptedAt, promptPreview: run.prompt?.slice(0, 200) ?? '' } };
+      const branch = this.branches.get(record.session);
+      if (branch?.target.id === deploymentId) delete branch.handoffSource;
+      // A restored window has no draft key. Never infer ownership from the prompt preview.
+      const matchesDraft = draftKey === record.key;
+      if (matchesDraft && this.selectionScope === prior.id + projectPath(prior)) this.files.clear();
+      return {
+        item: { id, sessionId: record.session, state: run.state, acceptedAt, promptPreview: run.prompt?.slice(0, 200) ?? '' },
+        ...(matchesDraft ? { matchesDraft: true as const } : {}),
+      };
     });
   }
 

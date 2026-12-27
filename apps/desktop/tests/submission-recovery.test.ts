@@ -71,7 +71,8 @@ test('restart after a lost POST receipt uses the original session and key withou
   const restored=f.open(),ticket=await f.ticket(restored);
   assert.ok(ticket);
   assert.deepEqual(await restored.start(f.id,'new',randomUUID()),{ok:false,error:'submission_pending'});
-  const found=await restored.recoverSubmission(f.id,ticket,false,async()=>false);
+  const found=await restored.recoverSubmission(f.id,ticket,false,async()=>false,randomUUID());
+  assert.ok(!('matchesDraft' in found));
   assert.ok(found.ok && 'item' in found && found.item.id===f.run && found.item.sessionId===f.session);
   assert.equal(await f.ticket(f.open()),ticket);
   const followed=await restored.follow(f.run,randomUUID());
@@ -168,7 +169,10 @@ test('denied reconfirmation keeps the same ticket and prevents a second command 
   assert.equal(await f.ticket(client),ticket);
   assert.deepEqual(await client.start(f.id,'next',randomUUID()),{ok:false,error:'submission_pending'});
   f.state.lookup=200;
-  const recovered=await client.recoverSubmission(f.id,ticket,false,async()=>false);
+  assert.deepEqual(await client.recoverSubmission(f.id,ticket,false,async()=>false,'bad'),{ok:false,error:'invalid_workbench_input'});
+  const recovered=await client.recoverSubmission(f.id,ticket,false,async()=>false,f.key);
+  assert.ok(recovered.ok && 'item' in recovered && recovered.matchesDraft);
+  assert.ok(!JSON.stringify(recovered).includes(f.key));
   assert.ok(recovered.ok && 'item' in recovered && recovered.item.id===f.run);
   assert.ok((await client.follow(f.run,randomUUID())).ok);
   assert.equal(await f.ticket(client),undefined);

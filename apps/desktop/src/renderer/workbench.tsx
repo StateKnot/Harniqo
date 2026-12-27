@@ -284,6 +284,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [recovery, setRecovery] = useState<{ ticket: string; missing?: boolean; error?: string }>();
   const [switching, setSwitching] = useState(false);
   const [transfer, setTransfer] = useState(false);
+  // Editing ends the association even if the user later retypes identical text.
+  const draftCommand = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => { draftCommand.current = undefined; }, [draft, draftSession, files, transfer]);
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   // Directory updates can replace the root session without a deployment picker
@@ -636,11 +639,27 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     }) });
   }
 
+  function clearSubmittedDraft() {
+    draftCommand.current = undefined;
+    setDraft('');
+    setTransfer(false);
+    setFiles([]);
+    setFileError(undefined);
+  }
+
+  function markAcceptedSession(sessionId: string) {
+    setBranch(current => current?.sessionId === sessionId ? { ...current, hasRuns: true } : current);
+    setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
+      item.sessionId === sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
+        ? { ...item, handoffMode: 'unavailable' as const } : item) });
+  }
+
   async function recover(discard: boolean) {
     if (!pending || switching || submitting || fileBusy) return;
     setSwitching(true);
     try {
-      const result = await window.harniqo.recoverHarnessSubmission(deploymentId, pending, discard)
+      const key = draftCommand.current;
+      const result = await window.harniqo.recoverHarnessSubmission(deploymentId, pending, discard, key)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
       if (!result.ok) {
         setRecovery({ ticket: pending, error: result.error });
@@ -661,6 +680,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         setRecovery(undefined);
         setExecution({ status: 'idle' });
         if ('item' in result) {
+          if (key && key === draftCommand.current && result.matchesDraft) clearSubmittedDraft();
+          markAcceptedSession(result.item.sessionId);
           setSelection(result.item);
           setTrackedRun(result.item);
           refreshHistory();
@@ -674,6 +695,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   async function send(command: Command, confirming = false) {
     if (sending.current) return;
     sending.current = true;
+    draftCommand.current = command.key;
     const origin = document.activeElement;
     setExecution({ status: 'sending', command });
     try {
@@ -684,14 +706,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           id: result.run.id, state: result.run.state, acceptedAt: new Date().toISOString(),
           promptPreview: command.input, submitted: result.run, sessionId: command.deployment.sessionId,
         };
-        setDraft('');
-        setTransfer(false);
-        setFiles([]);
-        setFileError(undefined);
-        setBranch(current => current?.sessionId === submitted.sessionId ? { ...current, hasRuns: true } : current);
-        setDirectory(current => current.status !== 'loaded' ? current : { ...current, deployments: current.deployments.map(item =>
-          item.sessionId === submitted.sessionId && (item.handoffMode === 'fresh' || item.handoffMode === 'reserved')
-            ? { ...item, handoffMode: 'unavailable' as const } : item) });
+        clearSubmittedDraft();
+        markAcceptedSession(submitted.sessionId);
         if (pending) clearTicket(pending);
         if (document.activeElement === origin || document.activeElement === document.body) {
           submittedFocus.current = submitted.id;
@@ -921,7 +937,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             )}>返回当前会话</button>
           </> : changedSession ? <>
             <p role="alert">当前会话已变更。草稿和附件仍属于上次选择的会话，尚未下发。</p>
-            <button type="button" disabled={submitting || fileBusy} onClick={() => setDraftSession(deployment.sessionId)}>
+            <button type="button" disabled={switching || submitting || fileBusy} onClick={() => setDraftSession(deployment.sessionId)}>
               将草稿和附件用于当前会话
             </button>
           </> : deployment.canSubmit === false
@@ -957,7 +973,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             {fileError && <p role="alert">{errorMessage(fileError)}</p>}
             {files.length > 0 && <ul ref={attachmentList}>{files.map((file,index) => <li key={file.handle}>
               <bdi>{file.name}</bdi> · {file.sizeBytes.toLocaleString()} 字节{' '}
-              <button type="button" aria-label={'移除附件 '+file.name} disabled={submitting || fileBusy} onClick={() => void removeFile(file.handle,index)}>移除</button>
+              <button type="button" aria-label={'移除附件 '+file.name} disabled={switching || submitting || fileBusy} onClick={() => void removeFile(file.handle,index)}>移除</button>
             </li>)}</ul>}
           </div>
         </form>

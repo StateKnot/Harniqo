@@ -1546,7 +1546,10 @@ test('a failure requires an authorized recovery snapshot and retries bind only t
   client.close();
 });
 
-test('cross-Harness handoff survives sign-in, sends the chosen files once and binds only the first turn', async () => {
+for (const lost of [false,true]) test('cross-Harness handoff survives sign-in, sends the chosen files once and binds only the first turn, lost receipt='+lost, async t => {
+  const dir=mkdtempSync(resolve(tmpdir(),'harniqo-handoff-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const accepted=crypto.randomUUID();
   const scope = '/v1/organizations/'+org+'/projects/'+project;
   const source = {id:deployment, name:'Octop', harness:'octop', organization_id:org, project_id:project,
     session_id:firstSession, configuration_revision_id:revision, deployment_revision_id:revision,
@@ -1578,7 +1581,15 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
       case scope+'/sessions/'+otherSession+'/runs':
         assert.equal(init?.method,'POST');
         sent.push(JSON.parse(String(init?.body)));
+        if (lost && sent.length===1) throw Error('lost first receipt');
         return Response.json({run_id:crypto.randomUUID(),initial_state:'accepted'},{status:202});
+      case scope+'/sessions/'+otherSession+'/run-submissions:lookup':
+        assert.equal(new Headers(init?.headers).get('idempotency-key'),key);
+        return Response.json({run_id:accepted,command_id:crypto.randomUUID(),accepted_at:ref.created_at,initial_state:'accepted'});
+      case scope+'/runs/'+accepted:
+        return Response.json({run:{scope:{organization_id:org,project_id:project},id:accepted,revision:1,
+          session_id:otherSession,deployment_revision_id:revision,state:'succeeded'},
+          last_seq:3,prompt:'检查',output:{through_seq:3,text:'完成'}});
       default: assert.fail('unexpected handoff request');
     }
   };
@@ -1590,7 +1601,8 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
   assert.deepEqual(await original.createBranch(command,key),{ok:false,error:'handoff_changed'});
   assert.deepEqual(await original.createBranch({...command,reserveFresh:true},key),{ok:true,sessionId:otherSession});
   original.close();
-  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build);
+  const workspace=new DesktopWorkbench(origin,'fixture-token',Date.now()+60_000,transport,build,undefined,undefined,
+    lost ? {dir,origin,issuer:'https://id.example.invalid',clientId:'desktop',subject:'fixture'} : undefined);
   const restored=await workspace.list();
   assert.ok(restored.ok && restored.deployments[1]?.handoffMode==='reserved');
   assert.deepEqual(await workspace.readBranch(dest.id,otherSession),{ok:false,error:'invalid_workbench_response'});
@@ -1609,8 +1621,19 @@ test('cross-Harness handoff survives sign-in, sends the chosen files once and bi
   transfer.id = originalTransfer;
   assert.deepEqual(await workspace.start(dest.id,'stale',key,[],otherSession),{ok:false,error:'handoff_changed'});
   assert.equal(sent.length,0);
-  assert.ok((await workspace.start(dest.id,'检查',key,[],otherSession,true,[],run)).ok);
-  assert.deepEqual(await workspace.start(dest.id,'检查',key,[],otherSession,true),{ok:false,error:'idempotency_conflict'});
+  const first=await workspace.start(dest.id,'检查',key,[],otherSession,true,[],run);
+  if (lost) {
+    assert.deepEqual(first,{ok:false,error:'business_unavailable'});
+    const page=await workspace.list();
+    const ticket=page.ok && page.deployments[1]?.pendingTicket;
+    assert.ok(ticket);
+    const receipt=await workspace.recoverSubmission(dest.id,ticket,false,async()=>false,key);
+    assert.ok(receipt.ok && 'item' in receipt && receipt.item.id===accepted && receipt.matchesDraft);
+    assert.ok((await workspace.follow(accepted,crypto.randomUUID())).ok);
+  } else {
+    assert.ok(first.ok);
+    assert.deepEqual(await workspace.start(dest.id,'检查',key,[],otherSession,true),{ok:false,error:'idempotency_conflict'});
+  }
   assert.ok((await workspace.start(dest.id,'继续',crypto.randomUUID(),[],otherSession)).ok);
   assert.deepEqual(sent.map(body=>[body.input_snapshot_id,body.handoff_source_run_id]),[[transfer.id,run],[revision,undefined]]);
   workspace.close();

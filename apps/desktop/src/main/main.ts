@@ -568,13 +568,13 @@ async function configureAssets(): Promise<void> {
   ipcMain.handle(RECOVER_HARNESS_SUBMISSION_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     const owner = window;
-    assertDesktopRequest(event, args, owner.webContents, owner.webContents.mainFrame, 3);
+    assertDesktopRequest(event, args, owner.webContents, owner.webContents.mainFrame, 4);
     return workbench?.recoverSubmission(args[0], args[1], args[2], async () =>
       (await dialog.showMessageBox(owner, {
         type: 'warning', message: '移除本机的提交记录？',
         detail: '平台暂未查到回执。移除记录不会取消云端任务，重新提交可能重复执行。',
         buttons: ['保留记录', '移除本机记录'], defaultId: 0, cancelId: 0, noLink: true,
-      })).response === 1) ?? { ok: false, error: 'sign_in_required' };
+      })).response === 1, args[3]) ?? { ok: false, error: 'sign_in_required' };
   });
   ipcMain.handle(READ_HARNESS_UPLOAD_CHANNEL, (event, ...args: unknown[]) => {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

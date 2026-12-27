@@ -385,7 +385,7 @@ async function run() {
   const history = await longHistory();
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
-  const sessionRefresh = await replaceSession();
+  const sessionRefresh = await replaceSession(false) && await replaceSession(true);
   await switchAdmissionTarget();
   await resumeAcrossDeployments();
   const branch = await branchSession() && await branchSession(true);
@@ -1385,7 +1385,7 @@ async function switchAdmissionTarget() {
   Object.assign(api,previous);
 }
 
-async function replaceSession() {
+async function replaceSession(edited:boolean) {
   const tree = createRoot(root);
   let available = deploymentId;
   let current = sessionId;
@@ -1393,11 +1393,25 @@ async function replaceSession() {
   const keys: string[] = [];
   const next = crypto.randomUUID();
   const sent:string[] = [];
+  const file = {handle:crypto.randomUUID(),name:'receipt.txt',sizeBytes:12};
+  const item = {id:crypto.randomUUID(),sessionId:next,state:'succeeded' as const,
+    acceptedAt:new Date().toISOString(),promptPreview:'保留草稿'};
+  let found = false;
   const extra:Partial<DesktopInterface> = {
-    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId,
+    recoverHarnessSubmission:async(id,ticket,discard,key)=>{
+      if (id!==deploymentId || ticket!==pendingTicket || discard) throw Error('wrong receipt scope');
+      found=true;
+      return {ok:true,item,...(key===keys[0] ? {matchesDraft:true as const} : {})};
+    },
+    followHarnessRun:async id=>id===item.id ? {ok:true,run:{id,deploymentId,state:item.state,prompt:item.promptPreview,reply:'已核对的结果'}} : denied,
+    unfollowHarnessRun:async()=>{},
+    listHarnessDeployments:async()=>({ok:true,deployments:[{organizationId,id:available,name:'办公助手',harness:'openclaw',sessionId:current,projectId,canUpload:true,
       ...(keys.length ? {pendingTicket} : {})}]}),
-    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
-    startHarnessRun:async(_deployment,input,key,_handles,expected)=>{
+    listHarnessRuns:async()=>({ok:true,runs:found ? [item] : [],nextCursor:null}),
+    selectHarnessFiles:async()=>({ok:true,files:[file]}),
+    readHarnessUpload:async()=>({ok:true,progress:{stage:'submit',verified:1,total:1,canEdit:false}}),
+    startHarnessRun:async(_deployment,input,key,handles,expected)=>{
+      if (handles.join()!==file.handle) throw Error('wrong draft attachment');
       sent.push(expected + '/' + input);
       keys.push(key);
       return keys.length===1 ? {ok:false,error:'business_unavailable'} : denied;
@@ -1422,12 +1436,28 @@ async function replaceSession() {
   if (sent.length) throw Error('unexpected submission during refresh');
   click('将草稿和附件用于当前会话');
   await until('draft explicitly transferred',enabled);
+  click('添加文件');
+  await until('file attached to the confirmed session',()=>textIncludes(file.name) && enabled());
   click('下发指令');
   await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿' && textIncludes('重新确认提交'));
   click('重新确认提交');
   await until('denied lookup restores pending ticket without another send',()=>textIncludes('查询上次提交') && !enabled());
   if (keys.length!==2 || keys[0]!==keys[1] || root.querySelector<HTMLTextAreaElement>('#harness-input')?.value!=='保留草稿') {
     throw Error('changed command identity or draft during confirmation');
+  }
+  if (edited) {
+    const editor = root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+    for (const value of ['下一条',item.promptPreview]) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(editor,value);
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      await until('new draft kept while waiting',()=>editor.value===value);
+    }
+  }
+  click('查询上次提交');
+  await until('recovered run is visible',()=>textIncludes('已核对的结果') && !textIncludes('查询上次提交'));
+  if (keys.length!==2 || textIncludes(file.name)!==edited || enabled()!==edited ||
+      root.querySelector<HTMLTextAreaElement>('#harness-input')?.value!==(edited ? item.promptPreview : '')) {
+    throw Error('receipt must retire only the unchanged submitted draft, edited='+edited);
   }
   tree.unmount();
   return true;
