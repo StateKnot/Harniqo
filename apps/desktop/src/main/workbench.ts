@@ -1014,7 +1014,7 @@ export class DesktopWorkbench {
   private projectScopes = new Map<string, string>();
   private managementPage: { projectId: string; scope: string; ids: Set<string>; grants: Map<string, string> } | undefined;
   private readonly files = new FrozenFileStore();
-  private picking = false;
+  private picking: { target: Target; controller: AbortController } | undefined;
   private selectionScope: string | undefined;
   private downloading = false;
   private readonly diagnostics=new Map<string,{preview:DiagnosticPreview;binding:string;revision:number;expires:number;
@@ -1351,6 +1351,7 @@ export class DesktopWorkbench {
       // Once a candidate changes, returning to its original state cannot
       // revive an earlier confirmation or an outstanding preview request.
       const changed=(t:Target)=>!isDeepStrictEqual(indexed.get(t.id),t);
+      if (this.picking && changed(this.picking.target)) this.picking.controller.abort(new WorkbenchError('deployment_changed'));
       if (this.comparisonPreview?.targets.some(changed)) this.comparisonPreview=undefined;
       const review=this.experimentPreview;
       if (review!=='changed' && review?.targets?.some(changed)) this.experimentPreview='changed';
@@ -2247,14 +2248,18 @@ export class DesktopWorkbench {
       if (this.picking || [...this.submissions.values()].some(command => command.uploads.length)) throw new WorkbenchError('file_selection_busy');
       const scope = target.id + projectPath(target);
       if (this.selectionScope !== scope) { this.files.clear(); this.selectionScope = scope; }
-      this.picking = true;
+      const controller = new AbortController();
+      const signal = AbortSignal.any([this.signal.signal, controller.signal]);
+      this.picking = { target, controller };
       try {
         const paths = await picker();
-        this.signal.signal.throwIfAborted();
-        const current = this.targets.get(deploymentId);
-        if (!current?.canUpload || projectPath(current) !== projectPath(target)) throw new WorkbenchError('deployment_changed');
-        return { files: await this.files.add(paths, target.id + projectPath(target), this.signal.signal) };
-      } finally { this.picking = false; }
+        signal.throwIfAborted();
+        return { files: await this.files.add(paths, scope, signal) };
+      } catch (error) {
+        // Preserve the reason after the file store rolls back this batch.
+        signal.throwIfAborted();
+        throw error;
+      } finally { this.picking = undefined; }
     });
   }
 

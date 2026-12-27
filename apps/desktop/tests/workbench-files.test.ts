@@ -235,6 +235,55 @@ test('artifact identity is checked before save; download reauthorizes and stores
   } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('directory changes retire an open picker without losing already selected files',async t=>{
+  const directory=await mkdtemp(path.join(tmpdir(),'harniqo-picker-'));
+  const existing=path.join(directory,'已有 文件.txt');
+  const incoming=path.join(directory,'新增 文件.txt');
+  let current=target;
+  const workspace=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async input=>
+    String(input).endsWith('/v1/handshakes')?Response.json(handshake):Response.json({deployments:[current]}),build);
+  const reload=async (change:Partial<typeof target>)=>{
+    current={...target,...change};
+    assert.ok((await workspace.list()).ok);
+  };
+  try {
+    await writeFile(existing,'retained');
+    await writeFile(incoming,'new');
+    await reload({});
+    const kept=await workspace.chooseFiles(deployment,async()=>[existing]);
+    assert.ok(kept.ok);
+    for(const change of [{can_submit:false},{session_id:runId},{can_upload:false},{project_id:fileId}]) {
+      const result=await workspace.chooseFiles(deployment,async()=>{
+        await reload(change);
+        await reload({});
+        return [path.join(directory,'must-not-read.txt')];
+      });
+      assert.deepEqual(result,{ok:false,error:'deployment_changed'});
+      assert.deepEqual(await workspace.chooseFiles(deployment,async()=>[]),kept);
+    }
+    const open=fs.promises.open;
+    let interrupted=false;
+    t.mock.method(fs.promises,'open',async (...args:Parameters<typeof open>)=>{
+      const handle=await open(...args);
+      if(args[0]===incoming&&!interrupted) {
+        interrupted=true;
+        await reload({can_submit:false});
+      }
+      return handle;
+    });
+    assert.deepEqual(await workspace.chooseFiles(deployment,async()=>[incoming]),{ok:false,error:'deployment_changed'});
+    assert.ok(interrupted);
+    await reload({});
+    assert.deepEqual(await workspace.chooseFiles(deployment,async()=>[]),kept);
+    const selection=await workspace.chooseFiles(deployment,async()=>{await reload({});return [incoming];});
+    assert.ok(selection.ok);
+    assert.deepEqual(selection.files.map(f=>f.name),['已有 文件.txt','新增 文件.txt']);
+  } finally {
+    workspace.close();
+    await rm(directory,{recursive:true,force:true});
+  }
+});
+
 test('sign-out during the native picker prevents reading selected paths and clears the session', async () => {
   const workspace = new DesktopWorkbench(origin, 'fixture', Date.now() + 60_000, async input =>
     String(input).endsWith('/v1/handshakes') ? Response.json(handshake) : Response.json({ deployments: [target] }), build);
