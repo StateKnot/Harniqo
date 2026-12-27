@@ -163,6 +163,19 @@ function verifySmoke(smoke, manifest, pkg) {
 }
 
 // Deliberately separate from the unsigned build archive and production release receipts.
+function macosInstalled() {
+  const receipt = readJson(path.join(evidence, 'macos-installed.json'));
+  assert.equal(receipt.status, 'passed');
+  assert.equal(receipt.arch, process.arch);
+  assert.equal(receipt.sourceCommit, process.env.GITHUB_SHA);
+  assert.equal(receipt.nativeSmoke.runtime.platform, 'darwin');
+  verifySmoke(receipt.nativeSmoke, readJson(path.join(evidence, 'package.json')),
+    readJson(path.join(root, 'apps', 'desktop', 'package.json')));
+  console.log(JSON.stringify({ scope: receipt.scope, osVersion: receipt.osVersion, osBuild: receipt.osBuild,
+    source: receipt.sourceCommit, asar: receipt.installedAsarSha256, signing: receipt.signingMode,
+    rendered: receipt.nativeSmoke.rendered, sandbox: receipt.nativeSmoke.security.sandbox }));
+}
+
 function ubuntuInstalled() {
   const smoke = readJson(path.join(evidence, 'ubuntu-installed.json'));
   const pkg = readJson(path.join(root, 'apps', 'desktop', 'package.json'));
@@ -218,6 +231,6 @@ async function summary() {
   console.log(JSON.stringify(report, null, 2));
 }
 
-const commands = { environment, archive, summary, 'ubuntu-installed': ubuntuInstalled, 'linux-sandbox': linuxSandbox };
-assert.ok(Object.hasOwn(commands, process.argv[2]), 'Expected environment, archive, summary, ubuntu-installed or linux-sandbox');
+const commands = { environment, archive, summary, 'macos-installed': macosInstalled, 'ubuntu-installed': ubuntuInstalled, 'linux-sandbox': linuxSandbox };
+assert.ok(Object.hasOwn(commands, process.argv[2]), 'Expected environment, archive, summary, macos-installed, ubuntu-installed or linux-sandbox');
 await commands[process.argv[2]]();

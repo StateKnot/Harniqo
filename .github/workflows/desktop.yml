@@ -3,9 +3,9 @@ name: Desktop native build
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', 'scripts/desktop/install-macos*.mjs', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', 'scripts/desktop/install-macos*.mjs', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
       windows_msix:
@@ -167,6 +167,14 @@ jobs:
           HARNIQO_SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           HARNIQO_ARCHIVE_OUTCOME: ${{ steps.archive.outcome }}
         run: node scripts/ci/desktop.mjs summary
+      - name: Install and launch the ad-hoc macOS user bundle
+        if: >-
+          success() && runner.os == 'macOS' && runner.environment == 'github-hosted' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          df -h .
+          node scripts/desktop/install-macos.mjs "$(pwd -P)/ci-evidence/desktop/macos-installed.json"
+          node scripts/ci/desktop.mjs macos-installed
       - name: Install, render and purge the test-signed Ubuntu package
         if: >-
           success() && runner.os == 'Linux' && runner.environment == 'github-hosted' &&
