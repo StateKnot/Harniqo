@@ -24,10 +24,17 @@ export function inspect(doc,trace) {
   reconcileExecution(r.items,rows,r.totals);
   if(m.dataset.id!==m.draft.dataset_id||m.draft.session_ids.length!==m.candidates.length||
     new Set(m.candidates.map(c=>c.deployment_id)).size!==m.candidates.length||
+    m.candidates.some(c=>!c.pin&&!c.issues.length)||
     m.tasks.length*width!==n||m.tasks.some((t,i)=>t.position!==i+1)||n!==r.items.length||n!==rows.length||
     !isDeepStrictEqual(r.summary,experimentSummary(r.items,{items:rows}))) throw Error();
   for(const [i,t] of m.trials.entries()) {
     const v=rows[i],item=r.items[i],task=m.tasks[t.task-1];
+    // Redaction drops capability details, but retains the frozen exclusions.
+    // A candidate restriction applies to every repetition, before admission.
+    const candidate=m.candidates[t.candidate-1];
+    if(!candidate||candidate.issues.some(issue=>!t.issues.includes(issue))||
+      (t.repetition>1&&!isDeepStrictEqual(t.issues,m.trials[i-1]?.issues))||
+      (t.issues.length&&v.run_id!==null)) throw Error();
     if(v.reviews && !!v.judge!==(task.verifier!=='judge'&&!!task.judge)) throw Error();
     if(t.ordinal!==i+1||item.ordinal!==t.ordinal||v.ordinal!==t.ordinal||
       t.task!==Math.floor(i/width)+1||t.candidate!==Math.floor((i%width)/m.draft.repetitions)+1||

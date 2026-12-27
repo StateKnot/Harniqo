@@ -146,6 +146,17 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   const faults=await generate(dir,'reliability-1.json',matrix('reliability'));
   const result=await checkScale(dir);
   assert.equal(result.baseline.final.planned,180);
+  // Even matching manifests, totals and bills cannot turn a blocked
+  // deployment into 60 valid observations.
+  for(const [name,source] of [['baseline.json',original],['rerun.json',replay]]) {
+    const blocked=structuredClone(source);
+    blocked.manifest.candidates[2].issues=['draining'];
+    assert.ok(validExperimentExchange(blocked));
+    await writeFile(join(dir,name),JSON.stringify(blocked));
+  }
+  await assert.rejects(checkScale(dir),/baseline report, matrix or ledger/);
+  await writeFile(join(dir,'baseline.json'),JSON.stringify(original));
+  await writeFile(join(dir,'rerun.json'),JSON.stringify(replay));
   const summaryOnly=structuredClone(original);
   delete summaryOnly.report.ledger;
   inspect(summaryOnly);

@@ -2484,6 +2484,18 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     const shiftedFile=resolve(files,'moved-reviews.json');
     writeFileSync(shiftedFile,JSON.stringify(shifted));
     assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
+    // Keep the denominator and all 60 incompatible outcomes intact. Neither
+    // their frozen reasons nor their lack of admission can be rewritten.
+    const restricted=structuredClone(exported);
+    assert.equal(restricted.report.items.filter((r:{final:string})=>r.final==='incompatible').length,60);
+    restricted.manifest.trials[7].issues.push('files');
+    writeFileSync(shiftedFile,JSON.stringify(restricted));
+    assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
+    const admitted=structuredClone(exported);
+    admitted.report.execution[7].run_id=org;
+    admitted.report.totals.admitted++;
+    writeFileSync(shiftedFile,JSON.stringify(admitted));
+    assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
     const unexpectedJudge=structuredClone(exported);
     unexpectedJudge.report.execution[0].judge={id:org,state:'verifier_error'};
     writeFileSync(shiftedFile,JSON.stringify(unexpectedJudge));
